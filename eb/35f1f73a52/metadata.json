@@ -1,0 +1,52 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "eb35f1f73a52",
+  "strategy": "manual-commit",
+  "branch": "main",
+  "checkpoints_count": 6,
+  "files_touched": [
+    "docs/architecture/network.md",
+    "docs/product/network-map/brief.md",
+    "internal/docker/container_network.go",
+    "internal/docker/container_network_test.go",
+    "internal/ui/netdiag/header.go",
+    "internal/ui/netdiag/path_bridge.go",
+    "internal/ui/netdiag/path_bridge_help_test.go",
+    "internal/ui/netdiag/path_bridge_run_test.go",
+    "internal/ui/netdiag/path_bridge_steps_test.go",
+    "internal/ui/netdiag/path_container.go",
+    "internal/ui/netdiag/path_engine_help_test.go",
+    "internal/ui/netdiag/path_engine_reads_test.go",
+    "internal/ui/netdiag/path_engine_run_test.go",
+    "internal/ui/netdiag/path_engine_steps_test.go",
+    "internal/ui/netdiag/path_model.go",
+    "internal/ui/netdiag/path_run.go",
+    "internal/ui/netdiag/path_run_test.go",
+    "internal/ui/netdiag/path_source_flow_test.go",
+    "internal/ui/netdiag/path_steps.go",
+    "internal/ui/netdiag/path_view.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/eb/35f1f73a52/0/metadata.json",
+      "transcript": "/eb/35f1f73a52/0/full.jsonl",
+      "compact_transcript": "/eb/35f1f73a52/0/transcript.jsonl",
+      "content_hash": "/eb/35f1f73a52/0/content_hash.txt",
+      "prompt": "/eb/35f1f73a52/0/prompt.txt"
+    }
+  ],
+  "redaction": {
+    "replacements": 0,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 0,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
