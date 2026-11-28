@@ -1,0 +1,46 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "c0f540f7574d",
+  "strategy": "manual-commit",
+  "branch": "feat/oc-26-launch-refusal",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/c0/f540f7574d/0/metadata.json",
+      "transcript": "/c0/f540f7574d/0/full.jsonl",
+      "compact_transcript": "/c0/f540f7574d/0/transcript.jsonl",
+      "content_hash": "/c0/f540f7574d/0/content_hash.txt",
+      "prompt": "/c0/f540f7574d/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 22,
+    "cache_creation_tokens": 15733,
+    "cache_read_tokens": 3819111,
+    "output_tokens": 7366,
+    "api_call_count": 7,
+    "subagent_tokens": {
+      "input_tokens": 118,
+      "cache_creation_tokens": 505724,
+      "cache_read_tokens": 6906601,
+      "output_tokens": 67080,
+      "api_call_count": 57
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 533,
+    "layers": {
+      "betterleaks": 98,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 308,
+      "credentialed_uri": 17,
+      "entropy": 52,
+      "key_context": 72,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
