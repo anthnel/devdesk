@@ -144,16 +144,33 @@ func Printable(s string) string {
 // the list is the whole of it, the items it does not show included. It never says
 // "all". Names go through Printable.
 func RemovalPreview(what string, items []string) string {
+	return RemovalPreviewWarning(what, items, "")
+}
+
+// RemovalPreviewWarning is RemovalPreview with one more sentence for what the removal
+// costs (OC-28: `Their data cannot be recovered.`), on a line of its own after the
+// items and before the closing statement, whether or not some items are hidden. An
+// empty warning gives exactly RemovalPreview. The warning is written by the caller, not
+// by the engine, so it is not passed through Printable.
+func RemovalPreviewWarning(what string, items []string, warning string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Remove these %d %s?\n\n", len(items), what)
 	shown := min(len(items), removalPreviewItems)
 	for _, item := range items[:shown] {
 		fmt.Fprintf(&b, "%s\n", Printable(item))
 	}
-	if hidden := len(items) - shown; hidden > 0 {
-		fmt.Fprintf(&b, "and %d more (not shown)\n\nThese %d will be removed, including the %d not shown.", hidden, len(items), hidden)
+	hidden := len(items) - shown
+	if hidden > 0 {
+		fmt.Fprintf(&b, "and %d more (not shown)\n", hidden)
+	}
+	b.WriteString("\n")
+	if warning != "" {
+		b.WriteString(warning + "\n\n")
+	}
+	if hidden > 0 {
+		fmt.Fprintf(&b, "These %d will be removed, including the %d not shown.", len(items), hidden)
 	} else {
-		b.WriteString("\nExactly the items listed above will be removed.")
+		b.WriteString("Exactly the items listed above will be removed.")
 	}
 	return b.String()
 }

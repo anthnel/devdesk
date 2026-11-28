@@ -134,6 +134,11 @@ func (m Model) handleVolumePruneUsers(msg VolumePruneUsersMsg) (tea.Model, tea.C
 		return m, m.footer.Info(sharedcomponents.NothingToPrune)
 	}
 	m.pendingAction = "prune-volumes"
-	m.confirmModal = sharedcomponents.NewConfirmModal("Prune Volumes", sharedcomponents.RemovalPreview("unused volumes", m.pruneTargets))
+	labels := make([]string, len(m.pruneTargets))
+	for i, name := range m.pruneTargets {
+		labels[i] = volumePreviewLabel(name) // the display only: pruneTargets keeps the full names
+	}
+	m.confirmModal = sharedcomponents.NewConfirmModal("Prune Volumes",
+		sharedcomponents.RemovalPreviewWarning("unused volumes", labels, volumeDataWarning))
 	return m, nil
 }

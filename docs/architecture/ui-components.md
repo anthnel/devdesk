@@ -506,7 +506,7 @@ Deliberately outside this:
   Info when everything was removed or gone, Warning when the engine explained a
   refusal, Error when it did not. `RemovalUpTo` adds ` (up to <size>)` after the
   head, for images. A `P` that finds nothing shows `components.NothingToPrune`
-  (Info, no confirmation). The confirmation text is `components.RemovalPreview`.
+  (Info, no confirmation). The confirmation text is `components.RemovalPreview`; `components.RemovalPreviewWarning(what, items, warning)` adds one sentence for what the removal costs on a line of its own, after the items and before the closing statement (an empty warning gives exactly `RemovalPreview`; `P` on Volumes passes `Their data cannot be recovered.`, OC-28).
   `D` on an item that is already gone reads the same way (`1 container already
   gone`, Info). See `network.md`, "Guard F and P".
 
