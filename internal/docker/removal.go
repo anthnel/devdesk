@@ -2,7 +2,6 @@ package docker
 
 import (
 	"errors"
-	"fmt"
 	"regexp"
 	"strings"
 )
@@ -71,35 +70,6 @@ func (r RemovalReport) CountRefused(reason RefusalReason) int {
 		}
 	}
 	return n
-}
-
-// Summary is the one-line outcome the footer shows: `2 removed, 1 not removed
-// (running), 1 already gone`. A part with a zero count is left out.
-func (r RemovalReport) Summary() string {
-	var parts []string
-	if n := r.Count(RemovalRemoved); n > 0 {
-		parts = append(parts, fmt.Sprintf("%d removed", n))
-	}
-	if n := r.Count(RemovalRefused); n > 0 {
-		var why []string
-		if r.CountRefused(ReasonRunning) > 0 {
-			why = append(why, string(ReasonRunning))
-		}
-		if r.CountRefused(ReasonInUse) > 0 {
-			why = append(why, string(ReasonInUse))
-		}
-		if r.CountRefused(ReasonOther) > 0 {
-			why = append(why, "see logs")
-		}
-		parts = append(parts, fmt.Sprintf("%d not removed (%s)", n, strings.Join(why, ", ")))
-	}
-	if n := r.Count(RemovalGone); n > 0 {
-		parts = append(parts, fmt.Sprintf("%d already gone", n))
-	}
-	if len(parts) == 0 {
-		return "Nothing removed"
-	}
-	return strings.Join(parts, ", ")
 }
 
 // SingleRemoval reads the error of one Remove* call the way a batch reads its own, so

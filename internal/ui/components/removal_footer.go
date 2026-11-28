@@ -11,12 +11,105 @@ import (
 	"github.com/anthnel/devdesk/internal/docker"
 )
 
+// ItemKind is what a removal removed, so its bilan can name the type ("3 containers").
+type ItemKind int
+
+const (
+	ItemContainer ItemKind = iota
+	ItemImage
+	ItemVolume
+	ItemNetwork
+)
+
+// NothingToPrune is the Info of a P that found nothing to remove (OC-27 c2, OC-28 c3).
+const NothingToPrune = "Nothing to prune"
+
+// noun is the plural name of what a removal removed, "container" for one.
+func (k ItemKind) noun(n int) string {
+	name := "container"
+	switch k {
+	case ItemImage:
+		name = "image"
+	case ItemVolume:
+		name = "volume"
+	case ItemNetwork:
+		name = "network"
+	}
+	if n != 1 {
+		name += "s"
+	}
+	return name
+}
+
+// RemovalSummary is the one-line bilan of a removal, P or D (OC-27). With r removed,
+// k refused, g already gone and n = r + k + g it reads `Removed n <type>` when
+// everything went, `Removed r of n <type> — <tail>` when part did, and the tail alone
+// (`k <type> could not be removed (running), g already gone`) when nothing did. The tail
+// is `k could not be removed (<reasons>)` then `g already gone`, the reasons being
+// running, in use and see logs, in that order. upTo is a formatted size, shown as
+// "(up to ...)" after the head when something was removed; "" omits it. No word of the
+// engine's text, no target, reaches the sentence.
+func RemovalSummary(kind ItemKind, report docker.RemovalReport, upTo string) string {
+	removed := report.Count(docker.RemovalRemoved)
+	refused := report.Count(docker.RemovalRefused)
+	gone := report.Count(docker.RemovalGone)
+	total := removed + refused + gone
+	if total == 0 {
+		return "Nothing removed"
+	}
+	size := ""
+	if upTo != "" {
+		size = " (up to " + upTo + ")"
+	}
+	if removed == total {
+		return fmt.Sprintf("Removed %d %s%s", removed, kind.noun(removed), size)
+	}
+
+	// Each part of the tail is a count and what it says, so that with nothing removed
+	// the noun can follow the first number.
+	type part struct {
+		n    int
+		text string
+	}
+	var tail []part
+	if refused > 0 {
+		var why []string
+		if report.CountRefused(docker.ReasonRunning) > 0 {
+			why = append(why, string(docker.ReasonRunning))
+		}
+		if report.CountRefused(docker.ReasonInUse) > 0 {
+			why = append(why, string(docker.ReasonInUse))
+		}
+		if report.CountRefused(docker.ReasonOther) > 0 {
+			why = append(why, "see logs")
+		}
+		tail = append(tail, part{refused, fmt.Sprintf("could not be removed (%s)", strings.Join(why, ", "))})
+	}
+	if gone > 0 {
+		tail = append(tail, part{gone, "already gone"})
+	}
+	words := make([]string, len(tail))
+	for i, p := range tail {
+		words[i] = fmt.Sprintf("%d %s", p.n, p.text)
+	}
+	if removed > 0 {
+		return fmt.Sprintf("Removed %d of %d %s%s — %s", removed, total, kind.noun(total), size, strings.Join(words, ", "))
+	}
+	words[0] = fmt.Sprintf("%d %s %s", tail[0].n, kind.noun(tail[0].n), tail[0].text)
+	return strings.Join(words, ", ")
+}
+
 // Removal sets the footer to the outcome of a batch removal (OC-22) and returns its
 // expiry timer. Everything removed or already gone is Info; a refusal the engine
 // explained (running, in use) is a Warning, nothing failed; a refusal DevDesk could
 // not explain is an Error (Rule 128).
-func (f *FooterMessage) Removal(report docker.RemovalReport) tea.Cmd {
-	text := report.Summary()
+func (f *FooterMessage) Removal(kind ItemKind, report docker.RemovalReport) tea.Cmd {
+	return f.RemovalUpTo(kind, report, "")
+}
+
+// RemovalUpTo is Removal with the upper bound of the space the removed images held.
+func (f *FooterMessage) RemovalUpTo(kind ItemKind, report docker.RemovalReport, upTo string) tea.Cmd {
+	text := RemovalSummary(kind, report, upTo)
 	var cmd tea.Cmd
 	switch {
 	case report.CountRefused(docker.ReasonOther) > 0:

@@ -44,9 +44,11 @@ type engineTab struct {
 	fetch   func() tea.Cmd
 	errOf   func(tea.Msg) error
 	rows    func(Model) int
-	header  string  // a column title of its table
-	listed  tea.Msg // a list that succeeds
-	rowName string  // a row of that list, as it is drawn
+	header  string              // a column title of its table
+	listed  tea.Msg             // a list that succeeds
+	rowName string              // a row of that list, as it is drawn
+	kind    components.ItemKind // what a removal on this tab removed (OC-27)
+	noun    string              // the same, singular, as the bilan says it
 }
 
 func engineTabs() []engineTab {
@@ -57,6 +59,7 @@ func engineTabs() []engineTab {
 			errOf:  func(m tea.Msg) error { return m.(ImagesListMsg).Err },
 			rows:   func(m Model) int { return max(len(m.imageTable.Items()), len(m.images)) },
 			header: "Name", listed: ImagesListMsg{Images: imageFixtures()}, rowName: "cache",
+			kind: components.ItemImage, noun: "image",
 		},
 		{
 			name: "networks", presses: 1, verb: []string{"network", "ls"}, generic: "Failed to load networks — check logs",
@@ -64,6 +67,7 @@ func engineTabs() []engineTab {
 			errOf:  func(m tea.Msg) error { return m.(NetworksListMsg).Err },
 			rows:   func(m Model) int { return len(m.networkTable.Items()) },
 			header: "Driver", listed: NetworksListMsg{Networks: networkFixtures()}, rowName: "devdesk",
+			kind: components.ItemNetwork, noun: "network",
 		},
 		{
 			name: "volumes", presses: 2, verb: []string{"volume", "ls"}, generic: "Failed to load volumes — check logs",
@@ -71,6 +75,7 @@ func engineTabs() []engineTab {
 			errOf:  func(m tea.Msg) error { return m.(VolumesListMsg).Err },
 			rows:   func(m Model) int { return len(m.volumeTable.Items()) },
 			header: "Mountpoint", listed: VolumesListMsg{Volumes: volumeFixtures()}, rowName: "pgdata",
+			kind: components.ItemVolume, noun: "volume",
 		},
 	}
 }
@@ -305,10 +310,10 @@ func TestARemovalBilanSurvivesTheEngineComingBack(t *testing.T) {
 			probe := probesUnreachable[0]
 			answerWith(t, probe, tab.verb...)
 			m := tab.onTab(t, newTestModel(t))
-			m.footer.Removal(report) // the timer is not run
+			m.footer.Removal(tab.kind, report) // the timer is not run
 			bilan := m.footer.Text()
-			if bilan == "" || bilan != report.Summary() {
-				t.Fatalf("setup: the footer holds %q, want the bilan %q", bilan, report.Summary())
+			if want := "Removed 1 " + tab.noun; bilan != want {
+				t.Fatalf("setup: the footer holds %q, want the bilan %q", bilan, want)
 			}
 
 			m = feed(t, m, tab.unavailableList(t, docker.EngineUnreachable))
@@ -736,10 +741,10 @@ func TestPruneWithTheEngineAwayOpensNoConfirmation(t *testing.T) {
 func TestANetworksListKeepsTheBilanOfAnotherTab(t *testing.T) {
 	report := docker.RemovalReport{{Target: "ddd4444", Status: docker.RemovalRemoved}}
 	m := loadedModel(t)
-	m.footer.Removal(report) // the timer is not run
+	m.footer.Removal(components.ItemImage, report) // the timer is not run
 	bilan := m.footer.Text()
-	if bilan == "" || bilan != report.Summary() {
-		t.Fatalf("setup: the footer holds %q, want the bilan %q", bilan, report.Summary())
+	if bilan != "Removed 1 image" {
+		t.Fatalf("setup: the footer holds %q, want the bilan %q", bilan, "Removed 1 image")
 	}
 
 	m = feed(t, m, NetworksListMsg{Networks: networkFixtures()})

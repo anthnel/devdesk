@@ -40,8 +40,9 @@ import (
 //     level Error).
 //   - Whatever changes after the preview (a refreshed list, a new unused item, a
 //     container that starts and uses a volume) does not change the list. The
-//     engine refuses what is in use now, nothing is forced, and the footer says
-//     `<N> removed`, `<M> not removed` and why (`in use`).
+//     engine refuses what is in use now, nothing is forced, and the footer says it
+//     in the one grammar of OC-27 (components.RemovalSummary), compared for
+//     equality: `Removed 1 of 2 images — 1 could not be removed (in use)`.
 //
 // The engine is the test binary answering as docker or podman (fakecli, strict).
 // The refusals of something in use are the recorded fixtures images/rmi-used and
@@ -362,7 +363,9 @@ func TestPruneImagesRemovesEachDanglingImageByIDAndNeverPrunes(t *testing.T) {
 		m = confirmYes(t, m)
 
 		wantArgv(t, fake, []string{"rmi"}, imgDangle1, imgDangle2)
-		footerIs(t, m, sharedcomponents.LevelInfo, "2 removed")
+		// The fixture images carry no size, so the bilan has none (OC-27: a size only when
+		// the size of every removed image was read).
+		footerIsExactly(t, m, sharedcomponents.LevelInfo, "Removed 2 images")
 	})
 }
 
@@ -377,7 +380,7 @@ func TestPruneImagesWithNothingDanglingOpensNoConfirmation(t *testing.T) {
 		if m.confirmModal != nil {
 			t.Error("P opened a confirmation with nothing to remove")
 		}
-		footerIs(t, m, sharedcomponents.LevelInfo)
+		footerIsExactly(t, m, sharedcomponents.LevelInfo, "Nothing to prune")
 		if !m.footer.IsSet() {
 			t.Error("P with nothing to remove said nothing")
 		}
@@ -419,7 +422,7 @@ func TestAnImageThatBecomesUsedAfterThePreviewIsRefusedNotForced(t *testing.T) {
 				m = confirmYes(t, m)
 
 				wantArgv(t, fake, []string{"rmi"}, imgDangle1, imgDangle2)
-				footerIs(t, m, sharedcomponents.LevelWarning, "1 removed", "1 not removed", "in use")
+				footerIsExactly(t, m, sharedcomponents.LevelWarning, "Removed 1 of 2 images — 1 could not be removed (in use)")
 			})
 		}
 	})
@@ -435,8 +438,8 @@ func TestAnImageAlreadyGoneIsInformationNotAnError(t *testing.T) {
 		m = confirmYes(t, m)
 
 		wantArgv(t, fake, []string{"rmi"}, imgDangle1, imgDangle2)
-		footerIs(t, m, sharedcomponents.LevelInfo, "1 removed", "1 already gone")
-		if strings.Contains(strings.ToLower(m.footer.Text()), "not removed") {
+		footerIsExactly(t, m, sharedcomponents.LevelInfo, "Removed 1 of 2 images — 1 already gone")
+		if strings.Contains(strings.ToLower(m.footer.Text()), "could not") {
 			t.Errorf("footer = %q: an image that is already gone is not a failure", m.footer.Text())
 		}
 	})
@@ -457,7 +460,7 @@ func TestDeletingAnImageAlreadyGoneIsInformation(t *testing.T) {
 		if len(calls) != 1 || len(calls[0]) != 2 || calls[0][0] != "rmi" {
 			t.Errorf("destructive calls = %q, want exactly one bare `rmi <id>`", calls)
 		}
-		footerIs(t, m, sharedcomponents.LevelInfo, "already gone")
+		footerIsExactly(t, m, sharedcomponents.LevelInfo, "1 image already gone")
 	})
 }
 
@@ -479,7 +482,7 @@ func TestPruneVolumesRemovesOnlyTheUnusedOnesByNameAndNeverPrunes(t *testing.T) 
 		m = confirmYes(t, m)
 
 		wantArgv(t, fake, []string{"volume", "rm"}, "scratch", "spare")
-		footerIs(t, m, sharedcomponents.LevelInfo, "2 removed")
+		footerIsExactly(t, m, sharedcomponents.LevelInfo, "Removed 2 volumes")
 
 		// Criterion 2: the whole question cost one `ps -a` and one grouped
 		// `inspect` of every container, and never a call per volume.
@@ -524,7 +527,7 @@ func TestPruneVolumesWithEveryVolumeInUseOpensNoConfirmation(t *testing.T) {
 		if m.confirmModal != nil {
 			t.Error("P opened a confirmation although every volume is used")
 		}
-		footerIs(t, m, sharedcomponents.LevelInfo)
+		footerIsExactly(t, m, sharedcomponents.LevelInfo, "Nothing to prune")
 		if calls := destructive(fake); len(calls) != 0 {
 			t.Errorf("ran %q although every volume is used", calls)
 		}
@@ -596,7 +599,7 @@ func TestAVolumeThatBecomesUsedAfterThePreviewIsRefusedNotForced(t *testing.T) {
 				m = confirmYes(t, m)
 
 				wantArgv(t, fake, []string{"volume", "rm"}, "scratch", "spare")
-				footerIs(t, m, sharedcomponents.LevelWarning, "1 removed", "1 not removed", "in use")
+				footerIsExactly(t, m, sharedcomponents.LevelWarning, "Removed 1 of 2 volumes — 1 could not be removed (in use)")
 			})
 		}
 	})
@@ -612,7 +615,7 @@ func TestAVolumeAlreadyGoneIsInformationNotAnError(t *testing.T) {
 		m = confirmYes(t, m)
 
 		wantArgv(t, fake, []string{"volume", "rm"}, "scratch", "spare")
-		footerIs(t, m, sharedcomponents.LevelInfo, "1 removed", "1 already gone")
+		footerIsExactly(t, m, sharedcomponents.LevelInfo, "Removed 1 of 2 volumes — 1 already gone")
 	})
 }
 
@@ -631,7 +634,7 @@ func TestDeletingAVolumeAlreadyGoneIsInformation(t *testing.T) {
 		if len(calls) != 1 || len(calls[0]) != 3 || calls[0][0] != "volume" || calls[0][1] != "rm" {
 			t.Errorf("destructive calls = %q, want exactly one bare `volume rm <name>`", calls)
 		}
-		footerIs(t, m, sharedcomponents.LevelInfo, "already gone")
+		footerIsExactly(t, m, sharedcomponents.LevelInfo, "1 volume already gone")
 	})
 }
 

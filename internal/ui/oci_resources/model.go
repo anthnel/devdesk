@@ -131,6 +131,10 @@ type Model struct {
 	// the images or the names of the volumes the user was shown. Confirming removes
 	// these and nothing else (OC-22, DEVDESK-820).
 	pruneTargets []string
+	// pruneSizes is the content size, in bytes, of each of pruneTargets when the
+	// confirmation opened (image prune only). The bilan sums the removed ones as an
+	// upper bound (OC-27, DEVDESK-825).
+	pruneSizes map[string]int64
 	// usage is the last snapshot of who uses which image, volume and network, read with
 	// the lists (OC-25, DEVDESK-823). The zero value is "never read": every question to
 	// it answers known == false, and so does the one a failed read leaves. `D` reads it

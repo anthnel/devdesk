@@ -260,10 +260,10 @@ func TestARemovalBilanSurvivesTheEngineComingBack(t *testing.T) {
 	answerWith(t, probe, "ps")
 
 	m := newTestModel(t)
-	m.footer.Removal(report) // the timer is not run
+	m.footer.Removal(components.ItemContainer, report) // the timer is not run
 	bilan := m.footer.Text()
-	if bilan == "" || bilan != report.Summary() {
-		t.Fatalf("setup: the footer holds %q, want the bilan %q", bilan, report.Summary())
+	if bilan != "Removed 1 container" {
+		t.Fatalf("setup: the footer holds %q, want the bilan %q", bilan, "Removed 1 container")
 	}
 
 	m = feed(t, m, listedUnavailable(t, docker.EngineUnreachable))
@@ -290,9 +290,9 @@ func TestTheEngineStateAppearsWhenTheBilanExpires(t *testing.T) {
 	answerWith(t, probe, "ps")
 
 	m := newTestModel(t)
-	m.footer.Removal(report)
+	m.footer.Removal(components.ItemContainer, report)
 	m = feed(t, m, listedUnavailable(t, docker.EnginePermissionDenied))
-	if shown := ansi.Strip(m.RenderFooter(160)); !strings.Contains(shown, report.Summary()) || strings.Contains(shown, probe.want) {
+	if shown := ansi.Strip(m.RenderFooter(160)); !strings.Contains(shown, "Removed 1 container") || strings.Contains(shown, probe.want) {
 		t.Fatalf("the footer is %q, want the bilan alone while it lasts", strings.TrimSpace(shown))
 	}
 

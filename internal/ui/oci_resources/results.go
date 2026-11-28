@@ -147,7 +147,7 @@ func (m Model) handleImageAction(msg ImageActionMsg) (tea.Model, tea.Cmd) {
 			// `D` reads like `P`: an image already gone is an information, one a
 			// container uses a refusal that says why (OC-22).
 			cmd := m.readUsageAfterChange()
-			return m, tea.Batch(m.footer.Removal(docker.SingleRemoval(msg.ID, msg.Err)), fetchImages(), cmd)
+			return m, tea.Batch(m.footer.Removal(sharedcomponents.ItemImage, docker.SingleRemoval(msg.ID, msg.Err)), fetchImages(), cmd)
 		}
 		if m.imagesDown.Observe(msg.Err) {
 			return m, nil
@@ -164,9 +164,15 @@ func (m Model) handleImageAction(msg ImageActionMsg) (tea.Model, tea.Cmd) {
 func (m Model) handlePruneComplete(msg PruneCompleteMsg) (tea.Model, tea.Cmd) {
 	m.pruning = ""
 	m.pruneTargets = nil
+	sizes := m.pruneSizes
+	m.pruneSizes = nil
 	logNotRemoved("images", msg.Report)
 	cmd := m.readUsageAfterChange()
-	return m, tea.Batch(m.footer.Removal(msg.Report), fetchImages(), cmd)
+	upTo := ""
+	if n, ok := prunedUpTo(msg.Report, sizes); ok {
+		upTo = formatBytes(n)
+	}
+	return m, tea.Batch(m.footer.RemovalUpTo(sharedcomponents.ItemImage, msg.Report, upTo), fetchImages(), cmd)
 }
 
 // logNotRemoved logs what a batch did not remove, one line each.
@@ -174,7 +180,7 @@ func logNotRemoved(what string, report docker.RemovalReport) {
 	for _, r := range report {
 		switch r.Status {
 		case docker.RemovalRefused:
-			log.Printf("ERROR [oci_resources] prune %s: %q refused (%s): %q", what, r.Target, r.Reason, r.Err.Error())
+			log.Printf("ERROR [oci_resources] prune %s: %q refused (%s): %q", what, r.Target, r.Reason, docker.LogText(r.Err))
 		case docker.RemovalGone:
 			log.Printf("INFO [oci_resources] prune %s: %q was already gone", what, r.Target)
 		}
@@ -211,7 +217,7 @@ func (m Model) handleNetworkAction(msg NetworkActionMsg) (tea.Model, tea.Cmd) {
 			// `D` reads like `P` (OC-22, OC-25): already gone is an information, a
 			// network a container uses a refusal that says so, in the fixed words.
 			cmd := m.readUsageAfterChange()
-			return m, tea.Batch(m.footer.Removal(networkRemoval(msg.ID, msg.Err)), fetchNetworks(), cmd)
+			return m, tea.Batch(m.footer.Removal(sharedcomponents.ItemNetwork, networkRemoval(msg.ID, msg.Err)), fetchNetworks(), cmd)
 		}
 		if m.networksDown.Observe(msg.Err) {
 			return m, nil
@@ -265,7 +271,7 @@ func (m Model) handleVolumeAction(msg VolumeActionMsg) (tea.Model, tea.Cmd) {
 		log.Printf("ERROR [oci_resources] volume %s: %s", msg.Action, docker.LogText(msg.Err))
 		if msg.Action == "remove" {
 			cmd := m.readUsageAfterChange()
-			return m, tea.Batch(m.footer.Removal(docker.SingleRemoval(msg.Name, msg.Err)), fetchVolumes(), cmd)
+			return m, tea.Batch(m.footer.Removal(sharedcomponents.ItemVolume, docker.SingleRemoval(msg.Name, msg.Err)), fetchVolumes(), cmd)
 		}
 		if m.volumesDown.Observe(msg.Err) {
 			return m, nil
@@ -283,7 +289,7 @@ func (m Model) handleVolumePruneComplete(msg VolumePruneCompleteMsg) (tea.Model,
 	m.pruneTargets = nil
 	logNotRemoved("volumes", msg.Report)
 	cmd := m.readUsageAfterChange()
-	return m, tea.Batch(m.footer.Removal(msg.Report), fetchVolumes(), cmd)
+	return m, tea.Batch(m.footer.Removal(sharedcomponents.ItemVolume, msg.Report), fetchVolumes(), cmd)
 }
 
 // imagesRefusal is the reason an agent's pending request is refused with when the

@@ -34,13 +34,15 @@ import (
 //     preview and the confirmation changes nothing about the list.
 //   - The outcome is a structured docker.RemovalReport (the message that carries
 //     it is the view's own; what these tests read is the engine journal and the
-//     footer), and the footer says it: `<N> removed`, then, when some were not,
-//     `<M> not removed` and why, then `<K> already gone`. All removed or gone is
-//     level Info; a refusal the engine explains (running, in use) is a Warning; an
-//     unexplained failure is an Error (Rule 128).
+//     footer), and the footer says it in the one grammar of OC-27 (DEVDESK-825,
+//     components.RemovalSummary): `Removed 3 containers`, then, when some were
+//     not, `Removed 2 of 3 containers — 1 could not be removed (running)` and
+//     `, 1 already gone`. All removed or gone is level Info; a refusal the engine
+//     explains (running, in use) is a Warning; an unexplained failure is an Error
+//     (Rule 128). The footers are compared for equality: a Contains would stay
+//     green on a sentence that only happens to hold the words.
 //
-// The modal that shows the list (OC-27) and the detailed outcome (OC-28) are not
-// part of this story: nothing here reads the text of the modal.
+// The text of the modal is read by prune_bilan_test.go (OC-27).
 //
 // The engine is the test binary answering as docker or podman (fakecli, strict:
 // an argv no exchange declares fails the test). The refusals of a running
@@ -259,7 +261,7 @@ func TestPruneRemovesEachStoppedContainerByIDAndNeverPrunes(t *testing.T) {
 				m = confirm(t, m)
 
 				wantRemoved(t, fake, idAPI, idZombie, idFresh)
-				footerIs(t, m, sharedcomponents.LevelInfo, "3 removed")
+				footerIsExactly(t, m, sharedcomponents.LevelInfo, "Removed 3 containers")
 			})
 		})
 	}
@@ -287,7 +289,7 @@ func TestPruneLeavesEveryOtherStateAlone(t *testing.T) {
 }
 
 // Nothing stopped: no confirmation to answer, nothing to run, and the footer says
-// there was nothing to remove (it is information, not an error).
+// `Nothing to prune` (it is information, not an error; OC-27 criterion 2).
 func TestPruneWithNothingStoppedOpensNoConfirmation(t *testing.T) {
 	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
 		fake := installEngine(t, shape)
@@ -303,7 +305,7 @@ func TestPruneWithNothingStoppedOpensNoConfirmation(t *testing.T) {
 		if !m.footer.IsSet() {
 			t.Error("P with nothing to remove said nothing")
 		}
-		footerIs(t, m, sharedcomponents.LevelInfo)
+		footerIsExactly(t, m, sharedcomponents.LevelInfo, "Nothing to prune")
 		if calls := destructiveCalls(fake); len(calls) != 0 {
 			t.Errorf("ran %q with nothing to remove", calls)
 		}
@@ -383,7 +385,7 @@ func TestAContainerThatStartsAfterThePreviewIsRefusedNotForced(t *testing.T) {
 				if attempts != 1 {
 					t.Errorf("the container that started was asked about %d times, want once and never again with a force option", attempts)
 				}
-				footerIs(t, m, sharedcomponents.LevelWarning, "2 removed", "1 not removed", "running")
+				footerIsExactly(t, m, sharedcomponents.LevelWarning, "Removed 2 of 3 containers — 1 could not be removed (running)")
 			})
 		}
 	})
@@ -401,8 +403,8 @@ func TestAContainerAlreadyGoneIsInformationNotAnError(t *testing.T) {
 		m = confirm(t, m)
 
 		wantRemoved(t, fake, idAPI, idZombie, idFresh)
-		footerIs(t, m, sharedcomponents.LevelInfo, "2 removed", "1 already gone")
-		if strings.Contains(strings.ToLower(m.footer.Text()), "not removed") || strings.Contains(strings.ToLower(m.footer.Text()), "fail") {
+		footerIsExactly(t, m, sharedcomponents.LevelInfo, "Removed 2 of 3 containers — 1 already gone")
+		if strings.Contains(strings.ToLower(m.footer.Text()), "could not") || strings.Contains(strings.ToLower(m.footer.Text()), "fail") {
 			t.Errorf("footer = %q: a container that is already gone is not a failure", m.footer.Text())
 		}
 	})
@@ -418,7 +420,7 @@ func TestAnUnexplainedFailureIsStillAnError(t *testing.T) {
 
 		m = confirm(t, m)
 
-		footerIs(t, m, sharedcomponents.LevelError, "2 removed", "1 not removed")
+		footerIsExactly(t, m, sharedcomponents.LevelError, "Removed 2 of 3 containers — 1 could not be removed (see logs)")
 		if strings.Contains(strings.ToLower(m.footer.Text()), "already gone") {
 			t.Errorf("footer = %q: a refused connection is not an item that is already gone", m.footer.Text())
 		}
@@ -442,7 +444,7 @@ func TestDeletingAContainerAlreadyGoneIsInformation(t *testing.T) {
 		if calls := destructiveCalls(fake); len(calls) != 1 || !slices.Equal(calls[0], []string{"rm", idAPI}) {
 			t.Errorf("destructive calls = %q, want exactly [rm %s]", calls, idAPI)
 		}
-		footerIs(t, m, sharedcomponents.LevelInfo, "already gone")
+		footerIsExactly(t, m, sharedcomponents.LevelInfo, "1 container already gone")
 		if m.containerTable.IsBusy(idAPI) {
 			t.Error("the row is still marked busy after the engine answered")
 		}

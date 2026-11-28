@@ -98,6 +98,13 @@ decided together and fixed in one pass; see [§1.2](#12-the-five-parked-defects)
 
 ### 1.1 Fixed
 
+**D189 — DEVDESK-825 (OC-27): one bilan grammar for `D` and `P`, its text lives in `components`, and the size of removed images is the sum of the frozen `Image.Size` of those removed, left out when any term is missing. Decided (architect, 2026-11-28; the user can overrule).**
+
+1. **One grammar, the type named.** `components.RemovalSummary(kind, report, upTo)`: `Removed N <type>`, `Removed r of n <type> — k could not be removed (reasons), g already gone`, and with nothing removed the tail alone, the noun after the first number (`1 network could not be removed (in use)`). Reasons in the order `running`, `in use`, `see logs`; levels unchanged from OC-22. Rejected: two grammars (one for `D`, one for `P`): two sentences for the same fact. `docker.RemovalReport.Summary()` is removed: the text is the interface's.
+2. **`Nothing to prune`** (`components.NothingToPrune`) replaces the three "No ... to remove" sentences: Info, no confirmation.
+3. **The size is a bound, not a measure.** `Image.Size` (`image inspect`, by ID) summed over the images actually removed, frozen when the confirmation opens, shown as ` (up to <size>)` only when every removed image has a size above zero; never "freed" (`docs/measurements/2026-11-28-image-size-vs-freed.md`: the sum exceeds the space freed because shared layers stay). `UniqueSize` is not usable (the `<none>:<none>` join of `system df -v`). Not measured with the containerd snapshotter.
+4. **Plane:** DEVDESK-825. **Sources:** `.claude/plans/DEVDESK-824-plan.md`, `docs/architecture/network.md` "Guard F and P".
+
 **D188 — DEVDESK-823 (OC-25): which containers use an image, a volume or a network is one snapshot read with the lists (two engine calls), joined on the IDs and names the measurements allow, and "unknown" is never "unused"; `Stop and delete` is `StopContainer` then `RemoveContainer`. Decided (architect, 2026-11-28; the user can overrule).**
 
 1. **One snapshot, not a read at the key press.** `docker.ListContainerUsage` is the two calls of OC-22's `ListVolumeUsers` (`ps -a -q --no-trunc`, one grouped `inspect`), decoding also `Image` and `NetworkSettings.Networks`. Criteria 2 to 4 say `D` calls the engine for nothing, so the data is read before; a snapshot up to one refresh old is covered by criterion 5 (the engine still refuses). Rejected: a read at the key press (contradicts the criterion, three different reads, a pending state), and `ps --format` (a typed reference, truncated mount names).
