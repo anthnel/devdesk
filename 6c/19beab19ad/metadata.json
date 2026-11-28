@@ -14,21 +14,6 @@
       "prompt": "/6c/19beab19ad/0/prompt.txt"
     }
   ],
-  "token_usage": {
-    "input_tokens": 26,
-    "cache_creation_tokens": 18675,
-    "cache_read_tokens": 3568052,
-    "output_tokens": 8166,
-    "api_call_count": 9,
-    "subagent_tokens": {
-      "input_tokens": 114,
-      "cache_creation_tokens": 480620,
-      "cache_read_tokens": 8040587,
-      "output_tokens": 56192,
-      "api_call_count": 55
-    },
-    "subagent_tokens_complete": true
-  },
   "redaction": {
     "replacements": 504,
     "layers": {
