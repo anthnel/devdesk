@@ -1,0 +1,7 @@
+{
+  "tool_use_id": "toolu_01XAAoQccCxGYUxri6EA7WpS",
+  "agent_id": "aa956834e946816ff",
+  "subagent_type": "dev-team:debugger",
+  "task_description": "Diagnose oci_resources CI timeout",
+  "started_at": "2026-11-28T17:18:44.969157098+01:00"
+}
