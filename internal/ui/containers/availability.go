@@ -2,6 +2,9 @@ package containers
 
 import (
 	"fmt"
+	"log"
+
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/anthnel/devdesk/internal/docker"
 	"github.com/anthnel/devdesk/internal/engine"
@@ -116,4 +119,63 @@ func (m Model) lifecycle() shortcut.Availability {
 		return shortcut.Unavailable(reason)
 	}
 	return shortcut.Availability{}
+}
+
+// The reasons of `T`, `Space` and the keys that act on a row (OC-31, DEVDESK-829), written once
+// so the header, the footer and the tests cannot drift apart (Rule 130, Rule 129: English US).
+// reasonShellNeedsRunning is the sentence the criterion fixes; reasonPauseNeedsRunning is
+// PROPOSED wording (the criterion only says that the pause needs a running container), to be
+// confirmed by the product owner.
+const (
+	reasonShellNeedsRunning = "Shell needs a running container"
+	reasonPauseNeedsRunning = "Pause needs a running container"
+)
+
+// shell is `T`'s availability for the selected row, read by GetShortcuts and by the `T` handler
+// (one computation, Rule 130). A shell opens in a running container only. A detection already
+// running is NOT a cause: `T` stays enabled and pressing it says "Already opening a shell".
+func (m Model) shell() shortcut.Availability {
+	c := m.getSelectedContainer()
+	if c == nil {
+		return shortcut.Unavailable(reasonNoContainer)
+	}
+	if c.State != "running" {
+		return shortcut.Unavailable(reasonShellNeedsRunning)
+	}
+	return shortcut.Availability{}
+}
+
+// pause is `Space`'s availability for the selected row, read by GetShortcuts and by the `Space`
+// handler. It pauses a running container and resumes a paused one: the two states where `K`
+// offers Pause or Resume. A row with an action already running is NOT a cause (busyMessage).
+func (m Model) pause() shortcut.Availability {
+	c := m.getSelectedContainer()
+	if c == nil {
+		return shortcut.Unavailable(reasonNoContainer)
+	}
+	if c.State != "running" && c.State != "paused" {
+		return shortcut.Unavailable(reasonPauseNeedsRunning)
+	}
+	return shortcut.Availability{}
+}
+
+// needsRow is the availability of `D`, `L`, `J` and `enter`: they act on the selected row, in
+// whatever state it is (the logs and the inspect of a stopped container stay readable), and
+// say so when there is none.
+func (m Model) needsRow() shortcut.Availability {
+	if m.getSelectedContainer() == nil {
+		return shortcut.Unavailable(reasonNoContainer)
+	}
+	return shortcut.Availability{}
+}
+
+// refuse is what a greyed key does when it is pressed: it logs the refusal and says the reason
+// in the footer at level Warn, with the footer's timer (Rule 128, Rule 130). It reports whether
+// the key was refused.
+func (m *Model) refuse(key string, a shortcut.Availability) (tea.Cmd, bool) {
+	if a.Enabled() {
+		return nil, false
+	}
+	log.Printf("INFO [containers] %s: refused: %s", key, sharedcomponents.Printable(a.Reason))
+	return m.footer.Warn(a.Reason), true
 }
