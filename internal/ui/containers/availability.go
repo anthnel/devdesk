@@ -63,6 +63,11 @@ const (
 	msgStateChanged   = "'%s' is now %s — nothing was done"
 )
 
+// reasonTerminalNotDetected is the Warn footer line when T finds no terminal emulator to open
+// the shell in while app.terminal_new_window is on. It names the key that was pressed and the
+// setting that turns the window off.
+const reasonTerminalNotDetected = "Terminal not detected for T — turn off app.terminal_new_window for an in-place shell"
+
 // lifecycleByState is the matrix state -> actions, in button order. Every action offered here
 // does something on the state (measured 2026-11-28, docs/measurements/2026-11-28-container-lifecycle.md):
 // `start` of a running container and `stop` of an exited or created one exit 0 and change

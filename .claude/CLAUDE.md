@@ -465,6 +465,14 @@ and refused by `NewReplay`. Exception lists, exported and kept by hand, each ent
 `MachineIdentities` is seen only through the deny list, a local network in `172.17.x` passes, the short lab term `dd` has strict
 boundaries (and still matches the command `dd`), `GPG_KEY` is allowed by name. See `docs/architecture/network.md`, "Recorded fixtures".
 
+**Help text and keys (DEVDESK-830, OC-32, Rule 114).** A `GetHelpContent` cites only keys that are bound to an action of the view:
+`testutil.AssertHelpKeysAreBound` (`internal/ui/testutil/helpkeys.go`) reads every key the help names (binding labels with their
+`(Tab)` qualifier, quoted keys, ctrl chords, `Press X`, bare key words in section bodies) and fails on one that is neither advertised
+by `GetShortcuts` nor does anything when sent to the view in the state the help gives (`HelpCheck`, `HelpState`). Containers, OCI and
+the viewer have one (`help_keys_test.go` of each package); a new view with a help adds its own. A key spelled `k`, `j`, `l` or `h` as
+an alias of an arrow is cited only if the table acts on it (none does). The footer after `T` is `reasonTerminalNotDetected`
+(`internal/ui/containers/availability.go`), never `[s]`. See `docs/architecture/app-shell.md`, "The `?` help cites only keys the view acts on".
+
 **Test input and colour (DEVDESK-199).** Build keys only through
 `internal/ui/testutil` (`Key`, `Keys`, `Type`, `Paste`, `Text`, `IsText`), never a
 literal `tea.KeyPressMsg` or `tea.Key*`. `Key` returns a

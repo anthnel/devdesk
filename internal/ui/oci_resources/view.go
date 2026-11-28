@@ -618,15 +618,14 @@ func (m Model) GetHelpContent() help.Content {
 
 	return help.Content{
 		Title:       "OCI Resources",
-		Description: "This view manages the local OCI resources " + engTitle + " holds: Images (with CVE scanning), Networks, Volumes, and Registries. Use Tab/Shift+Tab to switch between tabs.",
+		Description: "This view manages the local OCI resources " + engTitle + " holds: Images (with CVE scanning), Networks, Volumes, and Registries. Use Tab to switch between tabs.",
 		KeyBindings: []help.KeyBinding{
-			{Key: "tab / shift+tab", Description: "Switch between Images, Networks, Volumes, and Registries tabs"},
+			{Key: "tab", Description: "Switch between Images, Networks, Volumes, and Registries tabs"},
 			{Key: "enter (Images)", Description: "View scan details for the selected image (loads from cache; falls back to scan if not yet scanned)"},
 			{Key: "N (Images)", Description: "Launch a container from the selected image — a launch that mounts a sensitive part of the host (the root, /etc, your home, ~/.ssh, ~/.devdesk, the engine socket) or that uses the host network asks first, Cancel by default"},
 			{Key: "S (Images)", Description: "Launch a scan for the selected image"},
 			{Key: "G (Images)", Description: "Update the selected image to what its Update column shows — the newer patch tag, or the same tag's new build — then remove the image it replaces. Refused while any container, running or stopped, was created from it; the footer names them"},
 			{Key: "A (Images)", Description: "Scan every image. The confirmation carries a checkbox to purge the cached results first — unchecked, only what has never been scanned is scanned"},
-			{Key: "A (Images)", Description: "Scan all unscanned images using config defaults"},
 			{Key: keymap.Delete + " (Images, Networks, Volumes)", Description: "Delete the selected image, network or volume, with a confirmation that names it and removes exactly it, never forced. When a container uses it, stopped ones included, the key is greyed and the footer names the containers (Cannot delete nginx:1.27: used by api, web — delete them first); that is known from a snapshot read with the lists, so pressing it asks the engine nothing. If the snapshot could not be read the key stays active and the engine's own refusal is reported. A network is checked again just before it is removed, because the engine does not refuse a network a stopped container is attached to"},
 			{Key: keymap.Prune + " (Images)", Description: "Remove the dangling images (no tag). The engine is asked which containers were created from each (if it cannot say, nothing is removed) and those are left out; the confirmation lists the rest and removes exactly those, one by one, never forced, so an image that gets used meanwhile is reported as not removed; the footer then says what went (`Removed 2 images (up to 150.3 MB)`, the size being an upper bound of the space the removed images held); nothing to remove says `Nothing to prune` and opens no confirmation"},
 			{Key: keymap.Prune + " (Networks)", Description: "Prune all unused networks (with confirmation)"},
@@ -638,9 +637,9 @@ func (m Model) GetHelpContent() help.Content {
 			{Key: "E (Registries)", Description: "Edit the selected registry"},
 			{Key: "U (Registries)", Description: "Log in or out of the selected registry — the direction follows the Logged column, so there is nothing to get wrong"},
 			{Key: ".", Description: "Cycle sort column (Images tab only)"},
-			{Key: "b (Images)", Description: "Open the multi-registry browser — search tags across all configured registries"},
+			{Key: "B (Images)", Description: "Open the multi-registry browser — search tags across all configured registries"},
 			{Key: "r (Browser tags)", Description: "Cycle the active registry filter (shows tags from one registry at a time)"},
-			{Key: "p (Browser)", Description: "Pull the selected image tag to the local " + engTitle + " store"},
+			{Key: "G (Browser)", Description: "Pull the selected image tag to the local " + engTitle + " store"},
 			{Key: "S (Browser)", Description: "Scan the selected image tag directly via Trivy (no pull required)"},
 			{Key: "enter (Browser tags)", Description: "View CVE details for the selected tag (only when scan results are cached)"},
 			{Key: "esc (Browser)", Description: "Go back to the previous screen in the registry browser"},
@@ -655,8 +654,8 @@ func (m Model) GetHelpContent() help.Content {
 			{Key: "Header (Browser images)", Description: "Below the image count, one line per kind of registry that has something to report: Pending (still searching), Interrupted (search stopped before it answered), Failed (error), Refused (does not support image search), Partial (answer cut at a cap), May omit images (a Nexus proxy or group may not list images it cannot reach right now; \"(no result)\" does not mean the image is absent), No result (answered with nothing), Skipped (catalog not browsed for a one-character query). A long list ends with +N"},
 			{Key: ". (Browser images)", Description: "Cycle the sort: Name, Registry, Stars (most first), each way, then the default order"},
 			{Key: "esc (Browser images)", Description: "Close the filter bar, then clear the confirmed filter, then go back to the search form"},
-			{Key: "↑/k", Description: "Move selection up"},
-			{Key: "↓/j", Description: "Move selection down"},
+			{Key: "↑", Description: "Move selection up"},
+			{Key: "↓", Description: "Move selection down"},
 			{Key: "ctrl+p", Description: "Open command mode"},
 			{Key: "?", Description: "Show this help"},
 		},
@@ -669,8 +668,8 @@ func (m Model) GetHelpContent() help.Content {
 					"Sig: the signature of the content you have — the digest the image was pulled under — checked against your rules (~/.devdesk/trust.yaml) and the built-in ones, in the background when the list loads. A check mark is a proven signature; a dash, no rule covers the image (nothing is asked then); a hammer, built or loaded here, with no published signature to check; an hourglass, a check still running. A red cross is an unexpected identity, or no signature where a rule asks for one; an orange sign, a check that could not run. The column only informs: G is verified when it runs, whatever the cell says.\n" +
 					"With the Misconfiguration category on, a CFG column counts what Trivy found in the Dockerfile instructions baked into the layers, coloured by the worst severity among them; a dash means no misconfiguration stage read the image, which is not a zero.\n" +
 					"Press Enter to view the last scan details (loads from cache; falls back to scan if not yet scanned).\n" +
-					"Press Ctrl+E to launch a container from the selected image (opens a form with pre-filled port mappings from EXPOSE metadata, published on 127.0.0.1).\n" +
-					"Press Ctrl+S to open the Security view for a configured scan.",
+					"Press N to launch a container from the selected image (opens a form with pre-filled port mappings from EXPOSE metadata, published on 127.0.0.1).\n" +
+					"Press S to scan the selected image.",
 			},
 			{
 				Title: "Networks Tab",
@@ -724,7 +723,7 @@ func (m Model) browserSearchEnabled() bool {
 // button; with one it has Search and Open Tags.
 func registryBrowserHelpBody(searchEnabled bool) string {
 	var b strings.Builder
-	b.WriteString("Opened from the Images tab with 'b'. Type a repository name (e.g. nginx or library/nginx), " +
+	b.WriteString("Opened from the Images tab with 'B'. Type a repository name (e.g. nginx or library/nginx), " +
 		"select which registries to search using Space, then ")
 	if searchEnabled {
 		b.WriteString("press Enter in the Repository field, which runs Search. Press down to reach the buttons. " +
