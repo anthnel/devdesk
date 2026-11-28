@@ -251,6 +251,15 @@ func aggregate(metrics map[string]Container, capacity Capacity) Aggregate {
 	return agg
 }
 
+// StartContainer starts a stopped or created container by ID: `start <id>`, nothing else (no
+// attach option: the output is the engine's echo of the ID, never the container's).
+func StartContainer(id string) error {
+	if err := requireContainerID("start", id); err != nil {
+		return err
+	}
+	return mutate(cmdLabel("start"), "start", id)
+}
+
 // StopContainer stops a container by ID
 func StopContainer(id string) error {
 	if err := requireContainerID("stop", id); err != nil {

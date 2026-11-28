@@ -11,6 +11,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/anthnel/devdesk/internal/docker"
+	"github.com/anthnel/devdesk/internal/engine"
 	"github.com/anthnel/devdesk/internal/shared"
 	sharedcomponents "github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/keymap"
@@ -99,6 +100,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case sharedcomponents.ChoiceModalCancelledMsg:
 		m.choiceModal = nil
 		m.deleteTarget = nil
+		m.lifecycleTarget = nil
 		return m, nil
 
 	case ContainerPruneMsg:
@@ -181,7 +183,7 @@ func (m Model) handleNormalKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.clearFilters()
 
 	case keymap.Kill:
-		return m.confirmStopOrRestart()
+		return m.openLifecycleChoice()
 
 	// Space stays unconfirmed, deliberately: pause is reversible and instant,
 	// and a modal seen ten times an hour trains the user to hit y without
@@ -281,69 +283,91 @@ func (m Model) startAction(c *docker.Container, label string, cmd tea.Cmd) (tea.
 	return m, cmd
 }
 
-// confirmStopOrRestart asks which of the two to run, or neither.
+// openLifecycleChoice answers `K`: a modal with the actions that have a meaning for the state
+// of the selected row, or a Warn that says why there is none (never silence, never a modal that
+// offers an action the engine ignores or refuses).
 //
-// Both used to act with no confirmation at all, unlike delete — and with caps
-// lock on, a `k` meant for scrolling stopped the selected container. Restart is
-// the worse of the two, being a stop and a start, so it cuts live connections
-// just the same. The confirmation was needed either way; having it is what
-// makes the second action free and lets `r` go (§3.26).
-func (m Model) confirmStopOrRestart() (tea.Model, tea.Cmd) {
-	c := m.getSelectedContainer()
-	if c == nil {
-		return m, nil
+// Both used to act with no confirmation at all, unlike delete — and with caps lock on, a `k`
+// meant for scrolling stopped the selected container. The confirmation is needed whatever the
+// action: restart cuts live connections just as a stop does.
+//
+// The row and the actions are frozen here: the pick acts on that container, never on the row
+// the cursor reached while the modal was open (the list reloads every 2 s; DEVDESK-952).
+func (m Model) openLifecycleChoice() (tea.Model, tea.Cmd) {
+	if a := m.lifecycle(); !a.Enabled() {
+		log.Printf("INFO [containers] K: refused: %s", sharedcomponents.Printable(a.Reason))
+		return m, m.footer.Warn(a.Reason)
 	}
+	c := m.getSelectedContainer()
 	if m.containerTable.IsBusy(c.ID) {
 		return m, m.footer.Warn(busyMessage)
 	}
+	offered, _ := lifecycleActions(c.State, engine.Current().Name)
+	labels := make([]string, 0, len(offered))
+	for _, a := range offered {
+		labels = append(labels, a.label())
+	}
+	m.lifecycleTarget = &frozenLifecycle{container: *c, offered: offered}
 	m.choiceModal = sharedcomponents.NewChoiceModal(
 		"Container",
-		fmt.Sprintf("What should happen to '%s'?", c.Name),
-		choiceStop, choiceRestart,
+		fmt.Sprintf("What should happen to '%s'?", sharedcomponents.Printable(c.Name)),
+		labels...,
 	)
 	return m, nil
 }
 
-// The two labels the choice modal offers, named so the handler routes on the
-// same strings the modal rendered.
-const (
-	choiceStop    = "Stop"
-	choiceRestart = "Restart"
-)
-
 // choiceStopAndDelete is the one action `D` offers on a running container.
 const choiceStopAndDelete = "Stop and delete"
 
-// handleChoicePicked runs whichever action the modal returned.
+// handleChoicePicked runs whichever action the modal returned: the one `K` froze, or the one
+// `D` froze. A pick with no modal of either open acts on nothing.
 func (m Model) handleChoicePicked(msg sharedcomponents.ChoiceModalPickedMsg) (tea.Model, tea.Cmd) {
 	m.choiceModal = nil
-	switch msg.Label {
-	case choiceStopAndDelete:
+	if target := m.lifecycleTarget; target != nil {
+		m.lifecycleTarget = nil
+		return m.runLifecycleChoice(target, msg.Label)
+	}
+	if msg.Label == choiceStopAndDelete {
 		return m.stopAndDeleteTarget()
-	case choiceStop:
-		return m.stopSelectedContainer()
-	case choiceRestart:
-		return m.restartSelectedContainer()
 	}
 	return m, nil
 }
 
-// stopSelectedContainer stops the selected container
-func (m Model) stopSelectedContainer() (tea.Model, tea.Cmd) {
-	c := m.getSelectedContainer()
-	if c == nil || c.State != "running" {
+// runLifecycleChoice runs the action called label on the container `K` froze. Before it does,
+// it reads that container again in the list already in memory (no engine call): the engines
+// answer 0 and do nothing to `start` of a running container and `stop` of an exited one, and a
+// variant without effect is never offered, so a container that left the list or whose state no
+// longer allows the action gets a Warn and nothing runs.
+func (m Model) runLifecycleChoice(target *frozenLifecycle, label string) (tea.Model, tea.Cmd) {
+	c := target.container
+	name := sharedcomponents.Printable(c.Name)
+	i := slices.IndexFunc(target.offered, func(a lifecycleAction) bool { return a.label() == label })
+	if i < 0 {
+		log.Printf("ERROR [containers] K: %q was not offered for %q", label, name)
 		return m, nil
 	}
-	return m.startAction(c, "Stopping", stopContainer(c.ID, c.Name))
+	action := target.offered[i]
+	current, listed := m.listedContainer(c.ID)
+	if !listed {
+		log.Printf("INFO [containers] K: %s: %q is no longer listed", action.verb(), name)
+		return m, m.footer.Warn(fmt.Sprintf(msgNoLongerListed, name))
+	}
+	if allowed, _ := lifecycleActions(current.State, engine.Current().Name); !slices.Contains(allowed, action) {
+		log.Printf("INFO [containers] K: %s: %q is now %q", action.verb(), name, sharedcomponents.Printable(current.State))
+		return m, m.footer.Warn(fmt.Sprintf(msgStateChanged, name, sharedcomponents.Printable(current.State)))
+	}
+	return m.startAction(&c, action.busyLabel(), lifecycleCmd(action, c.ID, c.Name))
 }
 
-// restartSelectedContainer restarts the selected container
-func (m Model) restartSelectedContainer() (tea.Model, tea.Cmd) {
-	c := m.getSelectedContainer()
-	if c == nil {
-		return m, nil
+// listedContainer finds a container by ID in the whole list the view holds, whatever the state
+// filter shows.
+func (m Model) listedContainer(id string) (docker.Container, bool) {
+	for _, c := range m.containerTable.Items() {
+		if c.ID == id {
+			return c, true
+		}
 	}
-	return m.startAction(c, "Restarting", restartContainer(c.ID, c.Name))
+	return docker.Container{}, false
 }
 
 // pauseToggleSelectedContainer pauses a running container or unpauses a paused one

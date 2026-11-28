@@ -283,9 +283,9 @@ func busyVia(t *testing.T, how string) Model {
 	m := selectNamed(t, activityModel(t, 120, stateFixtures()...), "run1")
 	switch how {
 	case "stop":
-		m, _ = pressK(t, m, choiceStop)
+		m, _ = pressK(t, m, "Stop")
 	case "restart":
-		m, _ = pressK(t, m, choiceRestart)
+		m, _ = pressK(t, m, "Restart")
 	case "pause":
 		m, _ = step(t, m, testutil.Key(" "))
 	case "remove":

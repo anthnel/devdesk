@@ -179,8 +179,9 @@ func step(t *testing.T, m Model, msg tea.Msg) (Model, tea.Cmd) {
 	return updated, cmd
 }
 
-// pressK opens K's modal and picks one of its two actions, which is what a
-// single unconfirmed keypress used to do (§3.26).
+// pressK opens K's modal and picks one of its actions by label, which is what a
+// single unconfirmed keypress used to do (§3.26). A label the modal does not offer is
+// still sent: the handler must run nothing for it (OC-29).
 func pressK(t *testing.T, m Model, label string) (Model, tea.Cmd) {
 	t.Helper()
 	m, cmd := step(t, m, testutil.Key(keymap.Kill))

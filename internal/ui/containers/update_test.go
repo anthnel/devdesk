@@ -3,6 +3,7 @@ package containers
 import (
 	"errors"
 	ociresources "github.com/anthnel/devdesk/internal/ui/oci_resources"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -634,19 +635,29 @@ func TestSelectionStyleFollowsTheContainerState(t *testing.T) {
 
 // ── Lifecycle actions ────────────────────────────────────────────────────────
 
+// OC-29 (DEVDESK-827) realigned this test: `K` used to offer Stop on every state and silently do
+// nothing for a container that was not running (criterion 5). It now offers Stop where it acts,
+// and a Stop that arrives anyway runs nothing.
 func TestStopOnlyActsOnRunningContainers(t *testing.T) {
 	m := loadedModel(t) // api, exited
 
-	m, cmd := pressK(t, m, choiceStop)
+	m = feed(t, m, testutil.Key(keymap.Kill))
+	if m.choiceModal == nil {
+		t.Fatal("K on an exited container opened no modal")
+	}
+	if got := m.choiceModal.Choices(); len(got) == 0 || slices.Contains(got, "Stop") {
+		t.Errorf("K offers %q on an exited container, want Start and Restart and no Stop", got)
+	}
+	m, cmd := step(t, m, sharedcomponents.ChoiceModalPickedMsg{Label: "Stop"})
 	if cmd != nil {
-		t.Error("K issued a stop for an exited container")
+		t.Error("a Stop that was not offered issued a command for an exited container")
 	}
 	if got := m.containerTable.BusyLabels(); len(got) != 0 {
 		t.Errorf("busy = %q for a container that cannot be stopped", got)
 	}
 
 	m = feed(t, m, testutil.Key("down"), testutil.Key("down")) // web, running
-	m, cmd = pressK(t, m, choiceStop)
+	m, cmd = pressK(t, m, "Stop")
 	if cmd == nil {
 		t.Error("K did not issue a stop for a running container")
 	}
@@ -660,10 +671,12 @@ func TestStopOnlyActsOnRunningContainers(t *testing.T) {
 	}
 }
 
-func TestRestartActsOnAnyContainer(t *testing.T) {
+// Realigned by OC-29: the name said "any container"; Restart is offered on a running or an exited
+// one (an exited container is what this test drives), never on a paused or dead one.
+func TestRestartActsOnAnExitedContainer(t *testing.T) {
 	m := loadedModel(t) // api, exited
 
-	m, cmd := pressK(t, m, choiceRestart)
+	m, cmd := pressK(t, m, "Restart")
 
 	if cmd == nil {
 		t.Error("r did not issue a restart")
@@ -708,7 +721,9 @@ func TestSpaceTogglesPauseAccordingToState(t *testing.T) {
 }
 
 func TestActionsAreInertWithoutASelection(t *testing.T) {
-	for _, key := range []string{"K", "r", " ", "ctrl+d", "l", "i"} {
+	// K is not in this list since OC-29: with nothing selected it says so in the footer
+	// (TestKWithoutASelectionSaysSo), which is no longer inert.
+	for _, key := range []string{"r", " ", "ctrl+d", "l", "i"} {
 		t.Run(key, func(t *testing.T) {
 			m := newTestModel(t) // no containers
 
@@ -726,7 +741,7 @@ func TestActionsAreInertWithoutASelection(t *testing.T) {
 
 func TestActionResultClearsPendingAndRefreshes(t *testing.T) {
 	m := feed(t, loadedModel(t), testutil.Key("down"), testutil.Key("down")) // web, running
-	m, _ = pressK(t, m, choiceStop)
+	m, _ = pressK(t, m, "Stop")
 	if len(m.containerTable.BusyLabels()) == 0 {
 		t.Fatal("the stop was not marked as running")
 	}
@@ -749,7 +764,7 @@ func TestActionResultClearsPendingAndRefreshes(t *testing.T) {
 // state the container still has, which is worse than saying nothing.
 func TestActionFailureSurfacesAShortMessageAndClearsTheMarker(t *testing.T) {
 	m := feed(t, loadedModel(t), testutil.Key("down"), testutil.Key("down")) // web, running
-	m, _ = pressK(t, m, choiceStop)
+	m, _ = pressK(t, m, "Stop")
 
 	m, cmd := step(t, m, ContainerActionMsg{
 		Action: "stop", ID: webID, Name: "web", Err: errors.New("permission denied"),
@@ -1382,7 +1397,7 @@ func TestAStoppingContainerShowsTheRunningDotInPlaceOfItsRestIcon(t *testing.T) 
 		t.Fatal("the row does not show the container icon before the action")
 	}
 
-	m, _ = pressK(t, m, choiceStop)
+	m, _ = pressK(t, m, "Stop")
 
 	row := renderedRowFor(t, m, "web")
 	if strings.Contains(row, theme.IconContainer) || !strings.Contains(row, indicator.Glyph(indicator.Running, true)) {
@@ -1399,9 +1414,9 @@ func TestAStoppingContainerShowsTheRunningDotInPlaceOfItsRestIcon(t *testing.T) 
 // when the first one in fact worked.
 func TestASecondActionOnTheSameContainerIsRefused(t *testing.T) {
 	m := feed(t, loadedModel(t), testutil.Key("down"), testutil.Key("down")) // web, running
-	m, _ = pressK(t, m, choiceStop)
+	m, _ = pressK(t, m, "Stop")
 
-	m, cmd := pressK(t, m, choiceStop)
+	m, cmd := pressK(t, m, "Stop")
 
 	// The refusal is what the message proves; the command it returns is Rule
 	// 128's timer, asserted rather than executed.
@@ -1418,7 +1433,7 @@ func TestASecondActionOnTheSameContainerIsRefused(t *testing.T) {
 // like the freeze this exists to remove.
 func TestTheCursorStillMovesWhileAnActionRuns(t *testing.T) {
 	m := feed(t, loadedModel(t), testutil.Key("down"), testutil.Key("down")) // web, running
-	m, _ = pressK(t, m, choiceStop)
+	m, _ = pressK(t, m, "Stop")
 
 	m = feed(t, m, testutil.Key("up"))
 
@@ -1436,7 +1451,7 @@ func TestTheCursorStillMovesWhileAnActionRuns(t *testing.T) {
 // marker on the container ID rather than on a flag in the row is what survives.
 func TestTheMarkerSurvivesARefresh(t *testing.T) {
 	m := feed(t, loadedModel(t), testutil.Key("down"), testutil.Key("down"))
-	m, _ = pressK(t, m, choiceStop)
+	m, _ = pressK(t, m, "Stop")
 
 	m = feed(t, m, ContainersListMsg{Containers: containerFixtures()})
 
@@ -1450,7 +1465,7 @@ func TestTheMarkerSurvivesARefresh(t *testing.T) {
 // message expires after three seconds and `docker stop` outlives that by seven.
 func TestTheFooterNamesTheRunningAction(t *testing.T) {
 	m := feed(t, loadedModel(t), testutil.Key("down"), testutil.Key("down"))
-	m, _ = pressK(t, m, choiceStop)
+	m, _ = pressK(t, m, "Stop")
 
 	if !strings.Contains(m.RenderFooter(120), "Stopping web") {
 		t.Errorf("the footer does not name the action:\n%s", m.RenderFooter(120))
@@ -1466,7 +1481,7 @@ func TestTheFooterNamesTheRunningAction(t *testing.T) {
 // still running, so it takes the line.
 func TestAnErrorTakesTheFooterAheadOfTheRunningAction(t *testing.T) {
 	m := feed(t, loadedModel(t), testutil.Key("down"), testutil.Key("down"))
-	m, _ = pressK(t, m, choiceStop)
+	m, _ = pressK(t, m, "Stop")
 	m.footer.Error("Something went wrong")
 
 	footer := m.RenderFooter(120)

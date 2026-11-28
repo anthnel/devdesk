@@ -44,7 +44,7 @@ type Model struct {
 	// reads it on every frame, and the first list that succeeds ends it.
 	engineDown   sharedcomponents.EngineDown
 	confirmModal *sharedcomponents.ConfirmModal
-	// choiceModal is K's Stop / Restart / Cancel. Separate from confirmModal
+	// choiceModal is K's actions for the state of the row, then Cancel. Separate from confirmModal
 	// because the two answer different messages, and one field holding either
 	// would make the handler guess which question was asked.
 	choiceModal *sharedcomponents.ChoiceModal
@@ -69,6 +69,11 @@ type Model struct {
 	// reloads every 2 s and the cursor is an index; OC-25, DEVDESK-823). Nil when no
 	// delete modal is open.
 	deleteTarget *docker.Container
+	// lifecycleTarget is the container `K` froze when it opened its modal, with the actions
+	// the modal offered: the pick acts on that ID, never on the row the cursor reached since
+	// (the list reloads every 2 s and the cursor is an index; DEVDESK-952). Nil when no `K`
+	// modal is open.
+	lifecycleTarget *frozenLifecycle
 	// shellDetecting is true from `T` until the container has said which shell
 	// it has: the daemon is asked off the Update loop, and the footer shows the
 	// wait (status). One detection at a time.

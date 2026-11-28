@@ -1014,6 +1014,12 @@ A view must not use it. Going through here would be a second way to do what a
 field already does, and the message would be adopted by whatever view is active
 rather than by the one that meant it.
 
+## `ChoiceModal.Choices()` (OC-29, DEVDESK-827)
+
+`(*ChoiceModal).Choices() []string` returns the action labels the modal offers, `Cancel` not included, as a copy (the modal keeps its own slice). It is how a test, or a view that
+must compare what was offered with what was frozen, reads the buttons without parsing `View()`; `:containers` `K` builds its modal from the actions of the state and its tests read
+the buttons back through it (`internal/ui/containers/lifecycle_choice_test.go`).
+
 ## `components.EngineDown` — an engine that could not be asked (OC-24, DEVDESK-822)
 
 A **derived state**, not a footer message: `Status{Text: sentence, Level: LevelError}`, no timer, no `Activity`

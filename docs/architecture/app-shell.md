@@ -1071,7 +1071,7 @@ and `routeShellDetected` does the rest:
 
 Covered by `internal/app/containers_shell_test.go`.
 
-### The answers of a `P` and of `Stop and delete` (OC-22, DEVDESK-820; OC-25, DEVDESK-823)
+### The answers of a `P`, of `Stop and delete` and of a `K` action (OC-22, DEVDESK-820; OC-25, DEVDESK-823; OC-29, DEVDESK-827)
 
 `P` in the OCI view (Images and Volumes tabs) and in `containers` starts work whose
 answer must reach the view that asked, wherever the user is, or the view stays on
@@ -1079,7 +1079,9 @@ answer must reach the view that asked, wherever the user is, or the view stays o
 delete` on a running container, `D`) goes through the same case as
 `ContainerPruneMsg`: the stop can take the engine's whole grace delay, and without the
 route the row would stay busy for the life of the view
-(`internal/app/delete_routing_test.go`). The messages of a `P`: `ociresources.ImagePruneUsersMsg` and `VolumePruneUsersMsg`
+(`internal/app/delete_routing_test.go`). `containers.ContainerActionMsg` takes the same route since OC-29: the answer of a
+`K` action (`stop`, `restart`, `pause`, `start`, `unpause`) ends the row's busy state wherever the user is
+(`internal/app/containers_action_routing_test.go`). The messages of a `P`: `ociresources.ImagePruneUsersMsg` and `VolumePruneUsersMsg`
 (the engine's answer to the preview), `PruneCompleteMsg`, `VolumePruneCompleteMsg`,
 `NetworkPruneCompleteMsg` and `containers.ContainerPruneMsg` (the outcome of the
 removal). `App.update` has one case for each and `routeAnswer` does the rest: on
@@ -1089,7 +1091,7 @@ the current one: the wait ends (`m.pruning = ""`) and **no confirmation opens**,
 nothing can be confirmed behind the user's back. The outcomes are applied as they
 are: the bilan is in the footer when the user comes back. Covered by
 `internal/app/prune_routing_test.go`. Not routed, as before: the action messages of
-`D` (`ContainerActionMsg`, `ImageActionMsg`, `VolumeActionMsg`, `NetworkActionMsg`),
+`:oci` (`ImageActionMsg`, `VolumeActionMsg`, `NetworkActionMsg`),
 which leave their row marked busy when the user walks away, and the usage snapshot of
 `:oci` (`ContainerUsageMsg`: a read, the next one replaces it).
 
