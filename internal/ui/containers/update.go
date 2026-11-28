@@ -412,7 +412,7 @@ func (m Model) pruneContainers() (tea.Model, tea.Cmd) {
 	}
 	m.pruneTargets = stoppedContainers(m.containerTable.Items())
 	if len(m.pruneTargets) == 0 {
-		return m, m.footer.Info("No stopped containers to remove")
+		return m, m.footer.Info(sharedcomponents.NothingToPrune)
 	}
 	m.pendingAction = "confirm-prune"
 	m.confirmModal = sharedcomponents.NewConfirmModal("Prune Containers",
@@ -624,12 +624,12 @@ func (m Model) handlePruneComplete(msg ContainerPruneMsg) (tea.Model, tea.Cmd) {
 	for _, r := range msg.Report {
 		switch r.Status {
 		case docker.RemovalRefused:
-			log.Printf("ERROR [containers] prune: %q refused (%s): %q", r.Target, r.Reason, r.Err.Error())
+			log.Printf("ERROR [containers] prune: %q refused (%s): %q", r.Target, r.Reason, docker.LogText(r.Err))
 		case docker.RemovalGone:
 			log.Printf("INFO [containers] prune: %q was already gone", r.Target)
 		}
 	}
-	return m, tea.Batch(m.footer.Removal(msg.Report), fetchContainers())
+	return m, tea.Batch(m.footer.Removal(sharedcomponents.ItemContainer, msg.Report), fetchContainers())
 }
 
 // handleStopRemoveComplete ends the busy state of the container `Stop and delete`
@@ -645,7 +645,7 @@ func (m Model) handleStopRemoveComplete(msg ContainerStopRemoveMsg) (tea.Model, 
 			log.Printf("INFO [containers] stop and delete: %q was already gone", sharedcomponents.Printable(msg.Name))
 		}
 	}
-	return m, tea.Batch(m.footer.Removal(msg.Report), fetchContainers())
+	return m, tea.Batch(m.footer.Removal(sharedcomponents.ItemContainer, msg.Report), fetchContainers())
 }
 
 // handleContainersList processes the container list response
@@ -752,7 +752,7 @@ func (m Model) handleContainerAction(msg ContainerActionMsg) (tea.Model, tea.Cmd
 		if msg.Action == "remove" {
 			// `D` reads like `P`: a container already gone is an information, a
 			// running one a refusal that says why, not "Action failed".
-			return m, tea.Batch(m.footer.Removal(docker.SingleRemoval(msg.ID, msg.Err)), fetchContainers())
+			return m, tea.Batch(m.footer.Removal(sharedcomponents.ItemContainer, docker.SingleRemoval(msg.ID, msg.Err)), fetchContainers())
 		}
 		if m.engineDown.Observe(msg.Err) {
 			return m, nil

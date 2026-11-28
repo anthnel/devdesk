@@ -131,7 +131,7 @@ func (m Model) handleVolumePruneUsers(msg VolumePruneUsersMsg) (tea.Model, tea.C
 		m.pruneTargets = append(m.pruneTargets, v.Name)
 	}
 	if len(m.pruneTargets) == 0 {
-		return m, m.footer.Info("No unused volumes to remove")
+		return m, m.footer.Info(sharedcomponents.NothingToPrune)
 	}
 	m.pendingAction = "prune-volumes"
 	m.confirmModal = sharedcomponents.NewConfirmModal("Prune Volumes", sharedcomponents.RemovalPreview("unused volumes", m.pruneTargets))

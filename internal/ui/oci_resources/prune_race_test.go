@@ -3,7 +3,6 @@ package ociresources
 import (
 	"errors"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -49,16 +48,19 @@ func TestTheBilanOfAPruneSurvivesTheRefreshThatFollows(t *testing.T) {
 			model   func() Model
 			exch    []fakecli.Exchange
 			refresh tea.Msg
+			bilan   string
 		}{
 			"images": {
 				model:   func() Model { return imagesModel(t, ociImages()...) },
 				exch:    []fakecli.Exchange{exchange(fakecli.Reply{}, "rmi", imgDangle1), exchange(fakecli.Reply{}, "rmi", imgDangle2)},
 				refresh: ImagesListMsg{Images: ociImages()},
+				bilan:   "Removed 2 images",
 			},
 			"volumes": {
 				model:   func() Model { return volumesModel(t, ociVolumes()...) },
 				exch:    []fakecli.Exchange{exchange(fakecli.Reply{}, "volume", "rm", "scratch"), exchange(fakecli.Reply{}, "volume", "rm", "spare")},
 				refresh: VolumesListMsg{Volumes: ociVolumes()},
+				bilan:   "Removed 2 volumes",
 			},
 		}
 		for name, tt := range replay {
@@ -66,8 +68,8 @@ func TestTheBilanOfAPruneSurvivesTheRefreshThatFollows(t *testing.T) {
 				engineWith(t, shape, usersOf(shape, ociContainers()), tt.exch...)
 				m := confirmAndRefresh(t, previewP(t, tt.model()))
 				want := m.footer.Text()
-				if !strings.Contains(want, "2 removed") {
-					t.Fatalf("footer = %q, want the bilan", want)
+				if want != tt.bilan {
+					t.Fatalf("footer = %q, want the bilan %q", want, tt.bilan)
 				}
 
 				m = feed(t, m, tt.refresh, tea.Msg(RefreshTickMsg{}), tt.refresh)
@@ -92,13 +94,13 @@ func TestTheBilanOfADeleteSurvivesTheRefreshThatFollows(t *testing.T) {
 		m := imagesModel(t, ociImages()...)
 		m, _ = step(t, m, testutil.Key(keymap.Delete))
 		m = confirmAndRefresh(t, m)
-		if !strings.Contains(m.footer.Text(), "already gone") {
-			t.Fatalf("footer = %q, want the bilan", m.footer.Text())
+		if m.footer.Text() != "1 image already gone" {
+			t.Fatalf("footer = %q, want the bilan %q", m.footer.Text(), "1 image already gone")
 		}
 
 		m = feed(t, m, ImagesListMsg{Images: ociImages()})
 
-		if !strings.Contains(m.footer.Text(), "already gone") {
+		if m.footer.Text() != "1 image already gone" {
 			t.Errorf("footer = %q after the refresh, want the bilan to stay", m.footer.Text())
 		}
 	})
@@ -120,7 +122,7 @@ func TestAnImageAContainerWasCreatedFromIsNotOnTheList(t *testing.T) {
 		m = confirmYes(t, previewP(t, m))
 
 		wantArgv(t, fake, []string{"rmi"}, imgDangle2)
-		footerIs(t, m, sharedcomponents.LevelInfo, "1 removed")
+		footerIsExactly(t, m, sharedcomponents.LevelInfo, "Removed 1 image")
 	})
 }
 

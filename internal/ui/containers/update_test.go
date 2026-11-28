@@ -873,8 +873,8 @@ func TestPruneResultHandling(t *testing.T) {
 		if cmd == nil {
 			t.Error("a completed prune did not refresh the list")
 		}
-		if got := m.footer.Text(); got != "1 removed" {
-			t.Errorf("footer = %q, want the one-line bilan", got)
+		if got := m.footer.Text(); got != "Removed 1 container" {
+			t.Errorf("footer = %q, want the one-line bilan %q", got, "Removed 1 container")
 		}
 	})
 
@@ -891,6 +891,7 @@ func TestPruneResultHandling(t *testing.T) {
 		if strings.Contains(m.footer.Text(), "daemon refused") {
 			t.Errorf("footer = %q leaks the raw error", m.footer.Text())
 		}
+		footerIsExactly(t, m, sharedcomponents.LevelError, "1 container could not be removed (see logs)")
 		// The failure path returns before the refresh, and the message is what
 		// says it was taken. The command it does return is Rule 128's timer —
 		// asserted, not executed: running it would sleep three seconds.

@@ -23,8 +23,9 @@ import (
 // opens. Then the world changes: a second fake engine answers the reads of the Cmd.
 //
 // ASSUMPTION to confirm (the brief says only "fixed sentence, nothing run"): the refused
-// removal is the OC-22 bilan, `1 not removed (in use)` at Warning when a container is
-// attached, `1 not removed (see logs)` at Error when the read fails or says unknown.
+// removal is the bilan in the OC-27 grammar, `1 network could not be removed (in use)` at
+// Warning when a container is attached, `1 network could not be removed (see logs)` at Error
+// when the read fails or says unknown.
 //
 // The prune of networks is not concerned here (DEVDESK-949).
 
@@ -58,8 +59,8 @@ func TestANetworkUsedSinceTheSnapshotIsNotRemoved(t *testing.T) {
 			t.Errorf("the Cmd ran %d `ps` and %d `inspect`, want the usage read again inside the same Cmd as the removal", ps, inspect)
 		}
 		footerIs(t, m, sharedcomponents.LevelWarning)
-		if got := m.footer.Text(); got != "1 not removed (in use)" {
-			t.Errorf("footer = %q, want \"1 not removed (in use)\"", got)
+		if got := m.footer.Text(); got != "1 network could not be removed (in use)" {
+			t.Errorf("footer = %q, want \"1 network could not be removed (in use)\"", got)
 		}
 	})
 }
@@ -79,8 +80,8 @@ func TestANetworkWhoseUsageCannotBeReadIsNotRemoved(t *testing.T) {
 			t.Errorf("ran %q although the usage could not be read: unknown is not unused", calls)
 		}
 		footerIs(t, m, sharedcomponents.LevelError)
-		if got := m.footer.Text(); got != "1 not removed (see logs)" {
-			t.Errorf("footer = %q, want \"1 not removed (see logs)\"", got)
+		if got := m.footer.Text(); got != "1 network could not be removed (see logs)" {
+			t.Errorf("footer = %q, want \"1 network could not be removed (see logs)\"", got)
 		}
 		canary.AssertAbsent(t, canary.Text("footer message", func() string { return m.footer.Text() }))
 	})

@@ -7,8 +7,9 @@ import (
 	"github.com/anthnel/devdesk/internal/docker"
 )
 
-// The level of the bilan follows what happened (OC-22, Rule 128): removed or gone is
-// Info, a refusal the engine explained is a Warning, one it did not is an Error.
+// The level of the bilan follows what happened (OC-22, Rule 128; unchanged by OC-27):
+// removed or gone is Info, a refusal the engine explained is a Warning, one it did not
+// is an Error. The text is the one grammar of OC-27, compared for equality.
 func TestRemovalFooterLevels(t *testing.T) {
 	removed := docker.RemovalResult{Status: docker.RemovalRemoved}
 	gone := docker.RemovalResult{Status: docker.RemovalGone}
@@ -18,24 +19,59 @@ func TestRemovalFooterLevels(t *testing.T) {
 		name   string
 		report docker.RemovalReport
 		want   Level
+		text   string
 	}{
-		{"removed", docker.RemovalReport{removed}, LevelInfo},
-		{"already gone", docker.RemovalReport{removed, gone}, LevelInfo},
-		{"explained refusal", docker.RemovalReport{removed, running}, LevelWarning},
-		{"unexplained refusal", docker.RemovalReport{running, other}, LevelError},
+		{"removed", docker.RemovalReport{removed}, LevelInfo, "Removed 1 container"},
+		{"already gone", docker.RemovalReport{removed, gone}, LevelInfo, "Removed 1 of 2 containers — 1 already gone"},
+		{"explained refusal", docker.RemovalReport{removed, running}, LevelWarning, "Removed 1 of 2 containers — 1 could not be removed (running)"},
+		{"unexplained refusal", docker.RemovalReport{running, other}, LevelError, "2 containers could not be removed (running, see logs)"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var f FooterMessage
 
-			if cmd := f.Removal(tt.report); cmd == nil {
+			if cmd := f.Removal(ItemContainer, tt.report); cmd == nil {
 				t.Error("the message has no expiry timer")
 			}
 
-			if f.Level() != tt.want || f.Text() != tt.report.Summary() {
-				t.Errorf("footer = %q at %v, want %q at %v", f.Text(), f.Level(), tt.report.Summary(), tt.want)
+			if f.Level() != tt.want || f.Text() != tt.text {
+				t.Errorf("footer = %q at %v, want %q at %v", f.Text(), f.Level(), tt.text, tt.want)
 			}
 		})
+	}
+}
+
+// RemovalUpTo is Removal with the size of the images: same levels, the size in the
+// text, and no size when it is the empty string.
+func TestRemovalUpToCarriesTheSizeAndTheSameLevels(t *testing.T) {
+	removed := docker.RemovalResult{Status: docker.RemovalRemoved}
+	inUse := docker.RemovalResult{Status: docker.RemovalRefused, Reason: docker.ReasonInUse}
+
+	var f FooterMessage
+	if cmd := f.RemovalUpTo(ItemImage, docker.RemovalReport{removed, removed}, "150.3 MB"); cmd == nil {
+		t.Error("the message has no expiry timer")
+	}
+	if f.Level() != LevelInfo || f.Text() != "Removed 2 images (up to 150.3 MB)" {
+		t.Errorf("footer = %q at %v, want %q at Info", f.Text(), f.Level(), "Removed 2 images (up to 150.3 MB)")
+	}
+
+	var partial FooterMessage
+	partial.RemovalUpTo(ItemImage, docker.RemovalReport{removed, inUse}, "75.0 MB")
+	if partial.Level() != LevelWarning || partial.Text() != "Removed 1 of 2 images (up to 75.0 MB) — 1 could not be removed (in use)" {
+		t.Errorf("footer = %q at %v, want the partial bilan with its size at Warning", partial.Text(), partial.Level())
+	}
+
+	var noSize FooterMessage
+	noSize.RemovalUpTo(ItemImage, docker.RemovalReport{removed, removed}, "")
+	if noSize.Text() != "Removed 2 images" {
+		t.Errorf("footer = %q, want %q: an empty size is no size", noSize.Text(), "Removed 2 images")
+	}
+}
+
+// The text of a P that found nothing is one constant, and it is the criterion's.
+func TestNothingToPruneIsTheCriterionsText(t *testing.T) {
+	if NothingToPrune != "Nothing to prune" {
+		t.Errorf("NothingToPrune = %q, want %q", NothingToPrune, "Nothing to prune")
 	}
 }
 
@@ -95,9 +131,9 @@ func TestClearUnlessRemoval(t *testing.T) {
 	removed := docker.RemovalReport{{Status: docker.RemovalRemoved}}
 
 	var bilan FooterMessage
-	bilan.Removal(removed)
+	bilan.Removal(ItemContainer, removed)
 	bilan.ClearUnlessRemoval()
-	if bilan.Text() != "1 removed" {
+	if bilan.Text() != "Removed 1 container" {
 		t.Errorf("the bilan = %q after a refresh, want it kept", bilan.Text())
 	}
 	id := bilan.ID()
@@ -113,7 +149,7 @@ func TestClearUnlessRemoval(t *testing.T) {
 	}
 
 	var replaced FooterMessage
-	replaced.Removal(removed)
+	replaced.Removal(ItemContainer, removed)
 	replaced.Error("Failed to load — check logs")
 	replaced.ClearUnlessRemoval()
 	if replaced.IsSet() {

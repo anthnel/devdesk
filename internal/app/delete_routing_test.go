@@ -58,7 +58,7 @@ func TestStopAndDeleteOutcomeReachesTheContainersViewOffScreen(t *testing.T) {
 
 	a.Update(containers.ContainerStopRemoveMsg{ID: id, Name: "web", Report: docker.RemovalReport{{Target: id, Status: docker.RemovalRemoved}}})
 
-	if got := containersFooter(a); strings.Contains(got, "Stopping and deleting") || !strings.Contains(got, "1 removed") {
+	if got := containersFooter(a); strings.Contains(got, "Stopping and deleting") || !footerSays(got, "Removed 1 container") {
 		t.Errorf("footer = %q, want the wait ended and the bilan there", got)
 	}
 	if a.currentView != command.ViewDashboard {
@@ -77,7 +77,7 @@ func TestAStopAndDeleteRefusalReachesTheContainersViewOffScreen(t *testing.T) {
 		{Target: id, Status: docker.RemovalRefused, Reason: docker.ReasonRunning},
 	}})
 
-	if got := containersFooter(a); strings.Contains(got, "Stopping and deleting") || !strings.Contains(got, "1 not removed (running)") {
+	if got := containersFooter(a); strings.Contains(got, "Stopping and deleting") || !footerSays(got, "1 container could not be removed (running)") {
 		t.Errorf("footer = %q, want the wait ended and the refusal said", got)
 	}
 }
@@ -91,7 +91,7 @@ func TestStopAndDeleteOutcomeOnScreen(t *testing.T) {
 
 	a.Update(containers.ContainerStopRemoveMsg{ID: id, Name: "web", Report: docker.RemovalReport{{Target: id, Status: docker.RemovalGone}}})
 
-	if got := containersFooter(a); strings.Contains(got, "Stopping and deleting") || !strings.Contains(got, "1 already gone") {
-		t.Errorf("footer = %q, want the wait ended and `1 already gone`", got)
+	if got := containersFooter(a); strings.Contains(got, "Stopping and deleting") || !footerSays(got, "1 container already gone") {
+		t.Errorf("footer = %q, want the wait ended and `1 container already gone`", got)
 	}
 }

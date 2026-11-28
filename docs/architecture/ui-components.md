@@ -499,11 +499,16 @@ Deliberately outside this:
   seconds (Rule 128) and `docker stop` outlives that by seven. Since OC-22
   (DEVDESK-820) `P` removes a list frozen when the confirmation opens, one
   identifier at a time, and its outcome is a `docker.RemovalReport` shown as
-  one footer message by `FooterMessage.Removal` (`2 removed, 1 not removed
-  (running), 1 already gone`: Info, Warning when the engine explained a refusal,
-  Error when it did not); the confirmation text is `components.RemovalPreview`.
-  `D` on an item that is already gone reads the same way (`1 already gone`,
-  Info). See `network.md`, "Guard F and P".
+  one footer message by `FooterMessage.Removal(kind, report)` (OC-27, DEVDESK-825,
+  D189): its text is `components.RemovalSummary(kind, report, upTo)`, one grammar for
+  `P` and `D` (`Removed 3 containers`; `Removed 2 of 3 containers — 1 could not be
+  removed (running), 1 already gone`; `1 network could not be removed (in use)`),
+  Info when everything was removed or gone, Warning when the engine explained a
+  refusal, Error when it did not. `RemovalUpTo` adds ` (up to <size>)` after the
+  head, for images. A `P` that finds nothing shows `components.NothingToPrune`
+  (Info, no confirmation). The confirmation text is `components.RemovalPreview`.
+  `D` on an item that is already gone reads the same way (`1 container already
+  gone`, Info). See `network.md`, "Guard F and P".
 
   Since OC-25 (DEVDESK-823) the same line carries `D` on a network (it used to
   say `Network action failed`), and a refused `D` is explained *before* the call:

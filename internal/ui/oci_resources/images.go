@@ -63,7 +63,7 @@ func (m Model) pruneImages() (tea.Model, tea.Cmd) {
 	}
 	candidates := danglingImageIDs(m.images)
 	if len(candidates) == 0 {
-		return m, m.footer.Info("No dangling images to remove")
+		return m, m.footer.Info(sharedcomponents.NothingToPrune)
 	}
 	m.pruning = "images"
 	return m, readImageUsersCmd(candidates)
@@ -95,8 +95,9 @@ func (m Model) handleImagePruneUsers(msg ImagePruneUsersMsg) (tea.Model, tea.Cmd
 		}
 	}
 	if len(m.pruneTargets) == 0 {
-		return m, m.footer.Info("No dangling images to remove")
+		return m, m.footer.Info(sharedcomponents.NothingToPrune)
 	}
+	m.pruneSizes = imageSizes(m.images, m.pruneTargets)
 	m.pendingAction = "prune-images"
 	m.confirmModal = sharedcomponents.NewConfirmModal("Prune Images",
 		sharedcomponents.RemovalPreview("dangling images", shortIDs(m.pruneTargets)))

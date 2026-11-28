@@ -68,8 +68,11 @@ func TestStopAndRemoveRunsStopThenRmOnTheSameID(t *testing.T) {
 				if r := report[0]; r.Target != id || r.Status != RemovalRemoved || r.Err != nil {
 					t.Errorf("result = %+v, want %q removed with no error", r, id)
 				}
-				if report.Summary() != "1 removed" {
-					t.Errorf("Summary() = %q, want %q", report.Summary(), "1 removed")
+				// The sentence of the bilan is components.RemovalSummary's (OC-27): the report
+				// carries counts and reasons, no text, and the line above holds them.
+				if report.Count(RemovalRemoved) != 1 || report.Count(RemovalRefused) != 0 || report.Count(RemovalGone) != 0 {
+					t.Errorf("counts = removed %d, refused %d, gone %d, want 1, 0, 0",
+						report.Count(RemovalRemoved), report.Count(RemovalRefused), report.Count(RemovalGone))
 				}
 			})
 		}
@@ -168,8 +171,9 @@ func TestARmRefusedAfterTheStopIsReportedRunning(t *testing.T) {
 		if len(report) != 1 || report[0].Status != RemovalRefused || report[0].Reason != ReasonRunning || report[0].Err == nil {
 			t.Fatalf("report = %+v, want one refusal (running) that carries its error", report)
 		}
-		if got := report.Summary(); got != "1 not removed (running)" {
-			t.Errorf("Summary() = %q, want %q", got, "1 not removed (running)")
+		if report.CountRefused(ReasonRunning) != 1 || report.Count(RemovalRemoved) != 0 {
+			t.Errorf("counts = removed %d, refused (running) %d, want 0, 1 (the sentence is components.RemovalSummary's, OC-27)",
+				report.Count(RemovalRemoved), report.CountRefused(ReasonRunning))
 		}
 	})
 }

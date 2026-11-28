@@ -34,9 +34,11 @@ import (
 //     with the FULL ID read when the modal opened; the row is busy until the answer
 //     (ContainerStopRemoveMsg, routed by the router so it also ends off screen, see
 //     internal/app/delete_routing_test.go); the answer is one footer bilan
-//     (FooterMessage.Removal): removed or already gone is Info, a container that
-//     started again is Warning `1 not removed (running)`, anything the engine does not
-//     explain is Error `1 not removed (see logs)` and none of its words;
+//     (FooterMessage.Removal), in the grammar of OC-27: removed or already gone is Info
+//     (`Removed 1 container`, `1 container already gone`), a container that started
+//     again is Warning `1 container could not be removed (running)`, anything the engine
+//     does not explain is Error `1 container could not be removed (see logs)` and none of
+//     its words;
 //   - the target is whatever the modal showed, for the choice and for the confirmation.
 //
 // The engine is the test binary answering as docker or podman (fakecli, strict: an
@@ -206,8 +208,8 @@ func TestStopAndDeleteStopsThenRemovesTheSameID(t *testing.T) {
 			t.Errorf("destructive calls = %q, want exactly [stop %s] then [rm %s]: same ID, no option, no force", calls, webID, webID)
 		}
 		footerIs(t, m, sharedcomponents.LevelInfo)
-		if got := m.footer.Text(); got != "1 removed" {
-			t.Errorf("footer = %q, want \"1 removed\"", got)
+		if got := m.footer.Text(); got != "Removed 1 container" {
+			t.Errorf("footer = %q, want \"Removed 1 container\"", got)
 		}
 		if m.containerTable.IsBusy(webID) {
 			t.Error("the row is still busy after the answer")
@@ -312,7 +314,7 @@ func TestTheTargetOfTheConfirmationStaysEvenWhenItsRowLeavesTheList(t *testing.T
 		if calls := destructiveCalls(fake); len(calls) != 1 || !slices.Equal(calls[0], []string{"rm", idAPI}) {
 			t.Errorf("destructive calls = %q, want exactly [rm %s]: the answer is about the container shown", calls, idAPI)
 		}
-		footerIs(t, m, sharedcomponents.LevelInfo, "already gone")
+		footerIsExactly(t, m, sharedcomponents.LevelInfo, "1 container already gone")
 	})
 }
 
@@ -333,8 +335,8 @@ func TestStopAndDeleteOfAContainerAlreadyGone(t *testing.T) {
 			t.Errorf("destructive calls = %q, want exactly [stop %s]: no rm after a stop that failed", calls, webID)
 		}
 		footerIs(t, m, sharedcomponents.LevelInfo)
-		if got := m.footer.Text(); got != "1 already gone" {
-			t.Errorf("footer = %q, want \"1 already gone\"", got)
+		if got := m.footer.Text(); got != "1 container already gone" {
+			t.Errorf("footer = %q, want \"1 container already gone\"", got)
 		}
 		if m.containerTable.IsBusy(webID) {
 			t.Error("the row is still busy after the answer")
@@ -361,8 +363,8 @@ func TestStopAndDeleteRefusedByTheEngineSaysTheFixedSentence(t *testing.T) {
 					t.Errorf("destructive calls = %q, want [stop %s] then [rm %s], once each", calls, webID, webID)
 				}
 				footerIs(t, m, sharedcomponents.LevelWarning)
-				if got := m.footer.Text(); got != "1 not removed (running)" {
-					t.Errorf("footer = %q, want \"1 not removed (running)\"", got)
+				if got := m.footer.Text(); got != "1 container could not be removed (running)" {
+					t.Errorf("footer = %q, want \"1 container could not be removed (running)\"", got)
 				}
 			})
 		}
@@ -388,8 +390,8 @@ func TestAnUnexplainedStopAndDeleteFailureShowsNoEngineText(t *testing.T) {
 				m = settle(t, m, cmd)
 
 				footerIs(t, m, sharedcomponents.LevelError)
-				if got := m.footer.Text(); got != "1 not removed (see logs)" {
-					t.Errorf("footer = %q, want \"1 not removed (see logs)\"", got)
+				if got := m.footer.Text(); got != "1 container could not be removed (see logs)" {
+					t.Errorf("footer = %q, want \"1 container could not be removed (see logs)\"", got)
 				}
 				canary.AssertAbsent(t,
 					canary.Text("footer message", func() string { return m.footer.Text() }),
@@ -410,7 +412,7 @@ func TestAnUnexplainedStopAndDeleteFailureShowsNoEngineText(t *testing.T) {
 // ── The confirmation of a stopped container says the same fixed words ────────
 
 // A container that started after the confirmation opened: `rm` is refused, the footer
-// says `1 not removed (running)`; an unexplained refusal says `see logs` and none of its
+// says `1 container could not be removed (running)`; an unexplained refusal says `see logs` and none of its
 // text. (Characterisation of what `D` already does: it must keep doing it.)
 func TestADeleteTheEngineRefusesSaysTheFixedSentence(t *testing.T) {
 	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
@@ -419,13 +421,13 @@ func TestADeleteTheEngineRefusesSaysTheFixedSentence(t *testing.T) {
 			reply fakecli.Reply
 			level sharedcomponents.Level
 			want  string
-		}{"unexplained": {unknown, sharedcomponents.LevelError, "1 not removed (see logs)"}}
+		}{"unexplained": {unknown, sharedcomponents.LevelError, "1 container could not be removed (see logs)"}}
 		for name, refusal := range recordedRefusals(t, "containers", "rm-running", enginefixture.Tool(shape.Name)) {
 			cases["recorded "+name] = struct {
 				reply fakecli.Reply
 				level sharedcomponents.Level
 				want  string
-			}{refusal, sharedcomponents.LevelWarning, "1 not removed (running)"}
+			}{refusal, sharedcomponents.LevelWarning, "1 container could not be removed (running)"}
 		}
 		for name, c := range cases {
 			t.Run(name, func(t *testing.T) {

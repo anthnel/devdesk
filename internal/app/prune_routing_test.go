@@ -132,8 +132,8 @@ func TestRemovalOutcomeReachesTheOCIViewOffScreen(t *testing.T) {
 
 	a.Update(ociresources.PruneCompleteMsg{Report: docker.RemovalReport{{Target: danglingID, Status: docker.RemovalRemoved}}})
 
-	if got := ociFooter(a); strings.Contains(got, "Pruning") || !strings.Contains(got, "1 removed") {
-		t.Errorf("footer = %q, want the wait ended and the bilan there", got)
+	if got := ociFooter(a); strings.Contains(got, "Pruning") || !footerSays(got, "Removed 1 image") {
+		t.Errorf("footer = %q, want the wait ended and the bilan %q there", got, "Removed 1 image")
 	}
 }
 
@@ -163,7 +163,19 @@ func TestContainerPruneOutcomeReachesTheContainersViewOffScreen(t *testing.T) {
 
 	a.Update(containers.ContainerPruneMsg{Report: docker.RemovalReport{{Target: id, Status: docker.RemovalRemoved}}})
 
-	if got := footer(); strings.Contains(got, "Pruning") || !strings.Contains(got, "1 removed") {
-		t.Errorf("footer = %q, want the wait ended and the bilan there", got)
+	if got := footer(); strings.Contains(got, "Pruning") || !footerSays(got, "Removed 1 container") {
+		t.Errorf("footer = %q, want the wait ended and the bilan %q there", got, "Removed 1 container")
 	}
+}
+
+// footerSays reports whether one line of a rendered footer is exactly text once the
+// padding of the centring is trimmed: the grammar of the bilan is compared for equality
+// (OC-27), a Contains would stay green on a sentence that only holds the words.
+func footerSays(rendered, text string) bool {
+	for _, line := range strings.Split(rendered, "\n") {
+		if strings.TrimSpace(line) == text {
+			return true
+		}
+	}
+	return false
 }

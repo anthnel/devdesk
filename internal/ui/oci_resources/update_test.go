@@ -682,24 +682,27 @@ func TestPruneOfImagesAndVolumesReportsTheBilan(t *testing.T) {
 	removed := docker.RemovalReport{{Target: "x", Status: docker.RemovalRemoved}}
 	failed := docker.RemovalReport{{Target: "x", Status: docker.RemovalRefused, Reason: docker.ReasonOther, Err: errors.New("no")}}
 	for _, kind := range []struct {
-		name string
-		msg  func(docker.RemovalReport) tea.Msg
+		name            string
+		msg             func(docker.RemovalReport) tea.Msg
+		removed, failed string
 	}{
-		{"images", func(r docker.RemovalReport) tea.Msg { return PruneCompleteMsg{Report: r} }},
-		{"volumes", func(r docker.RemovalReport) tea.Msg { return VolumePruneCompleteMsg{Report: r} }},
+		{"images", func(r docker.RemovalReport) tea.Msg { return PruneCompleteMsg{Report: r} },
+			"Removed 1 image", "1 image could not be removed (see logs)"},
+		{"volumes", func(r docker.RemovalReport) tea.Msg { return VolumePruneCompleteMsg{Report: r} },
+			"Removed 1 volume", "1 volume could not be removed (see logs)"},
 	} {
 		t.Run(kind.name, func(t *testing.T) {
 			m, cmd := step(t, loadedModel(t), kind.msg(removed))
-			if m.footer.Text() != "1 removed" || m.footer.Level() != sharedcomponents.LevelInfo {
-				t.Errorf("footer = %q at %v, want the Info bilan \"1 removed\"", m.footer.Text(), m.footer.Level())
+			if m.footer.Text() != kind.removed || m.footer.Level() != sharedcomponents.LevelInfo {
+				t.Errorf("footer = %q at %v, want the Info bilan %q", m.footer.Text(), m.footer.Level(), kind.removed)
 			}
 			if cmd == nil {
 				t.Error("a removal did not refetch")
 			}
 
 			bad := feed(t, loadedModel(t), kind.msg(failed))
-			if bad.footer.Level() != sharedcomponents.LevelError || !strings.Contains(bad.footer.Text(), "1 not removed") {
-				t.Errorf("footer = %q at %v, want an Error that says 1 not removed", bad.footer.Text(), bad.footer.Level())
+			if bad.footer.Level() != sharedcomponents.LevelError || bad.footer.Text() != kind.failed {
+				t.Errorf("footer = %q at %v, want the Error %q", bad.footer.Text(), bad.footer.Level(), kind.failed)
 			}
 		})
 	}

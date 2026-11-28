@@ -38,8 +38,8 @@ func TestTheBilanOfAPruneSurvivesTheRefreshThatFollows(t *testing.T) {
 		m, cmd := step(t, m, sharedcomponents.ConfirmModalYesMsg{})
 		m = drainAll(t, m, cmd)
 		want := m.footer.Text()
-		if !strings.Contains(want, "3 removed") {
-			t.Fatalf("footer = %q, want the bilan", want)
+		if want != "Removed 3 containers" {
+			t.Fatalf("footer = %q, want the bilan %q", want, "Removed 3 containers")
 		}
 
 		m = feed(t, m, ContainersListMsg{Containers: nil}, RefreshTickMsg{}, ContainersListMsg{Containers: nil})
@@ -62,13 +62,13 @@ func TestTheBilanOfADeleteSurvivesTheRefreshThatFollows(t *testing.T) {
 		m, _ = step(t, m, testutil.Key(keymap.Delete))
 		m, cmd := step(t, m, sharedcomponents.ConfirmModalYesMsg{})
 		m = drainAll(t, m, cmd)
-		if !strings.Contains(m.footer.Text(), "already gone") {
-			t.Fatalf("footer = %q, want the bilan", m.footer.Text())
+		if m.footer.Text() != "1 container already gone" {
+			t.Fatalf("footer = %q, want the bilan %q", m.footer.Text(), "1 container already gone")
 		}
 
 		m = feed(t, m, ContainersListMsg{Containers: containerFixtures()}, RefreshTickMsg{})
 
-		if !strings.Contains(m.footer.Text(), "already gone") {
+		if m.footer.Text() != "1 container already gone" {
 			t.Errorf("footer = %q after the refresh, want the bilan to stay", m.footer.Text())
 		}
 	})

@@ -804,10 +804,13 @@ the confirmation showed, one identifier at a time, never forced, and never a vol
   in order (`rm <id>`, `rmi <id>`, `volume rm <name>`), refuse a malformed target without building anything (`ReasonOther`, the error wraps the
   `ErrInvalid...` sentinel) and go on with the next after any refusal, never retrying with a force option. They return a `RemovalReport`, one
   `RemovalResult{Target, Status, Reason, Err}` per target: `RemovalRemoved`, `RemovalGone` (an information) or `RemovalRefused` with a
-  `RefusalReason` (`running`, `in use`, `other`). `RemovalReport.Summary()` is the footer line (`2 removed, 1 not removed (running), 1 already gone`)
-  and `components.FooterMessage.Removal` sets it: Info when everything was removed or gone, Warning when the engine explained a refusal, Error
+  `RefusalReason` (`running`, `in use`, `other`). `components.RemovalSummary(kind, report, upTo)` is the footer line, one grammar for `P` and `D` since
+  OC-27 (DEVDESK-825, D189; `RemovalReport.Summary()` is gone, the text is the interface's): `Removed 3 containers` when everything went,
+  `Removed 2 of 3 containers — 1 could not be removed (running), 1 already gone` when part did, and the tail alone with the noun after the first number
+  (`1 network could not be removed (in use)`, `1 image already gone`) when nothing did; the reasons are `running`, `in use`, `see logs`, in that order,
+  and the type is `components.ItemKind` (container, image, volume, network). `components.FooterMessage.Removal(kind, report)` sets it: Info when everything was removed or gone, Warning when the engine explained a refusal, Error
   when a refusal is `other` (Rule 128). `docker.SingleRemoval(target, err)` reads the error of one `Remove*` call the same way, so `D` on an item
-  that is already gone is an Info `1 already gone`, not `Action failed`.
+  that is already gone is an Info `1 container already gone`, not `Action failed`.
 - *What the engine said* (`ClassifyRemoval`): only the engine's own words are read (a failed mutation is an `engineError{Label, Output}`: DevDesk's label,
   `docker rm`, is never matched), in this order: the engine itself missing or unreachable
   (`executable file not found`, `cannot connect to`, `permission denied`, ...) is `other`, **never** "already gone", whatever `not found` the text holds;
@@ -823,24 +826,30 @@ the confirmation showed, one identifier at a time, never forced, and never a vol
   container <64 hex> as it is running - running or paused containers cannot be removed without force: container state improper` (exit 2); volume in use, docker
   `remove V: volume is in use - [<64 hex>, ...]`, podman `volume V is being used by the following container(s): ...: volume is being used`. They are in
   `removal_probe_test.go` verbatim, marked as such, and are to be recorded in an OC-09 scenario (a `*-absent` scenario per kind, DEVDESK-949); the network ones are known from the
-  engines' sources only. Until then an upgrade that rewords them makes the item a `not removed (see logs)` Error instead of `already gone`.
+  engines' sources only. Until then an upgrade that rewords them makes the item a `could not be removed (see logs)` Error instead of `already gone`.
 - *The list is frozen when the confirmation opens*. `P` on Containers freezes, from all the containers the view holds whatever state filter the
   table shows, those that are `exited`, `created` or `dead`; on Images, the dangling images (repository and tag both `<none>`), once each, leaving out an ID a tagged
   row also carries and one the list counts a container for, then **asked of the engine, image by image**: `docker.ImagesInUse` runs one
   `ps -a --filter ancestor=<id>` per candidate (`ContainersUsingImage`, which also counts a container built on a child image), fail closed (an error is no
   confirmation and an Error, never "unused"). The count of the image list is not enough: it is joined by `repository:tag`, which every dangling image shares, and podman
-  always reports 0, so the preview would list images in use; the engine's `rmi` without force would refuse them (`not removed (in use)`), but the preview would have lied. The
+  always reports 0, so the preview would list images in use; the engine's `rmi` without force would refuse them (`could not be removed (in use)`), but the preview would have lied. The
   cost is one `ps` per dangling image, so the whole loop has a deadline (`imageUsersDeadline`, 60 s, a `context` passed to the engine call and read between the
   calls: `docker.ImagesInUse(ctx, ids)`, `ContainersUsingImageContext`): past it the answer is an error, which is no confirmation and an Error, never "unused". The
   filter is always `ancestor=<id>` with the `sha256:` prefix removed: podman answers an **empty list with exit 0** for `ancestor=sha256:<64 hex>` although the container
   exists (probe 2026-11, podman 6.2.1 and 5.8.11 rootless), which would read as "unused"; `<12 hex>` and `<64 hex>` work on the four configurations, and `image ls`
   prints 12-hex IDs without the prefix. An ID that is not an image ID is a closed failure (`ErrInvalidImageID`, no call); on Volumes, `docker.UnusedVolumes(volumes, users)` from `ListVolumeUsers`.
   A malformed identifier is left out (and logged) at that moment. Nothing to remove opens no confirmation and the footer says so at Info
-  (`No stopped containers to remove`, `No dangling images to remove`, `No unused volumes to remove`). The confirmation (generic `ConfirmModal`, text
+  (`components.NothingToPrune`, `Nothing to prune`, on the three tabs). The confirmation (generic `ConfirmModal`, text
   `components.RemovalPreview`: `Remove these N <what>?`, the first 8 names, `and K more (not shown)`, then `These N will be removed, including the K not shown.`, or `Exactly the items listed above will be
   removed.` when nothing is hidden) never says "all", and draws names through `components.Printable` (escape sequences stripped, control, format and
-  line-separator characters shown as `?`); the log lines of a removal quote the targets and the engine's text with `%q`. Its detailed
-  text is OC-27 and the detailed outcome OC-28. Confirming runs the frozen list through the `Remove*s` function as one `Cmd` that returns a
+  line-separator characters shown as `?`); the log lines of a removal quote the targets and the engine's text with `%q`. Its outcome sentence is OC-27 (above), the marking of anonymous volumes and the data-loss sentence are OC-28.
+  **The size of removed images (OC-27 c3).** The images bilan reads `Removed 2 images (up to 150.3 MB)`: `handleImagePruneUsers` freezes `Image.Size`
+  (`image inspect {{.Size}}`, bytes) of each frozen ID in `pruneSizes`, and `prunedUpTo(report, sizes)` (`oci_resources/prune_size.go`) sums the sizes of the
+  `RemovalRemoved` results only (refused and already gone are not counted). When the size of ANY removed image is absent or not above zero the size is left out
+  altogether: a sum with a missing term is no longer an upper bound. The sizes are the ones the confirmation saw, a refreshed list changes nothing, and
+  the text says "up to", never "freed" (shared layers are kept: `docs/measurements/2026-11-28-image-size-vs-freed.md`). `UniqueSize` is not used (under
+  docker every dangling image shares the `<none>:<none>` key of `system df -v`). Limit: not measured on a docker with the containerd snapshotter, where
+  `Size` may be the compressed size and the sum below the space freed. Confirming runs the frozen list through the `Remove*s` function as one `Cmd` that returns a
   message carrying the `RemovalReport`; a refresh of the table in between (a container that stops, an image that becomes dangling) changes nothing
   about the list, and a container that started or an image or volume that a container began to use is refused by the engine, reported, never forced.
   The answer of the engine to a preview (`ImagePruneUsersMsg`, `VolumePruneUsersMsg`) is routed to the OCI view wherever the user is (`app-shell.md`, "The answers of a `P`") and,
@@ -1009,13 +1018,13 @@ at the end of that part.
   lists reload every 2 or 10 s and the cursor is an index, so a row that appeared or left shifted it. `K` (Stop / Restart) still reads the
   selected row at the choice (out of this story).
 - **A network is re-read before `network rm`, in the same Cmd.** `removeUnusedNetworkCmd` runs `ListContainerUsage`, then `network rm <id>`
-  only when `NetworkUsers` says `known` and empty (`removeNetworkIfUnused`). Used: nothing is run and the bilan is `1 not removed (in use)`
-  (Warn). Unknown (the read failed, or a container's networks could not be read): nothing is run and the bilan is `1 not removed (see logs)`
+  only when `NetworkUsers` says `known` and empty (`removeNetworkIfUnused`). Used: nothing is run and the bilan is `1 network could not be removed (in use)`
+  (Warn). Unknown (the read failed, or a container's networks could not be read): nothing is run and the bilan is `1 network could not be removed (see logs)`
   (Error). Why: the measurement of 2026-11-28 shows `network rm` does not protect a network a stopped container is attached to, so the
   snapshot (up to 10 s old) is not enough for the one removal the engine does not refuse. `removeNetworkCmd` (the bare `network rm`) is gone: `docker.RemoveNetwork` has one production caller, `removeNetworkIfUnused`.
   **Residual window:** the re-read lasts about 40 to 120 ms and nothing locks the network on the engine's side, so a container that attaches to it in that interval can have its network removed (docker for a stopped container, podman by ID even for a running one).
-  `handleNetworkAction` now reports a refused or already-gone removal through `FooterMessage.Removal`, like images and volumes: `1 already gone`,
-  `1 not removed (in use)` or `(see logs)`; a removal that worked clears the footer, as it does for images and volumes (only `Stop and delete` posts `1 removed`); the sentences are fixed and no word of the engine reaches the footer (criterion 5).
+  `handleNetworkAction` now reports a refused or already-gone removal through `FooterMessage.Removal`, like images and volumes (`1 network already gone`,
+  `1 network could not be removed (in use)` or `(see logs)`); a removal that worked clears the footer, as it does for images and volumes (only `Stop and delete` posts `Removed 1 container`); the sentences are fixed and no word of the engine reaches the footer (criterion 5).
   The prune of networks is not concerned (DEVDESK-949).
 - **`D` on a running container: `Stop and delete` (`:containers`).** A container in the `running` state (not paused, not restarting) gets a
   `ChoiceModal` (title `Delete Container`, text `'web' is running. Stop it, then delete it?`, Cancel by default, so `enter` alone does
@@ -1023,8 +1032,8 @@ at the end of that part.
   `docker.StopAndRemoveContainer(id)` on the ID frozen at the opening (the short one, 12 hex, since the list is `ps` without `--no-trunc`; a container whose name equals the short ID of another could be resolved first by the engine, the limit of the frozen lists of OC-22, DEVDESK-949), marks the row busy (`Stopping and deleting web` in the footer,
   the row's activity dot) and the answer is `ContainerStopRemoveMsg{ID, Name, Report}`, which `App.update` routes with `routeAnswer`
   (`internal/app/delete_routing_test.go`): the stop can take the engine's grace delay and the user may have left the view, so the busy
-  state ends and the bilan is posted off screen too. The bilan is `FooterMessage.Removal`: `1 removed`, `1 already gone` (the stop said
-  no such container, nothing else is run), `1 not removed (running)` (restarted between the stop and the `rm`) or `1 not removed (see logs)`.
+  state ends and the bilan is posted off screen too. The bilan is `FooterMessage.Removal`: `Removed 1 container`, `1 container already gone` (the stop said
+  no such container, nothing else is run), `1 container could not be removed (running)` (restarted between the stop and the `rm`) or `1 container could not be removed (see logs)`.
   A second `D` on the busy row opens the modal and the choice is refused with `Already busy`.
 - **Not routed off screen:** `ImageActionMsg`, `VolumeActionMsg` and `NetworkActionMsg` do not go through `routeAnswer` (preexisting, not changed here): leaving `:oci` during the action loses the busy marker's end and the usage re-read, and the bilan. A story covers it.
 - **Not delivered:** the usage is not read again after a launch (a container created from an image since the last read shows up at the next
