@@ -98,6 +98,14 @@ decided together and fixed in one pass; see [§1.2](#12-the-five-parked-defects)
 
 ### 1.1 Fixed
 
+**D192 — DEVDESK-824 (OC-26, criterion 3): a launch the engine refuses for a name or a host port already taken says one fixed sentence built from the value the launch asked for, never from the engine's text. Decided (orchestrator, 2026-11-28; the user can overrule).**
+
+1. **What is read** (`docker.ClassifyLaunch`, `internal/docker/launch_refusal.go`): the output kept by a `*LaunchError`, the exit codes 125 and 126 only, the first four non-empty lines, each anchored at its start, for the four recorded wordings (docker and podman name, docker `Bind for ... port is already allocated` after the container ID, podman rootless pasta `Listen failed for HOST TCP port ...`). Anything else keeps `Failed to launch container — check logs`.
+2. **What is shown:** `Name '<name>' is already used by another container` and `Port <n> is already in use on this machine`, the value being the requested one that the engine's text confirms (`docker.HostBindings`, `docker.IsContainerName`); no fragment of the engine's text (criterion 6 of OC-24). The log keeps `LaunchLogText` and adds the class, no value.
+3. **Limits assumed:** a launch attached to the terminal can print the text itself and exit 125 or 126 (fixed sentence, requested value, no fragment); `-it` is never classified (the engine's text goes to the terminal). Rejected: reading the value from the text (a hostile container could choose what is shown), a case-insensitive name match (not measured).
+4. **Not in this change:** the check before the launch and the field underline (criteria 1 and 2, the next PR of the plan).
+5. **Plane:** DEVDESK-824. **Sources:** `docs/architecture/network.md`, "A launch the engine refused for a name or a port already taken", `.claude/plans/DEVDESK-824-OC26-plan.md`.
+
 **D191 — DEVDESK-830 (OC-32): the `?` help of Containers, OCI and the viewer cites only keys the view acts on, checked by a generic test. Decided (orchestrator, 2026-11-28; the user can overrule).**
 
 1. **The test** (`testutil.AssertHelpKeysAreBound`, `internal/ui/testutil/helpkeys.go`, criterion 5): it reads the keys a `help.Content` names and sends each to the view in the states the help says it works in; the key must be advertised by `GetShortcuts` or change the render or return a Cmd. It found, beyond the story's list, `b (Images)` and `'b'` in the Registry Browser section (the key is `B`) and `p (Browser)` (the pull of the tag browser is `G`); both are fixed.

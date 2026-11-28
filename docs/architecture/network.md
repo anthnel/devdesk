@@ -569,6 +569,46 @@ Two things about the engine are worth knowing before changing this code:
     `internal/ui/oci_resources/launch_dash_values_test.go`,
     `internal/ui/oci_resources/launch_host_network_test.go`.
 
+- **A launch the engine refused for a name or a port already taken says so (OC-26,
+  DEVDESK-824, criterion 3).** `docker.ClassifyLaunch(err)` reads only the output a
+  `*LaunchError` kept from `run` (never its label), and only for the exit codes 125
+  and 126, on the first four non-empty lines, each anchored at its start. It
+  confirms the value the launch **asked for**: `LaunchError` keeps the requested
+  name and the host side of the `-p` specs (`docker.HostBindings`, after
+  `LoopbackPort`: address, port, `tcp` or `udp`; a spec with no host port, an sctp
+  one, a range wider than `maxCheckedRange` (256) or one it cannot read gives
+  nothing to match), never an environment entry. The sentence is `docker.NameTakenMessage(name)`
+  (`Name '<name>' is already used by another container`) or `PortTakenMessage(port)`
+  (`Port <n> is already in use on this machine`), the one source of both; a name
+  that is not an engine name (`docker.IsContainerName`, the alphabet of a volume
+  name) is not classified, so no control character reaches a screen (`docker` cannot
+  import `components.Printable`). No fragment of the engine's text is shown. Any
+  text not recorded stays `Failed to launch container — check logs`.
+  The footer is `m.footer.Error(sentence)` in `handleContainerLaunchComplete`
+  (the form is already closed: nothing to underline); the log keeps
+  `docker.LaunchLogText` (engine and exit code) and adds `(refused: name taken)` or
+  `(refused: port taken)`, no value. An interactive launch (`-it`) hands the
+  terminal over: the error is the exit code alone, so it is never classified.
+  The eight versioned fixtures of the campaign `launch` are the whole table:
+
+  | Fixture (docker 29.10.1 and 28.5.2 rootful, podman 6.2.1 and 5.8.11 rootless) | Exit | Decisive line (start of line) | Class |
+  |---|---|---|---|
+  | `name-taken--docker-*` | 125 | `docker: Error response from daemon: Conflict. The container name "/<name>" is already in use by container "` | name |
+  | `name-taken--podman-*` | 125 | `Error: creating container storage: the container name "<name>" is already in use by ` | name |
+  | `port-taken--docker-*` | 125 | the line after the 64-hex ID docker printed: `docker: Error response from daemon: failed to set up container networking: driver failed programming external connectivity on endpoint ...: Bind for <addr>:<port> failed: port is already allocated` | port |
+  | `port-taken--podman-*` | 126 | `Error: pasta failed with exit code ` then `Listen failed for HOST TCP port <addr>/<port>: Address in use` (the word must be the requested protocol) | port |
+
+  The name is the requested one (case-sensitive), the port is a host port of a
+  requested spec; a value the text names that was not requested is unknown.
+  Not recorded, so generic: podman rootful (netavark), docker rootless, a port held
+  by a process of the host (userland-proxy), Docker Desktop, IPv6, udp on docker,
+  ranges, an image missing, a runtime error. Risk accepted: a container attached to
+  the terminal (no `-d`) can print the text itself and exit 125 or 126; the sentence
+  is fixed and holds the requested value only. Checking the name and the ports
+  **before** the launch, and underlining the field, is not part of this change.
+  Tests: `internal/docker/launch_refusal_test.go`, `launch_bindings_test.go`,
+  `identifier_container_name_test.go`, `internal/ui/oci_resources/launch_refusal_test.go`.
+
 - **Four typed, read-only reads for the path trace** (`container_network.go`,
   DEVDESK-330, DEVDESK-331), each with a `context.Context` that kills the
   invocation: `InspectContainerNetworking(ctx, id)`, `ListContainersContext(ctx,
