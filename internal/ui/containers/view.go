@@ -161,6 +161,7 @@ func (m Model) GetShortcuts() shortcut.Shortcuts {
 		{Key: "p", Description: "Toggle paused"},
 		{Key: "s", Description: "Toggle stopped"},
 		{Key: "t", Description: "Toggle transient"},
+		{Key: "u", Description: "Toggle unhealthy"},
 		{Key: "z", Description: "Reset filters"},
 		{Key: ".", Description: "Sort"},
 		{Key: "ctrl+r", Description: "Refresh"},
@@ -225,6 +226,7 @@ func (m Model) GetHelpContent() help.Content {
 			{Key: "p", Description: "Filter: paused containers"},
 			{Key: "s", Description: "Filter: stopped containers (exited, dead)"},
 			{Key: "t", Description: "Filter: containers in transition (created, restarting, removing)"},
+			{Key: "u", Description: "Filter: unhealthy containers, the running ones whose healthcheck says unhealthy. It is cumulative with r, p, s and t: 'u' alone shows only them, 's'+'u' the stopped ones and them"},
 			{Key: "z", Description: "Reset — drops every state filter and the search, back to running only"},
 			{Key: ".", Description: "Cycle sort column (Name → Image → CPU → Mem → Net RX → Net TX → Block RX → Block TX → Created). Each press toggles asc/desc then moves to next column."},
 			{Key: "ctrl+r", Description: "Refresh containers and metrics"},
@@ -240,6 +242,7 @@ func (m Model) GetHelpContent() help.Content {
 				Body: "Activity (first, untitled): the container's usual icon at rest; a glyph when it is not running normally or an action is running on it. See Activity indicator below. The footer states the selected container's state in words.\n" +
 					"Name: Container name.\n" +
 					"Image: the container's image.\n" +
+					"Health: the container's healthcheck, from its status: " + theme.IconOK + " healthy, " + theme.IconWarning + " starting, " + theme.IconError + " unhealthy, and '-' when it has no healthcheck, is not running, or its status is worded in a way this build does not know. The word says it, the color only adds to it. The footer of the selected container says it too, so it survives a terminal too narrow for the column.\n" +
 					"Update: an arrow when the image the container runs is behind its registry — a later patch tag, or new content behind the same tag (the arrow alone — a new build). It compares the image the container was created from, so pulling the new one does not clear it: recreating the container does. Otherwise an icon: a check mark (up to date), an hourglass (checking), a question mark in a circle (the registry did not answer), a hammer (an image built or loaded here).\n" +
 					"CPU: CPU usage percentage, as '" + eng + " stats' counts it — relative to one core, so a container busy on two cores reads 200%.\n" +
 					"1 core: the CPU percentage as a bar, full at one core. It saturates above that, which is why the number stays beside it. The filled part is green below 75%, orange from there, red from 90%; the empty part stays a fixed muted color at every level.\n" +
@@ -254,7 +257,7 @@ func (m Model) GetHelpContent() help.Content {
 					theme.IconServer + " one named address, " + theme.IconLock + " declared by the image but published by nobody. " +
 					"A protocol is named only when it is not tcp. The two lines " + eng + " prints for a dual-stack publication are one entry here, and the container-side port is left out — press enter for the full mapping.\n" +
 					"Created: Relative timestamp when the container was created.\n" +
-					"On a narrow terminal the two gauges are the first columns to go, then Update after the I/O counters: they draw a number that stays on screen without them. They also lose their color on the selected row, like every colored column.",
+					"On a narrow terminal the two gauges are the first columns to go, then Update after the I/O counters, and Health last of the optional columns: they draw a number that stays on screen without them. They also lose their color on the selected row, like every colored column.",
 			},
 			indicator.Legend(indicator.ContainersLegend...),
 			{
@@ -269,7 +272,7 @@ func (m Model) GetHelpContent() help.Content {
 			{
 				Title: "Filter",
 				Body: "The view opens on the running containers, with no filter bar. Every container is loaded either way, so a state is turned on and off instantly — nothing is refetched.\n\n" +
-					"'r', 'p', 's' and 't' toggle the four state groups, and they are cumulative: 'r'+'s' asks for running or stopped, and all four together show every container. As soon as one is on, the bar appears and names exactly what is being shown.\n\n" +
+					"'r', 'p', 's' and 't' toggle the four state groups, and they are cumulative: 'r'+'s' asks for running or stopped, and all four together show every container. 'u' adds the unhealthy running containers to whatever is on, and shows only them when nothing else is. As soon as one is on, the bar appears and names exactly what is being shown.\n\n" +
 					"'z' turns them all off and returns to the opening state — running only, bar hidden. It also drops the search, which is the half a state key cannot reach.\n\n" +
 					"Press '/' to search by container name, image, or state. Enter confirms, Esc clears. The search narrows whatever the state filters left.",
 			},

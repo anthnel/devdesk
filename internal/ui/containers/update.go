@@ -180,6 +180,10 @@ func (m Model) handleNormalKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.toggleToken(filterTokenTransient)
 		return m, nil
 
+	case "u":
+		m.toggleToken(filterTokenUnhealthy)
+		return m, nil
+
 	case "z":
 		return m.clearFilters()
 
@@ -238,7 +242,7 @@ func (m *Model) toggleToken(label string) {
 // no-op — two ways to reach one screen is what the arrival state and the reset
 // were before, when the default was a lit token and `z` unlit it.
 func (m Model) clearFilters() (tea.Model, tea.Cmd) {
-	for _, label := range stateTokens {
+	for _, label := range filterTokens {
 		m.containerTable.SetTokenActive(label, false)
 	}
 	m.containerTable.FilterBar().ClearSearch()

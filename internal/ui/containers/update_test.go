@@ -141,10 +141,10 @@ func TestOnlyRunningContainersShowMetrics(t *testing.T) {
 		byName[row[columnName]] = row
 	}
 
-	// The metrics start after the status, name and image columns: CPU, its
-	// gauge, Mem, its gauge, then the four I/O counters.
+	// The metrics start after the status, name, image, Health and Update columns:
+	// CPU, its gauge, Mem, its gauge, then the four I/O counters.
 	const (
-		columnCPU      = columnImage + 2
+		columnCPU      = columnImage + 3
 		columnCPUGauge = columnCPU + 1
 		columnMem      = columnCPU + 2
 		columnMemGauge = columnCPU + 3
@@ -183,8 +183,8 @@ func TestOnlyAStoppedContainerRendersAPlaceholderGauge(t *testing.T) {
 	}})
 
 	const (
-		columnCPUGauge = columnImage + 3
-		columnMemGauge = columnImage + 5
+		columnCPUGauge = columnImage + 4
+		columnMemGauge = columnImage + 6
 	)
 	want := map[string][2]string{
 		"idle":    {theme.Gauge(0.4, theme.GaugeWidth), theme.Gauge(0.2, theme.GaugeWidth)},
@@ -439,10 +439,10 @@ func TestCycleSortWalksDirectionThenColumn(t *testing.T) {
 	}
 
 	// Each sortable column is visited ascending then descending, so a full
-	// cycle returns to the start. Five columns do not sort: the status glyph,
-	// Update, Ports, and the two gauges — a bar sorts by the number it draws, and that
+	// cycle returns to the start. Six columns do not sort: the status glyph,
+	// Health, Update, Ports, and the two gauges — a bar sorts by the number it draws, and that
 	// number's own column already offers it.
-	sortable := len(containerColumns(nil)) - 5
+	sortable := len(containerColumns(nil)) - 6
 	for range sortable*2 - 2 {
 		m = feed(t, m, testutil.Key("."))
 	}
@@ -461,12 +461,12 @@ func TestEachColumnOrdersByItsOwnValue(t *testing.T) {
 		{"name ascending", columnName, false, []string{"api", "cache", "web", "zombie"}},
 		{"name descending", columnName, true, []string{"zombie", "web", "cache", "api"}},
 		{"image ascending", columnImage, false, []string{"zombie", "api", "web", "cache"}},
-		{"cpu descending", columnImage + 2, true, []string{"api", "web", "cache", "zombie"}},
-		{"mem descending", columnImage + 4, true, []string{"web", "cache", "zombie", "api"}},
-		{"net rx descending", columnImage + 6, true, []string{"web", "cache", "zombie", "api"}},
-		{"net tx descending", columnImage + 7, true, []string{"web", "cache", "zombie", "api"}},
-		{"block rx descending", columnImage + 8, true, []string{"web", "cache", "zombie", "api"}},
-		{"block tx descending", columnImage + 9, true, []string{"web", "cache", "zombie", "api"}},
+		{"cpu descending", columnImage + 3, true, []string{"api", "web", "cache", "zombie"}},
+		{"mem descending", columnImage + 5, true, []string{"web", "cache", "zombie", "api"}},
+		{"net rx descending", columnImage + 7, true, []string{"web", "cache", "zombie", "api"}},
+		{"net tx descending", columnImage + 8, true, []string{"web", "cache", "zombie", "api"}},
+		{"block rx descending", columnImage + 9, true, []string{"web", "cache", "zombie", "api"}},
+		{"block tx descending", columnImage + 10, true, []string{"web", "cache", "zombie", "api"}},
 		// CreatedAt is compared as a string, so an unparseable value sorts
 		// after every ISO timestamp rather than being treated as unknown.
 		{"created ascending", columnCreated, false, []string{"cache", "api", "web", "zombie"}},
@@ -541,6 +541,7 @@ func TestTheNamedColumnsAreWhereTheirNamesSay(t *testing.T) {
 		{columnIndicator, ""},
 		{columnName, "Name"},
 		{columnImage, "Image"},
+		{columnHealth, "Health"},
 		{columnPorts, "Ports"},
 		{columnCreated, "Created"},
 	} {

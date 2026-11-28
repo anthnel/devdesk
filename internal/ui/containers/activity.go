@@ -69,13 +69,19 @@ func observedText(c docker.Container) string {
 	}
 	switch c.State {
 	case "running":
+		// The health ends the sentence, so it is said on a terminal too narrow
+		// for the Health column. The word comes from the Facts, never the engine.
+		health := ""
+		if w := f.Health.String(); w != "" {
+			health = " — " + w
+		}
 		if f.HasAge {
 			if f.Age < time.Minute {
-				return "Running for less than a minute"
+				return "Running for less than a minute" + health
 			}
-			return "Running since " + theme.AgoFor(f.Age)
+			return "Running since " + theme.AgoFor(f.Age) + health
 		}
-		return "Running"
+		return "Running" + health
 	case "restarting":
 		if f.HasExitCode {
 			return fmt.Sprintf("Restarting — last exit code %d", f.ExitCode)

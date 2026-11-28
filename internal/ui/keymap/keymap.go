@@ -216,7 +216,7 @@ type Surface struct {
 // all: that is the default, and it is what makes the list worth keeping
 // up to date.
 var localToggles = []Surface{
-	{"containers", "ui/containers/", []string{"r", "p", "s", "t", "z"}},
+	{"containers", "ui/containers/", []string{"r", "p", "s", "t", "u", "z"}},
 	{"viewer", "ui/viewer/", []string{"f", "c", "w", "v", "t", "n", "g", "s", "m"}},
 	{"netdiag/ports", "ui/netdiag/ports_model.go", []string{"t", "u", "l", "e", "n", "z"}},
 	{"netdiag/checks", "ui/netdiag/", []string{"p"}},
