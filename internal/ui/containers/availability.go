@@ -27,14 +27,36 @@ const (
 )
 
 // lifecycleWords is what each action is called: the button, the row's activity text while it
-// runs, and the engine verb (which is also the ContainerActionMsg.Action). Resume is `unpause`.
-var lifecycleWords = map[lifecycleAction]struct{ label, busy, verb string }{
-	actionStop:    {"Stop", "Stopping", "stop"},
-	actionRestart: {"Restart", "Restarting", "restart"},
-	actionPause:   {"Pause", "Pausing", "pause"},
-	actionStart:   {"Start", "Starting", "start"},
-	actionResume:  {"Resume", "Resuming", "unpause"},
-	actionKill:    {"Kill (SIGKILL)", "Killing", "kill"},
+// runs, the engine verb (which is also the ContainerActionMsg.Action) and the past tense the
+// footer ends the action with (OC-34). Resume is `unpause`.
+var lifecycleWords = map[lifecycleAction]struct{ label, busy, verb, past string }{
+	actionStop:    {"Stop", "Stopping", "stop", "Stopped"},
+	actionRestart: {"Restart", "Restarting", "restart", "Restarted"},
+	actionPause:   {"Pause", "Pausing", "pause", "Paused"},
+	actionStart:   {"Start", "Starting", "start", "Started"},
+	actionResume:  {"Resume", "Resuming", "unpause", "Resumed"},
+	actionKill:    {"Kill (SIGKILL)", "Killing", "kill", "Killed"},
+}
+
+// removeVerb and removePast are the engine verb of `D` on one container and the word its
+// success ends with: `Deleted 'web'` (OC-34).
+const (
+	removeVerb = "remove"
+	removePast = "Deleted"
+)
+
+// pastTense is the word the footer ends an action with, by ContainerActionMsg.Action; ""
+// for a verb that has none.
+func pastTense(verb string) string {
+	if verb == removeVerb {
+		return removePast
+	}
+	for _, w := range lifecycleWords {
+		if w.verb == verb {
+			return w.past
+		}
+	}
+	return ""
 }
 
 // label is the button text.

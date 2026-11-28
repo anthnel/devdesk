@@ -36,8 +36,7 @@ func TestStopAndDeleteRunsOnTheShortIDOfTheList(t *testing.T) {
 		if len(calls) != 2 || !slices.Equal(calls[0], []string{"stop", short}) || !slices.Equal(calls[1], []string{"rm", short}) {
 			t.Errorf("destructive calls = %q, want exactly [stop %s] then [rm %s]", calls, short, short)
 		}
-		if got := m.footer.Text(); got != "Removed 1 container" {
-			t.Errorf("footer = %q, want \"Removed 1 container\"", got)
-		}
+		// OC-34 (DEVDESK-832): one container deleted is `Deleted '<name>'`.
+		footerIsExactly(t, m, sharedcomponents.LevelInfo, "Deleted 'web'")
 	})
 }

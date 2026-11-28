@@ -158,6 +158,10 @@ type FooterMessage struct {
 	// removal is true while the message is the bilan of a removal (Removal): a list
 	// refresh must not wipe it before it is read (ClearUnlessRemoval).
 	removal bool
+	// success is true while the message is the line an action that worked ended with
+	// (Succeeded, OC-34): protected from a list refresh like the bilan, and like it
+	// replaced by the next message set.
+	success bool
 }
 
 // Info, Warn and Error set the message and return its expiry timer. Call them
@@ -175,6 +179,7 @@ func (f *FooterMessage) set(text string, level Level) tea.Cmd {
 	f.text = text
 	f.level = level
 	f.removal = false
+	f.success = false
 	f.id = footerMsgSeq.Add(1)
 
 	id := f.id
@@ -188,14 +193,17 @@ func (f *FooterMessage) Clear() {
 	f.text = ""
 	f.level = LevelInfo
 	f.removal = false
+	f.success = false
 	f.id = 0
 }
 
 // ClearUnlessRemoval is Clear for the handlers of a list that reloads: they drop the
 // error of the previous load, not the bilan of a removal, which would otherwise
-// vanish with the first refresh after it (OC-22). The bilan leaves with its timer.
+// vanish with the first refresh after it (OC-22), nor the line a successful action
+// ended with, which the list asked for in the same batch would wipe within
+// milliseconds (OC-34). Both leave with their own timer.
 func (f *FooterMessage) ClearUnlessRemoval() {
-	if !f.removal {
+	if !f.removal && !f.success {
 		f.Clear()
 	}
 }
@@ -213,6 +221,7 @@ func (f *FooterMessage) Handle(msg tea.Msg) bool {
 		f.text = msg.Text
 		f.level = msg.Level
 		f.removal = false
+		f.success = false
 		f.id = msg.ID
 		return true
 

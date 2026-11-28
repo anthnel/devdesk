@@ -35,7 +35,8 @@ import (
 //     (ContainerStopRemoveMsg, routed by the router so it also ends off screen, see
 //     internal/app/delete_routing_test.go); the answer is one footer bilan
 //     (FooterMessage.Removal), in the grammar of OC-27: removed or already gone is Info
-//     (`Removed 1 container`, `1 container already gone`), a container that started
+//     (`1 container already gone`; one container removed is `Deleted '<name>'` since OC-34,
+//     DEVDESK-832, and `Removed N containers` is P's), a container that started
 //     again is Warning `1 container could not be removed (running)`, anything the engine
 //     does not explain is Error `1 container could not be removed (see logs)` and none of
 //     its words;
@@ -207,10 +208,8 @@ func TestStopAndDeleteStopsThenRemovesTheSameID(t *testing.T) {
 		if len(calls) != 2 || !slices.Equal(calls[0], []string{"stop", webID}) || !slices.Equal(calls[1], []string{"rm", webID}) {
 			t.Errorf("destructive calls = %q, want exactly [stop %s] then [rm %s]: same ID, no option, no force", calls, webID, webID)
 		}
-		footerIs(t, m, sharedcomponents.LevelInfo)
-		if got := m.footer.Text(); got != "Removed 1 container" {
-			t.Errorf("footer = %q, want \"Removed 1 container\"", got)
-		}
+		// OC-34 (DEVDESK-832): one container deleted is `Deleted '<name>'`; `Removed N containers` is P's.
+		footerIsExactly(t, m, sharedcomponents.LevelInfo, "Deleted 'web'")
 		if m.containerTable.IsBusy(webID) {
 			t.Error("the row is still busy after the answer")
 		}

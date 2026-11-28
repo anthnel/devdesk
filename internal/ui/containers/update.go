@@ -696,6 +696,12 @@ func (m Model) handleStopRemoveComplete(msg ContainerStopRemoveMsg) (tea.Model, 
 			log.Printf("INFO [containers] stop and delete: %q was already gone", sharedcomponents.Printable(msg.Name))
 		}
 	}
+	if len(msg.Report) == 1 && msg.Report[0].Status == docker.RemovalRemoved {
+		// One container deleted is `Deleted '<name>'`, the name frozen when the modal
+		// opened (OC-34); `Removed N containers` stays P's.
+		line := m.footer.Succeeded(removePast, sharedcomponents.ItemContainer, msg.Name)
+		return m, tea.Batch(line, fetchContainers())
+	}
 	return m, tea.Batch(m.footer.Removal(sharedcomponents.ItemContainer, msg.Report), fetchContainers())
 }
 
@@ -800,7 +806,7 @@ func (m Model) handleContainerAction(msg ContainerActionMsg) (tea.Model, tea.Cmd
 	m.containerTable.ClearBusy(msg.ID)
 	if msg.Err != nil {
 		log.Printf("ERROR [containers] %s %s: %s", msg.Action, msg.Name, docker.LogText(msg.Err))
-		if msg.Action == "remove" {
+		if msg.Action == removeVerb {
 			// `D` reads like `P`: a container already gone is an information, a
 			// running one a refusal that says why, not "Action failed".
 			return m, tea.Batch(m.footer.Removal(sharedcomponents.ItemContainer, docker.SingleRemoval(msg.ID, msg.Err)), fetchContainers())
@@ -810,8 +816,11 @@ func (m Model) handleContainerAction(msg ContainerActionMsg) (tea.Model, tea.Cmd
 		}
 		return m, m.footer.Error("Action failed — check logs")
 	}
-	m.footer.Clear()
-	return m, fetchContainers()
+	// The line arrives with the engine's answer, not with the action (OC-34); the list
+	// refresh asked for here does not wipe it, and an error or a warning still on
+	// screen keeps the slot.
+	line := m.footer.Succeeded(pastTense(msg.Action), sharedcomponents.ItemContainer, msg.Name)
+	return m, tea.Batch(line, fetchContainers())
 }
 
 // formatNetBytes formats bytes into a compact human-readable string (e.g. "1.2kB", "3.4MB")
