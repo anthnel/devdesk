@@ -283,6 +283,11 @@ type LaunchError struct {
 	label  string
 	output string
 	err    error
+	// name and bindings are what the launch asked for (the name and the host side of
+	// its -p specs): ClassifyLaunch confirms a value of the engine's text against
+	// them and never shows one read from the text. No environment entry is kept.
+	name     string
+	bindings []HostBinding
 }
 
 func (e *LaunchError) Error() string { return e.label + " failed: " + e.output }
@@ -326,9 +331,27 @@ func LaunchContainer(opts ContainerLaunchOptions) (string, error) {
 	}
 	output, err := runner.Run(dockerCmd{Args: buildLaunchArgs(opts), Combined: true, Env: launchEnviron(opts.Env)})
 	if err != nil {
-		return "", &LaunchError{label: cmdLabel("run"), output: strings.TrimSpace(string(output)), err: err}
+		return "", &LaunchError{
+			label: cmdLabel("run"), output: strings.TrimSpace(string(output)), err: err,
+			name: opts.Name, bindings: requestedBindings(opts.Ports),
+		}
 	}
 	return strings.TrimSpace(string(output)), nil
+}
+
+// requestedBindings is the host side of every -p spec of a launch, as the argv
+// spells it (LoopbackPort). A spec HostBindings cannot read is left out.
+func requestedBindings(specs []string) []HostBinding {
+	var all []HostBinding
+	for _, spec := range specs {
+		if spec == "" {
+			continue
+		}
+		if b, ok := HostBindings(spec); ok {
+			all = append(all, b...)
+		}
+	}
+	return all
 }
 
 // VerifyEntrypoint checks if the given binary is available inside an image

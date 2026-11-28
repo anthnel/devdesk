@@ -37,9 +37,15 @@ func (m Model) handleLaunchOptionsCacheLoaded(msg LaunchOptionsCacheLoadedMsg) (
 func (m Model) handleContainerLaunchComplete(msg ContainerLaunchCompleteMsg) (tea.Model, tea.Cmd) {
 	if msg.Err != nil {
 		// The engine's output can echo an environment value: the log gets its summary.
-		log.Printf("ERROR [oci_resources] launch container: %s", docker.LaunchLogText(msg.Err))
+		// A refusal for a name or a port already taken (OC-26) adds its class, never
+		// the value nor a word of the engine.
+		refusal := docker.ClassifyLaunch(msg.Err)
+		log.Printf("ERROR [oci_resources] launch container: %s%s", docker.LaunchLogText(msg.Err), refusalLogClass(refusal))
 		m.lastLaunchOpts = nil
 		m.lastLaunchImage = ""
+		if text, ok := refusal.UserMessage(); ok {
+			return m, m.footer.Error(text)
+		}
 		return m, m.footer.Error("Failed to launch container — check logs")
 	}
 	m.footer.Clear()
@@ -50,6 +56,17 @@ func (m Model) handleContainerLaunchComplete(msg ContainerLaunchCompleteMsg) (te
 		return m, saveCmd
 	}
 	return m, nil
+}
+
+// refusalLogClass is the class of a classified refusal for the log line.
+func refusalLogClass(r docker.LaunchRefusal) string {
+	switch r.Reason {
+	case docker.LaunchNameTaken:
+		return " (refused: name taken)"
+	case docker.LaunchPortTaken:
+		return " (refused: port taken)"
+	}
+	return ""
 }
 
 // commandCopiedText is the footer notice after ctrl+y: the copied command names

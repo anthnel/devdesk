@@ -62,6 +62,10 @@ func IsVolumeName(s string) bool {
 	return true
 }
 
+// IsContainerName reports whether s is a container name the engine accepts:
+// [A-Za-z0-9][A-Za-z0-9_.-]*, the alphabet of a volume name.
+func IsContainerName(s string) bool { return IsVolumeName(s) }
+
 // IsNetworkRef reports whether s names a network the way `network rm` takes it:
 // by name (same alphabet as a volume name) or by ID (lowercase hex, which that
 // alphabet already covers, so the two are one rule).
