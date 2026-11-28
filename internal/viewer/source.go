@@ -64,7 +64,7 @@ type Followable interface {
 	FollowInterval() time.Duration
 }
 
-// Pageable is a source that can be handed to the system pager. It unlocks `e`.
+// Pageable is a source that can be handed to the system pager. It unlocks `V`.
 //
 // It survives for logs alone, and deliberately: `less` handles a gigabyte and
 // follows it, which a viewport holding the whole document in memory will never

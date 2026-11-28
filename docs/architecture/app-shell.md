@@ -610,6 +610,29 @@ them off the screen anyway. And the granularity is the **package**, not the
 view's state: a key bound in one tab and announced in another passes. What these
 catch is the key bound *nowhere*, which is what both instances were.
 
+**The `?` help cites only keys the view acts on (OC-32, DEVDESK-830, D191).** The
+three tests above read the shortcuts of the header; the text of `GetHelpContent`
+(bindings, descriptions, sections) is read by `testutil.AssertHelpKeysAreBound`
+(`internal/ui/testutil/helpkeys.go`). `CitedKeys` extracts what a help names: the
+`Key` of a binding with its qualifier (`N (Images)` is `N` on the Images tab, `↑/k`
+is `↑` and `k`, `tab / shift+tab` is both), a key between quotes, a ctrl chord and
+the word after "Press" in a description, and on top of that, in a section body, a
+bare single letter, an arrow, `Enter`, `Esc`, `Space` or `Tab`. `HelpCheck` then sends
+each key to the view in the states the help says it works in (`HelpState`: a tab, the
+browser, the launch form...), through `Update`, and reports one sentence per key that
+is neither advertised by `GetShortcuts` (greyed counts, a greyed key says why) nor
+changes the render or returns a Cmd. A binding label that is not a key (`Members
+(Registries)`) must be declared in `NotKeys` with its reason; a key another component
+answers (the router's `ctrl+p`, the pager's `q`) goes in `Exempt`. The check runs for
+Containers (`internal/ui/containers/help_keys_test.go`), OCI
+(`internal/ui/oci_resources/help_keys_test.go`) and the viewer
+(`internal/ui/viewer/help_keys_test.go`); a view that gets one adds a `HelpCheck` of
+its own. The vim aliases `k j l h` are cited only where the table acts on them, which
+the tests prove by sending them (none does since Rule 111). Limits: a key in prose
+without quotes and without a `Press` before it is read only in a section body, a
+letter in running text is not told from a key (`a`, `A` and `I` are skipped), and a
+state the check does not build is a state it does not try.
+
 **`ctrl+o` on `security/details` (DEVDESK-751).** A declared Ctrl exception
 (`keymap.DeclaredExceptions()`, key `ctrl+o`, surface `security/details`), separate
 from the `security/results/remediation-tab` entry because `IsException` matches by

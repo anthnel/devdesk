@@ -98,6 +98,14 @@ decided together and fixed in one pass; see [§1.2](#12-the-five-parked-defects)
 
 ### 1.1 Fixed
 
+**D191 — DEVDESK-830 (OC-32): the `?` help of Containers, OCI and the viewer cites only keys the view acts on, checked by a generic test. Decided (orchestrator, 2026-11-28; the user can overrule).**
+
+1. **The test** (`testutil.AssertHelpKeysAreBound`, `internal/ui/testutil/helpkeys.go`, criterion 5): it reads the keys a `help.Content` names and sends each to the view in the states the help says it works in; the key must be advertised by `GetShortcuts` or change the render or return a Cmd. It found, beyond the story's list, `b (Images)` and `'b'` in the Registry Browser section (the key is `B`) and `p (Browser)` (the pull of the tag browser is `G`); both are fixed.
+2. **Aliases** `↑/k`, `↓/j`, `→/l`, `←/h` leave the three helps: no table or viewer acts on a vim letter since Rule 111, proved by sending them (criterion 4). The OCI help names `tab` alone (Rule 138), lists `A (Images)` once, and the Images tab section names `N` and `S` instead of `Ctrl+E` and `Ctrl+S`.
+3. **Containers** "Logs & Inspect" cites `L`, `enter`, `F` and `V`; the footer after `T` with no terminal is `reasonTerminalNotDetected` (`Terminal not detected for T — turn off app.terminal_new_window for an in-place shell`, Warn), wired in `openShellWindow`.
+4. **The prose reading has limits** (see `app-shell.md`): a bare key word is read in a section body only. The viewer's "Reload and follow" now says `F` follows inside the panel and suspends nothing, and `V` opens the pager, which suspends the TUI.
+5. **Plane:** DEVDESK-830. **Sources:** `docs/architecture/app-shell.md`, "The `?` help cites only keys the view acts on".
+
 **D190 — DEVDESK-827 (OC-29) and DEVDESK-952: `K` offers the actions of the state, a paused container offers `Stop` on Docker only, and the pick acts on the row the modal showed. Decided (orchestrator, 2026-11-28; the user can overrule).**
 
 1. **The matrix** (`lifecycleActions(state, engine)`, `internal/ui/containers/availability.go`): `running` Stop, Restart, Pause; `exited` and `stopped` Start, Restart; `created` Start; `paused` Resume and, on Docker only, Stop; `dead`, `restarting`, `removing`, any other state and no row open no modal and give a Warn with the reason. `stopped` (Podman) is read like `exited` (plan Q1 a, as `observedState` already does); `restarting` offers nothing (Q2 a).

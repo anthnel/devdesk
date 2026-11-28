@@ -253,10 +253,10 @@ func (m Model) GetHelpContent() help.Content {
 			"logs open as text with a verbosity filter; everything else opens as text. " +
 			"The viewer is opened from another view — a file in workspaces, an inspect or a log in containers — and Esc returns there.",
 		KeyBindings: []help.KeyBinding{
-			{Key: "↑/k", Description: "Move up"},
-			{Key: "↓/j", Description: "Move down"},
-			{Key: "→/l", Description: "Expand the selected node (tree)"},
-			{Key: "←/h", Description: "Collapse the selected node (tree)"},
+			{Key: "↑", Description: "Move up"},
+			{Key: "↓", Description: "Move down"},
+			{Key: "→", Description: "Expand the selected node (tree)"},
+			{Key: "←", Description: "Collapse the selected node (tree)"},
 			{Key: "f", Description: "Switch between the derived view — tree, or rendered Markdown — and the source"},
 			{Key: "c", Description: "Turn syntax coloring on or off"},
 			{Key: "m", Description: "Mask or reveal the environment values of a container inspect — Config.Env and Config.CreateCommand (masked when it opens)"},
@@ -337,8 +337,8 @@ func (m Model) GetHelpContent() help.Content {
 			{
 				Title: "Reload and follow",
 				Body: "ctrl+r re-reads the document from where it came from — the file on disk, or docker. For " +
-					"container logs, ctrl+f follows live output and e opens the system pager; both suspend the TUI " +
-					"until you leave them, and the document is re-read on the way back.",
+					"container logs, F follows live output inside the panel (it suspends nothing) and V opens the " +
+					"system pager, which suspends the TUI (leave it with q); the document is re-read on the way back.",
 			},
 			{
 				Title: "Masked values",

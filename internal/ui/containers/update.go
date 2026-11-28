@@ -541,7 +541,7 @@ func (m Model) shellCmdFor(msg ShellDetectedMsg) (*exec.Cmd, error) {
 func (m Model) openShellWindow(innerArgs []string) (tea.Model, tea.Cmd) {
 	bin, args, ok := uiterminal.ForCmd(innerArgs)
 	if !ok {
-		return m, m.footer.Warn("Terminal not detected — turn off app.terminal_new_window for an in-place shell")
+		return m, m.footer.Warn(reasonTerminalNotDetected)
 	}
 
 	return m, func() tea.Msg {

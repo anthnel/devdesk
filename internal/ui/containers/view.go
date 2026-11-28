@@ -221,8 +221,8 @@ func (m Model) GetHelpContent() help.Content {
 			{Key: ".", Description: "Cycle sort column (Name → Image → CPU → Mem → Net RX → Net TX → Block RX → Block TX → Created). Each press toggles asc/desc then moves to next column."},
 			{Key: "ctrl+r", Description: "Refresh containers and metrics"},
 			{Key: "/", Description: "Activate filter input to search by name, image, or state"},
-			{Key: "↑/k", Description: "Move selection up"},
-			{Key: "↓/j", Description: "Move selection down"},
+			{Key: "↑", Description: "Move selection up"},
+			{Key: "↓", Description: "Move selection down"},
 			{Key: "ctrl+p", Description: "Open command mode"},
 			{Key: "?", Description: "Show this help"},
 		},
@@ -279,11 +279,11 @@ func (m Model) GetHelpContent() help.Content {
 			{
 				Title: "Logs & Inspect",
 				Body: "Both open in the document viewer, and Esc there returns to this list.\n\n" +
-					"'l' opens the last 500 lines of the container's logs. The viewer reads their levels: 'v' filters " +
+					"'L' opens the last 500 lines of the container's logs. The viewer reads their levels: 'v' filters " +
 					"by verbosity, '/' searches, 'w' wraps long lines, 't' toggles timestamps, ctrl+r reloads, " +
-					"ctrl+f follows live output and 'e' opens the system pager. A line with no level of its own " +
+					"'F' follows live output and 'V' opens the system pager. A line with no level of its own " +
 					"belongs to the entry above it, so filtering never breaks a stack trace apart.\n\n" +
-					"'i' opens '" + eng + " inspect' as a navigable JSON tree: → expands a node, ← collapses it, and 'f' " +
+					"'enter' opens '" + eng + " inspect' as a navigable JSON tree: → expands a node, ← collapses it, and 'f' " +
 					"shows the raw JSON instead. Neither suspends the TUI.",
 			},
 			{
