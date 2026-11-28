@@ -1,0 +1,46 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "e3d5e31d09c0",
+  "strategy": "manual-commit",
+  "branch": "feat/oc-25-delete-views",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/e3/d5e31d09c0/0/metadata.json",
+      "transcript": "/e3/d5e31d09c0/0/full.jsonl",
+      "compact_transcript": "/e3/d5e31d09c0/0/transcript.jsonl",
+      "content_hash": "/e3/d5e31d09c0/0/content_hash.txt",
+      "prompt": "/e3/d5e31d09c0/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 2,
+    "cache_creation_tokens": 2441,
+    "cache_read_tokens": 341142,
+    "output_tokens": 2874,
+    "api_call_count": 1,
+    "subagent_tokens": {
+      "input_tokens": 12,
+      "cache_creation_tokens": 70590,
+      "cache_read_tokens": 298855,
+      "output_tokens": 5528,
+      "api_call_count": 6
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 501,
+    "layers": {
+      "betterleaks": 98,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 308,
+      "credentialed_uri": 17,
+      "entropy": 28,
+      "key_context": 64,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
