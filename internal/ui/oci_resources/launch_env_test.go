@@ -44,7 +44,7 @@ func setEnv(f *LaunchForm, value string) { f.envInput.SetValue(value) }
 // submitted, or false when the submit was refused.
 func submitOpts(f *LaunchForm) (docker.ContainerLaunchOptions, bool) {
 	focusLaunchField(f, f.fieldSubmit())
-	_, cmd := f.Update(testutil.Key("enter"))
+	_, cmd := pressEnterThroughCheck(f) // the submit waits for the name and port check (OC-26)
 	if cmd == nil {
 		return docker.ContainerLaunchOptions{}, false
 	}

@@ -100,7 +100,10 @@ type LaunchForm struct {
 	focusedField         int
 	validation           sharedcomponents.Validation // host port errors, live after a refused submit (DEVDESK-292)
 	marks                sharedcomponents.InvalidMarks
-	width                int // viewport content width for two-column layout
+	checking             bool             // the submit waits for the check of the name and the host ports (OC-26)
+	checkSeq             int              // the answer of the check this sequence number started is the one that counts
+	occupancy            *launchOccupancy // the reading the last answer carried; nil before a submit and after the next one starts
+	width                int              // viewport content width for two-column layout
 }
 
 // NewLaunchForm creates a launch form pre-filled with exposed ports and available networks.
@@ -285,6 +288,14 @@ func (f *LaunchForm) isPortField(idx int) bool {
 
 // Update handles messages for the launch form
 func (f *LaunchForm) Update(msg tea.Msg) (*LaunchForm, tea.Cmd) {
+	if msg, ok := msg.(LaunchPreflightMsg); ok {
+		return f.handlePreflight(msg)
+	}
+	if f.checking {
+		if f, cmd, swallowed := f.updateWhileChecking(msg); swallowed {
+			return f, cmd
+		}
+	}
 	switch msg := msg.(type) {
 	case tea.KeyPressMsg:
 		return f.handleKeyMsg(msg)
@@ -701,13 +712,17 @@ func (f *LaunchForm) dashFaults() []sharedcomponents.FieldError {
 }
 
 // validate returns what keeps the form from launching, in display order: a value
-// that starts with a dash (OC-21), the invalid host ports of the ticked EXPOSE
-// ports, then the Environment field when an entry is not NAME=VALUE.
+// that starts with a dash (OC-21), a name another container has (OC-26), the
+// invalid or held host ports of the ticked EXPOSE ports, a held port of Additional
+// ports, then the Environment field when an entry is not NAME=VALUE. The held ones
+// come from the last reading of the check, none before it.
 // Additional ports stay free-form beyond the dash. Nothing runs at opening or on
 // ApplyCached: a name restored from the cache with no value is refused at the
 // submit only. The text never repeats what was typed: a value may be a secret.
 func (f *LaunchForm) validate() []sharedcomponents.FieldError {
 	errs := f.dashFaults()
+	taken := f.takenFaults()
+	errs = appendTaken(errs, taken, nameKey)
 	for i := range f.ports {
 		if f.ports[i].enabled && !validHostPort(f.ports[i].hostPortInput.Value()) {
 			errs = append(errs, sharedcomponents.FieldError{
@@ -715,7 +730,9 @@ func (f *LaunchForm) validate() []sharedcomponents.FieldError {
 				Text: "Host port for " + f.ports[i].containerPort + " must be a number between 1 and 65535",
 			})
 		}
+		errs = appendTaken(errs, taken, portKey(i))
 	}
+	errs = appendTaken(errs, taken, extraPortsKey)
 	if text, faulty := envFault(f.envEntries()); faulty {
 		errs = append(errs, sharedcomponents.FieldError{Key: envKey, Text: text})
 	}
@@ -749,6 +766,9 @@ func (f *LaunchForm) applyInvalid() {
 // host's (OC-21), then a warning when a port is published on all interfaces. The
 // zero Status means nothing to say.
 func (f *LaunchForm) ValidationStatus() sharedcomponents.Status {
+	if f.checking {
+		return sharedcomponents.Status{Text: launchCheckingText, Activity: true}
+	}
 	if st := f.validation.Status(); st.Text != "" {
 		return st
 	}
@@ -773,12 +793,25 @@ func (f *LaunchForm) allInterfacesPort() (string, bool) {
 	return "", false
 }
 
+// submit validates the syntax of the form and, when there is a name or an explicit
+// host port to look at, starts the check of what is taken (OC-26): the launch is
+// emitted by the answer. With nothing to look at it is emitted at once.
 func (f *LaunchForm) submit() (*LaunchForm, tea.Cmd) {
+	f.occupancy = nil // a reading belongs to one submit: the next one asks again
 	ok := f.validation.Submit(f.validate())
 	f.applyInvalid()
 	if !ok {
 		return f, nil
 	}
+	checkName, publishes := f.needsPreflight()
+	if checkPorts := publishes && docker.EnginePortsAreLocal(); checkName || checkPorts {
+		return f, f.startCheck(checkName, checkPorts)
+	}
+	return f, f.submitCmd()
+}
+
+// submitCmd returns the command that emits the launch the form describes.
+func (f *LaunchForm) submitCmd() tea.Cmd {
 	opts := docker.ContainerLaunchOptions{
 		Image:       f.image,
 		Name:        strings.TrimSpace(f.nameInput.Value()),
@@ -802,5 +835,5 @@ func (f *LaunchForm) submit() (*LaunchForm, tea.Cmd) {
 	// Volume mounts: -v entries and --mount values, split by splitVolumeField
 	opts.Volumes, opts.Mounts = splitVolumeField(f.volInput.Value())
 	opts.Network = f.selectedNetwork()
-	return f, func() tea.Msg { return LaunchFormSubmitMsg{Opts: opts} }
+	return func() tea.Msg { return LaunchFormSubmitMsg{Opts: opts} }
 }

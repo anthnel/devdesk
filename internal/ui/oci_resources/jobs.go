@@ -71,6 +71,7 @@ func (m Model) WantsBlink() bool {
 	// A busy row (network, volume, registry) and a group being discovered both
 	// show a blinking dot.
 	return m.footerLoading() ||
+		(m.launchForm != nil && m.launchForm.Checking()) ||
 		len(m.refreshingGroups) > 0 ||
 		len(m.networkTable.BusyLabels()) > 0 ||
 		len(m.volumeTable.BusyLabels()) > 0 ||

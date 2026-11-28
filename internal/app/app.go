@@ -849,6 +849,11 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case ociresources.PruneCompleteMsg, ociresources.VolumePruneCompleteMsg, ociresources.NetworkPruneCompleteMsg:
 		return a.routeAnswer(command.ViewOCIResources, msg)
 
+	// The answer of the check of the name and the host ports a launch starts (OC-26): the
+	// form must hear it to end its wait, wherever the user is.
+	case ociresources.LaunchPreflightMsg:
+		return a.routeAnswer(command.ViewOCIResources, msg)
+
 	// The answer of `Stop and delete` (OC-25) and of an action `K` started (OC-29): a stop
 	// can take the engine's whole grace delay, so it ends the row's busy state and posts its
 	// bilan off screen too.

@@ -32,7 +32,7 @@ func setHostPort(f *LaunchForm, i int, value string, enabled bool) {
 // submitLaunch presses enter on the Launch button.
 func submitLaunch(f *LaunchForm) (*LaunchForm, bool) {
 	focusLaunchField(f, f.fieldSubmit())
-	f, cmd := f.Update(testutil.Key("enter"))
+	f, cmd := pressEnterThroughCheck(f) // the submit waits for the name and port check (OC-26)
 	if cmd == nil {
 		return f, false
 	}

@@ -1,7 +1,12 @@
 package docker
 
 import (
+	"encoding/json"
+	"errors"
+	"io"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -100,4 +105,83 @@ func parsePortRange(text string) (first, last uint16, ok bool) {
 		return 0, 0, false
 	}
 	return uint16(a), uint16(b), true
+}
+
+// engineHostVars and engineRemoteVars are the variables that point an engine client
+// somewhere else: the four of enginecontract.EngineEnvVars, kept here because
+// production code does not import a test package.
+var (
+	engineHostVars   = []string{"DOCKER_HOST", "CONTAINER_HOST"}
+	engineRemoteVars = []string{"DOCKER_CONTEXT", "CONTAINER_CONNECTION"}
+)
+
+// maxDockerConfigSize bounds the read of the docker client configuration: the file
+// is a few hundred bytes, a larger one is not read (and so not trusted to say remote).
+const maxDockerConfigSize = 1 << 20
+
+// readDockerConfig reads the docker client configuration at path. It is a seam: a
+// test replaces it, or isolates HOME and DOCKER_CONFIG.
+var readDockerConfig = func(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close() //nolint:errcheck // read-only
+	data, err := io.ReadAll(io.LimitReader(f, maxDockerConfigSize+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxDockerConfigSize {
+		return nil, errors.New("docker config too large")
+	}
+	return data, nil
+}
+
+// EnginePortsAreLocal reports whether the engine binds published ports on this
+// machine as far as the environment and the docker client configuration say (OC-26,
+// DEVDESK-824): false when DOCKER_HOST or CONTAINER_HOST names an endpoint that is
+// not unix://, when DOCKER_CONTEXT or CONTAINER_CONNECTION is set (any value, so
+// `default` and `desktop-linux` count as remote and the check of the ports is
+// skipped, fail-open), or when `currentContext` of `$DOCKER_CONFIG/config.json`
+// (`~/.docker/config.json`) names a context other than the empty one or `default`.
+// A missing, unreadable or oversized file says nothing: the ports are checked. The
+// table of sockets of this machine says nothing of the ports another one binds.
+// A default podman connection is not seen: a declared limit, as netdiag's.
+func EnginePortsAreLocal() bool {
+	for _, name := range engineHostVars {
+		if v := strings.TrimSpace(os.Getenv(name)); v != "" && !strings.HasPrefix(strings.ToLower(v), "unix://") {
+			return false
+		}
+	}
+	for _, name := range engineRemoteVars {
+		if strings.TrimSpace(os.Getenv(name)) != "" {
+			return false
+		}
+	}
+	ctx := currentDockerContext()
+	return ctx == "" || ctx == "default"
+}
+
+// currentDockerContext returns `currentContext` of the docker client configuration,
+// "" when there is none or the file cannot be read. Nothing of the file is logged.
+func currentDockerContext() string {
+	dir := strings.TrimSpace(os.Getenv("DOCKER_CONFIG"))
+	if dir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return ""
+		}
+		dir = filepath.Join(home, ".docker")
+	}
+	data, err := readDockerConfig(filepath.Join(dir, "config.json"))
+	if err != nil {
+		return ""
+	}
+	var cfg struct {
+		CurrentContext string `json:"currentContext"`
+	}
+	if json.Unmarshal(data, &cfg) != nil {
+		return ""
+	}
+	return strings.TrimSpace(cfg.CurrentContext)
 }

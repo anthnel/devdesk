@@ -63,7 +63,7 @@ func typeCanary(t *testing.T, m Model) Model {
 func submitFromModel(t *testing.T, m Model) LaunchFormSubmitMsg {
 	t.Helper()
 	focusLaunchField(m.launchForm, m.launchForm.fieldSubmit())
-	_, cmd := m.launchForm.Update(testutil.Key("enter"))
+	_, cmd := pressEnterThroughCheck(m.launchForm) // the submit waits for the name and port check (OC-26)
 	msg, ok := testutil.MsgOf[LaunchFormSubmitMsg](cmd)
 	if !ok {
 		t.Fatalf("the form refused SECRET=canary: %q", m.formStatus().Text)
