@@ -1,0 +1,58 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "8f89efb6588a",
+  "strategy": "manual-commit",
+  "branch": "main",
+  "checkpoints_count": 4,
+  "files_touched": [
+    "docs/architecture/network.md",
+    "docs/product/oci-containers/brief.md",
+    "docs/product/oci-containers/plane-mapping.md",
+    "docs/product/oci-containers/stories.md",
+    "docs/ux/oci-containers-gap-analysis.md",
+    "internal/docker/containers.go",
+    "internal/ui/containers/containers_test.go",
+    "internal/ui/containers/model.go",
+    "internal/ui/containers/update.go",
+    "internal/ui/containers/update_test.go",
+    "internal/ui/containers/view.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/8f/89efb6588a/0/metadata.json",
+      "transcript": "/8f/89efb6588a/0/full.jsonl",
+      "compact_transcript": "/8f/89efb6588a/0/transcript.jsonl",
+      "content_hash": "/8f/89efb6588a/0/content_hash.txt",
+      "prompt": "/8f/89efb6588a/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 28,
+    "cache_creation_tokens": 19676,
+    "cache_read_tokens": 4019188,
+    "output_tokens": 5076,
+    "api_call_count": 9,
+    "subagent_tokens": {
+      "input_tokens": 20,
+      "cache_creation_tokens": 94602,
+      "cache_read_tokens": 333760,
+      "output_tokens": 2746,
+      "api_call_count": 9
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 15,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 0,
+      "key_context": 15,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}

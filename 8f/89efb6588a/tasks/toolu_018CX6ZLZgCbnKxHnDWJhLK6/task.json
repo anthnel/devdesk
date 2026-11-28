@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_018CX6ZLZgCbnKxHnDWJhLK6",
+  "agent_id": "a67b5ecc45ee8701f",
+  "subagent_type": "dev-team:reviewer",
+  "task_description": "Revue OC-02 fakecli",
+  "token_usage": {
+    "input_tokens": 12,
+    "cache_creation_tokens": 70735,
+    "cache_read_tokens": 261061,
+    "output_tokens": 5339,
+    "api_call_count": 6
+  },
+  "started_at": "2026-11-27T08:17:41.758669867+01:00",
+  "completed_at": "2026-11-27T09:59:48.737988234+01:00"
+}
