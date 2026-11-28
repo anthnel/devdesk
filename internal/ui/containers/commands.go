@@ -45,6 +45,28 @@ func fetchMetrics() tea.Cmd {
 	}
 }
 
+// startContainer starts a stopped or created container
+func startContainer(id, name string) tea.Cmd {
+	return func() tea.Msg {
+		err := docker.StartContainer(id)
+		return ContainerActionMsg{Action: "start", ID: id, Name: name, Err: err}
+	}
+}
+
+// lifecycleCommands is the command each `K` action runs, by action.
+var lifecycleCommands = map[lifecycleAction]func(id, name string) tea.Cmd{
+	actionStop:    stopContainer,
+	actionRestart: restartContainer,
+	actionPause:   pauseContainer,
+	actionStart:   startContainer,
+	actionResume:  unpauseContainer,
+}
+
+// lifecycleCmd is the command of one `K` action on one container.
+func lifecycleCmd(a lifecycleAction, id, name string) tea.Cmd {
+	return lifecycleCommands[a](id, name)
+}
+
 // stopContainer stops a container
 func stopContainer(id, name string) tea.Cmd {
 	return func() tea.Msg {

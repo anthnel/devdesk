@@ -767,7 +767,7 @@ information, and reports each site with file, line and enclosing function:
   show only `Action failed — check logs` in the footer, nothing was added there), and pass a valid one as one argv element,
   last (`TestDestructiveFunctionsPassAValidIDAsOneArgvElement`). `TestEveryDestructiveFunctionIsCovered` fails on
   an exported function of the package that spells a destructive word and is in neither table. `PruneNetworks`
-  is the only prune left (see "Guard F and P" below); it takes no identifier and its argv is pinned. `RestartContainer`, `PauseContainer` and
+  is the only prune left (see "Guard F and P" below); it takes no identifier and its argv is pinned. `StartContainer`, `RestartContainer`, `PauseContainer` and
   `UnpauseContainer` validate the container ID the same way (`lifecycle_ids_test.go`).
 - Formats (`internal/docker/identifier.go`), taken from what the callers pass, which is always a value read from
   `ps`, `image ls`, `volume ls` or `network ls`: container `IsContainerID` (`ErrInvalidContainerID`, lowercase
@@ -1039,8 +1039,37 @@ at the end of that part.
 - **Not routed off screen:** `ImageActionMsg`, `VolumeActionMsg` and `NetworkActionMsg` do not go through `routeAnswer` (preexisting, not changed here): leaving `:oci` during the action loses the busy marker's end and the usage re-read, and the bilan. A story covers it.
 - **Not delivered:** the usage is not read again after a launch (a container created from an image since the last read shows up at the next
   refresh; until then `D` opens the confirmation and the engine refuses, criterion 5); the paused container keeps the confirmation (the
-  behaviour of `stop` on a paused container is not probed on podman); the sentences of the Podman classes are still proposals; no
+  behaviour of `stop` on a paused container is not probed on podman: it fails there, measured in OC-29, see "`K` per state"); the sentences of the Podman classes are still proposals; no
   versioned fixture holds the usage reads (the stubs are the probed shapes). Guards kept green: G1, G2, G3 (`destructiveComposed`), F/P, S9.
+
+### `K` per state — `lifecycleActions` (OC-29, DEVDESK-827; DEVDESK-952)
+
+`K` in `:containers` offers the actions that have a meaning for the state of the selected row, and says why when it offers none
+(`internal/ui/containers/availability.go`, one table `lifecycleActions(state, engineName)`, read by the header, by the handler and by the re-check at the pick). The
+state is `docker.Container.State` (`ps` `{{.State}}`); the buttons come in this order, then `Cancel` (focused, so `enter` alone does nothing):
+
+| State | Docker | Podman |
+|---|---|---|
+| `running` | `Stop`, `Restart`, `Pause` | the same |
+| `exited`, `stopped` (Podman's word for `exited`) | `Start`, `Restart` | the same |
+| `created` | `Start` | the same |
+| `paused` | `Resume` (`unpause`), `Stop` | `Resume` only: `stop` of a paused container fails on Podman (code 125, `container state improper`, state unchanged; `docs/measurements/2026-11-28-container-lifecycle.md`) |
+| `dead`, `restarting`, `removing`, any other state, no row | no modal, a Warn that says why (`reasonDead`, `reasonRestarting`, `reasonRemoving`, `reasonUnknownStateFmt` through `Printable`, `reasonNoContainer`) | the same |
+
+The argv is `<verb> <id>` and nothing else, the same on both engines: `docker.StartContainer`, `StopContainer`, `RestartContainer`, `PauseContainer` and
+`UnpauseContainer` validate the ID (`ErrInvalidContainerID`) and run one bare argv (`internal/docker/lifecycle_argv_test.go`); a Podman SIGKILL warning on stderr with exit 0 is a success. `start`,
+`pause`, `unpause` and `restart` are not destructive verbs for G3 and F/P; `stop` is, and stays in `StopContainer`. No variant without effect is offered, because the engines
+answer 0 and change nothing for `start` of a running container and `stop` of an exited or created one (measured), and refuse `pause` of an exited one and `unpause` of one that is not paused.
+
+- **The target is frozen when the modal opens** (`Model.lifecycleTarget`: the container and the actions offered), like `deleteTarget` for `D`. The pick acts on that ID, never on the row the cursor reached since
+  (the list reloads every 2 s and the cursor is an index; DEVDESK-952). `Cancel` and `esc` forget it; a pick of a label the modal did not offer runs nothing and logs `ERROR [containers] K: ... was not offered`; a pick with no `K` modal open acts on nothing.
+- **Re-check at the pick, in memory, no engine call.** The frozen ID is looked up in the list the view holds (whatever the state filter shows): gone gives the Warn
+  `'web' is no longer listed — nothing was done`; present in a state that no longer allows the action on this engine gives `'web' is now exited — nothing was done`; otherwise the action runs on the frozen ID. Only the residual race
+  (state changed since the last list, under 2 s) is left to the engine: a failure keeps `Action failed — check logs`.
+- **Rule 130.** `K` is greyed (`Disabled`) exactly when it would refuse, by the one computation `Model.lifecycle()`; an action already running on the row does not grey it, pressing it says `Already busy`. The header says `Start or stop`.
+- **Routing.** `containers.ContainerActionMsg` goes through `routeAnswer` (`internal/app/containers_action_routing_test.go`): a `stop` or `restart` waits for the engine's grace delay, and the user may have left the view.
+- **Not done here:** the mutators still return an `*engineError`, so a `K` on a stopped engine says `Action failed — check logs` until the next list says the engine's state (OC-24); `Space` still pauses (OC-56); `Kill` is OC-30.
+  Not recorded yet (DEVDESK-955): the contracts and the versioned fixtures of `start`, `stop`, `restart`, `pause`, `unpause`, so criterion 6 (argv equal to the fixtures) is held by the strict `fakecli` and `stubStrict` tests, not by fixtures; `stopped` (Podman) is read like `exited`, not measured.
 
 ### Engine contracts — `requireEngine`, `internal/testutil/enginecontract` (OC-09a1, DEVDESK-806; OC-09a2, DEVDESK-943; OC-09a3, DEVDESK-944; OC-09b1, DEVDESK-807)
 

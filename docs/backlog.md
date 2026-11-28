@@ -98,6 +98,15 @@ decided together and fixed in one pass; see [§1.2](#12-the-five-parked-defects)
 
 ### 1.1 Fixed
 
+**D190 — DEVDESK-827 (OC-29) and DEVDESK-952: `K` offers the actions of the state, a paused container offers `Stop` on Docker only, and the pick acts on the row the modal showed. Decided (orchestrator, 2026-11-28; the user can overrule).**
+
+1. **The matrix** (`lifecycleActions(state, engine)`, `internal/ui/containers/availability.go`): `running` Stop, Restart, Pause; `exited` and `stopped` Start, Restart; `created` Start; `paused` Resume and, on Docker only, Stop; `dead`, `restarting`, `removing`, any other state and no row open no modal and give a Warn with the reason. `stopped` (Podman) is read like `exited` (plan Q1 a, as `observedState` already does); `restarting` offers nothing (Q2 a).
+2. **Gap with criterion 3, assumed:** `Stop` on a paused container is offered only on Docker (Podman refuses it, code 125, measured 2026-11-28 on 6.2.1 and 5.8.11: `docs/measurements/2026-11-28-container-lifecycle.md`); to be validated. Rejected: removing it everywhere, and `unpause` then `stop` (two verbs, not measured in sequence).
+3. **No variant without effect, by re-checking in memory** rather than letting the engine answer (`start` of a running container and `stop` of an exited one exit 0 and do nothing): the target and the offered actions are frozen when the modal opens (`lifecycleTarget`), and at the pick the frozen ID is read again in the list the view holds; gone or no longer valid gives a Warn and no engine call. This also fixes DEVDESK-952 (`K` acted on the row under the cursor at the pick).
+4. **`K` is greyed** by the one computation `Model.lifecycle()` (Rule 130); `ContainerActionMsg` is routed off screen (`routeAnswer`); the header says `Start or stop`. `Space` still pauses (OC-56).
+5. **Not done:** contracts and versioned fixtures of the five verbs (criterion 6 on fixtures, DEVDESK-955); the typing of the mutators' errors (OC-24 follow-up).
+6. **Plane:** DEVDESK-827, DEVDESK-952, DEVDESK-955. **Sources:** `.claude/plans/DEVDESK-827-plan.md`, `docs/architecture/network.md` "`K` per state".
+
 **D189 — DEVDESK-825 (OC-27): one bilan grammar for `D` and `P`, its text lives in `components`, and the size of removed images is the sum of the frozen `Image.Size` of those removed, left out when any term is missing. Decided (architect, 2026-11-28; the user can overrule).**
 
 1. **One grammar, the type named.** `components.RemovalSummary(kind, report, upTo)`: `Removed N <type>`, `Removed r of n <type> — k could not be removed (reasons), g already gone`, and with nothing removed the tail alone, the noun after the first number (`1 network could not be removed (in use)`). Reasons in the order `running`, `in use`, `see logs`; levels unchanged from OC-22. Rejected: two grammars (one for `D`, one for `P`): two sentences for the same fact. `docker.RemovalReport.Summary()` is removed: the text is the interface's.

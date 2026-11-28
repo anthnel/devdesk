@@ -8,7 +8,7 @@ import (
 	"github.com/anthnel/devdesk/internal/engine"
 )
 
-// The lifecycle verbs that are not destructive (restart, pause, unpause) take a
+// The lifecycle verbs that are not destructive (start, restart, pause, unpause) take a
 // container ID the way stop and rm do, so they refuse a malformed one before any
 // argv is built (DEVDESK-803). The destructive ones are in destructive_ids_test.go.
 var lifecycleByID = []struct {
@@ -16,6 +16,7 @@ var lifecycleByID = []struct {
 	verb string
 	call func(id string) error
 }{
+	{"StartContainer", "start", StartContainer}, // OC-29, DEVDESK-827
 	{"RestartContainer", "restart", RestartContainer},
 	{"PauseContainer", "pause", PauseContainer},
 	{"UnpauseContainer", "unpause", UnpauseContainer},

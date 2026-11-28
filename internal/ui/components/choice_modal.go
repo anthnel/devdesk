@@ -1,6 +1,7 @@
 package components
 
 import (
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -40,6 +41,9 @@ func NewChoiceModal(title, message string, choices ...string) *ChoiceModal {
 		focused: len(choices), // Cancel
 	}
 }
+
+// Choices returns the action labels the modal offers, Cancel not included, as a copy.
+func (m *ChoiceModal) Choices() []string { return slices.Clone(m.choices) }
 
 // ChoiceModalPickedMsg is sent when the user picks an action.
 // Index and Label refer to the same thing: the index for routing, the label

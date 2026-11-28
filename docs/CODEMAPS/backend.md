@@ -145,6 +145,7 @@ and nothing else (see `internal/scan/category.go`).
 **Client Functions:**
 - `ListContainers(all bool) []Container` — List containers with metrics
 - `GetContainerStats(containerID) *Container` — Live CPU/memory/network
+- `StartContainer(containerID) error`
 - `StopContainer(containerID) error`
 - `RestartContainer(containerID) error`
 - `PauseContainer(containerID) error`

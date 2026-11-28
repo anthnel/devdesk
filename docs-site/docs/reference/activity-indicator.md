@@ -48,7 +48,7 @@ were always focused: nothing is paused. A visible window that is not focused,
 such as a side pane, counts as blurred.
 
 A running container shows its usual container icon, not a dot: the dot appears
-while an action (stop, restart, pause, resume, delete) is running on it.
+while an action (start, stop, restart, pause, resume, delete) is running on it.
 
 ## Views
 
