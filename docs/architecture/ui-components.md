@@ -110,6 +110,20 @@ in `internal/app/footer_timer_guard_test.go` now fails a test that takes over
 1.5 s).
 `TestAMessageGetsThreeSeconds` pins the production value.
 
+**The line a successful action ends with (OC-34, DEVDESK-832, WCAG 4.1.3).**
+`FooterMessage.Succeeded(past, kind, name)` sets `<Past> '<name>'` at level Info
+(`Stopped 'web'`, `Deleted 'api'`; the text is `components.SuccessLine`, the name
+drawn through `Printable`, and `<Past> the container|image|volume|network` when
+nothing printable is left of it) and returns the one expiry timer. Like the bilan
+of a removal it is protected from the list refresh that follows the action:
+`ClearUnlessRemoval` leaves it, and only its own `ClearFooterMsg{ID}` or a later
+message set by `Info`, `Warn`, `Error` or `PostFooterMsg` removes it. It replaces
+an Info on screen (the bilan of a `P` included) but **never a Warning or an
+Error**: then it sets nothing and returns nil, so no second timer is armed
+(Rule 128). A view calls it from `Update()` when the engine answers (not when the
+action starts) and puts the returned Cmd in the batch before the list refresh;
+creations and pulls are not covered. The router delivers the expiry of a message set off screen to Containers and OCI (`routeFooterClear`, `app-shell.md`), or the line would wait for the next message once the user is back.
+
 Two source-level tests hold the line, on the model of `internal/ui/keymap`'s:
 `TestNoViewStylesItsOwnFooterMessage` fails on a `StatusErrorStyle`,
 `StatusOKStyle`, `StatusWarningStyle` or `ColorHighlight` inside a

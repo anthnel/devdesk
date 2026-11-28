@@ -337,7 +337,7 @@ func TestOnlyAMoveToYesThenEnterAnswersYesToTheKillConfirmation(t *testing.T) {
 
 // Yes: one Cmd, the row busy with `Killing <name>`, nothing asked of the engine in Update
 // (Rule 110), then exactly `kill <id>` in the journal, on both engines, and the answer releases
-// the row and leaves the footer empty.
+// the row and says `Killed '<name>'` at level Info (OC-34, DEVDESK-832).
 func TestYesOnTheKillConfirmationRunsKillOnTheShownID(t *testing.T) {
 	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
 		for _, name := range []string{"run1"} {
@@ -374,9 +374,7 @@ func TestYesOnTheKillConfirmationRunsKillOnTheShownID(t *testing.T) {
 				if m.containerTable.IsBusy(row.id) {
 					t.Error("the row is still busy after the answer")
 				}
-				if m.footer.IsSet() {
-					t.Errorf("a successful kill left the footer message %q", m.footer.Text())
-				}
+				footerIsExactly(t, m, sharedcomponents.LevelInfo, "Killed 'run1'")
 			})
 		}
 	})

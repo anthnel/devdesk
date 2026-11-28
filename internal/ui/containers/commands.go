@@ -96,7 +96,7 @@ func killContainer(id, name string) tea.Cmd {
 func removeContainer(id, name string) tea.Cmd {
 	return func() tea.Msg {
 		err := docker.RemoveContainer(id)
-		return ContainerActionMsg{Action: "remove", ID: id, Name: name, Err: err}
+		return ContainerActionMsg{Action: removeVerb, ID: id, Name: name, Err: err}
 	}
 }
 

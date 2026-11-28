@@ -58,8 +58,8 @@ func TestStopAndDeleteOutcomeReachesTheContainersViewOffScreen(t *testing.T) {
 
 	a.Update(containers.ContainerStopRemoveMsg{ID: id, Name: "web", Report: docker.RemovalReport{{Target: id, Status: docker.RemovalRemoved}}})
 
-	if got := containersFooter(a); strings.Contains(got, "Stopping and deleting") || !footerSays(got, "Removed 1 container") {
-		t.Errorf("footer = %q, want the wait ended and the bilan there", got)
+	if got := containersFooter(a); strings.Contains(got, "Stopping and deleting") || !footerSays(got, "Deleted 'web'") {
+		t.Errorf("footer = %q, want the wait ended and `Deleted 'web'` there (OC-34, DEVDESK-832)", got)
 	}
 	if a.currentView != command.ViewDashboard {
 		t.Errorf("current view = %s: delivering the answer changed which view is on screen", a.currentView)

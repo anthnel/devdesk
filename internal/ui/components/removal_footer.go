@@ -123,6 +123,30 @@ func (f *FooterMessage) RemovalUpTo(kind ItemKind, report docker.RemovalReport, 
 	return cmd
 }
 
+// SuccessLine is the line an action that worked ends with (OC-34): `<Past> '<name>'`,
+// the name drawn through Printable, or `<Past> the <type>` when nothing printable is
+// left of it, never an empty pair of quotes.
+func SuccessLine(past string, kind ItemKind, name string) string {
+	if name = Printable(name); name == "" {
+		return past + " the " + kind.noun(1)
+	}
+	return past + " '" + name + "'"
+}
+
+// Succeeded sets the Info line of an action that worked (`Stopped 'web'`, `Deleted 'api'`)
+// and returns its expiry timer. It is set when the engine answers, never when the action
+// starts, and it is protected from the list refresh that follows (ClearUnlessRemoval).
+// It replaces an Info (the bilan of a P included) but never a Warning or an Error still
+// on screen (Rule 128): then it sets nothing and returns nil, so no second timer is armed.
+func (f *FooterMessage) Succeeded(past string, kind ItemKind, name string) tea.Cmd {
+	if f.text != "" && f.level != LevelInfo {
+		return nil
+	}
+	cmd := f.Info(SuccessLine(past, kind, name))
+	f.success = true
+	return cmd
+}
+
 // removalPreviewItems is how many items a removal confirmation lists before "and N more".
 const removalPreviewItems = 8
 

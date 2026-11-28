@@ -291,7 +291,10 @@ type ContainerUsageMsg struct {
 type NetworkActionMsg struct {
 	Action string
 	ID     string
-	Err    error
+	// Name is the network's name as the confirmation showed it, for the line a successful
+	// removal ends with (OC-34); empty for a creation.
+	Name string
+	Err  error
 }
 
 // NetworkPruneCompleteMsg signals result of network prune

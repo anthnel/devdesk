@@ -1119,6 +1119,18 @@ are: the bilan is in the footer when the user comes back. Covered by
 which leave their row marked busy when the user walks away, and the usage snapshot of
 `:oci` (`ContainerUsageMsg`: a read, the next one replaces it).
 
+**`components.ClearFooterMsg` is routed too (OC-34, DEVDESK-832).** A footer message's expiry
+carries the ID of the message; views are kept alive when the user leaves them, and the
+answers above set a line in Containers or OCI while another view is on screen (the line a
+success ends with, the bilan of a `P`). `App.update` has a case for it, `routeFooterClear`:
+the active view hears it exactly as before (`forwardToActiveView`), and Containers and OCI
+hear it through `routeToView` when they are not the active one. Every `FooterMessage.Handle`
+drops an ID that is not its own, so no other line is touched. Before, the expiry fell into
+`default`, landed in the view on screen and cleared nothing: the line was still there when
+the user came back and nothing would ever clear it. The other views keep the old behaviour
+(an expiry reaches them only while they are on screen). Covered by
+`internal/app/footer_clear_routing_test.go`.
+
 ### The jobs registry — `internal/jobs`
 
 One bookkeeping of everything long-running, owned by the router

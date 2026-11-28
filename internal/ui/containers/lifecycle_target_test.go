@@ -97,9 +97,8 @@ func TestEachActionRunsItsVerbOnTheShownID(t *testing.T) {
 				if m.containerTable.IsBusy(row.id) {
 					t.Error("the row is still busy after the answer")
 				}
-				if m.footer.IsSet() {
-					t.Errorf("a successful %s left the footer message %q", c.label, m.footer.Text())
-				}
+				// OC-34 (DEVDESK-832): the success is said, at level Info, instead of left in silence.
+				footerIsExactly(t, m, sharedcomponents.LevelInfo, successText(c.verb, row.name))
 			})
 		}
 	})
@@ -464,9 +463,8 @@ func TestAStopThatWarnsOnStderrButExitsZeroIsASuccess(t *testing.T) {
 				m, cmd := pickInModal(t, m, label.button)
 				m = settle(t, m, cmd)
 
-				if m.footer.IsSet() {
-					t.Errorf("a %s that exited 0 left the footer message %q at level %v", label.button, m.footer.Text(), m.footer.Level())
-				}
+				// OC-34 (DEVDESK-832): exit 0 is a success whatever stderr said, and it is said at Info.
+				footerIsExactly(t, m, sharedcomponents.LevelInfo, successText(label.verb, row.name))
 				if m.containerTable.IsBusy(row.id) {
 					t.Error("the row is still busy after the answer")
 				}

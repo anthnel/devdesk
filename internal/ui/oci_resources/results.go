@@ -154,10 +154,20 @@ func (m Model) handleImageAction(msg ImageActionMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.footer.Error("Action failed — check logs")
 	}
-	m.footer.Clear()
 	// The tag is gone: the registry must not keep a failure for it.
 	cmd := m.readUsageAfterChange()
-	return m, tea.Batch(jobs.ForgetTarget(msg.Name), fetchImages(), cmd)
+	line := m.deletedLine(msg.Action, sharedcomponents.ItemImage, msg.Name) // before m is returned
+	return m, tea.Batch(line, jobs.ForgetTarget(msg.Name), fetchImages(), cmd)
+}
+
+// deletedLine ends a successful `D` with `Deleted '<name>'` (OC-34). The creations (and the
+// pull) are not in the story's list: they keep clearing the footer as they did.
+func (m *Model) deletedLine(action string, kind sharedcomponents.ItemKind, name string) tea.Cmd {
+	if action != "remove" {
+		m.footer.Clear()
+		return nil
+	}
+	return m.footer.Succeeded("Deleted", kind, name)
 }
 
 // handlePruneComplete reports what the removal of the frozen list of images did.
@@ -224,9 +234,9 @@ func (m Model) handleNetworkAction(msg NetworkActionMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.footer.Error("Network action failed — check logs")
 	}
-	m.footer.Clear()
 	cmd := m.readUsageAfterChange()
-	return m, tea.Batch(fetchNetworks(), cmd)
+	line := m.deletedLine(msg.Action, sharedcomponents.ItemNetwork, msg.Name) // before m is returned
+	return m, tea.Batch(line, fetchNetworks(), cmd)
 }
 
 // handleNetworkPruneComplete processes network prune results
@@ -278,9 +288,9 @@ func (m Model) handleVolumeAction(msg VolumeActionMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.footer.Error("Volume action failed — check logs")
 	}
-	m.footer.Clear()
 	cmd := m.readUsageAfterChange()
-	return m, tea.Batch(fetchVolumes(), cmd)
+	line := m.deletedLine(msg.Action, sharedcomponents.ItemVolume, msg.Name) // before m is returned
+	return m, tea.Batch(line, fetchVolumes(), cmd)
 }
 
 // handleVolumePruneComplete reports what the removal of the frozen list of volumes did.

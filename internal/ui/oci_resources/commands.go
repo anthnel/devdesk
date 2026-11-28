@@ -238,7 +238,7 @@ func createNetworkCmd(name, driver string) tea.Cmd {
 // that skipped the read would protect nothing.
 func removeUnusedNetworkCmd(n docker.Network) tea.Cmd {
 	return func() tea.Msg {
-		return NetworkActionMsg{Action: "remove", ID: n.ID, Err: removeNetworkIfUnused(n)}
+		return NetworkActionMsg{Action: "remove", ID: n.ID, Name: n.Name, Err: removeNetworkIfUnused(n)}
 	}
 }
 
