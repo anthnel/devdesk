@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01XAAoQccCxGYUxri6EA7WpS",
+  "agent_id": "aa956834e946816ff",
+  "subagent_type": "dev-team:debugger",
+  "task_description": "Diagnose oci_resources CI timeout",
+  "token_usage": {
+    "input_tokens": 110,
+    "cache_creation_tokens": 526662,
+    "cache_read_tokens": 8295844,
+    "output_tokens": 26308,
+    "api_call_count": 54
+  },
+  "started_at": "2026-11-28T17:18:44.969157098+01:00",
+  "completed_at": "2026-11-28T17:33:36.496172664+01:00"
+}
