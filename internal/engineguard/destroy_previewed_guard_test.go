@@ -37,12 +37,23 @@ import (
 // removal_report_test.go the batch.
 
 // forceOptions are the words a destructive argv may not carry.
-var forceOptions = []string{"-f", "--force", "-v", "--volumes", "-a", "--all", "--depend", "--filter", "-fv", "-vf"}
+//
+// `-s` and `--signal` join the list with OC-30 (DEVDESK-828): `kill` is SIGKILL and nothing
+// else, so a signal option next to a destructive verb is a way to send another signal, or to
+// hide a softer one behind the name `Kill (SIGKILL)`.
+var forceOptions = []string{"-f", "--force", "-v", "--volumes", "-a", "--all", "--depend", "--filter", "-fv", "-vf", "-s", "--signal"}
+
+// isForceOption reports whether a word of a destructive argv is one of forceOptions, or the glued
+// form of a signal option (`--signal=HUP`): OC-30 (DEVDESK-828).
+func isForceOption(w string) bool {
+	return slices.Contains(forceOptions, w) || strings.HasPrefix(w, "--signal=")
+}
 
 // forceMustSee are the destructive verbs internal/docker builds without prune.
 // The guard fails when it stops seeing one: it would pass because the detector went
 // blind, not because nothing is built.
-var forceMustSee = []string{"stop", "rm", "rmi", "volume rm", "network rm"}
+// `kill` is there since OC-30 (DEVDESK-828): `KillContainer` builds it.
+var forceMustSee = []string{"stop", "kill", "rm", "rmi", "volume rm", "network rm"}
 
 // pruneException is a prune argv that internal/docker still builds, and why.
 // Same rules as destructiveException: keyed by file and function, Sites exact, a
@@ -152,7 +163,7 @@ func judgeForceAndPrune(found []argvSite, exceptions []pruneException, mustSee [
 			continue
 		}
 		for _, w := range s.Words {
-			if slices.Contains(forceOptions, w) {
+			if isForceOption(w) {
 				problems = append(problems, fmt.Sprintf(
 					"%s: the argv of %q carries %q: a destructive verb takes the identifier and nothing else, "+
 						"never a force or collateral option (OC-22, DEVDESK-820, C2)", s, s.Verb, w))
@@ -265,6 +276,21 @@ func f(id string) { _ = []string{"--context", "x", "rm", "-f", id} }
 `, nil, []string{`carries "-f"`}},
 		{"rm with the identifier only", docker, `package docker
 func f(id string) { _ = []string{"rm", id} }
+`, nil, nil},
+		{"kill --signal", docker, `package docker
+func f(id string) error { return mutate("x", "kill", "--signal", "HUP", id) }
+`, nil, []string{`carries "--signal"`}},
+		{"kill --signal=", docker, `package docker
+func f(id string) { _ = []string{"kill", "--signal=HUP", id} }
+`, nil, []string{`carries "--signal=HUP"`}},
+		{"kill -s", docker, `package docker
+func f(id string) { _ = []string{"kill", "-s", "HUP", id} }
+`, nil, []string{`carries "-s"`}},
+		{"stop --signal", docker, `package docker
+func f(id string) { _ = []string{"stop", "--signal", "KILL", id} }
+`, nil, []string{`carries "--signal"`}},
+		{"kill with the identifier only", docker, `package docker
+func f(id string) error { return mutate("x", "kill", id) }
 `, nil, nil},
 		{"stop with a delay is not a force", docker, `package docker
 func f(id string) { _ = []string{"stop", "--time", "5", id} }

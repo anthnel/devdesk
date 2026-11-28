@@ -60,6 +60,7 @@ var lifecycleCommands = map[lifecycleAction]func(id, name string) tea.Cmd{
 	actionPause:   pauseContainer,
 	actionStart:   startContainer,
 	actionResume:  unpauseContainer,
+	actionKill:    killContainer,
 }
 
 // lifecycleCmd is the command of one `K` action on one container.
@@ -80,6 +81,14 @@ func restartContainer(id, name string) tea.Cmd {
 	return func() tea.Msg {
 		err := docker.RestartContainer(id)
 		return ContainerActionMsg{Action: "restart", ID: id, Name: name, Err: err}
+	}
+}
+
+// killContainer sends SIGKILL to a running container
+func killContainer(id, name string) tea.Cmd {
+	return func() tea.Msg {
+		err := docker.KillContainer(id)
+		return ContainerActionMsg{Action: "kill", ID: id, Name: name, Err: err}
 	}
 }
 

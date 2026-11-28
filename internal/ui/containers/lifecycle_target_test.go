@@ -330,7 +330,10 @@ func TestCancellingKForgetsTheTarget(t *testing.T) {
 // (a paused container on Podman has no Stop), plus the label of `D`. The five say why in the
 // log; none starts a command.
 func TestAPickNotOfferedRunsNothing(t *testing.T) {
-	all := []string{"Stop", "Restart", "Pause", "Start", "Resume", "Stop and delete", "Kill", ""}
+	// "Kill (SIGKILL)" is offered on a running row only (OC-30) and is skipped there; on every
+	// other row, picking it runs nothing and opens no second confirmation. The bare "Kill" is
+	// not a label of any modal.
+	all := []string{"Stop", "Restart", "Pause", "Start", "Resume", "Stop and delete", "Kill", "Kill (SIGKILL)", ""}
 	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
 		for _, row := range kRows {
 			offered := kOffers(row, shape.Name)

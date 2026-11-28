@@ -147,6 +147,10 @@ var destructiveByID = []destructiveByIDCase{
 	{"StopContainer", kindContainer,
 		func(id string) []string { return []string{"stop", id} },
 		StopContainer, ErrInvalidContainerID},
+	// OC-30 (DEVDESK-828): `kill <id>`, SIGKILL, no `--signal` and no other option.
+	{"KillContainer", kindContainer,
+		func(id string) []string { return []string{"kill", id} },
+		KillContainer, ErrInvalidContainerID},
 	{"RemoveContainer", kindContainer,
 		func(id string) []string { return []string{"rm", id} },
 		RemoveContainer, ErrInvalidContainerID},

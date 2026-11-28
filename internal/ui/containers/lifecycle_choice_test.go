@@ -25,7 +25,7 @@ import (
 //
 // Expected, per state (the matrix of availability_test.go, written out here again by hand):
 //
-//	running  -> Stop, Restart, Pause, Cancel       exited / stopped -> Start, Restart, Cancel
+//	running  -> Stop, Restart, Pause, Kill (SIGKILL), Cancel      exited / stopped -> Start, Restart, Cancel
 //	created  -> Start, Cancel                      paused -> Resume, Stop (Docker only), Cancel
 //	dead, restarting, removing, any other state, no row -> no modal, a Warn that says why
 //
@@ -35,7 +35,7 @@ import (
 func kOffers(row kRow, eng string) []string {
 	switch row.state {
 	case "running":
-		return []string{"Stop", "Restart", "Pause"}
+		return []string{"Stop", "Restart", "Pause", "Kill (SIGKILL)"} // OC-30: after Pause
 	case "exited", "stopped":
 		return []string{"Start", "Restart"}
 	case "created":
@@ -278,6 +278,8 @@ func TestNoModalOffersAnActionTheStateCannotUse(t *testing.T) {
 		"Restart": {"running", "exited", "stopped"},
 		"Pause":   {"running"},
 		"Resume":  {"paused"},
+		// OC-30: the kill of a paused container is NOT measured, so it is offered on running only.
+		"Kill (SIGKILL)": {"running"},
 	}
 	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
 		for _, row := range kRows {

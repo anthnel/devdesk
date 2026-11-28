@@ -556,7 +556,7 @@ naming file, line and rule. A convention nothing verifies is what produced the
 | **UPPERCASE** | an action, global to the application | `TestNoViewBindsAnUndeclaredUppercaseKey` |
 | lowercase | a filter or display toggle, local but **declared** per surface | `TestEveryLowercaseBindingIsDeclared` |
 | `Ctrl` | only `ctrl+c`, `ctrl+r`, `ctrl+p` survive | `TestOnlyThreeCtrlCombinationsSurvive` |
-| a modal's `y`/`n` | a *mode*, not a case — it takes every key before the view. One modal opts out of `y`/`Y`: the second confirmation of the Ports stop (`ConfirmModal.WithoutYesShortcut()`, see `ui-components.md`) | declared in `modalKeys` |
+| a modal's `y`/`n` | a *mode*, not a case — it takes every key before the view. Two modals opt out of `y`/`Y` (`ConfirmModal.WithoutYesShortcut()`, see `ui-components.md`): the second confirmation of the Ports stop (opened by a timer) and the second confirmation of `Kill (SIGKILL)` in Containers (opened by the user's pick; an extra safeguard on a destruction) | declared in `modalKeys` |
 
 `Shift` carries the actions because the other families are amputated: `Ctrl`
 encodes only ASCII 0x40–0x5F and the tty confiscates four of them, `Alt` is not
