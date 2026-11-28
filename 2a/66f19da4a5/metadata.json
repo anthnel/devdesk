@@ -1,0 +1,46 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "2a66f19da4a5",
+  "strategy": "manual-commit",
+  "branch": "feat/oc-32-help-labels",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/2a/66f19da4a5/0/metadata.json",
+      "transcript": "/2a/66f19da4a5/0/full.jsonl",
+      "compact_transcript": "/2a/66f19da4a5/0/transcript.jsonl",
+      "content_hash": "/2a/66f19da4a5/0/content_hash.txt",
+      "prompt": "/2a/66f19da4a5/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 18,
+    "cache_creation_tokens": 9244,
+    "cache_read_tokens": 3623805,
+    "output_tokens": 6032,
+    "api_call_count": 7,
+    "subagent_tokens": {
+      "input_tokens": 30,
+      "cache_creation_tokens": 190459,
+      "cache_read_tokens": 704356,
+      "output_tokens": 5678,
+      "api_call_count": 15
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 532,
+    "layers": {
+      "betterleaks": 98,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 308,
+      "credentialed_uri": 17,
+      "entropy": 52,
+      "key_context": 71,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
