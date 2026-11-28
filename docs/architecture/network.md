@@ -604,10 +604,99 @@ Two things about the engine are worth knowing before changing this code:
   by a process of the host (userland-proxy), Docker Desktop, IPv6, udp on docker,
   ranges, an image missing, a runtime error. Risk accepted: a container attached to
   the terminal (no `-d`) can print the text itself and exit 125 or 126; the sentence
-  is fixed and holds the requested value only. Checking the name and the ports
-  **before** the launch, and underlining the field, is not part of this change.
+  is fixed and holds the requested value only. The docker port line is recognised
+  only when the line before it is the ID of the container docker created (a
+  64-hex line, as in the fixture): a container attached without `-d` can still print
+  that pair of lines itself, or print the wording of a decisive line, and exit 125 or
+  126, and then gets the fixed sentence with the value it was asked for. Checking
+  the name and the ports **before** the launch is the next bullet.
   Tests: `internal/docker/launch_refusal_test.go`, `launch_bindings_test.go`,
   `identifier_container_name_test.go`, `internal/ui/oci_resources/launch_refusal_test.go`.
+
+- **A launch checks its name and its host ports first (OC-26, DEVDESK-824,
+  criteria 1 and 2).** The submit of the launch form validates the syntax (dashes,
+  host ports, Environment), then, when there is something to look at, waits for ONE
+  command (`launchPreflightCmd(seq, checkName, checkPorts)`, plain values, it never
+  touches the form: Rule 110) that reads, in parallel and under
+  `launchPreflightDeadline` (5 s): the names (`docker.ListContainerUsageContext`, one
+  `ps -a -q --no-trunc` and one grouped `inspect`, stopped, created and dead
+  containers included, read **fresh**: never the 10 s snapshot of the view) and this
+  machine's sockets (`ports.Listeners`). The answer is a `LaunchPreflightMsg{Seq,
+  Occupancy}` that carries no launch option (no environment value travels on it).
+  `LaunchForm.Update` applies it: `validate()` adds the faults of the reading
+  (`takenFaults`: `docker.NameTakenMessage`, `docker.PortTakenMessage`, the one source
+  of the sentences for the form and for the engine's refusal), `Validation.Submit`
+  arms them, `InvalidMarks.Sync` underlines (Rule 140, from `Update` only) and the
+  footer is derived on every render. No fault emits `LaunchFormSubmitMsg`, and only
+  then the OC-20/OC-21 modal opens (no point confirming a mount for a launch that
+  would be refused), then the launch. Order of the faults: name, then each ticked
+  EXPOSE row, then Additional ports (one sentence per field, the first held port of
+  the field; `(+N more)` counts fields). Editing a field after the refusal
+  revalidates against **that** reading (no new read); the next submit forgets it and
+  reads again. Nothing is read when there is nothing to check (no name, no explicit
+  host port: `HostBindings` gives none for a port the engine picks, an sctp port or
+  a range wider than 256 ports; EXPOSE rows always carry a host port, so a form with a
+  ticked row always checks the ports). While the form waits it says `Checking name
+  and ports...` with the activity dot (`Status.Activity`, `Model.WantsBlink`), swallows
+  every key and the paste, and lists `esc Cancel` only (Rule 130: a mode, the whole
+  list changes); `esc` ends the wait, and the answer of a cancelled or older check
+  (`Seq`) is dropped. The router sends the answer to `:oci` off screen too
+  (`routeAnswer`), so the wait ends wherever the user is. The `LaunchFormSubmitMsg` the
+  form emits after an accepted answer is not routed: off screen it reaches the router's
+  default (the active view) and is lost in silence; the form stays open and idle in
+  `:oci` and the user presses enter again, which starts a new check. Declared, not
+  handled (no `Abandoned` routing here). The sequence number of a check comes from a
+  counter of the package (`checkSeqs`), never from 0 per form: the late answer of a form
+  that was closed cannot apply to the next one.
+  **Fail-open**: a read that failed, that did not answer in time (even one that
+  ignores its context) or that does not apply says nothing on screen (a log line at
+  INFO, no value) and the engine decides, its refusal being classified by the
+  previous bullet. The opposite of OC-22 and OC-25 (removals, fail-closed): the action
+  refused wrongly here is legitimate, and the engine protects anyway. A remote engine
+  skips the check of the ports (`docker.EnginePortsAreLocal`: false when `DOCKER_HOST`
+  or `CONTAINER_HOST` is not `unix://`, when `DOCKER_CONTEXT` or `CONTAINER_CONNECTION`
+  is set to anything, or when `currentContext` of `$DOCKER_CONFIG/config.json`
+  (`~/.docker/config.json`) is neither empty nor `default`; the file is read through the
+  `readDockerConfig` seam, at most 1 MiB, nothing of it logged, and a file that is
+  missing, unreadable, oversized or not JSON says nothing: the ports are checked); the
+  name is read from the engine itself and is always checked. Rule of thumb, fail-open:
+  a doubtful "remote" only skips a check the engine repeats, a false "local" would
+  refuse a launch for good, so `DOCKER_CONTEXT=default`, `DOCKER_CONTEXT=desktop-linux`
+  and `DOCKER_HOST=tcp://localhost` are all treated as remote (ports skipped). Limits:
+  a default podman connection is not seen (as netdiag's); the name is compared exactly (case-sensitive, H1 of the plan; an engine
+  that folds the case is caught by the refusal classification), podman `--external`
+  containers are not listed by `ps -a`; macOS reads the table with `lsof`, which sees
+  only the sockets of the user without root (a port held by another user is not seen)
+  and can take seconds; Docker with `userland-proxy: false` publishes with no listener
+  (not seen: the engine's `port is already allocated` is the answer); WSL2 with Docker
+  Desktop is not established in either direction (probe P7 of the plan, not run);
+  a listener on `[::]` is taken to hold the IPv4 port too (dual stack, the Linux
+  default), so a `V6ONLY` listener alone on that port is a false positive (accepted
+  risk: the refusal has no way out but another port, since an Error underline is a hard
+  refusal; Docker publishes `0.0.0.0` and `[::]` together and nginx sets `listen 80`
+  beside it, so it is rare); the `/udp` of an EXPOSE line is lost by `mappingArg` (it
+  publishes tcp, an existing defect, not this change), and the check follows what is
+  published. Tests: `internal/ui/oci_resources/launch_taken_test.go` (helpers in
+  `launch_check_helpers_test.go`), `internal/docker/container_usage_names_test.go`,
+  `launch_engine_local_test.go`, `internal/ports/listeners_test.go`.
+  **`ports.Listeners` and `ports.InUse`** (`internal/ports/listeners.go`) are what `List`
+  returns without the process half: the sockets that hold a local port (a TCP socket in LISTEN, any UDP
+  socket with a port; ESTABLISHED and TIME_WAIT do not stop a bind), `::ffff:a.b.c.d`
+  read as IPv4, the zone dropped, a row it cannot read dropped; no process name, no
+  identity, no reverse DNS, no signal (not cheap: gopsutil walks `/proc/<pid>/fd` on
+  Linux and runs `lsof` on macOS, hence the deadline; `ConnectionsWithoutUidsWithContext`
+  is implemented on Linux only in gopsutil v4.26.7, not used) (`TestListenersSourceTouchesNoProcessResolutionOrSignal`).
+  `InUse(listeners, Binding)` is the overlap rule: same protocol and port and the same
+  address, or an unspecified one that covers the other (`0.0.0.0` covers IPv4,
+  `[::]` covers every address). The table is read through the `connections` seam; in
+  a test binary the default **panics** naming DEVDESK-824, like the guards of
+  DEVDESK-610, 708 and 799, so no result depends on the ports of the machine that runs
+  the test: a test replaces `connections` (`internal/ports`) or the form's two seams
+  `launchUsageRead` and `launchListenersRead` (`internal/ui/oci_resources`, neutralised
+  by `TestMain`, put back by `useUsageRead` and `useListenersRead`); the tests of
+  `internal/docker` never read the developer's `~/.docker/config.json` (`init` of
+  `launch_engine_config_test.go` replaces `readDockerConfig`). `HostBinding.Addr`
+  is what `InUse` reads.
 
 - **Four typed, read-only reads for the path trace** (`container_network.go`,
   DEVDESK-330, DEVDESK-331), each with a `context.Context` that kills the

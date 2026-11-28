@@ -39,7 +39,7 @@ func previewHas(f *LaunchForm, flag string) bool {
 // submission it produced, if any.
 func submitLaunchMsg(f *LaunchForm) (*LaunchForm, LaunchFormSubmitMsg, bool) {
 	focusLaunchField(f, f.fieldSubmit())
-	f, cmd := f.Update(testutil.Key("enter"))
+	f, cmd := pressEnterThroughCheck(f) // the submit waits for the name and port check (OC-26)
 	if cmd == nil {
 		return f, LaunchFormSubmitMsg{}, false
 	}

@@ -1,6 +1,7 @@
 package ociresources
 
 import (
+	"context"
 	"io"
 	"log"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"github.com/anthnel/devdesk/internal/imagepull"
 	"github.com/anthnel/devdesk/internal/imagesearch"
 	"github.com/anthnel/devdesk/internal/imageupdate"
+	"github.com/anthnel/devdesk/internal/ports"
 	"github.com/anthnel/devdesk/internal/scan"
 	"github.com/anthnel/devdesk/internal/testutil/fakecli"
 	"github.com/anthnel/devdesk/internal/trust"
@@ -41,6 +43,14 @@ import (
 // saved by TestMain before it clears the variable.
 var productionImageSearcher imagesearch.Searcher
 
+// productionLaunchReads are the two reads of the launch form's name and port check
+// (OC-26, DEVDESK-824) before TestMain replaces them: a package-level initialiser of
+// a _test.go file runs before TestMain.
+var productionLaunchReads = struct {
+	usage     func(context.Context) (docker.ContainerUsage, error)
+	listeners func(context.Context) ([]ports.Listener, error)
+}{launchUsageRead, launchListenersRead}
+
 func TestMain(m *testing.M) {
 	// The fake docker is this binary started under another name, so that mode
 	// has to be answered before anything else — including the temporary HOME,
@@ -61,6 +71,13 @@ func TestMain(m *testing.M) {
 	// tests that exercise it install their own.
 	newPullDeps = func(*config.Config, *scan.Report) imagepull.Deps { return unverifiedPull() }
 	loadTrustPolicy = func() (trust.Policy, []string, error) { return trust.Policy{}, nil, nil }
+	// Nor the engine's containers, nor the sockets of the machine, through the launch
+	// form's name and port check (OC-26): a name nobody could read and no listener, so
+	// the check lets the engine decide. A test that wants a taken name or a taken port
+	// installs its own read (useUsageRead, useListenersRead): no test ever depends on
+	// the ports of the machine that runs it.
+	launchUsageRead = func(context.Context) (docker.ContainerUsage, error) { return docker.ContainerUsage{}, nil }
+	launchListenersRead = func(context.Context) ([]ports.Listener, error) { return nil, nil }
 
 	home, err := os.MkdirTemp("", "devdesk-oci-test")
 	if err != nil {
@@ -69,6 +86,9 @@ func TestMain(m *testing.M) {
 	}
 	_ = os.Setenv("HOME", home)
 	_ = os.Setenv("USERPROFILE", home)
+	// The check of the host ports reads currentContext of the docker client config
+	// (OC-26): a developer's own DOCKER_CONFIG must not decide a result.
+	_ = os.Unsetenv("DOCKER_CONFIG")
 
 	code := m.Run()
 

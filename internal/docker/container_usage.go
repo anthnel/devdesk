@@ -55,7 +55,8 @@ type ContainerUsage struct {
 // usedContainer is what one inspect says about the container, reduced to what a join
 // reads. A kind that could not be read is flagged, not guessed.
 type usedContainer struct {
-	name string
+	name  string
+	named bool // false when name is the short-ID stand-in of a container with no name
 
 	image      string // the ID, without "sha256:"
 	imageKnown bool
@@ -73,6 +74,8 @@ type inspectedContainer struct {
 	Image           json.RawMessage `json:"Image"`
 	NetworkSettings json.RawMessage `json:"NetworkSettings"`
 	HostConfig      json.RawMessage `json:"HostConfig"`
+
+	named bool // set by parseInspectedContainers: the engine gave the container a name
 }
 
 // ListContainerUsage reads the usage with a deadline of its own, the one of ImagesInUse.
@@ -197,7 +200,7 @@ func sortedNames(names []string) []string {
 
 // readUsedContainer reads the image and the networks of one container, tolerantly.
 func readUsedContainer(c inspectedContainer) usedContainer {
-	u := usedContainer{name: c.Name}
+	u := usedContainer{name: c.Name, named: c.named}
 	var image string
 	if json.Unmarshal(c.Image, &image) == nil {
 		image = strings.TrimPrefix(image, "sha256:")
@@ -284,6 +287,7 @@ func parseInspectedContainers(out []byte, asked []string) ([]inspectedContainer,
 		}
 		answered[i] = true
 		c.Name = strings.TrimPrefix(c.Name, "/")
+		c.named = c.Name != ""
 		if c.Name == "" {
 			c.Name = c.ID[:min(len(c.ID), minShortIDLen)]
 		}
@@ -295,4 +299,25 @@ func parseInspectedContainers(out []byte, asked []string) ([]inspectedContainer,
 		}
 	}
 	return containers, nil
+}
+
+// NameTaken reports whether a container, stopped ones included, has exactly this
+// name (OC-26, DEVDESK-824): no folding of case, no leading "/". known is false for a
+// usage never read, the zero value or the one returned with an error: "could not
+// tell", never "free". An empty name is (false, true) on a usage that was read, since
+// the engine makes one up. The short-ID stand-in of a container without a name never
+// matches. It asks the engine nothing.
+func (u ContainerUsage) NameTaken(name string) (taken, known bool) {
+	if !u.read {
+		return false, false
+	}
+	if name == "" {
+		return false, true
+	}
+	for _, c := range u.containers {
+		if c.named && c.name == name {
+			return true, true
+		}
+	}
+	return false, true
 }

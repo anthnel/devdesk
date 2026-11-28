@@ -164,11 +164,11 @@ func dockerPortIn(lines []string, bindings []HostBinding) (uint16, bool) {
 		if !ok {
 			continue
 		}
-		i := strings.LastIndex(rest, dockerPortBind)
-		if i < 0 {
+		bindAt := strings.LastIndex(rest, dockerPortBind)
+		if bindAt < 0 {
 			continue
 		}
-		_, portText, ok := cutLast(rest[i+len(dockerPortBind):], ":")
+		_, portText, ok := cutLast(rest[bindAt+len(dockerPortBind):], ":")
 		if !ok {
 			continue
 		}
