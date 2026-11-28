@@ -208,7 +208,7 @@ func (m Model) GetHelpContent() help.Content {
 			{Key: keymap.Kill, Description: "Ask whether to stop or restart the selected container"},
 			{Key: "Space", Description: "Toggle pause: pause a running container, or resume a paused one"},
 			{Key: keymap.Prune, Description: "Prune: remove the stopped containers shown in the confirmation, one by one, never forced"},
-			{Key: keymap.Delete, Description: "Delete the selected container (with confirmation)"},
+			{Key: keymap.Delete, Description: "Delete the selected container (with confirmation); a running container is offered 'Stop and delete', which stops it then removes it, never forced"},
 			{Key: keymap.Terminal, Description: "Open an interactive shell (bash if available, sh otherwise) in the selected container. In place or in a new window, per app.terminal_new_window (running only)"},
 			{Key: keymap.Logs, Description: "Open the container's logs in the viewer (Esc returns here)"},
 			{Key: keymap.Jump, Description: "Jump to the container's image in the OCI view (Images tab, cursor on it)"},

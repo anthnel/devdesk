@@ -85,6 +85,14 @@ func unpauseContainer(id, name string) tea.Cmd {
 	}
 }
 
+// stopAndRemoveContainer stops the container, then removes the same ID, as one command:
+// the answer is one bilan, and it arrives even when the user has left the view (OC-25).
+func stopAndRemoveContainer(id, name string) tea.Cmd {
+	return func() tea.Msg {
+		return ContainerStopRemoveMsg{ID: id, Name: name, Report: docker.StopAndRemoveContainer(id)}
+	}
+}
+
 // removeContainers removes the containers the confirmation showed, each by its own
 // ID, and reports one result per ID (OC-22). ids is the list frozen when the
 // modal opened; the command reads nothing else.

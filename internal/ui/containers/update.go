@@ -90,6 +90,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case sharedcomponents.ConfirmModalNoMsg:
 		m.confirmModal = nil
 		m.pendingAction = ""
+		m.deleteTarget = nil
 		return m, nil
 
 	case sharedcomponents.ChoiceModalPickedMsg:
@@ -97,10 +98,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case sharedcomponents.ChoiceModalCancelledMsg:
 		m.choiceModal = nil
+		m.deleteTarget = nil
 		return m, nil
 
 	case ContainerPruneMsg:
 		return m.handlePruneComplete(msg)
+
+	case ContainerStopRemoveMsg:
+		return m.handleStopRemoveComplete(msg)
 
 	case ShellDetectedMsg:
 		return m.handleShellDetected(msg)
@@ -272,7 +277,7 @@ func (m Model) startAction(c *docker.Container, label string, cmd tea.Cmd) (tea.
 	if m.containerTable.IsBusy(c.ID) {
 		return m, m.footer.Warn(busyMessage)
 	}
-	m.containerTable.MarkBusy(c.ID, label+" "+c.Name)
+	m.containerTable.MarkBusy(c.ID, label+" "+sharedcomponents.Printable(c.Name))
 	return m, cmd
 }
 
@@ -306,10 +311,15 @@ const (
 	choiceRestart = "Restart"
 )
 
+// choiceStopAndDelete is the one action `D` offers on a running container.
+const choiceStopAndDelete = "Stop and delete"
+
 // handleChoicePicked runs whichever action the modal returned.
 func (m Model) handleChoicePicked(msg sharedcomponents.ChoiceModalPickedMsg) (tea.Model, tea.Cmd) {
 	m.choiceModal = nil
 	switch msg.Label {
+	case choiceStopAndDelete:
+		return m.stopAndDeleteTarget()
 	case choiceStop:
 		return m.stopSelectedContainer()
 	case choiceRestart:
@@ -351,18 +361,45 @@ func (m Model) pauseToggleSelectedContainer() (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// deleteSelectedContainer shows confirm modal for deletion
+// deleteSelectedContainer freezes the selected container as the target of `D` and
+// opens the modal about it: a running container is offered `Stop and delete` (the
+// engine would refuse a plain removal), any other state keeps the confirmation.
+// What the answer acts on is the frozen target, never the row under the cursor then.
 func (m Model) deleteSelectedContainer() (tea.Model, tea.Cmd) {
 	c := m.getSelectedContainer()
 	if c == nil {
 		return m, nil
 	}
+	target := *c
+	m.deleteTarget = &target
+	name := sharedcomponents.Printable(target.Name)
+	if target.State == "running" {
+		m.choiceModal = sharedcomponents.NewChoiceModal(
+			"Delete Container",
+			fmt.Sprintf("'%s' is running. Stop it, then delete it?", name),
+			choiceStopAndDelete,
+		)
+		return m, nil
+	}
 	m.pendingAction = "confirm-delete"
 	m.confirmModal = sharedcomponents.NewConfirmModal(
 		"Delete Container",
-		fmt.Sprintf("Are you sure you want to delete '%s'?", c.Name),
+		fmt.Sprintf("Are you sure you want to delete '%s'?", name),
 	)
 	return m, nil
+}
+
+// stopAndDeleteTarget stops then removes the container `D` froze, by the ID it held when
+// the modal opened. The list comes from `ps` without `--no-trunc`, so that ID is the short
+// one (12 hex), like the frozen lists of OC-22: a container whose name equals the short ID
+// of another could be resolved first by the engine (DEVDESK-949).
+func (m Model) stopAndDeleteTarget() (tea.Model, tea.Cmd) {
+	c := m.deleteTarget
+	m.deleteTarget = nil
+	if c == nil {
+		return m, nil
+	}
+	return m.startAction(c, "Stopping and deleting", stopAndRemoveContainer(c.ID, c.Name))
 }
 
 // pruneContainers freezes the stopped containers and asks for confirmation. The
@@ -552,7 +589,8 @@ func (m Model) handleConfirmYes() (tea.Model, tea.Cmd) {
 		m.pruning = true
 		return m, removeContainers(containerIDs(m.pruneTargets))
 	default: // confirm-delete
-		c := m.getSelectedContainer()
+		c := m.deleteTarget
+		m.deleteTarget = nil
 		if c == nil {
 			return m, nil
 		}
@@ -589,6 +627,22 @@ func (m Model) handlePruneComplete(msg ContainerPruneMsg) (tea.Model, tea.Cmd) {
 			log.Printf("ERROR [containers] prune: %q refused (%s): %q", r.Target, r.Reason, r.Err.Error())
 		case docker.RemovalGone:
 			log.Printf("INFO [containers] prune: %q was already gone", r.Target)
+		}
+	}
+	return m, tea.Batch(m.footer.Removal(msg.Report), fetchContainers())
+}
+
+// handleStopRemoveComplete ends the busy state of the container `Stop and delete`
+// worked on and reports the one-item bilan. It runs wherever the user is (the router
+// routes the answer), so the row never stays busy.
+func (m Model) handleStopRemoveComplete(msg ContainerStopRemoveMsg) (tea.Model, tea.Cmd) {
+	m.containerTable.ClearBusy(msg.ID)
+	for _, r := range msg.Report {
+		switch r.Status {
+		case docker.RemovalRefused:
+			log.Printf("ERROR [containers] stop and delete %q refused (%s): %s", sharedcomponents.Printable(msg.Name), r.Reason, docker.LogText(r.Err))
+		case docker.RemovalGone:
+			log.Printf("INFO [containers] stop and delete: %q was already gone", sharedcomponents.Printable(msg.Name))
 		}
 	}
 	return m, tea.Batch(m.footer.Removal(msg.Report), fetchContainers())

@@ -504,6 +504,17 @@ Deliberately outside this:
   Error when it did not); the confirmation text is `components.RemovalPreview`.
   `D` on an item that is already gone reads the same way (`1 already gone`,
   Info). See `network.md`, "Guard F and P".
+
+  Since OC-25 (DEVDESK-823) the same line carries `D` on a network (it used to
+  say `Network action failed`), and a refused `D` is explained *before* the call:
+  `components.InUseRefusal(kind, item, users)` (`removal_footer.go`) is the Warning
+  sentence of an image, a volume or a network a container uses (`Cannot delete
+  nginx:1.27: used by api, web — delete them first`, `Cannot delete volume pgdata:
+  used by db`, `Cannot delete network appnet: used by api, web`), and it is also the
+  reason of the greyed `D` (`internal/ui/oci_resources/availability.go`: one
+  computation for the header and the handler, Rule 130). `Stop and delete` on a
+  running container is a row action (`Stopping and deleting web`), its outcome one
+  bilan. See `network.md`, "Who uses an image, a volume or a network".
 - **`workspaces`** — it already had all of this, its own way (`scanningPaths`,
   `syncingPaths`, `deletingPaths`, `busy(path)`), and is in fact where the
   design came from. Its delete was the one action its own machinery did not

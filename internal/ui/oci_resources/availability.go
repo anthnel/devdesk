@@ -4,6 +4,7 @@ import (
 	"github.com/anthnel/devdesk/internal/config"
 	"github.com/anthnel/devdesk/internal/engine"
 	"github.com/anthnel/devdesk/internal/scan"
+	sharedcomponents "github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/shortcut"
 )
 
@@ -37,6 +38,49 @@ func (m Model) imageActions() shortcut.Availability {
 		return shortcut.Unavailable(reasonNoImage)
 	case m.scanningImage(img.Name()):
 		return shortcut.Unavailable(reasonImageScanned)
+	}
+	return shortcut.Availability{}
+}
+
+// imageDelete reports whether D applies to the selected image: imageActions, then the
+// usage snapshot. An image a container uses, stopped ones included, is greyed with the
+// sentence the footer shows when D is pressed (OC-25). A usage that was never read, or
+// whose last read failed, is unknown: D stays enabled and the confirmation opens, the
+// engine's own refusal being the net.
+func (m Model) imageDelete() shortcut.Availability {
+	if act := m.imageActions(); !act.Enabled() {
+		return act
+	}
+	img := m.getSelectedImage()
+	if users, known := m.usage.ImageUsers(img.ID); known && len(users) > 0 {
+		return shortcut.Unavailable(sharedcomponents.InUseRefusal(sharedcomponents.RefusalImage, imageLabel(*img), users))
+	}
+	return shortcut.Availability{}
+}
+
+// volumeDelete reports whether D applies to the selected volume: not while a container,
+// stopped ones included, mounts it (OC-25). With no row it does not refuse, as before.
+func (m Model) volumeDelete() shortcut.Availability {
+	vol := m.getSelectedVolume()
+	if vol == nil {
+		return shortcut.Availability{}
+	}
+	if users, known := m.usage.VolumeUsers(vol.Name); known && len(users) > 0 {
+		return shortcut.Unavailable(sharedcomponents.InUseRefusal(sharedcomponents.RefusalVolume, vol.Name, users))
+	}
+	return shortcut.Availability{}
+}
+
+// networkDelete reports whether D applies to the selected network: not while a container,
+// stopped ones included, is connected to it (OC-25). With no row it does not refuse, as
+// before.
+func (m Model) networkDelete() shortcut.Availability {
+	net := m.getSelectedNetwork()
+	if net == nil {
+		return shortcut.Availability{}
+	}
+	if users, known := m.usage.NetworkUsers(*net); known && len(users) > 0 {
+		return shortcut.Unavailable(sharedcomponents.InUseRefusal(sharedcomponents.RefusalNetwork, net.Name, users))
 	}
 	return shortcut.Availability{}
 }

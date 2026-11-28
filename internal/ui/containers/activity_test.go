@@ -289,8 +289,10 @@ func busyVia(t *testing.T, how string) Model {
 	case "pause":
 		m, _ = step(t, m, testutil.Key(" "))
 	case "remove":
+		// run1 is running: since OC-25 D offers `Stop and delete` instead of the
+		// plain confirmation (adapted from ConfirmModalYesMsg).
 		m = feed(t, m, testutil.Key(keymap.Delete))
-		m, _ = step(t, m, sharedcomponents.ConfirmModalYesMsg{})
+		m, _ = step(t, m, sharedcomponents.ChoiceModalPickedMsg{Index: 0, Label: choiceStopAndDelete})
 	}
 	if !m.containerTable.IsBusy(runID) {
 		t.Fatalf("%s did not mark the row busy", how)

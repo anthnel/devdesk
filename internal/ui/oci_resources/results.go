@@ -9,45 +9,44 @@ import (
 	"github.com/anthnel/devdesk/internal/config"
 	"github.com/anthnel/devdesk/internal/docker"
 	"github.com/anthnel/devdesk/internal/jobs"
+	sharedcomponents "github.com/anthnel/devdesk/internal/ui/components"
 )
 
 // handleConfirmYes executes the pending action
 func (m Model) handleConfirmYes() (tea.Model, tea.Cmd) {
 	action := m.pendingAction
+	target := m.deleting // frozen when the confirmation opened, not the row under the cursor now
 	m.confirmModal = nil
 	m.pendingAction = ""
+	m.deleting = nil
 
 	switch action {
 	case "delete-image":
-		img := m.getSelectedImage()
-		if img == nil {
+		if target == nil {
 			return m, nil
 		}
-		name := img.Name()
-		m.imageTable.MarkBusy(img.ID, "Removing "+name)
+		m.imageTable.MarkBusy(target.key, "Removing "+sharedcomponents.Printable(target.label))
 		// Rebuild so the rows' activity (read by WantsBlink) follows the marker.
 		m.updateImageTable()
-		return m, removeImageCmd(img.ID, name)
+		return m, removeImageCmd(target.key, target.label)
 	case "prune-images":
 		m.pruning = "images"
 		return m, removeImagesCmd(m.pruneTargets)
 	case "delete-network":
-		net := m.getSelectedNetwork()
-		if net == nil {
+		if target == nil {
 			return m, nil
 		}
-		m.networkTable.MarkBusy(net.ID, "Removing "+net.Name)
-		return m, removeNetworkCmd(net.ID)
+		m.networkTable.MarkBusy(target.key, "Removing "+sharedcomponents.Printable(target.label))
+		return m, removeUnusedNetworkCmd(target.network)
 	case "prune-networks":
 		m.pruning = "networks"
 		return m, pruneNetworksCmd()
 	case "delete-volume":
-		vol := m.getSelectedVolume()
-		if vol == nil {
+		if target == nil {
 			return m, nil
 		}
-		m.volumeTable.MarkBusy(vol.Name, "Removing "+vol.Name)
-		return m, removeVolumeCmd(vol.Name)
+		m.volumeTable.MarkBusy(target.key, "Removing "+sharedcomponents.Printable(target.label))
+		return m, removeVolumeCmd(target.key)
 	case "prune-volumes":
 		m.pruning = "volumes"
 		return m, removeVolumesCmd(m.pruneTargets)
@@ -147,7 +146,8 @@ func (m Model) handleImageAction(msg ImageActionMsg) (tea.Model, tea.Cmd) {
 		if msg.Action == "remove" {
 			// `D` reads like `P`: an image already gone is an information, one a
 			// container uses a refusal that says why (OC-22).
-			return m, tea.Batch(m.footer.Removal(docker.SingleRemoval(msg.ID, msg.Err)), fetchImages())
+			cmd := m.readUsageAfterChange()
+			return m, tea.Batch(m.footer.Removal(docker.SingleRemoval(msg.ID, msg.Err)), fetchImages(), cmd)
 		}
 		if m.imagesDown.Observe(msg.Err) {
 			return m, nil
@@ -156,7 +156,8 @@ func (m Model) handleImageAction(msg ImageActionMsg) (tea.Model, tea.Cmd) {
 	}
 	m.footer.Clear()
 	// The tag is gone: the registry must not keep a failure for it.
-	return m, tea.Batch(jobs.ForgetTarget(msg.Name), fetchImages())
+	cmd := m.readUsageAfterChange()
+	return m, tea.Batch(jobs.ForgetTarget(msg.Name), fetchImages(), cmd)
 }
 
 // handlePruneComplete reports what the removal of the frozen list of images did.
@@ -164,7 +165,8 @@ func (m Model) handlePruneComplete(msg PruneCompleteMsg) (tea.Model, tea.Cmd) {
 	m.pruning = ""
 	m.pruneTargets = nil
 	logNotRemoved("images", msg.Report)
-	return m, tea.Batch(m.footer.Removal(msg.Report), fetchImages())
+	cmd := m.readUsageAfterChange()
+	return m, tea.Batch(m.footer.Removal(msg.Report), fetchImages(), cmd)
 }
 
 // logNotRemoved logs what a batch did not remove, one line each.
@@ -205,13 +207,20 @@ func (m Model) handleNetworkAction(msg NetworkActionMsg) (tea.Model, tea.Cmd) {
 	m.networkTable.ClearBusy(msg.ID)
 	if msg.Err != nil {
 		log.Printf("ERROR [oci_resources] network %s: %s", msg.Action, docker.LogText(msg.Err))
+		if msg.Action == "remove" {
+			// `D` reads like `P` (OC-22, OC-25): already gone is an information, a
+			// network a container uses a refusal that says so, in the fixed words.
+			cmd := m.readUsageAfterChange()
+			return m, tea.Batch(m.footer.Removal(networkRemoval(msg.ID, msg.Err)), fetchNetworks(), cmd)
+		}
 		if m.networksDown.Observe(msg.Err) {
 			return m, nil
 		}
 		return m, m.footer.Error("Network action failed — check logs")
 	}
 	m.footer.Clear()
-	return m, fetchNetworks()
+	cmd := m.readUsageAfterChange()
+	return m, tea.Batch(fetchNetworks(), cmd)
 }
 
 // handleNetworkPruneComplete processes network prune results
@@ -222,10 +231,12 @@ func (m Model) handleNetworkPruneComplete(msg NetworkPruneCompleteMsg) (tea.Mode
 		if m.networksDown.Observe(msg.Err) {
 			return m, nil
 		}
-		return m, m.footer.Error("Network prune failed — check logs")
+		cmd := m.readUsageAfterChange()
+		return m, tea.Batch(m.footer.Error("Network prune failed — check logs"), cmd)
 	}
 	m.footer.Clear()
-	return m, fetchNetworks()
+	cmd := m.readUsageAfterChange()
+	return m, tea.Batch(fetchNetworks(), cmd)
 }
 
 // handleVolumesList processes the volume list response
@@ -253,7 +264,8 @@ func (m Model) handleVolumeAction(msg VolumeActionMsg) (tea.Model, tea.Cmd) {
 	if msg.Err != nil {
 		log.Printf("ERROR [oci_resources] volume %s: %s", msg.Action, docker.LogText(msg.Err))
 		if msg.Action == "remove" {
-			return m, tea.Batch(m.footer.Removal(docker.SingleRemoval(msg.Name, msg.Err)), fetchVolumes())
+			cmd := m.readUsageAfterChange()
+			return m, tea.Batch(m.footer.Removal(docker.SingleRemoval(msg.Name, msg.Err)), fetchVolumes(), cmd)
 		}
 		if m.volumesDown.Observe(msg.Err) {
 			return m, nil
@@ -261,7 +273,8 @@ func (m Model) handleVolumeAction(msg VolumeActionMsg) (tea.Model, tea.Cmd) {
 		return m, m.footer.Error("Volume action failed — check logs")
 	}
 	m.footer.Clear()
-	return m, fetchVolumes()
+	cmd := m.readUsageAfterChange()
+	return m, tea.Batch(fetchVolumes(), cmd)
 }
 
 // handleVolumePruneComplete reports what the removal of the frozen list of volumes did.
@@ -269,7 +282,8 @@ func (m Model) handleVolumePruneComplete(msg VolumePruneCompleteMsg) (tea.Model,
 	m.pruning = ""
 	m.pruneTargets = nil
 	logNotRemoved("volumes", msg.Report)
-	return m, tea.Batch(m.footer.Removal(msg.Report), fetchVolumes())
+	cmd := m.readUsageAfterChange()
+	return m, tea.Batch(m.footer.Removal(msg.Report), fetchVolumes(), cmd)
 }
 
 // imagesRefusal is the reason an agent's pending request is refused with when the

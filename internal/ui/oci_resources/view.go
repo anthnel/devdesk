@@ -471,7 +471,7 @@ func (m Model) GetShortcuts() shortcut.Shortcuts {
 			shortcut.Shortcut{Key: "enter", Description: "Scan details", Disabled: !m.imageOpen().Enabled()},
 			shortcut.Shortcut{Key: keymap.New, Description: "Launch", Disabled: !act.Enabled()},
 			shortcut.Shortcut{Key: keymap.Scan, Description: "Scan", Disabled: !m.imageScan().Enabled()},
-			shortcut.Shortcut{Key: keymap.Delete, Description: "Delete", Disabled: !act.Enabled()},
+			shortcut.Shortcut{Key: keymap.Delete, Description: "Delete", Disabled: !m.imageDelete().Enabled()},
 			shortcut.Shortcut{Key: keymap.Get, Description: "Update image", Disabled: !m.imageUpdateAction().Enabled()},
 			shortcut.Shortcut{Key: keymap.Browser, Description: "Browse registries"},
 			shortcut.Shortcut{Key: keymap.ScanAll, Description: "Scan all"},
@@ -483,13 +483,13 @@ func (m Model) GetShortcuts() shortcut.Shortcuts {
 		base = append(base,
 			shortcut.Shortcut{Key: "enter", Description: "Inspect"},
 			shortcut.Shortcut{Key: keymap.New, Description: "New network"},
-			shortcut.Shortcut{Key: keymap.Delete, Description: "Remove"},
+			shortcut.Shortcut{Key: keymap.Delete, Description: "Remove", Disabled: !m.networkDelete().Enabled()},
 			shortcut.Shortcut{Key: keymap.Prune, Description: "Prune"},
 		)
 	case tabVolumes:
 		base = append(base,
 			shortcut.Shortcut{Key: keymap.New, Description: "New volume"},
-			shortcut.Shortcut{Key: keymap.Delete, Description: "Remove"},
+			shortcut.Shortcut{Key: keymap.Delete, Description: "Remove", Disabled: !m.volumeDelete().Enabled()},
 			shortcut.Shortcut{Key: keymap.Prune, Description: "Prune"},
 		)
 	case tabRegistries:
@@ -627,7 +627,7 @@ func (m Model) GetHelpContent() help.Content {
 			{Key: "G (Images)", Description: "Update the selected image to what its Update column shows — the newer patch tag, or the same tag's new build — then remove the image it replaces. Refused while any container, running or stopped, was created from it; the footer names them"},
 			{Key: "A (Images)", Description: "Scan every image. The confirmation carries a checkbox to purge the cached results first — unchecked, only what has never been scanned is scanned"},
 			{Key: "A (Images)", Description: "Scan all unscanned images using config defaults"},
-			{Key: keymap.Delete, Description: "Delete the selected resource (with confirmation)"},
+			{Key: keymap.Delete + " (Images, Networks, Volumes)", Description: "Delete the selected image, network or volume, with a confirmation that names it and removes exactly it, never forced. When a container uses it, stopped ones included, the key is greyed and the footer names the containers (Cannot delete nginx:1.27: used by api, web — delete them first); that is known from a snapshot read with the lists, so pressing it asks the engine nothing. If the snapshot could not be read the key stays active and the engine's own refusal is reported. A network is checked again just before it is removed, because the engine does not refuse a network a stopped container is attached to"},
 			{Key: keymap.Prune + " (Images)", Description: "Remove the dangling images (no tag). The engine is asked which containers were created from each (if it cannot say, nothing is removed) and those are left out; the confirmation lists the rest and removes exactly those, one by one, never forced, so an image that gets used meanwhile is reported as not removed; nothing to remove opens no confirmation"},
 			{Key: keymap.Prune + " (Networks)", Description: "Prune all unused networks (with confirmation)"},
 			{Key: keymap.Prune + " (Volumes)", Description: "Remove the volumes no container uses, stopped containers included. The engine is asked which containers use which volume first (if it cannot say, nothing is removed); the confirmation lists the volumes and removes exactly those, one by one, never forced"},

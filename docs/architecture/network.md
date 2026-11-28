@@ -930,8 +930,8 @@ positional argument; a `-u` whose readable text has no `:`; a URL built by a cal
 
 ### Who uses an image, a volume or a network, and `StopAndRemoveContainer` (OC-25, DEVDESK-823)
 
-Delivered here: the docker layer and the footer sentence. **Not delivered here** (the second PR of OC-25): the views that read the snapshot
-(`:oci` greys `D` and refuses with the sentence, `:containers` offers `Stop and delete` on a running container) and the router message.
+Delivered in two PRs: the docker layer and the footer sentence, then the views (below, "The views"). What is still not delivered is listed
+at the end of that part.
 
 - **`ContainerUsage` (`internal/docker/container_usage.go`).** `ListContainerUsage()` (a deadline of its own, 60 s) and
   `ListContainerUsageContext(ctx)` read every container, stopped and merely created ones included, with ONE `ps -a -q --no-trunc` and,
@@ -960,11 +960,12 @@ Delivered here: the docker layer and the footer sentence. **Not delivered here**
   containers, a loaded machine or a remote client.
 - **Limits, to settle before or in the second PR.**
   (a) The image join was measured on an **imported** image only (`ddprobe/app`, `import`): for a pulled, multi-platform or containerd-store image,
-  `Image` of the inspect against the ID of `image ls` is **not measured** and must be before the sentence of the second PR is trusted.
-  (b) `network rm` against an attached **stopped** container is not measured: for a network, `NetworkUsers` is the only safeguard, so the second PR re-reads
-  the usage right before the `network rm`. (c) A grouped `inspect` of about 500 containers goes over the Windows command line (32 767 characters): it
-  fails closed (an error, so `D` stays greyed or asks), it is not split. (d) Nothing stops two usage reads from running at once and the size of the
-  output is not capped: one read in flight at a time and a cap are the second PR's. (e) An empty `Networks` is "on no network" unless the
+  `Image` of the inspect against the ID of `image ls` is the measurement of 2026-11-28 "Compléments" (`docs/measurements/2026-11-28-container-usage-shapes.md`).
+  (b) `network rm` against an attached **stopped** container is measured there: docker 29 and 28 remove the network anyway, and podman accepts
+  the full ID of an attached one, so the engine's refusal is no net for a network and the view re-reads the usage right before the `network rm` (below).
+  (c) A grouped `inspect` of about 500 containers goes over the Windows command line (32 767 characters): it
+  fails closed (an error, so `D` stays active and asks, and a network is refused), it is not split. (d) The size of the output is not capped; the
+  views keep one read in flight at a time (below). (e) An empty `Networks` is "on no network" unless the
   NetworkMode is `container:<id>` (unknown); `host`, macvlan, ipvlan and pods are not measured.
 - **`StopAndRemoveContainer(id) RemovalReport`** (`internal/docker/removal.go`) is `StopContainer(id)` then `RemoveContainer(id)`: `stop <id>`
   then `rm <id>`, one result for the one target, no option (no `-f`, no `--time`: the engine's grace delay applies, as for `K`). It spells no
@@ -978,6 +979,51 @@ Delivered here: the docker layer and the footer sentence. **Not delivered here**
   `Cannot delete nginx:1.27: used by web, api — delete them first` (`delete it first` for one container), `Cannot delete volume pgdata: used by db`,
   `Cannot delete network appnet: used by web, api` (the network sentence and the singular are proposed, to be validated). With no user it returns `""` (nothing to refuse, the caller shows nothing). Names and the item go through `Printable`,
   are cut to 40 cells with `…` (the item too: an anonymous volume has 64 characters), and beyond three names become `and N more`.
+
+**The views (second PR of OC-25).**
+
+- **One snapshot, read with the lists.** `:oci` keeps `usage docker.ContainerUsage` (`ContainerUsageMsg{Usage, Err}`, `fetchUsage`). It is read
+  in `Init`, in `refreshReads` (the 10 s tick, the focus edge; skipped while the terminal is blurred, as the lists are) and again after each
+  removal, refusal and prune (`readUsageAfterChange`). Two engine calls per refresh, whatever the number of rows; the cost on a loaded machine
+  or with several hundred containers is not measured. **One read in flight at a time:** the flag `usageReading` is set in `Update` (Rule 110,
+  `refreshReads` has a pointer receiver for that); a change that ends while a read is in flight sets `usageStale` and the answer is followed
+  by a new read, so the snapshot never stays older than the last removal. Limit: `Init` has a value receiver and cannot set the flag, so a
+  tick that arrives before the answer to `Init`'s own read starts a second one, once. A failed read leaves the usage **unknown** (the zero
+  value answers `known == false`), is logged with `docker.LogText` (redacted) and sets **no** footer message: a message every 10 s would be
+  noise and the lists already say an engine is away (OC-24). The answer is not routed off screen: the next read replaces it.
+- **`D` refuses before the call (Rule 130).** `imageDelete()`, `volumeDelete()` and `networkDelete()` (`availability.go`) are the one computation
+  read by the header (the key is greyed) and by the handler (a `Warn` with the same sentence, no modal, **no engine call**: the journal of the
+  fake engine is the same before and after the press). The reason is `components.InUseRefusal` of the snapshot; an image with no name is
+  called by its short ID. An item nobody uses, and a usage that is unknown, keep `D` active and open today's confirmation: not knowing is not
+  knowing it is a no, and the engine's refusal stays the net. The set of keys the header advertises does not change from one state to another
+  (`TestTheKeySetDoesNotChange`). A press with no row selected on Networks and Volumes does nothing, as before (not greyed).
+- **The target of `D` is frozen when the confirmation opens**, in `:oci` (`deleteTarget`: key, label and, for a network, the whole
+  `docker.Network`) and in `:containers` (`deleteTarget *docker.Container`). `Yes` acts on it, never on the row the cursor reached since: the
+  lists reload every 2 or 10 s and the cursor is an index, so a row that appeared or left shifted it. `K` (Stop / Restart) still reads the
+  selected row at the choice (out of this story).
+- **A network is re-read before `network rm`, in the same Cmd.** `removeUnusedNetworkCmd` runs `ListContainerUsage`, then `network rm <id>`
+  only when `NetworkUsers` says `known` and empty (`removeNetworkIfUnused`). Used: nothing is run and the bilan is `1 not removed (in use)`
+  (Warn). Unknown (the read failed, or a container's networks could not be read): nothing is run and the bilan is `1 not removed (see logs)`
+  (Error). Why: the measurement of 2026-11-28 shows `network rm` does not protect a network a stopped container is attached to, so the
+  snapshot (up to 10 s old) is not enough for the one removal the engine does not refuse. `removeNetworkCmd` (the bare `network rm`) is gone: `docker.RemoveNetwork` has one production caller, `removeNetworkIfUnused`.
+  **Residual window:** the re-read lasts about 40 to 120 ms and nothing locks the network on the engine's side, so a container that attaches to it in that interval can have its network removed (docker for a stopped container, podman by ID even for a running one).
+  `handleNetworkAction` now reports a refused or already-gone removal through `FooterMessage.Removal`, like images and volumes: `1 already gone`,
+  `1 not removed (in use)` or `(see logs)`; a removal that worked clears the footer, as it does for images and volumes (only `Stop and delete` posts `1 removed`); the sentences are fixed and no word of the engine reaches the footer (criterion 5).
+  The prune of networks is not concerned (DEVDESK-949).
+- **`D` on a running container: `Stop and delete` (`:containers`).** A container in the `running` state (not paused, not restarting) gets a
+  `ChoiceModal` (title `Delete Container`, text `'web' is running. Stop it, then delete it?`, Cancel by default, so `enter` alone does
+  nothing) with the one action `Stop and delete`; every other state keeps the confirmation. The choice runs ONE Cmd,
+  `docker.StopAndRemoveContainer(id)` on the ID frozen at the opening (the short one, 12 hex, since the list is `ps` without `--no-trunc`; a container whose name equals the short ID of another could be resolved first by the engine, the limit of the frozen lists of OC-22, DEVDESK-949), marks the row busy (`Stopping and deleting web` in the footer,
+  the row's activity dot) and the answer is `ContainerStopRemoveMsg{ID, Name, Report}`, which `App.update` routes with `routeAnswer`
+  (`internal/app/delete_routing_test.go`): the stop can take the engine's grace delay and the user may have left the view, so the busy
+  state ends and the bilan is posted off screen too. The bilan is `FooterMessage.Removal`: `1 removed`, `1 already gone` (the stop said
+  no such container, nothing else is run), `1 not removed (running)` (restarted between the stop and the `rm`) or `1 not removed (see logs)`.
+  A second `D` on the busy row opens the modal and the choice is refused with `Already busy`.
+- **Not routed off screen:** `ImageActionMsg`, `VolumeActionMsg` and `NetworkActionMsg` do not go through `routeAnswer` (preexisting, not changed here): leaving `:oci` during the action loses the busy marker's end and the usage re-read, and the bilan. A story covers it.
+- **Not delivered:** the usage is not read again after a launch (a container created from an image since the last read shows up at the next
+  refresh; until then `D` opens the confirmation and the engine refuses, criterion 5); the paused container keeps the confirmation (the
+  behaviour of `stop` on a paused container is not probed on podman); the sentences of the Podman classes are still proposals; no
+  versioned fixture holds the usage reads (the stubs are the probed shapes). Guards kept green: G1, G2, G3 (`destructiveComposed`), F/P, S9.
 
 ### Engine contracts — `requireEngine`, `internal/testutil/enginecontract` (OC-09a1, DEVDESK-806; OC-09a2, DEVDESK-943; OC-09a3, DEVDESK-944; OC-09b1, DEVDESK-807)
 

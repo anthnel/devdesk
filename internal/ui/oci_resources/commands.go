@@ -82,6 +82,16 @@ func deleteScanCacheCmd(keys []string) tea.Cmd {
 	}
 }
 
+// fetchUsage reads who uses what, stopped containers included: one `ps -a` and one
+// grouped `inspect` (OC-25). A failed read is the message's Err, and the usage is then
+// unknown, never unused.
+func fetchUsage() tea.Cmd {
+	return func() tea.Msg {
+		usage, err := docker.ListContainerUsage()
+		return ContainerUsageMsg{Usage: usage, Err: err}
+	}
+}
+
 // removeImageCmd removes a Docker image
 func removeImageCmd(id, name string) tea.Cmd {
 	return func() tea.Msg {
@@ -223,12 +233,35 @@ func createNetworkCmd(name, driver string) tea.Cmd {
 	}
 }
 
-// removeNetworkCmd removes a Docker network by ID
-func removeNetworkCmd(id string) tea.Cmd {
+// removeUnusedNetworkCmd removes a Docker network behind the usage read of
+// removeNetworkIfUnused (OC-25). It is the only way this view removes a network: a path
+// that skipped the read would protect nothing.
+func removeUnusedNetworkCmd(n docker.Network) tea.Cmd {
 	return func() tea.Msg {
-		err := docker.RemoveNetwork(id)
-		return NetworkActionMsg{Action: "remove", ID: id, Err: err}
+		return NetworkActionMsg{Action: "remove", ID: n.ID, Err: removeNetworkIfUnused(n)}
 	}
+}
+
+// removeNetworkIfUnused reads who uses the network and removes it only when nobody does.
+//
+// The engine's own refusal is no net here: `network rm` removes a network a STOPPED
+// container is attached to (docker 29 and 28), and podman accepts the full ID of an
+// attached one (docs/measurements/2026-11-28-container-usage-shapes.md). So the usage
+// is read AGAIN right before the argv, in this same Cmd, and the removal is refused with
+// nothing run when the read says the network is used or cannot say.
+func removeNetworkIfUnused(n docker.Network) error {
+	usage, err := docker.ListContainerUsage()
+	if err != nil {
+		return fmt.Errorf("%w: %w", errNetworkUsageUnknown, err)
+	}
+	users, known := usage.NetworkUsers(n)
+	switch {
+	case !known:
+		return errNetworkUsageUnknown
+	case len(users) > 0:
+		return errNetworkInUse
+	}
+	return docker.RemoveNetwork(n.ID)
 }
 
 // pruneNetworksCmd prunes unused Docker networks

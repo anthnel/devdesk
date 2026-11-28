@@ -31,7 +31,7 @@ func (m Model) handleImagesKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m.openLaunchForm()
 	case keymap.Delete:
-		if act := m.imageActions(); !act.Enabled() {
+		if act := m.imageDelete(); !act.Enabled() {
 			return m, m.footer.Warn(act.Reason)
 		}
 		return m.deleteSelectedImage()
@@ -75,6 +75,9 @@ func (m Model) handleNetworksKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.resourceForm = NewResourceForm(resourceFormNetwork, m.width-2)
 		return m, nil
 	case keymap.Delete:
+		if act := m.networkDelete(); !act.Enabled() {
+			return m, m.footer.Warn(act.Reason)
+		}
 		return m.deleteSelectedNetwork()
 	case keymap.Prune:
 		m.pendingAction = "prune-networks"
@@ -99,6 +102,9 @@ func (m Model) handleVolumesKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.resourceForm = NewResourceForm(resourceFormVolume, m.width-2)
 		return m, nil
 	case keymap.Delete:
+		if act := m.volumeDelete(); !act.Enabled() {
+			return m, m.footer.Warn(act.Reason)
+		}
 		return m.deleteSelectedVolume()
 	case keymap.Prune:
 		return m.pruneVolumes()
