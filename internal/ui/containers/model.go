@@ -2,6 +2,7 @@ package containers
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -165,14 +166,17 @@ const (
 	columnImage
 )
 
+// columnHealth is the Health column, right after Image and before Update (OC-35).
+const columnHealth = columnImage + 1
+
 // The last two, named for the same reason as the first three: something else
 // refers to them. Counting from columnImage at each site is what broke the day
 // Ports and Created traded places — the six metric columns sit between, so the
 // offsets are right up until the order changes and then wrong in silence.
 // TestTheNamedColumnsAreWhereTheirNamesSay is what keeps these honest.
 const (
-	columnPorts   = columnImage + 10
-	columnCreated = columnImage + 11
+	columnPorts   = columnImage + 11
+	columnCreated = columnImage + 12
 )
 
 // The state glyph column carries no title — the icons say what they are — and
@@ -239,6 +243,16 @@ func containerColumns(status func(docker.Container) imageupdate.Status) []datata
 			Cell:   func(c docker.Container) string { return c.Image },
 			Less:   func(a, b docker.Container) bool { return strings.ToLower(a.Image) < strings.ToLower(b.Image) },
 			Search: func(c docker.Container) string { return c.Image + " " + c.State },
+		},
+		{
+			// Optional and last of the optional columns to go, since what a
+			// container is doing now matters more than the age of its image, and
+			// the footer of the selected row says the same thing in words (OC-35).
+			// No Less: a sortable column costs two cells for the arrow, and the
+			// `u` filter is how a user brings the unhealthy ones together.
+			Title: "Health", Sizing: datatable.SizingFixed, Optional: true, MinWidth: 11,
+			Cell:  healthCell,
+			Style: healthStyle,
 		},
 		// Optional: on a narrow terminal, what a container is doing now matters
 		// more than whether its image has aged.
@@ -308,6 +322,35 @@ func containerColumns(status func(docker.Container) imageupdate.Status) []datata
 			Less: func(a, b docker.Container) bool { return a.CreatedAt < b.CreatedAt },
 		},
 	}
+}
+
+// healthCell is the text of the Health column: the status icon (Rule 121) and
+// the word, so the state never depends on the colour. A container whose Facts
+// state no healthcheck reads "-". Only Facts are read, never the engine's text.
+func healthCell(c docker.Container) string {
+	switch c.Facts.Health {
+	case docker.HealthHealthy:
+		return theme.IconOK + " " + c.Facts.Health.String()
+	case docker.HealthStarting:
+		return theme.IconWarning + " " + c.Facts.Health.String()
+	case docker.HealthUnhealthy:
+		return theme.IconError + " " + c.Facts.Health.String()
+	}
+	return "-"
+}
+
+// healthStyle colours healthCell. The nominal state keeps the text colour, so
+// that colour is left for what deserves to be spotted (Rule 122).
+func healthStyle(c docker.Container) lipgloss.Style {
+	switch c.Facts.Health {
+	case docker.HealthStarting:
+		return theme.StatusWarningStyle
+	case docker.HealthUnhealthy:
+		return theme.StatusErrorStyle
+	case docker.HealthHealthy:
+		return lipgloss.NewStyle()
+	}
+	return theme.DimStyle
 }
 
 // gauge is what the two bar columns share: everything except which percentage
@@ -393,6 +436,10 @@ const (
 	filterTokenPaused    = "paused"
 	filterTokenStopped   = "stopped"
 	filterTokenTransient = "transient"
+	// filterTokenUnhealthy is not a state: it picks the running containers whose
+	// healthcheck says unhealthy (OC-35). It is cumulative with the four above like
+	// them (OR), which is why it is a token and not a second filter.
+	filterTokenUnhealthy = "unhealthy"
 )
 
 // stateTokens is the declaration order, which is the order the bar shows them
@@ -400,6 +447,10 @@ const (
 var stateTokens = []string{
 	filterTokenRunning, filterTokenPaused, filterTokenStopped, filterTokenTransient,
 }
+
+// filterTokens is every token the bar shows, in its order: the four states, then
+// unhealthy. `z` walks it to turn them all off.
+var filterTokens = append(slices.Clone(stateTokens), filterTokenUnhealthy)
 
 // defaultStateToken is what an empty selection shows.
 //
@@ -445,8 +496,13 @@ func stateToken(state string) string {
 // is what it literally is; there is no `all` token, because that would be a
 // fifth state to select alongside four real ones.
 func matchContainerTokens(c docker.Container, active map[string]bool) bool {
+	// A container is unhealthy only while it runs: the engine's leftover text on
+	// a stopped one is not read, and ParseHealth already drops it.
+	if active[filterTokenUnhealthy] && c.State == "running" && c.Facts.Health == docker.HealthUnhealthy {
+		return true
+	}
 	token := stateToken(c.State)
-	anyOn := false
+	anyOn := active[filterTokenUnhealthy]
 	for _, label := range stateTokens {
 		if !active[label] {
 			continue
@@ -482,6 +538,7 @@ func New(cfg *config.Config) Model {
 				{Label: filterTokenPaused},
 				{Label: filterTokenStopped},
 				{Label: filterTokenTransient},
+				{Label: filterTokenUnhealthy},
 			},
 			TokenMatch: matchContainerTokens,
 			// The ID rather than the name: an action is issued against the ID,

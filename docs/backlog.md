@@ -98,6 +98,14 @@ decided together and fixed in one pass; see [§1.2](#12-the-five-parked-defects)
 
 ### 1.1 Fixed
 
+**D193 — DEVDESK-833 (OC-35): the health of a container is read from the `ps` Status text by a narrow rule, shown in an optional `Health` column and filtered by `u`; the footer ends its existing sentence with the state. Decided (orchestrator, 2026-11-29; the user can overrule).**
+
+1. **What is read** (`docker.ParseHealth`, `internal/docker/health.go`): after `TrimSpace`, a status starting with `Up ` whose last parenthesized group (opened after a space) is, in that exact case, `healthy`, `unhealthy`, `starting` or `health: starting` (Docker writes `(health: starting)`, Podman `(starting)`). Every other wording is `HealthNone` (`-`), without error. No `inspect`, no second call, `ps` template unchanged.
+2. **What is shown:** the optional column `Health` right after `Image`, the last optional column to drop, `IconOK healthy` / `IconWarning starting` / `IconError unhealthy` / `-` (the word carries the meaning, healthy keeps the text colour); the token `u` (`unhealthy`), cumulative (OR) with `r p s t`, reset by `z`, declared in `localToggles`, in the header (never greyed) and in the help.
+3. **Gap from the story, assumed:** criterion 3 writes `Running 3 hr ago — unhealthy`; the sentence of the view has said `Running since 3 hr ago` since DEVDESK-152, so the footer says `Running since 3 hr ago — unhealthy` (also `healthy`, `starting`; none for a container with no healthcheck or not running). The story's text is an abridged form.
+4. **Limits assumed:** `(starting)` and `(unhealthy)` are not in a versioned fixture (only `(healthy)` is, on the four configurations; the others come from `docs/measurements/2026-11-27-engines.md`, DEVDESK-949); Podman keeps the suffix of a stopped container, which the `Up ` prefix drops; `(Paused)` is `-`; `u` alone on a running-only default shows only the unhealthy ones and `r`+`u` adds nothing (an unhealthy container is a running one).
+5. **Plane:** DEVDESK-833. **Sources:** `docs/architecture/network.md`, "The health of a container", `docs/architecture/ui-components.md`.
+
 **D192 — DEVDESK-824 (OC-26, criterion 3): a launch the engine refuses for a name or a host port already taken says one fixed sentence built from the value the launch asked for, never from the engine's text. Decided (orchestrator, 2026-11-28; the user can overrule).**
 
 1. **What is read** (`docker.ClassifyLaunch`, `internal/docker/launch_refusal.go`): the output kept by a `*LaunchError`, the exit codes 125 and 126 only, the first four non-empty lines, each anchored at its start, for the four recorded wordings (docker and podman name, docker `Bind for ... port is already allocated` after the container ID, podman rootless pasta `Listen failed for HOST TCP port ...`). Anything else keeps `Failed to launch container — check logs`.

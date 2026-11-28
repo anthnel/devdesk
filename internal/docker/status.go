@@ -17,6 +17,9 @@ type StatusFacts struct {
 	// "Up X", gone for "Exited (n) X ago".
 	Age    time.Duration
 	HasAge bool
+	// Health is the healthcheck state the text states (ParseHealth). HealthNone
+	// when it states none.
+	Health Health
 }
 
 var (
@@ -39,7 +42,7 @@ var unitDuration = map[string]time.Duration{
 
 // ParseStatus reads the Docker/Podman Status column ("Up 3 hours (healthy)",
 // "Exited (137) 5 minutes ago"). Text it does not recognize yields the zero
-// StatusFacts.
+// StatusFacts. The health is read by ParseHealth from the same text.
 func ParseStatus(status string) StatusFacts {
 	m := statusRE.FindStringSubmatch(strings.TrimSpace(status))
 	if m == nil {
@@ -70,5 +73,6 @@ func ParseStatus(status string) StatusFacts {
 			f.Age, f.HasAge = time.Duration(n)*unitDuration[a[2]], true
 		}
 	}
+	f.Health = ParseHealth(status)
 	return f
 }

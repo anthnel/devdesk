@@ -18,9 +18,9 @@ func TestParseStatus(t *testing.T) {
 		// docker: "Up X"
 		{"up hours", "Up 3 hours", StatusFacts{Age: 3 * time.Hour, HasAge: true}},
 		{"up paused", "Up 3 hours (Paused)", StatusFacts{Age: 3 * time.Hour, HasAge: true}},
-		{"up healthy", "Up 3 hours (healthy)", StatusFacts{Age: 3 * time.Hour, HasAge: true}},
-		{"up unhealthy", "Up 3 hours (unhealthy)", StatusFacts{Age: 3 * time.Hour, HasAge: true}},
-		{"up health starting", "Up 2 minutes (health: starting)", StatusFacts{Age: 2 * time.Minute, HasAge: true}},
+		{"up healthy", "Up 3 hours (healthy)", StatusFacts{Age: 3 * time.Hour, HasAge: true, Health: HealthHealthy}},
+		{"up unhealthy", "Up 3 hours (unhealthy)", StatusFacts{Age: 3 * time.Hour, HasAge: true, Health: HealthUnhealthy}},
+		{"up health starting", "Up 2 minutes (health: starting)", StatusFacts{Age: 2 * time.Minute, HasAge: true, Health: HealthStarting}},
 		{"up less than a second", "Up Less than a second", StatusFacts{Age: 0, HasAge: true}},
 		{"up seconds", "Up 45 seconds", StatusFacts{Age: 45 * time.Second, HasAge: true}},
 		{"up about a minute", "Up About a minute", StatusFacts{Age: time.Minute, HasAge: true}},

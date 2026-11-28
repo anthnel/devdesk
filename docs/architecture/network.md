@@ -3065,9 +3065,10 @@ reads both once, with no new tick, since the chain never stopped.
   (`internal/docker/status.go`) reads the `Status` column of `ps` once, into
   `Container.Facts` (`ExitCode`/`HasExitCode`, `Age`/`HasAge`). The exit code is
   exact. The age is a **lower bound**: docker rounds ("2 weeks" is 14 days, "About
-  an hour" is 1 hr). The restart count is **not available**. Health suffixes
-  and podman's trailing "ago" are tolerated. Text it does not recognise yields
-  the zero value: no code, no age. `docker inspect` was rejected (D106).
+  an hour" is 1 hr). The restart count is **not available**. Podman's trailing
+  "ago" is tolerated, and the health suffix is read into `Facts.Health` (OC-35,
+  below). Text it does not recognise yields the zero value: no code, no age.
+  `docker inspect` was rejected (D106).
 - **Column 0 is `datatable.IndicatorColumn`** (`columnIndicator`), same shape
   and widths as before. `observedState` (`activity.go`) maps the engine state:
   `running` rests on `IconContainer` (role `IconRoleContainer`, theme key
@@ -3087,7 +3088,9 @@ reads both once, with no new tick, since the chain never stopped.
   the cursor.
 - **Footer.** `status()` shows the load first; otherwise the selected row's
   detail (`selectedDetail`, `observedText`): "Running since 3 hr ago" (no
-  glyph; "Running for less than a minute" under a minute), "Restarting — last
+  glyph; "Running for less than a minute" under a minute; a running container
+  whose healthcheck is stated ends it with ` — healthy`, ` — starting` or
+  ` — unhealthy`, OC-35), "Restarting — last
   exit code 1", "Paused", "Created, never started", "Exited with code 137 — 5
   min ago" ("— just now" under a minute), "Exited cleanly (code 0)", "Exited
   (exit code unknown)", "Dead — the engine could not stop it cleanly". Any other
@@ -3096,7 +3099,41 @@ reads both once, with no new tick, since the chain never stopped.
   selected row already says it. A failed action stays a footer `Error`.
 - **Help (`?`)** shows `indicator.Legend(indicator.ContainersLegend...)`; the busy
   entry reads "an action (stop, restart, pause, resume, delete) is running".
-- The state filters `r p s t z` are unchanged.
+- The state filters are `r p s t`, then `u` (OC-35, below), and `z` resets them.
+
+### The health of a container — `docker.ParseHealth` (OC-35, DEVDESK-833)
+
+The `Health` column and the `u` filter read one fact, `Container.Facts.Health`
+(`docker.Health`: `HealthNone`, `HealthHealthy`, `HealthStarting`,
+`HealthUnhealthy`; `String()` gives `healthy`, `starting`, `unhealthy` and "" for
+none), which `ParseStatus` fills from the `Status` text the existing `ps` already
+returns. **No engine call is added and the `ps` template does not change**
+(`TestThePSTemplateIsUnchangedByTheHealthColumn`,
+`TestTheHealthColumnComesFromTheOneRecordedPS`). The views read the Facts and
+never the `Status` text.
+
+- **The rule** (`ParseHealth`, `internal/docker/health.go`): after `TrimSpace`,
+  the text starts with `Up `, ends with `)`, and its **last** parenthesized group
+  (opened after a space) is, in that exact case, `healthy`, `unhealthy`,
+  `starting` or `health: starting`. Anything else is `HealthNone`, shown as `-`,
+  with no error and nothing of the engine's text kept (a canary in the text never
+  reaches the table, the footer or the header).
+- **Formats.** Docker: `(healthy)`, `(unhealthy)`, `(health: starting)`. Podman:
+  `(healthy)`, `(unhealthy)`, `(starting)`. The probes are in
+  `docs/measurements/2026-11-27-engines.md`, section 1.
+- **Limits.** Only `(healthy)` is in a versioned fixture (`ps-health`, docker
+  29.10.1 and 28.5.2, podman 6.2.1 and 5.8.11, replayed by
+  `TestTheRecordedPSHealthIsReadOnEveryConfiguration`); `(starting)`,
+  `(health: starting)` and `(unhealthy)` come from the dated probes and are
+  tested on that text, not on a fixture (DEVDESK-949 holds the contracts still to
+  record). Podman keeps the suffix of a stopped container
+  (`Exited (137) 1 second ago (starting)`): the `Up ` prefix drops it, so a
+  stopped container has no health. `Up 3 hours (Paused)` is `HealthNone`. A
+  localized or future wording is a `-`, by design (D193).
+- **The footer** keeps its sentence and ends it for a running container with a
+  stated health: `Running since 3 hr ago — unhealthy`. The story writes
+  `Running 3 hr ago — unhealthy`; the sentence of the view has said `Running since`
+  since DEVDESK-152 and is not reworded (D193).
 
 ## Verified pulls — `internal/imagepull` (§3.82)
 

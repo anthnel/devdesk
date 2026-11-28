@@ -794,6 +794,31 @@ used as progress titles, and `Failed to <verb>`, which explorer, templates and
 `app/context.go` still write themselves. Their migration stories move them to
 `FailureEvent`, and the ban can be added then.
 
+### The Health column and the `u` token of Containers (OC-35, DEVDESK-833)
+
+`Health` is the containers table's column right after `Image` (`columnHealth`,
+`columnPorts` and `columnCreated` follow it): `Fixed`, `Optional`, no `Less` (a
+sortable column costs two cells for its arrow, and the `u` filter brings the
+unhealthy ones together), no `DropFirst`. It is the **last optional column to
+drop**: the order on a narrowing terminal is the two gauges (`DropFirst`), then
+`Created`, the four I/O counters, `Update`, and `Health` last, since what a
+container is doing now matters more than the age of its image
+(`TestHealthDropsWithTheOptionalColumnsOnANarrowTerminal`). Its `Cell` is plain
+text (Rule 122): `IconOK healthy`, `IconWarning starting`, `IconError unhealthy`
+or `-`, so the word, not the colour, carries the meaning; the colour is the
+`Style`'s: healthy keeps the text colour, starting is the warning colour,
+unhealthy the error colour, `-` is dim. The footer of the selected running row
+ends its sentence with the same word, so it is still said once the column is gone.
+
+`u` is a fifth filter token, `unhealthy`, after `running paused stopped
+transient` in the bar. It is cumulative with `r p s t` (OR, like them) and `z`
+turns it off with the others. With no token on, the view still shows the running
+containers; `u` alone shows the running containers whose health is `unhealthy`;
+`s` + `u` the stopped ones and those. `u` is declared in `keymap.localToggles["containers"]`
+(it is also the UDP toggle of `netdiag/ports`; a toggle changes nothing, so one
+letter serves both), is in the header (never greyed: a filter has something to act on
+whatever the row is) and in the help. See `network.md`, "The health of a container".
+
 ## The footer's bar slot — `components.BarFrame`
 
 `components.BarFrame(width, inner)` draws one line of already-styled content
