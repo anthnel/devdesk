@@ -92,6 +92,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.confirmModal = nil
 		m.pendingAction = ""
 		m.deleteTarget = nil
+		m.lifecycleTarget = nil
 		return m, nil
 
 	case sharedcomponents.ChoiceModalPickedMsg:
@@ -324,12 +325,34 @@ const choiceStopAndDelete = "Stop and delete"
 func (m Model) handleChoicePicked(msg sharedcomponents.ChoiceModalPickedMsg) (tea.Model, tea.Cmd) {
 	m.choiceModal = nil
 	if target := m.lifecycleTarget; target != nil {
+		if msg.Label == actionKill.label() {
+			return m.askKillConfirmation(target)
+		}
 		m.lifecycleTarget = nil
 		return m.runLifecycleChoice(target, msg.Label)
 	}
 	if msg.Label == choiceStopAndDelete {
 		return m.stopAndDeleteTarget()
 	}
+	return m, nil
+}
+
+// askKillConfirmation opens the second confirmation of `Kill (SIGKILL)` (OC-30, DEVDESK-828)
+// on the container the first modal froze, which stays frozen: the answer acts on it, never on
+// the row under the cursor. A Kill the first modal did not offer (the late pick of a modal for
+// another state) opens nothing and forgets the target. The modal is `No` by default and has no
+// `y` shortcut: only a move to Yes then enter, or the message, answers Yes.
+func (m Model) askKillConfirmation(target *frozenLifecycle) (tea.Model, tea.Cmd) {
+	if !slices.Contains(target.offered, actionKill) {
+		m.lifecycleTarget = nil
+		log.Printf("ERROR [containers] K: %q was not offered for %q", actionKill.label(), sharedcomponents.Printable(target.container.Name))
+		return m, nil
+	}
+	m.pendingAction = pendingKill
+	m.confirmModal = sharedcomponents.NewConfirmModal(
+		killConfirmTitle,
+		fmt.Sprintf(killConfirmMessageFmt, sharedcomponents.Printable(target.container.Name)),
+	).WithoutYesShortcut()
 	return m, nil
 }
 
@@ -609,6 +632,13 @@ func (m Model) handleConfirmYes() (tea.Model, tea.Cmd) {
 	case "confirm-prune":
 		m.pruning = true
 		return m, removeContainers(containerIDs(m.pruneTargets))
+	case pendingKill:
+		target := m.lifecycleTarget
+		m.lifecycleTarget = nil
+		if target == nil {
+			return m, nil
+		}
+		return m.runLifecycleChoice(target, actionKill.label())
 	default: // confirm-delete
 		c := m.deleteTarget
 		m.deleteTarget = nil

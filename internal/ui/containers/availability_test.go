@@ -31,7 +31,7 @@ type matrixRow struct {
 
 func matrix() []matrixRow {
 	return []matrixRow{
-		{"running", "", []string{"Stop", "Restart", "Pause"}, []string{"stop", "restart", "pause"}},
+		{"running", "", []string{"Stop", "Restart", "Pause", "Kill (SIGKILL)"}, []string{"stop", "restart", "pause", "kill"}}, // OC-30: Kill (SIGKILL) last, after Pause
 		{"exited", "", []string{"Start", "Restart"}, []string{"start", "restart"}},
 		{"stopped", "", []string{"Start", "Restart"}, []string{"start", "restart"}},
 		{"created", "", []string{"Start"}, []string{"start"}},
@@ -140,7 +140,7 @@ func TestEveryStateGetsActionsOrAReasonNeverBothNorNeither(t *testing.T) {
 	}
 }
 
-// The five actions have the labels the criteria name, the busy words of the row, and the engine verb
+// The six actions have the labels the criteria name, the busy words of the row, and the engine verb
 // (Resume is `unpause`).
 func TestEveryActionHasItsLabelBusyLabelAndVerb(t *testing.T) {
 	for _, tc := range []struct {
@@ -152,6 +152,7 @@ func TestEveryActionHasItsLabelBusyLabelAndVerb(t *testing.T) {
 		{actionPause, "Pause", "Pausing", "pause"},
 		{actionStart, "Start", "Starting", "start"},
 		{actionResume, "Resume", "Resuming", "unpause"},
+		{actionKill, "Kill (SIGKILL)", "Killing", "kill"}, // OC-30, DEVDESK-828
 	} {
 		if got := tc.action.label(); got != tc.label {
 			t.Errorf("action %d label = %q, want %q", tc.action, got, tc.label)
@@ -195,6 +196,8 @@ func TestNoStateOffersAnActionTheEngineIgnoresOrRefuses(t *testing.T) {
 		"Restart": {"running", "exited", "stopped"},
 		"Pause":   {"running"},
 		"Resume":  {"paused"},
+		// OC-30: the kill of a paused container is NOT measured, so it is offered on running only.
+		"Kill (SIGKILL)": {"running"},
 	}
 	states := []string{"running", "exited", "stopped", "created", "paused", "dead", "restarting", "removing", "initialized", ""}
 	for _, eng := range engine.Names() {

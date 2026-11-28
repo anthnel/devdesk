@@ -21,6 +21,9 @@ const (
 	actionPause
 	actionStart
 	actionResume
+	// actionKill is `Kill (SIGKILL)`: offered on a running container only, and it asks a
+	// second time (OC-30, DEVDESK-828).
+	actionKill
 )
 
 // lifecycleWords is what each action is called: the button, the row's activity text while it
@@ -31,6 +34,7 @@ var lifecycleWords = map[lifecycleAction]struct{ label, busy, verb string }{
 	actionPause:   {"Pause", "Pausing", "pause"},
 	actionStart:   {"Start", "Starting", "start"},
 	actionResume:  {"Resume", "Resuming", "unpause"},
+	actionKill:    {"Kill (SIGKILL)", "Killing", "kill"},
 }
 
 // label is the button text.
@@ -63,6 +67,18 @@ const (
 	msgStateChanged   = "'%s' is now %s — nothing was done"
 )
 
+// The title and the message of the second confirmation of `Kill (SIGKILL)` (OC-30,
+// DEVDESK-828). PROPOSED wording: the criterion only asks to say that the process has no time
+// to stop cleanly.
+const (
+	killConfirmTitle      = "Kill Container"
+	killConfirmMessageFmt = "'%s' gets no time to stop cleanly: SIGKILL ends its process at once and any data it has not written yet can be lost. Kill it?"
+)
+
+// pendingKill is the routing key (Model.pendingAction) of the second confirmation of
+// `Kill (SIGKILL)`.
+const pendingKill = "confirm-kill"
+
 // reasonTerminalNotDetected is the Warn footer line when T finds no terminal emulator to open
 // the shell in while app.terminal_new_window is on. It names the key that was pressed and the
 // setting that turns the window off.
@@ -74,7 +90,7 @@ const reasonTerminalNotDetected = "Terminal not detected for T — turn off app.
 // nothing, `unpause` of a container that is not paused and `pause` of an exited one are
 // refused, so none of them is offered. `stopped` is Podman's word for `exited`.
 var lifecycleByState = map[string][]lifecycleAction{
-	"running": {actionStop, actionRestart, actionPause},
+	"running": {actionStop, actionRestart, actionPause, actionKill},
 	"exited":  {actionStart, actionRestart},
 	"stopped": {actionStart, actionRestart},
 	"created": {actionStart},

@@ -134,6 +134,14 @@ func (m Model) GetShortcuts() shortcut.Shortcuts {
 			{Key: "esc", Description: "Cancel"},
 		}
 	}
+	if m.confirmModal != nil && m.pendingAction == pendingKill {
+		// y does not answer Yes to a kill: the only way to Yes is to move to it, then enter.
+		return []shortcut.Shortcut{
+			{Key: "←→", Description: "Choose"},
+			{Key: "enter", Description: "Confirm"},
+			{Key: "esc", Description: "Cancel"},
+		}
+	}
 	if m.confirmModal != nil {
 		return []shortcut.Shortcut{
 			{Key: "y/n", Description: "Confirm"},
@@ -205,7 +213,7 @@ func (m Model) GetHelpContent() help.Content {
 		Title:       engTitle + " Containers",
 		Description: "This view lists and manages " + engTitle + " containers. It displays real-time metrics (CPU, Memory, Network RX/TX) and supports filtering, sorting, lifecycle actions, and interactive shell access.",
 		KeyBindings: []help.KeyBinding{
-			{Key: keymap.Kill, Description: "Ask what to do with the selected container: Stop, Restart or Pause when it runs; Start (and Restart once exited) when it is exited or created; Resume (and Stop on Docker) when it is paused. A dead, restarting or removing container has no action: the footer says why"},
+			{Key: keymap.Kill, Description: "Ask what to do with the selected container: Stop, Restart, Pause or Kill (SIGKILL) when it runs (Kill asks for a second confirmation, No by default, because the process gets no time to stop cleanly); Start (and Restart once exited) when it is exited or created; Resume (and Stop on Docker) when it is paused. A dead, restarting or removing container has no action: the footer says why"},
 			{Key: "Space", Description: "Toggle pause: pause a running container, or resume a paused one. Greyed on any other state, and pressing it says `" + reasonPauseNeedsRunning + "`"},
 			{Key: keymap.Prune, Description: "Prune: remove the stopped containers shown in the confirmation, one by one, never forced; the footer says what went (`Removed 3 containers`), or `Nothing to prune`"},
 			{Key: keymap.Delete, Description: "Delete the selected container (with confirmation); a running container is offered 'Stop and delete', which stops it then removes it, never forced"},
@@ -251,7 +259,7 @@ func (m Model) GetHelpContent() help.Content {
 			indicator.Legend(indicator.ContainersLegend...),
 			{
 				Title: "Running Actions",
-				Body: "Start, stop, restart, pause/resume and delete run in the background. While one is running the container's first column shows " + indicator.Glyph(indicator.Running, true) + " (blinking), the row is dimmed, and the footer names what is happening — '" + eng + " stop' waits ten seconds for the container to exit on its own.\n" +
+				Body: "Start, stop, restart, pause/resume, kill and delete run in the background. While one is running the container's first column shows " + indicator.Glyph(indicator.Running, true) + " (blinking), the row is dimmed, and the footer names what is happening — '" + eng + " stop' waits ten seconds for the container to exit on its own.\n" +
 					"A second action on the same container is refused until the first one finishes; the cursor is free to move in the meantime, and the glyph stays with the container rather than following it. When the action ends the list is read again; the row shows its new state at the next refresh.",
 			},
 			{

@@ -268,6 +268,16 @@ func StopContainer(id string) error {
 	return mutate(cmdLabel("stop"), "stop", id)
 }
 
+// KillContainer sends SIGKILL to a running container by ID: `kill <id>`, nothing else. There is
+// no signal option (OC-30, DEVDESK-828): the engine's default signal is SIGKILL, and DevDesk never
+// names one, so no input can turn the kill into another signal.
+func KillContainer(id string) error {
+	if err := requireContainerID("kill", id); err != nil {
+		return err
+	}
+	return mutate(cmdLabel("kill"), "kill", id)
+}
+
 // RestartContainer restarts a container by ID
 func RestartContainer(id string) error {
 	if err := requireContainerID("restart", id); err != nil {

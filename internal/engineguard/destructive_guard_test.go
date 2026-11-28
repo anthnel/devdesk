@@ -109,12 +109,12 @@ var argvCallees = []string{"Build", "mutate", "mutateContext", "prune", "dockerO
 
 // destructiveMustSee are the verbs internal/docker builds today. The guard fails
 // when it stops seeing one in the package: it would be passing because the
-// detector went blind, not because nothing is built. kill and kind delete are
-// not listed: nothing builds them yet. The container, image and volume prunes left
+// detector went blind, not because nothing is built. `kill` is listed since OC-30
+// (DEVDESK-828, KillContainer); kind delete is not: nothing builds it yet. The container, image and volume prunes left
 // the list with OC-22 (DEVDESK-820): nothing builds them any more, and
 // destroy_previewed_guard_test.go fails on one that comes back.
 var destructiveMustSee = []string{
-	"stop", "rm", "rmi", "volume rm", "network rm",
+	"stop", "kill", "rm", "rmi", "volume rm", "network rm",
 	"network prune",
 }
 

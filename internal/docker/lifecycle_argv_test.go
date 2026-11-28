@@ -9,13 +9,14 @@ import (
 	"github.com/anthnel/devdesk/internal/engine"
 )
 
-// OC-29 (DEVDESK-827), criterion 6, at the engine boundary: the five verbs `K` offers each
+// OC-29 (DEVDESK-827), criterion 6, at the engine boundary: the verbs `K` offers (the five of
+// OC-29 and `kill`, OC-30, DEVDESK-828) each
 // build the bare argv `<verb> <id>` on both engines, with no option of any kind (no `-t`,
 // no `-a`, no `-i`, never a force), and a failure carries the engine's words only in the log
 // text. The recorded fixtures of these verbs follow (DEVDESK-955); until then the argv is
 // held here, strictly (stubStrict: any other argv fails the test).
 //
-// The verbs, with their functions. `stop` is destructive for guard G3 (it only ever spells
+// The verbs, with their functions. `stop` and `kill` are destructive for guard G3 (they only ever spell
 // in this package), the other four are not.
 var lifecycleVerbs = []struct {
 	name string
@@ -27,6 +28,7 @@ var lifecycleVerbs = []struct {
 	{"RestartContainer", "restart", RestartContainer},
 	{"PauseContainer", "pause", PauseContainer},
 	{"UnpauseContainer", "unpause", UnpauseContainer},
+	{"KillContainer", "kill", KillContainer}, // OC-30, DEVDESK-828: SIGKILL, no `--signal`, no option
 }
 
 // The argv is exactly [verb, id], one run, output merged (both engines write their refusals

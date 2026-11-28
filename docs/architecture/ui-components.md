@@ -972,18 +972,22 @@ Limits, deliberately kept (no mechanism of our own on top of bubbles):
   `ClampField` cuts the end of a line, it does not repair its start, so a lone
   U+FE0F is left where bubbles put it.
 
-## A confirmation that opens by itself — `WithoutYesShortcut` and `EndSearch`
+## A confirmation with no `y` — `WithoutYesShortcut` and `EndSearch`
 
 `components.ConfirmModal` answers Yes to `y` and `Y`, No to `n`, `N` and `esc`,
 and moves its focus with `←` and `→`; `enter` answers the focused button. A
-modal opened by a key the user just pressed keeps that. A modal opened **by a
-timer** is different: the user may be typing, and a `y` in a word would answer
-Yes. `NewConfirmModal(title, message).WithoutYesShortcut()` turns `y` and `Y`
-off for that one modal (the `noYesKey` field; the zero value keeps the shortcut,
-so no other modal changes). The focus still starts on No, Yes takes `←` or `→`
-and then `enter`, and `n`, `N` and `esc` still answer No. The Ports tab's second
-confirmation (SIGKILL, DEVDESK-711) is the only caller; see `network.md`,
-« Two-step stop ».
+modal opened by a key the user just pressed keeps that, except for a destruction
+(below). A modal opened **by a timer** is different: the user may be typing, and a
+`y` in a word would answer Yes. `NewConfirmModal(title, message).WithoutYesShortcut()`
+turns `y` and `Y` off for that one modal (the `noYesKey` field; the zero value keeps
+the shortcut, so no other modal changes). The focus still starts on No, Yes takes
+`←` or `→` and then `enter`, and `n`, `N` and `esc` still answer No. Two callers,
+for two reasons: the Ports tab's second confirmation (SIGKILL, DEVDESK-711;
+`internal/ui/netdiag/ports_stop.go`), opened by a timer, see `network.md`,
+« Two-step stop »; and the second confirmation of `Kill (SIGKILL)` in Containers
+(OC-30, DEVDESK-828; `internal/ui/containers/update.go`), opened by the user's own
+pick, where the opt-out is an extra safeguard on a destruction: no `y` reflex right
+after choosing the button.
 
 `FilterBar.EndSearch()` leaves the search input without touching the query: it
 clears the `searching` mode, keeps the typed text as the applied query (as after
