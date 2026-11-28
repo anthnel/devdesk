@@ -825,8 +825,9 @@ the handler reads it to refuse — so a greyed key that still acts is not
 expressible, and the refusal cannot be silent. That silence is what it replaced:
 `openInBrowser` returned `m, nil` on a repository with no remote, and `W` was
 advertised anyway because the shortcut keyed on `IsGitRepo`. The reference
-implementations are `internal/ui/workspaces/availability.go` and
-`internal/ui/oci_resources/availability.go`.
+implementations are `internal/ui/workspaces/availability.go`,
+`internal/ui/oci_resources/availability.go` and
+`internal/ui/containers/availability.go` (`K`, `T`, `Space` and the keys that need a row, OC-31).
 
 **A footer reason is for an action, not for a control.** `←→` on a field that is
 not a cycle, `space` on what is not a checkbox, `tab` with one tab — greying is

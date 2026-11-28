@@ -692,7 +692,7 @@ func TestSpaceTogglesPauseAccordingToState(t *testing.T) {
 		downs      int
 		wantAction string
 	}{
-		{"exited container is inert", 0, ""},
+		{"exited container is refused", 0, ""},
 		{"paused container resumes", 1, "Resuming cache"},
 		{"running container pauses", 2, "Pausing web"},
 	}
@@ -707,14 +707,22 @@ func TestSpaceTogglesPauseAccordingToState(t *testing.T) {
 			m, cmd := step(t, m, testutil.Key(" "))
 
 			if tc.wantAction == "" {
+				// OC-31: space on a container that cannot be paused is no longer inert, it says why
+				// (Warn, with the footer's timer as the only command; greyed_keys_test.go has the rest).
 				if got := m.containerTable.BusyLabels(); len(got) != 0 {
 					t.Errorf("busy = %q, want nothing running", got)
 				}
-			} else if got := footerText(m, 120); !strings.Contains(got, tc.wantAction) {
+				footerIsExactly(t, m, sharedcomponents.LevelWarning, reasonPauseNeedsRunning)
+				if cmd == nil {
+					t.Error("the refusal has no timer")
+				}
+				return
+			}
+			if got := footerText(m, 120); !strings.Contains(got, tc.wantAction) {
 				t.Errorf("footer = %q, want it to name %q", got, tc.wantAction)
 			}
-			if (cmd != nil) != (tc.wantAction != "") {
-				t.Errorf("command issued = %v, want %v", cmd != nil, tc.wantAction != "")
+			if cmd == nil {
+				t.Error("no command issued for the action")
 			}
 		})
 	}
@@ -723,7 +731,9 @@ func TestSpaceTogglesPauseAccordingToState(t *testing.T) {
 func TestActionsAreInertWithoutASelection(t *testing.T) {
 	// K is not in this list since OC-29: with nothing selected it says so in the footer
 	// (TestKWithoutASelectionSaysSo), which is no longer inert.
-	for _, key := range []string{"r", " ", "ctrl+d", "l", "i"} {
+	// Space is not in this list since OC-31: with nothing selected it says so in the footer
+	// (greyed_keys_test.go), which is no longer inert.
+	for _, key := range []string{"r", "ctrl+d", "l", "i"} {
 		t.Run(key, func(t *testing.T) {
 			m := newTestModel(t) // no containers
 
@@ -1320,17 +1330,20 @@ func TestInspectRejectsAMalformedContainerID(t *testing.T) {
 
 // The inert case: nothing is detected, nothing is launched. The detection itself
 // is covered in engine_calls_unix_test.go.
-func TestShellInNewWindowIsInertOnANonRunningContainer(t *testing.T) {
+func TestShellInNewWindowIsRefusedOnANonRunningContainer(t *testing.T) {
 	m := loadedModel(t) // api, exited
 
 	m, cmd := step(t, m, testutil.Key(keymap.Terminal))
 
-	if cmd != nil {
-		t.Error("S launched a shell for an exited container")
+	// OC-31: nothing is launched, and the key says why instead of staying silent. The command is
+	// the footer's timer only; greyed_keys_test.go runs it and checks nothing else comes out.
+	if m.shellDetecting {
+		t.Error("T started a shell detection for an exited container")
 	}
-	if m.footer.IsSet() {
-		t.Errorf("footer = %q; an inert key should say nothing", m.footer.Text())
+	if cmd == nil {
+		t.Error("the refusal has no timer")
 	}
+	footerIsExactly(t, m, sharedcomponents.LevelWarning, reasonShellNeedsRunning)
 }
 
 func TestShellWindowFailureSurfaces(t *testing.T) {

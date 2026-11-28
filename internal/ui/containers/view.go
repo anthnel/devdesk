@@ -142,13 +142,13 @@ func (m Model) GetShortcuts() shortcut.Shortcuts {
 	}
 	return []shortcut.Shortcut{
 		{Key: keymap.Kill, Description: "Start or stop", Disabled: !m.lifecycle().Enabled()},
-		{Key: "space", Description: "Pause/Resume"},
+		{Key: keymap.Space, Description: "Pause/Resume", Disabled: !m.pause().Enabled()},
 		{Key: keymap.Prune, Description: "Prune"},
-		{Key: keymap.Delete, Description: "Delete"},
-		{Key: keymap.Terminal, Description: "Shell"},
-		{Key: keymap.Logs, Description: "Logs"},
-		{Key: keymap.Jump, Description: "Go to image"},
-		{Key: "enter", Description: "Inspect"},
+		{Key: keymap.Delete, Description: "Delete", Disabled: !m.needsRow().Enabled()},
+		{Key: keymap.Terminal, Description: "Shell", Disabled: !m.shell().Enabled()},
+		{Key: keymap.Logs, Description: "Logs", Disabled: !m.needsRow().Enabled()},
+		{Key: keymap.Jump, Description: "Go to image", Disabled: !m.needsRow().Enabled()},
+		{Key: "enter", Description: "Inspect", Disabled: !m.needsRow().Enabled()},
 		{Key: "r", Description: "Toggle running"},
 		{Key: "p", Description: "Toggle paused"},
 		{Key: "s", Description: "Toggle stopped"},
@@ -206,10 +206,10 @@ func (m Model) GetHelpContent() help.Content {
 		Description: "This view lists and manages " + engTitle + " containers. It displays real-time metrics (CPU, Memory, Network RX/TX) and supports filtering, sorting, lifecycle actions, and interactive shell access.",
 		KeyBindings: []help.KeyBinding{
 			{Key: keymap.Kill, Description: "Ask what to do with the selected container: Stop, Restart or Pause when it runs; Start (and Restart once exited) when it is exited or created; Resume (and Stop on Docker) when it is paused. A dead, restarting or removing container has no action: the footer says why"},
-			{Key: "Space", Description: "Toggle pause: pause a running container, or resume a paused one"},
+			{Key: "Space", Description: "Toggle pause: pause a running container, or resume a paused one. Greyed on any other state, and pressing it says `" + reasonPauseNeedsRunning + "`"},
 			{Key: keymap.Prune, Description: "Prune: remove the stopped containers shown in the confirmation, one by one, never forced; the footer says what went (`Removed 3 containers`), or `Nothing to prune`"},
 			{Key: keymap.Delete, Description: "Delete the selected container (with confirmation); a running container is offered 'Stop and delete', which stops it then removes it, never forced"},
-			{Key: keymap.Terminal, Description: "Open an interactive shell (bash if available, sh otherwise) in the selected container. In place or in a new window, per app.terminal_new_window (running only)"},
+			{Key: keymap.Terminal, Description: "Open an interactive shell (bash if available, sh otherwise) in the selected container. In place or in a new window, per app.terminal_new_window. Greyed unless the container is running, and pressing it says `" + reasonShellNeedsRunning + "`"},
 			{Key: keymap.Logs, Description: "Open the container's logs in the viewer (Esc returns here)"},
 			{Key: keymap.Jump, Description: "Jump to the container's image in the OCI view (Images tab, cursor on it)"},
 			{Key: "enter", Description: "Open '" + eng + " inspect' in the viewer, as a navigable JSON tree (Esc returns here)"},
@@ -267,7 +267,14 @@ func (m Model) GetHelpContent() help.Content {
 			},
 			{
 				Title: "Shell Access",
-				Body:  "'T' opens an interactive shell inside the container — bash if it has one, sh otherwise. In place (type 'exit' to return to the TUI) or in a new terminal window, per app.terminal_new_window. Only available for running containers.",
+				Body:  "'T' opens an interactive shell inside the container — bash if it has one, sh otherwise. In place (type 'exit' to return to the TUI) or in a new terminal window, per app.terminal_new_window. Greyed unless the container is running: pressing it then says '" + reasonShellNeedsRunning + "' and starts nothing.",
+			},
+			{
+				Title: "Greyed Keys",
+				Body: "A key with nothing to act on is greyed in the header, never removed, and pressing it says why in the footer, in orange, and does nothing else. It is recomputed at every render, so it follows the row when its state changes. " +
+					"'K' is greyed on a dead, restarting, removing or unknown-state container, 'T' unless the container is running, Space unless it is running or paused. " +
+					"With no container selected (an empty list, or every row hidden by the filters) 'K', Space, 'D', 'T', 'L', 'J' and enter are greyed and say '" + reasonNoContainer + "'. " +
+					"'L' and enter are never greyed on a container that is stopped: its logs and its inspect stay readable.",
 			},
 			{
 				Title: "Logs & Inspect",

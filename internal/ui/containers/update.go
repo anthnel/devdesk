@@ -372,17 +372,14 @@ func (m Model) listedContainer(id string) (docker.Container, bool) {
 
 // pauseToggleSelectedContainer pauses a running container or unpauses a paused one
 func (m Model) pauseToggleSelectedContainer() (tea.Model, tea.Cmd) {
-	c := m.getSelectedContainer()
-	if c == nil {
-		return m, nil
+	if cmd, refused := m.refuse(keymap.Space, m.pause()); refused {
+		return m, cmd
 	}
-	switch c.State {
-	case "running":
-		return m.startAction(c, "Pausing", pauseContainer(c.ID, c.Name))
-	case "paused":
+	c := m.getSelectedContainer()
+	if c.State == "paused" {
 		return m.startAction(c, "Resuming", unpauseContainer(c.ID, c.Name))
 	}
-	return m, nil
+	return m.startAction(c, "Pausing", pauseContainer(c.ID, c.Name))
 }
 
 // deleteSelectedContainer freezes the selected container as the target of `D` and
@@ -390,10 +387,10 @@ func (m Model) pauseToggleSelectedContainer() (tea.Model, tea.Cmd) {
 // engine would refuse a plain removal), any other state keeps the confirmation.
 // What the answer acts on is the frozen target, never the row under the cursor then.
 func (m Model) deleteSelectedContainer() (tea.Model, tea.Cmd) {
-	c := m.getSelectedContainer()
-	if c == nil {
-		return m, nil
+	if cmd, refused := m.refuse(keymap.Delete, m.needsRow()); refused {
+		return m, cmd
 	}
+	c := m.getSelectedContainer()
 	target := *c
 	m.deleteTarget = &target
 	name := sharedcomponents.Printable(target.Name)
@@ -475,10 +472,10 @@ func stoppedContainers(all []docker.Container) []docker.Container {
 // marks the detection pending and returns the Cmd that does it; the answer
 // (ShellDetectedMsg) starts the shell (OC-04, DEVDESK-800).
 func (m Model) shellSelectedContainer() (tea.Model, tea.Cmd) {
-	c := m.getSelectedContainer()
-	if c == nil || c.State != "running" {
-		return m, nil
+	if cmd, refused := m.refuse(keymap.Terminal, m.shell()); refused {
+		return m, cmd
 	}
+	c := m.getSelectedContainer()
 	if m.shellDetecting {
 		return m, m.footer.Warn("Already opening a shell")
 	}
@@ -561,10 +558,10 @@ func (m Model) openShellWindow(innerArgs []string) (tea.Model, tea.Cmd) {
 // travel as the source's optional capabilities (sources.go). What is left here
 // is naming the container.
 func (m Model) logsSelectedContainer() (tea.Model, tea.Cmd) {
-	c := m.getSelectedContainer()
-	if c == nil {
-		return m, nil
+	if cmd, refused := m.refuse(keymap.Logs, m.needsRow()); refused {
+		return m, cmd
 	}
+	c := m.getSelectedContainer()
 	source := logsSource{ID: c.ID, Container: c.Name}
 	return m, func() tea.Msg { return uiviewer.OpenRequestMsg{Source: source} }
 }
@@ -573,10 +570,10 @@ func (m Model) logsSelectedContainer() (tea.Model, tea.Cmd) {
 // selected container runs. The reference is passed as the engine printed it;
 // matching it to a row is the OCI view's business (ociresources.imageMatches).
 func (m Model) jumpToSelectedImage() (tea.Model, tea.Cmd) {
-	c := m.getSelectedContainer()
-	if c == nil {
-		return m, nil
+	if cmd, refused := m.refuse(keymap.Jump, m.needsRow()); refused {
+		return m, cmd
 	}
+	c := m.getSelectedContainer()
 	image := c.Image
 	return m, func() tea.Msg { return ociresources.FocusImageRequestMsg{Image: image} }
 }
@@ -590,10 +587,10 @@ func (m Model) jumpToSelectedImage() (tea.Model, tea.Cmd) {
 // The ID check stays where it was worth keeping — in docker.InspectContainer,
 // next to the subprocess it guards, rather than at one of its call sites.
 func (m Model) inspectSelectedContainer() (tea.Model, tea.Cmd) {
-	c := m.getSelectedContainer()
-	if c == nil {
-		return m, nil
+	if cmd, refused := m.refuse("enter", m.needsRow()); refused {
+		return m, cmd
 	}
+	c := m.getSelectedContainer()
 	if !docker.IsContainerID(c.ID) {
 		log.Printf("ERROR [containers] inspect: rejected malformed container ID %q", c.ID)
 		return m, m.footer.Error("Cannot inspect — invalid container ID")
