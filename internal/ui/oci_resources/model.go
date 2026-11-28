@@ -131,6 +131,21 @@ type Model struct {
 	// the images or the names of the volumes the user was shown. Confirming removes
 	// these and nothing else (OC-22, DEVDESK-820).
 	pruneTargets []string
+	// usage is the last snapshot of who uses which image, volume and network, read with
+	// the lists (OC-25, DEVDESK-823). The zero value is "never read": every question to
+	// it answers known == false, and so does the one a failed read leaves. `D` reads it
+	// and asks the engine for nothing.
+	usage docker.ContainerUsage
+	// usageReading is true from the Update that starts a usage read to its answer: one
+	// read in flight at a time. usageStale says a removal ended while one was in flight,
+	// so its answer may predate the removal and is followed by a new read. Both are set
+	// in Update only (Rule 110). Init cannot set the first (value receiver): a tick that
+	// arrives before the answer to Init's own read starts a second one, once.
+	usageReading, usageStale bool
+	// deleting is the item `D` froze when it opened its confirmation: Yes acts on it,
+	// never on the row the cursor reached since (the lists reload and the cursor is an
+	// index; OC-25).
+	deleting *deleteTarget
 	// imagesDown, networksDown and volumesDown are the derived states of an engine
 	// that could not be asked for that tab's list (OC-24, DEVDESK-822). One per tab,
 	// because the tabs read the engine on their own and a state is true of the read
@@ -255,6 +270,13 @@ type NetworkInspectLoadedMsg struct {
 type NetworksListMsg struct {
 	Networks []docker.Network
 	Err      error
+}
+
+// ContainerUsageMsg carries who uses what, read in one pass over every container
+// (OC-25, DEVDESK-823). A failed read is Err, and the usage is then unknown.
+type ContainerUsageMsg struct {
+	Usage docker.ContainerUsage
+	Err   error
 }
 
 // NetworkActionMsg signals result of a network action.

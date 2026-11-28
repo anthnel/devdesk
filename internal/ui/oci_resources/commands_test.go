@@ -213,7 +213,7 @@ func TestFetchVolumesReportsAnAbsentDocker(t *testing.T) {
 // the Action field alone — a wrong one would report "created" after a deletion.
 func TestNetworkAndVolumeActionsNameWhatTheyDid(t *testing.T) {
 	installFakeDocker(t, fakeScript{
-		"docker network create": {}, "docker network rm": {},
+		"docker network create": {}, "docker network rm": {}, "docker ps": {}, // ps: the usage read before a removal (OC-25)
 		"docker volume create": {}, "docker volume rm": {},
 	})
 
@@ -223,7 +223,7 @@ func TestNetworkAndVolumeActionsNameWhatTheyDid(t *testing.T) {
 		action string
 	}{
 		{"network create", createNetworkCmd("devdesk", "bridge"), "create"},
-		{"network remove", removeNetworkCmd("net11111"), "remove"},
+		{"network remove", removeUnusedNetworkCmd(docker.Network{ID: "net11111", Name: "devdesk"}), "remove"},
 		{"volume create", createVolumeCmd("pgdata", "local"), "create"},
 		{"volume remove", removeVolumeCmd("pgdata"), "remove"},
 	}

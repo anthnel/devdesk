@@ -41,6 +41,16 @@ const (
 	// the path list separator, so a process that merely shares the environment
 	// (the test binary re-executed under another name) is not taken for a tool.
 	envTools = "FAKECLI_TOOLS"
+	// envRace holds the options of the race runtime. A tool is the test binary, so
+	// under -race it is race-instrumented too, and a race binary that exits 0 sleeps
+	// atexit_sleep_ms (1000 by default) before it ends: one second of wall time per
+	// engine call, which turned a view package of the suite into minutes of sleep
+	// (PR #550, OC-25). Install sets atexit_sleep_ms=0 for the processes the code under
+	// test starts, as internal/netproxy, internal/netcheck and internal/status already
+	// do for their own children. The race detection itself is unchanged.
+	envRace = "GORACE"
+	// noExitSleep is the race runtime option Install appends.
+	noExitSleep = "atexit_sleep_ms=0"
 
 	scenarioFile = "scenario.json"
 	journalFile  = "journal.jsonl"
@@ -180,6 +190,7 @@ func Install(t testing.TB, src Source, tools ...string) *Fake {
 	t.Setenv("PATH", dir)
 	t.Setenv(envState, state)
 	t.Setenv(envTools, strings.Join(tools, string(os.PathListSeparator)))
+	t.Setenv(envRace, toolRaceOptions(os.Getenv(envRace)))
 
 	f := &Fake{dir: dir, state: state}
 	t.Cleanup(func() {
@@ -190,6 +201,15 @@ func Install(t testing.TB, src Source, tools ...string) *Fake {
 		}
 	})
 	return f
+}
+
+// toolRaceOptions keeps the race options the developer set and appends
+// noExitSleep; the race runtime reads them left to right, so the last one wins.
+func toolRaceOptions(current string) string {
+	if strings.TrimSpace(current) == "" {
+		return noExitSleep
+	}
+	return current + " " + noExitSleep
 }
 
 // InstallAt links one more tool, outside PATH, at dir/name and returns its path:

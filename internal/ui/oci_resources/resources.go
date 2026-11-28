@@ -69,8 +69,9 @@ func (m Model) deleteSelectedNetwork() (tea.Model, tea.Cmd) {
 	if m.networkTable.IsBusy(net.ID) {
 		return m, m.footer.Warn(busyMessage)
 	}
+	m.deleting = &deleteTarget{key: net.ID, label: net.Name, network: *net}
 	m.pendingAction = "delete-network"
-	m.confirmModal = sharedcomponents.NewConfirmModal("Remove Network", fmt.Sprintf("Remove network '%s'?", net.Name))
+	m.confirmModal = sharedcomponents.NewConfirmModal("Remove Network", fmt.Sprintf("Remove network '%s'?", sharedcomponents.Printable(net.Name)))
 	return m, nil
 }
 
@@ -83,8 +84,9 @@ func (m Model) deleteSelectedVolume() (tea.Model, tea.Cmd) {
 	if m.volumeTable.IsBusy(vol.Name) {
 		return m, m.footer.Warn(busyMessage)
 	}
+	m.deleting = &deleteTarget{key: vol.Name, label: vol.Name}
 	m.pendingAction = "delete-volume"
-	m.confirmModal = sharedcomponents.NewConfirmModal("Remove Volume", fmt.Sprintf("Remove volume '%s'?", vol.Name))
+	m.confirmModal = sharedcomponents.NewConfirmModal("Remove Volume", fmt.Sprintf("Remove volume '%s'?", sharedcomponents.Printable(vol.Name)))
 	return m, nil
 }
 

@@ -157,13 +157,81 @@ faire sur podman par `ancestor` (4 sur 7) ; seule la jointure par ID est sûre. 
 
 ## Non mesuré
 
-- le conteneur en pause, `restarting`, `dead` ; la forme de `Image` d'une image supprimée sous un conteneur ;
+- le conteneur `dead` ; la forme de `Image` d'une image supprimée sous un conteneur (paused et `restarting` : voir les compléments) ;
 - l'erreur d'un `inspect` groupé dont un identifiant a disparu entre le `ps` et l'`inspect` (course) ;
-- une image tirée d'un registre (`RepoDigests`) ; `ImageName` d'une image `<none>` sous podman ;
+- `ImageName` d'une image `<none>` sous podman ;
 - `network connect` sur un conteneur arrêté, `Networks` sous un pod podman, un réseau `macvlan`/`ipvlan`/`host` ;
 - Docker rootless, Podman distant, Compose.
-- la jointure de l'image sur une image **tirée**, multi-plateforme ou d'un magasin containerd : `Image` de l'`inspect` contre l'ID de `image ls` (l'image sondée est importée) ;
-- `network rm` d'un réseau auquel est attaché un conteneur **arrêté** : le refus du moteur n'est pas mesuré, `NetworkUsers` est le seul garde-fou ;
+- la jointure de l'image sur une image multi-plateforme ou d'un magasin containerd (Docker 29 sondé avec `overlay2`, pas le snapshotter containerd) ; une image tirée est mesurée dans les compléments ;
 - un `inspect` groupé d'environ 500 conteneurs : la ligne de commande Windows (32 767 caractères) est dépassée, la lecture échoue fermée ;
 - un `Networks` vide `{}` avec `NetworkMode` `container:<id>`, `host`, macvlan, ipvlan, pods ;
 - l'ordre des lignes de l'`inspect` groupé n'est mesuré que pour deux arguments (celui des arguments) : rien ne doit s'y fier.
+
+## Compléments (sonde du même jour, deuxième série)
+
+Même méthode, mêmes six configurations (D29 = Docker 29.10.1, D28 = 28.5.2, rootful ; P6 = Podman 6.2.1, P5 = 5.8.11, chacun en
+rootless sous `fixture-user` et en rootful), reset avant et après chaque série, label `devdesk.test=oc25p2`. Cette fois l'image des
+contrats (alpine, épinglée par digest) est tirée par la procédure de `contract.sh`. Les identifiants sont des placeholders stables :
+`IMG` (ID de l'image, 64 hex), `<index-digest>` (digest de l'index), `<manifest-digest>` (digest du manifeste de plateforme),
+`<network-name>`, `<container-name>`, `<short-id>`.
+
+### A. `network rm` avec un conteneur attaché
+
+Code de sortie, puis ce que devient le réseau. Les quatre configurations Podman donnent des résultats identiques.
+
+| Cas | Docker 29 et 28 | Podman (P6 et P5, rootless et rootful) |
+|---|---|---|
+| Par nom, conteneur `created` | code 0, le nom est répété, **réseau supprimé** | code 2, refusé, le réseau reste |
+| Par nom, conteneur `exited` | code 0, **réseau supprimé** | code 2, refusé, le réseau reste |
+| Par nom, conteneur en marche | code 1, refusé, le réseau reste | code 2, refusé, le réseau reste |
+| Par ID complet (64 hex), `created` ou `exited` | non essayé : l'appel par nom avait déjà réussi | code 0, l'ID est répété (rootless) ou rien (rootful), **réseau supprimé** ; le conteneur garde une entrée `NetworkSettings.Networks` pendante |
+| Par ID complet, conteneur en marche | code 1, refusé, même texte, le réseau reste | code 0, **réseau supprimé** |
+| Réseau sans conteneur, par nom | code 0, supprimé | code 0, supprimé |
+
+Contre-épreuve Podman (P6 rootless) : un `network rm <id complet>` sans aucun appel par nom avant, sur un conteneur `created`, réussit
+aussi. Le succès par ID ne vient donc pas d'un appel par nom qui aurait échoué avant.
+
+Textes (verbatim, noms remplacés) :
+
+- Docker, conteneur en marche seulement : `Error response from daemon: error while removing network: network <network-name> has active endpoints (name:"<container-name>" id:"<short-id>")`, code 1.
+- Podman, par nom, quel que soit l'état : `Error: "<network-name>" has associated containers with it. Use -f to forcibly delete containers and pods: network is being used`, code 2.
+
+Conclusion : **le moteur ne protège pas un conteneur arrêté ou `created`**. Docker ne refuse que pour un conteneur en marche ;
+Podman refuse par nom pour les trois états mais supprime par ID sans se plaindre. Le refus d'avant l'appel doit lire lui-même
+les réseaux des conteneurs arrêtés et créés, et sur Podman aussi pour le chemin par ID.
+
+### B. Image tirée
+
+| Élément | Docker 29 et 28 | Podman (toutes configurations) |
+|---|---|---|
+| `image ls --no-trunc --format '{{json .}}'` (sans `-a`) | **D29 : vide** (une référence par digest seul n'est pas listée sans `-a`) ; D28 : listée | listée |
+| `image ls -a`, champ d'ID | `ID` = `sha256:IMG` | clé `Id` = `IMG`, **sans préfixe** ; clés `repository` et `tag` en minuscules |
+| `inspect <conteneur> --format '{{.Image}}'` | `sha256:IMG` | `IMG` |
+| `image inspect <réf> --format '{{.Id}}'` | `sha256:IMG` | `IMG` |
+| Tag et dépôt dans `ls` | tag `<none>`, dépôt `alpine` | tag `<none>`, dépôt `docker.io/library/alpine` |
+| `RepoDigests` | un seul : `alpine@sha256:<index-digest>` (le digest de l'index) | deux : `sha256:<manifest-digest>` (manifeste de plateforme) et `<index-digest>` ; `RepoTags` porte la référence `docker.io/library/alpine@sha256:<index-digest>` |
+| `Config.Image` d'un conteneur | la référence telle que donnée | idem |
+
+Les quatre ID sont égaux dans un même moteur (même digest de configuration) ; seul le préfixe `sha256:` change entre Docker et Podman,
+comme pour une image importée (section (c)). Docker 29 rend un `Digest` vide ; les tailles diffèrent (Docker 8,43 Mo, Podman
+8,73 Mo). Le magasin de la VM Docker 29 était `overlay2`, pas le snapshotter containerd. La jointure par `Image` contre l'ID de
+`image ls` tient donc pour une image tirée, à condition de lire `image ls -a` : sans `-a`, D29 ne rend pas l'image.
+
+### C. Conteneur en pause et conteneur qui redémarre
+
+`restarting` : `--restart always`, commande qui sort en erreur, 40 échantillons sur 20 s.
+
+| Configuration | En pause : `State.Status` / `Paused` / `Running` | En pause : réseaux, montages, image | `restarting` |
+|---|---|---|---|
+| D29, D28 | `paused` / true / **true** | entrée `bridge` conservée (avec adresse), `Mounts` `[]`, `Image` = `sha256:IMG` | `restarting` / `Restarting` true / `Running` **true** ; entrée `bridge` présente (`EndpointID` vide, `IPPrefixLen` 0 pendant la phase de redémarrage) ; sur 40 échantillons : 36 `restarting`, 4 `running` ; état de `ps` `restarting`, statut `Restarting (1) ... ago` |
+| P6 et P5 rootless | `paused` / true / **false** | `Networks` nul (réseau par défaut rootless : aucune entrée), `Mounts` `[]`, `Image` sans préfixe | jamais `restarting` : `State.Status` vaut `stopped`, `Restarting` false, `Running` false ; `ps` rend `exited`, `stopped`, parfois `running` ou `initialized` |
+| P6 et P5 rootful | `paused` / true / **false** | entrée `podman` présente (clé `podman`), `Mounts` `[]`, `Image` sans préfixe | `stopped` sur 40 échantillons sur 40 ; `ps` rend `stopped` ou `Exited (1)` |
+
+Podman n'applique pas `--restart always` sans son service de redémarrage (aucune unité systemd dans la VM) : la forme `restarting`
+de Podman n'est donc **pas** reproduite. Docker rend `Paused` et `Running` vrais ensemble, Podman rend `Running` faux pendant la pause : une
+lecture qui ne regarde que `Running` se trompe sur l'un des deux. Le refus d'avant l'appel lit `State.Status` (`paused`,
+`restarting`) et pas seulement `Running`.
+
+### Relecture avant versionnement
+
+Placeholders seuls ; ni hôte, ni adresse privée, ni chemin de lab, ni ID réel. `DEVDESK_FIXTURE_DENYLIST` n'était pas défini : relecture à la main, pas de passage par `CheckLeaksAs`. Aucune sortie brute de la sonde n'a été copiée.

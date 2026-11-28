@@ -41,12 +41,13 @@ func (m Model) deleteSelectedImage() (tea.Model, tea.Cmd) {
 	if img == nil {
 		return m, nil
 	}
-	name := img.Name()
+	name := imageLabel(*img)
 	if m.imageTable.IsBusy(img.ID) {
 		return m, m.footer.Warn(busyMessage)
 	}
+	m.deleting = &deleteTarget{key: img.ID, label: name}
 	m.pendingAction = "delete-image"
-	m.confirmModal = sharedcomponents.NewConfirmModal("Delete Image", fmt.Sprintf("Delete '%s'?", name))
+	m.confirmModal = sharedcomponents.NewConfirmModal("Delete Image", fmt.Sprintf("Delete '%s'?", sharedcomponents.Printable(name)))
 	return m, nil
 }
 

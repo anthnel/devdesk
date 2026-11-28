@@ -64,6 +64,11 @@ type Model struct {
 	// user was shown is what is removed, whatever the table holds by the time they
 	// answer (OC-22, DEVDESK-820).
 	pruneTargets []docker.Container
+	// deleteTarget is the container `D` froze when it opened its modal: the choice or the
+	// confirmation acts on it, never on the row the cursor reached since (the list
+	// reloads every 2 s and the cursor is an index; OC-25, DEVDESK-823). Nil when no
+	// delete modal is open.
+	deleteTarget *docker.Container
 	// shellDetecting is true from `T` until the container has said which shell
 	// it has: the daemon is asked off the Update loop, and the footer shows the
 	// wait (status). One detection at a time.
@@ -112,6 +117,14 @@ type ContainerActionMsg struct {
 // ContainerPruneMsg carries the outcome of removing the frozen list: one result
 // per container, in the order of the list.
 type ContainerPruneMsg struct {
+	Report docker.RemovalReport
+}
+
+// ContainerStopRemoveMsg carries the outcome of `Stop and delete` on one container: a
+// one-item report (OC-25, DEVDESK-823). ID is the ID the modal froze when it opened: the short one (12 hex) the list (`ps`, without `--no-trunc`) holds, the same limit as OC-22's frozen lists (DEVDESK-949).
+type ContainerStopRemoveMsg struct {
+	ID     string
+	Name   string
 	Report docker.RemovalReport
 }
 

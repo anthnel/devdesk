@@ -21,15 +21,17 @@ func (m Model) Init() tea.Cmd {
 		loadBrowserSelectionCmd(),
 		fetchNetworks(),
 		fetchVolumes(),
+		fetchUsage(),
 		checkTrustPolicyCmd(),
 		migrateLaunchOptionsCmd(),
 	)
 }
 
-// refreshReads lists images, networks and volumes and loads the scan cache.
-// It never scans (Rule 126).
-func (m Model) refreshReads() tea.Cmd {
-	return tea.Batch(fetchImages(), loadScanCache(), fetchNetworks(), fetchVolumes())
+// refreshReads lists images, networks and volumes, loads the scan cache and reads who
+// uses what (OC-25), unless a usage read is still in flight. It never scans (Rule 126).
+// The receiver is a pointer: it sets the in-flight flag, on the copy Update returns.
+func (m *Model) refreshReads() tea.Cmd {
+	return tea.Batch(fetchImages(), loadScanCache(), fetchNetworks(), fetchVolumes(), m.readUsage())
 }
 
 // Update handles messages
@@ -89,7 +91,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		// One re-read on the focus edge, no new tick: the chain kept its timer.
-		return m, m.refreshReads()
+		cmd := m.refreshReads()
+		return m, cmd
 
 	case RefreshTickMsg:
 		// The tick rearms itself (it used to run only once) and skips the
@@ -97,7 +100,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.blurred {
 			return m, tickCmd()
 		}
-		return m, tea.Batch(m.refreshReads(), tickCmd())
+		reads := m.refreshReads()
+		return m, tea.Batch(reads, tickCmd())
+
+	case ContainerUsageMsg:
+		return m.handleContainerUsage(msg)
 
 	case ImagesListMsg:
 		return m.handleImagesList(msg)
@@ -176,6 +183,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case sharedcomponents.ConfirmModalNoMsg:
 		m.confirmModal = nil
 		m.pendingAction = ""
+		m.deleting = nil
 		return m, nil
 
 	case sharedcomponents.OptionConfirmModalYesMsg:

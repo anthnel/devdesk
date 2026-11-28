@@ -75,7 +75,7 @@ func types(msgs []tea.Msg) []string {
 
 func anyFetch(msgs []tea.Msg) bool {
 	return hasType[ImagesListMsg](msgs) || hasType[ScanCacheLoadedMsg](msgs) ||
-		hasType[NetworksListMsg](msgs) || hasType[VolumesListMsg](msgs)
+		hasType[NetworksListMsg](msgs) || hasType[VolumesListMsg](msgs) || hasType[ContainerUsageMsg](msgs)
 }
 
 func TestBlurredRefreshTickSkipsTheFetches(t *testing.T) {
@@ -175,7 +175,8 @@ func TestFocusResumeRunsNoScan(t *testing.T) {
 
 func isReadMsg(msg tea.Msg) bool {
 	switch msg.(type) {
-	case ImagesListMsg, ScanCacheLoadedMsg, NetworksListMsg, VolumesListMsg:
+	// ContainerUsageMsg joined the reads with OC-25: who uses what is read with the lists.
+	case ImagesListMsg, ScanCacheLoadedMsg, NetworksListMsg, VolumesListMsg, ContainerUsageMsg:
 		return true
 	}
 	return false

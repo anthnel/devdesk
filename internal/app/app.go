@@ -849,7 +849,9 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case ociresources.PruneCompleteMsg, ociresources.VolumePruneCompleteMsg, ociresources.NetworkPruneCompleteMsg:
 		return a.routeAnswer(command.ViewOCIResources, msg)
 
-	case containers.ContainerPruneMsg:
+	// The answer of `Stop and delete` (OC-25): the stop can take the engine's whole
+	// grace delay, so it ends the row's busy state and posts its bilan off screen too.
+	case containers.ContainerPruneMsg, containers.ContainerStopRemoveMsg:
 		return a.routeAnswer(command.ViewContainers, msg)
 
 	default:
