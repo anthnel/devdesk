@@ -1,0 +1,46 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "22633d632057",
+  "strategy": "manual-commit",
+  "branch": "feat/oc-27-prune-sentences",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/22/633d632057/0/metadata.json",
+      "transcript": "/22/633d632057/0/full.jsonl",
+      "compact_transcript": "/22/633d632057/0/transcript.jsonl",
+      "content_hash": "/22/633d632057/0/content_hash.txt",
+      "prompt": "/22/633d632057/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 8,
+    "cache_creation_tokens": 8882,
+    "cache_read_tokens": 843968,
+    "output_tokens": 4674,
+    "api_call_count": 2,
+    "subagent_tokens": {
+      "input_tokens": 104,
+      "cache_creation_tokens": 281296,
+      "cache_read_tokens": 5486111,
+      "output_tokens": 35876,
+      "api_call_count": 52
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 504,
+    "layers": {
+      "betterleaks": 98,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 308,
+      "credentialed_uri": 17,
+      "entropy": 28,
+      "key_context": 67,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
