@@ -630,7 +630,7 @@ func (m Model) GetHelpContent() help.Content {
 			{Key: keymap.Delete + " (Images, Networks, Volumes)", Description: "Delete the selected image, network or volume, with a confirmation that names it and removes exactly it, never forced. When a container uses it, stopped ones included, the key is greyed and the footer names the containers (Cannot delete nginx:1.27: used by api, web — delete them first); that is known from a snapshot read with the lists, so pressing it asks the engine nothing. If the snapshot could not be read the key stays active and the engine's own refusal is reported. A network is checked again just before it is removed, because the engine does not refuse a network a stopped container is attached to"},
 			{Key: keymap.Prune + " (Images)", Description: "Remove the dangling images (no tag). The engine is asked which containers were created from each (if it cannot say, nothing is removed) and those are left out; the confirmation lists the rest and removes exactly those, one by one, never forced, so an image that gets used meanwhile is reported as not removed; the footer then says what went (`Removed 2 images (up to 150.3 MB)`, the size being an upper bound of the space the removed images held); nothing to remove says `Nothing to prune` and opens no confirmation"},
 			{Key: keymap.Prune + " (Networks)", Description: "Prune all unused networks (with confirmation)"},
-			{Key: keymap.Prune + " (Volumes)", Description: "Remove the volumes no container uses, stopped containers included. The engine is asked which containers use which volume first (if it cannot say, nothing is removed); the confirmation lists the volumes and removes exactly those, one by one, never forced; the footer says what went (`Removed 3 volumes`), or `Nothing to prune`"},
+			{Key: keymap.Prune + " (Volumes)", Description: "Remove the volumes no container uses, stopped containers included. The engine is asked which containers use which volume first (if it cannot say, nothing is removed); the confirmation lists the volumes, marks an anonymous one (64 hexadecimal digits) by its first 12 digits and `(anonymous)`, says `Their data cannot be recovered.`, and removes exactly those by their full names, one by one, never forced; the footer says what went (`Removed 3 volumes`), or `Nothing to prune`"},
 			{Key: "enter (Networks)", Description: "Inspect the selected network — shows connected containers with IP and MAC addresses"},
 			{Key: "N (Networks)", Description: "Create a new network"},
 			{Key: "N (Volumes)", Description: "Create a new volume"},
@@ -679,7 +679,7 @@ func (m Model) GetHelpContent() help.Content {
 			},
 			{
 				Title: "Volumes Tab",
-				Body:  "Lists " + engTitle + " volumes (Name, Driver, Mountpoint). Press N to create a new volume, D to remove the selected one, P to remove the volumes no container uses (the list is shown first, and only it is removed).",
+				Body:  "Lists " + engTitle + " volumes (Name, Driver, Mountpoint). Press N to create a new volume, D to remove the selected one, P to remove the volumes no container uses (the list is shown first, an anonymous volume is marked as such, their data cannot be recovered, and only the listed volumes are removed).",
 			},
 			{
 				Title: "Registries Tab",

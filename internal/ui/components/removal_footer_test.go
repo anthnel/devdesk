@@ -1,6 +1,7 @@
 package components
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -154,5 +155,51 @@ func TestClearUnlessRemoval(t *testing.T) {
 	replaced.ClearUnlessRemoval()
 	if replaced.IsSet() {
 		t.Error("a message that replaced the bilan was still protected as one")
+	}
+}
+
+// OC-28 (DEVDESK-826) criterion 1: a removal that loses data says so, in a sentence of
+// its own that sits after the items and before the closing statement, whether or not
+// some items are hidden. With no warning the text is exactly RemovalPreview's.
+func TestRemovalPreviewWarningSitsBeforeTheClosingLine(t *testing.T) {
+	const warning = "Their data cannot be recovered."
+	tests := []struct {
+		name    string
+		items   []string
+		lastRow string // the last item line, which the warning must follow
+		closing string // the closing statement, which the warning must precede
+	}{
+		{"nothing hidden", []string{"scratch", "spare"}, "spare", "Exactly the items listed above will be removed."},
+		{"items hidden", []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j"}, "and 2 more (not shown)", "These 10 will be removed, including the 2 not shown."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := RemovalPreviewWarning("unused volumes", tt.items, warning)
+			lines := strings.Split(got, "\n")
+			at := func(line string) int {
+				for i, l := range lines {
+					if l == line {
+						return i
+					}
+				}
+				t.Errorf("preview has no line %q; preview = %q", line, got)
+				return -1
+			}
+			w, last, closing := at(warning), at(tt.lastRow), at(tt.closing)
+			if last >= w || w >= closing {
+				t.Errorf("line positions: last item %d, warning %d, closing %d; want the warning between them; preview = %q", last, w, closing, got)
+			}
+			if n := strings.Count(got, warning); n != 1 {
+				t.Errorf("the warning appears %d times, want once; preview = %q", n, got)
+			}
+			if !strings.HasPrefix(got, fmt.Sprintf("Remove these %d unused volumes?\n\n", len(tt.items))) {
+				t.Errorf("preview = %q, want the question first, as RemovalPreview writes it", got)
+			}
+		})
+	}
+
+	items := []string{"scratch", "spare"}
+	if got, want := RemovalPreviewWarning("unused volumes", items, ""), RemovalPreview("unused volumes", items); got != want {
+		t.Errorf("an empty warning gave %q, want exactly RemovalPreview's %q", got, want)
 	}
 }
