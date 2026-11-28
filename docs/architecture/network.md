@@ -621,6 +621,13 @@ tests; the code under test starts it by name through `PATH`, as it starts the re
   environment, matched), oldest first; the journal is one JSON line per run in a file under
   `t.TempDir()`.
 - `Install` sets `PATH` through `t.Setenv`: no `t.Parallel`, and no real tool is reachable.
+- `Install` also appends `atexit_sleep_ms=0` to `GORACE` (after the developer's own options). A tool is
+  the test binary, race-instrumented under `-race`, and a race binary that exits 0 sleeps one second
+  before it ends: one second of wall time per engine call. That sleep took `internal/ui/oci_resources`
+  from about 5 min to more than 10 under `-race` when OC-25 added the usage reads, and cancelled the
+  `Test` job (PR #550). Race detection in the tool is unchanged. Guarded by
+  `TestAToolDoesNotSleepAtExitUnderTheRaceDetector` and, in a race build,
+  `TestSuccessfulToolCallsDoNotPayTheRaceExitSleep`.
 - Strictness: `ui/oci_resources` declares every argv it expects (`fakeScript` keys are prefixes). The
   `scan` helpers `installTools`, `asScanner` and `installToolAt` answer every argv of their tools with a
   `Prefix` catch-all, so they are not strict, as before: those tests are about what detection or the
