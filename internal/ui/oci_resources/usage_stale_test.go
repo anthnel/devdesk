@@ -16,6 +16,10 @@ func TestARemovalDuringAUsageReadIsFollowedByANewRead(t *testing.T) {
 	eachEngine(t, func(t *testing.T, shape engine.Shape) {
 		// The engine as the read in flight sees it: api and web use nginx.
 		engineWith(t, shape, usageReplies(shape, usageMachine()))
+		// Each tick Cmd re-arms the 10 s refresh tick when it is built, and draining it
+		// sleeps that long: shorten it before the first step (Rule 128, "the timer really
+		// does sleep").
+		testutil.FastTimers(t, &refreshInterval)
 		m := selectImageID(t, withUsage(t, usageImagesModel(t)), imgNginx)
 		m, tick := step(t, m, RefreshTickMsg{}) // a read starts and runs against that engine
 		inFlight, ok := firstUsageMsg(testutil.Msgs(tick))
