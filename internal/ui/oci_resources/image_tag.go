@@ -128,7 +128,10 @@ func (m Model) handleTagChoicePicked(msg sharedcomponents.ChoiceModalPickedMsg) 
 	t.stage = tagStagePrompt
 	t.modal = nil
 	t.input = newTagInput(m.width)
-	return m, t.input.Focus()
+	// Like the other forms of this view, the cursor is focused and does not blink: the blink
+	// command would be one more timer the view has to carry and every test has to wait for.
+	_ = t.input.Focus()
+	return m, nil
 }
 
 // handleTagChoiceCancelled drops the flow: nothing was tagged.
@@ -182,17 +185,18 @@ func (m Model) handleTagKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "enter":
 		return m.submitTag()
 	}
-	return m, t.edit(msg)
+	t.edit(msg)
+	return m, nil
 }
 
-// edit gives a message to the reference field and revalidates once a submit was refused.
-func (t *tagFlow) edit(msg tea.Msg) tea.Cmd {
-	var cmd tea.Cmd
-	t.input, cmd = t.input.Update(msg)
+// edit gives a message to the reference field and revalidates once a submit was refused. The
+// command the field answers with only restarts its cursor blink, which this prompt does not
+// run (see handleTagChoicePicked): dropping it keeps a keystroke from arming a timer.
+func (t *tagFlow) edit(msg tea.Msg) {
+	t.input, _ = t.input.Update(msg)
 	t.note = ""
 	t.validation.Revalidate(tagErrors(t.input.Value()))
 	t.marks.Sync(tagFieldKey, &t.input, t.validation.Invalid(tagFieldKey))
-	return cmd
 }
 
 // tagErrors is the one validation of a reference typed in the prompt: the shared rule of

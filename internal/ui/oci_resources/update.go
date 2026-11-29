@@ -415,7 +415,7 @@ func (m Model) handlePaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 	switch {
 	case m.tag != nil: // the prompt takes a paste as text, the modals drop it
 		if m.tag.stage == tagStagePrompt {
-			cmd = m.tag.edit(msg)
+			m.tag.edit(msg)
 		}
 	case m.mountModal != nil: // a modal drops a paste
 	case m.registryBrowser != nil:

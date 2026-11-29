@@ -1481,7 +1481,8 @@ OC-39 for volumes, from the same usage snapshot (OC-25: one `ps -a -q --no-trunc
 - **The prompt.** `Add tag` opens a one-field prompt (a `textinput`, empty, named after the image) that holds the keyboard: a letter that is a shortcut is text (`web:NDSGJPA`, Rule 111), a paste goes to the field, `esc` closes it, `enter` submits.
   The rule is `imagepull.ValidateReference` and nothing else, plus one fixed sentence (`A tag cannot hold a digest`: `ValidateReference` accepts `repo@sha256:...` for a pull, a tag cannot be one). An invalid value underlines the field
   (`theme.StyleInvalidField` through `InvalidMarks`, Rule 140), says the sentence in the footer at level Error **derived on every frame** (`tagStatus`, no timer; `Validation` revalidates after each edit), keeps the prompt open and asks the engine
-  nothing.
+  nothing. The field's cursor does not blink, like the other forms of the view: `Focus()` and a keystroke answer with a blink command, which `handleTagChoicePicked` and `edit` drop, so the prompt arms no timer (kept
+  because every `settle` of a test waits for a timer, which made each Add tag test 2.7 s and the package 400 s, DEVDESK-860 CI).
 - **The argv.** A valid reference runs ONE `tag <image ID> <reference as typed>` (`docker.TagImage`, in a Cmd, the ID being the frozen row's), then the usual `image ls` read. The table shows the alias as another row of the same ID. A success is
   silent (OC-34: creations are), a failure is a fixed sentence at level Error: the class of an engine that cannot be asked (`docker.UnavailableMessage`, OC-24), `Failed to add the tag — check logs` otherwise, no word of the engine (the log gets `docker.LogText`).
   Nothing is retried and the prompt is closed when the answer comes: the user presses `N` again. An image with several names, `<none>:<none>` and `orphan:<none>` are taggable; the source is always the ID, never a name.
