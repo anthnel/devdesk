@@ -43,6 +43,10 @@ import (
 // noContainerSentence is the footer line of `J` on an image nobody uses (criterion 2).
 const noContainerSentence = "No container uses this image"
 
+// usageNotAvailableSentence is the Warn of `J` when the usage is unknown (never read, or the
+// last read failed): the users of the image are not known, which is not "nobody".
+const usageNotAvailableSentence = "Container usage is not available yet"
+
 // ago is a docker `CreatedAt` for an image created d ago, in the format `image ls` prints.
 func ago(d time.Duration) string {
 	return time.Now().UTC().Add(-d).Format("2006-01-02 15:04:05 -0700 MST")
@@ -425,9 +429,13 @@ func TestJNeverConcludesNobodyFromAnUnknownUsage(t *testing.T) {
 		for name, m := range cases {
 			t.Run(name, func(t *testing.T) {
 				next, cmd := step(t, selectImageID(t, m, imgFree), testutil.Key(keymap.Jump))
-				testutil.Msgs(cmd)
+				sent := requestsIn(testutil.Msgs(cmd))
 				if strings.Contains(next.footer.Text(), noContainerSentence) {
 					t.Errorf("footer = %q: an unknown usage was read as an unused image", next.footer.Text())
+				}
+				footerIs(t, next, sharedcomponents.LevelWarning, usageNotAvailableSentence)
+				if len(sent) != 0 {
+					t.Errorf("J sent %v from an unknown usage, want no request", sent)
 				}
 			})
 		}
@@ -455,4 +463,81 @@ func TestTheHelpCitesJ(t *testing.T) {
 		}
 	}
 	t.Error("GetHelpContent has no key binding for J")
+}
+
+// The placeholder row of a pull whose image is not local yet has no ID: nothing to look the
+// users up by. J is greyed with a reason, by the same computation in the header and the
+// handler (Rule 130), and sends nothing.
+func TestJIsGreyedOnThePlaceholderRowOfAPull(t *testing.T) {
+	m := pulling(t, usedModel(t, pinEngine(t, engine.Docker)), "registry.example.com/new:v1")
+	m = feed(t, m, testutil.Key("home"))
+	for range len(m.imageTable.Items()) {
+		if row, ok := m.imageTable.Selected(); ok && row.RawName == "registry.example.com/new:v1" {
+			break
+		}
+		m = feed(t, m, testutil.Key("down"))
+	}
+	if row, ok := m.imageTable.Selected(); !ok || row.Image.ID != "" {
+		t.Fatal("setup: the placeholder row is not selected")
+	}
+
+	if !testutil.ShortcutDisabled(m.GetShortcuts(), keymap.Jump) {
+		t.Error("J is not greyed on the placeholder row of a pull")
+	}
+	testutil.FastTimers(t, &sharedcomponents.FooterMsgDuration)
+	next, cmd := step(t, m, testutil.Key(keymap.Jump))
+	footerIs(t, next, sharedcomponents.LevelWarning, reasonImagePulling)
+	if got := requestsIn(testutil.Msgs(cmd)); len(got) != 0 {
+		t.Errorf("J on the placeholder row sent %v", got)
+	}
+}
+
+// Rule 122: a Used or Created cell that says nothing (a dash, the 0 of an unused image) is
+// dim through Style, and a cell that says something is not, on a tagged row.
+func TestUsedAndCreatedAreDimWhenTheyHoldNothing(t *testing.T) {
+	m := usedModel(t, pinEngine(t, engine.Docker))
+	dim := theme.Hex(theme.DimStyle.GetForeground())
+	rows := map[string]imageRow{}
+	for _, r := range m.imageTable.Items() {
+		rows[r.Image.ID] = r
+	}
+	for _, c := range imageColumns(false) {
+		if c.Title != "Used" && c.Title != "Created" {
+			continue
+		}
+		cases := []struct {
+			id      string
+			wantDim bool
+		}{
+			{imgNginx, false}, // used by two, created 3 hr ago
+			{imgFree, true},   // 0 containers, no date
+		}
+		for _, tc := range cases {
+			got := theme.Hex(c.Style(rows[tc.id]).GetForeground()) == dim
+			if got != tc.wantDim {
+				t.Errorf("%s of %s: dim = %v, want %v (cell %q)", c.Title, tc.id, got, tc.wantDim, c.Cell(rows[tc.id]))
+			}
+		}
+	}
+}
+
+// Criterion 3, "the row is dimmed": every column that has a Style reads dim on an untagged
+// image that was never scanned, the ones this story added and the ones that were there.
+func TestEveryStyledCellOfAnUntaggedRowIsDim(t *testing.T) {
+	m := usedModel(t, pinEngine(t, engine.Docker))
+	dim := theme.Hex(theme.DimStyle.GetForeground())
+	var dangling imageRow
+	for _, r := range m.imageTable.Items() {
+		if r.Image.ID == imgNoTag {
+			dangling = r
+		}
+	}
+	for _, c := range imageColumns(true) {
+		if c.Style == nil || c.Title == "" {
+			continue
+		}
+		if got := theme.Hex(c.Style(dangling).GetForeground()); got != dim {
+			t.Errorf("%s of the untagged row has foreground %s, want the dim %s", c.Title, got, dim)
+		}
+	}
 }

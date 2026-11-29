@@ -69,7 +69,8 @@ once.
   for the Docker VM rather than for the machine, D57) and left again with
   `Diagnose` (§3.66): a good semantic fit for "look closer at this target's
   network path." `J` left with `Jump` (§3.89): open the selected row's related
-  resource in the view that owns it — a container's image, in the OCI view. A
+  resource in the view that owns it — a container's image, in the OCI view,
+  and, from the OCI Images tab, the containers of the image. A
   letter an action frees up is re-declared free, otherwise it stays reserved
   for a use that no longer exists.
 

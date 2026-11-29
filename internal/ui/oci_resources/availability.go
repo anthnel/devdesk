@@ -17,6 +17,7 @@ import (
 // drift apart on the wording (Rule 129 — English US).
 const (
 	reasonNoImage      = "No image selected"
+	reasonImagePulling = "This image is still being pulled"
 	reasonImageScanned = "This image is being scanned"
 	reasonNoRegistry   = "No registry selected"
 	reasonInsideGroup  = "These rows are discovered members — edit the group instead"
@@ -58,12 +59,17 @@ func (m Model) imageDelete() shortcut.Availability {
 	return shortcut.Availability{}
 }
 
-// imageJump reports whether J has an image to lead from. It reads the row and nothing
-// else: a scan under way or a usage that is not known greys nothing (the key then says why
-// in the footer), since J only reads (OC-39).
+// imageJump reports whether J has an image to lead from: a row, and a local image behind it.
+// The placeholder row of a pull whose image is not local yet has no ID to look the users up
+// by, so it is greyed with its reason. A scan under way or a usage that is not known greys
+// nothing (the key then says why in the footer), since J only reads (OC-39).
 func (m Model) imageJump() shortcut.Availability {
-	if m.getSelectedImage() == nil {
+	img := m.getSelectedImage()
+	switch {
+	case img == nil:
 		return shortcut.Unavailable(reasonNoImage)
+	case img.ID == "":
+		return shortcut.Unavailable(reasonImagePulling)
 	}
 	return shortcut.Availability{}
 }

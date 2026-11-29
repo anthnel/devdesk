@@ -1186,9 +1186,11 @@ at the end of that part.
   **not probed** (no `image ls` fixture holds one; the `ps` fixtures of podman 6.2.1 and 5.8.11 have the same shape): a podman text of another shape shows `-`
   (`TestACreatedAtThatDoesNotReadShowsADash`, with invented texts).
 - **A `<none>:<none>` row** is plain text in every cell; ID, Name, Disk Usage, Content Size, Used and Created carry `untaggedStyle` (`theme.DimStyle`) as their `Style` (Rule 122). A tagged row
-  has no opinion.
+  has no opinion, except that a `Used` that is `-` or `0` and a `Created` that is `-` are dim on any row (`dimUnlessKnown`), so a value that is there stands out. The other styled columns
+  (Update, Sig, Secrets, C/H/M/L, CFG, Scanned) are dim by their own rule on an image that was never scanned or checked, which an untagged image is not offered to
+  (`TestEveryStyledCellOfAnUntaggedRowIsDim`); an untagged image scanned by hand would show its findings in colour.
 - **`J`** (`keymap.Jump`, the key containers use the other way, §3.89) is in the Images shortcuts and the help. `imageJump()` (`availability.go`) is its one availability, read by the header and by the
-  handler (Rule 130): greyed with `No image selected` when no image is listed, lit otherwise, a scan in flight included (it only reads the row). `jumpToContainers`
+  handler (Rule 130): greyed with `No image selected` when no image is listed, and with `This image is still being pulled` on the placeholder row of a pull whose image is not local yet (no ID to look the users up by); lit otherwise, a scan in flight included (it only reads the row). `jumpToContainers`
   (`containers_of_image.go`) answers from the snapshot, asking the engine nothing: an image with users sends `ContainersOfImageRequestMsg{Image: imageLabel(img), Names: users}`
   (the label is `repository:tag`, or the short ID of an untagged image; the names are the users, stopped ones included); a known usage with no user says `No container uses this image` (Info) and
   sends nothing; an unknown usage says `Container usage is not available yet` (Warn) and sends nothing, never the sentence of an unused image (the same rule as the `-` of `Used`).
@@ -1199,7 +1201,8 @@ at the end of that part.
   listing when it arrives before it (the view was just built). Names the engine no longer lists show no row, and the table stays a table (Rule 139). The footer says
   `Containers of <image> — z shows the running ones`, derived on every frame (`imageScopeLine`, in `status()`, no timer); `z` ends the scope with the tokens and the search, and so does toggling a
   state token (`r p s t u`: the scope would hide what the token asks for). A second request replaces the first. The key set does not change.
-- **Not delivered / limits.** The join is on the names the usage holds (the container name from the inspect, without docker's leading `/`): a container renamed between the usage read and the jump
+- **Not delivered / limits.** Two tags on the same image ID are two rows with the same `Used` (the join is on the ID, as for `D`): `J` on either lists the containers of the image, so those
+  of the other tag too. The join is on the names the usage holds (the container name from the inspect, without docker's leading `/`): a container renamed between the usage read and the jump
   is not shown, and one created since is not either; the next `J` reads the newer snapshot (the usage is read every 10 s). No end-to-end test from the key to the router.
 
 ### `K` per state — `lifecycleActions` (OC-29, DEVDESK-827; DEVDESK-952)

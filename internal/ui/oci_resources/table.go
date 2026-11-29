@@ -160,6 +160,18 @@ func untaggedStyle(r imageRow) lipgloss.Style {
 	return lipgloss.NewStyle()
 }
 
+// dimUnlessKnown is the Style of a Used or Created cell: dim when the row is untagged or
+// when the cell says nothing (`-`, and the `0` of an image nobody uses), so that a value
+// that is there stands out from one that is not (Rule 122: through Style, never in the cell).
+func dimUnlessKnown(empty func(imageRow) bool) func(imageRow) lipgloss.Style {
+	return func(r imageRow) lipgloss.Style {
+		if empty(r) {
+			return theme.DimStyle
+		}
+		return untaggedStyle(r)
+	}
+}
+
 // usedCell is the Used cell: the count, a known zero as 0, and a dash when the usage is
 // unknown (never 0, which would say nobody uses an image whose users could not be read).
 func usedCell(r imageRow) string {
@@ -263,14 +275,14 @@ func imageColumns(withMisconfig bool) []datatable.Column[imageRow] {
 		datatable.Column[imageRow]{
 			Title: "Used", Sizing: datatable.SizingFixed, Optional: true, MinWidth: usedColumnWidth,
 			Cell:  usedCell,
-			Style: untaggedStyle,
+			Style: dimUnlessKnown(func(r imageRow) bool { return !r.UsedKnown || r.Used == 0 }),
 			// An unknown count sorts below a known zero: it is not a number.
 			Less: func(a, b imageRow) bool { return usedKey(a) < usedKey(b) },
 		},
 		datatable.Column[imageRow]{
 			Title: "Created", Sizing: datatable.SizingFixed, Optional: true, MinWidth: createdColumnWidth,
 			Cell:  func(r imageRow) string { return timeAgo(r.Created) },
-			Style: untaggedStyle,
+			Style: dimUnlessKnown(func(r imageRow) bool { return r.Created.IsZero() }),
 			Less:  func(a, b imageRow) bool { return a.Created.Before(b.Created) },
 		},
 	)
