@@ -30,6 +30,21 @@ func TestImageReadsOnlyTheSpotsItNames(t *testing.T) {
 		{"OnBuild, ContainerConfig.Cmd and History are instructions", `[{"Config":{"OnBuild":["ENV a"]},"ContainerConfig":{"Cmd":["ENV b"]},"History":[{"created_by":"ENV c","comment":"ENV d"}]}]`,
 			`[{"Config":{"OnBuild":["ENV ********"]},"ContainerConfig":{"Cmd":["ENV ********"]},"History":[{"created_by":"ENV ********","comment":"ENV d"}]}]`, 3},
 		{"Cmd of Config is not ContainerConfig's", `[{"Config":{"Cmd":["ENV a"]}}]`, `[{"Config":{"Cmd":["ENV a"]}}]`, 0},
+		{"a RUN with a build argument is read as a whole", `[{"ContainerConfig":{"Cmd":["|1","API_TOKEN=a","/bin/sh","-c","make"]}}]`,
+			`[{"ContainerConfig":{"Cmd":["|1","API_TOKEN=********","/bin/sh","-c","make"]}}]`, 1},
+		{"only the sensitive one of two build arguments", `[{"ContainerConfig":{"Cmd":["|2","A=1","API_TOKEN=a","/bin/sh","-c","x"]}}]`,
+			`[{"ContainerConfig":{"Cmd":["|2","A=1","API_TOKEN=********","/bin/sh","-c","x"]}}]`, 1},
+		{"a count that announces more than follows hides what follows", `[{"ContainerConfig":{"Cmd":["|3","API_TOKEN=a","DB_PASSWORD=b"]}}]`,
+			`[{"ContainerConfig":{"Cmd":["|3","API_TOKEN=********","DB_PASSWORD=********"]}}]`, 2},
+		{"a count that is too large for an int", `[{"ContainerConfig":{"Cmd":["|99999999999999999999","API_TOKEN=a"]}}]`,
+			`[{"ContainerConfig":{"Cmd":["|99999999999999999999","API_TOKEN=********"]}}]`, 1},
+		{"the arguments end after N elements", `[{"ContainerConfig":{"Cmd":["|1","A=1","API_TOKEN=a"]}}]`,
+			`[{"ContainerConfig":{"Cmd":["|1","A=1","API_TOKEN=********"]}}]`, 1},
+		{"an assignment on its own", `[{"ContainerConfig":{"Cmd":["API_TOKEN=a","--token=b","LOG=x"]}}]`,
+			`[{"ContainerConfig":{"Cmd":["API_TOKEN=********","--token=b","LOG=x"]}}]`, 1},
+		{"the ENV form in two elements", `[{"ContainerConfig":{"Cmd":["/bin/sh","-c","#(nop) ","ENV API_TOKEN=a"]}}]`,
+			`[{"ContainerConfig":{"Cmd":["/bin/sh","-c","#(nop) ","ENV ********"]}}]`, 1},
+		{"a build argument count outside the Cmd is not read", `[{"Config":{"Cmd":["|1","API_TOKEN=a"]}}]`, `[{"Config":{"Cmd":["|1","API_TOKEN=a"]}}]`, 0},
 		{"an escaped name comes back written out", `[{"Config":{"Env":["API_TOKEN=é"]}}]`, `[{"Config":{"Env":["API_TOKEN=********"]}}]`, 1},
 	}
 	for _, c := range cases {
@@ -42,6 +57,20 @@ func TestImageReadsOnlyTheSpotsItNames(t *testing.T) {
 				t.Errorf("Image = %s, %d\nwant   %s, %d", out, n, c.want, c.hidden)
 			}
 		})
+	}
+}
+
+// The error of a document that cannot be read is one constant: the log quotes it, and the syntax
+// error of encoding/json can quote a character of the document.
+func TestAnUnreadableDocumentIsRefusedWithAConstantError(t *testing.T) {
+	for _, raw := range []string{`[{"Config":{"Env":["API_TOKEN=hunter2" hunter2`, `Error: hunter2`, ``, `[{"Config":`} {
+		_, _, err := Image([]byte(raw), nil, upperCommand)
+		if err != ErrUnreadable {
+			t.Errorf("Image(%q) error = %v, want ErrUnreadable", raw, err)
+		}
+		if _, _, err := Container([]byte(raw), nil); err != ErrUnreadable {
+			t.Errorf("Container(%q) error = %v, want ErrUnreadable", raw, err)
+		}
 	}
 }
 

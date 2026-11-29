@@ -116,8 +116,8 @@ bad entry is logged and the matcher still carries the defaults).
   `ContainerConfig.Env` (the classic image store of Docker keeps the build
   container's configuration there) like a container's, and, with the rules of the
   layers (`maskLayerCommand`, OC-41), the strings that repeat an instruction of the
-  build: `History[].created_by` (Podman), `ContainerConfig.Cmd` (the last
-  `#(nop) ENV ...` of the classic builder) and `Config.OnBuild`. Same header, footer,
+  build: `History[].created_by` (Podman), `ContainerConfig.Cmd` (the argv of the classic builder's container, read as a whole: the last
+  `#(nop) ENV ...` and the `|N` build arguments of a RUN) and `Config.OnBuild`. Same header, footer,
   `m`, `Y` and search as a container's. `Config.Cmd`, `Config.Entrypoint` and the
   labels are not read (a value can sit there, and nothing says which).
 - **Header and footer.** The header shows `Env masked (N)` or `Env revealed (N)`

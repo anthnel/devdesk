@@ -96,3 +96,37 @@ func TestTheImageInspectInstructionsFollowTheConfiguredPatterns(t *testing.T) {
 		t.Errorf("Mask = %q, %d, %v, want the configured value hidden once", out, n, err)
 	}
 }
+
+// S9 fails closed: the classic builder records a RUN with build arguments as separate elements of
+// ContainerConfig.Cmd, and the ENV instruction as `#(nop) ` then `ENV A=b`. The Cmd is read as a
+// whole, the count says so (`m` is lit) and both engines get the same answer.
+func TestTheImageInspectReadsContainerConfigCmdAsAWhole(t *testing.T) {
+	cases := map[string]struct {
+		cmd, want string
+		hidden    int
+	}{
+		"a build argument":              {`["|1","API_TOKEN=canary","/bin/sh","-c","make"]`, `["|1","API_TOKEN=********","/bin/sh","-c","make"]`, 1},
+		"two, one sensitive":            {`["|2","A=1","API_TOKEN=canary","/bin/sh","-c","x"]`, `["|2","A=1","API_TOKEN=********","/bin/sh","-c","x"]`, 1},
+		"a count beyond the elements":   {`["|3","A=1","API_TOKEN=canary"]`, `["|3","A=1","API_TOKEN=********"]`, 1},
+		"ENV in two elements":           {`["/bin/sh","-c","#(nop) ","ENV API_TOKEN=canary"]`, `["/bin/sh","-c","#(nop) ","ENV API_TOKEN=********"]`, 1},
+		"ENV in one element":            {`["/bin/sh","-c","#(nop) ENV API_TOKEN=canary"]`, `["/bin/sh","-c","#(nop) ENV API_TOKEN=********"]`, 1},
+		"a plain command is left alone": {`["/bin/sh","-c","make"]`, `["/bin/sh","-c","make"]`, 0},
+	}
+	eachEngine(t, func(t *testing.T, shape engine.Shape) {
+		src := inspectSource(t, shape)
+		for name, c := range cases {
+			t.Run(name, func(t *testing.T) {
+				raw := `[{"Id":"x","ContainerConfig":{"Cmd":` + c.cmd + `}}]`
+
+				out, n, err := src.Mask([]byte(raw), nil)
+
+				if err != nil {
+					t.Fatalf("Mask = %v", err)
+				}
+				if want := `[{"Id":"x","ContainerConfig":{"Cmd":` + c.want + `}}]`; string(out) != want || n != c.hidden {
+					t.Errorf("Mask = %s, %d\nwant   %s, %d", out, n, want, c.hidden)
+				}
+			})
+		}
+	})
+}

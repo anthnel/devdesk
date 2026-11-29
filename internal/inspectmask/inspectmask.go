@@ -23,6 +23,11 @@ import (
 // clipboard and a test all treat it the same way.
 const MaskedValue = "********"
 
+// ErrUnreadable is the error of a document that could not be read to its end. It is constant on
+// purpose: the syntax error of encoding/json can quote a character of the document, and the
+// caller logs the error.
+var ErrUnreadable = errors.New("the inspect output could not be read")
+
 // Frame is one open object or array of the document being walked.
 type Frame struct {
 	// Object is true for an object, false for an array.
@@ -31,6 +36,7 @@ type Frame struct {
 	Key       string
 	expectKey bool // the next string of an object is a key
 	afterFlag bool // array only: the previous element was -e or --env
+	pending   int  // array only: how many elements after a `|N` are still build assignments
 }
 
 // Replacer is asked about every string value of the document, and every other scalar of an
@@ -66,7 +72,7 @@ func Walk(raw []byte, replace Replacer) ([]byte, int, error) {
 			break
 		}
 		if err != nil {
-			return nil, 0, err
+			return nil, 0, ErrUnreadable
 		}
 		tokens++
 
@@ -90,11 +96,11 @@ func Walk(raw []byte, replace Replacer) ([]byte, int, error) {
 			end := int(dec.InputOffset())
 			start, ok := stringStart(raw, end)
 			if !ok {
-				return nil, 0, errors.New("cannot locate a string to mask")
+				return nil, 0, ErrUnreadable
 			}
 			literal, err := encodeString(replacement)
 			if err != nil {
-				return nil, 0, err
+				return nil, 0, ErrUnreadable
 			}
 			edits = append(edits, textEdit{start: start, end: end, replacement: literal})
 			hidden += n
@@ -102,10 +108,10 @@ func Walk(raw []byte, replace Replacer) ([]byte, int, error) {
 		valueDone(stack)
 	}
 	if tokens == 0 {
-		return nil, 0, errors.New("empty inspect output")
+		return nil, 0, ErrUnreadable
 	}
 	if len(stack) != 0 {
-		return nil, 0, io.ErrUnexpectedEOF
+		return nil, 0, ErrUnreadable
 	}
 
 	var out bytes.Buffer

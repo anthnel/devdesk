@@ -1,6 +1,11 @@
 package inspectmask
 
 import (
+	"math"
+	"regexp"
+	"strconv"
+	"strings"
+
 	"github.com/anthnel/devdesk/internal/secretenv"
 )
 
@@ -29,11 +34,9 @@ func Image(raw []byte, matcher *secretenv.Matcher, command CommandMasker) ([]byt
 		case imageEnv:
 			return maskEntry("", text, matcher)
 		case imageInstruction:
-			masked, n := command(text, matcher)
-			if n == 0 {
-				return "", 0
-			}
-			return masked, n
+			return maskInstruction(text, matcher, command)
+		case imageArgv:
+			return maskArgvElement(&stack[len(stack)-1], text, matcher, command)
 		}
 		return "", 0
 	})
@@ -45,7 +48,8 @@ type imageSpot int
 const (
 	imageOther       imageSpot = iota // anything the masking does not read
 	imageEnv                          // an element of Config.Env or ContainerConfig.Env
-	imageInstruction                  // text that repeats an instruction of the build
+	imageInstruction                  // text that repeats an instruction of the build, whole
+	imageArgv                         // one element of an argv that repeats an instruction (ContainerConfig.Cmd)
 )
 
 // imageString classifies the string being read. The image is the object of the top-level array
@@ -74,7 +78,63 @@ func imageString(stack []Frame) imageSpot {
 	case (image.Key == "Config" || image.Key == "ContainerConfig") && middle.Key == "OnBuild":
 		return imageInstruction
 	case image.Key == "ContainerConfig" && middle.Key == "Cmd":
-		return imageInstruction
+		return imageArgv
 	}
 	return imageOther
+}
+
+// maskInstruction hides what the command masker finds in one whole instruction.
+func maskInstruction(text string, matcher *secretenv.Matcher, command CommandMasker) (string, int) {
+	masked, n := command(text, matcher)
+	if n == 0 {
+		return "", 0
+	}
+	return masked, n
+}
+
+// assignment is a NAME=VALUE element: a build argument or a variable on its own.
+var assignment = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]*=`)
+
+// maskArgvElement handles one element of ContainerConfig.Cmd, the argv of the build container.
+// The classic builder records a RUN with build arguments as the elements `|N`, N assignments,
+// then the shell (`["|1","API_TOKEN=x","/bin/sh","-c","make"]`), so the array is read as a whole:
+// the N elements after `|N` are NAME=VALUE entries whatever they look like, and an element that is
+// a NAME=VALUE on its own is one too. A `|N` that announces more than what follows hides what
+// follows: it fails closed. An element that is an instruction (`#(nop) ENV A=b`, or `ENV A=b`
+// after a `#(nop) ` element) goes to the command masker.
+func maskArgvElement(frame *Frame, text string, matcher *secretenv.Matcher, command CommandMasker) (string, int) {
+	if frame.pending > 0 {
+		frame.pending--
+		return maskEntry("", text, matcher)
+	}
+	if n, ok := buildArgCount(text); ok {
+		frame.pending = n
+		return "", 0
+	}
+	if masked, n := maskInstruction(text, matcher, command); n > 0 {
+		return masked, n
+	}
+	if assignment.MatchString(text) {
+		return maskEntry("", text, matcher)
+	}
+	return "", 0
+}
+
+// buildArgCount reads the `|N` element that announces N build arguments. A count too large for
+// an int is as large as can be: the elements that follow are all read.
+func buildArgCount(text string) (int, bool) {
+	digits, ok := strings.CutPrefix(text, "|")
+	if !ok || digits == "" {
+		return 0, false
+	}
+	for _, c := range digits {
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+	}
+	n, err := strconv.Atoi(digits)
+	if err != nil {
+		return math.MaxInt, true
+	}
+	return n, n > 0
 }
