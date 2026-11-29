@@ -1,0 +1,60 @@
+package containers
+
+import (
+	"fmt"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/anthnel/devdesk/internal/docker"
+	sharedcomponents "github.com/anthnel/devdesk/internal/ui/components"
+)
+
+// OC-54 (DEVDESK-869): `D` on a container of a Compose project offers the same scope as `K`
+// (OC-53), then one confirmation, Delete, that stops the running members and removes every member
+// through the batch of OC-52 (docker.BatchDelete: `stop <full id>` then `rm <full id>`, never
+// forced). Containers only: a volume is never named, so none is deleted. The members are the ones
+// frozen when the scope opened, as for `K`.
+
+// Sentences of a project deletion (Rule 129: English US).
+const (
+	projectDeleteTitle   = "Delete Compose Project"
+	projectDeleteAction  = "Delete"
+	projectDeleteNote    = "Running containers are stopped first."
+	projectDeleteVolumes = "Volumes are not deleted."
+)
+
+// projectDeleteNames lists the first members in list order, then how many more there are. Unlike
+// the verbs of `K`, one action changes every member, so the order is the list's.
+func (p *frozenProject) projectDeleteNames() string {
+	shown := min(len(p.members), verbNamesShown)
+	return nameParagraph(namesOfContainers(p.members[:shown]), len(p.members)-shown)
+}
+
+// openProjectDeleteConfirmation opens the confirmation after `All N`: it names the project, the
+// count and the members, and says what happens to the running ones and to the volumes. More than
+// the cap of a batch is refused here, before anything is asked of the engine.
+func (m Model) openProjectDeleteConfirmation(scope *frozenProject) (tea.Model, tea.Cmd) {
+	if len(scope.members) > maxBatchTargets {
+		return m, m.footer.Warn(batchTooManyMessage)
+	}
+	scope.verbs = true
+	m.projectScope = scope
+	m.choiceModal = sharedcomponents.NewChoiceModal(
+		projectDeleteTitle,
+		fmt.Sprintf("Delete all %d containers of '%s'?\n\n%s\n\n%s",
+			len(scope.members), shownProject(scope.project), scope.projectDeleteNames(),
+			ansi.Wrap(projectDeleteNote+" "+projectDeleteVolumes, modalTextWidth, " ")),
+		projectDeleteAction,
+	)
+	return m, nil
+}
+
+// runProjectDelete starts the deletion the confirmation returned: one Cmd reads the full IDs and
+// its answer carries the request of OC-52. Update asks the engine nothing.
+func (m Model) runProjectDelete(scope *frozenProject, label string) (tea.Model, tea.Cmd) {
+	if label != projectDeleteAction {
+		return m, nil
+	}
+	return m.startProjectRead(scope, docker.BatchDelete)
+}

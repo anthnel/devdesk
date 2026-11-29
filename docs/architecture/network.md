@@ -3650,7 +3650,7 @@ modal unchanged. Code: `internal/ui/containers/project_scope.go`; tests `project
   The confirmation lists up to **20** names (`verbNamesShown`), in two groups that share that budget: `Running (N)` (what Stop changes) then `Not running (M)` (what Start changes),
   each in list order, the budget going to the group that is there when the other is small; one modal serves the three verbs, so it cannot order by the verb the user will pick.
   Beyond 20 names a sentence says the rest is not listed. **Limit:** any group that exceeds its share of the budget of 20 has names no modal lists, for the verb that changes it (Stop: the running ones; Start: the stopped ones; Restart: all of them). This matters because a container created from an image can declare any project label and join the scope: the modal is a display, not a proof.
-  No Pause, Resume, Kill or Delete (OC-54 deletes). Mixed states are not filtered: `Start` on a running container and `Stop` on a stopped one are no-ops of the engine (it answers 0), `Restart` restarts every member.
+  No Pause, Resume or Kill; Delete is `D`'s (OC-54, next section). Mixed states are not filtered: `Start` on a running container and `Stop` on a stopped one are no-ops of the engine (it answers 0), `Restart` restarts every member.
   A `dead`, `restarting` or `removing` selected row is still greyed by `lifecycle()` and never reaches the scope; such a row among the members is a target like the others.
 - **Full IDs, one read.** The verb pick returns ONE Cmd (`resolveProjectCmd`, Rule 110: Update asks the engine nothing) that calls `docker.ResolveContainerIDs(ctx, shortIDs)`: ONE `<engine> ps -a -q --no-trunc`
   (no `--filter`, no name, no project), joined by **prefix** on the 12 hex the list holds, never by name (DEVDESK-949: a container can be named like another one's short ID). Each output line must be a full
@@ -3675,6 +3675,29 @@ modal unchanged. Code: `internal/ui/containers/project_scope.go`; tests `project
 - **Limits.** The order in which containers start is not guaranteed (DevDesk reads no Compose file, so `depends_on` is unknown; the help and the verb modal say so). The members are frozen at the opening of the scope
   modal; a container that joined the project or changed state after is not touched, one that left is `already gone`. A container that a single-row action is running on is not skipped. A lot already running
   refuses `K` on a project container but not on another one. The late-answer tests are at view level (`project_scope_review_test.go`); no router test builds a reading (its number is private). Not recorded as fixtures: the `ps -a -q --no-trunc` answer is the one OC-22 and OC-25 already probed (docker 29.10.1 and 28.5.2, podman 6.2.1 and 5.8.11).
+
+### Deleting a Compose project (OC-54, DEVDESK-869)
+
+`D` on a container with a scope (the same detection as `K`: `Model.projectMembers` returns more than one member, the project may not have been cut) opens the scope `ChoiceModal` of OC-53
+(`This container` / `All N containers of '<project>'`, Cancel by default, nothing asked of the engine), with `frozenProject.deleting` set. A busy row says `busyMessage` and opens nothing, a lot
+running says `batchBusyMessage`, a read under way `projectReadingNotice` (all as `K`; `D` stays lit, Rule 130). A container with no scope gets the OC-25 modal, unchanged. Code:
+`internal/ui/containers/project_delete.go` (the confirmation and the start), `update.go` (`deleteSelectedContainer`, `openDeleteModal`), `project_scope.go` (`handleProjectChoice`, `startProjectRead`);
+tests `project_delete_*_test.go`.
+
+- **`This container`** is the OC-25 path on the row the scope froze (`openDeleteModal`): `Stop and delete` for a `running` row, the plain confirmation otherwise, the short ID of the list, no full-ID read, no batch.
+- **`All N`** opens ONE confirmation (`projectDeleteTitle`): a `ChoiceModal` whose only action is `Delete`, Cancel by default. It names the project (cut at 14 cells), the count and the members in list order, up
+  to 20 (`verbNamesShown`) then `and N more`, and says in two sentences that running containers are stopped first and that volumes are not deleted. It offers no Stop, Restart, Start, Pause or Kill and carries
+  no `projectNamesNote` (it is about three verbs and would be false here: every member is deleted, the unlisted ones too). More than 500 members: `batchTooManyMessage`, nothing asked.
+- **`Delete`** calls `startProjectRead(scope, docker.BatchDelete)`, the read of OC-53 unchanged (numbered, `esc` abandons it, fail closed), then `handleBatchRequest` runs ONE batch over the frozen members in
+  list order: `stop <64 hex>` then `rm <64 hex>` per member (OC-52, `docker.BatchDelete`), a stopped member included (its `stop` is a no-op of the engine). No option (`-f`, `--force`, `-v`, `--volumes`), no
+  `volume`, no `compose`, no project name, no short ID: guards G3, F/P and G9 hold, and `TestComposeDecoyReachesNothingWhenAProjectDeleteRuns` extends the canary to this path.
+- **Bilan** (OC-52, `Deleted N of M`): `Deleted 4 of 4`, `... — 1 already gone` for a member the engine no longer holds, `... — 'api' could not be deleted (running)` at Warn when a member runs again before its
+  `rm` (no retry, no force), `... could not be deleted` for an unknown failure (never the engine's text), a failing `stop` is never followed by that member's `rm`, `esc` ends the lot (`cancelled, 3 not
+  processed`), an engine that goes away ends it with its fixed sentence.
+- **Limits.** Volumes are not deleted and never named. A `paused` member: Podman refuses `stop` of a paused container (`docs/measurements/2026-11-28-container-lifecycle.md`), so its `stop` fails and the
+  bilan says `could not be deleted`; nothing is added to resume it first (decision, OC-54). A member a single-row action is running on is not skipped (as `K`). The members are frozen at the opening of the
+  scope modal and hold short IDs: a container that joined the project later is not touched, one that left is `already gone` (DEVDESK-949 for the short-ID name clash). The project name is the container's own
+  text (see OC-53): the list shown is a display, not a proof.
 
 ## Verified pulls — `internal/imagepull` (§3.82)
 
