@@ -54,6 +54,26 @@ func formatSize(bytes int64) string {
 	}
 }
 
+// sizeUnits are the suffixes of a human-readable size, the longest first. Order
+// matters: the binary suffixes end in "B" too, so a decimal-first table would
+// match "GB" against "GiB"'s tail and never reach them. The bare "B" stays last
+// for the same reason.
+var sizeUnits = []struct {
+	suffix string
+	mult   float64
+}{
+	{"TiB", 1 << 40},
+	{"GiB", 1 << 30},
+	{"MiB", 1 << 20},
+	{"KiB", 1 << 10},
+	{"kiB", 1 << 10},
+	{"TB", 1e12},
+	{"GB", 1e9},
+	{"MB", 1e6},
+	{"kB", 1e3},
+	{"B", 1},
+}
+
 // parseSize parses Docker human-readable sizes like "1.5GB", "256MB", "10.2kB"
 // and "5.324MiB" into bytes.
 //
@@ -69,26 +89,7 @@ func parseSize(s string) int64 {
 		return 0
 	}
 
-	// Order matters: the binary suffixes end in "B" too, so a decimal-first
-	// table would match "GB" against "GiB"'s tail and never reach them. The
-	// bare "B" stays last for the same reason.
-	multipliers := []struct {
-		suffix string
-		mult   float64
-	}{
-		{"TiB", 1 << 40},
-		{"GiB", 1 << 30},
-		{"MiB", 1 << 20},
-		{"KiB", 1 << 10},
-		{"kiB", 1 << 10},
-		{"TB", 1e12},
-		{"GB", 1e9},
-		{"MB", 1e6},
-		{"kB", 1e3},
-		{"B", 1},
-	}
-
-	for _, m := range multipliers {
+	for _, m := range sizeUnits {
 		if numStr, ok := strings.CutSuffix(s, m.suffix); ok {
 			num, err := strconv.ParseFloat(numStr, 64)
 			if err != nil {

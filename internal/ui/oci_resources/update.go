@@ -22,6 +22,7 @@ func (m Model) Init() tea.Cmd {
 		fetchNetworks(),
 		fetchVolumes(),
 		fetchUsage(),
+		fetchVolumeSizes(),
 		checkTrustPolicyCmd(),
 		migrateLaunchOptionsCmd(),
 	)
@@ -109,6 +110,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case ContainerUsageMsg:
 		return m.handleContainerUsage(msg)
+
+	case VolumeSizesMsg:
+		return m.handleVolumeSizes(msg)
 
 	case ImagesListMsg:
 		return m.handleImagesList(msg)

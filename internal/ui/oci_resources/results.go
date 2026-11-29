@@ -299,9 +299,15 @@ func (m Model) handleVolumeAction(msg VolumeActionMsg) (tea.Model, tea.Cmd) {
 func (m Model) handleVolumePruneComplete(msg VolumePruneCompleteMsg) (tea.Model, tea.Cmd) {
 	m.pruning = ""
 	m.pruneTargets = nil
+	sizes := m.pruneSizes
+	m.pruneSizes = nil
 	logNotRemoved("volumes", msg.Report)
 	cmd := m.readUsageAfterChange()
-	return m, tea.Batch(m.footer.Removal(sharedcomponents.ItemVolume, msg.Report), fetchVolumes(), cmd)
+	about := ""
+	if n, ok := volumesPrunedAbout(msg.Report, sizes); ok {
+		about = formatBytes(n)
+	}
+	return m, tea.Batch(m.footer.RemovalAbout(sharedcomponents.ItemVolume, msg.Report, about), fetchVolumes(), cmd)
 }
 
 // imagesRefusal is the reason an agent's pending request is refused with when the

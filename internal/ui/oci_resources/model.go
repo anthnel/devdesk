@@ -154,6 +154,12 @@ type Model struct {
 	// in Update only (Rule 110). Init cannot set the first (value receiver): a tick that
 	// arrives before the answer to Init's own read starts a second one, once.
 	usageReading, usageStale bool
+	// volumeSizes is the last answer of `system df -v` (OC-45, DEVDESK-856): bytes by volume
+	// name, absent for a size nobody read. sizesReading is true from the Update that starts a
+	// read to its answer (one in flight); both are set in Update only (Rule 110). Only Init
+	// and ctrl+r of the Volumes tab read: the tick never does.
+	volumeSizes  docker.VolumeSizes
+	sizesReading bool
 	// deleting is the item `D` froze when it opened its confirmation: Yes acts on it,
 	// never on the row the cursor reached since (the lists reload and the cursor is an
 	// index; OC-25).

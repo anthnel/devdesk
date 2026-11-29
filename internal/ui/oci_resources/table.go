@@ -423,6 +423,10 @@ func networkColumns() []datatable.Column[docker.Network] {
 type volumeRow struct {
 	docker.Volume
 	Users []string
+	// Size is the size `system df -v` gave, in bytes, and SizeKnown says it gave one: an
+	// empty volume is a known zero, a volume nobody measured is unknown (OC-45).
+	Size      int64
+	SizeKnown bool
 }
 
 // volumeColumns describes the Volumes tab. Used by and Created sit between Driver and
@@ -435,6 +439,16 @@ func volumeColumns() []datatable.Column[volumeRow] {
 		restColumn[volumeRow](),
 		{Title: "Name", Sizing: datatable.SizingContent, MinWidth: 20, Cell: func(v volumeRow) string { return v.Name }},
 		{Title: "Driver", Sizing: datatable.SizingFixed, MinWidth: 12, Cell: func(v volumeRow) string { return v.Driver }},
+		{
+			Title: "Size", Sizing: datatable.SizingFixed, Optional: true, MinWidth: sizeColumnWidth,
+			Cell: volumeSizeCell,
+			Style: func(v volumeRow) lipgloss.Style {
+				if !v.SizeKnown {
+					return theme.DimStyle
+				}
+				return lipgloss.NewStyle()
+			},
+		},
 		{
 			Title: "Used by", Sizing: datatable.SizingFixed, Optional: true, MinWidth: usedByColumnWidth,
 			Cell: usedByCell,
@@ -475,6 +489,9 @@ func volumeCreated(text string) time.Time {
 	return time.Time{}
 }
 
+// sizeColumnWidth holds the widest size formatBytes draws (`1023.9 GB`).
+const sizeColumnWidth = 10
+
 // usedByColumnWidth holds "Used by" and a name with its `+N` (`postgres-primary +12`).
 const usedByColumnWidth = 20
 
@@ -484,7 +501,8 @@ func (m *Model) volumeRows() []volumeRow {
 	rows := make([]volumeRow, 0, len(m.volumes))
 	for _, v := range m.volumes {
 		users, _ := m.usage.VolumeUsers(v.Name)
-		rows = append(rows, volumeRow{Volume: v, Users: users})
+		size, known := m.volumeSizes[v.Name]
+		rows = append(rows, volumeRow{Volume: v, Users: users, Size: size, SizeKnown: known})
 	}
 	return rows
 }

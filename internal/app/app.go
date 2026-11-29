@@ -865,6 +865,12 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case ociresources.PruneCompleteMsg, ociresources.VolumePruneCompleteMsg, ociresources.NetworkPruneCompleteMsg:
 		return a.routeAnswer(command.ViewOCIResources, msg)
 
+	// The sizes `system df -v` gave (OC-45): the read can last up to its 5 s deadline, and an
+	// answer dropped because the user left would leave the view at "one read in flight" for
+	// good, so that no later ctrl+r could read the sizes again.
+	case ociresources.VolumeSizesMsg:
+		return a.routeAnswer(command.ViewOCIResources, msg)
+
 	// The history of an image the Layers level asked for (OC-41): the read can last up to its
 	// 60 s deadline, and an answer dropped because the user left would leave the level on
 	// "Loading layers..." for good.
