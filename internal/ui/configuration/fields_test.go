@@ -332,7 +332,7 @@ func TestTheConfigFileRowIsReadOnly(t *testing.T) {
 func TestEveryTabIsNamedAfterTheSectionItWrites(t *testing.T) {
 	all := sections([]string{"default"}, command.ViewNames(), "/tmp/config.yaml", "work", config.ForgeGitLab, forge.VocabularyFor(config.ForgeGitLab), MCPFacts{}, ThemeFacts{})
 
-	want := []string{"app", "gitlab", "scan", "tools", "network", "mcp", "status"}
+	want := []string{"app", "gitlab", "scan", "tools", "network", "kubernetes", "mcp", "status"}
 	got := make([]string, 0, len(all))
 	for _, s := range all {
 		got = append(got, s.Title)

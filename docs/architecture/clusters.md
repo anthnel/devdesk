@@ -10,7 +10,7 @@ contributor document: no text of the interface does.
 DevDesk says **cluster**, **cluster tool**, **backend**, **node** and **profile**. It never writes the name of the tool in a sentence
 (D25). The word is allowed as **data**: the value a user writes in `kubernetes.backend`, a binary's path and version, a node image
 reference, a context name a kubeconfig holds, a log line. The one named exception in code is `cluster.DefaultBackend = "kind"`.
-The configuration section is `kubernetes:` with `backend:` (and `profiles:`, OC-60a).
+The configuration section is `kubernetes:` with `backend:` and `profiles:` (OC-60a, see "Profiles").
 
 ## The package
 
@@ -95,6 +95,45 @@ nobody provided (a build without the backend, or a test without `clustertest.Ins
 `SwapOpenersForTest` replaces the registry and panics outside a test binary (`testing.Testing()`, as `credentials.SwapHostStoreForTest`);
 only `clustertest.Install` and this package's tests call it. Global state: **no `t.Parallel`**.
 
+## Profiles (OC-60a, DEVDESK-875)
+
+`profile.go` checks a `Profile` before any backend sees it; the section that holds them is described in
+`configuration.md` (`kubernetes:`).
+
+- **`Profile.Validate()` / `ValidateAt(prefix)` / `ValidateContent()`** return the first fault in document order
+  as a `*ProfileError{Field, Reason, Err}` (`errors.Is(err, ErrInvalidProfile)`; a name fault also wraps the
+  `*NameError`). `Field` is the path of the field (`nodes[0].image`, `ports[1].listen_address`,
+  `mounts[0].host_path`, `api_address`), prefixed by `ValidateAt` (`FieldAt`). `Reason` is one of the fixed
+  `ReasonProfile*` sentences: a refusal never repeats the written value, since a value can be an injection into
+  a file a backend writes. `Request.Validate` applies `ValidateContent` (the audit of OC-59a): every backend
+  calls it before it starts anything.
+- **Refused:** a role other than `control-plane` and `worker`, an image that starts with `-`, holds a character
+  outside `A-Za-z0-9._/:@-` or exceeds 512 bytes, a host or node port outside 1 to 65535, a protocol outside TCP, UDP, SCTP
+  (case-insensitive, empty is TCP), a zoned listen address, a host path that is not absolute or holds a control,
+  line-separator, format (bidi override, zero width) or invalid character, a node path that does not start with `/`
+  or holds one, an API address that is valid and not a loopback address (`127.0.0.0/8` or `::1`, the IPv4-mapped form included) or that holds a zone (`Request.Validate` says it with the
+  same `ReasonProfileAPIAddress`, once). A listen address that is not loopback is **not**
+  refused.
+- **`Profile.Warnings(Checks)`** lists what a creation says next to the path and the version of the tool, in
+  document order: a node image not pinned by a `sha256:` or `sha512:` digest (the text carries the whole
+  reference), an image whose registry or repository differs from `Checks.DefaultImage` (docker.io rules: the first
+  component is a registry when it holds `.` or `:` or is `localhost`; a bare name is `docker.io/library/...`;
+  the text names the registry; nothing is compared when `DefaultImage` is empty), a node with no image unless
+  `DefaultImagePinned`, a listen address that is valid and not loopback ("... other machines on the network can
+  reach it"), and a mount for which `Checks.SensitiveMount` says why (the reason is the checker's fixed sentence).
+  `Capabilities.DefaultImage` and `DefaultImagePinned` are data a backend declares (OC-59b fills them from the
+  measurement of OC-58); `Capabilities.ProfileChecks(sensitive)` builds the `Checks`. The package imports no
+  `internal/docker`, so the router passes `docker.HostPathSensitivity` (`internal/docker/launch_mounts.go`): the S4
+  classification of `SensitiveMounts` for one path, same categories and same sentences, nothing started; on Windows every path answers one fixed Warn, "could not be verified on this platform" (seam `hostGOOS`). No sentence names the tool (the tests match the word at the word, as G10 does).
+- **For OC-59b (the backend).** An empty `listen_address` means the backend's loopback default: write `127.0.0.1` explicitly in the
+  native file (a test on the generated file), never leave the tool's own default. Generate the native file with a yaml.v3 marshaler,
+  never from a template or by concatenation: a value is data. The backend receives only a `cluster.Request` (validated by
+  `Request.Validate`), never a `config` type.
+- **For OC-63a (the confirmation).** The profile Warn (a port open to the network, a sensitive or unverified mount, an image not pinned by digest)
+  are shown in the confirmation, before any command is run.
+- **Not done here:** the consumers (`N` and its confirmation, OC-63a; the greyed `N` with the validation error,
+  OC-61a), the default profile and its digest table (OC-60b), the native-file escape hatch (OC-60c).
+
 ## `internal/cluster/clustertest`
 
 A non-test package imported by `_test.go` files only (`TestOnlyTestsImportClusterTest`).
@@ -123,8 +162,8 @@ at the word, in any letter case (`(?i)(^|[^\p{L}\p{N}_])kind([^\p{L}\p{N}_]|$)`)
 `"ki" + "nd"`. Not seen: `kindest/node`, `kindly`, `mankind`, an identifier (`jobs.Kind`), a comment, an import path, a struct tag
 (`yaml:"kind"`), a `_test.go` file. The English word *kind* (« this kind of ») is a false positive **on purpose**: rephrase, do not
 add an exception. A path that is `Required` and absent, or that holds no scanned file, fails
-(`TestVocabularyScopesAndExceptionsAreWellFormed`). Later stories add `internal/config/kubernetes.go` (OC-60a, one file: the rest of
-`internal/config` carries the `kind` YAML tag of the registries) and set `internal/ui/clusters` to `Required` (OC-62).
+(`TestVocabularyScopesAndExceptionsAreWellFormed`). `internal/config/kubernetes.go` is in the list since OC-60a (one file: the rest of
+`internal/config` carries the `kind` YAML tag of the registries); a later story sets `internal/ui/clusters` to `Required` (OC-62).
 
 One exception, `vocabularyExceptions` (key = file + function, `Sites` exact, a reason; an exception without a reason, whose code is
 gone, whose count differs or that sits outside the perimeter fails): `internal/cluster/backend.go`, `<package level>`, 1 site,
@@ -159,5 +198,5 @@ backend in `main.go` with `cluster.Provide`. A view and the router use `cluster.
 ## Still to come
 
 OC-59b (`internal/kind`: runner, classification on recorded fixtures, `List` by label, version, G4, G6, closes the name-length
-criterion after OC-58), OC-60 (the `kubernetes:` section), OC-61 (prerequisites, greyed keys), OC-62 (the view), OC-63 to OC-67 (create,
+criterion after OC-58), OC-60b and OC-60c (default profile, native file), OC-61 (prerequisites, greyed keys), OC-62 (the view), OC-63 to OC-67 (create,
 cancel, delete, kubeconfig), OC-70 (`Stopper`), OC-86 (the container list tells which containers are nodes).

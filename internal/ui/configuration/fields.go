@@ -5,10 +5,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/anthnel/devdesk/internal/config"
 	"github.com/anthnel/devdesk/internal/forge"
 	"github.com/anthnel/devdesk/internal/scan"
+	"github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/filebrowser"
 	"github.com/anthnel/devdesk/internal/ui/theme"
 )
@@ -97,6 +99,9 @@ type field struct {
 	// guard is why a checkbox refuses the value it would take, or "".
 	guard func(*config.Config, bool) string
 	fact  string // kindStatic only — read once, never written
+	// read replaces fact for a static row that shows a part of the configuration
+	// itself (the cluster rows), so a rebuilt view shows the new values.
+	read func(*config.Config) string
 
 	// path marks a text field holding a filesystem path (§3.95): its label
 	// carries theme.IconBrowse, enter on it lends the file browser, and it is
@@ -236,6 +241,26 @@ func withAuto(themes []string) []string {
 	return out
 }
 
+// maxShownBackend bounds the backend value shown: the cut of the error cluster.ValidateBackend
+// quotes it with.
+const maxShownBackend = 64
+
+// shownBackend is kubernetes.backend as the row shows it: the value a user wrote in a file, so
+// escape sequences stripped, control and format characters replaced (components.Printable) and cut
+// at 64 bytes on a rune boundary. Display only: the configuration keeps what was written.
+func shownBackend(written string) string {
+	s := components.Printable(written)
+	if len(s) <= maxShownBackend {
+		return s
+	}
+	const ellipsis = "…"
+	limit := maxShownBackend - len(ellipsis)
+	for limit > 0 && !utf8.RuneStart(s[limit]) {
+		limit--
+	}
+	return s[:limit] + ellipsis
+}
+
 // themeInUseText is the Theme in use row: the name, and the reason in
 // parentheses when there is one. Plain text (Rule 122). A view built before the
 // router resolved anything says so rather than showing an empty row.
@@ -251,6 +276,12 @@ func themeInUseText(f ThemeFacts) string {
 
 func static(label, value, hint string) field {
 	return field{Label: label, Kind: kindStatic, fact: value, hint: hint}
+}
+
+// staticFrom is a static row whose value is read from the configuration. fact holds what the
+// reader says of an empty configuration, so the row is never empty before one is read.
+func staticFrom(label string, read func(*config.Config) string, hint string) field {
+	return field{Label: label, Kind: kindStatic, fact: read(&config.Config{}), read: read, hint: hint}
 }
 
 func secret(label, value, hint string) field {
@@ -283,6 +314,9 @@ func (f field) Value(c *config.Config) string {
 	case kindToggle:
 		return strconv.FormatBool(f.Bool(c))
 	case kindStatic, kindSecret:
+		if f.read != nil {
+			return f.read(c)
+		}
 		return f.fact
 	default:
 		if f.list != nil {
@@ -511,6 +545,20 @@ func sections(themes, views []string, configPath, contextName, forgeType string,
 				integer("Proxy port", func(c *config.Config) *int { return &c.Network.ProxyPort }, config.MinProxyPort, config.MaxProxyPort,
 					"Port shared by every named route, e.g. http://api.localhost:8080"),
 			),
+		)},
+
+		// The cluster section, read-only: the backend is a scalar but the profiles are a
+		// list, edited in the file like the monitors and the registries are edited where
+		// they are consulted. The tab is named after the section it shows (`kubernetes:`).
+		{Title: "kubernetes", Fields: group("Clusters", theme.IconKubernetes,
+			staticFrom("Cluster backend", func(c *config.Config) string { return shownBackend(c.Kubernetes.EffectiveBackend()) },
+				"kubernetes.backend: the tool that runs the clusters; the default when the key is absent"),
+			staticFrom("Cluster profiles", func(c *config.Config) string {
+				if n := len(c.Kubernetes.Profiles); n > 0 {
+					return strconv.Itoa(n)
+				}
+				return "none"
+			}, "kubernetes.profiles: edited in the context file, proposed when a cluster is created"),
 		)},
 
 		// A tab of its own for two scalars. Every other tab is named after the
