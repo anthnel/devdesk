@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01RRRF14gvhwtmJX91xxhtQR",
+  "agent_id": "a0b124b78b3ba5b5a",
+  "subagent_type": "project-coder",
+  "task_description": "OC-54 coder (D sur un projet)",
+  "token_usage": {
+    "input_tokens": 32,
+    "cache_creation_tokens": 199187,
+    "cache_read_tokens": 2285466,
+    "output_tokens": 12871,
+    "api_call_count": 15
+  },
+  "started_at": "2026-11-29T20:38:56.616968486+01:00",
+  "completed_at": "2026-11-29T20:42:41.871610658+01:00"
+}
