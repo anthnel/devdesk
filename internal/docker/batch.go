@@ -52,15 +52,25 @@ var batchSteps = map[BatchVerb][]string{
 // there is "container state improper" or "is running" the container running again.
 const batchRemoveStep = "rm"
 
+// IsBatchVerb reports whether verb is one of the six a batch can apply.
+func IsBatchVerb(verb BatchVerb) bool {
+	_, ok := batchSteps[verb]
+	return ok
+}
+
 // ApplyToContainer applies verb to one container, with the batch's context. It BLOCKS for
 // the engine's grace delay on `stop` and `restart`: a caller runs it in a tea.Cmd.
 //
 // A malformed ID or a verb that is not one of the six is RemovalRefused/ReasonOther and
 // builds nothing. A cancelled context is RemovalNotProcessed with an Err that wraps
 // context.Canceled, whether it was cancelled before the call (no argv) or while the CLI
-// ran (its outcome is unknown: for a delete, a `stop` that finished and an `rm` that never
-// ran is "not processed" too). An engine that cannot be asked is RemovalRefused/ReasonOther
+// ran (its outcome is unknown). An engine that cannot be asked is RemovalRefused/ReasonOther
 // with an *UnavailableError in Err.
+//
+// A delete is a pair: once its `stop` has answered, its `rm` runs whatever the context says,
+// under a context that cannot be cancelled (it is a quick call), so a cancellation never
+// leaves a container stopped and reported "not processed". Only a `stop` cut by the
+// cancellation is "not processed", and then no `rm` follows.
 func ApplyToContainer(ctx context.Context, verb BatchVerb, id string) RemovalResult {
 	steps, ok := batchSteps[verb]
 	if !ok {
@@ -72,15 +82,16 @@ func ApplyToContainer(ctx context.Context, verb BatchVerb, id string) RemovalRes
 	if err := requireContainerID(string(verb), id); err != nil {
 		return refusedTarget(id, err)
 	}
-	for _, step := range steps {
-		if err := ctx.Err(); err != nil {
-			return notProcessed(id, err)
+	for i, step := range steps {
+		stepCtx := ctx
+		if i > 0 {
+			stepCtx = context.WithoutCancel(ctx)
 		}
-		err := mutateContext(ctx, cmdLabel(step), step, id)
+		err := mutateContext(stepCtx, cmdLabel(step), step, id)
 		if err == nil {
 			continue
 		}
-		if ctxErr := ctx.Err(); ctxErr != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil && i == 0 {
 			return notProcessed(id, ctxErr)
 		}
 		return classifyStep(id, step, err)
@@ -88,13 +99,19 @@ func ApplyToContainer(ctx context.Context, verb BatchVerb, id string) RemovalRes
 	return RemovalResult{Target: id, Status: RemovalRemoved}
 }
 
-// ApplyToContainers applies verb to each id, in order, one result per id. A refusal does
-// not stop it; a cancelled context and an engine that cannot be asked do: the targets
-// behind are RemovalNotProcessed and no argv is built for them.
+// ApplyToContainers applies verb to each id, in order, one result per distinct id: a
+// repeated ID (exact match) is applied once, at its first position. A refusal does not stop
+// it; a cancelled context and an engine that cannot be asked do: the targets behind are
+// RemovalNotProcessed and no argv is built for them.
 func ApplyToContainers(ctx context.Context, verb BatchVerb, ids []string) RemovalReport {
 	report := make(RemovalReport, 0, len(ids))
+	seen := make(map[string]bool, len(ids))
 	var halt error
 	for _, id := range ids {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
 		if halt != nil {
 			report = append(report, notProcessed(id, halt))
 			continue

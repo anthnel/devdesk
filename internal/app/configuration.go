@@ -70,12 +70,13 @@ func (a *App) handleConfigSaved(msg configuration.ConfigSavedMsg) (tea.Model, te
 // settleTheme runs the start view's deferred Init itself.
 func (a *App) rebuildViews() tea.Cmd {
 	current := a.views[command.ViewConfiguration]
+	abandoned := a.abandonBatches()
 	a.views = make(map[command.ViewType]Screen)
 	if current != nil {
 		a.setView(command.ViewConfiguration, current)
 	}
 	a.createView(a.currentView)
-	return a.requestResize()
+	return tea.Batch(a.requestResize(), abandoned)
 }
 
 // resolveSecretBackend picks up the new app.secret_backend for this context.

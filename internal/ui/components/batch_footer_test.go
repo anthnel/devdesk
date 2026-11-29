@@ -33,7 +33,7 @@ import (
 //	more than three names         `... — 'a', 'b', 'c' and 2 more could not be stopped`
 //	nothing done, some refused    same sentence, `Stopped 0 of 2 — ...`                   Error
 //	cut by the user               `Stopped 2 of 4 — cancelled, 2 not processed`           Warning
-//	engine unavailable            the fixed sentence of docker.UnavailableMessage, `2 not processed`   Error
+//	engine unavailable            the fixed sentence of docker.UnavailableMessage, `2 not processed`   Warning if one was done, else Error
 //	one container, done           `Stopped 'web'` (the OC-34 line)                        Info
 //	delete refused because it runs again   `... could not be deleted (running)`
 //
@@ -150,8 +150,10 @@ func TestBatchBilanOfAnEngineThatWentAway(t *testing.T) {
 
 			f.Batch(docker.BatchStop, report, batchNames)
 
-			if f.Level() != LevelError {
-				t.Errorf("level = %v, want Error", f.Level())
+			// Changed by the review of OC-52: one target was done, so Warning (Error only when
+			// nothing was done, see TestBatchBilanLevelFollowsWhatWasDone).
+			if f.Level() != LevelWarning {
+				t.Errorf("level = %v, want Warning", f.Level())
 			}
 			for _, want := range []string{sentence, "2 not processed"} {
 				if !strings.Contains(f.Text(), want) {
@@ -243,5 +245,39 @@ func TestBatchBilanSurvivesTheListRefresh(t *testing.T) {
 
 	if f.Text() != "Stopped 1 of 2 — 'api' could not be stopped" {
 		t.Errorf("footer = %q after the refresh, want the bilan kept", f.Text())
+	}
+}
+
+// Review of OC-52: the level follows what was done. An engine that went away after some targets
+// were done is a Warning, as a cut is; with nothing done it is an Error. A batch that did nothing
+// and failed nothing (every container already gone, for a verb that does not count that as done)
+// is not an Info: nothing happened.
+func TestBatchBilanLevelFollowsWhatWasDone(t *testing.T) {
+	away := &docker.UnavailableError{Reason: docker.EngineUnreachable, Engine: "docker"}
+	refusedAway := func(i int) docker.RemovalResult {
+		return docker.RemovalResult{Target: batchOrder[i], Status: docker.RemovalRefused, Reason: docker.ReasonOther, Err: away}
+	}
+	tests := []struct {
+		name   string
+		verb   docker.BatchVerb
+		report docker.RemovalReport
+		level  Level
+	}{
+		{"engine away after one done", docker.BatchStop, docker.RemovalReport{done(0), refusedAway(1), notProcessedAt(2, nil)}, LevelWarning},
+		{"engine away at the first", docker.BatchStop, docker.RemovalReport{refusedAway(0), notProcessedAt(1, nil)}, LevelError},
+		{"nothing done, all gone, start", docker.BatchStart, docker.RemovalReport{goneAt(0)}, LevelWarning},
+		{"nothing done, all gone, pause", docker.BatchPause, docker.RemovalReport{goneAt(0), goneAt(1)}, LevelWarning},
+		{"all gone for a stop is done", docker.BatchStop, docker.RemovalReport{goneAt(0), goneAt(1)}, LevelInfo},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var f FooterMessage
+
+			f.Batch(tt.verb, tt.report, batchNames)
+
+			if f.Level() != tt.level {
+				t.Errorf("footer = %q at %v, want level %v", f.Text(), f.Level(), tt.level)
+			}
+		})
 	}
 }

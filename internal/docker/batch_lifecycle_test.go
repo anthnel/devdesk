@@ -571,3 +571,52 @@ func TestAnUnknownErrorIsNotAnUnavailability(t *testing.T) {
 		}
 	})
 }
+
+// ── Review of OC-52 ───────────────────────────────────────────────────────────
+
+// A delete is a pair: cancelled while its `stop` is in flight, and the `stop` finished anyway,
+// the `rm` follows on the SAME target (a container left stopped and reported "not processed" is
+// worse than one deleted), and the targets behind are not processed.
+func TestACancelDuringTheStopOfADeleteLetsTheRmFollow(t *testing.T) {
+	forEachEngine(t, func(t *testing.T, _ engine.Shape) {
+		first := argvFor(BatchDelete, batchIDs[0])
+		c, ctx := installCancelOnRun(t, first[0], false, okReplies(BatchDelete, batchIDs[0])...)
+
+		report := ApplyToContainers(ctx, BatchDelete, slices.Clone(batchIDs))
+
+		if got := journal(c.stubRunner); !slices.EqualFunc(got, first, slices.Equal[[]string]) {
+			t.Fatalf("journal = %q, want stop then rm of the first target only", got)
+		}
+		wantStatuses(t, report, RemovalRemoved, RemovalNotProcessed, RemovalNotProcessed, RemovalNotProcessed)
+		if !errors.Is(report[1].Err, context.Canceled) {
+			t.Errorf("result 1 err = %v, want it to wrap context.Canceled", report[1].Err)
+		}
+	})
+}
+
+// A repeated ID (exact match) is applied once, at its first position.
+func TestARepeatedIDIsAppliedOnce(t *testing.T) {
+	forEachEngine(t, func(t *testing.T, _ engine.Shape) {
+		s := stubStrict(t, okReplies(BatchStop, batchIDs[0], batchIDs[1])...)
+
+		report := ApplyToContainers(context.Background(), BatchStop, []string{batchIDs[0], batchIDs[1], batchIDs[0]})
+
+		if len(s.calls) != 2 {
+			t.Fatalf("journal = %q, want one stop per distinct ID", journal(s))
+		}
+		wantStatuses(t, report, RemovalRemoved, RemovalRemoved)
+	})
+}
+
+func TestIsBatchVerbKnowsTheSixOnly(t *testing.T) {
+	for _, verb := range allBatchVerbs {
+		if !IsBatchVerb(verb) {
+			t.Errorf("IsBatchVerb(%q) = false", verb)
+		}
+	}
+	for _, verb := range []BatchVerb{"", "kill", "rm", "compose", "stop -f"} {
+		if IsBatchVerb(verb) {
+			t.Errorf("IsBatchVerb(%q) = true", verb)
+		}
+	}
+}

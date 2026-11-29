@@ -437,7 +437,8 @@ func TestAnEngineThatGoesAwayEndsTheBatchWithItsFixedSentence(t *testing.T) {
 
 		wantJournal(t, fake, stopJournal(ids[0], ids[1])...)
 		sentence := (&docker.UnavailableError{Reason: docker.EngineUnreachable, Engine: shape.Name}).UserMessage()
-		footerIs(t, m, sharedcomponents.LevelError, sentence, "2 not processed")
+		// One target was done before the engine went away: Warning (Error when none was).
+		footerIs(t, m, sharedcomponents.LevelWarning, sentence, "2 not processed")
 		if run := b.reg.Snapshot()[0]; run.Items[2].State != jobs.ItemSkipped || run.Items[3].State != jobs.ItemSkipped {
 			t.Errorf("registry items 2 and 3 = %q, %q, want skipped", run.Items[2].State, run.Items[3].State)
 		}

@@ -108,6 +108,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case ContainerBatchStepMsg:
 		return m.handleBatchStep(msg)
 
+	case ContainerBatchStartedMsg:
+		return m, nil // the registry already heard it (routeWork)
+
 	case PagerExitMsg:
 		// Only the shell path comes back here now. The logs pane went to the
 		// viewer, and its pager and follow went with it (sources.go).

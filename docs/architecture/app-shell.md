@@ -1199,9 +1199,10 @@ be told about, not how many targets it has.
 
 `lifecycle` (OC-52, DEVDESK-867) is a stop, start, restart, pause, resume or delete applied to several containers: one run, one item per container (the
 ID frozen at the preview, `Display` the name), started by the containers view. It is cancellable (`Kind.Cancellable`): every engine call carries the run's
-context, so `K` in `:jobs` or `esc` in the view cuts the call in flight and the targets behind are skipped. Its verb in `:jobs` is `Applying`. Each target's outcome is
-`containers.ContainerBatchStepMsg`, a `jobs.Reporter` with its own case in `App.Update` (`routeWork(command.ViewContainers, msg)`): the registry hears it before the view and the
-view hears it whatever screen is on display, so the next target starts while the user is elsewhere. See `network.md`, "Actions on several containers".
+context, so `K` in `:jobs` or `esc` in the view cuts the call in flight and the targets behind are skipped. Its verb in `:jobs` is `Applying`. Each target is announced running (`containers.ContainerBatchStartedMsg`) and its outcome is
+`containers.ContainerBatchStepMsg`, both `jobs.Reporter`s with their own case in `App.Update` (`routeWork(command.ViewContainers, msg)`): the registry hears it before the view and the
+view hears it whatever screen is on display, so the next target starts while the user is elsewhere. The three places that throw the views away (`reinitializeViews`, `rebuildViews`, `handleLogoutComplete`) call `abandonBatches` first: it cancels the unfinished `lifecycle` runs of the containers
+view, whose batch dies with the view. See `network.md`, "Actions on several containers".
 
 `index` is the one kind no view starts: the router registers the forge walk
 itself when a session opens (above). It is cancellable — the walk only reads,

@@ -195,6 +195,9 @@ func (m Model) rejoinScans() (tea.Model, tea.Cmd) {
 // an image already being scanned. The rows do not change: a scan's progress is in `:jobs`.
 func (m Model) handleScanJobsChanged(msg jobs.ChangedMsg) (tea.Model, tea.Cmd) {
 	m.jobs = msg.Runs
+	if m.batch != nil {
+		m.batch.learnRun(msg.Runs)
+	}
 	return m, nil
 }
 

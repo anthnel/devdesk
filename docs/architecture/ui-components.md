@@ -111,7 +111,7 @@ in `internal/app/footer_timer_guard_test.go` now fails a test that takes over
 `TestAMessageGetsThreeSeconds` pins the production value.
 
 **The bilan of an action on several containers (OC-52, DEVDESK-867).** `FooterMessage.Batch(verb, report, names)` is the bilan of an action on several containers: the sentence of `BatchSummary`, level Info when everything was done,
-Warning when something failed or the batch was cut with something done, Error when nothing was done or the engine went away. It arms one timer and is protected from the
+Warning when something failed, the batch was cut or the engine went away with something done (or nothing was done and nothing failed), Error when nothing was done and something failed or the engine went away. It arms one timer and is protected from the
 list refresh like a removal bilan (`ClearUnlessRemoval`). The progress while it runs is `BatchProgressLine(verb, n, total)` (`Stopping 2 of 4`), derived by the view in `status()`
 with the activity dot, never a timed message. The grammar is in `network.md`, "Actions on several containers".
 

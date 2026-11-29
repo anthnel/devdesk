@@ -51,8 +51,10 @@ func BatchSummary(verb docker.BatchVerb, report docker.RemovalReport, names map[
 
 // Batch sets the footer to the bilan of a batch and returns its expiry timer. The bilan
 // survives the list refresh the view asks for right after (ClearUnlessRemoval), like the
-// one of a removal. Everything done is Info; a failure or a cut with something done is a
-// Warning; nothing done because of a failure, or an engine that went away, is an Error.
+// one of a removal. Everything done is Info; a failure, a cut or an engine that went away with
+// something done is a Warning; with nothing done, a failure or an engine that went away is an
+// Error; nothing done and nothing failed (all already gone, for a verb that does not count it)
+// is a Warning.
 func (f *FooterMessage) Batch(verb docker.BatchVerb, report docker.RemovalReport, names map[string]string) tea.Cmd {
 	text, level := batchBilan(verb, report, names)
 	var cmd tea.Cmd
@@ -123,9 +125,13 @@ func batchBilan(verb docker.BatchVerb, report docker.RemovalReport, names map[st
 		text += " — " + strings.Join(parts, ", ")
 	}
 	switch {
-	case unavailable, len(failed) > 0 && done == 0 && !cancelled:
+	case unavailable && done == 0, len(failed) > 0 && done == 0 && !cancelled:
 		return text, LevelError
-	case len(failed) > 0 || notProcessed > 0:
+	case unavailable, len(failed) > 0, notProcessed > 0:
+		return text, LevelWarning
+	case done == 0:
+		// Nothing was done and nothing failed (every container was already gone, for a verb
+		// that does not count that as done): Info would say a thing happened.
 		return text, LevelWarning
 	}
 	return text, LevelInfo

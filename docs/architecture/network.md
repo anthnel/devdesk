@@ -1262,7 +1262,9 @@ caller sends `containers.BatchActionRequestMsg{Verb, Targets}` with a list it fr
   outside the six builds nothing (every target refused, `ErrInvalidBatchVerb`). The argv words live in one table (`batchSteps`) and go through
   `mutateContext`, so each call carries the context of the run (`dockerCmd.Ctx`) and asks for combined output. No exported function takes an argv
   (`TestNoExportedDockerFunctionTakesAnArgv`), and no exported body spells a destructive verb (G3's `TestEveryDestructiveFunctionIsCovered`).
-  The order of the ids is the order of the preview.
+  The order of the ids is the order of the preview. A repeated ID (exact match) is applied once, at its first position, so the report has one result per distinct ID.
+  **The caller must freeze FULL container IDs** (`ps --no-trunc`), not the short ones of the list: a container whose name equals another one's short ID can be resolved first by
+  the engine (DEVDESK-949). OC-53, OC-54 and OC-55 inherit this constraint; the batch validates the shape of an ID (12 to 64 lowercase hex) but cannot tell the two apart.
 - **`RemovalNotProcessed`** is the fourth status of OC-22's `RemovalReport` (no new type): the batch ended before this target's turn, or while its
   call was cut. For a lifecycle verb `RemovalRemoved` reads "done". `Err` says why: it wraps `context.Canceled` (cancelled), or is the `*UnavailableError`.
 - **Reasons.** A malformed ID is `Refused/ReasonOther` wrapping `ErrInvalidContainerID`, with no argv. "No such container" is `RemovalGone`, at `stop` or
@@ -1275,21 +1277,30 @@ caller sends `containers.BatchActionRequestMsg{Verb, Targets}` with a list it fr
   `NotProcessed`, no argv built (asking 40 more times would repeat the answer). The footer says `docker.UnavailableMessage`.
 - **Cancellation.** A cancelled context: the targets whose turn has not come are `NotProcessed` (`Err` wraps `context.Canceled`), no argv. A call cut by
   the cancellation is `NotProcessed` too (its outcome is unknown, never "done" nor "failed"); a call that finished anyway keeps its outcome. **Risk:** the CLI
-  process is killed, the daemon may still finish the action; for a delete, a `stop` done and an `rm` cut is half done, and the bilan says "not processed".
+  process is killed, the daemon may still finish the action. **A delete is a pair:** cancellation is not read between its `stop` and its `rm`; once the `stop` has answered, the `rm`
+  runs on the same target under a context that cannot be cancelled (a quick call), so a container is never left stopped and reported "not processed". Only a `stop` cut by the
+  cancellation is "not processed", and then no `rm` follows; the targets behind are not processed.
 - **Footer** (`components.BatchProgressLine`, `BatchSummary`, `(*FooterMessage).Batch`, `BatchRunLabel`; `internal/ui/components/batch_footer.go`). Words per verb:
-  Stopped/Stopping, Started/Starting, Restarted/Restarting, Paused/Pausing, Resumed/Resuming, Deleted/Deleting. Grammar, **proposed** where the story is silent:
+  Stopped/Stopping, Started/Starting, Restarted/Restarting, Paused/Pausing, Resumed/Resuming, Deleted/Deleting. Grammar, **proposed** where the story is silent (levels: Info when everything was done; Warning when something failed, was cut or the engine went away with at least one target done, or when nothing was done and nothing failed;
+  Error when nothing was done and something failed or the engine went away):
   `Stopped 4 of 4` (Info); `Stopped 3 of 4 — 'api' could not be stopped` (Warn, Error when nothing was done); beyond three names `'a', 'b', 'c' and 2 more could not
   be stopped`; `Deleted 3 of 4 — 'api' could not be deleted (running)` (the reason is said when every refusal is that one); cancelled `Stopped 2 of 4 — cancelled, 2 not
-  processed` (Warn); engine away: the fixed sentence and `N not processed` (Error); one container `Stopped 'web'` (OC-34's line). "Already gone" counts as done for stop and
-  delete (`Stopped 4 of 4 — 1 already gone`) and is only information for the others (`Started 3 of 4 — 1 already gone`). Names go through `Printable`, cut at 40 cells; never a
+  processed` (Warn); engine away: the fixed sentence and `N not processed` (Warning if a target was done, Error otherwise); one container `Stopped 'web'` (OC-34's line). "Already gone" counts as done for stop and
+  delete (`Stopped 4 of 4 — 1 already gone`) and is only information for the others (`Started 3 of 4 — 1 already gone`; `Started 0 of 1 — 1 already gone` is a Warning: nothing was done). Names go through `Printable`, cut at 40 cells; never a
   word of the engine. The bilan sets the same protection as a removal's (`ClearUnlessRemoval`).
 - **The view** (`internal/ui/containers/batch.go`). `BatchActionRequestMsg` asks the engine nothing (Rule 110) and returns one `jobs.StartMsg` (`KindLifecycle`, origin
   `ViewContainers`, one item per frozen ID, `Display` the name, `Work` and `Cancel`). One Cmd per target runs `ApplyToContainer(ctx, ...)` and answers a
   `ContainerBatchStepMsg{Batch, Index, Result}`; its `Update` starts the next target, or writes the bilan and refreshes the list after the last. `status()` derives
   `Stopping n of N` with the activity dot on every frame (`m.footer` stays empty until the bilan). `esc` while a batch runs posts `jobs.CancelMsg` for its run (found in the
   snapshot); the next step is `NotProcessed` and the view reports the rest without asking the engine. A step of another batch, or after the end, is dropped; a second request
-  while one runs is refused with a Warn (one batch at a time per view). Transitions: done or gone is `ItemDone`, refused `ItemFailed` (the `Detail` is DevDesk's word), not
-  processed `ItemSkipped`. A target stays `queued` in `:jobs` until its result arrives (a Reporter carries one transition per message). `esc` is not advertised in
+  while one runs is refused with a Warn (one batch at a time per view), and so are a verb outside the six (`This action cannot be applied to several containers`) and more than 500 targets
+  (`Too many containers for one action (max 500)`, nothing started: the registry looks a target up by walking the runs). The batch identifier is a process-wide counter, and a step is
+  accepted only when its batch, its index AND its container match, so a step still in flight for a batch of a rebuilt view is never taken for a target of the next one. The view learns
+  its run's `JobID` from the first snapshot that holds it, and `esc` cancels that run only. A target cut out from `:jobs` (`CancelItem` on a queued target) is read from the last snapshot
+  before its turn and reported not processed with no argv (a cut that reaches the registry between that read and the launch is not seen: the target runs and the registry, which has it
+  as skipped, drops its outcome). When the views are destroyed in the middle of a batch (context switch, saved configuration, logout) the router cancels the lifecycle runs of the
+  containers view (`abandonBatches`): the context is cut, the queued targets are skipped, and the target in flight reports its own outcome to the registry. Transitions: each target is announced `ItemRunning` when its call goes out (`ContainerBatchStartedMsg`, sent next to its Cmd), so a `K` leaves the one in flight to report its own outcome
+  instead of showing a deleted container as cancelled; the answer is `ItemDone` (done or gone), `ItemFailed` (the `Detail` is DevDesk's word) or `ItemSkipped` (not processed). `esc` is not advertised in
   `GetShortcuts` (no key starts a batch yet): OC-53 to OC-55 add it with their key.
 - Not recorded yet: the `No such container` answers of the five lifecycle verbs and Podman's lifecycle refusals as fixtures (DEVDESK-967).
 
