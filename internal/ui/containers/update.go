@@ -100,6 +100,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case ContainerActionMsg:
 		return m.handleContainerAction(msg)
 
+	// An action on several containers (OC-52): the request comes from OC-53, OC-54 and
+	// OC-55; each step is routed here by the router, on screen or not.
+	case BatchActionRequestMsg:
+		return m.handleBatchRequest(msg)
+
+	case ContainerBatchStepMsg:
+		return m.handleBatchStep(msg)
+
 	case PagerExitMsg:
 		// Only the shell path comes back here now. The logs pane went to the
 		// viewer, and its pager and follow went with it (sources.go).
@@ -243,6 +251,12 @@ func (m Model) handleNormalKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 	case keymap.Scan:
 		return m.scanSelectedContainerImage()
+
+	// esc stops a running batch (OC-52); with none it is the table's, as before.
+	case "esc":
+		if cmd := m.cancelBatch(); cmd != nil {
+			return m, cmd
+		}
 
 	// Inspect moved off `i`, which the dashboard needed for issues. `enter` was
 	// unbound here and is already the inspect gesture in OCI/Networks.

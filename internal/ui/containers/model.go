@@ -95,7 +95,11 @@ type Model struct {
 	// it has: the daemon is asked off the Update loop, and the footer shows the
 	// wait (status). One detection at a time.
 	shellDetecting bool
-	width, height  int
+	// batch is the action on several containers that runs, nil when none does (OC-52); batchSeq
+	// numbers them so a step of another one is dropped. Only Update writes them (Rule 110).
+	batch         *runningBatch
+	batchSeq      uint64
+	width, height int
 }
 
 // Messages

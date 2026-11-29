@@ -1251,6 +1251,48 @@ at the end of that part.
   refresh; until then `D` opens the confirmation and the engine refuses, criterion 5); the paused container keeps the confirmation (the
   behaviour of `stop` on a paused container is not probed on podman: it fails there, measured in OC-29, see "`K` per state"); the sentences of the Podman classes are still proposals; no
   versioned fixture holds the usage reads (the stubs are the probed shapes). Guards kept green: G1, G2, G3 (`destructiveComposed`), F/P, S9.
+### Actions on several containers (OC-52, DEVDESK-867)
+
+The brick OC-53 (`K` on a project), OC-54 (`D` on a project) and OC-55 (actions on the selection) reuse. **No key is added by OC-52**: a
+caller sends `containers.BatchActionRequestMsg{Verb, Targets}` with a list it froze when its preview opened (OC-22).
+
+- **`docker.ApplyToContainer(ctx, verb, id) RemovalResult`** and **`ApplyToContainers(ctx, verb, ids) RemovalReport`** (`internal/docker/batch.go`).
+  `BatchVerb` is `BatchStop`, `BatchStart`, `BatchRestart`, `BatchPause`, `BatchUnpause` (`Resume` for the user) or `BatchDelete`. The argv are bare:
+  `stop|start|restart|pause|unpause <id>`; a delete is `stop <id>` then `rm <id>` per target, never an option, never `compose` (guard G9 of OC-50). A verb
+  outside the six builds nothing (every target refused, `ErrInvalidBatchVerb`). The argv words live in one table (`batchSteps`) and go through
+  `mutateContext`, so each call carries the context of the run (`dockerCmd.Ctx`) and asks for combined output. No exported function takes an argv
+  (`TestNoExportedDockerFunctionTakesAnArgv`), and no exported body spells a destructive verb (G3's `TestEveryDestructiveFunctionIsCovered`).
+  The order of the ids is the order of the preview.
+- **`RemovalNotProcessed`** is the fourth status of OC-22's `RemovalReport` (no new type): the batch ended before this target's turn, or while its
+  call was cut. For a lifecycle verb `RemovalRemoved` reads "done". `Err` says why: it wraps `context.Canceled` (cancelled), or is the `*UnavailableError`.
+- **Reasons.** A malformed ID is `Refused/ReasonOther` wrapping `ErrInvalidContainerID`, with no argv. "No such container" is `RemovalGone`, at `stop` or
+  `rm` (read by `ClassifyRemoval`; NOT RECORDED for `stop`, `start`, `restart`, `pause`, `unpause`: DEVDESK-967 follows, DEVDESK-963 is the model). **`ClassifyRemoval`
+  reads `container state improper` as `ReasonRunning`, which is right for `rm` and WRONG for a lifecycle verb**: Podman ends every refusal of
+  `stop`, `start`, `restart`, `pause` and `unpause` with it. The reason of a lifecycle refusal is therefore `ReasonOther`, and `ReasonRunning` only comes from
+  the `rm` step of a delete (the container started again between the two). A container already in the asked state (`stop` of a stopped one) is not a
+  class: the engine answers 0. `already paused` and `is not paused` are `ReasonOther`.
+- **Engine unavailable (OC-24).** The target in flight is `Refused/ReasonOther` with the `*UnavailableError` in `Err`; every later target is
+  `NotProcessed`, no argv built (asking 40 more times would repeat the answer). The footer says `docker.UnavailableMessage`.
+- **Cancellation.** A cancelled context: the targets whose turn has not come are `NotProcessed` (`Err` wraps `context.Canceled`), no argv. A call cut by
+  the cancellation is `NotProcessed` too (its outcome is unknown, never "done" nor "failed"); a call that finished anyway keeps its outcome. **Risk:** the CLI
+  process is killed, the daemon may still finish the action; for a delete, a `stop` done and an `rm` cut is half done, and the bilan says "not processed".
+- **Footer** (`components.BatchProgressLine`, `BatchSummary`, `(*FooterMessage).Batch`, `BatchRunLabel`; `internal/ui/components/batch_footer.go`). Words per verb:
+  Stopped/Stopping, Started/Starting, Restarted/Restarting, Paused/Pausing, Resumed/Resuming, Deleted/Deleting. Grammar, **proposed** where the story is silent:
+  `Stopped 4 of 4` (Info); `Stopped 3 of 4 — 'api' could not be stopped` (Warn, Error when nothing was done); beyond three names `'a', 'b', 'c' and 2 more could not
+  be stopped`; `Deleted 3 of 4 — 'api' could not be deleted (running)` (the reason is said when every refusal is that one); cancelled `Stopped 2 of 4 — cancelled, 2 not
+  processed` (Warn); engine away: the fixed sentence and `N not processed` (Error); one container `Stopped 'web'` (OC-34's line). "Already gone" counts as done for stop and
+  delete (`Stopped 4 of 4 — 1 already gone`) and is only information for the others (`Started 3 of 4 — 1 already gone`). Names go through `Printable`, cut at 40 cells; never a
+  word of the engine. The bilan sets the same protection as a removal's (`ClearUnlessRemoval`).
+- **The view** (`internal/ui/containers/batch.go`). `BatchActionRequestMsg` asks the engine nothing (Rule 110) and returns one `jobs.StartMsg` (`KindLifecycle`, origin
+  `ViewContainers`, one item per frozen ID, `Display` the name, `Work` and `Cancel`). One Cmd per target runs `ApplyToContainer(ctx, ...)` and answers a
+  `ContainerBatchStepMsg{Batch, Index, Result}`; its `Update` starts the next target, or writes the bilan and refreshes the list after the last. `status()` derives
+  `Stopping n of N` with the activity dot on every frame (`m.footer` stays empty until the bilan). `esc` while a batch runs posts `jobs.CancelMsg` for its run (found in the
+  snapshot); the next step is `NotProcessed` and the view reports the rest without asking the engine. A step of another batch, or after the end, is dropped; a second request
+  while one runs is refused with a Warn (one batch at a time per view). Transitions: done or gone is `ItemDone`, refused `ItemFailed` (the `Detail` is DevDesk's word), not
+  processed `ItemSkipped`. A target stays `queued` in `:jobs` until its result arrives (a Reporter carries one transition per message). `esc` is not advertised in
+  `GetShortcuts` (no key starts a batch yet): OC-53 to OC-55 add it with their key.
+- Not recorded yet: the `No such container` answers of the five lifecycle verbs and Podman's lifecycle refusals as fixtures (DEVDESK-967).
+
 
 ### The Images tab says who uses an image and how old it is, and `J` leads to its containers (OC-39, DEVDESK-850)
 

@@ -110,6 +110,11 @@ in `internal/app/footer_timer_guard_test.go` now fails a test that takes over
 1.5 s).
 `TestAMessageGetsThreeSeconds` pins the production value.
 
+**The bilan of an action on several containers (OC-52, DEVDESK-867).** `FooterMessage.Batch(verb, report, names)` is the bilan of an action on several containers: the sentence of `BatchSummary`, level Info when everything was done,
+Warning when something failed or the batch was cut with something done, Error when nothing was done or the engine went away. It arms one timer and is protected from the
+list refresh like a removal bilan (`ClearUnlessRemoval`). The progress while it runs is `BatchProgressLine(verb, n, total)` (`Stopping 2 of 4`), derived by the view in `status()`
+with the activity dot, never a timed message. The grammar is in `network.md`, "Actions on several containers".
+
 **The line a successful action ends with (OC-34, DEVDESK-832, WCAG 4.1.3).**
 `FooterMessage.Succeeded(past, kind, name)` sets `<Past> '<name>'` at level Info
 (`Stopped 'web'`, `Deleted 'api'`; the text is `components.SuccessLine`, the name

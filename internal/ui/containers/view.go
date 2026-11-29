@@ -66,6 +66,9 @@ func (m Model) status() sharedcomponents.Status {
 	if m.loading && len(m.containerTable.Items()) == 0 {
 		return sharedcomponents.Status{Text: "Loading containers...", Activity: true}
 	}
+	if st, running := m.batchProgress(); running {
+		return st
+	}
 	if m.engineDown.Active() {
 		return m.engineDown.Status()
 	}

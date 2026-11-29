@@ -232,6 +232,8 @@ func TestEveryKindAnswersWhetherItCanBeCancelled(t *testing.T) {
 		KindCreate: false,
 		KindDelete: false,
 		KindIndex:  true,
+		// OC-52: the engine call carries the run's context.
+		KindLifecycle: true,
 	}
 
 	kinds := Kinds()

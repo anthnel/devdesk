@@ -730,6 +730,12 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case templates.SyncCompleteMsg:
 		return a.routeWork(command.ViewTemplates, msg)
 
+	// One target of an action on several containers (OC-52): a jobs.Reporter, routed so the
+	// registry hears it before the view, and the view whatever screen the user is on. Without
+	// this case the step would go to the screen on display and the batch would stop there.
+	case containers.ContainerBatchStepMsg:
+		return a.routeWork(command.ViewContainers, msg)
+
 	case ociresources.ImageScanStartingMsg:
 		return a.routeWork(command.ViewOCIResources, msg)
 
