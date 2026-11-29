@@ -371,7 +371,7 @@ func (m Model) openLifecycleChoice() (tea.Model, tea.Cmd) {
 	// A container that shares its Compose project with another one is offered the whole
 	// project first (OC-53); any other container gets the modal of its state.
 	if members := m.projectMembers(c); len(members) > 1 {
-		return m.openProjectScope(row, members)
+		return m.openProjectScope(row, members, false)
 	}
 	return m.openLifecycleModal(row)
 }
@@ -496,7 +496,19 @@ func (m Model) deleteSelectedContainer() (tea.Model, tea.Cmd) {
 		return m, cmd
 	}
 	c := m.getSelectedContainer()
-	target := *c
+	// A container that shares its Compose project with another one is offered the whole project
+	// first (OC-54); any other container gets the OC-25 modal of its state.
+	if members := m.projectMembers(c); len(members) > 1 {
+		if m.containerTable.IsBusy(c.ID) {
+			return m, m.footer.Warn(busyMessage)
+		}
+		return m.openProjectScope(&frozenLifecycle{container: *c}, members, true)
+	}
+	return m.openDeleteModal(*c)
+}
+
+// openDeleteModal freezes c as the target of `D` and opens the OC-25 modal about it.
+func (m Model) openDeleteModal(target docker.Container) (tea.Model, tea.Cmd) {
 	m.deleteTarget = &target
 	name := sharedcomponents.Printable(target.Name)
 	if target.State == "running" {

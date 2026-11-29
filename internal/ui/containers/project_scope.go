@@ -58,7 +58,7 @@ const (
 )
 
 // projectVerbs are the buttons of the verb modal, in order, and the batch verb each one is.
-// Pause, Resume and Kill stay per container, and Delete is OC-54's.
+// Pause, Resume and Kill stay per container, and Delete is `D`'s (OC-54, project_delete.go).
 var projectVerbs = []struct {
 	action lifecycleAction
 	verb   docker.BatchVerb
@@ -81,15 +81,19 @@ func displayCells(s string, n int) string {
 // shownProject is how a project is drawn in a modal, a button and the status.
 func shownProject(project string) string { return displayCells(project, projectDisplayCells) }
 
-// frozenProject is what `K` froze when it opened the scope modal: the members the user was
-// shown, in list order, whatever the list holds by the time they answer, and the OC-29 target of
-// the row for `This container`. Only Update writes it (Rule 110).
+// frozenProject is what `K` or `D` froze when it opened the scope modal: the members the user was
+// shown, in list order, whatever the list holds by the time they answer, and the target of the row
+// for `This container` (OC-29 for `K`, OC-25 for `D`). Only Update writes it (Rule 110).
 type frozenProject struct {
 	project string
 	members []docker.Container
 	row     *frozenLifecycle
-	// verbs is true once the scope is chosen: the modal that is open asks for the verb.
-	verbs bool
+	// confirming is true once `All N` is picked: the modal that is open is the second one, the
+	// confirmation (K: the verb to apply, D: Delete), not the scope modal.
+	confirming bool
+	// deleting is true when `D` opened the scope (OC-54): `This container` is then the OC-25
+	// deletion and `All N` asks for one confirmation, Delete, instead of a verb.
+	deleting bool
 }
 
 // allLabel is the second button of the scope modal.
@@ -174,16 +178,17 @@ func (m Model) projectMembers(c *docker.Container) []docker.Container {
 	return members
 }
 
-// openProjectScope freezes the members and the OC-29 target of the row and opens the scope
-// modal. Cancel is the default: the second choice changes several containers.
-func (m Model) openProjectScope(row *frozenLifecycle, members []docker.Container) (tea.Model, tea.Cmd) {
+// openProjectScope freezes the members and the target of the row and opens the scope modal, for
+// `K` (OC-29 target) or, with deleting, for `D` (OC-25 target). Cancel is the default: the second
+// choice changes several containers.
+func (m Model) openProjectScope(row *frozenLifecycle, members []docker.Container, deleting bool) (tea.Model, tea.Cmd) {
 	switch {
 	case m.batch != nil:
 		return m, m.footer.Warn(batchBusyMessage)
 	case m.reading != nil:
 		return m, m.footer.Warn(projectReadingNotice)
 	}
-	scope := &frozenProject{project: row.container.Project, members: members, row: row}
+	scope := &frozenProject{project: row.container.Project, members: members, row: row, deleting: deleting}
 	m.projectScope = scope
 	m.choiceModal = sharedcomponents.NewChoiceModal(
 		projectScopeTitle,
@@ -199,10 +204,16 @@ func (m Model) handleProjectChoice(msg sharedcomponents.ChoiceModalPickedMsg) (t
 	scope := m.projectScope
 	m.projectScope = nil
 	switch {
-	case scope.verbs:
+	case scope.confirming && scope.deleting:
+		return m.runProjectDelete(scope, msg.Label)
+	case scope.confirming:
 		return m.runProjectVerb(scope, msg.Label)
+	case msg.Label == thisContainerLabel && scope.deleting:
+		return m.openDeleteModal(scope.row.container)
 	case msg.Label == thisContainerLabel:
 		return m.openLifecycleModal(scope.row)
+	case msg.Label == scope.allLabel() && scope.deleting:
+		return m.openProjectDeleteConfirmation(scope)
 	case msg.Label == scope.allLabel():
 		return m.openProjectVerbs(scope)
 	}
@@ -216,7 +227,7 @@ func (m Model) openProjectVerbs(scope *frozenProject) (tea.Model, tea.Cmd) {
 	if len(scope.members) > maxBatchTargets {
 		return m, m.footer.Warn(batchTooManyMessage)
 	}
-	scope.verbs = true
+	scope.confirming = true
 	m.projectScope = scope
 	labels := make([]string, 0, len(projectVerbs))
 	for _, v := range projectVerbs {
@@ -252,12 +263,18 @@ func (m Model) runProjectVerb(scope *frozenProject, label string) (tea.Model, te
 		log.Printf("ERROR [containers] K: %q is not a project action", label)
 		return m, nil
 	}
+	return m.startProjectRead(scope, projectVerbs[i].verb)
+}
+
+// startProjectRead starts the read of the full IDs of the frozen members, for the batch verb. It is
+// the one place a project action starts: K's verbs and D's deletion share it.
+func (m Model) startProjectRead(scope *frozenProject, verb docker.BatchVerb) (tea.Model, tea.Cmd) {
 	if m.reading != nil {
 		return m, m.footer.Warn(projectReadingNotice)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), projectResolveDeadline)
 	m.reading = &projectReading{seq: projectSeq.Add(1), project: scope.project, cancel: cancel}
-	return m, resolveProjectCmd(ctx, m.reading.seq, projectVerbs[i].verb, scope.members)
+	return m, resolveProjectCmd(ctx, m.reading.seq, verb, scope.members)
 }
 
 // ProjectResolvedMsg is the answer of the read of the full IDs: the request of the batch, which
