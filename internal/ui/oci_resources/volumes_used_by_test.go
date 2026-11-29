@@ -532,3 +532,22 @@ func TestJOnAnAnonymousVolumeSendsItsFullName(t *testing.T) {
 		t.Error("VolumeLabel changed a named volume")
 	}
 }
+
+// A long name never pushes the `+N` out of the column: the name is shortened, the suffix stays.
+func TestUsedByKeepsItsSuffixWithALongName(t *testing.T) {
+	long := strings.Repeat("n", 40)
+	cell := usedByCell(volumeRow{Users: []string{"zz", long, "zy"}})
+
+	if !strings.HasSuffix(cell, " +2") {
+		t.Errorf("cell = %q, want it to end with \" +2\"", cell)
+	}
+	if w := theme.StringWidth(cell); w > usedByColumnWidth {
+		t.Errorf("cell = %q is %d columns wide, want at most %d", cell, w, usedByColumnWidth)
+	}
+	if !strings.Contains(cell, theme.Ellipsis) {
+		t.Errorf("cell = %q, want the name cut with an ellipsis", cell)
+	}
+	if got := usedByCell(volumeRow{Users: []string{long}}); got != long {
+		t.Errorf("a lone name = %q, want it whole (the table truncates it)", got)
+	}
+}

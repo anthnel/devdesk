@@ -5,6 +5,8 @@ import (
 	"slices"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/anthnel/devdesk/internal/ui/theme"
 )
 
 // noContainerMountsVolume is the Info line of a volume the usage snapshot says nobody mounts.
@@ -30,7 +32,9 @@ func VolumeLabel(name string) string { return volumePreviewLabel(name) }
 
 // usedByCell is the Used by cell of a volume: the one user's name, the first name in order
 // and how many more (`api +2`) when several mount it, and a dash when nobody does or the
-// usage is unknown (a cell cannot say more than J does).
+// usage is unknown (a cell cannot say more than J does). With several users the name is
+// shortened so that the whole cell fits usedByColumnWidth; a lone name keeps the table's
+// own truncation.
 func usedByCell(r volumeRow) string {
 	if len(r.Users) == 0 {
 		return "-"
@@ -39,7 +43,10 @@ func usedByCell(r volumeRow) string {
 	if len(r.Users) == 1 {
 		return first
 	}
-	return fmt.Sprintf("%s +%d", first, len(r.Users)-1)
+	// The suffix is what says there are more: the name gives way for it, never the other
+	// way round, so a long name cannot push `+N` out of the column.
+	suffix := fmt.Sprintf(" +%d", len(r.Users)-1)
+	return theme.TruncateWidth(first, usedByColumnWidth-theme.StringWidth(suffix)) + suffix
 }
 
 // jumpToVolumeContainers answers J on the Volumes tab from the usage snapshot the view holds,
