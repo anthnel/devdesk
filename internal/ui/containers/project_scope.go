@@ -249,8 +249,10 @@ type projectReading struct {
 	project string
 	cancel  context.CancelFunc
 	// selection is true when the read is that of a selection's targets (OC-55): the status does
-	// not name a project and the launch of the lot clears the marks.
+	// not name a project and the launch of the lot clears the marks of marked, the IDs of the
+	// frozen selection (a mark set while the IDs are read is not one of them).
 	selection bool
+	marked    []string
 }
 
 // runProjectVerb starts the action the verb modal returned: one Cmd reads the full IDs, and its
@@ -337,21 +339,28 @@ func (m *Model) takeReading(seq uint64) bool {
 // re-emitted as a message, since one queued behind a rebuilt view would reach a new Model that
 // never asked for it, with the full IDs of the old one.
 func (m Model) handleProjectResolved(msg ProjectResolvedMsg) (tea.Model, tea.Cmd) {
-	selection := m.reading != nil && m.reading.selection
+	var marked []string
+	if m.reading != nil && m.reading.selection {
+		marked = m.reading.marked
+	}
 	if !m.takeReading(msg.Seq) {
 		log.Printf("INFO [containers] project action: an answer that is no longer awaited was dropped")
 		return m, nil
 	}
 	busy := m.batch != nil
 	next, cmd := m.handleBatchRequest(msg.Request)
-	if selection {
-		next = launchedSelection(busy, next)
+	if marked != nil {
+		next = launchedSelection(busy, next, marked)
 	}
 	return next, cmd
 }
 
 // handleProjectActionFailed says why nothing ran, in DevDesk's words, and logs the cause.
 func (m Model) handleProjectActionFailed(msg ProjectActionFailedMsg) (tea.Model, tea.Cmd) {
+	failure := projectResolveFail
+	if m.reading != nil && m.reading.selection {
+		failure = selectionResolveFail
+	}
 	if !m.takeReading(msg.Seq) {
 		log.Printf("INFO [containers] project action: a failure that is no longer awaited was dropped")
 		return m, nil
@@ -360,7 +369,7 @@ func (m Model) handleProjectActionFailed(msg ProjectActionFailedMsg) (tea.Model,
 	if message, ok := docker.UnavailableMessage(msg.Err); ok {
 		return m, m.footer.Error(message)
 	}
-	return m, m.footer.Error(projectResolveFail)
+	return m, m.footer.Error(failure)
 }
 
 // cancelReading is what `esc` does while the full IDs are being read: the read is abandoned (its

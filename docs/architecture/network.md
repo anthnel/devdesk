@@ -3718,9 +3718,13 @@ tests `project_delete_*_test.go`.
   containers…` with the dot, `esc` abandons it) then `handleBatchRequest` with the applicable targets, full IDs, list order. The members are frozen when the key is pressed (a state that changes after
   or a container that left is not read again; a member the engine lost is `already gone`). More than 500 **applicable** targets: `batchTooManyMessage`, no `ps`; a lot running: `batchBusyMessage`;
   a read under way: `projectReadingNotice`.
-- **The marks are spent when the lot is launched**, in `handleProjectResolved` (`launchedSelection`, only when this answer started the batch): the header's `N selected` goes then. A cancelled modal, an
-  abandoned or failed read and every refusal leave them.
-- **A selection that cannot be read** (`MarkCount() != len(Marked())`: the engine is away, the list is empty or lost a marked row) greys `K` and `D` in the header and refuses them with
+- **The marks are spent when the lot is launched**, in `handleProjectResolved` (`launchedSelection`, only when this answer started the batch): the header's `N selected` goes then. Only the
+  marks of the frozen selection are cleared (`projectReading.marked`, `datatable.UnmarkKeys`), the skipped ones included: `Space` stays active while the IDs are read, and a mark set during the
+  read is not a target of the lot and stays. A cancelled modal, an abandoned or failed read (`Could not identify the selected containers — nothing was done, check logs`) and every refusal leave all the marks.
+- **`K` and `D` while the IDs are read.** Whatever the scope of the read (a selection or a Compose project), and whatever the marks or the row are by then (the selection may have been emptied with
+  `Space`, the row may have no project), `K` and `D` are refused first (`refuseWhileReading`): a Warn, no modal, no argv. `Already reading the containers for an action — esc cancels it` for a
+  selection read, `projectReadingNotice` for a project read.
+- **A selection that cannot be read** (`MarkCount() != len(Marked())`: it only happens with an empty or partial list, as after `SetItemsKeepingMarks` while the engine is away; `SetItems` already drops the marks of a container that left) greys `K` and `D` in the header and refuses them with
   `The selected containers cannot be read right now — nothing was done` at Warn (`selectionResolved`, one availability for the header and the handler, Rule 130). `K` is also greyed with `No action
   applies to the selected containers` when no verb applies to any member (`selectionLifecycle`); `lifecycle()` and `deletion()` read the marks first.
 - **Hidden rows.** The footer says `1 selected row hidden by the filter` (`N selected rows hidden by the filter`) for as long as a marked row is hidden by a token, a search or `z`

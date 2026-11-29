@@ -29,6 +29,8 @@ const (
 	msgSelectionNothing    = "No action applies to the selected containers"
 	msgSelectionUnresolved = "The selected containers cannot be read right now — nothing was done"
 	statusSelectionReading = "Reading the selected containers…"
+	selectionResolveFail   = "Could not identify the selected containers — nothing was done, check logs"
+	selReadingNotice       = "Already reading the containers for an action — esc cancels it"
 	selectionDeleteNote    = "Each running container is stopped just before it is deleted, one after the other. Volumes are not deleted."
 )
 
@@ -167,16 +169,26 @@ func selectionVerbs(members []docker.Container, engineName string) []lifecycleAc
 	return out
 }
 
-// refuseSelectionAction is what `K` and `D` say instead of opening a modal while an action on
-// several containers is read or runs. A pointer receiver: the Warn sets the footer of the model.
-func (m *Model) refuseSelectionAction() (tea.Cmd, bool) {
-	switch {
-	case m.batch != nil:
-		return m.footer.Warn(batchBusyMessage), true
-	case m.reading != nil:
-		return m.footer.Warn(projectReadingNotice), true
+// refuseWhileReading is what `K` and `D` say instead of opening a modal while the full IDs of an
+// action on several containers are read, whatever the scope of that read and whatever the row or
+// the marks are by now (`Space` stays active during the read). A pointer receiver: the Warn sets
+// the footer of the model.
+func (m *Model) refuseWhileReading() (tea.Cmd, bool) {
+	if m.reading == nil {
+		return nil, false
 	}
-	return nil, false
+	if m.reading.selection {
+		return m.footer.Warn(selReadingNotice), true
+	}
+	return m.footer.Warn(projectReadingNotice), true
+}
+
+// refuseSelectionAction is refuseWhileReading, and the same for a lot that runs.
+func (m *Model) refuseSelectionAction() (tea.Cmd, bool) {
+	if m.batch != nil {
+		return m.footer.Warn(batchBusyMessage), true
+	}
+	return m.refuseWhileReading()
 }
 
 // freezeSelection takes the marked containers as the list holds them now.
@@ -296,17 +308,22 @@ func (m Model) runSelection(sel *frozenSelection) (tea.Model, tea.Cmd) {
 		return m, cmd
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), projectResolveDeadline)
-	m.reading = &projectReading{seq: projectSeq.Add(1), selection: true, cancel: cancel}
+	marked := make([]string, 0, len(sel.members))
+	for _, c := range sel.members {
+		marked = append(marked, c.ID)
+	}
+	m.reading = &projectReading{seq: projectSeq.Add(1), selection: true, marked: marked, cancel: cancel}
 	return m, resolveProjectCmd(ctx, m.reading.seq, sel.verb, sel.targets)
 }
 
-// launchedSelection clears the marks once the lot of a selection is under way: it is the only
-// moment they are spent. A request the batch refused (another lot runs) leaves them.
-func launchedSelection(before bool, next tea.Model) tea.Model {
+// launchedSelection clears the marks of the frozen selection once its lot is under way: it is the
+// only moment they are spent, and a mark set since stays. A request the batch refused (another
+// lot runs) leaves them all.
+func launchedSelection(before bool, next tea.Model, marked []string) tea.Model {
 	m, ok := next.(Model)
 	if !ok || before || m.batch == nil {
 		return next
 	}
-	m.containerTable.ClearMarks()
+	m.containerTable.UnmarkKeys(marked)
 	return m
 }
