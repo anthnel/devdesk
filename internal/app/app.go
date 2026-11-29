@@ -824,6 +824,11 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case ociresources.FocusImageRequestMsg:
 		return a.handleOCIFocusImage(msg)
 
+	// ── The Containers view, opened on an image's containers ─────────────
+	// The OCI view's J is the producer (OC-39).
+	case ociresources.ContainersOfImageRequestMsg:
+		return a.handleContainersOfImage(msg)
+
 	// ── Work netdiag started (a stop on the Ports tab, DEVDESK-711) ──────
 	// Its results and ticks arrive wherever the user is.
 	case netdiag.BackgroundMsg:

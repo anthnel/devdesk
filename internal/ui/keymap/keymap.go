@@ -81,7 +81,8 @@ const (
 	Issues   = "I" // Open issues
 	Diagnose = "H" // Open network diagnostics on this target
 	// Jump took J from the free letters: it opens the selected row's related
-	// resource in the view that owns it — the image a container runs, today.
+	// resource in the view that owns it — the image a container runs, from
+	// Containers, and the containers of an image, from the OCI Images tab.
 	Jump = "J" // Jump to the related resource in its own view
 	// Copy is `Y` — yank. The letter was free even though a modal uses it
 	// for "Yes": a modal claims every key before the view sees it, so the
@@ -184,7 +185,7 @@ func IsModalKey(key string) bool {
 // again with Diagnose (§3.66): a good semantic fit for "look closer at this
 // target's network path." A letter an action has just freed up is
 // re-declared free, otherwise it stays reserved for a use that no longer
-// exists. J left with Jump (a container's image, opened in the OCI view).
+// exists. J left with Jump (a container's image, opened in the OCI view, and an image's containers, opened in the Containers view).
 var free = []string{"Q", "Z"}
 
 // Free returns the still-available uppercase letters, sorted.

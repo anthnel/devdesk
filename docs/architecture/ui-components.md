@@ -794,6 +794,13 @@ used as progress titles, and `Failed to <verb>`, which explorer, templates and
 `app/context.go` still write themselves. Their migration stories move them to
 `FailureEvent`, and the ban can be added then.
 
+### `SetScope` — a list about one thing (OC-39, DEVDESK-850)
+
+`SetScope(keep func(T) bool)` restricts the table to the items `keep` accepts; `SetScope(nil)` lifts it. While a scope is set it **replaces** the toggle filters
+(`Config.TokenMatch` is not asked) and the search still narrows it. It rebuilds and remeasures like `SetTokenActive`. `containers` uses it for the containers of one image
+(`image_scope.go`), whatever their state; the view owns the footer line that says so and ends the scope itself (`z`, a state token). The scope is a field of the model value,
+so a copy of the table keeps its own.
+
 ### The Health column and the `u` token of Containers (OC-35, DEVDESK-833)
 
 `Health` is the containers table's column right after `Image` (`columnHealth`,

@@ -406,6 +406,38 @@ func TestATokenFilterNarrowsTheList(t *testing.T) {
 	}
 }
 
+// A scope replaces the toggle filters (OC-39): what it accepts is shown whatever the tokens
+// say, and lifting it gives the tokens back.
+func TestAScopeReplacesTheTokenFilters(t *testing.T) {
+	cfg := testConfig()
+	cfg.Tokens = []components.FilterToken{{Label: "running"}}
+	cfg.TokenMatch = func(r row, active map[string]bool) bool {
+		return !active["running"] || r.State == "running"
+	}
+	m := New(cfg)
+	m.Resize(120, 10)
+	m.SetItems(fixtures())
+	m.SetTokenActive("running", true)
+
+	all := fixtures()
+	stopped := all[len(all)-1].Name // every fixture is listed; one that is not running below
+	for _, r := range all {
+		if r.State != "running" {
+			stopped = r.Name
+		}
+	}
+	m.SetScope(func(r row) bool { return r.Name == stopped })
+
+	if got := names(m.Visible()); !equal(got, []string{stopped}) {
+		t.Errorf("visible = %v under a scope, want only %q whatever the token says", got, stopped)
+	}
+
+	m.SetScope(nil)
+	if got := len(m.Visible()); got != 2 {
+		t.Errorf("%d rows after the scope was lifted, want the 2 the token shows", got)
+	}
+}
+
 // Filtering down past the cursor must not leave it pointing at nothing — the
 // clamp and the filter are the same code path for exactly this reason.
 func TestFilteringClampsTheCursorToo(t *testing.T) {

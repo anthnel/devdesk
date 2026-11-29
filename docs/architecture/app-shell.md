@@ -1078,6 +1078,14 @@ naming it again from the command line does not rebuild it
 (`TestNamingNetdiagDoesNotDropAStopInFlight`). What the stop does is in
 `network.md`, « Two-step stop ».
 
+### Containers opened on an image's containers (OC-39, DEVDESK-850)
+
+`J` on the OCI Images tab sends `ociresources.ContainersOfImageRequestMsg{Image, Names}` (`App.update` has one case, `handleContainersOfImage`,
+`internal/app/oci_containers_jump.go`). It is `handleOCIFocusImage` the other way: `switchView(ViewContainers)` first, so a view that refuses to be left keeps
+the user, the request is dropped and the Containers view is not built; then `routeToView(ViewContainers, msg)`, which holds the request until the first
+listing when the view was just built. The screen the user leaves never receives it. What the view does with it is in `network.md`, "The Images tab says who uses an image".
+Covered by `internal/app/oci_containers_jump_test.go`.
+
 ### The shell detection of `containers` (OC-04, DEVDESK-800)
 
 `T` in `containers` asks the container which shell it has in a `tea.Cmd`, and the

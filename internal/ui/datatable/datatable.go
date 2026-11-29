@@ -298,6 +298,12 @@ type Model[T any] struct {
 	// for the life of the view, and nothing on screen says why.
 	measuredOnce bool
 
+	// scope, when set, is the one condition an item has to meet: it takes the
+	// place of the toggle filters (TokenMatch), the search still narrows it. A view
+	// sets it for a list that is about one thing (the containers of one image,
+	// OC-39), whatever the toggles say.
+	scope func(T) bool
+
 	sortColumn int
 	sortDesc   bool
 	width      int
@@ -732,6 +738,15 @@ func (m *Model[T]) SetTokenActive(label string, active bool) {
 	m.Remeasure() // a toggle is a user action on a settled population
 }
 
+// SetScope restricts the table to the items keep accepts, or lifts the restriction with
+// nil. While a scope is set it replaces the toggle filters: an item the scope accepts is
+// shown whatever state the toggles are in, and the search query still narrows it.
+func (m *Model[T]) SetScope(keep func(T) bool) {
+	m.scope = keep
+	m.rebuild()
+	m.Remeasure() // a scope is a user action on a settled population
+}
+
 // IsTokenActive reports whether a toggle filter is on.
 func (m *Model[T]) IsTokenActive(label string) bool { return m.bar.IsTokenActive(label) }
 
@@ -835,7 +850,11 @@ func (m *Model[T]) filtered() []T {
 
 	out := make([]T, 0, len(m.items))
 	for _, item := range m.items {
-		if m.cfg.TokenMatch != nil && !m.cfg.TokenMatch(item, active) {
+		if m.scope != nil {
+			if !m.scope(item) {
+				continue
+			}
+		} else if m.cfg.TokenMatch != nil && !m.cfg.TokenMatch(item, active) {
 			continue
 		}
 		if query != "" && !m.matchesQuery(item, query) {

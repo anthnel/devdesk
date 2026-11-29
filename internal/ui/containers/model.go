@@ -43,7 +43,11 @@ type Model struct {
 	// engineDown is the derived state of an engine that could not be asked at all
 	// (binary absent, daemon down, socket refused; OC-24). It has no timer: status()
 	// reads it on every frame, and the first list that succeeds ends it.
-	engineDown   sharedcomponents.EngineDown
+	engineDown sharedcomponents.EngineDown
+	// imageScope is the image whose containers the list is restricted to, set by a J from
+	// the OCI Images tab (OC-39) and nil otherwise. The restriction itself lives in the
+	// table (SetScope); this is what the footer names. Only Update writes it (Rule 110).
+	imageScope   *imageScope
 	confirmModal *sharedcomponents.ConfirmModal
 	// choiceModal is K's actions for the state of the row, then Cancel. Separate from confirmModal
 	// because the two answer different messages, and one field holding either
