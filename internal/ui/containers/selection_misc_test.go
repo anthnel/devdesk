@@ -129,7 +129,7 @@ func TestComposeDecoyReachesNothingWhenAnActionOnASelectionRuns(t *testing.T) {
 		canary.AssertPresent(t, decoy.Surface())
 
 		rows := selRowsNamed("alpha", "bravo", "golf")
-		exchanges := append(verbsOnFull("restart", rows...), deleteExchanges(rows...)...)
+		exchanges := append(verbsOnFull("restart", rows...), selDeleteExchanges(rows...)...)
 		fake := installScopeWith(t, shape, psFull(rows...), exchanges...)
 		// The listing the view issues on its own is not the point; the batch reads the full IDs.
 
@@ -169,7 +169,7 @@ func TestComposeDecoyReachesNothingWhenAnActionOnASelectionRuns(t *testing.T) {
 		show(m)
 
 		var want []string
-		for _, argv := range append(journalOnFull("restart", rows...), deleteJournal(rows...)...) {
+		for _, argv := range append(journalOnFull("restart", rows...), selDeleteJournal(rows...)...) {
 			want = append(want, strings.Join(argv, " "))
 		}
 		sort.Strings(want)

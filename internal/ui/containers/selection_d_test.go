@@ -15,8 +15,8 @@ import (
 // count, Cancel by default; the running containers are stopped then deleted by FULL ID, never
 // forced (OC-22); the bilan is OC-52's and the selection is gone.
 
-// deleteJournal is `stop <id>` then `rm <id>` per target, in the order of the table (BatchDelete).
-func deleteJournal(rows ...docker.Container) [][]string {
+// selDeleteJournal is `stop <id>` then `rm <id>` per target, in the order of the table (BatchDelete).
+func selDeleteJournal(rows ...docker.Container) [][]string {
 	var out [][]string
 	for _, r := range rows {
 		out = append(out, []string{"stop", fullOf(r.ID)}, []string{"rm", fullOf(r.ID)})
@@ -24,8 +24,8 @@ func deleteJournal(rows ...docker.Container) [][]string {
 	return out
 }
 
-// deleteExchanges answers the pair of every target with success.
-func deleteExchanges(rows ...docker.Container) []fakecli.Exchange {
+// selDeleteExchanges answers the pair of every target with success.
+func selDeleteExchanges(rows ...docker.Container) []fakecli.Exchange {
 	var out []fakecli.Exchange
 	for _, r := range rows {
 		out = append(out, verbsOnFull("stop", r)...)
@@ -82,12 +82,12 @@ func TestDOnASelectionStopsThenRemovesEachByFullID(t *testing.T) {
 	marks := []string{"alpha", "charlie", "delta"}
 	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
 		rows := selRowsNamed(marks...)
-		fake := installSel(t, shape, deleteExchanges(rows...)...)
+		fake := installSel(t, shape, selDeleteExchanges(rows...)...)
 		o := &scopeOutcome{}
 
 		m := o.runDelete(t, marked(t, selModel(t), marks...))
 
-		wantJournal(t, fake, deleteJournal(rows...)...)
+		wantJournal(t, fake, selDeleteJournal(rows...)...)
 		if n := resolveCalls(fake); n != 1 {
 			t.Errorf("the full IDs were read %d times, want one", n)
 		}
@@ -108,13 +108,13 @@ func TestDOnASelectionStopsThenRemovesEachByFullID(t *testing.T) {
 func TestDDeletesTheMarkedContainerNotTheRowUnderTheCursor(t *testing.T) {
 	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
 		rows := selRowsNamed("charlie")
-		fake := installSel(t, shape, deleteExchanges(rows...)...)
+		fake := installSel(t, shape, selDeleteExchanges(rows...)...)
 		o := &scopeOutcome{}
 		m := selectNamed(t, marked(t, selModel(t), "charlie"), "alpha")
 
 		o.runDelete(t, m)
 
-		wantJournal(t, fake, deleteJournal(rows...)...)
+		wantJournal(t, fake, selDeleteJournal(rows...)...)
 	})
 }
 
@@ -124,7 +124,7 @@ func TestDPartialFailureIsTheBilanOfTheBatch(t *testing.T) {
 	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
 		rows := selRowsNamed("alpha", "bravo", "golf")
 		var exchanges []fakecli.Exchange
-		exchanges = append(exchanges, deleteExchanges(rows[0], rows[2])...)
+		exchanges = append(exchanges, selDeleteExchanges(rows[0], rows[2])...)
 		exchanges = append(exchanges, verbsOnFull("stop", rows[1])...)
 		exchanges = append(exchanges, refusedOn("rm", rows[1]))
 		fake := installSel(t, shape, exchanges...)
@@ -132,7 +132,7 @@ func TestDPartialFailureIsTheBilanOfTheBatch(t *testing.T) {
 
 		m := o.runDelete(t, marked(t, selModel(t), "alpha", "bravo", "golf"))
 
-		wantJournal(t, fake, deleteJournal(rows...)...)
+		wantJournal(t, fake, selDeleteJournal(rows...)...)
 		if text := m.footer.Text(); !strings.HasPrefix(text, "Deleted 2 of 3") || !strings.Contains(text, "'bravo'") || strings.Contains(text, "ENGINE WORDS") {
 			t.Errorf("footer = %q, want OC-52's bilan `Deleted 2 of 3 — 'bravo' could not be deleted...`", text)
 		}
