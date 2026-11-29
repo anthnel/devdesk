@@ -1,0 +1,49 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "025dc355a2d2",
+  "strategy": "manual-commit",
+  "branch": "feat/oci-43-volumes-used-by",
+  "checkpoints_count": 2,
+  "files_touched": [
+    "internal/ui/oci_resources/containers_of_volume.go",
+    "internal/ui/oci_resources/volumes_used_by_test.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/02/5dc355a2d2/0/metadata.json",
+      "transcript": "/02/5dc355a2d2/0/full.jsonl",
+      "compact_transcript": "/02/5dc355a2d2/0/transcript.jsonl",
+      "content_hash": "/02/5dc355a2d2/0/content_hash.txt",
+      "prompt": "/02/5dc355a2d2/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 18,
+    "cache_creation_tokens": 33419,
+    "cache_read_tokens": 2036860,
+    "output_tokens": 8365,
+    "api_call_count": 6,
+    "subagent_tokens": {
+      "input_tokens": 222,
+      "cache_creation_tokens": 929932,
+      "cache_read_tokens": 15206514,
+      "output_tokens": 93158,
+      "api_call_count": 108
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 38,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 6,
+      "credentialed_uri": 0,
+      "entropy": 24,
+      "key_context": 8,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
