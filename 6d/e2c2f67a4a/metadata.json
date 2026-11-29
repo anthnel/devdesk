@@ -1,0 +1,69 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "6de2c2f67a4a",
+  "strategy": "manual-commit",
+  "branch": "feat/oci-44-volume-inspect",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "docs/architecture/network.md",
+    "docs/architecture/viewer.md",
+    "internal/app/volume_inspect_routing_test.go",
+    "internal/docker/unavailable_test.go",
+    "internal/docker/volume_inspect.go",
+    "internal/docker/volume_inspect_test.go",
+    "internal/docker/volumes.go",
+    "internal/engine/engine.go",
+    "internal/ui/oci_resources/availability.go",
+    "internal/ui/oci_resources/keys.go",
+    "internal/ui/oci_resources/table.go",
+    "internal/ui/oci_resources/view.go",
+    "internal/ui/oci_resources/volume_inspect.go",
+    "internal/ui/oci_resources/volume_inspect_test.go",
+    "internal/ui/oci_resources/volume_prune_configs_test.go",
+    "internal/ui/oci_resources/volumes_created_test.go",
+    "internal/ui/viewer/canary_volume_inspect_test.go",
+    "internal/ui/viewer/mask_labels_test.go",
+    "internal/ui/viewer/model.go",
+    "internal/ui/viewer/update.go",
+    "internal/ui/viewer/view.go",
+    "internal/viewer/source.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/6d/e2c2f67a4a/0/metadata.json",
+      "transcript": "/6d/e2c2f67a4a/0/full.jsonl",
+      "compact_transcript": "/6d/e2c2f67a4a/0/transcript.jsonl",
+      "content_hash": "/6d/e2c2f67a4a/0/content_hash.txt",
+      "prompt": "/6d/e2c2f67a4a/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 0,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 0,
+    "output_tokens": 0,
+    "api_call_count": 0,
+    "subagent_tokens": {
+      "input_tokens": 80,
+      "cache_creation_tokens": 249834,
+      "cache_read_tokens": 7578639,
+      "output_tokens": 38104,
+      "api_call_count": 39
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 208,
+    "layers": {
+      "betterleaks": 88,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 86,
+      "credentialed_uri": 16,
+      "entropy": 24,
+      "key_context": 10,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
