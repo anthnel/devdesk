@@ -121,8 +121,8 @@ func TestRenderPaletteLineOrder(t *testing.T) {
 	if !strings.HasPrefix(last, "└") || !strings.HasSuffix(last, "┘") {
 		t.Errorf("last line = %q, want └ … ┘", last)
 	}
-	if !strings.Contains(last, "17 available · ▼ 9 more") {
-		t.Errorf("status rule = %q, want '17 available · ▼ 9 more'", last)
+	if !strings.Contains(last, "18 available · ▼ 10 more") {
+		t.Errorf("status rule = %q, want '18 available · ▼ 10 more'", last)
 	}
 	if r.Height != r.Rows+4 {
 		t.Errorf("Height %d != Rows+4", r.Height)
@@ -173,8 +173,8 @@ func TestRenderPaletteStatusText(t *testing.T) {
 		want string
 		not  string
 	}{
-		{"filtered count", palette("Go to", "c", matches(3), r), "3 of 17", "more"},
-		{"scrolled", func() PaletteInput { p := palette("Go to", "", allRows(), r); p.List.Offset = 9; return p }(), "▲ 9 more", "▼"},
+		{"filtered count", palette("Go to", "c", matches(3), r), "3 of 18", "more"},
+		{"scrolled", func() PaletteInput { p := palette("Go to", "", allRows(), r); p.List.Offset = 10; return p }(), "▲ 10 more", "▼"},
 		{"notice", func() PaletteInput {
 			p := palette("Go to", "zz", nil, r)
 			p.List.Notice = "Unknown command: zz"
@@ -216,8 +216,8 @@ func TestRenderPaletteReducedFrame(t *testing.T) {
 		}
 	}
 	r := Geometry(80, 14, 8, 2)
-	if got := plain(renderPalette(t, palette("Go to", "", allRows(), r), r))[2]; !strings.Contains(got, "17 available") {
-		t.Errorf("reduced rule = %q, want '17 available'", got)
+	if got := plain(renderPalette(t, palette("Go to", "", allRows(), r), r))[2]; !strings.Contains(got, "18 available") {
+		t.Errorf("reduced rule = %q, want '18 available'", got)
 	}
 	notice := palette("Go to", "x", nil, r)
 	notice.List.Notice = "Unknown command: x"
@@ -342,16 +342,16 @@ func TestFiletLabelWithNoVisibleRows(t *testing.T) {
 		in   Input
 		want string
 	}{
-		{"empty query", Input{Rows: allRows(), Total: 17, Visible: 0}, "17 available"},
-		{"filtered", Input{Rows: matches(3), Total: 17, Query: "c", Visible: 0}, "3 of 17"},
-		{"notice unchanged", Input{Rows: allRows(), Total: 17, Visible: 0, Notice: "nope"}, theme.IconWarning + " nope"},
+		{"empty query", Input{Rows: allRows(), Total: 18, Visible: 0}, "18 available"},
+		{"filtered", Input{Rows: matches(3), Total: 18, Query: "c", Visible: 0}, "3 of 18"},
+		{"notice unchanged", Input{Rows: allRows(), Total: 18, Visible: 0, Notice: "nope"}, theme.IconWarning + " nope"},
 	}
 	for _, tt := range tests {
 		if got := FiletLabel(tt.in); got != tt.want {
 			t.Errorf("%s: FiletLabel = %q, want %q", tt.name, got, tt.want)
 		}
 	}
-	if got := FiletLabel(Input{Rows: allRows(), Total: 17, Visible: 8}); got != fmt.Sprintf("17 available · ▼ %d more", 9) {
+	if got := FiletLabel(Input{Rows: allRows(), Total: 18, Visible: 8}); got != fmt.Sprintf("18 available · ▼ %d more", 10) {
 		t.Errorf("with 8 visible rows FiletLabel = %q", got)
 	}
 }

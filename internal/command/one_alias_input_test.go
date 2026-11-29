@@ -66,8 +66,8 @@ func TestGetAliasesAndFullNamesKeepEveryAlias(t *testing.T) {
 			t.Errorf("FullNames() lists the alias %q", alias)
 		}
 	}
-	if len(names) != 17 {
-		t.Errorf("FullNames() has %d names, want 17", len(names))
+	if len(names) != 18 {
+		t.Errorf("FullNames() has %d names, want 18", len(names))
 	}
 }
 

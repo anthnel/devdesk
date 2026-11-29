@@ -4,6 +4,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/anthnel/devdesk/internal/docker"
+	"github.com/anthnel/devdesk/internal/imagepull"
 	"github.com/anthnel/devdesk/internal/jobs"
 )
 
@@ -76,18 +77,29 @@ func (m Model) handleImageScanRequested(msg ImageScanRequestedMsg) (tea.Model, t
 	))
 }
 
-// handleImagePullRequested is `G` reached from an agent.
+// handleImagePullRequested is a pull asked for by name: an agent's image_pull_start, or
+// `:pull <image>` typed in ctrl+p (OC-48), which has no invocation.
 //
 // It reuses the pull the registry browser already emits, so a pull started by
-// an agent is the same run, the same spinner in the Images table and the same
-// entry in `:jobs` as one started by a key (§3.60).
+// an agent or by the command line is the same run, the same spinner in the Images
+// table and the same entry in `:jobs` as one started by a key (§3.60).
+//
+// The reference is judged by imagepull.ValidateReference before any run or argv, whoever
+// asked. Nobody waits for an answer when there is no invocation, so the refusal and
+// the second pull of one reference are told in the footer instead.
 func (m Model) handleImagePullRequested(msg ImagePullRequestedMsg) (tea.Model, tea.Cmd) {
-	if msg.Image == "" {
-		return m, jobs.Refuse(msg.Invocation, "No image named")
+	if err := imagepull.ValidateReference(msg.Image); err != nil {
+		if msg.Invocation == "" {
+			return m, m.footer.Error(err.Error())
+		}
+		return m, jobs.Refuse(msg.Invocation, err.Error())
 	}
 	// A pull names an image that is on a registry, not one this view lists, so
 	// it does not wait for the listing the way a scan does.
 	if m.pullingImage(msg.Image) {
+		if msg.Invocation == "" {
+			return m, m.footer.Warn(PullInProgressText)
+		}
 		return m, jobs.Refuse(msg.Invocation, "This image is already being pulled")
 	}
 

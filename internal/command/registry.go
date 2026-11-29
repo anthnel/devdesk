@@ -86,6 +86,7 @@ var registry = []spec{
 	{Entry{Name: "templates", Aliases: []string{"tpl"}, Description: "Repository template catalog"}, ViewTemplates, ""},
 	{Entry{Name: "workspaces", Aliases: []string{"ws", "w"}, Description: "Local repositories and their Git state"}, ViewWorkspaces, ""},
 	{Entry{Name: "context", Aliases: []string{"ctx", "c"}, Description: "Switch or list contexts", Arg: "<name>", Kind: KindAction}, "", CommandContext},
+	{Entry{Name: "pull", Description: "Pull an image, verified", Arg: "<image>", Kind: KindAction}, "", CommandPull},
 	{Entry{Name: "quit", Aliases: []string{"q"}, Description: "Exit DevDesk", Kind: KindAction}, "", CommandQuit},
 }
 

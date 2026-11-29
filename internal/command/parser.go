@@ -72,6 +72,7 @@ const (
 	CommandView    CommandType = "view"
 	CommandContext CommandType = "context"
 	CommandQuit    CommandType = "quit"
+	CommandPull    CommandType = "pull"
 	CommandUnknown CommandType = "unknown"
 )
 

@@ -88,7 +88,7 @@ func (m Model) updateSelectedImage() (tea.Model, tea.Cmd) {
 		target = img.Repository + ":" + status.Tag
 	}
 	if m.pullingImage(target) {
-		return m, m.footer.Warn("Pull already in progress")
+		return m, m.footer.Warn(PullInProgressText)
 	}
 	return m, jobs.Start(m.pullRun(target), updateImageCmd(target, img, m.pullDeps()))
 }

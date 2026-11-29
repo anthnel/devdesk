@@ -115,6 +115,9 @@ func (a *App) runCommand() (tea.Model, tea.Cmd) {
 
 	case command.CommandContext:
 		return a.runContext(cmd.Args)
+
+	case command.CommandPull:
+		return a.runPull(cmd.Args)
 	}
 
 	// Typed text that names nothing (a prefix, with no row to choose from).

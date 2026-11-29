@@ -469,7 +469,18 @@ func PullImageContext(ctx context.Context, imageName string) error {
 	if err := engineAvailable(); err != nil {
 		return err
 	}
-	return mutateContext(ctx, cmdLabel("pull"), "pull", imageName)
+	err := mutateContext(ctx, cmdLabel("pull"), "pull", imageName)
+	// A pull the context stopped (`K`) fails with the engine's "signal: killed"; say whose
+	// decision it was, so a view can tell a cancellation from a failure.
+	if err != nil && ctx.Err() != nil {
+		return fmt.Errorf("%w: %w", ctx.Err(), err)
+	}
+	// An engine that could not be asked is typed (OC-24), so the view says the fixed
+	// sentence of its class; any other failure keeps its text (OC-48).
+	if err != nil && ClassifyUnavailable(err) != UnavailabilityUnknown {
+		return readFailure(cmdLabel("pull"), err)
+	}
+	return err
 }
 
 // TagImage gives the image source the name target. A verified pull fetches a

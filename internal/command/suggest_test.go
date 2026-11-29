@@ -26,8 +26,8 @@ func names(es []Entry) []string {
 
 func TestSuggestEmptyInputListsRegistryInOrder(t *testing.T) {
 	got := NewSuggester().Suggest("")
-	if got.Total != 17 || len(got.Entries) != 17 {
-		t.Fatalf("Total=%d entries=%d, want 17/17", got.Total, len(got.Entries))
+	if got.Total != 18 || len(got.Entries) != 18 {
+		t.Fatalf("Total=%d entries=%d, want 18/18", got.Total, len(got.Entries))
 	}
 	if !slices.Equal(names(got.Entries), names(Entries())) {
 		t.Errorf("order differs from Entries(): %v", names(got.Entries))
@@ -82,8 +82,8 @@ func TestSuggestNormalizesInput(t *testing.T) {
 
 func TestSuggestNoMatch(t *testing.T) {
 	got := NewSuggester().Suggest("zz")
-	if len(got.Entries) != 0 || got.Total != 17 {
-		t.Errorf("entries=%d total=%d, want 0/17", len(got.Entries), got.Total)
+	if len(got.Entries) != 0 || got.Total != 18 {
+		t.Errorf("entries=%d total=%d, want 0/18", len(got.Entries), got.Total)
 	}
 }
 

@@ -24,8 +24,10 @@ func Repository(ref string) string {
 	}
 	host, rest := "", s
 	if first, after, ok := strings.Cut(s, "/"); ok &&
-		(strings.ContainsAny(first, ".:") || first == "localhost") {
-		host, rest = first, after
+		(strings.ContainsAny(first, ".:") || strings.EqualFold(first, "localhost")) {
+		// A host name is case-insensitive and a rule's pattern is not: GHCR.IO/org/img
+		// must meet the rule written for ghcr.io. The path keeps its case.
+		host, rest = strings.ToLower(first), after
 	}
 	if host == "" || host == "docker.io" || host == "index.docker.io" {
 		host = "docker.io"
