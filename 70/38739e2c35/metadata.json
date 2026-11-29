@@ -1,0 +1,66 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "7038739e2c35",
+  "strategy": "manual-commit",
+  "branch": "fix/ci-test-weight",
+  "checkpoints_count": 11,
+  "files_touched": [
+    ".github/scripts/slowest-tests.sh",
+    ".github/workflows/ci.yml",
+    "internal/agentusage/bymodel_test.go",
+    "internal/agentusage/caps_test.go",
+    "internal/agentusage/hardening_activity_test.go",
+    "internal/agentusage/incremental_review_test.go",
+    "internal/agentusage/incremental_test.go",
+    "internal/agentusage/limits.go",
+    "internal/agentusage/table_activity_test.go",
+    "internal/app/pull_complete_relay_test.go",
+    "internal/ui/configuration/model_test.go",
+    "internal/ui/containers/containers_test.go",
+    "internal/ui/containers/greyed_keys_test.go",
+    "internal/ui/netdiag/netdiag_test.go",
+    "internal/ui/oci_resources/ociresources_test.go",
+    "internal/ui/security/details_change_state_test.go",
+    "internal/ui/security/fixgroup_level_test.go",
+    "internal/ui/testutil/mise_ci_guard_test.go",
+    "mise.toml"
+  ],
+  "sessions": [
+    {
+      "metadata": "/70/38739e2c35/0/metadata.json",
+      "transcript": "/70/38739e2c35/0/full.jsonl",
+      "compact_transcript": "/70/38739e2c35/0/transcript.jsonl",
+      "content_hash": "/70/38739e2c35/0/content_hash.txt",
+      "prompt": "/70/38739e2c35/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 81,
+    "cache_creation_tokens": 682362,
+    "cache_read_tokens": 18571434,
+    "output_tokens": 35782,
+    "api_call_count": 30,
+    "subagent_tokens": {
+      "input_tokens": 472,
+      "cache_creation_tokens": 2326070,
+      "cache_read_tokens": 42502298,
+      "output_tokens": 230897,
+      "api_call_count": 219
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 299,
+    "layers": {
+      "betterleaks": 99,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 160,
+      "credentialed_uri": 24,
+      "entropy": 24,
+      "key_context": 16,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
