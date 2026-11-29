@@ -65,7 +65,8 @@ interfaces, probed by type assertion like `FooterView`:
 | `Timestamped` | `t` | `logsSource` |
 | `Followable` | `F` | `logsSource` |
 | `Pageable` | `V` | `logsSource` |
-| `Maskable` | `m` | `inspectSource` (containers), `imageInspectSource` (oci_resources) |
+| `Maskable` | `m` | `inspectSource` (containers), `imageInspectSource` (oci_resources), `volumeInspectSource` (OC-44) |
+| `MaskLabeled` | the words of the header and footer of `m` | `volumeInspectSource` |
 
 One method each on purpose: `HeaderView`'s warning is about a view supplying two
 of four and satisfying none in silence — a one-method interface has no
@@ -136,6 +137,14 @@ bad entry is logged and the matcher still carries the defaults).
   `internal/ui/viewer/update.go`.
 - **Limit.** The rule is by name, so a secret under an ordinary name is shown
   and `KEYBOARD_LAYOUT` is hidden: the footer says so every time.
+- **A volume inspect is Maskable too (OC-44, DEVDESK-855).** `volumeInspectSource`
+  (`internal/ui/oci_resources/volume_inspect.go`) hides the values of the sensitive
+  entries of `Options` and of the sensitive `name=value` pieces of its `o` option, with
+  the same matcher and the same `********`; see `network.md`, "`enter` on a volume".
+  It also implements the optional `viewer.MaskLabeled`: header `Options masked (N)` /
+  `Options revealed (N)` and footer `N option values masked — ...` instead of `Env` and
+  `environment values`; a source without it keeps the OC-13 wording. The viewer's help has a
+  paragraph of its own in `Masked values`.
 
 **`F` follows in the pane, and `Followable` returns an interval rather than a
 command.** It used to return an `*exec.Cmd` run through `tea.ExecProcess`, on

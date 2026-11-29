@@ -514,6 +514,7 @@ func (m Model) GetShortcuts() shortcut.Shortcuts {
 		)
 	case tabVolumes:
 		base = append(base,
+			shortcut.Shortcut{Key: "enter", Description: "Inspect", Disabled: !m.volumeInspect().Enabled()},
 			shortcut.Shortcut{Key: keymap.New, Description: "New volume"},
 			shortcut.Shortcut{Key: keymap.Delete, Description: "Remove", Disabled: !m.volumeDelete().Enabled()},
 			shortcut.Shortcut{Key: keymap.Jump, Description: "Go to containers", Disabled: !m.volumeJump().Enabled()},
@@ -669,6 +670,7 @@ func (m Model) GetHelpContent() help.Content {
 			{Key: keymap.Prune + " (Images)", Description: "Remove the dangling images (no tag). The engine is asked which containers were created from each (if it cannot say, nothing is removed) and those are left out; the confirmation lists the rest and removes exactly those, one by one, never forced, so an image that gets used meanwhile is reported as not removed; the footer then says what went (`Removed 2 images (up to 150.3 MB)`, the size being an upper bound of the space the removed images held); nothing to remove says `Nothing to prune` and opens no confirmation"},
 			{Key: keymap.Prune + " (Networks)", Description: "Prune all unused networks (with confirmation)"},
 			{Key: keymap.Prune + " (Volumes)", Description: "Remove the volumes no container uses, stopped containers included. The engine is asked which containers use which volume first (if it cannot say, nothing is removed); the confirmation lists the volumes, marks an anonymous one (64 hexadecimal digits) by its first 12 digits and `(anonymous)`, says `Their data cannot be recovered.`, and removes exactly those by their full names, one by one, never forced; the footer says what went (`Removed 3 volumes`), or `Nothing to prune`"},
+			{Key: "enter (Volumes)", Description: "Inspect the selected volume: its `volume inspect` JSON opens in the document viewer (the viewer's esc comes back to the Volumes tab). The values of its sensitive options are masked — the entries of Options whose name looks like a secret, and the same kind of name=value pieces of the o option, as a CIFS volume's password — and the viewer's m reveals them"},
 			{Key: "enter (Networks)", Description: "Inspect the selected network — shows connected containers with IP and MAC addresses"},
 			{Key: "N (Networks)", Description: "Create a new network"},
 			{Key: "N (Volumes)", Description: "Create a new volume"},
@@ -720,7 +722,7 @@ func (m Model) GetHelpContent() help.Content {
 			},
 			{
 				Title: "Volumes Tab",
-				Body:  "Lists " + engTitle + " volumes (Name, Driver, Used by, Mountpoint). Used by names the containers, stopped ones included, that mount the volume: the name of the only one, or the first name in alphabetical order and how many more (`api +2`); a dash means no container does or the engine could not say yet, and J tells which. Used by and Mountpoint give way on a narrow terminal. Press J to see the containers that mount the selected volume, N to create a new volume, D to remove the selected one, P to remove the volumes no container uses (the list is shown first, an anonymous volume is marked as such, their data cannot be recovered, and only the listed volumes are removed).",
+				Body:  "Lists " + engTitle + " volumes (Name, Driver, Used by, Created, Mountpoint). Used by names the containers, stopped ones included, that mount the volume: the name of the only one, or the first name in alphabetical order and how many more (`api +2`); a dash means no container does or the engine could not say yet, and J tells which. Created is how long ago the volume was created; a dash when the engine gave no date, which is always the case under Docker, whose volume list has none (Podman gives it). Mountpoint, Created and Used by give way on a narrow terminal, in that order. Press Enter to inspect the selected volume: the engine's JSON opens in the viewer with the values of its sensitive options masked. Press J to see the containers that mount the selected volume, N to create a new volume, D to remove the selected one, P to remove the volumes no container uses (the list is shown first, an anonymous volume is marked as such, their data cannot be recovered, and only the listed volumes are removed).",
 			},
 			{
 				Title: "Registries Tab",
