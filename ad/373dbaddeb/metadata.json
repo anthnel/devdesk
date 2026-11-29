@@ -1,0 +1,76 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "ad373dbaddeb",
+  "strategy": "manual-commit",
+  "branch": "feat/oci-46-containers-scan-image",
+  "checkpoints_count": 2,
+  "files_touched": [
+    "docs/architecture/app-shell.md",
+    "docs/architecture/network.md",
+    "docs/architecture/scanning.md",
+    "docs/architecture/ui-components.md",
+    "internal/app/app.go",
+    "internal/app/containers_scan.go",
+    "internal/app/containers_scan_routing_test.go",
+    "internal/docker/images.go",
+    "internal/ui/containers/containers_test.go",
+    "internal/ui/containers/greyed_keys_test.go",
+    "internal/ui/containers/health_test.go",
+    "internal/ui/containers/help_keys_test.go",
+    "internal/ui/containers/image_scan.go",
+    "internal/ui/containers/image_updates_test.go",
+    "internal/ui/containers/model.go",
+    "internal/ui/containers/ports_test.go",
+    "internal/ui/containers/scan_columns_test.go",
+    "internal/ui/containers/scan_key_test.go",
+    "internal/ui/containers/scan_support_test.go",
+    "internal/ui/containers/update.go",
+    "internal/ui/containers/update_test.go",
+    "internal/ui/containers/view.go",
+    "internal/ui/oci_resources/availability.go",
+    "internal/ui/oci_resources/commands.go",
+    "internal/ui/oci_resources/container_scan.go",
+    "internal/ui/oci_resources/container_scan_test.go",
+    "internal/ui/oci_resources/images.go",
+    "internal/ui/oci_resources/mcp.go",
+    "internal/ui/oci_resources/update.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/ad/373dbaddeb/0/metadata.json",
+      "transcript": "/ad/373dbaddeb/0/full.jsonl",
+      "compact_transcript": "/ad/373dbaddeb/0/transcript.jsonl",
+      "content_hash": "/ad/373dbaddeb/0/content_hash.txt",
+      "prompt": "/ad/373dbaddeb/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 0,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 0,
+    "output_tokens": 0,
+    "api_call_count": 0,
+    "subagent_tokens": {
+      "input_tokens": 62,
+      "cache_creation_tokens": 145090,
+      "cache_read_tokens": 3256552,
+      "output_tokens": 16564,
+      "api_call_count": 31
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 11,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 6,
+      "credentialed_uri": 0,
+      "entropy": 0,
+      "key_context": 5,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
