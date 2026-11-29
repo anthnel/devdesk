@@ -20,7 +20,7 @@ import (
 const (
 	projectDeleteTitle   = "Delete Compose Project"
 	projectDeleteAction  = "Delete"
-	projectDeleteNote    = "Running containers are stopped first."
+	projectDeleteNote    = "Each running container is stopped just before it is deleted, one after the other."
 	projectDeleteVolumes = "Volumes are not deleted."
 )
 
@@ -38,7 +38,7 @@ func (m Model) openProjectDeleteConfirmation(scope *frozenProject) (tea.Model, t
 	if len(scope.members) > maxBatchTargets {
 		return m, m.footer.Warn(batchTooManyMessage)
 	}
-	scope.verbs = true
+	scope.confirming = true
 	m.projectScope = scope
 	m.choiceModal = sharedcomponents.NewChoiceModal(
 		projectDeleteTitle,

@@ -3686,7 +3686,7 @@ tests `project_delete_*_test.go`.
 
 - **`This container`** is the OC-25 path on the row the scope froze (`openDeleteModal`): `Stop and delete` for a `running` row, the plain confirmation otherwise, the short ID of the list, no full-ID read, no batch.
 - **`All N`** opens ONE confirmation (`projectDeleteTitle`): a `ChoiceModal` whose only action is `Delete`, Cancel by default. It names the project (cut at 14 cells), the count and the members in list order, up
-  to 20 (`verbNamesShown`) then `and N more`, and says in two sentences that running containers are stopped first and that volumes are not deleted. It offers no Stop, Restart, Start, Pause or Kill and carries
+  to 20 (`verbNamesShown`) then `and N more`, and says in two sentences that each running container is stopped just before it is deleted, one after the other, and that volumes are not deleted. It offers no Stop, Restart, Start, Pause or Kill and carries
   no `projectNamesNote` (it is about three verbs and would be false here: every member is deleted, the unlisted ones too). More than 500 members: `batchTooManyMessage`, nothing asked.
 - **`Delete`** calls `startProjectRead(scope, docker.BatchDelete)`, the read of OC-53 unchanged (numbered, `esc` abandons it, fail closed), then `handleBatchRequest` runs ONE batch over the frozen members in
   list order: `stop <64 hex>` then `rm <64 hex>` per member (OC-52, `docker.BatchDelete`), a stopped member included (its `stop` is a no-op of the engine). No option (`-f`, `--force`, `-v`, `--volumes`), no

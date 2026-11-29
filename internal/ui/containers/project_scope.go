@@ -81,15 +81,16 @@ func displayCells(s string, n int) string {
 // shownProject is how a project is drawn in a modal, a button and the status.
 func shownProject(project string) string { return displayCells(project, projectDisplayCells) }
 
-// frozenProject is what `K` froze when it opened the scope modal: the members the user was
-// shown, in list order, whatever the list holds by the time they answer, and the OC-29 target of
-// the row for `This container`. Only Update writes it (Rule 110).
+// frozenProject is what `K` or `D` froze when it opened the scope modal: the members the user was
+// shown, in list order, whatever the list holds by the time they answer, and the target of the row
+// for `This container` (OC-29 for `K`, OC-25 for `D`). Only Update writes it (Rule 110).
 type frozenProject struct {
 	project string
 	members []docker.Container
 	row     *frozenLifecycle
-	// verbs is true once the scope is chosen: the modal that is open asks for the verb.
-	verbs bool
+	// confirming is true once `All N` is picked: the modal that is open is the second one, the
+	// confirmation (K: the verb to apply, D: Delete), not the scope modal.
+	confirming bool
 	// deleting is true when `D` opened the scope (OC-54): `This container` is then the OC-25
 	// deletion and `All N` asks for one confirmation, Delete, instead of a verb.
 	deleting bool
@@ -203,9 +204,9 @@ func (m Model) handleProjectChoice(msg sharedcomponents.ChoiceModalPickedMsg) (t
 	scope := m.projectScope
 	m.projectScope = nil
 	switch {
-	case scope.verbs && scope.deleting:
+	case scope.confirming && scope.deleting:
 		return m.runProjectDelete(scope, msg.Label)
-	case scope.verbs:
+	case scope.confirming:
 		return m.runProjectVerb(scope, msg.Label)
 	case msg.Label == thisContainerLabel && scope.deleting:
 		return m.openDeleteModal(scope.row.container)
@@ -226,7 +227,7 @@ func (m Model) openProjectVerbs(scope *frozenProject) (tea.Model, tea.Cmd) {
 	if len(scope.members) > maxBatchTargets {
 		return m, m.footer.Warn(batchTooManyMessage)
 	}
-	scope.verbs = true
+	scope.confirming = true
 	m.projectScope = scope
 	labels := make([]string, 0, len(projectVerbs))
 	for _, v := range projectVerbs {
