@@ -1,0 +1,63 @@
+package cluster
+
+import (
+	"slices"
+
+	"github.com/anthnel/devdesk/internal/wslenv"
+)
+
+// Platform is a platform a backend may run on.
+type Platform string
+
+const (
+	PlatformLinux   Platform = "linux"
+	PlatformWSL2    Platform = "wsl2"
+	PlatformWSL1    Platform = "wsl1"
+	PlatformDarwin  Platform = "darwin"
+	PlatformWindows Platform = "windows"
+	PlatformOther   Platform = "other"
+)
+
+// CurrentPlatform maps runtime.GOOS and the WSL generation.
+func CurrentPlatform(goos string, wsl wslenv.Kind) Platform {
+	switch goos {
+	case "linux":
+		switch wsl {
+		case wslenv.KindWSL2:
+			return PlatformWSL2
+		case wslenv.KindWSL1:
+			return PlatformWSL1
+		}
+		return PlatformLinux
+	case "darwin":
+		return PlatformDarwin
+	case "windows":
+		return PlatformWindows
+	}
+	return PlatformOther
+}
+
+// Operation is something a backend does.
+type Operation string
+
+const (
+	OpDetect Operation = "detect"
+	OpList   Operation = "list"
+	OpCreate Operation = "create"
+	OpDelete Operation = "delete"
+	OpStop   Operation = "stop"
+	OpStart  Operation = "start"
+)
+
+// Capabilities says what a backend supports.
+type Capabilities struct {
+	Platforms      []Platform
+	Operations     []Operation
+	TestedVersions []string
+}
+
+// RunsOn reports whether the backend runs on p.
+func (c Capabilities) RunsOn(p Platform) bool { return slices.Contains(c.Platforms, p) }
+
+// Supports reports whether the backend does op.
+func (c Capabilities) Supports(op Operation) bool { return slices.Contains(c.Operations, op) }

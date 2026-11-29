@@ -1,0 +1,215 @@
+package cluster
+
+import (
+	"context"
+	"errors"
+	"strings"
+
+	"github.com/anthnel/devdesk/internal/logredact"
+)
+
+// Class is the class of a failure of a backend.
+type Class int
+
+const (
+	ClassUnknown            Class = iota
+	ClassToolNotFound             // no cluster tool on PATH
+	ClassEngineUnavailable        // the tool could not reach the container engine
+	ClassRootlessDelegation       // rootless engine without CPU delegation
+	ClassNameTaken
+	ClassPortTaken
+	ClassImagePull
+	ClassTimeout // the cluster did not become ready, or the caller's deadline passed
+)
+
+// String is the log words of the class, never the tool's name.
+func (c Class) String() string {
+	switch c {
+	case ClassToolNotFound:
+		return "tool not found"
+	case ClassEngineUnavailable:
+		return "engine unavailable"
+	case ClassRootlessDelegation:
+		return "rootless delegation"
+	case ClassNameTaken:
+		return "name taken"
+	case ClassPortTaken:
+		return "port taken"
+	case ClassImagePull:
+		return "image pull"
+	case ClassTimeout:
+		return "timeout"
+	}
+	return "unknown"
+}
+
+// Sentinels matched by errors.Is, one per class but ClassUnknown.
+var (
+	ErrToolNotFound       = errors.New("cluster tool not found")
+	ErrEngineUnavailable  = errors.New("cluster engine unavailable")
+	ErrRootlessDelegation = errors.New("cluster rootless delegation missing")
+	ErrNameTaken          = errors.New("cluster name taken")
+	ErrPortTaken          = errors.New("cluster port taken")
+	ErrImagePull          = errors.New("cluster node image pull failed")
+	ErrTimeout            = errors.New("cluster not ready in time")
+)
+
+// sentinels maps a class to its errors.Is target.
+var sentinels = map[Class]error{
+	ClassToolNotFound:       ErrToolNotFound,
+	ClassEngineUnavailable:  ErrEngineUnavailable,
+	ClassRootlessDelegation: ErrRootlessDelegation,
+	ClassNameTaken:          ErrNameTaken,
+	ClassPortTaken:          ErrPortTaken,
+	ClassImagePull:          ErrImagePull,
+	ClassTimeout:            ErrTimeout,
+}
+
+// UI sentences, US English, fixed.
+const (
+	MsgToolNotFound       = "No cluster tool found on this machine"
+	MsgRootlessDelegation = "The container engine cannot run a cluster as a regular user (CPU limits are not delegated)"
+	MsgPortTaken          = "A port the cluster needs is already in use"
+	MsgImagePull          = "The node image could not be pulled"
+	MsgTimeout            = "The cluster did not become ready in time"
+	MsgFailed             = "The cluster operation failed — check logs"
+
+	// MsgEngineUnavailable is the sentence of ClassEngineUnavailable when the chain holds
+	// no sentence of the engine layer to relay: no word of the tool, none of the engine.
+	MsgEngineUnavailable = "The container engine could not be reached — check logs"
+
+	// msgNameTakenAnonymous says the same as NameTakenMessage for an error that
+	// carries no name.
+	msgNameTakenAnonymous = "A cluster with this name already exists"
+)
+
+// NameTakenMessage is the sentence for a name already in use.
+func NameTakenMessage(n Name) string {
+	return "A cluster named '" + n.String() + "' already exists"
+}
+
+// Error is a classified failure of a backend. Error() is fixed ("cluster <op>
+// failed: <class words>"); the words of the tool are in LogText() only.
+type Error struct {
+	Class Class
+	Op    Operation
+	Name  Name // zero when the operation names no cluster (detect, list)
+	cause string
+	err   error
+}
+
+// NewError is how a backend builds one: cause is the text of the tool that decided
+// the class (its first non-empty line is kept); NewError redacts it
+// (logredact.Line), so a backend cannot forget. err is the error it wraps, reachable
+// through Unwrap (an *exec.ExitError in production).
+func NewError(class Class, op Operation, name Name, cause string, err error) *Error {
+	return &Error{Class: class, Op: op, Name: name, cause: logredact.Line(firstLine(cause)), err: err}
+}
+
+// firstLine returns the first non-empty line of text, trimmed.
+func firstLine(text string) string {
+	for line := range strings.Lines(text) {
+		if line = strings.TrimSpace(line); line != "" {
+			return line
+		}
+	}
+	return ""
+}
+
+// Error is fixed: the operation and the class words, nothing of the tool's text.
+func (e *Error) Error() string {
+	return "cluster " + string(e.Op) + " failed: " + e.Class.String()
+}
+
+// LogText is Error() plus the redacted cause, when there is one.
+func (e *Error) LogText() string {
+	if e.cause == "" {
+		return e.Error()
+	}
+	return e.Error() + ": " + e.cause
+}
+
+// UserMessage is the fixed sentence of the class. An unreachable engine relays the
+// sentence of the engine layer when the wrapped chain carries one (a
+// *docker.UnavailableError), without this package importing it.
+func (e *Error) UserMessage() string {
+	switch e.Class {
+	case ClassToolNotFound:
+		return MsgToolNotFound
+	case ClassRootlessDelegation:
+		return MsgRootlessDelegation
+	case ClassNameTaken:
+		if e.Name.IsZero() {
+			return msgNameTakenAnonymous
+		}
+		return NameTakenMessage(e.Name)
+	case ClassPortTaken:
+		return MsgPortTaken
+	case ClassImagePull:
+		return MsgImagePull
+	case ClassTimeout:
+		return MsgTimeout
+	case ClassEngineUnavailable:
+		var relay interface{ UserMessage() string }
+		if errors.As(e.err, &relay) {
+			if msg := relay.UserMessage(); msg != "" {
+				return msg
+			}
+		}
+		return MsgEngineUnavailable
+	}
+	return MsgFailed
+}
+
+// Unwrap returns the error the backend wrapped.
+func (e *Error) Unwrap() error { return e.err }
+
+// Is matches the sentinel of the class.
+func (e *Error) Is(target error) bool {
+	sentinel, ok := sentinels[e.Class]
+	return ok && target == sentinel
+}
+
+// UserMessage is the sentence a view shows for err: the sentence of a *Error in the
+// chain; "" for a cancellation (the caller says "Cancelled"); the timeout sentence
+// for a deadline; MsgFailed for anything else.
+func UserMessage(err error) string {
+	var classified *Error
+	switch {
+	case err == nil:
+		return ""
+	case errors.As(err, &classified):
+		return classified.UserMessage()
+	case errors.Is(err, context.Canceled):
+		return ""
+	case ClassOf(err) == ClassTimeout:
+		return MsgTimeout
+	}
+	return MsgFailed
+}
+
+// LogText is the log text of err: LogText() of the first error in the chain that
+// has one, else err.Error() with its URLs reduced.
+func LogText(err error) string {
+	if err == nil {
+		return ""
+	}
+	var logged interface{ LogText() string }
+	if errors.As(err, &logged) {
+		return logged.LogText()
+	}
+	return logredact.URLs(err.Error())
+}
+
+// ClassOf returns the class of a *Error in the chain, ClassTimeout for a deadline
+// of the caller, ClassUnknown otherwise (a cancellation is no failure).
+func ClassOf(err error) Class {
+	var classified *Error
+	switch {
+	case errors.As(err, &classified):
+		return classified.Class
+	case errors.Is(err, context.DeadlineExceeded):
+		return ClassTimeout
+	}
+	return ClassUnknown
+}
