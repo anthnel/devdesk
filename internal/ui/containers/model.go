@@ -42,6 +42,9 @@ type Model struct {
 	unfocused bool
 	// footer is the one line of transient state below the viewport (Rule 128).
 	footer sharedcomponents.FooterMessage
+	// markTipShown is true once Space has said that the pause is in K (OC-56): once per life of
+	// the model, so a context switch, which builds the views again, may show it again.
+	markTipShown bool
 	// engineDown is the derived state of an engine that could not be asked at all
 	// (binary absent, daemon down, socket refused; OC-24). It has no timer: status()
 	// reads it on every frame, and the first list that succeeds ends it.
@@ -177,10 +180,17 @@ type ShellWindowOpenedMsg struct {
 	Err error
 }
 
+// markTip is what the first Space says: a user who pressed it to pause learns where the pause
+// went (OC-56). Proposed wording.
+const markTip = "Space marks rows — pause is in K"
+
 // columnIndicator indexes containerColumns. Only the ones something else refers
 // to are named; the sort cycle walks them by position.
 const (
 	columnIndicator = iota
+	// columnMark is the Space mark (OC-56), right after the activity column, which stays the
+	// first one (Rule 125).
+	columnMark
 	columnName
 	columnImage
 )
@@ -252,6 +262,7 @@ func containerColumns(status func(docker.Container) imageupdate.Status, scanOf s
 
 	head := []datatable.Column[docker.Container]{
 		datatable.IndicatorColumn(observedState, restIcon, restStyle),
+		datatable.MarkColumn[docker.Container](),
 		{
 			Title: "Name", Sizing: datatable.SizingContent, MinWidth: 14, Flex: 2,
 			Cell:   func(c docker.Container) string { return c.Name },
@@ -596,6 +607,8 @@ func New(cfg *config.Config) Model {
 			// The ID rather than the name: an action is issued against the ID,
 			// and two containers can carry the same name across a recreate.
 			Key: func(c docker.Container) string { return c.ID },
+			// Space marks the row (OC-56); the pause is a button of K.
+			Marking: true,
 		}),
 		loading: true,
 	}

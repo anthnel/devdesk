@@ -124,7 +124,7 @@ func TestTheFooterOfAnIdleRowAddsTheProgressOfABusyOne(t *testing.T) {
 func TestTwoBusyRowsAndPruningAreProgress(t *testing.T) {
 	m := busyVia(t, "stop")
 	m = selectNamed(t, m, "pau1")
-	m, _ = step(t, m, testutil.Key(" ")) // resume
+	m, _ = pressK(t, m, "Resume")
 	if len(m.containerTable.BusyLabels()) != 2 {
 		t.Fatalf("expected 2 busy rows, got %v", m.containerTable.BusyLabels())
 	}

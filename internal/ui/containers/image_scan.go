@@ -187,7 +187,7 @@ func (m Model) handleImageScanFinished(msg ociresources.ImageScanFinishedMsg) (t
 // rejoinScans joins the cache to the containers again and rebuilds the rows.
 func (m Model) rejoinScans() (tea.Model, tea.Cmd) {
 	m.scans.rebuild()
-	m.containerTable.SetItems(m.containerTable.Items())
+	m.containerTable.Refresh()
 	return m, nil
 }
 

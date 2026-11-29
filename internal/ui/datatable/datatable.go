@@ -32,6 +32,7 @@ import (
 
 	"github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/indicator"
+	"github.com/anthnel/devdesk/internal/ui/keymap"
 	"github.com/anthnel/devdesk/internal/ui/theme"
 )
 
@@ -152,6 +153,9 @@ type Column[T any] struct {
 	// included. Nothing can check that — it is an arbitrary closure — so it is
 	// stated here rather than tested.
 	Cell func(T) string
+	// Mark makes this the mark column (OC-56): its text is MarkGlyph for a marked row and nothing
+	// for the others, whatever Cell says. Only MarkColumn sets it.
+	Mark bool
 	// Style colours the cell after it has been measured and truncated, which is
 	// the only order in which colour is safe (see render.go). Nil leaves the
 	// cell in the table's own colours.
@@ -236,6 +240,12 @@ type Config[T any] struct {
 	// Keying on identity rather than a flag on the row is also what survives the
 	// periodic refresh, which replaces the items while an action is running.
 	Key func(T) string
+	// Marking switches the Space marks on (OC-56): Space marks the row under the cursor, again
+	// unmarks it, and esc clears every mark. Off by default: a table that does not set it never
+	// reacts to Space, and its other keys do not change. It needs Key, like the busy set: a mark is
+	// held on the identity of an item, which is what lets it follow the item through a sort, a
+	// filter and a refresh. The marks are shown by a MarkColumn, which the view declares.
+	Marking bool
 	// SelectedStyles returns the table styles to use while the given item is
 	// under the cursor — that is the only thing bubbles/table can vary per
 	// selection, and it is what containers and security each re-derived by
@@ -282,6 +292,9 @@ type Model[T any] struct {
 	// hidden marks the columns taken out of the layout by SetColumnHidden. It
 	// is nil until the first call.
 	hidden []bool
+	// marks is the set of Keys marked with Space (Config.Marking). Held here for the same reason
+	// as busy: one answer, IsMarked, serves the rendering and the actions a view builds on it.
+	marks map[string]struct{}
 
 	// natural is the widest text each column produces over the visible rows,
 	// header included. rebuild refreshes it because it is already walking every
@@ -352,6 +365,23 @@ func New[T any](cfg Config[T]) Model[T] {
 // being left pointing past the end — bubbles/table's SetRows does not clamp, and
 // the stale cursor is invisible until the user presses a key.
 func (m *Model[T]) SetItems(items []T) {
+	m.pruneMarks(items)
+	m.setItems(items)
+}
+
+// SetItemsKeepingMarks is SetItems for a list that says nothing about the items that were
+// marked, such as the empty one a view shows while its source cannot be asked: the marks stay,
+// and the next SetItems drops the ones whose item is gone (OC-56). MarkCount still counts them,
+// MarkedKeys and Marked return what Items() holds.
+func (m *Model[T]) SetItemsKeepingMarks(items []T) { m.setItems(items) }
+
+// Refresh builds the rows again from the items already held, for a view whose cell sources changed
+// (a scan joined, an update checked) or whose filters were dropped. It never touches the marks,
+// which only a new list (SetItems) prunes; with the items gone (SetItemsKeepingMarks(nil)) a
+// SetItems(Items()) would have forgotten them.
+func (m *Model[T]) Refresh() { m.setItems(m.items) }
+
+func (m *Model[T]) setItems(items []T) {
 	m.items = items
 	m.rebuild()
 	// The one measurement this package takes on its own initiative. Every other
@@ -631,6 +661,12 @@ func (m *Model[T]) Update(msg tea.Msg) tea.Cmd {
 		return m.bar.ActivateSearch()
 	case ".":
 		m.CycleSort()
+	case keymap.Space:
+		// Only a table that asked for marking reacts: for any other, Space is not its key.
+		m.toggleMark()
+	case "esc":
+		// With nothing marked esc is not this table's: the view keeps what it did with it.
+		m.ClearMarks()
 	// No bare letter is navigation (§3.26). The vim aliases h/j/k/l/g/G are
 	// gone application-wide: home/end already covered g/G, and keeping j/k
 	// alone would leave the one exception that makes the rule unverifiable.
@@ -771,7 +807,7 @@ func (m *Model[T]) rebuild() {
 	for i, item := range m.visible {
 		cells := make(table.Row, len(m.cfg.Columns))
 		for j, c := range m.cfg.Columns {
-			cells[j] = c.Cell(item)
+			cells[j] = m.cellText(c, item)
 			if w := lipgloss.Width(cells[j]); w > m.natural[j] {
 				m.natural[j] = w
 			}

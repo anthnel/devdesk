@@ -164,15 +164,10 @@ func (m Model) lifecycle() shortcut.Availability {
 	return shortcut.Availability{}
 }
 
-// The reasons of `T`, `Space` and the keys that act on a row (OC-31, DEVDESK-829), written once
+// The reason of `T` and the keys that act on a row (OC-31, DEVDESK-829), written once
 // so the header, the footer and the tests cannot drift apart (Rule 130, Rule 129: English US).
-// reasonShellNeedsRunning is the sentence the criterion fixes; reasonPauseNeedsRunning is
-// PROPOSED wording (the criterion only says that the pause needs a running container), to be
-// confirmed by the product owner.
-const (
-	reasonShellNeedsRunning = "Shell needs a running container"
-	reasonPauseNeedsRunning = "Pause needs a running container"
-)
+// reasonShellNeedsRunning is the sentence the criterion fixes.
+const reasonShellNeedsRunning = "Shell needs a running container"
 
 // shell is `T`'s availability for the selected row, read by GetShortcuts and by the `T` handler
 // (one computation, Rule 130). A shell opens in a running container only. A detection already
@@ -188,23 +183,9 @@ func (m Model) shell() shortcut.Availability {
 	return shortcut.Availability{}
 }
 
-// pause is `Space`'s availability for the selected row, read by GetShortcuts and by the `Space`
-// handler. It pauses a running container and resumes a paused one: the two states where `K`
-// offers Pause or Resume. A row with an action already running is NOT a cause (busyMessage).
-func (m Model) pause() shortcut.Availability {
-	c := m.getSelectedContainer()
-	if c == nil {
-		return shortcut.Unavailable(reasonNoContainer)
-	}
-	if c.State != "running" && c.State != "paused" {
-		return shortcut.Unavailable(reasonPauseNeedsRunning)
-	}
-	return shortcut.Availability{}
-}
-
-// needsRow is the availability of `D`, `L`, `J` and `enter`: they act on the selected row, in
-// whatever state it is (the logs and the inspect of a stopped container stay readable), and
-// say so when there is none.
+// needsRow is the availability of `Space`, `D`, `L`, `J` and `enter`: they act on the selected
+// row, in whatever state it is (a mark has no precondition, and the logs and the inspect of a
+// stopped container stay readable), and say so when there is none.
 func (m Model) needsRow() shortcut.Availability {
 	if m.getSelectedContainer() == nil {
 		return shortcut.Unavailable(reasonNoContainer)
