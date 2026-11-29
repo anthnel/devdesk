@@ -38,6 +38,8 @@ func (m Model) handleImagesKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.deleteSelectedImage()
 	case keymap.Jump:
 		return m.jumpToContainers()
+	case "right":
+		return m.openLayers()
 	// The filters change nothing on the engine (OC-40): the list already holds every
 	// image and the usage snapshot says who uses what.
 	case "u":

@@ -82,6 +82,11 @@ type Model struct {
 	updates    imageupdate.Tracker
 	imageTable datatable.Model[imageRow]
 	loading    bool
+	// layers is the Layers level of the Images tab, open or not (OC-41); layersGen numbers
+	// the openings, so the answer of a read for a level closed since is dropped. Both are
+	// set in Update only (Rule 110).
+	layers    layersLevel
+	layersGen uint64
 	// Networks tab
 
 	networkTable datatable.Model[docker.Network]

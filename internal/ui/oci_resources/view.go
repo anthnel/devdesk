@@ -49,7 +49,7 @@ func (m Model) GetFooterHeight() int {
 		return 2 + filterExtra // empty line + info line + optional filter bar
 	}
 	filterExtra := 0
-	if m.activeTab == tabImages {
+	if m.activeTab == tabImages && !m.layers.open {
 		filterExtra = m.imageTable.FilterBar().ExtraHeight()
 	}
 	if m.launchForm == nil && m.resourceForm == nil && m.registryForm == nil &&
@@ -80,7 +80,7 @@ func (m Model) RenderFooter(width int) string {
 		return theme.EmptyLineBg(width) + "\n" + infoLine
 	}
 	var parts []string
-	if bar := m.imageTable.FilterBar(); m.activeTab == tabImages && bar.IsVisible() {
+	if bar := m.imageTable.FilterBar(); m.activeTab == tabImages && !m.layers.open && bar.IsVisible() {
 		parts = append(parts, bar.View())
 	}
 	if crumb := m.renderRegistryBreadcrumb(width); crumb != "" {
@@ -112,6 +112,10 @@ func (m Model) engineDownOfActiveTab() sharedcomponents.EngineDown {
 // for that tab's list (OC-24), then the selected image's own activity
 // composed with the running action or the batch progress. None has a timer.
 func (m Model) status() sharedcomponents.Status {
+	// The Layers level is a screen of its own: its state is what the footer says.
+	if m.layers.open {
+		return m.layers.status()
+	}
 	// The load of an empty table stays first: a ctrl+r answers with the dot, then
 	// the engine state comes back with the list that failed again (OC-24). The
 	// table is empty while the engine is down, so the load is never hidden, and
@@ -221,6 +225,9 @@ func (m Model) loadingLabel() (string, bool) {
 // browser's search, or the network inspection. WantsBlink reads it, in the
 // same priority order as formStatus.
 func (m Model) footerLoading() bool {
+	if m.layers.open {
+		return m.layers.loading
+	}
 	if !m.formMode() {
 		_, ok := m.loadingLabel()
 		return ok
@@ -287,6 +294,9 @@ func (m Model) GetTitle() string {
 	if m.networkInspectForm != nil {
 		return base + " " + theme.IconChevronRight + " Network Inspect"
 	}
+	if m.layers.open {
+		return base + " " + theme.IconChevronRight + " " + m.layerTitle()
+	}
 	return base
 }
 
@@ -313,6 +323,11 @@ func (m Model) GetHeaderInfo(_ string) []shortcut.HeaderInfo {
 	if m.networkInspectForm != nil {
 		return []shortcut.HeaderInfo{
 			{Key: "Containers", Value: fmt.Sprintf("%d", len(m.networkInspectForm.containers)), Style: theme.HeaderValueStyle},
+		}
+	}
+	if m.layers.open {
+		return []shortcut.HeaderInfo{
+			{Key: "Layers", Value: fmt.Sprintf("%d", len(m.layers.layers)), Style: theme.HeaderValueStyle},
 		}
 	}
 	switch m.activeTab {
@@ -460,6 +475,10 @@ func (m Model) GetShortcuts() shortcut.Shortcuts {
 		}
 	}
 
+	if m.layers.open {
+		return m.layerShortcuts()
+	}
+
 	base := []shortcut.Shortcut{
 		{Key: "tab", Description: "Switch tab"},
 	}
@@ -477,6 +496,7 @@ func (m Model) GetShortcuts() shortcut.Shortcuts {
 			shortcut.Shortcut{Key: keymap.Scan, Description: "Scan", Disabled: !m.imageScan().Enabled()},
 			shortcut.Shortcut{Key: keymap.Delete, Description: "Delete", Disabled: !m.imageDelete().Enabled()},
 			shortcut.Shortcut{Key: keymap.Jump, Description: "Go to containers", Disabled: !m.imageJump().Enabled()},
+			shortcut.Shortcut{Key: "→", Description: "Show layers", Disabled: !m.layersOpen().Enabled()},
 			shortcut.Shortcut{Key: keymap.Get, Description: "Update image", Disabled: !m.imageUpdateAction().Enabled()},
 			shortcut.Shortcut{Key: keymap.Browser, Description: "Browse registries"},
 			shortcut.Shortcut{Key: keymap.ScanAll, Description: "Scan all"},
@@ -604,6 +624,9 @@ func (m Model) renderRegistriesView() string {
 // genuinely empty, or filtered down to nothing — stays a table too (Rule 139):
 // its header and no rows, with the count in GetHeaderInfo's "Images" field.
 func (m Model) renderImagesView() string {
+	if m.layers.open {
+		return m.layers.table.View()
+	}
 	return m.imageTable.View()
 }
 
@@ -635,6 +658,9 @@ func (m Model) GetHelpContent() help.Content {
 			{Key: "A (Images)", Description: "Scan every image. The confirmation carries a checkbox to purge the cached results first — unchecked, only what has never been scanned is scanned"},
 			{Key: keymap.Delete + " (Images, Networks, Volumes)", Description: "Delete the selected image, network or volume, with a confirmation that names it and removes exactly it, never forced. When a container uses it, stopped ones included, the key is greyed and the footer names the containers (Cannot delete nginx:1.27: used by api, web — delete them first); that is known from a snapshot read with the lists, so pressing it asks the engine nothing. When the removal worked the footer says Deleted 'name'. If the snapshot could not be read the key stays active and the engine's own refusal is reported. A network is checked again just before it is removed, because the engine does not refuse a network a stopped container is attached to"},
 			{Key: keymap.Jump + " (Images)", Description: "Open the Containers view on the containers created from the selected image, stopped ones included (the Used column counts them). It is read from the snapshot taken with the lists, so pressing it asks the engine nothing: when no container uses the image the footer says so and the view stays; when the snapshot could not be read the footer says so, never that nobody uses the image. z in the Containers view ends the filter"},
+			{Key: "→ (Images)", Description: "Open the layers of the selected image: one row per layer of its history, newest first, with its size, its age and the instruction that made it. The history is read once, when the level opens, and not again until you leave and come back. A row with no tag opens too, titled with its short ID. The key is greyed, with its reason in the footer, when there is no image to open (no row, or the placeholder of a pull still under way)"},
+			{Key: "← / esc (Layers)", Description: "Go back to the Images list, with the cursor where it was"},
+			{Key: "m (Layers)", Description: "Reveal the masked values of the instructions, or mask them again. The reveal ends when you leave the level. Greyed while the layers load and when nothing is masked"},
 			{Key: "u (Images)", Description: "Toggle the unused images: those no container, stopped ones included, was created from, read from the snapshot taken with the lists, so it asks the engine nothing. Cumulative with d (either one shows). With no snapshot (not read yet, or the read failed) it shows no image and the footer says so, since nothing is known to be unused"},
 			{Key: "d (Images)", Description: "Toggle the dangling images: those with no repository and no tag, used or not. Cumulative with u"},
 			{Key: "z (Images)", Description: "Reset the filters: turns u and d off and drops the search"},
@@ -676,6 +702,7 @@ func (m Model) GetHelpContent() help.Content {
 			{
 				Title: "Images Tab",
 				Body: "Shows all local " + engTitle + " images with disk usage, content size, and CVE scan results.\n" +
+					"Press → to open the layers of the selected image (see Image Layers).\n" +
 					"Used: how many containers, stopped ones included, were created from the image; a dash means the engine could not say yet, which is not a zero. Created: how long ago the image was built; a dash when the engine gave no date. Both are the first columns dropped on a narrow terminal. A row with no name or tag (<none>) is dimmed. Press J to see the containers of the selected image.\n" +
 					"While u or d is on, the header adds Reclaimable: the content size of the unused images shown, each counted once. It is an upper bound, since layers are shared with images that stay, so removing them may free less; it is absent when the usage is unknown or when the size of a counted image could not be read, and 0 B when nothing shown is unused.\n" +
 					"Update: an arrow when the image's registry has something newer — a later patch tag on the same line (node:20.11.1 → 20.11.4), or new content behind the same tag (the arrow alone — a new build: latest, a codename, or a tag rebuilt in place). Only pulled images are asked; the registries are asked in the background when the list loads, and each answer is kept 6 hours. G updates it: it pulls the newer image and removes the one it replaces, and refuses while any container — running or stopped — uses that image, naming them in the footer. A pull done any other way clears the arrow too. Otherwise the cell says why there is none, with an icon: a check mark (up to date), an hourglass (the registry has not answered yet), a question mark in a circle (it did not answer — see the logs), a hammer (built or loaded here, never sent to a registry).\n" +
@@ -703,6 +730,12 @@ func (m Model) GetHelpContent() help.Content {
 			{
 				Title: "Registry Browser",
 				Body:  registryBrowserHelpBody(m.browserSearchEnabled()),
+			},
+			{
+				Title: "Image Layers",
+				Body: "Opened with → on an image of the Images tab: the history of the image, one row per layer, newest first, as " + engTitle + " reports it. Size is the layer's own (a dash when the engine did not say, which is not a zero), Created is its age, Created by is the instruction that made it. The history is read once for each opening, and the table keeps the engine's order; esc or ← goes back.\n" +
+					"The values of the sensitive variables an ENV, an ARG or the |N prefix of a RUN assigns are hidden behind ********, with the same rules as the container inspect: the built-in name patterns plus containers.sensitive_env of the context. The mask has one length whatever the secret's. A value with spaces that is not quoted is hidden up to the next assignment, so a harmless word after it may be hidden too, and a harmless variable whose name looks sensitive (KEYBOARD_LAYOUT) is hidden as well.\n" +
+					"Masking can miss secrets: only those assignments are read. A secret written inside the text of a RUN, such as a curl header or an export, is shown as it is, so the footer says so for as long as the level is open. Press m to reveal the values, and again to hide them; leaving the level hides them again.",
 			},
 			{
 				Title: "Image Signatures",

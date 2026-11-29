@@ -95,6 +95,11 @@ type Templates struct {
 	ImageRepoDigests string
 	// ImageExposedPorts reads an image's EXPOSE declarations as JSON.
 	ImageExposedPorts string
+	// ImageHistory reads the layers of one image, one line each, newest first:
+	// ID, CreatedAt, Size (bytes, with --human=false) and CreatedBy, tab-separated
+	// (OC-41). Read with --no-trunc --human=false. Not recorded yet (DEVDESK-962):
+	// the placeholders come from the documentation of both engines.
+	ImageHistory string
 	// NetworkLS lists networks: id, name, driver, scope, created.
 	NetworkLS string
 	// VolumeLS lists volumes: name, driver, mountpoint.
@@ -142,6 +147,7 @@ var dockerTemplates = Templates{
 	ImageInspect:      "{{.ID}}\t{{.Size}}\t{{json .RepoDigests}}",
 	ImageRepoDigests:  "{{json .RepoDigests}}",
 	ImageExposedPorts: "{{json .Config.ExposedPorts}}",
+	ImageHistory:      "{{.ID}}\t{{.CreatedAt}}\t{{.Size}}\t{{.CreatedBy}}",
 	NetworkLS:         "{{.ID}}\t{{.Name}}\t{{.Driver}}\t{{.Scope}}\t{{.CreatedAt}}",
 	VolumeLS:          "{{.Name}}\t{{.Driver}}\t{{.Mountpoint}}",
 	SystemDF:          "{{.Type}}\t{{.TotalCount}}\t{{.Size}}\t{{.Reclaimable}}",
@@ -168,8 +174,10 @@ var dockerTemplates = Templates{
 //   - SystemDF: podman's template-formatted row exposes Total, not the
 //     TotalCount its own `--format json` uses for the same count.
 //
-// The other nine outputs were checked against the same podman and matched
-// dockerTemplates exactly, so they are not copied here.
+// The other outputs, ImageHistory apart, were checked against the same podman and
+// matched dockerTemplates exactly, so they are not copied here. ImageHistory reads
+// the placeholders podman documents (.ID, .CreatedAt, .Size, .CreatedBy) and was
+// not measured (DEVDESK-962).
 var podmanTemplates = func() Templates {
 	t := dockerTemplates
 	t.Info = "{{.Host.CPUs}}\t{{.Host.MemTotal}}"

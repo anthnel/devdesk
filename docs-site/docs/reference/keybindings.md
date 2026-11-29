@@ -102,7 +102,7 @@ WSL1), and the footer gives the reason.
 Lowercase letters never modify anything; they're local and can repeat
 across views. Examples: `r`/`p`/`s`/`t`/`z` in Containers are cumulative
 state filters; `c`/`h`/`m`/`l` in Security are cumulative severity filters, and `p` on the Misconfigurations tab hides the Kubernetes findings that the profile in `scan.pss_profile` does not require (greyed while that setting is `all`) and `g` on the CVE and Misconfigurations tabs groups the list by fix, one row per cause (a package, or a file and a rule), and back (a display toggle: the findings table, its filter and its search stay as they are);
-`t`/`u`/`l`/`e`/`n`/`z` in Network Diagnostics filter protocol/state (Ports tab); `u`/`d`/`z` on the Images tab of OCI Resources show the unused and the dangling images (cumulative) and reset them; `g` in
+`t`/`u`/`l`/`e`/`n`/`z` in Network Diagnostics filter protocol/state (Ports tab); `u`/`d`/`z` on the Images tab of OCI Resources show the unused and the dangling images (cumulative) and reset them, and `m` on the Layers level of an image (`→` on an image) reveals the masked values of its instructions and masks them again; `g` in
 Workspaces opens fuzzy-find navigation (jump to any directory under the
 workspaces root by typing part of its path; `tab` in the prompt switches
 between fuzzy and exact matching; the forge explorer has the same prompt), the same letter the document

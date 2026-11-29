@@ -63,7 +63,11 @@ func (m Model) imageDelete() shortcut.Availability {
 // The placeholder row of a pull whose image is not local yet has no ID to look the users up
 // by, so it is greyed with its reason. A scan under way or a usage that is not known greys
 // nothing (the key then says why in the footer), since J only reads (OC-39).
-func (m Model) imageJump() shortcut.Availability {
+func (m Model) imageJump() shortcut.Availability { return m.imageLocal() }
+
+// imageLocal reports whether the selected row is a local image: a row, and an ID behind it.
+// J and → both lead from it (OC-39, OC-41).
+func (m Model) imageLocal() shortcut.Availability {
 	img := m.getSelectedImage()
 	switch {
 	case img == nil:
