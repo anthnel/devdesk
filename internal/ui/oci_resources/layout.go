@@ -18,6 +18,7 @@ func (m *Model) resize(width, height int) {
 
 	if m.launchForm != nil {
 		m.launchForm.SetWidth(width - 2)
+		m.launchForm.SetHeight(height)
 	}
 	if m.mountPending != nil {
 		// Wrapped again for the new width; the focus is back on Cancel, the safe side.

@@ -89,6 +89,13 @@ type LaunchForm struct {
 	envRestored          bool // the field was filled from the cache, which keeps names only (OC-17)
 	volInput             textinput.Model
 	userInput            textinput.Model // --user UID:GID or username (optional)
+	memoryInput          textinput.Model // --memory (OC-47)
+	cpusInput            textinput.Model // --cpus (OC-47)
+	workdirInput         textinput.Model // --workdir (OC-47)
+	restartIdx           int             // index into restartPolicies; 0 is "no", which asks the engine for nothing
+	optionReadOnly       bool            // --read-only
+	optionDropCaps       bool            // --cap-drop ALL
+	optionNoNewPrivs     bool            // --security-opt no-new-privileges
 	networks             []string        // available Docker network names
 	networkIdx           int             // index into networks
 	optionRemove         bool            // --rm: remove container on exit
@@ -104,7 +111,12 @@ type LaunchForm struct {
 	checkSeq             int              // the answer of the check this sequence number started is the one that counts
 	occupancy            *launchOccupancy // the reading the last answer carried; nil before a submit and after the next one starts
 	width                int              // viewport content width for two-column layout
+	height               int              // lines the router leaves the form; 0 draws the whole form
+	top                  int              // first form line shown when the form is taller than height
 }
+
+// restartPolicies is the closed list the Restart field cycles through, `no` first.
+var restartPolicies = docker.RestartPolicies()
 
 // NewLaunchForm creates a launch form pre-filled with exposed ports and available networks.
 // exposedPorts is a slice of "port/protocol" strings, e.g. ["80/tcp", "443/tcp"].
@@ -123,6 +135,9 @@ func NewLaunchForm(imageName string, exposedPorts []string, networks []docker.Ne
 	volInput := newInput("myvolume:/app/data")
 	userInput := newInput("1000:1000 or username (optional)")
 	extraPortsInput := newInput("8080:8080, 9090:9090")
+	memoryInput := newInput("512m (optional)")
+	cpusInput := newInput("1.5 (optional)")
+	workdirInput := newInput("/app (optional)")
 
 	// Build port entries from image EXPOSE specs — all enabled by default
 	var ports []portEntry
@@ -168,6 +183,9 @@ func NewLaunchForm(imageName string, exposedPorts []string, networks []docker.Ne
 		envInput:        envInput,
 		volInput:        volInput,
 		userInput:       userInput,
+		memoryInput:     memoryInput,
+		cpusInput:       cpusInput,
+		workdirInput:    workdirInput,
 		networks:        netNames,
 		optionDetach:    true, // default: run in background
 		width:           width,
@@ -202,7 +220,26 @@ func (f *LaunchForm) ToCacheEntry() cache.LaunchOptionsEntry {
 		Detach:       f.optionDetach,
 		Interactive:  f.optionInteractiveTTY,
 		PortMappings: portMappings,
+
+		Restart:             f.cachedRestart(),
+		Memory:              strings.TrimSpace(f.memoryInput.Value()),
+		CPUs:                strings.TrimSpace(f.cpusInput.Value()),
+		WorkDir:             strings.TrimSpace(f.workdirInput.Value()),
+		ReadOnly:            f.optionReadOnly,
+		DropAllCapabilities: f.optionDropCaps,
+		NoNewPrivileges:     f.optionNoNewPrivs,
 	}
+}
+
+// selectedRestart returns the restart policy the cycle field holds.
+func (f *LaunchForm) selectedRestart() string { return restartPolicies[f.restartIdx] }
+
+// cachedRestart is the policy the cache keeps: empty for `no`, the default.
+func (f *LaunchForm) cachedRestart() string {
+	if f.restartIdx == 0 {
+		return ""
+	}
+	return f.selectedRestart()
 }
 
 // ApplyCached pre-fills the form fields from a cached launch options entry.
@@ -220,6 +257,14 @@ func (f *LaunchForm) ApplyCached(entry cache.LaunchOptionsEntry) {
 	f.optionRemove = entry.Remove
 	f.optionDetach = entry.Detach
 	f.optionInteractiveTTY = entry.Interactive
+	f.memoryInput.SetValue(entry.Memory)
+	f.cpusInput.SetValue(entry.CPUs)
+	f.workdirInput.SetValue(entry.WorkDir)
+	f.optionReadOnly = entry.ReadOnly
+	f.optionDropCaps = entry.DropAllCapabilities
+	f.optionNoNewPrivs = entry.NoNewPrivileges
+	// The file is the user's to edit: a policy outside the closed list is dropped.
+	f.restartIdx = max(slices.Index(restartPolicies, entry.Restart), 0)
 
 	// Apply cached network selection by name
 	if entry.Network != "" {
@@ -250,6 +295,13 @@ func (f *LaunchForm) SetWidth(w int) {
 	f.resizeInputs()
 }
 
+// SetHeight tells the form how many lines the router leaves it. A form taller than
+// that shows a window that follows the focus; 0 draws it whole.
+func (f *LaunchForm) SetHeight(h int) {
+	f.height = h
+	f.followFocus()
+}
+
 func (f *LaunchForm) resizeInputs() {
 	// In two-column mode the left column is 55% of width; inputs sit below their label with 2-char indent.
 	inputWidth := f.width - 4
@@ -263,10 +315,14 @@ func (f *LaunchForm) resizeInputs() {
 	f.volInput.SetWidth(inputWidth)
 	f.userInput.SetWidth(inputWidth)
 	f.extraPortsInput.SetWidth(inputWidth)
+	f.memoryInput.SetWidth(inputWidth)
+	f.cpusInput.SetWidth(inputWidth)
+	f.workdirInput.SetWidth(inputWidth)
 }
 
 // Field indices follow the visual render order:
-// 0:name  1:entrypoint  2:env  3:volumes  4:user  5:network  6..6+n-1:ports  6+n:extraPorts  6+n+1..+3:options  6+n+4:submit
+// 0:name  1:entrypoint  2:env  3:volumes  4:user  5:network  6..6+n-1:ports  6+n:extraPorts  6+n+1..+3:options
+// 6+n+4:restart  6+n+5:memory  6+n+6:cpus  6+n+7:working dir  6+n+8..+10:hardening  6+n+11:submit
 const firstPortFieldOffset = 6
 
 func (f *LaunchForm) fieldEntrypoint() int        { return 1 }
@@ -279,15 +335,28 @@ func (f *LaunchForm) fieldExtraPorts() int        { return firstPortFieldOffset 
 func (f *LaunchForm) fieldOptionRemove() int      { return firstPortFieldOffset + len(f.ports) + 1 }
 func (f *LaunchForm) fieldOptionDetach() int      { return firstPortFieldOffset + len(f.ports) + 2 }
 func (f *LaunchForm) fieldOptionInteractive() int { return firstPortFieldOffset + len(f.ports) + 3 }
-func (f *LaunchForm) fieldSubmit() int            { return firstPortFieldOffset + len(f.ports) + 4 }
+func (f *LaunchForm) fieldRestart() int           { return firstPortFieldOffset + len(f.ports) + 4 }
+func (f *LaunchForm) fieldMemory() int            { return firstPortFieldOffset + len(f.ports) + 5 }
+func (f *LaunchForm) fieldCPUs() int              { return firstPortFieldOffset + len(f.ports) + 6 }
+func (f *LaunchForm) fieldWorkdir() int           { return firstPortFieldOffset + len(f.ports) + 7 }
+func (f *LaunchForm) fieldReadOnly() int          { return firstPortFieldOffset + len(f.ports) + 8 }
+func (f *LaunchForm) fieldDropCaps() int          { return firstPortFieldOffset + len(f.ports) + 9 }
+func (f *LaunchForm) fieldNoNewPrivs() int        { return firstPortFieldOffset + len(f.ports) + 10 }
+func (f *LaunchForm) fieldSubmit() int            { return firstPortFieldOffset + len(f.ports) + 11 }
 
 // isPortField returns true if the given index corresponds to a port entry row
 func (f *LaunchForm) isPortField(idx int) bool {
 	return idx >= f.firstPortField() && idx < f.firstPortField()+len(f.ports)
 }
 
-// Update handles messages for the launch form
+// Update handles messages for the launch form, then keeps the focus on screen.
 func (f *LaunchForm) Update(msg tea.Msg) (*LaunchForm, tea.Cmd) {
+	f, cmd := f.update(msg)
+	f.followFocus()
+	return f, cmd
+}
+
+func (f *LaunchForm) update(msg tea.Msg) (*LaunchForm, tea.Cmd) {
 	if msg, ok := msg.(LaunchPreflightMsg); ok {
 		return f.handlePreflight(msg)
 	}
@@ -326,15 +395,11 @@ func (f *LaunchForm) handleKeyMsg(msg tea.KeyPressMsg) (*LaunchForm, tea.Cmd) {
 		return f, nil
 
 	case "left":
-		if f.focusedField == f.fieldNetwork() && len(f.networks) > 0 {
-			f.networkIdx = (f.networkIdx - 1 + len(f.networks)) % len(f.networks)
-			f.revalidate()
+		if f.cycle(-1) {
 			return f, nil
 		}
 	case "right":
-		if f.focusedField == f.fieldNetwork() && len(f.networks) > 0 {
-			f.networkIdx = (f.networkIdx + 1) % len(f.networks)
-			f.revalidate()
+		if f.cycle(1) {
 			return f, nil
 		}
 
@@ -359,6 +424,21 @@ func (f *LaunchForm) handleKeyMsg(msg tea.KeyPressMsg) (*LaunchForm, tea.Cmd) {
 	return f.updateActiveInput(msg)
 }
 
+// cycle moves the focused cycle field (Network, Restart) one step, wrapping, and
+// reports whether the focus was on one (Rule 132).
+func (f *LaunchForm) cycle(step int) bool {
+	switch {
+	case f.focusedField == f.fieldNetwork() && len(f.networks) > 0:
+		f.networkIdx = (f.networkIdx + step + len(f.networks)) % len(f.networks)
+	case f.focusedField == f.fieldRestart():
+		f.restartIdx = (f.restartIdx + step + len(restartPolicies)) % len(restartPolicies)
+	default:
+		return false
+	}
+	f.revalidate()
+	return true
+}
+
 // handleEnterKey processes Enter: advances to next field or submits (Rule 135 — never toggles).
 func (f *LaunchForm) handleEnterKey() (*LaunchForm, tea.Cmd) {
 	maxField := f.fieldSubmit()
@@ -373,7 +453,12 @@ func (f *LaunchForm) handleEnterKey() (*LaunchForm, tea.Cmd) {
 // isOptionField reports whether a field is one of the option checkboxes.
 func (f *LaunchForm) isOptionField(field int) bool {
 	return field == f.fieldOptionRemove() || field == f.fieldOptionDetach() ||
-		field == f.fieldOptionInteractive()
+		field == f.fieldOptionInteractive() || f.isHardeningField(field)
+}
+
+// isHardeningField reports whether a field is one of the three hardening switches.
+func (f *LaunchForm) isHardeningField(field int) bool {
+	return field == f.fieldReadOnly() || field == f.fieldDropCaps() || field == f.fieldNoNewPrivs()
 }
 
 // handleSpaceKey processes Space: toggles option checkboxes (Rule 135).
@@ -395,6 +480,14 @@ func (f *LaunchForm) handleSpaceKey() (*LaunchForm, tea.Cmd) {
 			f.optionDetach = false
 		}
 		return f, nil
+	}
+	switch f.focusedField {
+	case f.fieldReadOnly():
+		f.optionReadOnly = !f.optionReadOnly
+	case f.fieldDropCaps():
+		f.optionDropCaps = !f.optionDropCaps
+	case f.fieldNoNewPrivs():
+		f.optionNoNewPrivs = !f.optionNoNewPrivs
 	}
 	return f, nil
 }
@@ -419,6 +512,9 @@ func (f *LaunchForm) updateFocus() {
 	f.envInput.Blur()
 	f.volInput.Blur()
 	f.userInput.Blur()
+	f.memoryInput.Blur()
+	f.cpusInput.Blur()
+	f.workdirInput.Blur()
 	for i := range f.ports {
 		f.ports[i].hostPortInput.Blur()
 	}
@@ -438,6 +534,12 @@ func (f *LaunchForm) updateFocus() {
 		f.volInput.Focus()
 	case f.focusedField == f.fieldUser():
 		f.userInput.Focus()
+	case f.focusedField == f.fieldMemory():
+		f.memoryInput.Focus()
+	case f.focusedField == f.fieldCPUs():
+		f.cpusInput.Focus()
+	case f.focusedField == f.fieldWorkdir():
+		f.workdirInput.Focus()
 	}
 }
 
@@ -471,6 +573,15 @@ func (f *LaunchForm) updateActiveInput(msg tea.Msg) (*LaunchForm, tea.Cmd) {
 		f.revalidate()
 	case f.focusedField == f.fieldUser():
 		f.userInput, cmd = f.userInput.Update(msg)
+		f.revalidate()
+	case f.focusedField == f.fieldMemory():
+		f.memoryInput, cmd = f.memoryInput.Update(msg)
+		f.revalidate()
+	case f.focusedField == f.fieldCPUs():
+		f.cpusInput, cmd = f.cpusInput.Update(msg)
+		f.revalidate()
+	case f.focusedField == f.fieldWorkdir():
+		f.workdirInput, cmd = f.workdirInput.Update(msg)
 		f.revalidate()
 	}
 	return f, cmd
@@ -644,6 +755,17 @@ const (
 	extraPortsKey = "extra-ports"
 	networkKey    = "network"
 	imageKey      = "image"
+	memoryKey     = "memory"
+	cpusKey       = "cpus"
+	workdirKey    = "workdir"
+)
+
+// The footer sentences of a Memory, CPUs or Working dir value outside its grammar
+// (OC-47, Rule 140). Fixed, so the typed value is never echoed.
+const (
+	memoryInvalidText  = "Memory must be a number with an optional b, k, m or g suffix"
+	cpusInvalidText    = "CPUs must be a number greater than 0"
+	workdirInvalidText = "Working dir must be an absolute path"
 )
 
 // dashFaultText is the footer sentence of a value that starts with a dash. It is
@@ -696,6 +818,9 @@ func (f *LaunchForm) dashFaults() []sharedcomponents.FieldError {
 		{userKey, "User", startsWithDash(strings.TrimSpace(f.userInput.Value()))},
 		{networkKey, "Network", startsWithDash(f.selectedNetwork())},
 		{extraPortsKey, "Additional ports", anyStartsWithDash(f.extraPortEntries())},
+		{memoryKey, "Memory", startsWithDash(strings.TrimSpace(f.memoryInput.Value()))},
+		{cpusKey, "CPUs", startsWithDash(strings.TrimSpace(f.cpusInput.Value()))},
+		{workdirKey, "Working dir", startsWithDash(strings.TrimSpace(f.workdirInput.Value()))},
 	}
 	var errs []sharedcomponents.FieldError
 	for _, c := range checks {
@@ -707,6 +832,27 @@ func (f *LaunchForm) dashFaults() []sharedcomponents.FieldError {
 			e.Text = dashFaultText(c.label)
 		}
 		errs = append(errs, e)
+	}
+	return errs
+}
+
+// limitFaults returns the Memory, CPUs and Working dir values that are not in the
+// grammar the launcher accepts (docker.ValidMemory, ValidCPUs, ValidWorkDir). A value
+// that starts with a dash is dashFaults' and is not repeated here.
+func (f *LaunchForm) limitFaults() []sharedcomponents.FieldError {
+	checks := []struct {
+		key, text, value string
+		valid            func(string) bool
+	}{
+		{memoryKey, memoryInvalidText, f.memoryInput.Value(), docker.ValidMemory},
+		{cpusKey, cpusInvalidText, f.cpusInput.Value(), docker.ValidCPUs},
+		{workdirKey, workdirInvalidText, f.workdirInput.Value(), docker.ValidWorkDir},
+	}
+	var errs []sharedcomponents.FieldError
+	for _, c := range checks {
+		if v := strings.TrimSpace(c.value); v != "" && !startsWithDash(v) && !c.valid(v) {
+			errs = append(errs, sharedcomponents.FieldError{Key: c.key, Text: c.text})
+		}
 	}
 	return errs
 }
@@ -736,7 +882,7 @@ func (f *LaunchForm) validate() []sharedcomponents.FieldError {
 	if text, faulty := envFault(f.envEntries()); faulty {
 		errs = append(errs, sharedcomponents.FieldError{Key: envKey, Text: text})
 	}
-	return errs
+	return append(errs, f.limitFaults()...)
 }
 
 // revalidate refreshes the errors after a change; it says nothing until a
@@ -752,6 +898,7 @@ func (f *LaunchForm) applyInvalid() {
 	for key, in := range map[string]*textinput.Model{
 		nameKey: &f.nameInput, entrypointKey: &f.entrypointInput, volumesKey: &f.volInput,
 		userKey: &f.userInput, extraPortsKey: &f.extraPortsInput,
+		memoryKey: &f.memoryInput, cpusKey: &f.cpusInput, workdirKey: &f.workdirInput,
 	} {
 		f.marks.Sync(key, in, f.validation.Invalid(key))
 	}
@@ -821,6 +968,14 @@ func (f *LaunchForm) submitCmd() tea.Cmd {
 		Remove:      f.optionRemove,
 		Interactive: f.optionInteractiveTTY,
 		TTY:         f.optionInteractiveTTY,
+
+		Restart:             f.selectedRestart(),
+		Memory:              strings.TrimSpace(f.memoryInput.Value()),
+		CPUs:                strings.TrimSpace(f.cpusInput.Value()),
+		WorkDir:             strings.TrimSpace(f.workdirInput.Value()),
+		ReadOnly:            f.optionReadOnly,
+		DropAllCapabilities: f.optionDropCaps,
+		NoNewPrivileges:     f.optionNoNewPrivs,
 	}
 	// Collect enabled image ports with their (possibly customised) host mapping
 	for i := range f.ports {

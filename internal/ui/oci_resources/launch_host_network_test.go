@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/anthnel/devdesk/internal/cache"
 	"github.com/anthnel/devdesk/internal/engine"
 	sharedcomponents "github.com/anthnel/devdesk/internal/ui/components"
@@ -65,7 +67,7 @@ func newNetworkRig(t *testing.T, engineName string, names ...string) *mountRig {
 	t.Helper()
 	r := newMountRig(t, engineName)
 	m := feed(t, loadedModel(t), NetworksListMsg{Networks: networksNamed(names)})
-	r.m = feed(t, m, ImageExposedPortsMsg{ImageName: "api:v1"})
+	r.m = feed(t, m, tea.WindowSizeMsg{Width: 180, Height: wholeFormHeight}, ImageExposedPortsMsg{ImageName: "api:v1"})
 	if r.m.launchForm == nil {
 		t.Fatal("the exposed ports did not open the launch form")
 	}

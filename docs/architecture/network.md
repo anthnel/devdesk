@@ -509,8 +509,12 @@ Two things about the engine are worth knowing before changing this code:
   DEVDESK-819, requirement S4).** Nothing the form or the launcher is given can
   produce `--privileged`, `--pid=host` or `--cap-add=SYS_ADMIN`: `buildLaunchArgs`
   emits only `--pull=never`, `--rm`, `-d`, `-i`, `-t`, `--name`, `--entrypoint`,
-  `-p`, `-e`, `-v`, `--mount`, `--network` and `--user`, each typed value one argv
-  element (`launch_privileged_test.go`, a property over 700 draws on both engines).
+  `-p`, `-e`, `-v`, `--mount`, `--network` and `--user`, and since OC-47 `--memory`,
+  `--cpus`, `--workdir`, `--restart`, `--read-only`, `--cap-drop ALL` and
+  `--security-opt no-new-privileges` (the last two with that one value, no field
+  types them; `--cap-add` stays out), each typed value one argv element
+  (`launch_privileged_test.go`, a property over 700 draws on both engines, and
+  `launch_limits_test.go` for the OC-47 flags).
   - **The launcher.** `LaunchContainer` and `BuildLaunchCmd` return
     `docker.ErrInvalidLaunchOption` (`validateLaunchOptions`, before the
     environment check and before the engine is looked up: nothing is built or
@@ -568,6 +572,73 @@ Two things about the engine are worth knowing before changing this code:
     splits on is not a dash value. Tests: `internal/docker/launch_privileged_test.go`,
     `internal/ui/oci_resources/launch_dash_values_test.go`,
     `internal/ui/oci_resources/launch_host_network_test.go`.
+
+- **A launch can carry a restart policy, limits, a working directory and three
+  hardening switches (OC-47, DEVDESK-858, requirement I9, S4).**
+  - **The launcher.** `ContainerLaunchOptions` has `Restart`, `Memory`, `CPUs`,
+    `WorkDir`, `ReadOnly`, `DropAllCapabilities` and `NoNewPrivileges`
+    (`hardeningArgs`, after `--user`, before the image). Each option is its own argv
+    elements, never `--memory=512m` and never a shell line: `--memory <v>`,
+    `--cpus <v>`, `--workdir <v>`, `--restart <v>`, `--read-only`, `--cap-drop ALL`,
+    `--security-opt no-new-privileges`. A launch that sets none of them has the argv
+    of before. `Restart` `no` or empty emits nothing (the engines' own default), so a
+    form left at `no` is the argv of before; only `on-failure`, `unless-stopped` and
+    `always` emit `--restart <v>`. `validateLaunchOptions` refuses, on both entry
+    points and before anything is built: a value that starts with `-` in any of
+    `Restart`, `Memory`, `CPUs`, `WorkDir` with `ErrInvalidLaunchOption` (checked
+    first, whatever the field), then a value outside its grammar with
+    `docker.ErrInvalidLaunchValue`. Neither error nor `LaunchLogText` holds the value.
+    Grammars, shared with the form (`docker.ValidMemory`, `ValidCPUs`,
+    `ValidWorkDir`, `ValidRestartPolicy`, `RestartPolicies`), strict on purpose:
+    **Memory** `<digits>[b|k|m|g]`, lower case, a positive number (`512M`, `0`,
+    `1.5g`, `512kb` and `512mb` are refused although the engines accept them: safe
+    and simple, to be widened by a story, not here); **CPUs** a plain decimal above
+    zero (`1`, `1.5`, `0.25`; no sign, exponent, comma, `.5` or `1.`); **Working
+    dir** an absolute path with no control character (NUL, newline, tab, ESC, DEL,
+    the C1 range) and valid UTF-8, a space is fine; **Restart** the closed list
+    `no`, `on-failure`, `unless-stopped`, `always` (`on-failure:5` is refused: the
+    form has no field for the count).
+  - **The form.** Two sections after Options, before the Launch button: `Resources`
+    (`Restart`, `Memory`, `CPUs`, `Working dir`) and `Hardening` (`Read-only root`,
+    `Drop all capabilities`, `No new privileges`). `Restart` is a cycle field
+    (Rule 132, `theme.IconSelect`, starts at `no`, left and right cycle and wrap,
+    enter advances and space does nothing); the three switches are checkboxes, off by
+    default, space toggles and enter never does (Rule 135); the three text fields
+    follow Rule 120. The header keeps its five keys (`←→` is lit on Network and
+    Restart, `space` on the ports and every checkbox). A Memory, CPUs or Working dir
+    that starts with a dash is `<Label> cannot start with a dash`; one outside its
+    grammar says `Memory must be a number with an optional b, k, m or g suffix`,
+    `CPUs must be a number greater than 0` or `Working dir must be an absolute
+    path`: underlined and in the footer at level Error (Rule 140), after the first
+    refused submit only, then derived on every render, the typed value never
+    repeated. The preview and `ctrl+y` show each flag that is set (the values are
+    numbers and a path, not secrets).
+  - **The cache.** `LaunchOptionsEntry` gains `restart`, `memory`, `cpus`,
+    `working_dir`, `read_only`, `drop_all_capabilities` and `no_new_privileges`, all
+    `omitempty` (a file written before OC-47 reads with the zero values, and `no` is
+    cached as empty). None is a secret; `working_dir` is free text, a path inside the
+    container, and is kept as typed. `ApplyCached` brings `Restart` back to `no` when
+    the cached policy is not in the list and validates nothing else: a Memory, CPUs or
+    Working dir that was edited by hand to start with a dash is refused at the submit
+    like a typed one.
+  - **A form taller than the terminal.** The form now has more than 40 lines, more than
+    the 11 an 80x24 terminal leaves a view. `LaunchForm.SetHeight` (called with the
+    height the router gives the view) makes `View` show a window of that many lines
+    that follows the focus (`followFocus`, run after every `Update` and resize, never
+    in `View`): the least scroll that shows the focused row and, for a text field,
+    its input; one line of context above when the focus moves up, so a section title
+    shows with its first field; the Launch button is on screen when it has the focus.
+    Nothing is pinned. Without a height (0) the form is drawn whole. A test that reads
+    the screen for a field the focus is not on gives its model a tall window
+    (`wholeFormHeight`). Tests: `internal/app/launch_form_height_test.go`.
+  - **Limits.** `--restart` next to `--rm` (the form's Remove) is not refused: the
+    engine decides, not measured. A Podman rootless host without the `cpu` cgroup
+    controller delegated ignores or refuses `--cpus`; DevDesk neither detects nor says
+    so yet (criterion 6 of the story, not done: it needs a measured engine call or a
+    read of `cgroup.controllers` first, follow-up story). `--memory` and `--cpus` are
+    not checked against the host. Tests: `internal/docker/launch_limits_test.go`,
+    `internal/ui/oci_resources/launch_limits_test.go`,
+    `internal/cache/launch_options_limits_test.go`.
 
 - **A launch the engine refused for a name or a port already taken says so (OC-26,
   DEVDESK-824, criterion 3).** `docker.ClassifyLaunch(err)` reads only the output a
