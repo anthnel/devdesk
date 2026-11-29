@@ -733,8 +733,14 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case ociresources.ImageScanStartingMsg:
 		return a.routeWork(command.ViewOCIResources, msg)
 
+	// The end of a scan also reaches the Containers view, if it exists: its C, H and Scanned
+	// columns read the entry (OC-46).
 	case ociresources.ImageScanFinishedMsg:
-		return a.routeWork(command.ViewOCIResources, msg)
+		return a.routeImageScanFinished(msg)
+
+	// The Containers view's S asks the OCI view for the scan of a container's image (OC-46).
+	case ociresources.ContainerImageScanRequestedMsg:
+		return a.handleContainerImageScanRequested(msg)
 
 	// A pull is work like the rest (§3.60). It reached the OCI view through
 	// the default forward before, which delivered it only while that view was
@@ -864,6 +870,12 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// can take the engine's whole grace delay, so it ends the row's busy state and posts its
 	// bilan off screen too.
 	case containers.ContainerPruneMsg, containers.ContainerStopRemoveMsg, containers.ContainerActionMsg:
+		return a.routeAnswer(command.ViewContainers, msg)
+
+	// What the Containers view read to fill its C and H columns (OC-46): the image IDs are
+	// asked once per change of the list, so an answer dropped because the user left would not
+	// be asked again.
+	case containers.ContainerImageIDsMsg, containers.ImageScansLoadedMsg:
 		return a.routeAnswer(command.ViewContainers, msg)
 
 	// The expiry of a footer message (Rule 128). Views are kept alive when the user leaves

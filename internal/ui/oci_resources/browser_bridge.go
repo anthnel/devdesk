@@ -24,7 +24,7 @@ func (m Model) openMultiRegistryBrowser() (tea.Model, tea.Cmd) {
 	// Reopening replaces a browser that may still have a lot in flight.
 	m.registryBrowser.cancelInFlight()
 	m.registryBrowser = newRegistryBrowser(m.registries, m.groupCache, m.browserDeselected, m.width-2, m.height)
-	m.registryBrowser.SetScanCache(m.scanCache)
+	m.registryBrowser.SetScanCache(m.browserScanCache())
 	m.registryBrowser.SetJobs(m.jobs, m.failures, m.contextName)
 	return m, nil
 }
@@ -54,7 +54,7 @@ func (m Model) handleMultiRegistryTagsLoaded(msg MultiRegistryTagsLoadedMsg) (te
 	if msg.Err != nil {
 		return m.handleMultiRegistryTagsFailed(msg)
 	}
-	m.registryBrowser.SetScanCache(m.scanCache)
+	m.registryBrowser.SetScanCache(m.browserScanCache())
 	m.registryBrowser.AddRegistryTags(msg.EntryKey, msg.RegistryURL, msg.Alias, msg.Repo, msg.Tags)
 	return m, loadMultiRegistryTagsMetaCmd(msg.Gen, msg.EntryKey, msg.RegistryURL, msg.Repo)
 }
@@ -158,11 +158,10 @@ func (m Model) handleRegistryTagDirectScan(msg RegistryTagDirectScanMsg) (tea.Mo
 func (m *Model) unscannedCount() int {
 	count := 0
 	for _, img := range m.images {
-		name := img.Name()
 		if img.Repository == "<none>" {
 			continue
 		}
-		if _, ok := m.scanCache[name]; !ok {
+		if _, ok := scanEntryFor(m.scanCache, img); !ok {
 			count++
 		}
 	}

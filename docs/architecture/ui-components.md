@@ -803,12 +803,12 @@ so a copy of the table keeps its own.
 
 ### The Health column and the `u` token of Containers (OC-35, DEVDESK-833)
 
-`Health` is the containers table's column right after `Image` (`columnHealth`,
-`columnPorts` and `columnCreated` follow it): `Fixed`, `Optional`, no `Less` (a
+`Health` is the containers table's column right after `Image` (`columnHealth`;
+`columnPorts` and `columnCreated` come after the three scan columns, see below): `Fixed`, `Optional`, no `Less` (a
 sortable column costs two cells for its arrow, and the `u` filter brings the
 unhealthy ones together), no `DropFirst`. It is the **last optional column to
 drop**: the order on a narrowing terminal is the two gauges (`DropFirst`), then
-`Created`, the four I/O counters, `Update`, and `Health` last, since what a
+`Created`, `Scanned`, `H`, `C` (OC-46), the four I/O counters, `Update`, and `Health` last, since what a
 container is doing now matters more than the age of its image
 (`TestHealthDropsWithTheOptionalColumnsOnANarrowTerminal`). Its `Cell` is plain
 text (Rule 122): `IconOK healthy`, `IconWarning starting`, `IconError unhealthy`
@@ -825,6 +825,50 @@ containers; `u` alone shows the running containers whose health is `unhealthy`;
 (it is also the UDP toggle of `netdiag/ports`; a toggle changes nothing, so one
 letter serves both), is in the header (never greyed: a filter has something to act on
 whatever the row is) and in the help. See `network.md`, "The health of a container".
+
+### The C, H and Scanned columns and `S` of Containers (OC-46, DEVDESK-857)
+
+Three optional columns sit after `Block TX` and before `Ports` (`columnPorts` is `columnImage+14`,
+`columnCreated` `columnImage+15`): `C` and `H`, the number of CRITICAL and of HIGH vulnerabilities of
+the cached scan of the image the container runs, and `Scanned`, how long ago that scan ended
+(`theme.TimeAgo`). They are `Fixed`, `Optional`, plain (not `DropFirst`: the guard
+`TestTheGaugesAreTheFirstColumnsDropped` keeps the gauges the only ones) and have no `Less`. Being
+right of `Health`, they go before it: the rightmost optional column drops first, so the order is
+gauges, `Created`, `Scanned`, `H`, `C`, the I/O counters, `Update`, `Health`. The cost, stated:
+the three need 25 more cells (`Scanned` is 11 wide: the longest age `TimeAgo` says, `29 days ago`), so on a
+terminal narrower than about 205 columns the gauges are gone and the counts are there (it used to take
+180 to keep the gauges; `gaugeWidth` of the tests is 210). The cell is plain text (`-` for an image
+nobody scanned, else the count, zeroes included); the `Style` is `theme.SeverityTextStyle("CRITICAL")`
+or `("HIGH")` for a non-zero count and `theme.DimStyle` for a zero or a dash, as on the Images tab;
+`Scanned` is dim without a scan.
+
+**The join is the image ID, never a tag.** `containerScans` (`internal/ui/containers/image_scan.go`)
+holds `imageIDs` (container ID to the ID the engine printed, with or without `sha256:`), the cache
+`entries` (by the name a scan was cached under) and `joined` (per container, rebuilt in `Update` when
+either input changes): an entry matches a container when `docker.SameImageID(entry.ImageID, imageID)`,
+the most recent one winning when two names were scanned for the same image. An entry that records no
+ID (every one written before this story) matches nothing, a container whose image ID is unknown has
+`-`. The IDs are ONE grouped read, `docker.ContainerImageIDs` (a single `container inspect --format
+{{.Image}}` for the whole list, shared with `ContainerImageDigests`' first step), issued when the set
+of containers changes and never on an identical list nor per row; a read that answers nothing (a container
+removed between the list and the call, an engine hiccup) is made again with the next list, once per
+list and never per row, and only image IDs are kept (`docker.IsImageID`). The cache comes from
+`loadImageScans` (the seam) at `Init` and on `ctrl+r` (`ImageScansLoadedMsg`; a cache that cannot be read
+keeps what the view holds) and from the `ociresources.ImageScanFinishedMsg` of each scan that ends,
+which the router hands the view wherever the user is (`app-shell.md`). The router sends the two
+reads' answers (`ContainerImageIDsMsg`, `ImageScansLoadedMsg`) to the view off screen too.
+
+**`S`** (`keymap.Scan`, "Scan image") scans the image the selected container was created from. The view
+does not scan: it emits `ociresources.ContainerImageScanRequestedMsg{Image: c.Image, ImageID}` (no
+engine call, no footer message), and the OCI view runs its own scan (`scanning.md`). One availability,
+`Model.imageScan()`, read by the header and the handler (Rule 130): no row (`reasonNoContainer`); the
+Images tab's guard, fed by the same `shared.ScanToolsMsg` (`ociresources.ImageScanGuard`, one function
+for both views: no scanner, or the engine socket Trivy needs missing; a `nil` detection leaves `S`
+active); a scan of that image already queued or running (`ociresources.ReasonImageScanned`; matched
+by the name the run was started under, which is the cache key, and by the ID when the run was
+started on one, so a retag does not hide it); the image ID not read yet (`reasonImageIDUnknown`,
+"Image ID not read yet", proposed wording). A scan under way changes nothing in the row: the dot is
+the container's, the progress is in `:jobs`. Tests: `scan_columns_test.go`, `scan_key_test.go`.
 
 ## The footer's bar slot — `components.BarFrame`
 

@@ -314,7 +314,7 @@ func (m *Model) imageRows() []imageRow {
 	for _, img := range m.images {
 		raw := img.Name()
 		seen[raw] = true
-		entry, scanned := m.scanCache[raw]
+		entry, scanned := scanEntryFor(m.scanCache, img)
 		users, usedKnown := m.usage.ImageUsers(img.ID)
 		row := imageRow{
 			Image:       img,
@@ -322,7 +322,7 @@ func (m *Model) imageRows() []imageRow {
 			RawName:     raw,
 			Entry:       entry,
 			Scanned:     scanned,
-			ScanRunning: m.scanRunning(raw),
+			ScanRunning: m.scanRunningRow(img),
 			PullRunning: m.pullRunning(raw),
 			Update:      m.imageUpdate(img),
 			Signature:   m.imageSignature(img),

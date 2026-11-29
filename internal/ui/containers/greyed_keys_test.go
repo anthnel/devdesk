@@ -27,7 +27,7 @@ import (
 // ── What is expected, written by hand ────────────────────────────────────────
 
 // actionKeys are the keys of the header that act on the selected row.
-var actionKeys = []string{keymap.Kill, keymap.Space, keymap.Delete, keymap.Terminal, keymap.Logs, keymap.Jump, "enter"}
+var actionKeys = []string{keymap.Kill, keymap.Space, keymap.Delete, keymap.Terminal, keymap.Logs, keymap.Jump, keymap.Scan, "enter"}
 
 // actsOn says whether key has something to act on in a container in state. The states are the
 // ones of kRows plus the empty string for no row at all.
@@ -43,7 +43,7 @@ func actsOn(key, state string, hasRow bool) bool {
 	case keymap.Kill:
 		return slices.Contains([]string{"running", "paused", "created", "exited", "stopped"}, state)
 	}
-	return true // D, L, J and enter work on every state: the logs of a stopped container stay readable
+	return true // D, L, J, S and enter work on every state: the logs of a stopped container stay readable (S needs the image ID, which stateCases feeds)
 }
 
 // reasonFor is the sentence a greyed key says, per criterion 1 and 2 and the reasons of OC-29.
@@ -104,9 +104,20 @@ func stateCases(t *testing.T) []stateCase {
 		{name: "no visible row", model: filteredOutModel(t)},
 	}
 	for _, r := range kRows {
-		cases = append(cases, stateCase{name: r.name + " (" + r.state + ")", state: r.state, hasRow: true, model: kModel(t, r)})
+		cases = append(cases, stateCase{name: r.name + " (" + r.state + ")", state: r.state, hasRow: true, model: withImageID(t, kModel(t, r))})
 	}
 	return cases
+}
+
+// withImageID tells the view which image the selected container runs, as the grouped read does
+// (OC-46): `S` needs it, and does not depend on the state of the row.
+func withImageID(t *testing.T, m Model) Model {
+	t.Helper()
+	c := m.getSelectedContainer()
+	if c == nil {
+		t.Fatal("setup: no selected container to give an image ID to")
+	}
+	return feed(t, m, ContainerImageIDsMsg{IDs: map[string]string{c.ID: idImgA}})
 }
 
 // pressed is what one key press did, observed without running anything that reaches the engine.
@@ -465,6 +476,7 @@ func TestEachRowKeyReadsOneAvailabilityForTheHeaderAndTheHandler(t *testing.T) {
 		keymap.Delete:   Model.needsRow,
 		keymap.Logs:     Model.needsRow,
 		keymap.Jump:     Model.needsRow,
+		keymap.Scan:     Model.imageScan,
 		"enter":         Model.needsRow,
 	}
 	forEachEngine(t, func(t *testing.T, shape engine.Shape) {

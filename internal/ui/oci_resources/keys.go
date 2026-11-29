@@ -16,7 +16,8 @@ func (m Model) handleImagesKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if open := m.imageOpen(); !open.Enabled() {
 			return m, m.footer.Warn(open.Reason)
 		}
-		name := m.getSelectedImage().Name()
+		// The key the scan is cached under: its name, or its short ID when a container asked for it.
+		name := scanKeyFor(m.scanCache, *m.getSelectedImage())
 		return m, func() tea.Msg { return ScanDetailsRequestMsg{ImageName: name} }
 	// Launching a container from an image is "create a resource from the
 	// selected row", and nothing else is created from this tab — so it is N,

@@ -154,12 +154,12 @@ func (m Model) scanSelectedImage() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	name := img.Name()
-	if m.scanningImage(name) {
+	if m.scanningImageRow(*img) {
 		return m, m.footer.Warn("Scan already in progress")
 	}
 	return m, jobs.Start(
 		m.scanRun([]string{name}),
-		batchScanCmd([]imageScanJob{{Name: name, Target: img.ScanTarget()}}, m.scanOptions()),
+		batchScanCmd([]imageScanJob{scanJobOf(*img)}, m.scanOptions()),
 	)
 }
 
@@ -200,9 +200,8 @@ func (m Model) scanAllUnscanned() (tea.Model, tea.Cmd) {
 		if img.Repository == "<none>" {
 			continue
 		}
-		name := img.Name()
-		if _, ok := m.scanCache[name]; !ok {
-			queue = append(queue, imageScanJob{Name: name, Target: img.ScanTarget()})
+		if _, ok := scanEntryFor(m.scanCache, img); !ok {
+			queue = append(queue, scanJobOf(img))
 		}
 	}
 	if len(queue) == 0 {
@@ -221,21 +220,27 @@ func (m Model) requestScanAll() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	var queue []imageScanJob
-	var cacheKeys []string
+	var cacheKeys, purgeKeys []string
 	for _, img := range m.images {
 		if img.Repository == "<none>" {
 			continue
 		}
 		name := img.Name()
-		queue = append(queue, imageScanJob{Name: name, Target: img.ScanTarget()})
+		queue = append(queue, scanJobOf(img))
 		cacheKeys = append(cacheKeys, name)
+		purgeKeys = append(purgeKeys, name)
 		delete(m.scanCache, name)
+		// A scan a container asked for is cached under the short ID: the purge takes it too (OC-46).
+		if short := shortImageID(img.ID); short != "" {
+			purgeKeys = append(purgeKeys, short)
+			delete(m.scanCache, short)
+		}
 	}
 	if len(queue) == 0 {
 		return m, nil
 	}
 	return m, tea.Batch(
-		deleteScanCacheCmd(cacheKeys),
+		deleteScanCacheCmd(purgeKeys),
 		jobs.Start(m.scanRun(cacheKeys), batchScanCmd(queue, m.scanOptions())),
 	)
 }
@@ -259,7 +264,7 @@ func (m Model) handleImageScanFinished(msg ImageScanFinishedMsg) (tea.Model, tea
 	}
 	m.updateImageTable()
 	if m.registryBrowser != nil {
-		m.registryBrowser.SetScanCache(m.scanCache)
+		m.registryBrowser.SetScanCache(m.browserScanCache())
 	}
 	return m, nil
 }
@@ -274,7 +279,7 @@ func (m Model) handleScanRequest(msg ScanRequestMsg) (tea.Model, tea.Cmd) {
 	if msg.ImageName == "" || m.scanningImage(msg.ImageName) {
 		return m, nil
 	}
-	job := imageScanJob{Name: msg.ImageName, Target: msg.ImageName}
+	job := m.scanJobNamed(msg.ImageName)
 	return m, jobs.Start(
 		m.scanRun([]string{msg.ImageName}),
 		batchScanCmd([]imageScanJob{job}, m.scanOptions()),

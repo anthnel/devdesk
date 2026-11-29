@@ -3,6 +3,8 @@ package docker
 import (
 	"context"
 	"errors"
+	"fmt"
+	"maps"
 	"os/exec"
 	"slices"
 	"strings"
@@ -280,10 +282,11 @@ func TestParseImageInspectReadsTheRepoDigests(t *testing.T) {
 // A container's digests are those of the image it runs, read through its image
 // ID: a pull of the same tag since then does not change them.
 func TestContainerImageDigestsFollowTheImageTheContainerRuns(t *testing.T) {
+	const c1, c2 = "cccc11111111", "cccc22222222"
 	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
 		stubStrict(t,
 			reply{
-				argv: []string{"container", "inspect", "--format", "{{.Image}}", "c1", "c2"},
+				argv: []string{"container", "inspect", "--format", "{{.Image}}", c1, c2},
 				out:  "sha256:aaaaaaaaaaaa1111\nsha256:bbbbbbbbbbbb2222\n",
 			},
 			reply{
@@ -293,13 +296,58 @@ func TestContainerImageDigestsFollowTheImageTheContainerRuns(t *testing.T) {
 					"sha256:bbbbbbbbbbbb2222\t20\t[]\n",
 			})
 
-		got := ContainerImageDigests([]string{"c1", "c2"})
+		got := ContainerImageDigests([]string{c1, c2})
 
-		if !slices.Equal(got["c1"], []string{"alpine@sha256:old"}) {
-			t.Errorf("c1 = %v", got["c1"])
+		if !slices.Equal(got[c1], []string{"alpine@sha256:old"}) {
+			t.Errorf("c1 = %v", got[c1])
 		}
-		if _, ok := got["c2"]; ok {
-			t.Errorf("a built image has digests: %v", got["c2"])
+		if _, ok := got[c2]; ok {
+			t.Errorf("a built image has digests: %v", got[c2])
+		}
+	})
+}
+
+// ContainerImageIDs is ONE inspect for a list, on both engines (Docker prints the ID with its
+// sha256: prefix, Podman without it); what is not a container ID never reaches the argv, and a
+// line of the answer that is not an image ID is ignored (OC-46).
+func TestContainerImageIDsIsOneReadAndValidatesWhatGoesInAndComesOut(t *testing.T) {
+	const c1, c2, c3 = "cccc11111111", "cccc22222222", "cccc33333333"
+	forEachEngine(t, func(t *testing.T, _ engine.Shape) {
+		stubStrict(t, reply{
+			argv: []string{"container", "inspect", "--format", "{{.Image}}", c1, c2, c3},
+			out:  "sha256:aaaaaaaaaaaa1111\nnot an id\n" + "bbbbbbbbbbbb2222\n",
+		})
+
+		got := ContainerImageIDs([]string{c1, "--all", c2, "", c3, "c4"})
+
+		want := map[string]string{c1: "sha256:aaaaaaaaaaaa1111", c3: "bbbbbbbbbbbb2222"}
+		if !maps.Equal(got, want) {
+			t.Errorf("ContainerImageIDs = %v, want %v", got, want)
+		}
+	})
+}
+
+// A list longer than a batch is read in as many calls as it takes, each within the bound.
+func TestContainerImageIDsReadsALongListInBatches(t *testing.T) {
+	forEachEngine(t, func(t *testing.T, _ engine.Shape) {
+		var ids []string
+		for i := range containerImageIDsBatch + 5 {
+			ids = append(ids, fmt.Sprintf("%012x", i+1))
+		}
+		image := "sha256:" + strings.Repeat("a", 64)
+		answer := func(n int) string { return strings.Repeat(image+"\n", n) }
+		stubStrict(t,
+			reply{
+				argv: append([]string{"container", "inspect", "--format", "{{.Image}}"}, ids[:containerImageIDsBatch]...),
+				out:  answer(containerImageIDsBatch),
+			},
+			reply{
+				argv: append([]string{"container", "inspect", "--format", "{{.Image}}"}, ids[containerImageIDsBatch:]...),
+				out:  answer(5),
+			})
+
+		if got := ContainerImageIDs(ids); len(got) != len(ids) {
+			t.Errorf("ContainerImageIDs read %d of %d containers", len(got), len(ids))
 		}
 	})
 }

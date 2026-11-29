@@ -155,7 +155,7 @@ func TestTheImageColumnIsAsWideAsItsContentOnAWideTerminal(t *testing.T) {
 	m := feed(t, New(config.Default()), tea.WindowSizeMsg{Width: 270, Height: 30},
 		ContainersListMsg{Containers: []docker.Container{web}})
 
-	cols := containerColumns(nil)
+	cols := containerColumns(nil, nil)
 	want := max(lipgloss.Width("Image ▲"), lipgloss.Width(web.Image), cols[columnImage].MinWidth)
 	if got := m.containerTable.Table().Columns()[columnImage].Width; got != want {
 		t.Errorf("Image is %d cells wide, want %d — its content, not a share of the surplus", got, want)

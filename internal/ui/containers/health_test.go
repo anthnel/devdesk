@@ -93,7 +93,7 @@ func sortedNames(m Model) []string {
 
 func healthColumn(t *testing.T) (title string, cell func(docker.Container) string, style func(docker.Container) lipgloss.Style) {
 	t.Helper()
-	cols := containerColumns(nil)
+	cols := containerColumns(nil, nil)
 	if columnHealth >= len(cols) {
 		t.Fatalf("columnHealth = %d is past the %d columns there are", columnHealth, len(cols))
 	}
@@ -107,7 +107,7 @@ func healthColumn(t *testing.T) (title string, cell func(docker.Container) strin
 // ── Criterion 1: the column ─────────────────────────────────────────────────
 
 func TestTheHealthColumnIsOptionalAndSitsBetweenImageAndUpdate(t *testing.T) {
-	cols := containerColumns(nil)
+	cols := containerColumns(nil, nil)
 	if columnHealth >= len(cols) || cols[columnHealth].Title != "Health" {
 		got := "(none)"
 		if columnHealth < len(cols) {

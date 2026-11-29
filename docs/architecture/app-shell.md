@@ -1086,6 +1086,24 @@ the user, the request is dropped and the Containers view is not built; then `rou
 listing when the view was just built. The screen the user leaves never receives it. What the view does with it is in `network.md`, "The Images tab says who uses an image".
 Covered by `internal/app/oci_containers_jump_test.go`.
 
+### `S` in Containers: the scan of a container's image (OC-46, DEVDESK-857)
+
+`S` in `containers` sends `ociresources.ContainerImageScanRequestedMsg{Image, ImageID}`. `App.update` has one case,
+`handleContainerImageScanRequested` (`internal/app/containers_scan.go`): `createView(ViewOCIResources)` then
+`routeToView(ViewOCIResources, msg)`, the motif of `invoke.go`'s `handleMCPStartRequest`, and **the user stays where
+they are** (unlike `J`, which goes somewhere: the scan runs in the background and `:jobs` shows it). The view built for
+it has the router's detection of the scanners (`createView` hands it `shared.ScanToolsMsg`), so the guard it applies is
+the real one; the `jobs.StartMsg` it answers with reaches the registry like any other, and the registry snapshot
+reaches `containers` too (it greys `S` on an image being scanned).
+
+**`ImageScanFinishedMsg` is delivered twice, to two views**, by `routeImageScanFinished`: to the OCI view through
+`routeWork` (it writes the cache, and the registry hears the end of the run), then to the Containers view through
+`routeToView` if the router holds one, wherever the user is: its C, H and Scanned columns read the entry the message carries.
+One delivery per view; the Containers view is not built for it, no other view hears it. `ContainerImageIDsMsg` and
+`ImageScansLoadedMsg`, what `containers` reads for those columns, go through `routeAnswer(ViewContainers)`, so an answer that
+comes after the user left is not dropped (the image IDs are asked once per change of the list, not again).
+Covered by `internal/app/containers_scan_routing_test.go`. What the columns and `S` do is in `ui-components.md`.
+
 ### The shell detection of `containers` (OC-04, DEVDESK-800)
 
 `T` in `containers` asks the container which shell it has in a `tea.Cmd`, and the

@@ -8,13 +8,23 @@ import (
 
 	"github.com/anthnel/devdesk/internal/docker"
 	"github.com/anthnel/devdesk/internal/imageupdate"
+	"github.com/anthnel/devdesk/internal/ui/testutil"
 )
 
 // stubUpdates answers the two seams for one test and counts registry checks.
 func stubUpdates(t *testing.T, digests map[string][]string, facts map[string]imageupdate.Facts) *[][]string {
 	t.Helper()
 	var asked [][]string
-	prevDigests, prevCheck := containerImageDigests, checkImageUpdates
+	prevDigests, prevCheck, prevIDs := containerImageDigests, checkImageUpdates, containerImageIDs
+	// The image IDs are read with the list (OC-46); a read that answers nothing is retried with the
+	// next list, so this seam answers like an engine does.
+	containerImageIDs = func(ids []string) map[string]string {
+		out := map[string]string{}
+		for _, id := range ids {
+			out[id] = "sha256:" + strings.Repeat("a", 64)
+		}
+		return out
+	}
 	containerImageDigests = func([]string) map[string][]string { return digests }
 	checkImageUpdates = func(refs []string) map[string]imageupdate.Facts {
 		asked = append(asked, refs)
@@ -24,7 +34,7 @@ func stubUpdates(t *testing.T, digests map[string][]string, facts map[string]ima
 		}
 		return out
 	}
-	t.Cleanup(func() { containerImageDigests, checkImageUpdates = prevDigests, prevCheck })
+	t.Cleanup(func() { containerImageDigests, checkImageUpdates, containerImageIDs = prevDigests, prevCheck, prevIDs })
 	return &asked
 }
 
@@ -43,7 +53,8 @@ func TestAContainerOnAnOutdatedImageShowsTheArrow(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("a first list asked nothing")
 	}
-	m = feed(t, next.(Model), cmd())
+	// The list also asks for the image IDs (OC-46): the command is a batch of the two reads.
+	m = feed(t, next.(Model), testutil.Msgs(cmd)...)
 
 	if want := [][]string{{"nginx:latest"}}; !reflect.DeepEqual(*asked, want) {
 		t.Errorf("registry asked %v, want only the pulled image", *asked)

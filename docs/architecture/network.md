@@ -2589,8 +2589,9 @@ they find goes to that same host; only the group discovery can name a second one
   **with** a digest is asked about: one built or loaded here has none, and its
   name would send the question to a registry that never heard of it.
 - *Containers* — the digests of the image the container was **created from**
-  (`docker.ContainerImageDigests`: `container inspect` for the image ID, then
-  `image inspect`). After a pull the container still runs the old image, so the
+  (`docker.ContainerImageDigests`: `docker.ContainerImageIDs`, one `container inspect`
+  for the image ID of every container, then `image inspect`; the C, H and Scanned columns
+  read the same IDs, OC-46). After a pull the container still runs the old image, so the
   arrow stays until it is recreated — which is what it is there to say. The
   digests are read again only when the set of containers changes, not on every
   two-second refresh.
