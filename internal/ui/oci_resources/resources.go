@@ -53,11 +53,11 @@ func (m Model) getSelectedNetwork() *docker.Network {
 
 // getSelectedVolume returns the selected volume or nil
 func (m Model) getSelectedVolume() *docker.Volume {
-	vol, ok := m.volumeTable.Selected()
+	row, ok := m.volumeTable.Selected()
 	if !ok {
 		return nil
 	}
-	return &vol
+	return &row.Volume
 }
 
 // deleteSelectedNetwork shows confirm modal for network deletion
@@ -98,7 +98,7 @@ func (m Model) pruneVolumes() (tea.Model, tea.Cmd) {
 		return m, m.footer.Warn(busyMessage)
 	}
 	m.pruning = "volumes"
-	return m, readVolumeUsersCmd(slices.Clone(m.volumeTable.Items()))
+	return m, readVolumeUsersCmd(slices.Clone(m.volumes))
 }
 
 // handleVolumePruneUsers freezes the volumes nobody uses and asks for confirmation.

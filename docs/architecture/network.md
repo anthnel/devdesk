@@ -1277,14 +1277,37 @@ at the end of that part.
   sends nothing; an unknown usage says `Container usage is not available yet` (Warn) and sends nothing, never the sentence of an unused image (the same rule as the `-` of `Used`).
 - **The router** (`handleContainersOfImage`, `internal/app/oci_containers_jump.go`) is the route of `FocusImageRequestMsg` the other way (`app-shell.md`): switch to Containers first (built if needed),
   then route the request to it; a current view that refuses to be left keeps the user, the request is dropped and the Containers view is not built. The screen the user leaves never receives it.
-- **The Containers view** (`image_scope.go`) restricts its list to the containers named, whatever their state, through `datatable.SetScope`, which replaces the state toggles while it is set
+- **The Containers view** (`resource_scope.go`, shared with the volume request of OC-43) restricts its list to the containers named, whatever their state, through `datatable.SetScope`, which replaces the state toggles while it is set
   (the search still narrows it). The request drops the tokens and the search typed before (they could hide the target), puts the cursor on the first row, survives the 2 s refresh, and is applied to the first
   listing when it arrives before it (the view was just built). Names the engine no longer lists show no row, and the table stays a table (Rule 139). The footer says
-  `Containers of <image> — z shows the running ones`, derived on every frame (`imageScopeLine`, in `status()`, no timer); `z` ends the scope with the tokens and the search, and so does toggling a
+  `Containers of <image> — z shows the running ones`, derived on every frame (`scopeLine`, in `status()`, no timer); `z` ends the scope with the tokens and the search, and so does toggling a
   state token (`r p s t u`: the scope would hide what the token asks for). A second request replaces the first. The key set does not change.
 - **Not delivered / limits.** Two tags on the same image ID are two rows with the same `Used` (the join is on the ID, as for `D`): `J` on either lists the containers of the image, so those
   of the other tag too. The join is on the names the usage holds (the container name from the inspect, without docker's leading `/`): a container renamed between the usage read and the jump
   is not shown, and one created since is not either; the next `J` reads the newer snapshot (the usage is read every 10 s). No end-to-end test from the key to the router.
+
+### The Volumes tab says which containers use a volume, and `J` leads to them (OC-43, DEVDESK-854)
+
+OC-39 for volumes, from the same usage snapshot (OC-25: one `ps -a -q --no-trunc`, one grouped inspect, `ContainerUsage.VolumeUsers`), so no engine call is added
+(`TestUsedByAndJAskTheEngineForNothingMore`).
+
+- **`Used by`** is an optional column of the Volumes tab, between `Driver` and `Mountpoint` (`volumeColumns`). The table now holds `volumeRow{docker.Volume, Users}`, rebuilt by
+  `updateVolumeTable` (like `updateImageTable`) when the list (`VolumesListMsg`, kept in `Model.volumes`) or the snapshot (`ContainerUsageMsg`) changes. The cell is plain text (Rule 122):
+  the name of the only user, `<first name in order> +N` when several mount the volume (`api +2`: the first of the sorted names, then how many more), `-` when nobody does **or** the usage
+  is unknown (never read, the last read failed, a container that could not be read): the cell cannot say which, `J` does. A `-` is dim through the column's `Style` (`TestUsedByIsDimWhenItHoldsNothing`).
+  `Mountpoint` is `DropFirst` and so is the first column to give way, then `Used by` goes whole (it is gone at 46 columns, which keeps `Name` and `Driver`; the line spans `width-2` from 46 to 260).
+- **`J`** (`keymap.Jump`, "Go to containers") is in the Volumes shortcuts and the help. `volumeJump()` (`availability.go`) is its one availability for the header and the handler (Rule 130): greyed with
+  `No volume selected` with no row, lit otherwise whatever the usage says. `jumpToVolumeContainers` (`containers_of_volume.go`) answers from the snapshot: a volume with users sends
+  `ContainersOfVolumeRequestMsg{Volume, Names}` (`Volume` is the raw name, `Names` are the users from `VolumeUsers`, stopped ones included, bind mounts never); no user says `No container uses this volume` (Info);
+  an unknown usage says `Container usage is not available yet` (Warn) and sends nothing, never the sentence of an unused volume. The footer is left alone when the request is sent.
+- **The router** has one case per request (`handleContainersOfVolume`, `internal/app/oci_containers_jump.go`) and one route with the image one (`openContainersWith`): switch first, then route; refused: the request
+  is dropped and Containers is not built (`app-shell.md`).
+- **The Containers view** applies the request through the same `resourceScope` as the image one (kind image or volume, a label): one scope at a time, a request of either kind replaces the one before, `z` and a state token end it,
+  it survives the refresh and a request that arrives before the first listing. The footer says `Containers of volume pgdata — z shows the running ones` (`scopeLine`, derived, no timer). An **anonymous** volume
+  (64 lowercase hex digits) is drawn as the confirmation of `P` draws it, `<first 12 digits>… (anonymous)` (`ociresources.VolumeLabel`, display only): the request, the cell logic and the join keep the full name.
+- **Formats and limits.** The join is on the names of the snapshot (`Mounts[].Name` of the inspect, `Type` `volume` only, container name without docker's leading `/`), as for images: a container renamed or created
+  since the last read (every 10 s) is not shown until the next one. The `Mounts` shapes of docker and podman are the ones measured above; no versioned fixture holds them yet (DEVDESK-949). Criterion 4 (`D` on a used volume) is OC-25's and
+  its tests stay as they were.
 
 ### The Images tab filters the unused and the dangling images and says what the unused ones hold (OC-40, DEVDESK-851)
 

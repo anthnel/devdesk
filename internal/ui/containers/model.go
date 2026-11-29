@@ -46,10 +46,11 @@ type Model struct {
 	// (binary absent, daemon down, socket refused; OC-24). It has no timer: status()
 	// reads it on every frame, and the first list that succeeds ends it.
 	engineDown sharedcomponents.EngineDown
-	// imageScope is the image whose containers the list is restricted to, set by a J from
-	// the OCI Images tab (OC-39) and nil otherwise. The restriction itself lives in the
-	// table (SetScope); this is what the footer names. Only Update writes it (Rule 110).
-	imageScope *imageScope
+	// scope is the image or volume whose containers the list is restricted to, set by a J
+	// from the OCI Images or Volumes tab (OC-39, OC-43) and nil otherwise. The restriction
+	// itself lives in the table (SetScope); this is what the footer names. Only Update
+	// writes it (Rule 110).
+	scope *resourceScope
 	// scans is what the C, H and Scanned columns and `S` know of the images the containers run
 	// (OC-46). A pointer for the reason `updates` is one: the columns read it through a closure
 	// built once in New. Only Update writes it (Rule 110).

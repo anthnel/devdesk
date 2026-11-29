@@ -416,14 +416,57 @@ func networkColumns() []datatable.Column[docker.Network] {
 	}
 }
 
-// volumeColumns describes the Volumes tab.
-func volumeColumns() []datatable.Column[docker.Volume] {
-	return []datatable.Column[docker.Volume]{
-		restColumn[docker.Volume](),
-		{Title: "Name", Sizing: datatable.SizingContent, MinWidth: 20, Cell: func(v docker.Volume) string { return v.Name }},
-		{Title: "Driver", Sizing: datatable.SizingFixed, MinWidth: 12, Cell: func(v docker.Volume) string { return v.Driver }},
-		{Title: "Mountpoint", Sizing: datatable.SizingContent, Optional: true, TruncateHead: true, MinWidth: 20, Flex: 1, Cell: func(v docker.Volume) string { return v.Mountpoint }},
+// volumeRow is one line of the Volumes tab: the volume, decorated with the names of the
+// containers that mount it, read from the usage snapshot the view holds for `D` (OC-25).
+// Users is empty when nobody mounts the volume and when the usage is unknown: the cell
+// cannot tell the two apart, J can.
+type volumeRow struct {
+	docker.Volume
+	Users []string
+}
+
+// volumeColumns describes the Volumes tab. Used by sits between Driver and Mountpoint and
+// is optional like Mountpoint. The datatable drops the rightmost Optional column first,
+// which would be Mountpoint, and Used by would then go before Name or Driver are cut:
+// Mountpoint is marked DropFirst so that it is the first to give way, then Used by (OC-43).
+func volumeColumns() []datatable.Column[volumeRow] {
+	return []datatable.Column[volumeRow]{
+		restColumn[volumeRow](),
+		{Title: "Name", Sizing: datatable.SizingContent, MinWidth: 20, Cell: func(v volumeRow) string { return v.Name }},
+		{Title: "Driver", Sizing: datatable.SizingFixed, MinWidth: 12, Cell: func(v volumeRow) string { return v.Driver }},
+		{
+			Title: "Used by", Sizing: datatable.SizingFixed, Optional: true, MinWidth: usedByColumnWidth,
+			Cell: usedByCell,
+			// A dash says nothing: dim it so a name stands out (Rule 122, through Style).
+			Style: func(v volumeRow) lipgloss.Style {
+				if len(v.Users) == 0 {
+					return theme.DimStyle
+				}
+				return lipgloss.NewStyle()
+			},
+		},
+		{Title: "Mountpoint", Sizing: datatable.SizingContent, Optional: true, DropFirst: true, TruncateHead: true, MinWidth: 20, Flex: 1, Cell: func(v volumeRow) string { return v.Mountpoint }},
 	}
+}
+
+// usedByColumnWidth holds "Used by" and a name with its `+N` (`postgres-primary +12`).
+const usedByColumnWidth = 20
+
+// volumeRows decorates the volume list with the containers that mount each volume. An
+// unknown usage decorates nothing.
+func (m *Model) volumeRows() []volumeRow {
+	rows := make([]volumeRow, 0, len(m.volumes))
+	for _, v := range m.volumes {
+		users, _ := m.usage.VolumeUsers(v.Name)
+		rows = append(rows, volumeRow{Volume: v, Users: users})
+	}
+	return rows
+}
+
+// updateVolumeTable rebuilds the volume table rows, after the list or the usage changed.
+func (m *Model) updateVolumeTable() {
+	m.volumeTable.SetItems(m.volumeRows())
+	m.volumeTable.SetHeight(m.tableHeight())
 }
 
 // shortID truncates a Docker ID to the twelve characters the CLI shows.

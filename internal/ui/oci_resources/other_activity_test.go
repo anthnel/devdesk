@@ -55,7 +55,7 @@ func TestVolumeColumnZeroIsTheActivityColumn(t *testing.T) {
 	if c.Indicator == nil {
 		t.Fatal("volumes: column 0 has no Indicator")
 	}
-	v := docker.Volume{Name: "pgdata"}
+	v := volumeRow{Volume: docker.Volume{Name: "pgdata"}}
 	if got := c.Indicator(v); got != indicator.Idle {
 		t.Errorf("Indicator = %v, want Idle", got)
 	}
