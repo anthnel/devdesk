@@ -3,6 +3,7 @@ package clustertest_test
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -73,9 +74,25 @@ func (stopperWithoutCapability) Start(context.Context, cluster.Name) error { ret
 // lying overrides one method of a conforming backend.
 type lying struct {
 	cluster.Backend
+	detect func(context.Context) (cluster.Tool, error)
+	list   func(context.Context) ([]cluster.Cluster, error)
 	create func(context.Context, cluster.Request, func(cluster.Step)) error
 	del    func(context.Context, cluster.Name, string) error
 	owns   func(map[string]string) (string, bool)
+}
+
+func (l lying) Detect(ctx context.Context) (cluster.Tool, error) {
+	if l.detect != nil {
+		return l.detect(ctx)
+	}
+	return l.Backend.Detect(ctx)
+}
+
+func (l lying) List(ctx context.Context) ([]cluster.Cluster, error) {
+	if l.list != nil {
+		return l.list(ctx)
+	}
+	return l.Backend.List(ctx)
 }
 
 func (l lying) Create(ctx context.Context, req cluster.Request, p func(cluster.Step)) error {
@@ -118,6 +135,15 @@ func TestCheckBackendFailsOnABackendThatBreaksTheContract(t *testing.T) {
 		name string
 		open func(testing.TB) cluster.Backend
 	}{
+		{"Delete accepts a kubeconfig that is not the dedicated one", func(testing.TB) cluster.Backend {
+			honest := clustertest.New()
+			return lying{Backend: honest, del: func(ctx context.Context, n cluster.Name, kubeconfig string) error {
+				if n.IsZero() || ctx.Err() != nil || filepath.Base(filepath.Dir(kubeconfig)) == ".kube" {
+					return honest.Delete(ctx, n, kubeconfig)
+				}
+				return nil
+			}}
+		}},
 		{"a Stopper that does not support OpStop", func(testing.TB) cluster.Backend {
 			return stopperWithoutCapability{clustertest.New()}
 		}},
@@ -143,6 +169,7 @@ func TestCheckBackendFailsOnABackendThatBreaksTheContract(t *testing.T) {
 			return lying{Backend: clustertest.New(), owns: func(map[string]string) (string, bool) { return "dev", true }}
 		}},
 	}
+	tests = append(tests, endedContextLiars()...)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			if problems := problemsOf(t, tt.open); len(problems) == 0 {
@@ -159,5 +186,105 @@ func toStrings(args []any) []string {
 	for i, a := range args {
 		out[i] = fmt.Sprint(a)
 	}
+	return out
+}
+
+// endedContextLiars are backends that answer a context that has already ended wrongly, one
+// method at a time: the suite checks Detect, List, Create and Delete alike.
+func endedContextLiars() []struct {
+	name string
+	open func(testing.TB) cluster.Backend
+} {
+	type liar = struct {
+		name string
+		open func(testing.TB) cluster.Backend
+	}
+	wrongCancel := func(err error) error {
+		return cluster.NewError(cluster.ClassUnknown, cluster.OpList, cluster.Name{}, "cancelled", err)
+	}
+	var out []liar
+	add := func(name string, mk func(honest *clustertest.Fake) cluster.Backend) {
+		out = append(out, liar{name, func(testing.TB) cluster.Backend { return mk(clustertest.New()) }})
+	}
+
+	// Detect
+	add("Detect ignores a cancelled context", func(h *clustertest.Fake) cluster.Backend {
+		return lying{Backend: h, detect: func(ctx context.Context) (cluster.Tool, error) {
+			return cluster.Tool{}, nil
+		}}
+	})
+	add("Detect answers a cancellation with a *cluster.Error", func(h *clustertest.Fake) cluster.Backend {
+		return lying{Backend: h, detect: func(ctx context.Context) (cluster.Tool, error) {
+			if ctx.Err() != nil {
+				return cluster.Tool{}, wrongCancel(ctx.Err())
+			}
+			return h.Detect(ctx)
+		}}
+	})
+	add("Detect answers a deadline with a bare context.DeadlineExceeded", func(h *clustertest.Fake) cluster.Backend {
+		return lying{Backend: h, detect: func(ctx context.Context) (cluster.Tool, error) {
+			if ctx.Err() != nil {
+				return cluster.Tool{}, ctx.Err()
+			}
+			return h.Detect(ctx)
+		}}
+	})
+
+	// List
+	add("List ignores a cancelled context", func(h *clustertest.Fake) cluster.Backend {
+		return lying{Backend: h, list: func(ctx context.Context) ([]cluster.Cluster, error) { return nil, nil }}
+	})
+	add("List answers a cancellation with a *cluster.Error", func(h *clustertest.Fake) cluster.Backend {
+		return lying{Backend: h, list: func(ctx context.Context) ([]cluster.Cluster, error) {
+			if ctx.Err() != nil {
+				return nil, wrongCancel(ctx.Err())
+			}
+			return h.List(ctx)
+		}}
+	})
+	add("List answers a deadline with a bare context.DeadlineExceeded", func(h *clustertest.Fake) cluster.Backend {
+		return lying{Backend: h, list: func(ctx context.Context) ([]cluster.Cluster, error) {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return h.List(ctx)
+		}}
+	})
+
+	// Create (a cancellation is covered by the existing cases; the deadline is new)
+	add("Create answers a deadline with a bare context.DeadlineExceeded", func(h *clustertest.Fake) cluster.Backend {
+		return lying{Backend: h, create: func(ctx context.Context, req cluster.Request, p func(cluster.Step)) error {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return h.Create(ctx, req, p)
+		}}
+	})
+
+	// Delete
+	add("Delete ignores a cancelled context", func(h *clustertest.Fake) cluster.Backend {
+		return lying{Backend: h, del: func(ctx context.Context, n cluster.Name, kubeconfig string) error {
+			if n.IsZero() || filepath.Base(filepath.Dir(kubeconfig)) != ".kube" {
+				return h.Delete(ctx, n, kubeconfig)
+			}
+			return nil
+		}}
+	})
+	add("Delete answers a cancellation with a *cluster.Error", func(h *clustertest.Fake) cluster.Backend {
+		return lying{Backend: h, del: func(ctx context.Context, n cluster.Name, kubeconfig string) error {
+			if ctx.Err() != nil && !n.IsZero() {
+				return wrongCancel(ctx.Err())
+			}
+			return h.Delete(ctx, n, kubeconfig)
+		}}
+	})
+	add("Delete answers a deadline with a bare context.DeadlineExceeded", func(h *clustertest.Fake) cluster.Backend {
+		return lying{Backend: h, del: func(ctx context.Context, n cluster.Name, kubeconfig string) error {
+			if ctx.Err() != nil && !n.IsZero() {
+				return ctx.Err()
+			}
+			return h.Delete(ctx, n, kubeconfig)
+		}}
+	})
 	return out
 }

@@ -74,6 +74,10 @@ const (
 	MsgTimeout            = "The cluster did not become ready in time"
 	MsgFailed             = "The cluster operation failed — check logs"
 
+	// MsgEngineUnavailable is the sentence of ClassEngineUnavailable when the chain holds
+	// no sentence of the engine layer to relay: no word of the tool, none of the engine.
+	MsgEngineUnavailable = "The container engine could not be reached — check logs"
+
 	// msgNameTakenAnonymous says the same as NameTakenMessage for an error that
 	// carries no name.
 	msgNameTakenAnonymous = "A cluster with this name already exists"

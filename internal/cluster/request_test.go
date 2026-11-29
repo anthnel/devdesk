@@ -1,6 +1,7 @@
 package cluster_test
 
 import (
+	"errors"
 	"net/netip"
 	"path/filepath"
 	"testing"
@@ -71,6 +72,24 @@ func TestRequestValidateRefuses(t *testing.T) {
 		}},
 		{"a relative kubeconfig", func(r *cluster.Request) { r.Kubeconfig = ".kube/devdesk-dev.yaml" }},
 		{"no kubeconfig", func(r *cluster.Request) { r.Kubeconfig = "" }},
+		{"a kubeconfig that is another file of the home", func(r *cluster.Request) {
+			r.Kubeconfig = filepath.Join(filepath.Dir(filepath.Dir(r.Kubeconfig)), ".ssh", "config")
+		}},
+		{"the user's own kubeconfig", func(r *cluster.Request) {
+			r.Kubeconfig = filepath.Join(filepath.Dir(r.Kubeconfig), "config")
+		}},
+		{"the dedicated file of another cluster", func(r *cluster.Request) {
+			r.Kubeconfig = filepath.Join(filepath.Dir(r.Kubeconfig), "devdesk-other.yaml")
+		}},
+		{"a kubeconfig with a dot-dot", func(r *cluster.Request) {
+			r.Kubeconfig = filepath.Dir(r.Kubeconfig) + string(filepath.Separator) + ".." + string(filepath.Separator) + "x"
+		}},
+		{"a kubeconfig that is not clean", func(r *cluster.Request) {
+			r.Kubeconfig = filepath.Dir(r.Kubeconfig) + string(filepath.Separator) + "." + string(filepath.Separator) + filepath.Base(r.Kubeconfig)
+		}},
+		{"a kubeconfig whose parent is not .kube", func(r *cluster.Request) {
+			r.Kubeconfig = filepath.Join(filepath.Dir(filepath.Dir(r.Kubeconfig)), "kube", filepath.Base(r.Kubeconfig))
+		}},
 		{"an API address open to the network (0.0.0.0)", func(r *cluster.Request) { r.Profile.APIAddress = addr("0.0.0.0") }},
 		{"an API address that is a LAN address", func(r *cluster.Request) { r.Profile.APIAddress = addr("192.168.1.2") }},
 		{"an IPv6 unspecified API address", func(r *cluster.Request) { r.Profile.APIAddress = addr("::") }},
@@ -83,5 +102,13 @@ func TestRequestValidateRefuses(t *testing.T) {
 				t.Errorf("Validate accepted %+v, want an error", r)
 			}
 		})
+	}
+}
+
+func TestRequestValidateNamesTheKubeconfigPathError(t *testing.T) {
+	r := validRequest(t)
+	r.Kubeconfig = filepath.Join(filepath.Dir(r.Kubeconfig), "config")
+	if err := r.Validate(); !errors.Is(err, cluster.ErrKubeconfigPath) {
+		t.Errorf("Validate = %v, want an error that matches ErrKubeconfigPath", err)
 	}
 }

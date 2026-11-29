@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/anthnel/devdesk/internal/cluster"
 )
@@ -101,20 +102,84 @@ func TestANameErrorHoldsNothingThatCanReorderTheTerminal(t *testing.T) {
 		if !errors.As(err, &ne) {
 			t.Fatalf("error %v is not a *NameError", err)
 		}
-		if len(ne.Value) > 64 {
-			t.Errorf("Value is %d bytes, want at most 64", len(ne.Value))
+		if len(ne.Value) > 64 || !utf8.ValidString(ne.Value) {
+			t.Errorf("Value is %d bytes (valid UTF-8: %v), want at most 64 on a rune boundary", len(ne.Value), utf8.ValidString(ne.Value))
 		}
-		for _, s := range []string{ne.Value, ne.Error()} {
-			for _, r := range s {
-				if r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) || (r >= 0x202a && r <= 0x202e) {
-					t.Errorf("%q holds the control character %U", s, r)
-				}
+		// The value is quoted, so the message holds an escape, never the character itself.
+		for _, r := range ne.Error() {
+			if r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) || (r >= 0x202a && r <= 0x202e) {
+				t.Errorf("%q holds the control character %U", ne.Error(), r)
 			}
 		}
 		if ne.Error() == "" {
 			t.Error("Error() is empty")
 		}
 	}
+}
+
+// The value the user wrote is quoted as written (strconv.Quote): nothing is trimmed and no
+// control character is silently dropped, so "dev " and "de\x00v" are told apart from "dev" and "dev".
+func TestANameErrorQuotesTheValueAsWritten(t *testing.T) {
+	tests := []struct {
+		name       string
+		parse      func(string) (cluster.Name, error)
+		in         string
+		wantQuoted string // as it appears in Error()
+	}{
+		{"a trailing space", cluster.ParseNewName, "dev ", `"dev "`},
+		{"a leading space", cluster.ParseNewName, " dev", `" dev"`},
+		{"a NUL byte", cluster.ParseNewName, "de\x00v", `"de\x00v"`},
+		{"an escape character", cluster.ParseNewName, "de\x1bv", `"de\x1bv"`},
+		{"a bidirectional mark", cluster.ParseNewName, "de\u202ev", `"de\u202ev"`},
+		{"a tab", cluster.ParseName, "de\tv", `"de\tv"`},
+		{"a trailing space, reported rule", cluster.ParseName, "dev ", `"dev "`},
+		{"an accent", cluster.ParseNewName, "dév", `"dév"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := tt.parse(tt.in)
+			var ne *cluster.NameError
+			if !errors.As(err, &ne) {
+				t.Fatalf("error %v is not a *NameError", err)
+			}
+			if !strings.Contains(ne.Error(), tt.wantQuoted) {
+				t.Errorf("Error() = %q, want it to quote the value as %s", ne.Error(), tt.wantQuoted)
+			}
+			if ne.Value != tt.in {
+				t.Errorf("Value = %q, want the value as written %q", ne.Value, tt.in)
+			}
+		})
+	}
+
+	t.Run("a long value is cut at 64 bytes, then quoted", func(t *testing.T) {
+		_, err := cluster.ParseNewName("A" + strings.Repeat("x", 200))
+		want := `"A` + strings.Repeat("x", 63) + `"`
+		var ne *cluster.NameError
+		if !errors.As(err, &ne) || !strings.Contains(ne.Error(), want) {
+			t.Errorf("Error() = %v, want it to quote the first 64 bytes: %s", err, want)
+		}
+	})
+	t.Run("the cut falls on a rune boundary", func(t *testing.T) {
+		_, err := cluster.ParseNewName("A" + strings.Repeat("é", 100)) // 1 + 2 bytes per rune
+		want := `"A` + strings.Repeat("é", 31) + `"`                   // 63 bytes: the 32nd rune would end at byte 65
+		var ne *cluster.NameError
+		if !errors.As(err, &ne) || !strings.Contains(ne.Error(), want) {
+			t.Errorf("Error() = %v, want it to quote %s", err, want)
+		}
+	})
+	t.Run("a URL is reduced before it is quoted", func(t *testing.T) {
+		_, err := cluster.ParseNewName("https://u:p@h/x?t=1")
+		var ne *cluster.NameError
+		if !errors.As(err, &ne) {
+			t.Fatalf("error %v is not a *NameError", err)
+		}
+		if strings.Contains(ne.Error(), "u:p") || strings.Contains(ne.Value, "u:p") || strings.Contains(ne.Error(), "t=1") {
+			t.Errorf("the credentials of a URL survive: %q", ne.Error())
+		}
+		if !strings.Contains(ne.Error(), `"https://***@h/x"`) {
+			t.Errorf("Error() = %q, want the URL reduced to scheme and host", ne.Error())
+		}
+	})
 }
 
 func TestParseName(t *testing.T) {
@@ -340,5 +405,93 @@ func TestFirstFreeNameRefusesAnInvalidBase(t *testing.T) {
 				t.Error("taken was asked about a name built from an invalid base")
 			}
 		})
+	}
+}
+
+// The one dedicated kubeconfig of a cluster is <home>/.kube/devdesk-<name>.yaml, clean and
+// absolute: DevDesk never writes, reads or deletes any other file in the name of a cluster.
+func TestCheckKubeconfig(t *testing.T) {
+	home := t.TempDir()
+	dev := mustName(t, "dev")
+	other := mustName(t, "other")
+	dedicated := func(n cluster.Name) string {
+		p, err := cluster.KubeconfigPath(home, n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	sep := string(filepath.Separator)
+	kube := home + sep + ".kube" + sep
+
+	accepted := []struct {
+		name string
+		n    cluster.Name
+		path string
+	}{
+		{"the dedicated path of dev", dev, dedicated(dev)},
+		{"the dedicated path of another cluster", other, dedicated(other)},
+		{"the dedicated path of a long name", mustName(t, strings.Repeat("a", 50)), dedicated(mustName(t, strings.Repeat("a", 50)))},
+	}
+	for _, tt := range accepted {
+		t.Run("accepts "+tt.name, func(t *testing.T) {
+			if err := cluster.CheckKubeconfig(tt.n, tt.path); err != nil {
+				t.Errorf("CheckKubeconfig(%q, %q) = %v", tt.n, tt.path, err)
+			}
+		})
+	}
+
+	refused := []struct {
+		name string
+		n    cluster.Name
+		path string
+	}{
+		{"another file of the home", dev, filepath.Join(home, ".ssh", "config")},
+		{"the user's own kubeconfig", dev, kube + "config"},
+		{"a dot-dot that leaves the directory", dev, kube + ".." + sep + "x"},
+		{"a dot-dot that comes back to the right file", dev, kube + ".." + sep + ".kube" + sep + "devdesk-dev.yaml"},
+		{"a trailing dot-dot", dev, dedicated(dev) + sep + ".."},
+		{"the file of another cluster", dev, dedicated(other)},
+		{"a name that only starts the same", dev, kube + "devdesk-dev-2.yaml"},
+		{"another extension", dev, kube + "devdesk-dev.yml"},
+		{"a suffix after the extension", dev, dedicated(dev) + ".bak"},
+		{"no prefix", dev, kube + "dev.yaml"},
+		{"a parent that is not .kube", dev, filepath.Join(home, "kube", "devdesk-dev.yaml")},
+		{"a parent that only ends like .kube", dev, filepath.Join(home, "x.kube", "devdesk-dev.yaml")},
+		{"one directory too deep", dev, filepath.Join(home, ".kube", "sub", "devdesk-dev.yaml")},
+		{"a trailing separator", dev, dedicated(dev) + sep},
+		{"a doubled separator", dev, kube + sep + "devdesk-dev.yaml"},
+		{"a dot segment", dev, kube + "." + sep + "devdesk-dev.yaml"},
+		{"a relative path", dev, filepath.Join(".kube", "devdesk-dev.yaml")},
+		{"a bare file name", dev, "devdesk-dev.yaml"},
+		{"an empty path", dev, ""},
+		{"the root", dev, sep},
+		{"the zero name", cluster.Name{}, dedicated(dev)},
+		{"the zero name and an empty path", cluster.Name{}, ""},
+	}
+	for _, tt := range refused {
+		t.Run("refuses "+tt.name, func(t *testing.T) {
+			err := cluster.CheckKubeconfig(tt.n, tt.path)
+			if err == nil {
+				t.Fatalf("CheckKubeconfig(%q, %q) accepted it", tt.n, tt.path)
+			}
+			if !errors.Is(err, cluster.ErrKubeconfigPath) {
+				t.Errorf("error %v does not match ErrKubeconfigPath", err)
+			}
+		})
+	}
+}
+
+// KubeconfigPath and CheckKubeconfig agree: the path one builds is the one the other accepts.
+func TestKubeconfigPathPassesCheckKubeconfig(t *testing.T) {
+	for _, s := range []string{"dev", "a", "dev-2", "k8s-1", strings.Repeat("a", 50)} {
+		n := mustName(t, s)
+		p, err := cluster.KubeconfigPath(t.TempDir(), n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := cluster.CheckKubeconfig(n, p); err != nil {
+			t.Errorf("CheckKubeconfig(%q, %q) = %v", n, p, err)
+		}
 	}
 }

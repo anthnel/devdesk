@@ -36,6 +36,16 @@ func request(t testing.TB, s string) cluster.Request {
 	return cluster.Request{Name: n, Kubeconfig: kubeconfig}
 }
 
+// dedicated is the kubeconfig the creation of n would write: the only path Delete accepts.
+func dedicated(t testing.TB, n cluster.Name) string {
+	t.Helper()
+	p, err := cluster.KubeconfigPath(t.TempDir(), n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
 func nodeOf(clusterName string, running bool) cluster.Node {
 	return cluster.Node{Name: clusterName + "-control-plane", Role: cluster.RoleControlPlane, Running: running}
 }
@@ -151,8 +161,63 @@ func TestCreateWithACancelledContext(t *testing.T) {
 			if listed, _ := f.List(context.Background()); len(listed) != 0 {
 				t.Errorf("a cancelled creation added %v", listed)
 			}
+			// A creation that never starts is neither journaled nor announced.
+			if calls := f.Calls(); len(calls) != 0 {
+				t.Errorf("Calls = %v, want none for a context that was already cancelled", calls)
+			}
+			select {
+			case started := <-f.CreateStarted():
+				t.Errorf("CreateStarted announced %v for a context that was already cancelled", started)
+			default:
+			}
 		})
 	}
+}
+
+// Every method answers a context that has already ended without doing anything: a cancellation
+// is the bare context.Canceled, a deadline is a *cluster.Error of ClassTimeout that wraps it.
+func TestEveryMethodAnswersAnEndedContext(t *testing.T) {
+	dev := name(t, "dev")
+	req := request(t, "dev")
+	kubeconfig := dedicated(t, dev)
+	methods := map[string]func(ctx context.Context, f *clustertest.Fake) error{
+		"Detect": func(ctx context.Context, f *clustertest.Fake) error { _, err := f.Detect(ctx); return err },
+		"List":   func(ctx context.Context, f *clustertest.Fake) error { _, err := f.List(ctx); return err },
+		"Create": func(ctx context.Context, f *clustertest.Fake) error { return f.Create(ctx, req, nil) },
+		"Delete": func(ctx context.Context, f *clustertest.Fake) error { return f.Delete(ctx, dev, kubeconfig) },
+	}
+	for method, call := range methods {
+		t.Run(method+"/cancelled", func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			err := call(ctx, clustertest.New(cluster.Cluster{Name: "dev", Ref: dev}))
+			var ce *cluster.Error
+			if !errors.Is(err, context.Canceled) || errors.As(err, &ce) {
+				t.Errorf("error = %v, want a bare context.Canceled, not a *cluster.Error", err)
+			}
+		})
+		t.Run(method+"/deadline", func(t *testing.T) {
+			ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+			defer cancel()
+			err := call(ctx, clustertest.New(cluster.Cluster{Name: "dev", Ref: dev}))
+			var ce *cluster.Error
+			if !errors.As(err, &ce) || ce.Class != cluster.ClassTimeout || cluster.ClassOf(err) != cluster.ClassTimeout {
+				t.Errorf("error = %v, want a *cluster.Error of ClassTimeout", err)
+			}
+			if !errors.Is(err, cluster.ErrTimeout) || !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("error = %v, want it to match ErrTimeout and to wrap context.DeadlineExceeded", err)
+			}
+		})
+	}
+	t.Run("Delete of an ended context does not remove or journal", func(t *testing.T) {
+		f := clustertest.New(cluster.Cluster{Name: "dev", Ref: dev})
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		_ = f.Delete(ctx, dev, kubeconfig)
+		if listed, _ := f.List(context.Background()); len(listed) != 1 || len(f.Calls()) != 0 {
+			t.Errorf("List = %v, Calls = %v, want the cluster kept and nothing journaled", listed, f.Calls())
+		}
+	})
 }
 
 func TestBlockCreateWaitsForTheContext(t *testing.T) {
@@ -201,7 +266,7 @@ func TestDelete(t *testing.T) {
 
 	t.Run("removes the one cluster and journals it", func(t *testing.T) {
 		f := clustertest.New(dev, other)
-		kubeconfig := filepath.Join(t.TempDir(), "devdesk-dev.yaml")
+		kubeconfig := dedicated(t, dev.Ref)
 		if err := f.Delete(ctx, dev.Ref, kubeconfig); err != nil {
 			t.Fatal(err)
 		}
@@ -226,10 +291,34 @@ func TestDelete(t *testing.T) {
 			t.Errorf("List = %v, want the cluster untouched", listed)
 		}
 	})
+	t.Run("a kubeconfig that is not the dedicated one is refused without a call", func(t *testing.T) {
+		home := t.TempDir()
+		sep := string(filepath.Separator)
+		for label, kubeconfig := range map[string]string{
+			"another file of the home":  filepath.Join(home, ".ssh", "config"),
+			"the user's own kubeconfig": filepath.Join(home, ".kube", "config"),
+			"a dot-dot":                 home + sep + ".kube" + sep + ".." + sep + "x",
+			"another cluster's file":    dedicated(t, name(t, "other")),
+			"a relative path":           filepath.Join(".kube", "devdesk-dev.yaml"),
+			"an empty path":             "",
+		} {
+			f := clustertest.New(dev)
+			err := f.Delete(ctx, dev.Ref, kubeconfig)
+			if err == nil || !errors.Is(err, cluster.ErrKubeconfigPath) {
+				t.Errorf("%s: Delete(%q) = %v, want an error that matches ErrKubeconfigPath", label, kubeconfig, err)
+			}
+			if len(f.Calls()) != 0 {
+				t.Errorf("%s: Calls = %v, want none", label, f.Calls())
+			}
+			if listed, _ := f.List(ctx); len(listed) != 1 {
+				t.Errorf("%s: List = %v, want the cluster untouched", label, listed)
+			}
+		}
+	})
 	t.Run("DeleteErr is returned as is", func(t *testing.T) {
 		f := clustertest.New(dev)
 		f.DeleteErr = cluster.NewError(cluster.ClassUnknown, cluster.OpDelete, dev.Ref, "x", nil)
-		if err := f.Delete(ctx, dev.Ref, "/k"); err != f.DeleteErr {
+		if err := f.Delete(ctx, dev.Ref, dedicated(t, dev.Ref)); err != f.DeleteErr {
 			t.Errorf("Delete error = %v, want DeleteErr", err)
 		}
 	})

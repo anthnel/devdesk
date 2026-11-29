@@ -38,6 +38,7 @@ func TestTheFixedSentencesAreTheDocumentedOnes(t *testing.T) {
 		{cluster.MsgImagePull, "The node image could not be pulled"},
 		{cluster.MsgTimeout, "The cluster did not become ready in time"},
 		{cluster.MsgFailed, "The cluster operation failed — check logs"},
+		{cluster.MsgEngineUnavailable, "The container engine could not be reached — check logs"},
 	} {
 		if c.got != c.want {
 			t.Errorf("sentence %q, want %q", c.got, c.want)
@@ -61,7 +62,7 @@ func TestClassUserMessage(t *testing.T) {
 		{cluster.ClassImagePull, cluster.MsgImagePull},
 		{cluster.ClassTimeout, cluster.MsgTimeout},
 		{cluster.ClassUnknown, cluster.MsgFailed},
-		{cluster.ClassEngineUnavailable, cluster.MsgFailed}, // nothing to relay: the validated fallback
+		{cluster.ClassEngineUnavailable, cluster.MsgEngineUnavailable}, // nothing to relay: the sentence of the class, not the generic one
 	}
 	for _, tt := range tests {
 		t.Run(tt.class.String(), func(t *testing.T) {
@@ -247,14 +248,14 @@ func TestAnUnreachableEngineRelaysTheSentenceOfTheEngineLayer(t *testing.T) {
 	})
 	t.Run("nothing to relay", func(t *testing.T) {
 		e := cluster.NewError(cluster.ClassEngineUnavailable, cluster.OpCreate, dev, "cause", errors.New("plain"))
-		if got := e.UserMessage(); got != cluster.MsgFailed {
-			t.Errorf("UserMessage = %q, want %q", got, cluster.MsgFailed)
+		if got := e.UserMessage(); got != cluster.MsgEngineUnavailable {
+			t.Errorf("UserMessage = %q, want %q", got, cluster.MsgEngineUnavailable)
 		}
 	})
 	t.Run("an empty sentence is not relayed", func(t *testing.T) {
 		e := cluster.NewError(cluster.ClassEngineUnavailable, cluster.OpCreate, dev, "cause", relay{""})
-		if got := e.UserMessage(); got != cluster.MsgFailed {
-			t.Errorf("UserMessage = %q, want %q", got, cluster.MsgFailed)
+		if got := e.UserMessage(); got != cluster.MsgEngineUnavailable {
+			t.Errorf("UserMessage = %q, want %q", got, cluster.MsgEngineUnavailable)
 		}
 	})
 	t.Run("only that class relays", func(t *testing.T) {
@@ -325,7 +326,7 @@ func TestNoFixedTextNamesTheTool(t *testing.T) {
 	texts := map[string]string{
 		"MsgToolNotFound": cluster.MsgToolNotFound, "MsgRootlessDelegation": cluster.MsgRootlessDelegation,
 		"MsgPortTaken": cluster.MsgPortTaken, "MsgImagePull": cluster.MsgImagePull, "MsgTimeout": cluster.MsgTimeout,
-		"MsgFailed": cluster.MsgFailed, "NameTakenMessage": cluster.NameTakenMessage(dev),
+		"MsgFailed": cluster.MsgFailed, "MsgEngineUnavailable": cluster.MsgEngineUnavailable, "NameTakenMessage": cluster.NameTakenMessage(dev),
 		"ReasonNameEmpty": cluster.ReasonNameEmpty, "ReasonNameStart": cluster.ReasonNameStart,
 		"ReasonNameCharacters": cluster.ReasonNameCharacters, "ReasonNameEnd": cluster.ReasonNameEnd,
 		"ReasonNameTooLong": cluster.ReasonNameTooLong, "ReasonNameUnsafe": cluster.ReasonNameUnsafe,
@@ -349,5 +350,23 @@ func TestNoFixedTextNamesTheTool(t *testing.T) {
 		if toolWord.MatchString(text) {
 			t.Errorf("%s = %q names the tool", name, text)
 		}
+	}
+}
+
+// The sentence of an unreachable engine names neither the tool nor an engine: the engine
+// layer's own sentences (relayed) do, and they are not written here.
+func TestTheFixedSentencesNameNoEngine(t *testing.T) {
+	engineWord := regexp.MustCompile(`(?i)(docker|podman)`)
+	for name, text := range map[string]string{
+		"MsgToolNotFound": cluster.MsgToolNotFound, "MsgRootlessDelegation": cluster.MsgRootlessDelegation,
+		"MsgPortTaken": cluster.MsgPortTaken, "MsgImagePull": cluster.MsgImagePull, "MsgTimeout": cluster.MsgTimeout,
+		"MsgFailed": cluster.MsgFailed, "MsgEngineUnavailable": cluster.MsgEngineUnavailable,
+	} {
+		if text == "" || engineWord.MatchString(text) {
+			t.Errorf("%s = %q, want a sentence that names no engine", name, text)
+		}
+	}
+	if cluster.MsgEngineUnavailable == cluster.MsgFailed {
+		t.Error("an unreachable engine says the generic failure sentence: it has a sentence of its own")
 	}
 }

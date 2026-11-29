@@ -163,3 +163,11 @@ func FirstFreeName(base string, taken func(name string) bool) (Name, error) {
 	}
 	return Name{}, fmt.Errorf("every name from %s to %s-%d is taken", base, base, maxNameSuffix)
 }
+
+// ErrKubeconfigPath is matched by the error CheckKubeconfig returns.
+var ErrKubeconfigPath = errors.New("kubeconfig path is not the dedicated one")
+
+// CheckKubeconfig accepts only the canonical dedicated path of the cluster:
+// <dir>/.kube/devdesk-<name>.yaml, clean, absolute.
+// STUB (review findings of OC-59a, red phase): accepts everything.
+func CheckKubeconfig(name Name, path string) error { return nil }

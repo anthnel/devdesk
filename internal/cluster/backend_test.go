@@ -108,6 +108,50 @@ func TestValidateBackendCutsAndPrintsALongValue(t *testing.T) {
 	}
 }
 
+// The value the user wrote is quoted as written (strconv.Quote, cut at 64 bytes first): nothing is
+// trimmed and no control character is silently dropped.
+func TestValidateBackendQuotesTheValueAsWritten(t *testing.T) {
+	accepted := strings.Join(cluster.Backends(), ", ")
+	tests := []struct {
+		name       string
+		in         string
+		wantQuoted string
+	}{
+		{"a trailing space", "kind ", `"kind "`},
+		{"a leading space", " kind", `" kind"`},
+		{"a NUL byte", "ki\x00nd", `"ki\x00nd"`},
+		{"an escape character", "ki\x1bnd", `"ki\x1bnd"`},
+		{"a bidirectional mark", "ki\u202end", `"ki\u202end"`},
+		{"a different case", "KIND", `"KIND"`},
+		{"an accent", "kïnd", `"kïnd"`},
+		{"a URL is reduced", "https://u:p@h/x?t=1", `"https://***@h/x"`},
+		{"cut at 64 bytes", strings.Repeat("x", 200), `"` + strings.Repeat("x", 64) + `"`},
+		{"cut on a rune boundary", strings.Repeat("é", 100), `"` + strings.Repeat("é", 32) + `"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := cluster.ValidateBackend(tt.in)
+			var be *cluster.BackendError
+			if !errors.As(err, &be) {
+				t.Fatalf("ValidateBackend(%q) = %v, want a *BackendError", tt.in, err)
+			}
+			want := fmt.Sprintf("kubernetes.backend: unknown value %s (accepted: %s)", tt.wantQuoted, accepted)
+			if err.Error() != want {
+				t.Errorf("Error() = %q, want %q", err.Error(), want)
+			}
+			if len(err.Error()) > 200 {
+				t.Errorf("Error() is %d bytes, want at most 200", len(err.Error()))
+			}
+		})
+	}
+	t.Run("the value is kept as written for a short one", func(t *testing.T) {
+		var be *cluster.BackendError
+		if err := cluster.ValidateBackend("kind "); !errors.As(err, &be) || be.Value != "kind " {
+			t.Errorf("Value = %v, want %q (no trim)", be, "kind ")
+		}
+	})
+}
+
 func TestResolveBackend(t *testing.T) {
 	if got := cluster.ResolveBackend(""); got != cluster.DefaultBackend || got == "" {
 		t.Errorf("ResolveBackend(\"\") = %q, want DefaultBackend %q (not empty)", got, cluster.DefaultBackend)
