@@ -185,8 +185,12 @@ const (
 	columnImage
 )
 
-// columnHealth is the Health column, right after Image and before Update (OC-35).
-const columnHealth = columnImage + 1
+// columnHealth is the Health column, right after Image and before Update (OC-35), and
+// columnProject the Project column right after it (OC-51).
+const (
+	columnHealth  = columnImage + 1
+	columnProject = columnImage + 2
+)
 
 // The last two, named for the same reason as the first three: something else
 // refers to them. Counting from columnImage at each site is what broke the day
@@ -196,8 +200,8 @@ const columnHealth = columnImage + 1
 //
 // The three scan columns (C, H, Scanned; OC-46) sit between the I/O counters and Ports.
 const (
-	columnPorts   = columnImage + 14
-	columnCreated = columnImage + 15
+	columnPorts   = columnImage + 15
+	columnCreated = columnImage + 16
 )
 
 // The state glyph column carries no title — the icons say what they are — and
@@ -276,6 +280,7 @@ func containerColumns(status func(docker.Container) imageupdate.Status, scanOf s
 			Cell:  healthCell,
 			Style: healthStyle,
 		},
+		composeProjectColumn(),
 		// Optional: on a narrow terminal, what a container is doing now matters
 		// more than whether its image has aged.
 		updatecol.Column(true, status),
@@ -349,6 +354,24 @@ func containerColumns(status func(docker.Container) imageupdate.Status, scanOf s
 		},
 	}
 	return slices.Concat(head, scanColumns(scanOf), tail)
+}
+
+// composeProjectColumn is the Project column (OC-51): the Compose project of a container, the value of
+// its label com.docker.compose.project, empty (not "-") for a container without one. It sits right
+// after Health, so the table drops it after Update and before Health. The value is the container's
+// own text, so it goes through Printable, in the cell and in the search text alike, and no filter
+// finds a row by text the user cannot see.
+func composeProjectColumn() datatable.Column[docker.Container] {
+	cell := func(c docker.Container) string { return sharedcomponents.Printable(c.Project) }
+	return datatable.Column[docker.Container]{
+		Title: "Project", Sizing: datatable.SizingContent, Optional: true,
+		MinWidth: 10, MaxWidth: 24,
+		Cell: cell,
+		Less: func(a, b docker.Container) bool {
+			return strings.ToLower(cell(a)) < strings.ToLower(cell(b))
+		},
+		Search: cell,
+	}
 }
 
 // healthCell is the text of the Health column: the status icon (Rule 121) and

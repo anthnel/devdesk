@@ -73,6 +73,64 @@ func engineEnviron(fake *fakecli.Fake) func() []string {
 	}
 }
 
+// projectLabelName is the one occurrence of "compose" an engine argv may hold (OC-51,
+// DEVDESK-866): the NAME of the label the Project column reads, inside the value of `--format`
+// of a `ps`. Reading that label is the point of the column; a file or a `compose` word never is.
+// Only this exact name, only there: io.podman.compose.project stays forbidden.
+const projectLabelName = "com.docker.compose.project"
+
+// composeArgvWord returns the first word of argv that holds "compose" (any letter case), or "".
+// The one exception is projectLabelName inside the value that follows `--format` (or in
+// `--format=<value>`) of an argv that starts with `ps`: that substring is removed before the
+// word is judged, so the rest of the template, and every other word, still has to be clean.
+func composeArgvWord(argv []string) string {
+	isPS := len(argv) > 0 && argv[0] == "ps"
+	for i, w := range argv {
+		judged := w
+		switch {
+		case isPS && i > 0 && argv[i-1] == "--format":
+			judged = strings.ReplaceAll(w, projectLabelName, "")
+		case isPS && strings.HasPrefix(w, "--format="):
+			judged = "--format=" + strings.ReplaceAll(strings.TrimPrefix(w, "--format="), projectLabelName, "")
+		}
+		if strings.Contains(strings.ToLower(judged), "compose") {
+			return w
+		}
+	}
+	return ""
+}
+
+// The check of the engine's argv knows the label name of OC-51 and nothing else.
+func TestNoEngineArgvHoldsComposeExceptTheProjectLabelOfPs(t *testing.T) {
+	label := "{{json (.Label \"" + projectLabelName + "\")}}"
+	tests := []struct {
+		name string
+		argv []string
+		bad  bool
+	}{
+		{"compose up", []string{"compose", "up"}, true},
+		{"docker-compose", []string{"docker-compose", "up"}, true},
+		{"podman-compose", []string{"podman-compose", "ps"}, true},
+		{"a compose file", []string{"run", "-v", "compose.yaml:/x", "img"}, true},
+		{"another label in ps", []string{"ps", "--format", "{{.Label \"x.compose.y\"}}"}, true},
+		{"the podman label stays forbidden", []string{"ps", "--format", "{{.Label \"io.podman.compose.project\"}}"}, true},
+		{"the label of OC-51 in ps", []string{"ps", "--all", "--format", "{{.ID}}\t" + label}, false},
+		{"the label of OC-51 in --format=", []string{"ps", "--format=" + label}, false},
+		{"the label in inspect", []string{"inspect", "--format", label}, true},
+		{"the label as a filter of ps", []string{"ps", "--filter", "label=" + projectLabelName}, true},
+		{"the label and a compose word in one template", []string{"ps", "--format", label + " compose"}, true},
+		{"the label in a word that is not the format value", []string{"ps", projectLabelName, "--format", "{{.ID}}"}, true},
+		{"a plain ps", []string{"ps", "--all", "--format", "{{.ID}}"}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := composeArgvWord(tt.argv) != ""; got != tt.bad {
+				t.Errorf("composeArgvWord(%q) flagged = %v, want %v", tt.argv, got, tt.bad)
+			}
+		})
+	}
+}
+
 // journalLines is the journal of a fake engine without the listings the view issues on its
 // own, as sorted lines, to compare as a set.
 func journalLines(fake *fakecli.Fake) []string {
@@ -159,8 +217,8 @@ func TestComposeDecoyReachesNothingWhileTheViewRuns(t *testing.T) {
 			t.Errorf("engine calls = %q, want exactly %q: a call the actions do not make is a read of the decoy showing up", got, want)
 		}
 		for _, call := range fake.Invocations() {
-			if slices.ContainsFunc(call.Args, func(w string) bool { return strings.Contains(strings.ToLower(w), "compose") }) {
-				t.Errorf("the engine was asked %q: no argv holds compose (S7)", call.Args)
+			if word := composeArgvWord(call.Args); word != "" {
+				t.Errorf("the engine was asked %q: the word %q holds compose (S7)", call.Args, word)
 			}
 		}
 

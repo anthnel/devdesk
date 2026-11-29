@@ -346,6 +346,10 @@ func TestEveryReadKeepsAnUnknownFailureGeneric(t *testing.T) {
 				if without, ok := shape.Templates.VolumeLSWithoutDate(); ok && read.name == "ListVolumes" {
 					replies = append(replies, reply{argv: []string{"volume", "ls", "--format", without}, err: failure})
 				}
+				// OC-51: same for a container list, without the Compose project field.
+				if without, ok := shape.Templates.PSWithoutProject(); ok && read.name == "ListContainers(true)" {
+					replies = append(replies, reply{argv: []string{"ps", "--all", "--format", without}, err: failure})
+				}
 				stubStrict(t, replies...)
 
 				err := read.call()

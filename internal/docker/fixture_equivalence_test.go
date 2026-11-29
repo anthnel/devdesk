@@ -203,6 +203,9 @@ func TestListContainersIsTheSameThroughBothPaths(t *testing.T) {
 	if want := []string{"ddm-web", "ddm-db", "ddm-cache"}; !slices.Equal(names, want) {
 		t.Errorf("names = %q, want %q in the recorded order", names, want)
 	}
+	if got := projects(replay.containers); !mapsEqual(got, map[string]string{"ddm-web": "shop", "ddm-db": "shop", "ddm-cache": ""}) {
+		t.Errorf("Project of each row = %q, want the recorded eighth field (OC-51)", got)
+	}
 	if got := replay.containers[0]; got.State != "running" || got.CreatedAt != "2026-11-27 10:00:00 +0000 UTC" || len(got.Ports) == 0 {
 		t.Errorf("first container = %+v, want the recorded state, creation time and ports (no normalization)", got)
 	}

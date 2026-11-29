@@ -813,7 +813,7 @@ so a copy of the table keeps its own.
 sortable column costs two cells for its arrow, and the `u` filter brings the
 unhealthy ones together), no `DropFirst`. It is the **last optional column to
 drop**: the order on a narrowing terminal is the two gauges (`DropFirst`), then
-`Created`, `Scanned`, `H`, `C` (OC-46), the four I/O counters, `Update`, and `Health` last, since what a
+`Created`, `Scanned`, `H`, `C` (OC-46), the four I/O counters, `Update`, `Project` (OC-51, below), and `Health` last, since what a
 container is doing now matters more than the age of its image
 (`TestHealthDropsWithTheOptionalColumnsOnANarrowTerminal`). Its `Cell` is plain
 text (Rule 122): `IconOK healthy`, `IconWarning starting`, `IconError unhealthy`
@@ -831,18 +831,33 @@ containers; `u` alone shows the running containers whose health is `unhealthy`;
 letter serves both), is in the header (never greyed: a filter has something to act on
 whatever the row is) and in the help. See `network.md`, "The health of a container".
 
+### The Project column of Containers (OC-51, DEVDESK-866)
+
+`Project` is the optional column right after `Health` (`columnProject`, `columnImage+2`; it moves
+`Update`, the metrics, `columnPorts` and `columnCreated` right by one): `SizingContent` (10 to 24 cells),
+`Optional`, not `DropFirst`, no `Indicator`. Its `Cell` is `components.Printable(Container.Project)`, plain text
+(Rule 122), **empty, not `-`**, for a container without the Compose label; `Search` is the same text (a filter
+never finds a row by text the user cannot see), `Less` compares it case-insensitively, so `.` reaches a
+Project sort (`Name -> Image -> Project -> CPU ...`) and `/` finds the rows of a project. It sits left of
+`Update` and right of `Health`, so on a narrowing terminal it goes after `Update` and before `Health`
+(`TestProjectDropsAfterUpdateAndBeforeHealth`). The value comes from the one `ps`: see `network.md`, "The Compose
+project of a container".
+
 ### The C, H and Scanned columns and `S` of Containers (OC-46, DEVDESK-857)
 
-Three optional columns sit after `Block TX` and before `Ports` (`columnPorts` is `columnImage+14`,
-`columnCreated` `columnImage+15`): `C` and `H`, the number of CRITICAL and of HIGH vulnerabilities of
+Three optional columns sit after `Block TX` and before `Ports` (`columnPorts` is `columnImage+15`,
+`columnCreated` `columnImage+16`): `C` and `H`, the number of CRITICAL and of HIGH vulnerabilities of
 the cached scan of the image the container runs, and `Scanned`, how long ago that scan ended
 (`theme.TimeAgo`). They are `Fixed`, `Optional`, plain (not `DropFirst`: the guard
 `TestTheGaugesAreTheFirstColumnsDropped` keeps the gauges the only ones) and have no `Less`. Being
 right of `Health`, they go before it: the rightmost optional column drops first, so the order is
-gauges, `Created`, `Scanned`, `H`, `C`, the I/O counters, `Update`, `Health`. The cost, stated:
+gauges, `Created`, `Scanned`, `H`, `C`, the I/O counters, `Update`, `Project`, `Health`. The cost, stated:
 the three need 25 more cells (`Scanned` is 11 wide: the longest age `TimeAgo` says, `29 days ago`), so on a
-terminal narrower than about 205 columns the gauges are gone and the counts are there (it used to take
-180 to keep the gauges; `gaugeWidth` of the tests is 210). The cell is plain text (`-` for an image
+terminal narrower than about 191 columns the gauges are gone and the counts are there (it used to take
+180 to keep the gauges). `Project` (OC-51) adds its 10-cell floor and a separator, so the measured threshold is
+now **203** (`projectFixtures`, rows rendered by `activityModel`, the first width that shows `1 core`; 191 without the
+column, measured the same way; the floor, not the content, decides it, a 29-character project gives 203 too);
+`gaugeWidth` of the tests, 210, still keeps both gauges. The cell is plain text (`-` for an image
 nobody scanned, else the count, zeroes included); the `Style` is `theme.SeverityTextStyle("CRITICAL")`
 or `("HIGH")` for a non-zero count and `theme.DimStyle` for a zero or a dash, as on the Images tab;
 `Scanned` is dim without a scan.

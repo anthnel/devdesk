@@ -237,9 +237,9 @@ func (m Model) GetHelpContent() help.Content {
 			{Key: "t", Description: "Filter: containers in transition (created, restarting, removing)"},
 			{Key: "u", Description: "Filter: unhealthy containers, the running ones whose healthcheck says unhealthy. It is cumulative with r, p, s and t: 'u' alone shows only them, 's'+'u' the stopped ones and them"},
 			{Key: "z", Description: "Reset — drops every state filter, the search and the image or volume filter a J from the Images or Volumes tab set, back to running only"},
-			{Key: ".", Description: "Cycle sort column (Name → Image → CPU → Mem → Net RX → Net TX → Block RX → Block TX → Created). Each press toggles asc/desc then moves to next column."},
+			{Key: ".", Description: "Cycle sort column (Name → Image → Project → CPU → Mem → Net RX → Net TX → Block RX → Block TX → Created). Each press toggles asc/desc then moves to next column."},
 			{Key: "ctrl+r", Description: "Refresh containers and metrics"},
-			{Key: "/", Description: "Activate filter input to search by name, image, or state"},
+			{Key: "/", Description: "Activate filter input to search by name, image, state, or Compose project"},
 			{Key: "↑", Description: "Move selection up"},
 			{Key: "↓", Description: "Move selection down"},
 			{Key: "ctrl+p", Description: "Open command mode"},
@@ -252,6 +252,7 @@ func (m Model) GetHelpContent() help.Content {
 					"Name: Container name.\n" +
 					"Image: the container's image.\n" +
 					"Health: the container's healthcheck, from its status: " + theme.IconOK + " healthy, " + theme.IconWarning + " starting, " + theme.IconError + " unhealthy, and '-' when it has no healthcheck, is not running, or its status is worded in a way this build does not know. The word says it, the color only adds to it. The footer of the selected container says it too, so it survives a terminal too narrow for the column.\n" +
+					"Project: the Compose project of the container, the value of its label com.docker.compose.project, read from the same list as the other columns. Empty when the container has none. It is text from the container, shown as it is and without control characters; DevDesk starts no compose command and reads no compose file to find it.\n" +
 					"Update: an arrow when the image the container runs is behind its registry — a later patch tag, or new content behind the same tag (the arrow alone — a new build). It compares the image the container was created from, so pulling the new one does not clear it: recreating the container does. Otherwise an icon: a check mark (up to date), an hourglass (checking), a question mark in a circle (the registry did not answer), a hammer (an image built or loaded here).\n" +
 					"CPU: CPU usage percentage, as '" + eng + " stats' counts it — relative to one core, so a container busy on two cores reads 200%.\n" +
 					"1 core: the CPU percentage as a bar, full at one core. It saturates above that, which is why the number stays beside it. The filled part is green below 75%, orange from there, red from 90%; the empty part stays a fixed muted color at every level.\n" +
@@ -267,7 +268,7 @@ func (m Model) GetHelpContent() help.Content {
 					theme.IconServer + " one named address, " + theme.IconLock + " declared by the image but published by nobody. " +
 					"A protocol is named only when it is not tcp. The two lines " + eng + " prints for a dual-stack publication are one entry here, and the container-side port is left out — press enter for the full mapping.\n" +
 					"Created: Relative timestamp when the container was created.\n" +
-					"On a narrow terminal the two gauges are the first columns to go, then Created, the three scan columns, the I/O counters and Update, and Health last of the optional columns: they draw a number that stays on screen without them. They also lose their color on the selected row, like every colored column.",
+					"On a narrow terminal the two gauges are the first columns to go, then Created, the three scan columns, the I/O counters and Update, then Project, and Health last of the optional columns: they draw a number that stays on screen without them. They also lose their color on the selected row, like every colored column.",
 			},
 			indicator.Legend(indicator.ContainersLegend...),
 			{
@@ -284,7 +285,7 @@ func (m Model) GetHelpContent() help.Content {
 				Body: "The view opens on the running containers, with no filter bar. Every container is loaded either way, so a state is turned on and off instantly — nothing is refetched.\n\n" +
 					"'r', 'p', 's' and 't' toggle the four state groups, and they are cumulative: 'r'+'s' asks for running or stopped, and all four together show every container. 'u' adds the unhealthy running containers to whatever is on, and shows only them when nothing else is. As soon as one is on, the bar appears and names exactly what is being shown.\n\n" +
 					"'z' turns them all off and returns to the opening state — running only, bar hidden. It also drops the search, which is the half a state key cannot reach.\n\n" +
-					"Press '/' to search by container name, image, or state. Enter confirms, Esc clears. The search narrows whatever the state filters left.",
+					"Press '/' to search by container name, image, state, or Compose project. Enter confirms, Esc clears. The search narrows whatever the state filters left.",
 			},
 			{
 				Title: "Shell Access",

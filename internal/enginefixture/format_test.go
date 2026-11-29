@@ -43,7 +43,7 @@ func TestSyntheticFixturesRoundTrip(t *testing.T) {
 // What Parse reads, field by field, for each synthetic file.
 func TestParseReadsTheSyntheticFixtures(t *testing.T) {
 	psArgv := []string{"ps", "--all", "--format",
-		"{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}\t{{.CreatedAt}}\t{{.Ports}}"}
+		"{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}\t{{.CreatedAt}}\t{{.Ports}}\t{{json (.Label \"com.docker.compose.project\")}}"}
 
 	tests := []struct {
 		file     string
@@ -134,8 +134,8 @@ func TestParseReadsTheSyntheticFixtures(t *testing.T) {
 				if n := bytes.Count(f.Exchange.Stdout, []byte("\n")); n != 3 {
 					t.Errorf("ps stdout holds %d lines, want 3", n)
 				}
-				if n := bytes.Count(f.Exchange.Stdout, []byte("\t")); n != 18 {
-					t.Errorf("ps stdout holds %d tabs, want 18 (6 per row): tabs must survive", n)
+				if n := bytes.Count(f.Exchange.Stdout, []byte("\t")); n != 21 {
+					t.Errorf("ps stdout holds %d tabs, want 21 (7 per row, the Compose project being the eighth field): tabs must survive", n)
 				}
 			case fileInspectThere:
 				if !bytes.HasPrefix(f.Exchange.Stdout, []byte("[\n")) || !bytes.HasSuffix(f.Exchange.Stdout, []byte("]\n")) {

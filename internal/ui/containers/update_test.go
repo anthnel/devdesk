@@ -141,10 +141,10 @@ func TestOnlyRunningContainersShowMetrics(t *testing.T) {
 		byName[row[columnName]] = row
 	}
 
-	// The metrics start after the status, name, image, Health and Update columns:
+	// The metrics start after the status, name, image, Health, Project and Update columns:
 	// CPU, its gauge, Mem, its gauge, then the four I/O counters.
 	const (
-		columnCPU      = columnImage + 3
+		columnCPU      = columnImage + 4
 		columnCPUGauge = columnCPU + 1
 		columnMem      = columnCPU + 2
 		columnMemGauge = columnCPU + 3
@@ -183,8 +183,8 @@ func TestOnlyAStoppedContainerRendersAPlaceholderGauge(t *testing.T) {
 	}})
 
 	const (
-		columnCPUGauge = columnImage + 4
-		columnMemGauge = columnImage + 6
+		columnCPUGauge = columnImage + 5
+		columnMemGauge = columnImage + 7
 	)
 	want := map[string][2]string{
 		"idle":    {theme.Gauge(0.4, theme.GaugeWidth), theme.Gauge(0.2, theme.GaugeWidth)},
@@ -462,12 +462,12 @@ func TestEachColumnOrdersByItsOwnValue(t *testing.T) {
 		{"name ascending", columnName, false, []string{"api", "cache", "web", "zombie"}},
 		{"name descending", columnName, true, []string{"zombie", "web", "cache", "api"}},
 		{"image ascending", columnImage, false, []string{"zombie", "api", "web", "cache"}},
-		{"cpu descending", columnImage + 3, true, []string{"api", "web", "cache", "zombie"}},
-		{"mem descending", columnImage + 5, true, []string{"web", "cache", "zombie", "api"}},
-		{"net rx descending", columnImage + 7, true, []string{"web", "cache", "zombie", "api"}},
-		{"net tx descending", columnImage + 8, true, []string{"web", "cache", "zombie", "api"}},
-		{"block rx descending", columnImage + 9, true, []string{"web", "cache", "zombie", "api"}},
-		{"block tx descending", columnImage + 10, true, []string{"web", "cache", "zombie", "api"}},
+		{"cpu descending", columnImage + 4, true, []string{"api", "web", "cache", "zombie"}},
+		{"mem descending", columnImage + 6, true, []string{"web", "cache", "zombie", "api"}},
+		{"net rx descending", columnImage + 8, true, []string{"web", "cache", "zombie", "api"}},
+		{"net tx descending", columnImage + 9, true, []string{"web", "cache", "zombie", "api"}},
+		{"block rx descending", columnImage + 10, true, []string{"web", "cache", "zombie", "api"}},
+		{"block tx descending", columnImage + 11, true, []string{"web", "cache", "zombie", "api"}},
 		// CreatedAt is compared as a string, so an unparseable value sorts
 		// after every ISO timestamp rather than being treated as unknown.
 		{"created ascending", columnCreated, false, []string{"cache", "api", "web", "zombie"}},
@@ -543,6 +543,7 @@ func TestTheNamedColumnsAreWhereTheirNamesSay(t *testing.T) {
 		{columnName, "Name"},
 		{columnImage, "Image"},
 		{columnHealth, "Health"},
+		{columnProject, "Project"},
 		{columnPorts, "Ports"},
 		{columnCreated, "Created"},
 	} {
