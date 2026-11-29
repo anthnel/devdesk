@@ -33,10 +33,13 @@ import (
 //     `--network host` (two argv elements, the form kept by OC-21). The
 //     confirmation is the form's, as OC-20's is for the mounts
 //     (TestLaunchContainerDoesNotSecondGuessASensitiveMount).
-//   - buildLaunchArgs emits no other flag than the ones it emits today:
-//     --pull=never, --rm, -d, -i, -t, --name, --entrypoint, -p, -e, -v, --mount,
-//     --network, --user. In particular never --privileged, --pid, --userns,
-//     --ipc, --uts, --cap-add, --security-opt, --device.
+//   - buildLaunchArgs emits a closed list of flags: --pull=never, --rm, -d, -i, -t,
+//     --name, --entrypoint, -p, -e, -v, --mount, --network, --user, and since OC-47
+//     --memory, --cpus, --workdir, --restart, --read-only, --cap-drop ALL and
+//     --security-opt no-new-privileges (launch_limits_test.go holds those). No input
+//     produces --privileged, --pid, --userns, --ipc, --uts, --cap-add, --device, a
+//     --cap-drop with another value than ALL or a --security-opt with another value
+//     than no-new-privileges.
 
 // oc21ValueFlags take the next argv element as their value; oc21BoolFlags do not.
 var (
@@ -45,11 +48,18 @@ var (
 )
 
 // oc21Privileged are the flags (as prefixes: `--pid=host`, `--device=/dev/mem`...)
-// that no launch of DevDesk ever builds.
+// that no launch of DevDesk ever builds. --cap-drop and --security-opt are the OC-47
+// hardening flags: they are only allowed with their one value (oc21Hardening).
+// These options are never set by this test's generator, so they must not appear.
 var oc21Privileged = []string{
-	"--privileged", "--pid", "--userns", "--ipc", "--uts", "--cap-add", "--cap-drop",
-	"--security-opt", "--device", "--cgroupns", "--net=", "--sysctl", "--group-add",
+	"--privileged", "--pid", "--userns", "--ipc", "--uts", "--cap-add",
+	"--device", "--cgroupns", "--net=", "--sysctl", "--group-add",
 }
+
+// oc21Hardening lists the OC-47 hardening flags that take a value. They may only
+// take `ALL` and `no-new-privileges`, which launch_limits_test.go checks; this
+// test checks they are never built when none of its options asks for them.
+var oc21Hardening = []string{"--cap-drop", "--security-opt"}
 
 // oc21Argv is an argv read the way an engine reads it.
 type oc21Argv struct {
@@ -134,6 +144,11 @@ func oc21Want(o ContainerLaunchOptions) oc21Argv {
 
 // oc21Problem returns what is wrong with an argv built for opts, or "".
 func oc21Problem(argv []string, opts ContainerLaunchOptions) string {
+	for _, e := range argv {
+		if slices.Contains(oc21Hardening, e) {
+			return "the argv holds " + e + " although no option of this test asks for it"
+		}
+	}
 	for _, e := range argv {
 		for _, p := range oc21Privileged {
 			if strings.HasPrefix(e, p) {

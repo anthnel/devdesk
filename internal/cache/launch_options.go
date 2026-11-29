@@ -34,6 +34,18 @@ type LaunchOptionsEntry struct {
 	Detach       bool                        `json:"detach"`
 	Interactive  bool                        `json:"interactive"`
 	PortMappings map[string]PortMappingEntry `json:"port_mappings"` // containerPort -> {HostPort, Enabled}
+
+	// OC-47 (DEVDESK-858): the restart policy, the limits, the working directory and
+	// the hardening switches. None is a secret. WorkDir is a free path inside the
+	// container, the only one of them that holds free text; a file written by an
+	// earlier build has none of these keys and reads with the zero values.
+	Restart             string `json:"restart,omitempty"`
+	Memory              string `json:"memory,omitempty"`
+	CPUs                string `json:"cpus,omitempty"`
+	WorkDir             string `json:"working_dir,omitempty"`
+	ReadOnly            bool   `json:"read_only,omitempty"`
+	DropAllCapabilities bool   `json:"drop_all_capabilities,omitempty"`
+	NoNewPrivileges     bool   `json:"no_new_privileges,omitempty"`
 }
 
 // LaunchOptionsCache manages the launch options cache file.

@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/anthnel/devdesk/internal/cache"
 	"github.com/anthnel/devdesk/internal/docker"
 )
@@ -14,9 +16,15 @@ import (
 // — so what matters is which of them are allowed to act on a form that has
 // moved on.
 
+// wholeFormHeight is tall enough for the whole launch form: a model shorter than
+// the form shows a window that follows the focus (OC-47), and most launch tests
+// read the screen for a field that the focus is not on.
+const wholeFormHeight = 80
+
 func launchingModel(t *testing.T, ports ...string) Model {
 	t.Helper()
-	m := feed(t, loadedModel(t), ImageExposedPortsMsg{ImageName: "api:v1", Ports: ports})
+	m := feed(t, loadedModel(t), tea.WindowSizeMsg{Width: 180, Height: wholeFormHeight},
+		ImageExposedPortsMsg{ImageName: "api:v1", Ports: ports})
 	if m.launchForm == nil {
 		t.Fatal("the exposed ports did not open the launch form")
 	}

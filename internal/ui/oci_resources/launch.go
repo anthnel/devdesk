@@ -15,6 +15,7 @@ func (m Model) handleImageExposedPorts(msg ImageExposedPortsMsg) (tea.Model, tea
 		log.Printf("ERROR [oci_resources] exposed ports %s: %v", msg.ImageName, msg.Err)
 	}
 	m.launchForm = NewLaunchForm(msg.ImageName, msg.Ports, m.networkTable.Items(), m.width-2)
+	m.launchForm.SetHeight(m.height)
 	return m, loadLaunchOptionsCmd(msg.ImageName)
 }
 

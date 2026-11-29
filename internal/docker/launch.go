@@ -4,8 +4,11 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // ContainerLaunchOptions holds parameters for running a container
@@ -23,6 +26,17 @@ type ContainerLaunchOptions struct {
 	Remove      bool     // automatically remove the container when it exits (--rm)
 	Interactive bool     // keep STDIN open even if not attached (-i)
 	TTY         bool     // allocate a pseudo-TTY (-t)
+
+	// OC-47 (DEVDESK-858): a restart policy, two limits, a working directory and three
+	// hardening switches. Each is validated by validateLaunchOptions (a closed list or
+	// a strict grammar) and passed as its own argv elements.
+	Restart             string // "", "no", "on-failure", "unless-stopped" or "always" (--restart); "" and "no" ask for nothing
+	Memory              string // <number>[b|k|m|g] (--memory)
+	CPUs                string // a decimal number > 0 (--cpus)
+	WorkDir             string // an absolute path (--workdir)
+	ReadOnly            bool   // --read-only
+	DropAllCapabilities bool   // --cap-drop ALL
+	NoNewPrivileges     bool   // --security-opt no-new-privileges
 }
 
 // noImplicitPull keeps `run` from fetching an image it does not have. Without
@@ -98,12 +112,22 @@ var ErrInvalidLaunchEnv = errors.New("invalid environment variable for the launc
 // field, and the error reaches the log.
 var ErrInvalidLaunchOption = errors.New("invalid launch option: a value cannot start with a dash")
 
+// ErrInvalidLaunchValue is returned, wrapped or not, when Restart, Memory, CPUs or
+// WorkDir is not in its grammar (OC-47, DEVDESK-858) and does not start with a dash,
+// which is ErrInvalidLaunchOption. Nothing is started or built. Like the other
+// errors of the launch it never holds the value.
+var ErrInvalidLaunchValue = errors.New("invalid launch option: a value is not in the expected format")
+
 // validateLaunchOptions refuses the whole launch when a typed value reads as a
-// flag. Blank entries of the lists are skipped, as buildLaunchArgs skips them. An
+// flag (ErrInvalidLaunchOption, checked first, whatever the field) or when Restart,
+// Memory, CPUs or WorkDir is outside its grammar (ErrInvalidLaunchValue). Blank entries of the lists are skipped, as buildLaunchArgs skips them. An
 // Env value is not looked at: it travels in the environment of the child, never in
 // argv (OC-14), and a name that starts with a dash is refused by ValidEnvName.
 func validateLaunchOptions(opts ContainerLaunchOptions) error {
-	for _, v := range []string{opts.Image, opts.Name, opts.Entrypoint, opts.User, opts.Network} {
+	for _, v := range []string{
+		opts.Image, opts.Name, opts.Entrypoint, opts.User, opts.Network,
+		opts.Restart, opts.Memory, opts.CPUs, opts.WorkDir,
+	} {
 		if strings.HasPrefix(v, "-") {
 			return ErrInvalidLaunchOption
 		}
@@ -115,7 +139,74 @@ func validateLaunchOptions(opts ContainerLaunchOptions) error {
 			}
 		}
 	}
+	return validateLaunchValues(opts)
+}
+
+// launchRestartPolicies is the closed list of restart policies. `on-failure:N` is
+// not in it: the form has no field for the count.
+var launchRestartPolicies = []string{"no", "on-failure", "unless-stopped", "always"}
+
+// RestartPolicies returns the restart policies a launch accepts, `no` first. The
+// launch form cycles through them.
+func RestartPolicies() []string { return slices.Clone(launchRestartPolicies) }
+
+// validateLaunchValues checks the OC-47 fields against their grammar once none
+// starts with a dash. Each grammar is stricter than the engines' own, which is safe:
+// a value outside it is refused, never reinterpreted.
+func validateLaunchValues(opts ContainerLaunchOptions) error {
+	switch {
+	case opts.Restart != "" && !slices.Contains(launchRestartPolicies, opts.Restart),
+		opts.Memory != "" && !ValidMemory(opts.Memory),
+		opts.CPUs != "" && !ValidCPUs(opts.CPUs),
+		opts.WorkDir != "" && !ValidWorkDir(opts.WorkDir):
+		return ErrInvalidLaunchValue
+	}
 	return nil
+}
+
+// ValidRestartPolicy reports whether policy is one the launch accepts: one of the
+// closed list, or empty. The launch form shares it with the launcher.
+func ValidRestartPolicy(policy string) bool {
+	return policy == "" || slices.Contains(launchRestartPolicies, policy)
+}
+
+// ValidMemory reports whether s is `<digits>[b|k|m|g]` (lower case, a positive
+// number): `0` is the engine's "no limit" and is refused, as are decimals, upper
+// case and `kb`/`mb`. The launch form shares it with the launcher.
+func ValidMemory(s string) bool {
+	digits := strings.TrimRight(s, "bkmg")
+	if len(s)-len(digits) > 1 || digits == "" || strings.Trim(digits, "0123456789") != "" {
+		return false
+	}
+	return strings.Trim(digits, "0") != ""
+}
+
+// ValidCPUs reports whether s is a plain decimal number above zero: digits with an
+// optional fractional part, no sign, no exponent, no comma. The launch form shares
+// it with the launcher.
+func ValidCPUs(s string) bool {
+	whole, frac, hasFrac := strings.Cut(s, ".")
+	if whole == "" || strings.Trim(whole, "0123456789") != "" {
+		return false
+	}
+	if hasFrac && (frac == "" || strings.Trim(frac, "0123456789") != "") {
+		return false
+	}
+	return strings.Trim(whole+frac, "0") != ""
+}
+
+// ValidWorkDir reports whether s is an absolute path without a control character
+// (NUL, newline, tab, ESC, DEL, the C1 range) or an invisible one: a format
+// character (zero-width space, bidirectional overrides and isolates) or a line or
+// paragraph separator, which would reorder or hide part of the preview and of the
+// copied command. It is the predicate of components.Printable, which docker cannot
+// import. The launch form shares this function with the launcher.
+func ValidWorkDir(s string) bool {
+	return strings.HasPrefix(s, "/") && utf8.ValidString(s) &&
+		!strings.ContainsFunc(s, func(r rune) bool {
+			return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) ||
+				unicode.Is(unicode.Zl, r) || unicode.Is(unicode.Zp, r)
+		})
 }
 
 // SharesHostNetwork reports whether network is the host network: "host", once
@@ -251,7 +342,39 @@ func buildLaunchArgs(opts ContainerLaunchOptions) []string {
 	if opts.User != "" {
 		args = append(args, "--user", opts.User)
 	}
+	args = append(args, hardeningArgs(opts)...)
 	args = append(args, opts.Image)
+	return args
+}
+
+// hardeningArgs returns the OC-47 flags: limits, working directory, restart policy
+// and the three hardening switches, each flag and its value as separate elements. A
+// restart policy of "no" asks for nothing, as the engines' own default does, so a
+// form the user did not touch builds the argv of before. The values are validated
+// by the callers (validateLaunchOptions); the switches carry no value of their own.
+func hardeningArgs(opts ContainerLaunchOptions) []string {
+	var args []string
+	if opts.Memory != "" {
+		args = append(args, "--memory", opts.Memory)
+	}
+	if opts.CPUs != "" {
+		args = append(args, "--cpus", opts.CPUs)
+	}
+	if opts.WorkDir != "" {
+		args = append(args, "--workdir", opts.WorkDir)
+	}
+	if opts.Restart != "" && opts.Restart != "no" {
+		args = append(args, "--restart", opts.Restart)
+	}
+	if opts.ReadOnly {
+		args = append(args, "--read-only")
+	}
+	if opts.DropAllCapabilities {
+		args = append(args, "--cap-drop", "ALL")
+	}
+	if opts.NoNewPrivileges {
+		args = append(args, "--security-opt", "no-new-privileges")
+	}
 	return args
 }
 
@@ -260,7 +383,9 @@ func buildLaunchArgs(opts ContainerLaunchOptions) []string {
 // Its Env is set as soon as a variable is typed (launchEnviron). A launch with an
 // entry ValidEnvName or the "=" refuses returns ErrInvalidLaunchEnv, and one with a
 // reserved name ErrReservedLaunchEnv, and no command either way. A typed value that
-// starts with a dash returns ErrInvalidLaunchOption (OC-21), with no command either.
+// starts with a dash returns ErrInvalidLaunchOption (OC-21), and one outside the
+// grammar of Restart, Memory, CPUs or WorkDir ErrInvalidLaunchValue (OC-47), with no
+// command either.
 func BuildLaunchCmd(opts ContainerLaunchOptions) (*exec.Cmd, error) {
 	if err := validateLaunchOptions(opts); err != nil {
 		return nil, err
