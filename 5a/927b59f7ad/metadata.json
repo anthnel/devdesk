@@ -1,0 +1,72 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "5a927b59f7ad",
+  "strategy": "manual-commit",
+  "branch": "feat/oci-43-volumes-used-by",
+  "checkpoints_count": 7,
+  "files_touched": [
+    "docs-site/docs/reference/keybindings.md",
+    "docs/architecture/app-shell.md",
+    "docs/architecture/network.md",
+    "docs/architecture/ui-components.md",
+    "internal/app/app.go",
+    "internal/app/oci_containers_jump.go",
+    "internal/app/oci_containers_volume_jump_test.go",
+    "internal/ui/containers/image_scope.go",
+    "internal/ui/containers/model.go",
+    "internal/ui/containers/resource_scope.go",
+    "internal/ui/containers/update.go",
+    "internal/ui/containers/view.go",
+    "internal/ui/containers/volume_filter_test.go",
+    "internal/ui/keymap/keymap.go",
+    "internal/ui/oci_resources/availability.go",
+    "internal/ui/oci_resources/containers_of_volume.go",
+    "internal/ui/oci_resources/delete_usage.go",
+    "internal/ui/oci_resources/keys.go",
+    "internal/ui/oci_resources/model.go",
+    "internal/ui/oci_resources/other_activity_test.go",
+    "internal/ui/oci_resources/resources.go",
+    "internal/ui/oci_resources/results.go",
+    "internal/ui/oci_resources/table.go",
+    "internal/ui/oci_resources/view.go",
+    "internal/ui/oci_resources/volumes_used_by_test.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/5a/927b59f7ad/0/metadata.json",
+      "transcript": "/5a/927b59f7ad/0/full.jsonl",
+      "compact_transcript": "/5a/927b59f7ad/0/transcript.jsonl",
+      "content_hash": "/5a/927b59f7ad/0/content_hash.txt",
+      "prompt": "/5a/927b59f7ad/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 72,
+    "cache_creation_tokens": 86411,
+    "cache_read_tokens": 6897134,
+    "output_tokens": 38783,
+    "api_call_count": 25,
+    "subagent_tokens": {
+      "input_tokens": 646,
+      "cache_creation_tokens": 2118638,
+      "cache_read_tokens": 61696278,
+      "output_tokens": 296327,
+      "api_call_count": 312
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 29,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 6,
+      "credentialed_uri": 0,
+      "entropy": 16,
+      "key_context": 7,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
