@@ -35,6 +35,8 @@ func (m Model) handleImagesKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, m.footer.Warn(act.Reason)
 		}
 		return m.deleteSelectedImage()
+	case keymap.Jump:
+		return m.jumpToContainers()
 	case keymap.Prune:
 		return m.pruneImages()
 	case keymap.Get:

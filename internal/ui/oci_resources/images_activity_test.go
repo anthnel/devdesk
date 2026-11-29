@@ -324,6 +324,11 @@ func TestImageColumnsDropInTheNewOrder(t *testing.T) {
 		{120, []string{"●", "ID", "Name", "Update", "Sig", "Disk", "Content", "Secrets", "C", "H", "M", "L"}},
 		{135, []string{"●", "ID", "Name", "Update", "Sig", "Disk", "Content", "Secrets", "C", "H", "M", "L"}},
 		{136, []string{"●", "ID", "Name", "Update", "Sig", "Disk", "Content", "Secrets", "C", "H", "M", "L", "Scanned"}},
+		// Used and Created close the row, Created last: they go first (OC-39).
+		{144, []string{"●", "ID", "Name", "Update", "Sig", "Disk", "Content", "Secrets", "C", "H", "M", "L", "Scanned"}},
+		{145, []string{"●", "ID", "Name", "Update", "Sig", "Disk", "Content", "Secrets", "C", "H", "M", "L", "Scanned", "Used"}},
+		{158, []string{"●", "ID", "Name", "Update", "Sig", "Disk", "Content", "Secrets", "C", "H", "M", "L", "Scanned", "Used"}},
+		{159, []string{"●", "ID", "Name", "Update", "Sig", "Disk", "Content", "Secrets", "C", "H", "M", "L", "Scanned", "Used", "Created"}},
 	}
 	for _, tt := range tests {
 		m := feed(t, loadedModel(t), testutil.Resize(tt.width, 30))

@@ -3,6 +3,7 @@ package ociresources
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"charm.land/lipgloss/v2"
 
@@ -48,6 +49,15 @@ type imageRow struct {
 	Update imageupdate.Status
 	// Signature is what the signature check found on the local digest (§3.82).
 	Signature sigcol.State
+	// Used is how many containers, stopped ones included, were created from the image,
+	// read from the usage snapshot the view holds for `D` (OC-25); UsedKnown is false
+	// when the snapshot could not say (never read, or the last read failed), and the
+	// cell is then a dash, never a zero (OC-39, DEVDESK-850).
+	Used      int
+	UsedKnown bool
+	// Created is when the image was built, zero when the engine gave no date or one
+	// that cannot be read.
+	Created time.Time
 }
 
 // imageColumnName is the column the tab opens sorted by (column 0 is the
@@ -141,6 +151,37 @@ func scannedCell(r imageRow) string {
 	return "-"
 }
 
+// untaggedStyle dims the text of a `<none>:<none>` row, through Style and never through a
+// styled cell (Rule 122); a tagged row has no opinion, the table sets the text color.
+func untaggedStyle(r imageRow) lipgloss.Style {
+	if isDangling(r.Image) {
+		return theme.DimStyle
+	}
+	return lipgloss.NewStyle()
+}
+
+// usedCell is the Used cell: the count, a known zero as 0, and a dash when the usage is
+// unknown (never 0, which would say nobody uses an image whose users could not be read).
+func usedCell(r imageRow) string {
+	if !r.UsedKnown {
+		return "-"
+	}
+	return fmt.Sprintf("%d", r.Used)
+}
+
+// imageCreated reads the `CreatedAt` of `image ls --format`, "2026-02-07 12:14:13 +0100
+// CET" on docker and the same shape on podman (the CreatedAt of its ps, which the recorded
+// fixtures carry; no image ls fixture holds one yet). A date that does not read is no date:
+// the cell shows a dash rather than the engine's text.
+func imageCreated(createdAt string) time.Time {
+	for _, layout := range []string{"2006-01-02 15:04:05 -0700 MST", "2006-01-02 15:04:05 -0700"} {
+		if t, err := time.Parse(layout, strings.TrimSpace(createdAt)); err == nil {
+			return t
+		}
+	}
+	return time.Time{}
+}
+
 // imageColumns describes the Images tab. ID is the only column that neither
 // sorts nor searches — twelve hex characters are not something anyone orders or
 // looks for.
@@ -167,14 +208,15 @@ func imageColumns(withMisconfig bool) []datatable.Column[imageRow] {
 					// gives a running scan.
 					return theme.DimStyle
 				}
-				return lipgloss.NewStyle()
+				return untaggedStyle(r)
 			},
 		},
 		{
 			Title: "Name", Sizing: datatable.SizingContent,
 			MinWidth: 20, MaxWidth: 48, Flex: 1, TruncateHead: true,
-			Cell: func(r imageRow) string { return r.DisplayName },
-			Less: func(a, b imageRow) bool { return strings.ToLower(a.RawName) < strings.ToLower(b.RawName) },
+			Cell:  func(r imageRow) string { return r.DisplayName },
+			Style: untaggedStyle,
+			Less:  func(a, b imageRow) bool { return strings.ToLower(a.RawName) < strings.ToLower(b.RawName) },
 			// Both names. The filter has always matched the repository and tag
 			// docker reports; the alias the row actually shows was not
 			// searchable, which is a small thing that reads as a bug when the
@@ -185,13 +227,15 @@ func imageColumns(withMisconfig bool) []datatable.Column[imageRow] {
 		sigcol.Column(func(r imageRow) sigcol.State { return r.Signature }),
 		{
 			Title: "Disk Usage", Sizing: datatable.SizingFixed, Optional: true, MinWidth: 12,
-			Cell: func(r imageRow) string { return formatBytes(r.Image.UniqueSize) },
-			Less: func(a, b imageRow) bool { return a.Image.UniqueSize < b.Image.UniqueSize },
+			Cell:  func(r imageRow) string { return formatBytes(r.Image.UniqueSize) },
+			Style: untaggedStyle,
+			Less:  func(a, b imageRow) bool { return a.Image.UniqueSize < b.Image.UniqueSize },
 		},
 		{
 			Title: "Content Size", Sizing: datatable.SizingFixed, Optional: true, MinWidth: 14,
-			Cell: func(r imageRow) string { return formatBytes(r.Image.Size) },
-			Less: func(a, b imageRow) bool { return a.Image.Size < b.Image.Size },
+			Cell:  func(r imageRow) string { return formatBytes(r.Image.Size) },
+			Style: untaggedStyle,
+			Less:  func(a, b imageRow) bool { return a.Image.Size < b.Image.Size },
 		},
 		{
 			Title: "Secrets", Sizing: datatable.SizingFixed, MinWidth: secretsColumnWidth,
@@ -206,12 +250,45 @@ func imageColumns(withMisconfig bool) []datatable.Column[imageRow] {
 	if withMisconfig {
 		cols = append(cols, misconfigColumn())
 	}
-	return append(cols, datatable.Column[imageRow]{
-		Title: "Scanned", Sizing: datatable.SizingFixed, Optional: true, MinWidth: 14,
-		Cell:  scannedCell,
-		Style: scannedStyle,
-		Less:  func(a, b imageRow) bool { return a.Entry.ScannedAt.Before(b.Entry.ScannedAt) },
-	})
+	// Used and Created close the row, Created last: the datatable drops the rightmost
+	// Optional column first, so they are the first to give way on a narrow terminal,
+	// before any column that was there already (OC-39).
+	return append(cols,
+		datatable.Column[imageRow]{
+			Title: "Scanned", Sizing: datatable.SizingFixed, Optional: true, MinWidth: 14,
+			Cell:  scannedCell,
+			Style: scannedStyle,
+			Less:  func(a, b imageRow) bool { return a.Entry.ScannedAt.Before(b.Entry.ScannedAt) },
+		},
+		datatable.Column[imageRow]{
+			Title: "Used", Sizing: datatable.SizingFixed, Optional: true, MinWidth: usedColumnWidth,
+			Cell:  usedCell,
+			Style: untaggedStyle,
+			// An unknown count sorts below a known zero: it is not a number.
+			Less: func(a, b imageRow) bool { return usedKey(a) < usedKey(b) },
+		},
+		datatable.Column[imageRow]{
+			Title: "Created", Sizing: datatable.SizingFixed, Optional: true, MinWidth: createdColumnWidth,
+			Cell:  func(r imageRow) string { return timeAgo(r.Created) },
+			Style: untaggedStyle,
+			Less:  func(a, b imageRow) bool { return a.Created.Before(b.Created) },
+		},
+	)
+}
+
+// usedColumnWidth holds the header and its sort arrow ("Used ▲"); a count of up to
+// three digits fits, and is never cut to "1…".
+const usedColumnWidth = 7
+
+// createdColumnWidth holds the longest age TimeAgo says ("29 days ago").
+const createdColumnWidth = 12
+
+// usedKey orders the Used column: an unknown count before every known one.
+func usedKey(r imageRow) int {
+	if !r.UsedKnown {
+		return -1
+	}
+	return r.Used
 }
 
 // imageRows decorates the image list with the scan state the table shows,
@@ -226,6 +303,7 @@ func (m *Model) imageRows() []imageRow {
 		raw := img.Name()
 		seen[raw] = true
 		entry, scanned := m.scanCache[raw]
+		users, usedKnown := m.usage.ImageUsers(img.ID)
 		row := imageRow{
 			Image:       img,
 			DisplayName: docker.ApplyAliases(raw, aliases),
@@ -236,6 +314,9 @@ func (m *Model) imageRows() []imageRow {
 			PullRunning: m.pullRunning(raw),
 			Update:      m.imageUpdate(img),
 			Signature:   m.imageSignature(img),
+			Used:        len(users),
+			UsedKnown:   usedKnown,
+			Created:     imageCreated(img.CreatedAt),
 		}
 		row.Activity = m.rowActivity(row)
 		rows = append(rows, row)

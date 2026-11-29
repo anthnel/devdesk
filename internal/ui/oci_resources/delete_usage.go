@@ -70,6 +70,7 @@ func (m Model) handleContainerUsage(msg ContainerUsageMsg) (tea.Model, tea.Cmd) 
 		log.Printf("ERROR [oci_resources] container usage: %s", docker.LogText(msg.Err))
 		m.usage = docker.ContainerUsage{}
 	}
+	m.updateImageTable() // the Used column reads the snapshot (OC-39)
 	if m.usageStale {
 		m.usageStale = false
 		cmd := m.readUsage()

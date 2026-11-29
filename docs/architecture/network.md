@@ -1171,6 +1171,37 @@ at the end of that part.
   behaviour of `stop` on a paused container is not probed on podman: it fails there, measured in OC-29, see "`K` per state"); the sentences of the Podman classes are still proposals; no
   versioned fixture holds the usage reads (the stubs are the probed shapes). Guards kept green: G1, G2, G3 (`destructiveComposed`), F/P, S9.
 
+### The Images tab says who uses an image and how old it is, and `J` leads to its containers (OC-39, DEVDESK-850)
+
+- **`Used` and `Created`** are the last two columns of the Images tab (`imageColumns`, after `Scanned`), both `Optional`. The datatable drops the rightmost
+  optional column first, so `Created` then `Used` are the first to go on a narrow terminal, before every column that was there (`TestImageColumnsDropInTheNewOrder`:
+  `Used` is shown from 145 columns, `Created` from 159). They sort (`.`): an unknown `Used` sorts below a known `0`.
+- **`Used`** is `len(m.usage.ImageUsers(img.ID))`, read when the rows are built (`imageRows`, fields `Used` and `UsedKnown` of `imageRow`) and rebuilt when a
+  `ContainerUsageMsg` arrives (`handleContainerUsage`): the snapshot of OC-25, so no engine call is added (one `ps -a -q --no-trunc`, one grouped inspect, whatever the number of
+  images; `TestUsedAndJAskTheEngineForNothingMore`). It counts stopped containers. `0` is a **known** zero; an unknown usage (never read, the last read failed, an image or a
+  container whose image could not be read) is `-`, never `0`. `Image.Containers` is not read: it is the engine's count, always 0 on podman, and joined by repository:tag
+  (criterion 4 of the story, the first branch, is not used).
+- **`Created`** is `theme.TimeAgo` (Rule 127) of the `CreatedAt` of `image ls --format` (`imageCreated`: `2006-01-02 15:04:05 -0700 MST`, then the same without the zone name; Go
+  also accepts fractional seconds). A date that does not read, or none, is `-`, never the engine's text. Docker's format is the documented one; podman's `CreatedAt` of an image is
+  **not probed** (no `image ls` fixture holds one; the `ps` fixtures of podman 6.2.1 and 5.8.11 have the same shape): a podman text of another shape shows `-`
+  (`TestACreatedAtThatDoesNotReadShowsADash`, with invented texts).
+- **A `<none>:<none>` row** is plain text in every cell; ID, Name, Disk Usage, Content Size, Used and Created carry `untaggedStyle` (`theme.DimStyle`) as their `Style` (Rule 122). A tagged row
+  has no opinion.
+- **`J`** (`keymap.Jump`, the key containers use the other way, §3.89) is in the Images shortcuts and the help. `imageJump()` (`availability.go`) is its one availability, read by the header and by the
+  handler (Rule 130): greyed with `No image selected` when no image is listed, lit otherwise, a scan in flight included (it only reads the row). `jumpToContainers`
+  (`containers_of_image.go`) answers from the snapshot, asking the engine nothing: an image with users sends `ContainersOfImageRequestMsg{Image: imageLabel(img), Names: users}`
+  (the label is `repository:tag`, or the short ID of an untagged image; the names are the users, stopped ones included); a known usage with no user says `No container uses this image` (Info) and
+  sends nothing; an unknown usage says `Container usage is not available yet` (Warn) and sends nothing, never the sentence of an unused image (the same rule as the `-` of `Used`).
+- **The router** (`handleContainersOfImage`, `internal/app/oci_containers_jump.go`) is the route of `FocusImageRequestMsg` the other way (`app-shell.md`): switch to Containers first (built if needed),
+  then route the request to it; a current view that refuses to be left keeps the user, the request is dropped and the Containers view is not built. The screen the user leaves never receives it.
+- **The Containers view** (`image_scope.go`) restricts its list to the containers named, whatever their state, through `datatable.SetScope`, which replaces the state toggles while it is set
+  (the search still narrows it). The request drops the tokens and the search typed before (they could hide the target), puts the cursor on the first row, survives the 2 s refresh, and is applied to the first
+  listing when it arrives before it (the view was just built). Names the engine no longer lists show no row, and the table stays a table (Rule 139). The footer says
+  `Containers of <image> — z shows the running ones`, derived on every frame (`imageScopeLine`, in `status()`, no timer); `z` ends the scope with the tokens and the search, and so does toggling a
+  state token (`r p s t u`: the scope would hide what the token asks for). A second request replaces the first. The key set does not change.
+- **Not delivered / limits.** The join is on the names the usage holds (the container name from the inspect, without docker's leading `/`): a container renamed between the usage read and the jump
+  is not shown, and one created since is not either; the next `J` reads the newer snapshot (the usage is read every 10 s). No end-to-end test from the key to the router.
+
 ### `K` per state — `lifecycleActions` (OC-29, DEVDESK-827; DEVDESK-952)
 
 `K` in `:containers` offers the actions that have a meaning for the state of the selected row, and says why when it offers none

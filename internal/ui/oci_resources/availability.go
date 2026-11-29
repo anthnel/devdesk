@@ -58,6 +58,16 @@ func (m Model) imageDelete() shortcut.Availability {
 	return shortcut.Availability{}
 }
 
+// imageJump reports whether J has an image to lead from. It reads the row and nothing
+// else: a scan under way or a usage that is not known greys nothing (the key then says why
+// in the footer), since J only reads (OC-39).
+func (m Model) imageJump() shortcut.Availability {
+	if m.getSelectedImage() == nil {
+		return shortcut.Unavailable(reasonNoImage)
+	}
+	return shortcut.Availability{}
+}
+
 // volumeDelete reports whether D applies to the selected volume: not while a container,
 // stopped ones included, mounts it (OC-25). With no row it does not refuse, as before.
 func (m Model) volumeDelete() shortcut.Availability {
