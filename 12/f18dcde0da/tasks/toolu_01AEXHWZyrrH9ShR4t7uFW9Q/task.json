@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01AEXHWZyrrH9ShR4t7uFW9Q",
+  "agent_id": "a5349261b04062c8c",
+  "subagent_type": "project-tester",
+  "task_description": "OC-57 tests rouges (g groupe)",
+  "token_usage": {
+    "input_tokens": 76,
+    "cache_creation_tokens": 193726,
+    "cache_read_tokens": 4428685,
+    "output_tokens": 54346,
+    "api_call_count": 38
+  },
+  "started_at": "2026-11-29T19:18:21.772202538+01:00",
+  "completed_at": "2026-11-29T19:27:30.213122609+01:00"
+}

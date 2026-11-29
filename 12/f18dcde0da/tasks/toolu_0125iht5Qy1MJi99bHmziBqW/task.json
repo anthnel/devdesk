@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_0125iht5Qy1MJi99bHmziBqW",
+  "agent_id": "a8fdabf07426e2637",
+  "subagent_type": "dev-team:security-reviewer",
+  "task_description": "Sécurité OC-51",
+  "token_usage": {
+    "input_tokens": 22,
+    "cache_creation_tokens": 79191,
+    "cache_read_tokens": 675324,
+    "output_tokens": 8208,
+    "api_call_count": 11
+  },
+  "started_at": "2026-11-29T18:54:09.048508606+01:00",
+  "completed_at": "2026-11-29T18:55:54.118379522+01:00"
+}

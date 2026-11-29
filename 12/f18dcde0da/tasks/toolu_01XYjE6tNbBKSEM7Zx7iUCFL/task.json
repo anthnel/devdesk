@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01XYjE6tNbBKSEM7Zx7iUCFL",
+  "agent_id": "abf82d027a674fed7",
+  "subagent_type": "dev-team:reviewer",
+  "task_description": "Revue OC-51",
+  "token_usage": {
+    "input_tokens": 38,
+    "cache_creation_tokens": 118424,
+    "cache_read_tokens": 1574813,
+    "output_tokens": 18249,
+    "api_call_count": 19
+  },
+  "started_at": "2026-11-29T18:54:09.049777936+01:00",
+  "completed_at": "2026-11-29T18:57:50.171902524+01:00"
+}
