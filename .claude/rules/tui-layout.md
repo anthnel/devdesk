@@ -83,6 +83,10 @@ once.
   | `G` Pull (*get*) | `U` Login / logout | `X` Exclude | `R` MR · PR |
   | `I` Issues | `Y` Copy (path, content, MCP command) | `H` Open diagnostics | `J` Jump to related |
 
+  `N` on the OCI Images tab is a choice, not a creation of one kind (OC-49): Run
+  container (the launch form, focused) or Add tag (a second name for the image,
+  `docker tag`), Cancel or `esc` to leave. It is a modal, so no letter answers it.
+
 - **Lowercase letters** — a filter or a display toggle, never an action. It
   changes nothing, so its meaning is **local**, and two views can use the same
   letter: `l` is the protocol in netdiag and the LOW severity in security.

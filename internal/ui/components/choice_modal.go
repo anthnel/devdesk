@@ -28,8 +28,11 @@ type ChoiceModal struct {
 	// focused indexes choices, and equals len(choices) on Cancel — which is
 	// therefore always the last button, without needing to be in the list.
 	focused int
-	width   int
-	height  int
+	// safe marks a question whose actions destroy nothing (OC-49): they are drawn as
+	// ordinary buttons in a calm frame, and the first one has the focus.
+	safe   bool
+	width  int
+	height int
 }
 
 // NewChoiceModal creates a modal with N actions plus Cancel, focused on Cancel.
@@ -40,6 +43,16 @@ func NewChoiceModal(title, message string, choices ...string) *ChoiceModal {
 		choices: choices,
 		focused: len(choices), // Cancel
 	}
+}
+
+// Safe marks the actions as non-destructive: the first one takes the focus (enter alone
+// picks it, Cancel stays one step to the right), the buttons are not the red of a danger
+// and the frame is not the red of a warning. The destructive modals do not call it and
+// keep Cancel as their default (Rule 104).
+func (m *ChoiceModal) Safe() *ChoiceModal {
+	m.safe = true
+	m.focused = 0
+	return m
 }
 
 // Choices returns the action labels the modal offers, Cancel not included, as a copy.
@@ -109,9 +122,13 @@ func (m *ChoiceModal) View() string {
 
 	// The actions are "danger" and Cancel is "primary", the same split as
 	// Yes/No: it's the safe button that carries the calm color.
+	variant, border := "danger", theme.ColorError
+	if m.safe {
+		variant, border = "primary", theme.ColorSecondary
+	}
 	buttons := make([]string, 0, len(m.choices)+1)
 	for i, choice := range m.choices {
-		buttons = append(buttons, theme.RenderButton(choice, m.focused == i, "danger"))
+		buttons = append(buttons, theme.RenderButton(choice, m.focused == i, variant))
 	}
 	buttons = append(buttons, theme.RenderButton("Cancel", m.focused == len(m.choices), "primary"))
 
@@ -122,7 +139,7 @@ func (m *ChoiceModal) View() string {
 		Background(theme.ColorBackground).
 		Foreground(theme.ColorText).
 		Border(lipgloss.NormalBorder()).
-		BorderForeground(theme.ColorError).
+		BorderForeground(border).
 		BorderBackground(theme.ColorBackground).
 		Padding(1, 2).
 		Render(b.String())

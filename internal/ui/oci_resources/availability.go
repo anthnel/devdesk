@@ -43,6 +43,16 @@ func (m Model) imageActions() shortcut.Availability {
 	return shortcut.Availability{}
 }
 
+// imageNew reports whether N applies to the selected image: imageActions, and a local image
+// behind the row. Run container and Add tag both act on an image the engine holds, so the
+// placeholder row of a pull (no ID yet) greys N with the reason of the pull (OC-49).
+func (m Model) imageNew() shortcut.Availability {
+	if act := m.imageActions(); !act.Enabled() {
+		return act
+	}
+	return m.imageLocal()
+}
+
 // imageDelete reports whether D applies to the selected image: imageActions, then the
 // usage snapshot. An image a container uses, stopped ones included, is greyed with the
 // sentence the footer shows when D is pressed (OC-25). A usage that was never read, or

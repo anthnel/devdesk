@@ -877,6 +877,11 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case ociresources.ImageLayersMsg:
 		return a.routeAnswer(command.ViewOCIResources, msg)
 
+	// The answer of the `tag` an Add tag started on an image (OC-49): a failure is said and a
+	// success reads the list again, wherever the user is (DEVDESK-953).
+	case ociresources.ImageTagCompleteMsg:
+		return a.routeAnswer(command.ViewOCIResources, msg)
+
 	// The answer of the check of the name and the host ports a launch starts (OC-26): the
 	// form must hear it to end its wait, wherever the user is.
 	case ociresources.LaunchPreflightMsg:

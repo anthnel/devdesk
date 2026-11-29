@@ -26,11 +26,14 @@ func (m Model) handleImagesKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// The three row actions share one guard and one reason (Rule 130): they
 	// used to return in silence, with the header dropping them and putting a
 	// spinner in the shortcut column in their place.
+	//
+	// N asks first (OC-49): Run container is the launch form, Add tag gives the image
+	// another name. The placeholder row of a pull has no image to do either with.
 	case keymap.New:
-		if act := m.imageActions(); !act.Enabled() {
+		if act := m.imageNew(); !act.Enabled() {
 			return m, m.footer.Warn(act.Reason)
 		}
-		return m.openLaunchForm()
+		return m.openImageChoice()
 	case keymap.Delete:
 		if act := m.imageDelete(); !act.Enabled() {
 			return m, m.footer.Warn(act.Reason)

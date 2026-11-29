@@ -129,6 +129,7 @@ type Model struct {
 	launchForm         *LaunchForm
 	mountModal         *sharedcomponents.ChoiceModal // OC-20, OC-21: asks about the sensitive mounts and the host network of a submitted launch; the form stays under it
 	mountPending       *mountCheck                   // the launch the modal holds back
+	tag                *tagFlow                      // OC-49: the question N asks, then the Add tag prompt and its overwrite confirmation; the image is frozen in it
 	resourceForm       *ResourceCreateForm
 	networkInspectForm *NetworkInspectForm
 	// pruning names what a prune is working on, empty when none is. A prune

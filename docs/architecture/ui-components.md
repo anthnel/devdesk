@@ -1114,6 +1114,12 @@ rather than by the one that meant it.
 must compare what was offered with what was frozen, reads the buttons without parsing `View()`; `:containers` `K` builds its modal from the actions of the state and its tests read
 the buttons back through it (`internal/ui/containers/lifecycle_choice_test.go`).
 
+## `ChoiceModal.Safe()` (OC-49, DEVDESK-860)
+
+`(*ChoiceModal).Safe()` marks the actions as destroying nothing: the first action takes the focus (`enter` alone picks it, Cancel is one `right` away, still the last button), the buttons are
+`primary` instead of `danger` and the frame is `ColorSecondary` instead of the red `ColorError`. It is for a question such as `N` on an image (Run container or Add tag); every destructive modal
+keeps its Cancel default (Rule 104) and does not call it.
+
 ## `components.EngineDown` — an engine that could not be asked (OC-24, DEVDESK-822)
 
 A **derived state**, not a footer message: `Status{Text: sentence, Level: LevelError}`, no timer, no `Activity`
