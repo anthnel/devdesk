@@ -97,6 +97,9 @@ type field struct {
 	// guard is why a checkbox refuses the value it would take, or "".
 	guard func(*config.Config, bool) string
 	fact  string // kindStatic only — read once, never written
+	// read replaces fact for a static row that shows a part of the configuration
+	// itself (the cluster rows), so a rebuilt view shows the new values.
+	read func(*config.Config) string
 
 	// path marks a text field holding a filesystem path (§3.95): its label
 	// carries theme.IconBrowse, enter on it lends the file browser, and it is
@@ -253,6 +256,12 @@ func static(label, value, hint string) field {
 	return field{Label: label, Kind: kindStatic, fact: value, hint: hint}
 }
 
+// staticFrom is a static row whose value is read from the configuration. fact holds what the
+// reader says of an empty configuration, so the row is never empty before one is read.
+func staticFrom(label string, read func(*config.Config) string, hint string) field {
+	return field{Label: label, Kind: kindStatic, fact: read(&config.Config{}), read: read, hint: hint}
+}
+
 func secret(label, value, hint string) field {
 	return field{Label: label, Kind: kindSecret, fact: value, hint: hint}
 }
@@ -283,6 +292,9 @@ func (f field) Value(c *config.Config) string {
 	case kindToggle:
 		return strconv.FormatBool(f.Bool(c))
 	case kindStatic, kindSecret:
+		if f.read != nil {
+			return f.read(c)
+		}
 		return f.fact
 	default:
 		if f.list != nil {
@@ -511,6 +523,20 @@ func sections(themes, views []string, configPath, contextName, forgeType string,
 				integer("Proxy port", func(c *config.Config) *int { return &c.Network.ProxyPort }, config.MinProxyPort, config.MaxProxyPort,
 					"Port shared by every named route, e.g. http://api.localhost:8080"),
 			),
+		)},
+
+		// The cluster section, read-only: the backend is a scalar but the profiles are a
+		// list, edited in the file like the monitors and the registries are edited where
+		// they are consulted. The tab is named after the section it shows (`kubernetes:`).
+		{Title: "kubernetes", Fields: group("Clusters", theme.IconKubernetes,
+			staticFrom("Cluster backend", func(c *config.Config) string { return c.Kubernetes.EffectiveBackend() },
+				"kubernetes.backend: the tool that runs the clusters; the default when the key is absent"),
+			staticFrom("Cluster profiles", func(c *config.Config) string {
+				if n := len(c.Kubernetes.Profiles); n > 0 {
+					return strconv.Itoa(n)
+				}
+				return "none"
+			}, "kubernetes.profiles: edited in the context file, proposed when a cluster is created"),
 		)},
 
 		// A tab of its own for two scalars. Every other tab is named after the

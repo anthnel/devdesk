@@ -32,6 +32,10 @@ type Config struct {
 	// migration: an absent section leaves the file as it was.
 	Containers ContainersConfig `yaml:"containers,omitempty"`
 
+	// Kubernetes holds the cluster backend and the cluster profiles (OC-60a). No
+	// default, no migration: an absent section leaves the file as it was.
+	Kubernetes KubernetesConfig `yaml:"kubernetes,omitempty"`
+
 	// GitLab is what `forge:` replaced. Same treatment as Docker above, and for
 	// the same reason: a context targets one forge, so the section is named
 	// after the role rather than after the one implementation there was.
@@ -996,6 +1000,12 @@ func (c *Config) ExpandPaths(homeDir string) {
 		tool := c.Scan.Tools.Tool(id)
 		tool.Binary = expand(tool.Binary)
 		tool.Config = absolute(expand(tool.Config))
+	}
+	for i := range c.Kubernetes.Profiles {
+		mounts := c.Kubernetes.Profiles[i].Mounts
+		for j := range mounts {
+			mounts[j].HostPath = expand(mounts[j].HostPath)
+		}
 	}
 }
 

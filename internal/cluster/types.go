@@ -134,7 +134,7 @@ func (r Request) Validate() error {
 	if addr := r.Profile.APIAddress; addr.IsValid() && !addr.IsLoopback() {
 		return errors.New("the API address must be a loopback address")
 	}
-	return nil
+	return r.Profile.ValidateContent()
 }
 
 // Tool is the binary a backend drives. Both fields are data.

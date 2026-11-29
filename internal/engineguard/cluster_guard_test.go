@@ -80,10 +80,11 @@ type vocabularyScope struct {
 // of internal/config carries the yaml tag `kind` of the registries) and internal/ui/clusters
 // (OC-62, which then becomes Required).
 var vocabularyScopes = []vocabularyScope{
-	{Path: "internal/cluster", Required: true, Story: "OC-59a"},     // clustertest included
-	{Path: "internal/command", Required: true, Story: "OC-59a"},     // the aliases of the view (OC-62 adds :clusters, :k8s)
-	{Path: "internal/jobs", Required: true, Story: "OC-59a"},        // the words of a cluster run (OC-63a adds a kind of run)
-	{Path: "internal/ui/clusters", Required: false, Story: "OC-62"}, // becomes Required when the view exists
+	{Path: "internal/cluster", Required: true, Story: "OC-59a"},              // clustertest included
+	{Path: "internal/command", Required: true, Story: "OC-59a"},              // the aliases of the view (OC-62 adds :clusters, :k8s)
+	{Path: "internal/jobs", Required: true, Story: "OC-59a"},                 // the words of a cluster run (OC-63a adds a kind of run)
+	{Path: "internal/config/kubernetes.go", Required: true, Story: "OC-60a"}, // one file: the rest of internal/config carries the yaml tag `kind` of the registries
+	{Path: "internal/ui/clusters", Required: false, Story: "OC-62"},          // becomes Required when the view exists
 }
 
 // vocabularyException is a function that spells the word in a text, and why it may.

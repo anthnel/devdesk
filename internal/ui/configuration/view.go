@@ -312,6 +312,9 @@ func (m Model) renderField(f field, focused bool, width int) string {
 		return m.renderCheckbox(f, focused)
 	}
 
+	// A tab of static rows only (the cluster tab) leaves the cursor on one: it is
+	// not drawn focused, no key acts on it.
+	focused = focused && f.focusable()
 	indicator := "  "
 	if focused {
 		indicator = theme.IconCircleSmall + " "
@@ -626,6 +629,15 @@ func (m Model) GetHelpContent() help.Content {
 					"baseline hides restricted ones, restricted hides nothing. It is per\n" +
 					"context; a value outside the three is read as all, and the footer\n" +
 					"says so.",
+			},
+			{
+				Title: "Cluster profiles",
+				Body: "The kubernetes tab is read-only. Cluster backend is kubernetes.backend: the tool\n" +
+					"that runs local clusters, the default one when the key is absent.\n" +
+					"Cluster profiles counts kubernetes.profiles: each one names a cluster to\n" +
+					"create again on demand, with its nodes, published ports, mounts and API\n" +
+					"address. Profiles are a list, so they are edited in the context file, where\n" +
+					"a value that does not validate is reported when a cluster is created.",
 			},
 			{
 				Title: "Secret backend",

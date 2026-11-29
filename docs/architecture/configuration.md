@@ -422,6 +422,61 @@ containers:
   the context file, so it follows the active context and is written by
   `config.Save()`.
 
+**`kubernetes:` — the cluster backend and the cluster profiles (OC-60a, DEVDESK-875).**
+`internal/config/kubernetes.go`, on top of `internal/cluster` (`docs/architecture/clusters.md`).
+`config` imports `cluster`, which imports `engine`, so `internal/engine/config_test.go` is the external
+package `engine_test`. The section is per context, like every other, and written by `config.Save()`.
+Profile fields are **neutral** (no word of the cluster tool, no file of its own; the native-file escape
+hatch is OC-60c); the backend translates them.
+
+```yaml
+kubernetes:
+  backend: kind            # absent: cluster.DefaultBackend; a data value, never a word of a sentence
+  profiles:
+    - name: dev            # cluster.ParseNewName: 1 to 50 characters, a letter first, a-z 0-9 -
+      api_address: 127.0.0.1
+      nodes:
+        - role: control-plane      # control-plane or worker
+          image: registry.example.com/team/node:1.2@sha256:<64 hex>
+        - role: worker
+      ports:
+        - host_port: 8080
+          node_port: 30080
+          listen_address: 127.0.0.1   # empty: the backend's loopback default
+          protocol: TCP               # TCP (default), UDP or SCTP
+      mounts:
+        - host_path: ~/work           # `~/` is expanded at load (ExpandPaths); the result is absolute
+          node_path: /work
+          read_only: true
+```
+
+- **No default value, no migration.** `applyDefaults` and `Default()` do not touch the section, `omitempty`
+  keeps an absent one out of the file, an unset `backend` is not rewritten as the default
+  (`KubernetesConfig.EffectiveBackend()` answers `cluster.ResolveBackend`), and no `kind:` section was ever
+  shipped, so nothing is migrated.
+- **Loading never fails on it.** `KubernetesConfig.Validate()` reports every problem at once
+  (`errors.Join`), each one naming its field (`kubernetes.backend`, `kubernetes.profiles[1].ports[0].host_port`):
+  the backend through `cluster.ValidateBackend`, a profile through `cluster.Profile.ValidateAt`, and a name
+  already used by an earlier profile. The cluster view greys `N` with the reason (OC-61a). `Neutral()` returns
+  the valid profiles in file order as `cluster.Profile` and the error for the others, so `N` still proposes the
+  good ones.
+- **Refused** (a `*cluster.ProfileError`, a fixed sentence that never repeats the written value, Rule 140):
+  a name outside the rule, a role that is not `control-plane` or `worker`, an image that is an option, holds a
+  space, a quote or another character outside `A-Za-z0-9._/:@-` or exceeds 512 bytes, a port outside 1 to
+  65535, a protocol that is not TCP, UDP or SCTP, a listen address that is not an IP address (a host name,
+  `localhost` included, or a zoned address), a host or node path that is not absolute or holds a control,
+  line-separator or bidi character, and an API address that is not loopback (`127.0.0.1`, `::1`).
+  `cluster.Request.Validate` applies the content rules too (`Profile.ValidateContent`), at the one choke point every backend calls.
+- **Warned, never refused** (`cluster.Profile.Warnings(cluster.Checks)`, shown by the creation
+  confirmation, OC-63a): a node image not pinned by digest (the text carries the whole reference), an image outside
+  the registry or the repository of the backend's default (the text names its registry), a node with no image when the
+  tool does not pin its own default, a listen address that parses and is not loopback (the text says the network can
+  reach the port), a sensitive host mount. `Capabilities.DefaultImage` and `DefaultImagePinned` are data
+  the backend declares; `Capabilities.ProfileChecks(sensitive)` builds the `Checks`. `internal/cluster` cannot import
+  `internal/docker`, so the caller passes `docker.HostPathSensitivity` (the S4 classification of `SensitiveMounts`,
+  OC-20, for one absolute path, the same fixed sentences) as `Checks.SensitiveMount`.
+- **The view** (below) shows the backend and the number of profiles, read-only.
+
 **`agent_usage.prices` — the price table of the cost estimate (DEVDESK-47).**
 `internal/config/agent_usage.go`. DevDesk ships **no price**: the table is
 written by hand in the context file, keyed by model name (kept exactly as
@@ -551,8 +606,8 @@ entry".
 
 ## Configuration view — `internal/ui/configuration`
 
-Edits every **scalar** setting a context carries, in seven tabs (`app`, the
-forge's own name, `scan`, `tools`, `network`, `mcp`, `status`). The second is titled after the
+Edits every **scalar** setting a context carries, in eight tabs (`app`, the
+forge's own name, `scan`, `tools`, `network`, `kubernetes`, `mcp`, `status`). The second is titled after the
 platform the context targets — `gitlab` or `github` — rather than after the
 section key: `forge:` is what the file says, and no user calls it that. Lists stay where they are consulted: monitors keep
 their CRUD in `status`, registries keep `RegistryForm` in `oci-resources`.
@@ -605,6 +660,12 @@ written for it.
   (`shared.ScanToolsMsg`) and `scan.Required` over the categories being edited,
   so a box ticked on `scan` changes a heading at once. `ctrl+r` there asks the
   router to detect again; greyed on the other tabs (Rule 130).
+- **`kubernetes`** (OC-60a) is one group, `Clusters`, of two static rows read from the configuration
+  (`staticFrom`, `field.read`): `Cluster backend` (the effective backend, the written value as it is when invalid) and
+  `Cluster profiles` (the count, or `none`). Profiles are a list, edited in the context file like monitors and registries
+  are edited where they are consulted; the help section `Cluster profiles` says so. A tab of static rows only is
+  navigable: `settleFocus` returns where it started, `renderField` draws a static row unfocused whatever the index,
+  and no key acts. Nothing here validates the section: the cluster view does (OC-61a).
 - **Two columns** when the tab declares them and the width allows
   (`columnMinWidth` each), the groups split in order where the heights come
   closest: `↓` reads down the left column and on to the right, since the focus

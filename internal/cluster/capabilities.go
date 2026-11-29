@@ -54,6 +54,11 @@ type Capabilities struct {
 	Platforms      []Platform
 	Operations     []Operation
 	TestedVersions []string
+	// DefaultImage is the repository of the node image the tool uses when a profile gives none,
+	// without tag or digest ("docker.io/acme/node"): data, read by the profile Warn (OC-60a).
+	DefaultImage string
+	// DefaultImagePinned is true when the tool pins that default image by digest itself.
+	DefaultImagePinned bool
 }
 
 // RunsOn reports whether the backend runs on p.

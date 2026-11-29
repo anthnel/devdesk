@@ -534,3 +534,19 @@ func pathComponents(p string) []string {
 	}
 	return out
 }
+
+// HostPathSensitivity says whether one bind source (an absolute host path) exposes something
+// sensitive of the host, with the fixed reason of its category: the same classification as
+// SensitiveMounts, for a caller that has a path and no launch (a cluster profile, OC-60a). It
+// reads the same environment and the file system, starts nothing and never fails; on Windows it
+// answers "not sensitive".
+func HostPathSensitivity(hostPath string) (reason string, sensitive bool) {
+	if runtime.GOOS == "windows" || !isHostPath(hostPath) {
+		return "", false
+	}
+	m, flagged := newMountHost().checkSource(hostPath, mountSource{path: hostPath})
+	if !flagged {
+		return "", false
+	}
+	return m.Reason, true
+}
