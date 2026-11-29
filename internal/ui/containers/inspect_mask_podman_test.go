@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/anthnel/devdesk/internal/inspectmask"
 )
 
 // `podman inspect` carries Config.CreateCommand, the whole argv of the
@@ -56,9 +58,9 @@ func TestMaskHidesTheValuesOfTheCreateCommand(t *testing.T) {
 	}
 	want := podmanInspectFixture
 	for _, r := range [][2]string{
-		{`"API_TOKEN=canary"`, `"API_TOKEN=` + maskedValue + `"`},
-		{`"--env=DB_PASSWORD=canary2"`, `"--env=DB_PASSWORD=` + maskedValue + `"`},
-		{`"-eSECRET_KEY=canary3"`, `"-eSECRET_KEY=` + maskedValue + `"`},
+		{`"API_TOKEN=canary"`, `"API_TOKEN=` + inspectmask.MaskedValue + `"`},
+		{`"--env=DB_PASSWORD=canary2"`, `"--env=DB_PASSWORD=` + inspectmask.MaskedValue + `"`},
+		{`"-eSECRET_KEY=canary3"`, `"-eSECRET_KEY=` + inspectmask.MaskedValue + `"`},
 	} {
 		want = strings.ReplaceAll(want, r[0], r[1])
 	}

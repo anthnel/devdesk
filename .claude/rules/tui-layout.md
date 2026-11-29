@@ -103,7 +103,8 @@ once.
   - `u` `d` `z` (OCI Images tab): unused and dangling images, **cumulative**
     (OR), plus the reset; none on means every image (no default state, unlike
     Containers). `m` (OCI Images tab, Layers level opened with `→`): reveal or
-    mask again the values of the instructions that are masked (OC-41). `r` (OCI
+    mask again the values of the instructions that are masked (OC-41); `enter` on
+    that level is not a toggle: it opens the inspect of the image in the viewer (OC-42). `r` (OCI
     browser): registry shown.
   - `c` `h` `m` `l` (security): severities, **cumulative** — `c`+`h` asks for
     "CRITICAL **or** HIGH", which a single threshold cannot express.

@@ -269,6 +269,8 @@ func (m Model) handleLayersKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.closeLayers(), nil
 	case "tab", "shift+tab":
 		return m.handleNormalKeyMsg(msg) // switchTab drops the level
+	case "enter":
+		return m.inspectLayersImage()
 	case "m":
 		if mask := m.layersMaskAvailability(); !mask.Enabled() {
 			return m, m.footer.Warn(mask.Reason)
@@ -280,8 +282,9 @@ func (m Model) handleLayersKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, m.layers.table.Update(msg)
 }
 
-// layerShortcuts are the keys of the level: the same four whatever its state (Rule 130), `m`
-// greyed while there is nothing to reveal.
+// layerShortcuts are the keys of the level: the same five whatever its state (Rule 130), `m`
+// greyed while there is nothing to reveal. `enter` is the inspect of the image, lit in every
+// state: it reads the image, not the layers (OC-42).
 func (m Model) layerShortcuts() shortcut.Shortcuts {
 	label := "Reveal values"
 	if m.layers.revealed {
@@ -289,6 +292,7 @@ func (m Model) layerShortcuts() shortcut.Shortcuts {
 	}
 	return shortcut.Shortcuts{
 		{Key: "tab", Description: "Switch tab"},
+		{Key: "enter", Description: "Inspect image"},
 		{Key: "←", Description: "Back to images"},
 		{Key: "m", Description: label, Disabled: !m.layersMaskAvailability().Enabled()},
 		{Key: "?", Description: "Help"},

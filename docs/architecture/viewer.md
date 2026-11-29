@@ -65,7 +65,7 @@ interfaces, probed by type assertion like `FooterView`:
 | `Timestamped` | `t` | `logsSource` |
 | `Followable` | `F` | `logsSource` |
 | `Pageable` | `V` | `logsSource` |
-| `Maskable` | `m` | `inspectSource` |
+| `Maskable` | `m` | `inspectSource` (containers), `imageInspectSource` (oci_resources) |
 
 One method each on purpose: `HeaderView`'s warning is about a view supplying two
 of four and satisfying none in silence — a one-method interface has no
@@ -91,13 +91,15 @@ to the revealed state keeps it. The matcher is
 `config.Containers.SensitiveEnvMatcher()` (a nil config applies the defaults, a
 bad entry is logged and the matcher still carries the defaults).
 
-- **The inspect's mask.** `internal/ui/containers/inspect_mask.go`,
-  `maskInspectEnv`: walks the JSON tokens and replaces, **in place** (the
+- **The inspect's mask.** `internal/inspectmask` (shared by the inspect of a
+  container, OC-13, and of an image, OC-42): `Walk` reads the JSON tokens and
+  asks a `Replacer` about every string; `Container` (`internal/inspectmask/container.go`,
+  called by `inspectSource.Mask`) walks the JSON tokens and replaces, **in place** (the
   engine's layout and key order are kept byte for byte, except that a rewritten
   entry is encoded again, so a name or value written with JSON escapes comes
   back as literal UTF-8), each string of
   `Config.Env` whose name `secretenv` calls sensitive with `NAME=********`
-  (`maskedValue`, eight ASCII asterisks whatever the secret's length; an empty
+  (`inspectmask.MaskedValue`, eight ASCII asterisks whatever the secret's length; an empty
   value is masked like any other). An entry with no `=` has nothing to hide; the
   value starts after the first `=`. **Podman:** `podman inspect` also carries
   `Config.CreateCommand`, the argv of the `podman run` that made the container,
@@ -108,6 +110,16 @@ bad entry is logged and the matcher still carries the defaults).
   argument of the container's own command that looks like `-e NAME=VALUE` is
   masked too (a false positive hides a harmless value). `Cmd`, the labels and any other `Env` are
   out of scope (the logs are OC-37), and the logs source is not `Maskable`.
+- **The inspect of an image (OC-42, DEVDESK-853).** `imageInspectSource`
+  (`internal/ui/oci_resources/image_inspect.go`, opened by `enter` on the Layers
+  level) is `Maskable` through `inspectmask.Image`: `Config.Env` and
+  `ContainerConfig.Env` (the classic image store of Docker keeps the build
+  container's configuration there) like a container's, and, with the rules of the
+  layers (`maskLayerCommand`, OC-41), the strings that repeat an instruction of the
+  build: `History[].created_by` (Podman), `ContainerConfig.Cmd` (the argv of the classic builder's container, read as a whole: the last
+  `#(nop) ENV ...` and the `|N` build arguments of a RUN) and `Config.OnBuild`. Same header, footer,
+  `m`, `Y` and search as a container's. `Config.Cmd`, `Config.Entrypoint` and the
+  labels are not read (a value can sit there, and nothing says which).
 - **Header and footer.** The header shows `Env masked (N)` or `Env revealed (N)`
   (warning colour), N being the number of sensitive values, so the state and the
   count stay for as long as the document is open. Opening, reloading and `m` set

@@ -84,8 +84,8 @@ Two things about the engine are worth knowing before changing this code:
 - **The inspect hides the values of sensitive variables (OC-13, DEVDESK-811,
   requirement S9).** `inspectSource` is `viewer.Maskable`: the viewer hands it the
   bytes of `docker.InspectContainer` and the `secretenv.Matcher` built from
-  `containers.sensitive_env` (OC-12), and `maskInspectEnv`
-  (`internal/ui/containers/inspect_mask.go`) replaces the value of each sensitive
+  `containers.sensitive_env` (OC-12), and `inspectmask.Container`
+  (`internal/inspectmask`, called by `internal/ui/containers/inspect_mask.go`) replaces the value of each sensitive
   `Config.Env` entry with `********` in place, leaving the rest of the document
   byte for byte (a rewritten entry written with JSON escapes comes back as
   literal UTF-8). Under Podman, `Config.CreateCommand` (the argv of the
@@ -1360,7 +1360,7 @@ OC-39 for volumes, from the same usage snapshot (OC-25: one `ps -a -q --no-trunc
   pressed before the answer it reveals nothing that arrives later. The footer is a derived state, no timer (Rule 128): `7 layers · 187.0 MB · masking can miss secrets, m reveals them`, `... values revealed, m masks
   them again`, `1 layer · ...`, `0 layers`, and `Loading layers...` with the activity dot (`WantsBlink`). The total adds up the sizes that were read and ends with `+` when one was not.
 - **Keys.** `→` is announced on the Images tab and greyed (`reasonNoImage`, `reasonImagePulling`, Warn) when no image can open, the same availability as `J` (`imageLocal`); a `<none>` row opens, titled with its short ID. On the
-  level only `tab`, `←`, `m` and `?` are announced, the same in every state; `N S D J G A P B enter u d z` do nothing and are not announced, and `enter` does not open the scan details (OC-42 gives it the inspect).
+  level only `tab`, `enter` (OC-42, the inspect of the image), `←`, `m` and `?` are announced, the same in every state; `N S D J G A P B u d z` do nothing and are not announced, and `enter` does not open the scan details.
   The help (`→ (Images)`, `← / esc (Layers)`, `m (Layers)`, the `Image Layers` section) says masking can miss secrets, and `help_keys_test.go` tries its keys in a `Layers` state.
 - **Canary** (OC-23, criterion 5). `canary_layers_test.go` types `SECRET=canary` in an ENV, an ARG and the `|1` prefix of the history the fake engine prints, and reads the title, the header, the shortcuts, the footer, the masked
   body, the files under HOME, the log, the clipboard and the process environment, while loading, once answered, after `m`, after leaving, and after an empty answer and a failure that repeats the value on stderr.
@@ -1369,6 +1369,26 @@ OC-39 for volumes, from the same usage snapshot (OC-25: one `ps -a -q --no-trunc
   is recorded (DEVDESK-962). Podman's `.CreatedAt` is the one placeholder to check first. **A multi-line `CreatedBy`** (a RUN written as a heredoc, a script with line breaks) is not handled: the parser is line based, so the instruction is cut at its first
   line and the other lines, which have no four fields, are dropped (with their content, secrets included, which is the safe side). The lead is `{{json .CreatedBy}}` in the template, to be decided with the recording (DEVDESK-962). A secret outside the assignments above is shown; a quoted value glued to more text is hidden up to the next space only. The
   layers of a image removed between the list and the key are an error, not an empty level. No end-to-end test from the key to the router.
+
+### The inspect of an image, `enter` on the Layers level (OC-42, DEVDESK-853)
+
+- **The key** (`internal/ui/oci_resources/image_inspect.go`). `enter` on the Layers level returns a command that produces `uiviewer.OpenRequestMsg{Source}`; `Update` asks the engine nothing (Rule 110), the read is `Source.Load()`, run by the
+  viewer, once per opening (and again on its `ctrl+r`). The target is the image the level froze when it opened (`m.layers.id`), never the layer row under the cursor nor the row of the Images table (a refresh may have moved it), and works in every
+  state of the level: loading, failed, empty, nothing to mask (it reads the image, not the layers). `enter` is announced (`Inspect image`) and lit in every state, cited in the help as `enter (Layers)`, and opens no modal and does not change tab or level:
+  `esc` in the viewer goes back to the level on the same row (`internal/app/image_inspect_routing_test.go`). On the Images tab `enter` is still the scan details. A reveal of the layers (`m`) ends when `enter` is pressed, as when the view is left
+  (`Leave`, OC-41): the viewer is another screen and the router keeps this view as it was.
+- **The engine half** (`internal/docker/image_inspect.go`). `InspectImageContext(ctx, id)` runs ONE `image inspect <id without "sha256:">` through the runner (guard G2), no `--format`, stdout only, after `IsImageID` (a malformed ID is
+  `ErrInvalidImageID`, nothing is started, no ID reaches an option position). `Error()` holds no word of the engine nor of the document; an engine that cannot be asked is the typed `*UnavailableError` (OC-24) and may log its redacted cause,
+  any other failure keeps **no line of the engine at all, not even in `LogText`** (the viewer logs `LogText`; stderr can repeat `Config.Env`), as OC-41.
+- **The mask** (`internal/inspectmask`, `docs/architecture/viewer.md`). The source is `viewer.Maskable`, shared walker with the container inspect (OC-13): `Config.Env` and `ContainerConfig.Env` (docker count 2, podman 1 on the sample documents), and with
+  `maskLayerCommand` the strings that repeat an instruction: `History[].created_by`, `ContainerConfig.Cmd` and `Config.OnBuild`. `OnBuild` and `History` hold one whole instruction per string, read with `maskLayerCommand`. `ContainerConfig.Cmd` is the argv of the classic builder's container and is read **as a whole** (S9 fails closed, `maskArgvElement`):
+  an element `#(nop) ENV A=b` is read as `/bin/sh -c #(nop) ENV A=b`, the ENV form in two elements (`"#(nop) "`, `"ENV A=b"`) is read too, a RUN with build arguments is `["|1","API_TOKEN=x","/bin/sh","-c","make"]` so the N elements after a `|N` are NAME=VALUE entries (a counter in the `Frame`; a `|N` that announces more than follows hides what follows, an overflowing N reads them all), and an element that is a NAME=VALUE on its own is one too
+  (so an argument `FOO_TOKEN=x` of the build is hidden: accepted false positive). The rest of the document is byte for byte the engine's.
+  A document cut short or empty is `inspectmask.ErrUnreadable` and no output; the error is a constant, because the syntax error of `encoding/json` can quote a character of the document and the viewer logs it. The canary test (`internal/ui/viewer/canary_image_inspect_test.go`) types `SECRET=canary` in the documents of both engines and reads the screen, the clipboard before and after `m`, HOME, the log, the
+  process environment and the argv, and, for a failing engine whose stderr repeats the value, the log.
+- **Limits.** `Config.Cmd`, `Config.Entrypoint` and the labels are not read: a label or an argument of a command can carry a value, and nothing says which (as OC-13 for a container). The instructions are read as in the layers: the free text of a `RUN` is not.
+  **The format is not recorded**: no `image inspect` exchange of a whole document is versioned (docker 29.10.1 and 28.5.2, podman 6.2.1 and 5.8.11); the documents of the tests are hand-written and marked NOT RECORDED (`internal/docker/image_inspect_test.go`), the
+  same gap as `image history` (DEVDESK-962): the scenario `images/inspect` is to be recorded, and where docker and podman put `ContainerConfig` and `History` is to be confirmed by it.
 
 ### `K` per state — `lifecycleActions` (OC-29, DEVDESK-827; DEVDESK-952)
 
