@@ -1,0 +1,69 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "2e2dfe5ef539",
+  "strategy": "manual-commit",
+  "branch": "feat/oci-39-images-used-created",
+  "checkpoints_count": 4,
+  "files_touched": [
+    "docs/architecture/app-shell.md",
+    "docs/architecture/network.md",
+    "docs/architecture/ui-components.md",
+    "internal/app/app.go",
+    "internal/app/oci_containers_jump.go",
+    "internal/app/oci_containers_jump_test.go",
+    "internal/ui/containers/image_filter_test.go",
+    "internal/ui/containers/image_scope.go",
+    "internal/ui/containers/model.go",
+    "internal/ui/containers/update.go",
+    "internal/ui/containers/view.go",
+    "internal/ui/datatable/datatable.go",
+    "internal/ui/datatable/datatable_test.go",
+    "internal/ui/oci_resources/availability.go",
+    "internal/ui/oci_resources/containers_of_image.go",
+    "internal/ui/oci_resources/delete_usage.go",
+    "internal/ui/oci_resources/images_activity_test.go",
+    "internal/ui/oci_resources/images_created_format_test.go",
+    "internal/ui/oci_resources/images_used_created_test.go",
+    "internal/ui/oci_resources/keys.go",
+    "internal/ui/oci_resources/table.go",
+    "internal/ui/oci_resources/view.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/2e/2dfe5ef539/0/metadata.json",
+      "transcript": "/2e/2dfe5ef539/0/full.jsonl",
+      "compact_transcript": "/2e/2dfe5ef539/0/transcript.jsonl",
+      "content_hash": "/2e/2dfe5ef539/0/content_hash.txt",
+      "prompt": "/2e/2dfe5ef539/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 45,
+    "cache_creation_tokens": 143098,
+    "cache_read_tokens": 2003581,
+    "output_tokens": 21945,
+    "api_call_count": 18,
+    "subagent_tokens": {
+      "input_tokens": 118,
+      "cache_creation_tokens": 288323,
+      "cache_read_tokens": 11830754,
+      "output_tokens": 60534,
+      "api_call_count": 57
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 10,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 6,
+      "credentialed_uri": 0,
+      "entropy": 0,
+      "key_context": 4,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}

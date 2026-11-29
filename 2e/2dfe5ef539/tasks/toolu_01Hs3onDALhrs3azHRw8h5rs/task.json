@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01Hs3onDALhrs3azHRw8h5rs",
+  "agent_id": "a34f2dbb62c910735",
+  "subagent_type": "project-tester",
+  "task_description": "OC-39 tests rouges (images Used/Created/J)",
+  "token_usage": {
+    "input_tokens": 118,
+    "cache_creation_tokens": 288323,
+    "cache_read_tokens": 11830754,
+    "output_tokens": 60534,
+    "api_call_count": 57
+  },
+  "started_at": "2026-11-29T10:47:36.81318989+01:00",
+  "completed_at": "2026-11-29T10:55:00.131747335+01:00"
+}
