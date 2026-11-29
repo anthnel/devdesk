@@ -1354,8 +1354,10 @@ caller sends `containers.BatchActionRequestMsg{Verb, Targets}` with a list it fr
   containers view (`abandonBatches`): the context is cut, the queued targets are skipped, and the target in flight reports its own outcome to the registry.
   Known limits, not fixed: a `ContainerBatchStartedMsg` very late from an old batch could set running the same target of a new batch when the old item is already terminal (the registry does not see
   the batch identifier); and a target cut from `:jobs` is counted in the bilan as `cancelled, 1 not processed` although the batch goes on: keep it in mind for OC-53 and the following. Transitions: each target is announced `ItemRunning` when its call goes out (`ContainerBatchStartedMsg`, sent next to its Cmd), so a `K` leaves the one in flight to report its own outcome
-  instead of showing a deleted container as cancelled; the answer is `ItemDone` (done or gone), `ItemFailed` (the `Detail` is DevDesk's word) or `ItemSkipped` (not processed). `esc` is not advertised in
-  `GetShortcuts` (no key starts a batch yet): OC-53 to OC-55 add it with their key.
+  instead of showing a deleted container as cancelled; the answer is `ItemDone` (done or gone), `ItemFailed` (the `Detail` is DevDesk's word) or `ItemSkipped` (not processed). `esc` is advertised in
+  `GetShortcuts` (`Cancel the action on several containers`, first entry) while a read of IDs or a batch runs, since OC-53 (the first key that starts one).
+  `BatchTarget` has a third field, `Gone` (OC-53): a target the caller found already gone when it resolved the IDs gets no argv, its step is `RemovalGone`
+  (item `ItemDone`, detail `Already gone`) and the bilan counts it.
 - Not recorded yet: the `No such container` answers of the five lifecycle verbs and Podman's lifecycle refusals as fixtures (DEVDESK-967).
 
 
@@ -3631,6 +3633,48 @@ search text), and it is never part of an argv (`TestAProjectNameIsNeverPartOfAnA
   verify mode fails on the VMs until the fixtures are recorded again (DEVDESK-969).** The synthetic `ps-all`
   fixture follows the template and holds three rows with the eighth field.
 - **Grouping.** `g` (OC-57, DEVDESK-872) orders the list by this value and the footer says `<project> — N of M running`; it reads the `Project` of the list in memory and nothing else, so it asks the engine for nothing (`ui-components.md`, "`g` groups the containers by Compose project").
+
+### Actions on a Compose project (OC-53, DEVDESK-868)
+
+`K` on a container whose `Project` (OC-51) is not empty and **exactly** equal (case, spaces) to the `Project` of at least one other container of the list in memory
+offers the whole project, then runs the batch of OC-52. A project of one container, an empty project, `Shop` next to `shop` or `shop ` next to `shop` get the OC-29
+modal unchanged. Code: `internal/ui/containers/project_scope.go`; tests `project_scope_*_test.go`, `batch_gone_test.go`, `internal/docker/container_full_ids_test.go`.
+
+- **Flow.** `K` (busy row: `busyMessage`; a lot running: `batchBusyMessage`, no modal) freezes the members (`Model.projectMembers`: `containerTable.Items()`, list order, **every state, whatever the
+  filters hide**) and opens a `ChoiceModal` with `This container` and `All N containers of '<project>'`, Cancel by default (not `Safe()`), naming the members (eight at most, then `and M more`,
+  through `Printable`, names cut at 40 cells and wrapped at 56 columns). The project is drawn cut at 14 cells plus `…` (button, message, status): `ChoiceModal`
+  puts its buttons on ONE line, and 14 cells is what keeps `This container`, `All 500 containers of '<project>'` and Cancel inside 80 columns; the comparison and the
+  key stay the full value. **No scope is offered when the project may have been cut** by `parseProject` (`docker.ProjectMayBeCut`: 253 bytes or more): two distinct projects can share
+  a 256-byte prefix, so `K` opens the OC-29 modal. `This container` opens the OC-29 modal for the row frozen at the opening, byte for byte (short ID of the list, no full-ID read). `All N` (more than 500: `batchTooManyMessage`, nothing
+  asked) opens the second `ChoiceModal`, which **is the confirmation**: `Stop`, `Restart`, `Start`, Cancel by default, naming the project, the count and the members again, and saying the start order is not guaranteed.
+  The confirmation lists up to **20** names (`verbNamesShown`), in two groups that share that budget: `Running (N)` (what Stop changes) then `Not running (M)` (what Start changes),
+  each in list order, the budget going to the group that is there when the other is small; one modal serves the three verbs, so it cannot order by the verb the user will pick.
+  Beyond 20 names a sentence says the rest is not listed. **Limit:** any group that exceeds its share of the budget of 20 has names no modal lists, for the verb that changes it (Stop: the running ones; Start: the stopped ones; Restart: all of them). This matters because a container created from an image can declare any project label and join the scope: the modal is a display, not a proof.
+  No Pause, Resume, Kill or Delete (OC-54 deletes). Mixed states are not filtered: `Start` on a running container and `Stop` on a stopped one are no-ops of the engine (it answers 0), `Restart` restarts every member.
+  A `dead`, `restarting` or `removing` selected row is still greyed by `lifecycle()` and never reaches the scope; such a row among the members is a target like the others.
+- **Full IDs, one read.** The verb pick returns ONE Cmd (`resolveProjectCmd`, Rule 110: Update asks the engine nothing) that calls `docker.ResolveContainerIDs(ctx, shortIDs)`: ONE `<engine> ps -a -q --no-trunc`
+  (no `--filter`, no name, no project), joined by **prefix** on the 12 hex the list holds, never by name (DEVDESK-949: a container can be named like another one's short ID). Each output line must be a full
+  64-hex ID. **Fail closed**, nil map and an error, with no verb argv built and no run started: a malformed ID (`ErrInvalidContainerID`, before any call), a context already over, an absent or unreachable
+  engine (`*UnavailableError`, footer `docker.UnavailableMessage` at Error), a failing `ps`, a line that is truncated, an option, a name or prefixed, and a short ID that two containers share. Any other
+  failure says `Could not identify the containers of the project — nothing was done, check logs` at Error (`ProjectActionFailedMsg`, cause in the log through `docker.LogText`). 30 s deadline.
+  A short ID the engine no longer holds is not an error: its target is `BatchTarget{Gone: true}`, no argv, counted `already gone`.
+- **The read is followed.** `Update` numbers it (`projectSeq`, a process-wide counter like `batchSeq`), keeps `Model.reading` (`seq`, project, the cancel of the context of the `ps`), and the Cmd
+  answers `ProjectResolvedMsg{Seq, Request}` or `ProjectActionFailedMsg{Seq, Err}`. An answer is taken only if its `Seq` is the current read: one of a view that was rebuilt (a context switch during the
+  30 s `ps`: the new Model has no reading), of an older read, or of a read `esc` abandoned is dropped, with no footer and no lot. While it runs `status()` says `Reading the containers of '<project>'…` with the
+  activity dot (Rule 128, `WantsBlink`), `esc` abandons it (the `ps` is cut, `Cancelled — nothing was done`, no lot) and is announced; a second read, or `K` on a project container, while one runs says
+  `Already reading the containers of a project — esc cancels it`. The header has ONE `esc` entry (`escShortcut`): `Cancel the action on several containers` while a read or a lot is under way (the marks stay),
+  else `Clear selection` when there are marks.
+- **The request.** On a valid answer `handleProjectResolved` calls `handleBatchRequest` directly with the `BatchActionRequestMsg{Verb, Targets}` the answer carries (the shared request, unchanged), `Targets` in list order with the full IDs and names. It is NOT re-emitted as a message: one queued
+  behind a rebuilt view would reach the new Model, which never asked for it, with the full IDs of the old one (`TestAValidatedAnswerOfARebuiltViewStartsNoLot`). The router routes `ProjectResolvedMsg` and `ProjectActionFailedMsg` with `routeAnswer`, so
+  they reach the view if the user left it during the read. The engine then receives exactly `<verb> <64 hex>` per member, in that order, and nothing else: no `compose`, no project name, no short ID, no option
+  (guard G9; `ps -a -q --no-trunc` is not a compose argv). The bilan, `esc` and `:jobs` are OC-52's.
+- **The project name is the container's text.** An image can declare any `com.docker.compose.project` label, so a hostile image can put its container in a project the user knows, and the list shown is
+  **a display, never a proof** that these containers belong together. The user sees the frozen list in both modals before anything runs; the name is only compared exactly, drawn through `Printable`,
+  and never an argv, a file name or a path (`TestComposeDecoyReachesNothingWhenAProjectActionRuns`: decoy directory, canary surfaces, no `compose` argv, the name in no argv and no file under HOME).
+- **`esc`** is advertised (`Cancel the action on several containers`) while a read or a batch runs, and the help says it (Rule 114, `help_keys_test.go` has a state for it).
+- **Limits.** The order in which containers start is not guaranteed (DevDesk reads no Compose file, so `depends_on` is unknown; the help and the verb modal say so). The members are frozen at the opening of the scope
+  modal; a container that joined the project or changed state after is not touched, one that left is `already gone`. A container that a single-row action is running on is not skipped. A lot already running
+  refuses `K` on a project container but not on another one. The late-answer tests are at view level (`project_scope_review_test.go`); no router test builds a reading (its number is private). Not recorded as fixtures: the `ps -a -q --no-trunc` answer is the one OC-22 and OC-25 already probed (docker 29.10.1 and 28.5.2, podman 6.2.1 and 5.8.11).
 
 ## Verified pulls — `internal/imagepull` (§3.82)
 

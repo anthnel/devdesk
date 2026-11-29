@@ -22,8 +22,13 @@ import (
 // and one Cmd per target, so `:jobs` and the footer move between two engine calls and `esc`
 // (or `K` in `:jobs`) can stop it: every call carries the run's context.
 
-// BatchTarget is one container of a frozen list: its ID and the name shown.
-type BatchTarget struct{ ID, Name string }
+// BatchTarget is one container of a frozen list: its ID and the name shown. Gone says the
+// caller found the container already gone when it resolved the IDs (OC-53): it gets no argv,
+// its result is RemovalGone, and ID is then only a key (never sent to the engine).
+type BatchTarget struct {
+	ID, Name string
+	Gone     bool
+}
 
 // BatchActionRequestMsg asks the containers view to apply Verb to Targets (a list frozen
 // by the caller at preview time).
@@ -137,6 +142,12 @@ type runningBatch struct {
 // answers without asking.
 func (b *runningBatch) stepCmd(index int) tea.Cmd {
 	ctx, verb, id, halt, batch := b.ctx, b.verb, b.targets[index].ID, b.halt, b.id
+	if b.targets[index].Gone {
+		return func() tea.Msg {
+			return ContainerBatchStepMsg{Batch: batch, Index: index,
+				Result: docker.RemovalResult{Target: id, Status: docker.RemovalGone}}
+		}
+	}
 	work := func() tea.Msg {
 		if halt != nil {
 			return ContainerBatchStepMsg{Batch: batch, Index: index,
@@ -158,7 +169,8 @@ var errTargetSkipped = fmt.Errorf("skipped from :jobs: %w", context.Canceled)
 // the engine nothing. One batch at a time: the status line and `esc` address one run. A
 // request is refused, with a fixed Warn and no run, for a verb outside the table and for
 // more than maxBatchTargets containers. A repeated ID is applied once. The callers (OC-53,
-// OC-54, OC-55) must freeze FULL IDs, not the short ones of `ps`: see network.md.
+// OC-54, OC-55) must freeze FULL IDs, not the short ones of `ps` (docker.ResolveContainerIDs):
+// see network.md.
 func (m Model) handleBatchRequest(msg BatchActionRequestMsg) (tea.Model, tea.Cmd) {
 	switch {
 	case m.batch != nil:

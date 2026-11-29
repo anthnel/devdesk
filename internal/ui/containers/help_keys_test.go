@@ -125,6 +125,22 @@ func containersHelpCheck() testutil.HelpCheck {
 				},
 			},
 			{
+				// Esc stops an action on several containers only while one runs (OC-53); the
+				// section about project actions cites it.
+				Name:         "an action on several containers is running",
+				Scopes:       []string{"Batch"},
+				ExplicitOnly: true,
+				Fresh: func(t *testing.T) tea.Model {
+					m := loadedModel(t)
+					m.batch = &runningBatch{}
+					return m
+				},
+				Render: func(m tea.Model) string { return screenOf(m.(Model)) },
+				Shortcuts: func(m tea.Model) shortcut.Shortcuts {
+					return m.(Model).GetShortcuts()
+				},
+			},
+			{
 				// Enter confirms and Esc clears only while the search bar holds the keyboard.
 				Name:         "the search bar of the filter",
 				Scopes:       []string{"Filter"},
@@ -139,6 +155,8 @@ func containersHelpCheck() testutil.HelpCheck {
 		SectionScopes: map[string][]string{
 			"Logs & Inspect": {"Containers", "Viewer"},
 			"Filter":         {"Containers", "Filter"},
+			// 'K' is answered in the list, Esc while a lot runs.
+			"Actions on several containers": {"Containers", "Batch"},
 		},
 		Exempt: map[string]string{keymap.CommandMode: "the router opens the command palette from every view"},
 	}
