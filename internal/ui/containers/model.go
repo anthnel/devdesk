@@ -94,6 +94,12 @@ type Model struct {
 	// (the list reloads every 2 s and the cursor is an index; DEVDESK-952). Nil when no `K`
 	// modal is open.
 	lifecycleTarget *frozenLifecycle
+	// projectScope is what `K` froze when it opened the scope modal of a Compose project, or
+	// the verb modal that follows it (OC-53). Nil when neither is open.
+	projectScope *frozenProject
+	// reading is the read of the full IDs of a project's members that the verb pick started, nil
+	// when none runs (OC-53). Only Update writes it (Rule 110).
+	reading *projectReading
 	// shellDetecting is true from `T` until the container has said which shell
 	// it has: the daemon is asked off the Update loop, and the footer shows the
 	// wait (status). One detection at a time.

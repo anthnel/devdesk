@@ -111,6 +111,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case ContainerBatchStartedMsg:
 		return m, nil // the registry already heard it (routeWork)
 
+	case ProjectResolvedMsg:
+		return m.handleProjectResolved(msg)
+
+	case ProjectActionFailedMsg:
+		return m.handleProjectActionFailed(msg)
+
 	case PagerExitMsg:
 		// Only the shell path comes back here now. The logs pane went to the
 		// viewer, and its pager and follow went with it (sources.go).
@@ -136,6 +142,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.choiceModal = nil
 		m.deleteTarget = nil
 		m.lifecycleTarget = nil
+		m.projectScope = nil
 		return m, nil
 
 	case ContainerPruneMsg:
@@ -261,8 +268,12 @@ func (m Model) handleNormalKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case keymap.Scan:
 		return m.scanSelectedContainerImage()
 
-	// esc stops a running batch (OC-52); with none it is the table's, as before.
+	// esc abandons the read of a project's full IDs (OC-53) or stops a running batch (OC-52);
+	// with neither it is the table's, as before.
 	case "esc":
+		if m.reading != nil {
+			return m.cancelReading()
+		}
 		if cmd := m.cancelBatch(); cmd != nil {
 			return m, cmd
 		}
@@ -356,14 +367,25 @@ func (m Model) openLifecycleChoice() (tea.Model, tea.Cmd) {
 		return m, m.footer.Warn(busyMessage)
 	}
 	offered, _ := lifecycleActions(c.State, engine.Current().Name)
-	labels := make([]string, 0, len(offered))
-	for _, a := range offered {
+	row := &frozenLifecycle{container: *c, offered: offered}
+	// A container that shares its Compose project with another one is offered the whole
+	// project first (OC-53); any other container gets the modal of its state.
+	if members := m.projectMembers(c); len(members) > 1 {
+		return m.openProjectScope(row, members)
+	}
+	return m.openLifecycleModal(row)
+}
+
+// openLifecycleModal opens the modal of the actions frozen for a row (OC-29).
+func (m Model) openLifecycleModal(row *frozenLifecycle) (tea.Model, tea.Cmd) {
+	labels := make([]string, 0, len(row.offered))
+	for _, a := range row.offered {
 		labels = append(labels, a.label())
 	}
-	m.lifecycleTarget = &frozenLifecycle{container: *c, offered: offered}
+	m.lifecycleTarget = row
 	m.choiceModal = sharedcomponents.NewChoiceModal(
 		"Container",
-		fmt.Sprintf("What should happen to '%s'?", sharedcomponents.Printable(c.Name)),
+		fmt.Sprintf("What should happen to '%s'?", sharedcomponents.Printable(row.container.Name)),
 		labels...,
 	)
 	return m, nil
@@ -376,6 +398,9 @@ const choiceStopAndDelete = "Stop and delete"
 // `D` froze. A pick with no modal of either open acts on nothing.
 func (m Model) handleChoicePicked(msg sharedcomponents.ChoiceModalPickedMsg) (tea.Model, tea.Cmd) {
 	m.choiceModal = nil
+	if m.projectScope != nil {
+		return m.handleProjectChoice(msg)
+	}
 	if target := m.lifecycleTarget; target != nil {
 		if msg.Label == actionKill.label() {
 			return m.askKillConfirmation(target)

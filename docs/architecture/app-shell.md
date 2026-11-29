@@ -1202,7 +1202,7 @@ ID frozen at the preview, `Display` the name), started by the containers view. I
 context, so `K` in `:jobs` or `esc` in the view cuts the call in flight and the targets behind are skipped. Its verb in `:jobs` is `Applying`. Each target is announced running (`containers.ContainerBatchStartedMsg`) and its outcome is
 `containers.ContainerBatchStepMsg`, both `jobs.Reporter`s with their own case in `App.Update` (`routeWork(command.ViewContainers, msg)`): the registry hears it before the view and the
 view hears it whatever screen is on display, so the next target starts while the user is elsewhere. The three places that throw the views away (`reinitializeViews`, `rebuildViews`, `handleLogoutComplete`) call `abandonBatches` first: it cancels the unfinished `lifecycle` runs of the containers
-view, whose batch dies with the view. See `network.md`, "Actions on several containers".
+view, whose batch dies with the view. See `network.md`, "Actions on several containers". Its `ProjectResolvedMsg` and `ProjectActionFailedMsg` (OC-53) are routed to the containers view with `routeAnswer`, on screen or not.
 
 `index` is the one kind no view starts: the router registers the forge walk
 itself when a session opens (above). It is cancellable — the walk only reads,

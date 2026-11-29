@@ -70,6 +70,9 @@ func (m Model) status() sharedcomponents.Status {
 	if st, running := m.batchProgress(); running {
 		return st
 	}
+	if st, reading := m.readingStatus(); reading {
+		return st
+	}
 	if m.engineDown.Active() {
 		return m.engineDown.Status()
 	}
@@ -190,9 +193,10 @@ func (m Model) GetShortcuts() shortcut.Shortcuts {
 		{Key: "/", Description: "Filter"},
 		{Key: "?", Description: "Help"},
 	}
-	// A selection is a mode: the way out of it is listed while there is one (Rule 130).
-	if m.containerTable.MarkCount() > 0 {
-		shortcuts = slices.Insert(shortcuts, 2, shortcut.Shortcut{Key: "esc", Description: "Clear selection"})
+	// esc has one entry: it cancels an action on several containers while one runs or is being
+	// read, and otherwise clears the selection when there is one (Rule 130).
+	if esc, ok := m.escShortcut(); ok {
+		shortcuts = slices.Insert(shortcuts, 2, esc)
 	}
 	return shortcuts
 }
@@ -241,9 +245,9 @@ func (m Model) GetHelpContent() help.Content {
 		Title:       engTitle + " Containers",
 		Description: "This view lists and manages " + engTitle + " containers. It displays real-time metrics (CPU, Memory, Network RX/TX) and supports filtering, sorting, lifecycle actions, and interactive shell access.",
 		KeyBindings: []help.KeyBinding{
-			{Key: keymap.Kill, Description: "Ask what to do with the selected container: Stop, Restart, Pause or Kill (SIGKILL) when it runs (Kill asks for a second confirmation, No by default, because the process gets no time to stop cleanly); Start (and Restart once exited) when it is exited or created; Resume (and Stop on Docker) when it is paused. A dead, restarting or removing container has no action: the footer says why. When the engine has answered, the footer says what was done (Stopped 'name', Started, Restarted, Resumed, Paused, Killed)"},
+			{Key: keymap.Kill, Description: "Ask what to do with the selected container: Stop, Restart, Pause or Kill (SIGKILL) when it runs (Kill asks for a second confirmation, No by default, because the process gets no time to stop cleanly); Start (and Restart once exited) when it is exited or created; Resume (and Stop on Docker) when it is paused. A dead, restarting or removing container has no action: the footer says why. When the engine has answered, the footer says what was done (Stopped 'name', Started, Restarted, Resumed, Paused, Killed). On a container of a Compose project that shares its project with at least one other container, a first modal asks `This container` (the actions above) or `All N containers of 'project'` (every container of the project in the list, in every state, whatever the filters hide), and All then asks Stop, Restart or Start for the whole project, Cancel by default; Pause, Resume and Kill stay per container"},
 			{Key: "Space", Description: "Mark or unmark the selected container, in any state: a ✓ shows in the column after the activity dot and the header says how many are selected. A mark follows the container through a refresh, a sort and the filters, and it starts nothing: what can be done to a container is in K, and the first Space says so. Greyed, with `" + reasonNoContainer + "`, when no container is selected"},
-			{Key: "esc", Description: "Clear the selection (every mark, the ones a filter hides included) when there is one; first it closes the search that holds the keyboard. With no selection it does what it did before"},
+			{Key: "esc", Description: "Clear the selection (every mark, the ones a filter hides included) when there is one; first it closes the search that holds the keyboard. While an action on several containers is being read or runs it cancels that action instead and the selection stays. With no selection it does what it did before"},
 			{Key: keymap.Prune, Description: "Prune: remove the stopped containers shown in the confirmation, one by one, never forced; the footer says what went (`Removed 3 containers`), or `Nothing to prune`"},
 			{Key: keymap.Delete, Description: "Delete the selected container (with confirmation); a running container is offered 'Stop and delete', which stops it then removes it, never forced; the footer then says Deleted 'name'"},
 			{Key: keymap.Terminal, Description: "Open an interactive shell (bash if available, sh otherwise) in the selected container. In place or in a new window, per app.terminal_new_window. Greyed unless the container is running, and pressing it says `" + reasonShellNeedsRunning + "`"},
@@ -296,6 +300,12 @@ func (m Model) GetHelpContent() help.Content {
 				Title: "Running Actions",
 				Body: "Start, stop, restart, pause/resume, kill and delete run in the background. While one is running the container's first column shows " + indicator.Glyph(indicator.Running, true) + " (blinking), the row is dimmed, and the footer names what is happening — '" + eng + " stop' waits ten seconds for the container to exit on its own.\n" +
 					"A second action on the same container is refused until the first one finishes; the cursor is free to move in the meantime, and the glyph stays with the container rather than following it. When the action ends the list is read again; the row shows its new state at the next refresh.",
+			},
+			{
+				Title: "Actions on several containers",
+				Body: "'K' on a container of a Compose project offers the whole project: the members are the containers of the list whose project is exactly the same text, frozen when the first modal opens, and the first modal names eight of them at most, the second up to twenty (the running ones, which Stop changes, and the others, which Start changes), then a line with how many more there are; Restart changes all of them. A project whose name is as long as DevDesk reads (256 bytes) is not offered, since two such names could be one cut in two. They are asked one at a time, in the order of the list, with their full IDs; DevDesk starts no compose command and reads no compose file.\n" +
+					"The order in which the containers start is not guaranteed: nothing but a Compose file says how they depend on each other, and DevDesk reads none. A project's containers can therefore come up before what they need. Start on a container that already runs, and Stop on one already stopped, change nothing; Restart restarts every member, running or not.\n" +
+					"Esc cancels an action on several containers: while the IDs are still being read (the footer says so) nothing runs, and once it runs the one being handled finishes, the others are not processed, and the footer says how many were. A project of more than 500 containers is refused, and a container that left the engine meanwhile is counted as already gone.",
 			},
 			{
 				Title: "Metrics Refresh",

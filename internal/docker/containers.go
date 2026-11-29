@@ -62,6 +62,11 @@ const (
 	maxProjectBytes = 256
 )
 
+// ProjectMayBeCut reports whether a project could have been cut by parseProject: two distinct
+// projects that share a 256-byte prefix read the same, so the view offers no scope on such a value.
+// A value is cut at 256 bytes, or a few less when the cut would split a rune.
+func ProjectMayBeCut(project string) bool { return len(project) > maxProjectBytes-utf8.UTFMax }
+
 // parseProject decodes the eighth field of a `ps` line, the Compose project label written through
 // json. Anything but a JSON string is no project: the raw text is never kept. A field over
 // maxProjectField bytes is refused before it is decoded, and the value is cut to maxProjectBytes.

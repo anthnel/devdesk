@@ -900,6 +900,11 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case containers.ContainerPruneMsg, containers.ContainerStopRemoveMsg, containers.ContainerActionMsg:
 		return a.routeAnswer(command.ViewContainers, msg)
 
+	// The request of an action on a Compose project, the answer of the read of its members'
+	// full IDs (OC-53), and the failure of that read: the view must hear them wherever the user is.
+	case containers.ProjectResolvedMsg, containers.ProjectActionFailedMsg:
+		return a.routeAnswer(command.ViewContainers, msg)
+
 	// What the Containers view read to fill its C and H columns (OC-46): the image IDs are
 	// asked once per change of the list, so an answer dropped because the user left would not
 	// be asked again.
