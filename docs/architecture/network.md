@@ -1309,6 +1309,50 @@ OC-39 for volumes, from the same usage snapshot (OC-25: one `ps -a -q --no-trunc
   since the last read (every 10 s) is not shown until the next one. The `Mounts` shapes of docker and podman are the ones measured above; no versioned fixture holds them yet (DEVDESK-949). Criterion 4 (`D` on a used volume) is OC-25's and
   its tests stay as they were.
 
+### `enter` on a volume opens its inspect, with the sensitive options masked, and `Created` says its age (OC-44, DEVDESK-855)
+
+- **`enter`** on the Volumes tab (`handleVolumesKeyMsg` -> `inspectSelectedVolume`, `internal/ui/oci_resources/volume_inspect.go`) sends one `uiviewer.OpenRequestMsg` whose `Source` is `volumeInspectSource{Volume}`
+  (`viewer.KindJSON`, name `inspect · <volume>`, an anonymous volume drawn `<first 12 digits>… (anonymous)` in the title only; the engine receives the full name). The view changes nothing (no modal, no form,
+  tab, row and table as they were); the viewer is the router's screen and `esc` comes back to the tab (`OriginView`). **One read per opening**: the Cmd of `enter` reads nothing, the viewer's `Init`
+  calls `Load` once, and `ctrl+r` in the viewer reads again. A volume being removed still opens (read only). A name that is not `docker.IsVolumeName` is refused in the footer (`Cannot inspect — invalid volume name`,
+  Error) and starts nothing. `enter` is advertised first on the tab (`Inspect`), greyed with `No volume selected` with no row by `volumeInspect()` (`availability.go`), read by the header and the handler (Rule 130); the help
+  has `enter (Volumes)` and the Volumes Tab section says it (Rule 114).
+- **`docker.InspectVolume(name)`** (`internal/docker/volume_inspect.go`) runs exactly `<engine> volume inspect <name>` (no `--format`: the viewer shows the engine's own JSON) and returns **stdout only**. The name is
+  validated by `IsVolumeName` before any argv (an error wrapping `ErrInvalidVolumeName`; a 64-digit name goes whole), `engineAvailable()` first, then `readFailure("<engine> volume inspect", err)`: an engine that cannot be
+  asked is an `*UnavailableError` (OC-24, in `typedReads`), any other failure keeps no byte of stdout, so a document printed before a failure is never in `Error()` or `LogText()`. The source turns every error
+  that is not an unavailability into one constant (`volume inspect failed`), as the layers do (OC-41): no engine text in the footer or the log.
+- **The masking** (`maskVolumeOptions`, own file, own walker: it is not the container's `maskInspectEnv`). `volumeInspectSource` is `viewer.Maskable`, so `m`, `Y` and the search work as for a container inspect (OC-13).
+  A volume's inspect is **not** free of secrets: `Options` is what `volume create --opt` was given, and a `local` volume mounted over CIFS carries `o: "username=u,password=hunter2"`. Replaced by `********`, in place (the
+  engine's layout is kept, only the rewritten string literal is encoded again), with the matcher of `containers.sensitive_env` (`secretenv`, defaults TOKEN, SECRET, PASSWORD, KEY, CREDENTIAL, case-insensitive, nil = defaults):
+  (1) the whole value of an `Options` key whose NAME is sensitive (`password`, `SECRET`), **whatever the type of the value** (a number, an array or an object is replaced by the mask too, `maskNonString`);
+  (2) in the `o` option (mount options) the part after the first `=` of every `name=value` whose name is sensitive, read as `mount.cifs` reads the list: the matcher's names **plus** `pass`, `passwd`,
+  `password2` and `pwd` (`mountOptionSecrets`); a **single** comma ends a value and a doubled one (`,,`) is a literal comma that belongs to it (`password=Zq,,Wx,x=1` hides `Zq,,Wx`); the part after `%` of
+  `user=` and `username=` (`username=u%secret`, the name before `%` stays); a run of three commas or more cannot be read and hides the whole `o` value (over-masking is accepted: so is `credentials=/path`).
+  The count is the number of values hidden. `Name`, `Mountpoint`, `Driver`, `Scope`, the labels and every other option are as the engine printed them; `Options: null` and `{}` change nothing; a document that cannot be read
+  to its end is refused with a constant error and no content (never the raw bytes). `m` is offered on every volume inspect, hidden values or not, as on a container's.
+- **Wording.** The viewer's header and footer used to say `Env` and `environment values`. An optional `viewer.MaskLabeled` (`MaskLabels() (header, noun)`) lets a source name what it hides: the volume inspect says
+  `Options masked (N)` and `N option values masked — masking can miss secrets, m reveals them`; every other source keeps the OC-13 texts. The viewer's help has a separate paragraph on it (`Masked values`).
+- **`Created`** is an optional column of the Volumes tab, between `Used by` and `Mountpoint` (`volumeColumns`; `Mountpoint` gives way first, then `Created`, then `Used by`). `docker.ListVolumes` reads a fourth
+  tab-separated field into `Volume.Created` (text); the cell is `timeAgo(volumeCreated(text))` (plain text, Rule 122; dim when there is no date), `-` when the text is empty or does not read. Layouts read:
+  RFC 3339 (with or without a fraction) and Go's `2006-01-02 15:04:05[.fff] -0700 MST`; the zero time is a dash, never "now".
+- **Docker has no date there.** `engine.Templates.VolumeLS` of **Docker** stays `{{.Name}}\t{{.Driver}}\t{{.Mountpoint}}`: `docker volume ls --format` has no creation placeholder (its fields are Availability, Driver,
+  Group, Labels, Links, Mountpoint, Name, Scope, Size, Status; the date is in `volume inspect` only), and a template naming an unknown field fails the whole command. So **`Created` is `-` under Docker and the date under
+  Podman** (`{{.Name}}\t{{.Driver}}\t{{.Mountpoint}}\t{{.CreatedAt}}`). The Docker side is a documented limit, not a result: reading the date would take one `volume inspect` per volume or a `--format json` list.
+- **Not recorded (DEVDESK-962, DEVDESK-963).** No fixture holds a `volume inspect`, and the recorded `volumes/ls` fixtures of the two Podman versions were taken with the three-field template:
+  `volume_prune_configs_test.go` replays the **Podman** ones under the current argv, only when the recorded template plus `\t{{.CreatedAt}}` is exactly the production template (Docker is replayed as recorded),
+  until they are recorded again. **`volumes_contract_test.go` in verify mode fails for Podman until DEVDESK-963 re-records `volumes/ls` on Podman** (the same story records `images/inspect` and
+  `volumes/inspect`). The `.CreatedAt` placeholder and the layout it prints are **to be measured** on the test VMs. The documents of the tests (`smbDoc`, the canary documents, the `volume ls` lines, the
+  refusal text of the fallback) are hand-written. A Podman date that does not read shows `-`.
+- **A fallback when Podman refuses the date.** `{{.CreatedAt}}` was never measured on Podman, and an engine that refuses a placeholder fails the whole command, which would leave the Volumes tab empty. `ListVolumes`
+  therefore asks once more with the three-field template (`Templates.VolumeLSWithoutDate`, the template without its date column) when the first call fails for a reason that is **not** an unavailability
+  (`ClassifyUnavailable` unknown); `Created` stays empty then. An engine that cannot be asked (`*UnavailableError`) is asked once, both failing returns the error of the second call, and Docker, whose template has no
+  date column, is never asked twice (`volumes_fallback_test.go`, exact `fakecli` journal on Podman, refusal text hand-written). Cost: while Podman refuses the field, every refresh of the list runs two commands.
+- **Limits of the masking.** By name only: `pw=` and any other name outside the matcher and `mountOptionSecrets` is shown (add a pattern to `containers.sensitive_env`), `Options.device` is never masked although it
+  can hold `//user:pw@host/share`, and a label whose NAME is sensitive stays in the clear (labels are shown as they are, as for a container). The list of `o` is read as `mount.cifs` reads it; another driver that
+  reads `o` differently may leave a part of a value visible.
+  The canary tests (`internal/ui/viewer/canary_volume_inspect_test.go`, both engines) follow `SECRET=canary` through the tree, the text, `Y`, `m`, `ctrl+r`, `esc`, a reopening, HOME, the log, the process environment
+  and the engine's argv, and a failed read.
+
 ### The Images tab filters the unused and the dangling images and says what the unused ones hold (OC-40, DEVDESK-851)
 
 - **Two tokens, `u` and `d`, and `z`** (`internal/ui/oci_resources/images_filter.go`). The Images `datatable` declares two `FilterToken`s, `unused` then `dangling` (`imageTokens`), with

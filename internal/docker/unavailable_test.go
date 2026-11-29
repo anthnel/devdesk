@@ -271,6 +271,8 @@ var typedReads = []readCall{
 		func() error { _, err := ListNetworks(); return err }},
 	{"InspectNetwork", "network inspect", func(engine.Shape) []string { return []string{"network", "inspect", "bridge"} },
 		func() error { _, err := InspectNetwork("bridge"); return err }},
+	{"InspectVolume", "volume inspect", func(engine.Shape) []string { return []string{"volume", "inspect", "pgdata"} },
+		func() error { _, err := InspectVolume("pgdata"); return err }},
 	{"InspectContainer", "inspect", func(engine.Shape) []string { return []string{"inspect", probedCtrID} },
 		func() error { _, err := InspectContainer(probedCtrID); return err }},
 }
@@ -337,7 +339,14 @@ func TestEveryReadKeepsAnUnknownFailureGeneric(t *testing.T) {
 	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
 		for _, read := range typedReads {
 			t.Run(read.name, func(t *testing.T) {
-				stubStrict(t, reply{argv: read.argv(shape), err: exitWith("Error: the plumbing exploded\nsecond line\n")})
+				failure := exitWith("Error: the plumbing exploded\nsecond line\n")
+				replies := []reply{{argv: read.argv(shape), err: failure}}
+				// OC-44: a volume list that fails for an unknown reason is asked once more
+				// without the creation date, on the engine whose template has one.
+				if without, ok := shape.Templates.VolumeLSWithoutDate(); ok && read.name == "ListVolumes" {
+					replies = append(replies, reply{argv: []string{"volume", "ls", "--format", without}, err: failure})
+				}
+				stubStrict(t, replies...)
 
 				err := read.call()
 

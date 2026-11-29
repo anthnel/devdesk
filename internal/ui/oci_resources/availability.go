@@ -88,6 +88,16 @@ func (m Model) volumeJump() shortcut.Availability {
 	return shortcut.Availability{}
 }
 
+// volumeInspect reports whether enter has a volume to open: a row, nothing else. A volume
+// being removed still opens: reading it removes nothing, and the engine says for itself when
+// it is gone (OC-44). The header and the handler both read it (Rule 130).
+func (m Model) volumeInspect() shortcut.Availability {
+	if m.getSelectedVolume() == nil {
+		return shortcut.Unavailable(reasonNoVolume)
+	}
+	return shortcut.Availability{}
+}
+
 // volumeDelete reports whether D applies to the selected volume: not while a container,
 // stopped ones included, mounts it (OC-25). With no row it does not refuse, as before.
 func (m Model) volumeDelete() shortcut.Availability {

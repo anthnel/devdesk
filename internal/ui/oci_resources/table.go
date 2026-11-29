@@ -425,10 +425,11 @@ type volumeRow struct {
 	Users []string
 }
 
-// volumeColumns describes the Volumes tab. Used by sits between Driver and Mountpoint and
-// is optional like Mountpoint. The datatable drops the rightmost Optional column first,
-// which would be Mountpoint, and Used by would then go before Name or Driver are cut:
-// Mountpoint is marked DropFirst so that it is the first to give way, then Used by (OC-43).
+// volumeColumns describes the Volumes tab. Used by and Created sit between Driver and
+// Mountpoint and are optional like Mountpoint. The datatable drops the rightmost Optional
+// column first, which would be Mountpoint, and Created and Used by would then go before Name
+// or Driver are cut: Mountpoint is marked DropFirst so that it is the first to give way, then
+// Created, then Used by (OC-43, OC-44).
 func volumeColumns() []datatable.Column[volumeRow] {
 	return []datatable.Column[volumeRow]{
 		restColumn[volumeRow](),
@@ -445,8 +446,33 @@ func volumeColumns() []datatable.Column[volumeRow] {
 				return lipgloss.NewStyle()
 			},
 		},
+		{
+			Title: "Created", Sizing: datatable.SizingFixed, Optional: true, MinWidth: createdColumnWidth,
+			Cell: func(v volumeRow) string { return timeAgo(volumeCreated(v.Created)) },
+			Style: func(v volumeRow) lipgloss.Style {
+				if volumeCreated(v.Created).IsZero() {
+					return theme.DimStyle
+				}
+				return lipgloss.NewStyle()
+			},
+		},
 		{Title: "Mountpoint", Sizing: datatable.SizingContent, Optional: true, DropFirst: true, TruncateHead: true, MinWidth: 20, Flex: 1, Cell: func(v volumeRow) string { return v.Mountpoint }},
 	}
+}
+
+// volumeCreated reads the creation date `volume ls` printed: RFC 3339 (with or without a
+// fraction) or Go's own time layout, which a template prints. Docker prints none (its
+// template has no such field) and a text that does not read is no date: the cell shows a dash
+// rather than the engine's words, and the zero time is not "now" (OC-44). The layouts are
+// expected ones, not recorded (DEVDESK-962).
+func volumeCreated(text string) time.Time {
+	text = strings.TrimSpace(text)
+	for _, layout := range []string{time.RFC3339Nano, "2006-01-02 15:04:05.999999999 -0700 MST", "2006-01-02 15:04:05.999999999 -0700"} {
+		if t, err := time.Parse(layout, text); err == nil {
+			return t
+		}
+	}
+	return time.Time{}
 }
 
 // usedByColumnWidth holds "Used by" and a name with its `+N` (`postgres-primary +12`).

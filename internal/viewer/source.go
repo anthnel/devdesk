@@ -97,6 +97,16 @@ type Maskable interface {
 	Mask(raw []byte, matcher *secretenv.Matcher) (masked []byte, count int, err error)
 }
 
+// MaskLabeled is a Maskable that names what it hides, when that is not an environment value
+// (OC-44: a volume inspect hides the values of its options). The viewer says "Env" in its
+// header and "environment values" in its footer unless the source answers.
+type MaskLabeled interface {
+	Maskable
+	// MaskLabels returns the header key ("Options") and the singular noun the footer puts
+	// before "values" ("option").
+	MaskLabels() (header, noun string)
+}
+
 // Pathed is a source backed by a real file on disk. It unlocks `O`, handing
 // the path to the configured IDE — an inspect or a container log has nothing
 // on disk an editor could open, so FileSource is the only implementer.

@@ -112,6 +112,8 @@ func (m Model) handleNetworksKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 // handleVolumesKeyMsg handles keys on the Volumes tab
 func (m Model) handleVolumesKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
+	case "enter":
+		return m.inspectSelectedVolume()
 	case keymap.New:
 		m.resourceForm = NewResourceForm(resourceFormVolume, m.width-2)
 		return m, nil

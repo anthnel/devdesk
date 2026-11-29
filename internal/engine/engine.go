@@ -102,7 +102,9 @@ type Templates struct {
 	ImageHistory string
 	// NetworkLS lists networks: id, name, driver, scope, created.
 	NetworkLS string
-	// VolumeLS lists volumes: name, driver, mountpoint.
+	// VolumeLS lists volumes: name, driver, mountpoint and, on podman only, the creation
+	// date (OC-44). Docker's `volume ls --format` has no such placeholder, so its template
+	// stops at the mountpoint and the date is absent, not measured (DEVDESK-962).
 	VolumeLS string
 	// SystemDF is the disk report, one row per resource family.
 	SystemDF string
@@ -154,6 +156,18 @@ var dockerTemplates = Templates{
 	Version:           "{{.Client.Version}}",
 }
 
+// volumeLSDateField is the fourth column podman's VolumeLS adds.
+const volumeLSDateField = "\t{{.CreatedAt}}"
+
+// VolumeLSWithoutDate returns the template of the volume list without the creation date, and
+// whether there is a date column to drop: docker's template has none, so it reports false. It
+// is the template ListVolumes falls back to when an engine refuses the date placeholder, which
+// was never measured on podman (DEVDESK-963).
+func (t Templates) VolumeLSWithoutDate() (string, bool) {
+	base, found := strings.CutSuffix(t.VolumeLS, volumeLSDateField)
+	return base, found
+}
+
 // podmanTemplates diverges from dockerTemplates on the three outputs measured
 // against a real `podman system service` (§3.67): Info, NetworkLS and
 // SystemDF each name a docker-only struct field, and podman's template
@@ -174,6 +188,10 @@ var dockerTemplates = Templates{
 //   - SystemDF: podman's template-formatted row exposes Total, not the
 //     TotalCount its own `--format json` uses for the same count.
 //
+// VolumeLS adds the creation date podman documents as .CreatedAt; it was not measured
+// (DEVDESK-962, DEVDESK-963). Docker's template stays as it was: it has no such placeholder.
+// docker.ListVolumes asks again without the field (VolumeLSWithoutDate) when podman refuses it.
+//
 // The other outputs, ImageHistory apart, were checked against the same podman and
 // matched dockerTemplates exactly, so they are not copied here. ImageHistory reads
 // the placeholders podman documents (.ID, .CreatedAt, .Size, .CreatedBy) and was
@@ -183,6 +201,7 @@ var podmanTemplates = func() Templates {
 	t.Info = "{{.Host.CPUs}}\t{{.Host.MemTotal}}"
 	t.NetworkLS = "{{.ID}}\t{{.Name}}\t{{.Driver}}\t\t{{.Created}}"
 	t.SystemDF = "{{.Type}}\t{{.Total}}\t{{.Size}}\t{{.Reclaimable}}"
+	t.VolumeLS = dockerTemplates.VolumeLS + volumeLSDateField
 	return t
 }()
 

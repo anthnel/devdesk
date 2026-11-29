@@ -328,6 +328,15 @@ func (m Model) maskable() (viewer.Maskable, bool) {
 	return src, ok
 }
 
+// maskLabels says what the masked values are called: the header key and the noun the footer
+// puts before "values". An environment variable unless the source says otherwise (OC-44).
+func (m Model) maskLabels() (header, noun string) {
+	if src, ok := m.source.(viewer.MaskLabeled); ok {
+		return src.MaskLabels()
+	}
+	return "Env", "environment"
+}
+
 // formatLabel is what the header prints: the kind and the display, and the
 // filter when there is one.
 func (m Model) formatLabel() string {

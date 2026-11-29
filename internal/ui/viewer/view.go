@@ -123,10 +123,11 @@ func (m Model) GetHeaderInfo(context string) []shortcut.HeaderInfo {
 	// Revealed is the one that is flagged: it is the state in which a screenshot
 	// leaks.
 	if _, ok := m.maskable(); ok {
+		header, _ := m.maskLabels()
 		if m.revealed {
-			return append(info, shortcut.HeaderInfo{Key: "Env", Value: fmt.Sprintf("revealed (%d)", m.masked), Style: theme.HeaderWarnValueStyle()})
+			return append(info, shortcut.HeaderInfo{Key: header, Value: fmt.Sprintf("revealed (%d)", m.masked), Style: theme.HeaderWarnValueStyle()})
 		}
-		return append(info, shortcut.HeaderInfo{Key: "Env", Value: fmt.Sprintf("masked (%d)", m.masked), Style: theme.HeaderValueStyle})
+		return append(info, shortcut.HeaderInfo{Key: header, Value: fmt.Sprintf("masked (%d)", m.masked), Style: theme.HeaderValueStyle})
 	}
 	return info
 }
@@ -357,7 +358,11 @@ func (m Model) GetHelpContent() help.Content {
 					"The inspect of an image (opened from the Layers level of the Images tab) is masked the same way: " +
 					"Config.Env and ContainerConfig.Env, and the values assigned by the build instructions the document " +
 					"repeats (History created_by, ContainerConfig.Cmd, Config.OnBuild). Its labels, Config.Cmd and " +
-					"Config.Entrypoint are shown as they are.",
+					"Config.Entrypoint are shown as they are.\n\n" +
+					"A volume inspect hides the values of its Options in the same way: the sensitive entries of Options " +
+					"(a key such as password) and the sensitive name=value pieces of the mount options a CIFS volume " +
+					"carries (username=u,password=...), by name only, so a password under another name, or inside device, is shown, " +
+					"and so are the labels. The header says Options instead of Env.",
 			},
 			{
 				Title: "Copying and editing",

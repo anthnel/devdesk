@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -575,14 +576,15 @@ func (m Model) maskFailed(name string, err error) (tea.Model, tea.Cmd) {
 // state it gives the count and the limit of the method: the patterns are
 // blunt and a secret under an unremarkable name is shown.
 func (m *Model) maskNotice() tea.Cmd {
+	_, what := m.maskLabels()
 	if m.revealed {
-		return m.footer.Info("Environment values revealed — m masks them again")
+		return m.footer.Info(strings.ToUpper(what[:1]) + what[1:] + " values revealed — m masks them again")
 	}
 	noun := "values"
 	if m.masked == 1 {
 		noun = "value"
 	}
-	return m.footer.Info(fmt.Sprintf("%d environment %s masked — masking can miss secrets, m reveals them", m.masked, noun))
+	return m.footer.Info(fmt.Sprintf("%d %s %s masked — masking can miss secrets, m reveals them", m.masked, what, noun))
 }
 
 // toggleMask is `m`. It shows the same document the other way from the bytes

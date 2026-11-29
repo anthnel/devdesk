@@ -110,6 +110,22 @@ func TestThePruneListOfVolumesIsTheSameOnEveryRecordedConfiguration(t *testing.T
 					}
 					users := usersOf(shape, sentinel(tc.held...))
 					scenario := append(fakecli.Scenario{}, fakecli.Fixtures(t, fixtures...).Exchanges()...)
+					// OC-44: podman's template gained a fourth field, the creation date. The
+					// recorded podman exchange was taken with the three-field template and its
+					// stdout is still the first three fields of the new answer; it is replayed
+					// under the current argv until it is recorded again (DEVDESK-963). Docker's
+					// is replayed as recorded, and the rewrite only applies when the recorded
+					// template plus the date field is exactly the production template.
+					for i := range scenario {
+						a := scenario[i].Args
+						if c.tool != enginefixture.Tool("podman") || len(a) != 4 || a[0] != "volume" || a[1] != "ls" {
+							continue
+						}
+						if a[3]+"\t{{.CreatedAt}}" != shape.Templates.VolumeLS {
+							t.Fatalf("recorded template %q plus the date field is not the production template %q", a[3], shape.Templates.VolumeLS)
+						}
+						scenario[i].Args = []string{"volume", "ls", "--format", shape.Templates.VolumeLS}
+					}
 					scenario = append(scenario,
 						fakecli.Exchange{Tool: string(c.tool), Args: []string{"ps"}, Prefix: true, Reply: users.ps},
 						fakecli.Exchange{Tool: string(c.tool), Args: []string{"inspect"}, Prefix: true, Reply: users.inspect},
