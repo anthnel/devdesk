@@ -82,12 +82,23 @@ func cloneClusters(in []cluster.Cluster) []cluster.Cluster {
 	return out
 }
 
+// ended answers a context that has already ended: a cancellation is the bare
+// context.Canceled (not a failure), a deadline is a *cluster.Error of ClassTimeout
+// that wraps context.DeadlineExceeded. It is nil while the context lives.
+func ended(ctx context.Context, op cluster.Operation, name cluster.Name) error {
+	err := ctx.Err()
+	if errors.Is(err, context.DeadlineExceeded) {
+		return cluster.NewError(cluster.ClassTimeout, op, name, "", err)
+	}
+	return err
+}
+
 // Capabilities returns the Caps field.
 func (f *Fake) Capabilities() cluster.Capabilities { return f.Caps }
 
 // Detect returns DetectErr, else ToolResult.
 func (f *Fake) Detect(ctx context.Context) (cluster.Tool, error) {
-	if err := ctx.Err(); err != nil {
+	if err := ended(ctx, cluster.OpDetect, cluster.Name{}); err != nil {
 		return cluster.Tool{}, err
 	}
 	if f.DetectErr != nil {
@@ -98,7 +109,7 @@ func (f *Fake) Detect(ctx context.Context) (cluster.Tool, error) {
 
 // List returns ListErr, else a copy of the clusters.
 func (f *Fake) List(ctx context.Context) ([]cluster.Cluster, error) {
-	if err := ctx.Err(); err != nil {
+	if err := ended(ctx, cluster.OpList, cluster.Name{}); err != nil {
 		return nil, err
 	}
 	if f.ListErr != nil {
@@ -109,10 +120,14 @@ func (f *Fake) List(ctx context.Context) ([]cluster.Cluster, error) {
 	return cloneClusters(f.clusters), nil
 }
 
-// Create validates the request, records it, then either waits for the context
-// (BlockCreate), fails (CreateErr) or adds a running one-node cluster. A context
-// that ended answers with its own error, never a *cluster.Error, but for a deadline.
+// Create checks its context, validates the request, records it, then either waits
+// for the context (BlockCreate), fails (CreateErr) or adds a running one-node
+// cluster. A context that already ended answers before anything is validated,
+// journaled or announced (see ended).
 func (f *Fake) Create(ctx context.Context, req cluster.Request, progress func(cluster.Step)) error {
+	if err := ended(ctx, cluster.OpCreate, req.Name); err != nil {
+		return err
+	}
 	if err := req.Validate(); err != nil {
 		return err
 	}
@@ -127,10 +142,7 @@ func (f *Fake) Create(ctx context.Context, req cluster.Request, progress func(cl
 	if f.BlockCreate {
 		<-ctx.Done()
 	}
-	if err := ctx.Err(); err != nil {
-		if errors.Is(err, context.DeadlineExceeded) {
-			return cluster.NewError(cluster.ClassTimeout, cluster.OpCreate, req.Name, "", err)
-		}
+	if err := ended(ctx, cluster.OpCreate, req.Name); err != nil {
 		return err
 	}
 	if f.CreateErr != nil {
@@ -160,13 +172,17 @@ func (f *Fake) add(n cluster.Name) {
 	f.clusters = append(f.clusters, created)
 }
 
-// Delete refuses the zero Name, records the call, then returns DeleteErr or removes
-// the cluster.
+// Delete checks its context, refuses the zero Name and a kubeconfig that is not
+// the dedicated one (cluster.CheckKubeconfig), records the call, then returns
+// DeleteErr or removes the cluster.
 func (f *Fake) Delete(ctx context.Context, name cluster.Name, kubeconfig string) error {
+	if err := ended(ctx, cluster.OpDelete, name); err != nil {
+		return err
+	}
 	if _, err := cluster.ParseName(name.String()); err != nil {
 		return err
 	}
-	if err := ctx.Err(); err != nil {
+	if err := cluster.CheckKubeconfig(name, kubeconfig); err != nil {
 		return err
 	}
 	f.mu.Lock()

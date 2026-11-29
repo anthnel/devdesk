@@ -3,7 +3,6 @@ package cluster
 import (
 	"errors"
 	"net/netip"
-	"path/filepath"
 	"slices"
 	"time"
 )
@@ -129,8 +128,8 @@ func (r Request) Validate() error {
 	if _, err := ParseNewName(r.Name.String()); err != nil {
 		return err
 	}
-	if !filepath.IsAbs(r.Kubeconfig) {
-		return errors.New("the kubeconfig path must be absolute")
+	if err := CheckKubeconfig(r.Name, r.Kubeconfig); err != nil {
+		return err
 	}
 	if addr := r.Profile.APIAddress; addr.IsValid() && !addr.IsLoopback() {
 		return errors.New("the API address must be a loopback address")

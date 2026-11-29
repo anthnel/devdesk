@@ -91,12 +91,12 @@ var ErrInvalidName = errors.New("invalid cluster name")
 // NameError says why a name was refused. Reason is one of the ReasonName*
 // constants (UI text, Rule 140).
 type NameError struct {
-	Value  string // the refused value, printable and cut, for the log only
+	Value  string // the refused value as written (URLs reduced), cut at 64 bytes; Error() quotes it
 	Reason string
 }
 
 func newNameError(value, reason string) *NameError {
-	return &NameError{Value: printable(value, maxErrorValueBytes), Reason: reason}
+	return &NameError{Value: cut(value, maxErrorValueBytes), Reason: reason}
 }
 
 func (e *NameError) Error() string {
@@ -116,18 +116,19 @@ const (
 	ReasonNameUnsafe     = "This cluster's name cannot be passed to the cluster tool safely"
 )
 
-// printable makes a value written by the user or reported by a tool fit for a
-// message: URLs reduced, control and bidi characters dropped, at most limit bytes
-// cut on a rune boundary.
-func printable(s string, limit int) string {
-	s = logredact.Line(s)
-	if len(s) > limit {
-		s = s[:limit]
-		for !utf8.ValidString(s) {
-			s = s[:len(s)-1]
-		}
+// cut keeps what a user wrote as it was written, for a message that quotes it with
+// strconv.Quote (which escapes control and bidi characters, so nothing is dropped
+// silently and nothing trimmed): URLs reduced to scheme and host, then at most
+// limit bytes, cut on a rune boundary.
+func cut(s string, limit int) string {
+	s = logredact.URLs(s)
+	if len(s) <= limit {
+		return s
 	}
-	return s
+	for limit > 0 && !utf8.RuneStart(s[limit]) {
+		limit--
+	}
+	return s[:limit]
 }
 
 // KubeconfigPath is the dedicated kubeconfig of a cluster:
@@ -168,6 +169,15 @@ func FirstFreeName(base string, taken func(name string) bool) (Name, error) {
 var ErrKubeconfigPath = errors.New("kubeconfig path is not the dedicated one")
 
 // CheckKubeconfig accepts only the canonical dedicated path of the cluster:
-// <dir>/.kube/devdesk-<name>.yaml, clean, absolute.
-// STUB (review findings of OC-59a, red phase): accepts everything.
-func CheckKubeconfig(name Name, path string) error { return nil }
+// <dir>/.kube/devdesk-<name>.yaml, absolute and already clean (so no "..", no "."
+// segment, no doubled or trailing separator). Anything else, the user's own
+// ~/.kube/config included, is refused with an error that matches ErrKubeconfigPath:
+// DevDesk never writes, reads or deletes another file in the name of a cluster.
+func CheckKubeconfig(name Name, path string) error {
+	if !name.IsZero() && filepath.IsAbs(path) && filepath.Clean(path) == path &&
+		filepath.Base(path) == "devdesk-"+name.String()+".yaml" &&
+		filepath.Base(filepath.Dir(path)) == ".kube" {
+		return nil
+	}
+	return ErrKubeconfigPath
+}

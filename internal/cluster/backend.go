@@ -56,7 +56,7 @@ func ValidateBackend(value string) error {
 	if value == "" || slices.Contains(backends, value) {
 		return nil
 	}
-	return &BackendError{Value: printable(value, maxBackendValueBytes), Accepted: Backends()}
+	return &BackendError{Value: cut(value, maxBackendValueBytes), Accepted: Backends()}
 }
 
 // ResolveBackend returns DefaultBackend for "".
@@ -133,7 +133,9 @@ var (
 	ErrBackendNotLinked = errors.New("cluster backend not linked into this build")
 )
 
-// BackendError names the field and quotes what the user wrote (printable, cut).
+// BackendError names the field and quotes what the user wrote: as written, URLs
+// reduced, cut at 64 bytes, quoted by Error() so that control characters show as
+// escapes.
 type BackendError struct {
 	Value    string
 	Accepted []string

@@ -1218,7 +1218,7 @@ permanent, in `vocabularyExceptions`: `internal/cluster/backend.go` `<package le
 `TestTheViewsDoNotImportABackend`, fails on an import of `internal/kind` (tests included) outside `main.go` and `internal/kind/`;
 `TestOnlyTestsImportClusterTest` keeps `internal/cluster/clustertest` out of non-test files. `vocabularyMustSee` fails the test when the
 detector goes blind. Limits, still not seen: a word built at run time or read from a variable, a field, a file or a constant of another
-file; a word joined by `_` (`KIND_EXPERIMENTAL_PROVIDER`); data, which reaches the screen on purpose; a package outside the list (the
+file, and a concatenation with a variable operand (`x + "ki" + "nd"`: only a concatenation of literals and constants of the file is folded); a word joined by `_` (`KIND_EXPERIMENTAL_PROVIDER`); data, which reaches the screen on purpose; a package outside the list (the
 configuration view, `:jobs`, whose column is titled `Kind`, and the MCP tools); non-Go text. See `docs/architecture/clusters.md`.
 
 ### Who uses an image, a volume or a network, and `StopAndRemoveContainer` (OC-25, DEVDESK-823)

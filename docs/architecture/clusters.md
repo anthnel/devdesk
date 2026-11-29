@@ -25,17 +25,19 @@ called from a `Cmd` (Rule 110).
   the reported name cannot be passed back: the cluster is listed and its actions are greyed), `Node`, `HostPort`, `Role`, `Profile`
   (neutral fields: `NodeSpec`, `PortMapping`, `Mount`, `APIAddress`), `Request`, `Tool`. `State` is **derived**, never stored
   (`DeriveState`: all nodes run, none runs, otherwise or with no node visible `partial`), like `jobs.Run.State`.
-  `Request.Validate` is checked by every backend before it starts anything: the strict name rule, an absolute kubeconfig path, an API
-  address that is zero or loopback.
+  `Request.Validate` is checked by every backend before it starts anything: the strict name rule, the dedicated kubeconfig path
+  (`CheckKubeconfig`), an API address that is zero or loopback.
 - **Names** (`name.go`): `Name` has an unexported field, so an unvalidated name does not compile as an argument. Two doors.
   `ParseNewName` (a cluster DevDesk creates): `^[a-z]([a-z0-9-]{0,48}[a-z0-9])?$`, at most `MaxNameLength` = 50 characters. It is
   **provisional until OC-58** measures the real limit under Docker and Podman rootless, and it is **hard to tighten later**: names
   already created live in profiles and in `~/.kube/devdesk-<name>.yaml`. `ParseName` (a name a backend reported): safe as one argv word
   and in a file name, looser (`^[a-z0-9][a-z0-9.-]{0,127}$`, no `..`; the cap of 128 is a hypothesis for OC-59b) so that a cluster
   created elsewhere can still be deleted (D17). A refusal is a `*NameError` (`errors.Is(err, ErrInvalidName)`) whose `Reason` is one of
-  the `ReasonName*` sentences (underlined by the form, Rule 140) and whose `Value` is printable and cut at 64 bytes.
-  `KubeconfigPath(home, name)` is the only source of `<home>/.kube/devdesk-<name>.yaml`; `FirstFreeName(base, taken)` proposes `dev`,
-  `dev-2` ... `dev-999`.
+  the `ReasonName*` sentences (underlined by the form, Rule 140) and whose `Value` is the value as written (URLs reduced to scheme and host, cut at 64 bytes on a rune boundary, nothing trimmed or dropped) and whose `Error()` quotes it with `strconv.Quote`, so a control or bidi character shows as an escape.
+  `KubeconfigPath(home, name)` is the only source of `<home>/.kube/devdesk-<name>.yaml`; `CheckKubeconfig(name, path)` accepts only that
+  shape (absolute, `filepath.Clean(p) == p`, parent exactly `.kube`, file exactly `devdesk-<name>.yaml`) and refuses everything else,
+  the user's own `~/.kube/config` included, with an error that matches `ErrKubeconfigPath`; `Request.Validate` and every `Delete` call
+  it. `FirstFreeName(base, taken)` proposes `dev`, `dev-2` ... `dev-999`.
 - **Steps** (`step.go`): `Preparing node image`, `Starting control plane`, `Installing network`, `Waiting for the cluster`.
 - **Capabilities** (`capabilities.go`): platforms (`CurrentPlatform(goos, wslenv.Kind)`), operations, tested versions (N and N-1,
   data; `Tool.Tested`). Outside the tested versions nothing is greyed (D14).
@@ -53,7 +55,7 @@ go. The classes and their sentences (`UserMessage()`, US English, fixed):
 | Class | Sentence |
 |---|---|
 | `ClassToolNotFound` | `No cluster tool found on this machine` |
-| `ClassEngineUnavailable` | the sentence of the engine layer when the wrapped chain carries one (an error with a non-empty `UserMessage()`, such as `*docker.UnavailableError`, found without importing `docker`), else `The cluster operation failed — check logs` |
+| `ClassEngineUnavailable` | the sentence of the engine layer when the wrapped chain carries one (an error with a non-empty `UserMessage()`, such as `*docker.UnavailableError`, found without importing `docker`), else `MsgEngineUnavailable`: `The container engine could not be reached — check logs` (names neither the tool nor an engine) |
 | `ClassRootlessDelegation` | `The container engine cannot run a cluster as a regular user (CPU limits are not delegated)` |
 | `ClassNameTaken` | `A cluster named 'dev' already exists` |
 | `ClassPortTaken` | `A port the cluster needs is already in use` |
@@ -70,7 +72,9 @@ follow the same rules. Each class has a sentinel (`ErrNameTaken`...) matched by 
 - **Cancellation.** Every method honors its `context.Context` (the process is killed by `exec.CommandContext` in OC-59b, G6). A
   cancelled call returns an error that satisfies `errors.Is(err, context.Canceled)` and is **not** a `*cluster.Error` (it is not a
   failure). A backend never compensates: the compensation of a cancelled creation (OC-64) is a `Delete` run by the orchestration with a
-  fresh context. A deadline set by the caller becomes `*Error{Class: ClassTimeout}` wrapping `context.DeadlineExceeded`.
+  fresh context. A deadline set by the caller becomes `*Error{Class: ClassTimeout}` wrapping `context.DeadlineExceeded` (so it matches
+  both `ErrTimeout` and `context.DeadlineExceeded`). This holds for `Detect`, `List`, `Create` and `Delete` alike, and a context that
+  has already ended is answered before anything is validated, journaled or started.
   `Request.Wait` is the readiness wait handed to the tool.
 - **Progress.** `progress` may be nil; it is called in order, never concurrently, never after `Create` returned, from the goroutine
   that runs `Create`, and it never touches a model. The real backend does not call it until OC-76a.
@@ -84,7 +88,7 @@ follow the same rules. Each class has a sentinel (`ErrNameTaken`...) matched by 
 The router must not import a backend (criterion 6), yet a real `Backend` has to reach the views. `main.go` calls
 `cluster.Provide(cluster.DefaultBackend, kind.Open)` (OC-59b); the router calls `cluster.Open(cfg.Kubernetes.Backend, cluster.Env{Engine})`.
 `Open` answers, in this order: `*BackendError` (`errors.Is(err, ErrUnknownBackend)`, message `kubernetes.backend: unknown value "k3d"
-(accepted: kind)`, value printable and cut at 64 bytes) for a value outside `Backends()`; `ErrInvalidEngine` for an engine other than
+(accepted: kind)`, the value quoted as written, URLs reduced, cut at 64 bytes: a value full of escapes can exceed 200 bytes once quoted) for a value outside `Backends()`; `ErrInvalidEngine` for an engine other than
 exactly `docker` or `podman` (the configured engine, never detected here; empty is refused); `ErrBackendNotLinked` for a known name
 nobody provided (a build without the backend, or a test without `clustertest.Install`). `ValidateBackend("")` and `ResolveBackend("")`
 (`DefaultBackend`) serve `internal/config` (OC-60a). `Provide` panics on an unknown name and on a second registration.
@@ -105,8 +109,9 @@ A non-test package imported by `_test.go` files only (`TestOnlyTestsImportCluste
 - **`CheckBackend(t testing.TB, open func(t testing.TB) cluster.Backend)`** is the conformance suite every backend runs in its own
   tests (the fake here, `internal/kind` on fixtures in OC-59b): a `Stopper` exactly when `OpStop` and `OpStart` are supported;
   `OwnsContainer` false for nil and empty labels; `Create` with a cancelled context returns an error that `Is` `context.Canceled` and is
-  not a `*cluster.Error`; `Create` refuses an invalid `Request`; `Delete` refuses the zero `Name`; any `*cluster.Error` returned has a fixed
-  `Error()`. It takes a `testing.TB` and runs no `t.Run`, so a test proves it fails on a lying backend with a recording `TB`.
+  not a `*cluster.Error`; `Create` refuses an invalid `Request`; `Delete` refuses the zero `Name` and a kubeconfig that is not the dedicated one; `Detect`, `List`, `Create` and `Delete` answer a cancelled
+  context with a bare `context.Canceled` and an expired deadline with a `*cluster.Error` of `ClassTimeout` that wraps both `ErrTimeout`
+  and `context.DeadlineExceeded`; any `*cluster.Error` returned has a fixed `Error()`. It takes a `testing.TB` and runs no `t.Run`, so a test proves it fails on a lying backend with a recording `TB`.
 
 ## Guard G10 — no text names the tool
 

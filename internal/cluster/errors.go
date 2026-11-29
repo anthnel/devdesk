@@ -156,6 +156,7 @@ func (e *Error) UserMessage() string {
 				return msg
 			}
 		}
+		return MsgEngineUnavailable
 	}
 	return MsgFailed
 }
