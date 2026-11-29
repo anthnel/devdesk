@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_019yPzDduz2fPyp2Pm6M1Tfa",
+  "agent_id": "aa4f07411bf963958",
+  "subagent_type": "project-coder",
+  "task_description": "OC-55 coder (K/D sur la sélection)",
+  "token_usage": {
+    "input_tokens": 76,
+    "cache_creation_tokens": 519658,
+    "cache_read_tokens": 6965415,
+    "output_tokens": 35811,
+    "api_call_count": 35
+  },
+  "started_at": "2026-11-29T20:39:59.46073638+01:00",
+  "completed_at": "2026-11-29T20:48:54.745800988+01:00"
+}

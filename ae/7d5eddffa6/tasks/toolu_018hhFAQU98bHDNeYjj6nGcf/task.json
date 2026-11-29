@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_018hhFAQU98bHDNeYjj6nGcf",
+  "agent_id": "aae56a409aa1dda08",
+  "subagent_type": "dev-team:security-reviewer",
+  "task_description": "Revue sécurité OC-55",
+  "token_usage": {
+    "input_tokens": 22,
+    "cache_creation_tokens": 89269,
+    "cache_read_tokens": 745863,
+    "output_tokens": 7463,
+    "api_call_count": 11
+  },
+  "started_at": "2026-11-29T20:52:23.280350355+01:00",
+  "completed_at": "2026-11-29T20:53:40.422810476+01:00"
+}

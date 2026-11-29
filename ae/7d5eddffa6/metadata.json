@@ -1,0 +1,48 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "ae7d5eddffa6",
+  "strategy": "manual-commit",
+  "branch": "feat/oci-55-selection-actions",
+  "checkpoints_count": 7,
+  "files_touched": [
+    "internal/ui/containers/selection_refusals_test.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/ae/7d5eddffa6/0/metadata.json",
+      "transcript": "/ae/7d5eddffa6/0/full.jsonl",
+      "compact_transcript": "/ae/7d5eddffa6/0/transcript.jsonl",
+      "content_hash": "/ae/7d5eddffa6/0/content_hash.txt",
+      "prompt": "/ae/7d5eddffa6/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 48,
+    "cache_creation_tokens": 29306,
+    "cache_read_tokens": 2260310,
+    "output_tokens": 8695,
+    "api_call_count": 16,
+    "subagent_tokens": {
+      "input_tokens": 150,
+      "cache_creation_tokens": 1454028,
+      "cache_read_tokens": 11994253,
+      "output_tokens": 45381,
+      "api_call_count": 66
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 353,
+    "layers": {
+      "betterleaks": 99,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 160,
+      "credentialed_uri": 24,
+      "entropy": 68,
+      "key_context": 26,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
