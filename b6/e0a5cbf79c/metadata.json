@@ -1,0 +1,67 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "b6e0a5cbf79c",
+  "strategy": "manual-commit",
+  "branch": "fix/ci-test-weight",
+  "checkpoints_count": 11,
+  "files_touched": [
+    ".github/scripts/slowest-tests.sh",
+    ".github/workflows/ci.yml",
+    "docs/backlog.md",
+    "internal/agentusage/bymodel_test.go",
+    "internal/agentusage/caps_test.go",
+    "internal/agentusage/hardening_activity_test.go",
+    "internal/agentusage/incremental_review_test.go",
+    "internal/agentusage/incremental_test.go",
+    "internal/agentusage/limits.go",
+    "internal/agentusage/table_activity_test.go",
+    "internal/app/pull_complete_relay_test.go",
+    "internal/ui/configuration/model_test.go",
+    "internal/ui/containers/containers_test.go",
+    "internal/ui/containers/greyed_keys_test.go",
+    "internal/ui/netdiag/netdiag_test.go",
+    "internal/ui/oci_resources/ociresources_test.go",
+    "internal/ui/security/details_change_state_test.go",
+    "internal/ui/security/fixgroup_level_test.go",
+    "internal/ui/testutil/mise_ci_guard_test.go",
+    "mise.toml"
+  ],
+  "sessions": [
+    {
+      "metadata": "/b6/e0a5cbf79c/0/metadata.json",
+      "transcript": "/b6/e0a5cbf79c/0/full.jsonl",
+      "compact_transcript": "/b6/e0a5cbf79c/0/transcript.jsonl",
+      "content_hash": "/b6/e0a5cbf79c/0/content_hash.txt",
+      "prompt": "/b6/e0a5cbf79c/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 2,
+    "cache_creation_tokens": 19205,
+    "cache_read_tokens": 684260,
+    "output_tokens": 8220,
+    "api_call_count": 1,
+    "subagent_tokens": {
+      "input_tokens": 108,
+      "cache_creation_tokens": 533893,
+      "cache_read_tokens": 9946314,
+      "output_tokens": 39248,
+      "api_call_count": 51
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 299,
+    "layers": {
+      "betterleaks": 99,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 160,
+      "credentialed_uri": 24,
+      "entropy": 24,
+      "key_context": 16,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
