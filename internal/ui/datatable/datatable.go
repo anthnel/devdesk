@@ -319,7 +319,11 @@ type Model[T any] struct {
 
 	sortColumn int
 	sortDesc   bool
-	width      int
+	// order, when set, puts the visible items in the order the view computes and the column
+	// sort is left as it was (SetOrder). sortColumn and sortDesc are not touched, so lifting
+	// the order gives back exactly the sort that was there.
+	order func([]T) []T
+	width int
 }
 
 // New builds a table from its configuration.
@@ -526,7 +530,8 @@ const (
 
 // titleFor returns a column's header, with a sort arrow on the active one.
 func (m *Model[T]) titleFor(i int) string {
-	if i != m.sortColumn {
+	// An order the view computes is no column's: an arrow would name a sort that is not applied.
+	if i != m.sortColumn || m.order != nil {
 		return m.cfg.Columns[i].Title
 	}
 	if m.sortDesc {
@@ -629,6 +634,16 @@ func (m *Model[T]) SetSort(column int, desc bool) {
 	m.sortColumn, m.sortDesc = column, desc
 	m.rebuild()
 	m.Resize(m.width, 0) // the arrow moved
+}
+
+// SetOrder puts the visible items in the order the view computes, in place of the column
+// sort, or lifts it with nil. The column sort (SortState) is neither changed nor lost: it
+// applies again, exactly as it was, once the order is lifted. order receives a slice it may
+// reorder and return, and runs on every rebuild, so a new list keeps the order.
+func (m *Model[T]) SetOrder(order func([]T) []T) {
+	m.order = order
+	m.rebuild()
+	m.Resize(m.width, 0) // the arrow went or came back
 }
 
 // Update handles the keys every table shares: navigation, `/` for the search,
@@ -940,6 +955,13 @@ func (m *Model[T]) matchesQuery(item T, query string) bool {
 // sorted orders the visible slice. SliceStable, because sort.Slice is not and
 // two rows equal on the sort column would otherwise swap between rebuilds.
 func (m *Model[T]) sorted(items []T) []T {
+	if m.order != nil {
+		// An order that loses or duplicates an item would hide a row or run an action on an
+		// identity twice, so it is accepted only as a permutation of what it was given.
+		if out := m.order(slices.Clone(items)); m.isPermutation(items, out) {
+			return out
+		}
+	}
 	if m.sortColumn < 0 {
 		return items
 	}
@@ -952,6 +974,29 @@ func (m *Model[T]) sorted(items []T) []T {
 		return less(items[i], items[j])
 	})
 	return items
+}
+
+// isPermutation reports whether got holds exactly the items of want: the same count and, with
+// a Key configured, every key the same number of times.
+func (m *Model[T]) isPermutation(want, got []T) bool {
+	if len(want) != len(got) {
+		return false
+	}
+	if m.cfg.Key == nil {
+		return true
+	}
+	seen := make(map[string]int, len(want))
+	for _, item := range want {
+		seen[m.cfg.Key(item)]++
+	}
+	for _, item := range got {
+		k := m.cfg.Key(item)
+		if seen[k] == 0 {
+			return false
+		}
+		seen[k]--
+	}
+	return true
 }
 
 // Span is one coloured run of a multi-run cell (Column.Spans): Width cells of

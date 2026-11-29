@@ -221,6 +221,14 @@ func (m Model) handleNormalKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "z":
 		return m.clearFilters()
 
+	case "g":
+		return m.toggleGrouping()
+
+	// `.` asks for another order: it ends the grouping, then takes its step from the sort
+	// the table kept (OC-57).
+	case ".":
+		m.endGrouping()
+
 	case keymap.Kill:
 		return m.openLifecycleChoice()
 

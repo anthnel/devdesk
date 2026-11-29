@@ -30,9 +30,12 @@ func TestSecurityFindingsDeclaresTheGroupByFixKey(t *testing.T) {
 }
 
 // The declaration stays on the security surface: it does not make `g` free
-// elsewhere, and it does not retire the other meanings.
+// elsewhere, and it does not retire the other meanings. Containers declares its own
+// `g` since OC-57 (DEVDESK-872, containers_group_test.go), so it is no longer in this
+// list: each surface declares its own letter, and a surface that does not use `g`
+// still may not borrow it.
 func TestGroupByFixDoesNotWidenAnotherSurface(t *testing.T) {
-	for _, path := range []string{"internal/ui/containers/model.go", "internal/ui/netdiag/ports_model.go", "internal/ui/oci_resources/browser_model.go"} {
+	for _, path := range []string{"internal/ui/netdiag/ports_model.go", "internal/ui/oci_resources/browser_model.go"} {
 		if surface, ok := SurfaceFor(path); ok && slices.Contains(surface.Keys, "g") {
 			t.Errorf("%s declares g for %s", surface.Name, path)
 		}

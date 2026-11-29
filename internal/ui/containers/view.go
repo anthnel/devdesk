@@ -77,6 +77,9 @@ func (m Model) status() sharedcomponents.Status {
 	if text == "" {
 		text = m.scopeLine()
 	}
+	if text == "" {
+		text = m.projectLine()
+	}
 	return sharedcomponents.Status{Detail: m.selectedDetail(), Text: text, Activity: m.shellDetecting}
 }
 
@@ -135,6 +138,10 @@ func (m Model) GetHeaderInfo(_ string) []shortcut.HeaderInfo {
 	if n := m.containerTable.MarkCount(); n > 0 {
 		info = append(info, shortcut.HeaderInfo{Key: "Selection", Value: fmt.Sprintf("%d selected", n), Style: theme.HeaderValueStyle})
 	}
+	// The grouping shows even when the selected row has no project line to carry it (OC-57).
+	if m.grouped {
+		info = append(info, shortcut.HeaderInfo{Key: "Group", Value: "project", Style: theme.HeaderValueStyle})
+	}
 	return info
 }
 
@@ -177,6 +184,7 @@ func (m Model) GetShortcuts() shortcut.Shortcuts {
 		{Key: "t", Description: "Toggle transient"},
 		{Key: "u", Description: "Toggle unhealthy"},
 		{Key: "z", Description: "Reset filters"},
+		{Key: "g", Description: "Group by project"},
 		{Key: ".", Description: "Sort"},
 		{Key: "ctrl+r", Description: "Refresh"},
 		{Key: "/", Description: "Filter"},
@@ -249,6 +257,7 @@ func (m Model) GetHelpContent() help.Content {
 			{Key: "t", Description: "Filter: containers in transition (created, restarting, removing)"},
 			{Key: "u", Description: "Filter: unhealthy containers, the running ones whose healthcheck says unhealthy. It is cumulative with r, p, s and t: 'u' alone shows only them, 's'+'u' the stopped ones and them"},
 			{Key: "z", Description: "Reset — drops every state filter, the search and the image or volume filter a J from the Images or Volumes tab set, back to running only"},
+			{Key: "g", Description: "Group the containers by Compose project: the containers of a project sit together, ordered by project then by name, and the ones with no project come last. While a container of a project is selected the footer says how many of the project run (for example `shop — 3 of 4 running`). The header says Group: project while it is on. Press g again to give back the order from before; '.' also ends the grouping, then sorts"},
 			{Key: ".", Description: "Cycle sort column (Name → Image → Project → CPU → Mem → Net RX → Net TX → Block RX → Block TX → Created). Each press toggles asc/desc then moves to next column."},
 			{Key: "ctrl+r", Description: "Refresh containers and metrics"},
 			{Key: "/", Description: "Activate filter input to search by name, image, state, or Compose project"},

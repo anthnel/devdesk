@@ -244,7 +244,9 @@ func TestContainersHelpListsEveryKeyOfTheViewOnce(t *testing.T) {
 	}
 	want := []string{
 		keymap.Kill, "Space", "esc", keymap.Prune, keymap.Delete, keymap.Terminal, keymap.Logs, keymap.Jump, keymap.Scan,
-		"enter", "r", "p", "s", "t", "u", "z", ".", "ctrl+r", "/", "↑", "↓", "ctrl+p", "?",
+		// "g" (OC-57, DEVDESK-872) is placed after the filter keys, before the sort: the position is
+		// the one thing this test fixes that the story does not.
+		"enter", "r", "p", "s", "t", "u", "z", "g", ".", "ctrl+r", "/", "↑", "↓", "ctrl+p", "?",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("key bindings of the help =\n%q\nwant exactly\n%q", got, want)
