@@ -114,6 +114,26 @@ func (a *App) routeWork(target command.ViewType, msg tea.Msg) (tea.Model, tea.Cm
 	return a, tea.Batch(append(cmds, cmd)...)
 }
 
+// abandonBatches cancels the runs of an action on several containers when the views are
+// about to be destroyed (a context switch, a saved configuration, a logout). The batch lives in
+// the containers view: with the view gone nothing starts the next target or writes the bilan,
+// so a run left in the registry would read queued for the rest of the session and its context
+// would never end. Registry.Cancel cuts the context and skips the targets still queued; the
+// target in flight reports its own outcome to the registry (the step is routed there, the new
+// view drops it). It returns the broadcast of the change, nil when there was nothing to do.
+func (a *App) abandonBatches() tea.Cmd {
+	changed := false
+	for _, run := range jobs.Unfinished(a.jobs.Snapshot()) {
+		if run.Kind == jobs.KindLifecycle && run.Origin == command.ViewContainers && a.jobs.Cancel(run.ID) {
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	return a.jobsChanged()
+}
+
 // handleCancelOpen stops the open run of a kind and tells every view.
 //
 // The view that asked is updated by the broadcast like any other, so it does

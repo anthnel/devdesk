@@ -126,11 +126,12 @@ func (a *App) handleLogoutComplete(msg auth.LogoutCompleteMsg) (tea.Model, tea.C
 	a.clearAuthenticated()
 
 	authView := a.views[command.ViewGitAuth]
+	abandoned := a.abandonBatches()
 	a.views = make(map[command.ViewType]Screen)
 	if authView != nil {
 		a.setView(command.ViewGitAuth, authView)
 	}
 	a.createView(a.currentView)
 
-	return a, tea.Batch(a.forwardToActiveView(msg), a.requestResize())
+	return a, tea.Batch(a.forwardToActiveView(msg), a.requestResize(), abandoned)
 }

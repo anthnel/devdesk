@@ -437,6 +437,7 @@ func (a *App) getFooterHeight() int {
 // config, and returns the init cmd for the one on screen.
 func (a *App) reinitializeViews() tea.Cmd {
 	log.Printf("Reinitializing views with new config")
+	abandoned := a.abandonBatches()
 	a.views = make(map[command.ViewType]Screen)
 	a.createView(a.currentView)
 
@@ -448,7 +449,7 @@ func (a *App) reinitializeViews() tea.Cmd {
 	// The rebuilt view starts unaware of a blur that is still in effect.
 	focusCmd := a.sendFocusTo(a.currentView, false)
 	log.Printf("Views reinitialized successfully")
-	return tea.Batch(initCmd, focusCmd)
+	return tea.Batch(initCmd, focusCmd, abandoned)
 }
 
 // BlinkingView is implemented by a view with a row that blinks for a reason the
@@ -729,6 +730,12 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case templates.SyncCompleteMsg:
 		return a.routeWork(command.ViewTemplates, msg)
+
+	// One target of an action on several containers (OC-52): a jobs.Reporter, routed so the
+	// registry hears it before the view, and the view whatever screen the user is on. Without
+	// this case the step would go to the screen on display and the batch would stop there.
+	case containers.ContainerBatchStepMsg, containers.ContainerBatchStartedMsg:
+		return a.routeWork(command.ViewContainers, msg)
 
 	case ociresources.ImageScanStartingMsg:
 		return a.routeWork(command.ViewOCIResources, msg)

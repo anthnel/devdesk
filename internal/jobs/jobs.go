@@ -38,13 +38,17 @@ const (
 	// view does — and it is the one kind with a single target that is not a
 	// path the user picked, but the forge itself.
 	KindIndex Kind = "index"
+	// KindLifecycle is a stop, start, restart, pause, resume or delete applied to
+	// several containers (OC-52, DEVDESK-867): one run, one target per container, in the
+	// order of the preview.
+	KindLifecycle Kind = "lifecycle"
 )
 
 // Kinds returns every declared kind, in the order a view should offer them.
 // It exists to be walked by a test: a kind without an icon or without a verb
 // is a hole that only shows up on the screen that needed it.
 func Kinds() []Kind {
-	return []Kind{KindScan, KindSync, KindClone, KindPull, KindCreate, KindDelete, KindIndex}
+	return []Kind{KindScan, KindSync, KindClone, KindPull, KindCreate, KindDelete, KindIndex, KindLifecycle}
 }
 
 // Cancellable reports whether stopping a run of this kind leaves the machine in
@@ -62,12 +66,14 @@ func Kinds() []Kind {
 //	create  no   a request already sent cannot be un-sent
 //	delete  no   half deleted is worse than deleted
 //	index   yes  the walk only reads; a cut one leaves the previous index
+//	lifecycle yes  the engine call carries the run's context; a cut call is reported as
+//	               not processed, and the daemon may still finish what it was asked (OC-52)
 //
 // A run whose kind answers no still accepts Cancel: the queue stopping is worth
 // having on its own. What the answer gates is whether a view offers the key on
 // a single item (Rule 130 — greyed, with a named reason, never silent).
 func (k Kind) Cancellable() bool {
-	return k == KindScan || k == KindPull || k == KindIndex
+	return k == KindScan || k == KindPull || k == KindIndex || k == KindLifecycle
 }
 
 // Verb is what a kind is called while it runs — present participle, English US
@@ -92,6 +98,8 @@ func (k Kind) Verb() string {
 		return "Deleting"
 	case KindIndex:
 		return "Indexing"
+	case KindLifecycle:
+		return "Applying"
 	}
 	return "Working"
 }
