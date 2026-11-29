@@ -6,12 +6,13 @@ import (
 	"net/netip"
 	"strconv"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/anthnel/devdesk/internal/cluster"
 )
 
-// OC-60a (DEVDESK-875): the `kubernetes:` section of a context. STUB for the red tests of
-// kubernetes_test.go: the types and the yaml tags are the contract, the methods answer
-// "nothing". No sentence of this file names the cluster tool (guard G10 reads it).
+// OC-60a (DEVDESK-875): the `kubernetes:` section of a context. No sentence of this file names the
+// cluster tool (guard G10 reads it).
 
 // KubernetesConfig is the `kubernetes:` section: which backend runs the clusters and the
 // profiles `N` proposes. No default, no migration: an absent section is not written.
@@ -42,10 +43,10 @@ type ProfileNode struct {
 // ProfilePort is a published port. ListenAddress "" means the backend's loopback default;
 // Protocol "" means TCP.
 type ProfilePort struct {
-	HostPort      int    `yaml:"host_port"`
-	NodePort      int    `yaml:"node_port"`
-	ListenAddress string `yaml:"listen_address,omitempty"`
-	Protocol      string `yaml:"protocol,omitempty"`
+	HostPort      PortNumber `yaml:"host_port"`
+	NodePort      PortNumber `yaml:"node_port"`
+	ListenAddress string     `yaml:"listen_address,omitempty"`
+	Protocol      string     `yaml:"protocol,omitempty"`
 }
 
 // ProfileMount is a host directory mounted in a node.
@@ -53,6 +54,37 @@ type ProfileMount struct {
 	HostPath string `yaml:"host_path"`
 	NodePath string `yaml:"node_path"`
 	ReadOnly bool   `yaml:"read_only,omitempty"`
+}
+
+// PortNumber is a port as written. A value that is not an integer that fits (a word, a fraction, a
+// number too large for any integer) does not fail the load of the context: it is remembered as
+// PortInvalid, and Validate reports the field without echoing what was written. An integer that
+// fits but is outside 1 to 65535 is kept as it is and refused by the same check.
+type PortNumber int
+
+// PortInvalid is the value of a port that could not be read as an integer.
+const PortInvalid PortNumber = math.MinInt
+
+// UnmarshalYAML reads an integer, and remembers anything else as PortInvalid instead of failing.
+func (p *PortNumber) UnmarshalYAML(n *yaml.Node) error {
+	var v int
+	// A float is refused here: decoding 80.5 into an int would silently truncate it.
+	if n.Kind != yaml.ScalarNode || n.ShortTag() != "!!int" || n.Decode(&v) != nil {
+		*p = PortInvalid
+		return nil
+	}
+	*p = PortNumber(v)
+	return nil
+}
+
+// MarshalYAML writes the number. A port that could not be read was never kept (the text is lost),
+// and is written as 0: still refused by Validate, so a Save never turns an invalid port into a
+// valid one, and the next load reports the same field.
+func (p PortNumber) MarshalYAML() (any, error) {
+	if p == PortInvalid {
+		return 0, nil
+	}
+	return int(p), nil
 }
 
 // EffectiveBackend is the backend in use: the written value, or cluster.DefaultBackend.
@@ -146,7 +178,7 @@ func (c ClusterProfile) neutral(prefix string) (cluster.Profile, error) {
 	return p, nil
 }
 
-func validPort(n int) bool { return n >= 1 && n <= math.MaxUint16 }
+func validPort(n PortNumber) bool { return n >= 1 && n <= math.MaxUint16 }
 
 // parseAddress reads an IP address; "" is the zero address (the backend's default). A zone
 // ("fe80::1%eth0") is refused: it is free text.
@@ -155,5 +187,8 @@ func parseAddress(s string) (netip.Addr, bool) {
 		return netip.Addr{}, true
 	}
 	addr, err := netip.ParseAddr(s)
-	return addr, err == nil && addr.Zone() == ""
+	if err != nil || addr.Zone() != "" {
+		return netip.Addr{}, false
+	}
+	return addr.Unmap(), true
 }

@@ -5,10 +5,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/anthnel/devdesk/internal/config"
 	"github.com/anthnel/devdesk/internal/forge"
 	"github.com/anthnel/devdesk/internal/scan"
+	"github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/filebrowser"
 	"github.com/anthnel/devdesk/internal/ui/theme"
 )
@@ -237,6 +239,26 @@ func withAuto(themes []string) []string {
 		}
 	}
 	return out
+}
+
+// maxShownBackend bounds the backend value shown: the cut of the error cluster.ValidateBackend
+// quotes it with.
+const maxShownBackend = 64
+
+// shownBackend is kubernetes.backend as the row shows it: the value a user wrote in a file, so
+// escape sequences stripped, control and format characters replaced (components.Printable) and cut
+// at 64 bytes on a rune boundary. Display only: the configuration keeps what was written.
+func shownBackend(written string) string {
+	s := components.Printable(written)
+	if len(s) <= maxShownBackend {
+		return s
+	}
+	const ellipsis = "…"
+	limit := maxShownBackend - len(ellipsis)
+	for limit > 0 && !utf8.RuneStart(s[limit]) {
+		limit--
+	}
+	return s[:limit] + ellipsis
 }
 
 // themeInUseText is the Theme in use row: the name, and the reason in
@@ -529,7 +551,7 @@ func sections(themes, views []string, configPath, contextName, forgeType string,
 		// list, edited in the file like the monitors and the registries are edited where
 		// they are consulted. The tab is named after the section it shows (`kubernetes:`).
 		{Title: "kubernetes", Fields: group("Clusters", theme.IconKubernetes,
-			staticFrom("Cluster backend", func(c *config.Config) string { return c.Kubernetes.EffectiveBackend() },
+			staticFrom("Cluster backend", func(c *config.Config) string { return shownBackend(c.Kubernetes.EffectiveBackend()) },
 				"kubernetes.backend: the tool that runs the clusters; the default when the key is absent"),
 			staticFrom("Cluster profiles", func(c *config.Config) string {
 				if n := len(c.Kubernetes.Profiles); n > 0 {

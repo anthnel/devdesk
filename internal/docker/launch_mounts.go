@@ -539,13 +539,20 @@ func pathComponents(p string) []string {
 // one (OC-60a review, S4). Global: no t.Parallel.
 var hostGOOS = runtime.GOOS
 
+// hostPathUnverified is the one sentence HostPathSensitivity answers for every path on Windows.
+const hostPathUnverified = "This path could not be verified on this platform, so it may expose this host."
+
 // HostPathSensitivity says whether one bind source (an absolute host path) exposes something
 // sensitive of the host, with the fixed reason of its category: the same classification as
 // SensitiveMounts, for a caller that has a path and no launch (a cluster profile, OC-60a). It
-// reads the same environment and the file system, starts nothing and never fails; on Windows it
-// answers "not sensitive".
+// reads the same environment and the file system, starts nothing and never fails. On Windows
+// DevDesk cannot classify a path, and "nothing sensitive" would be a lie: every path answers
+// with the one fixed sentence hostPathUnverified, which the profile shows as a Warn.
 func HostPathSensitivity(hostPath string) (reason string, sensitive bool) {
-	if hostGOOS == "windows" || !isHostPath(hostPath) {
+	if hostGOOS == "windows" {
+		return hostPathUnverified, true
+	}
+	if !isHostPath(hostPath) {
 		return "", false
 	}
 	m, flagged := newMountHost().checkSource(hostPath, mountSource{path: hostPath})

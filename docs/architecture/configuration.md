@@ -465,8 +465,16 @@ kubernetes:
   space, a quote or another character outside `A-Za-z0-9._/:@-` or exceeds 512 bytes, a port outside 1 to
   65535, a protocol that is not TCP, UDP or SCTP, a listen address that is not an IP address (a host name,
   `localhost` included, or a zoned address), a host or node path that is not absolute or holds a control,
-  line-separator or bidi character, and an API address that is not loopback (`127.0.0.1`, `::1`).
+  line-separator or bidi character, and an API address that is not a loopback address (`127.0.0.0/8` or `::1`; a zone is refused too, and `Neutral()` turns the
+  IPv4-mapped form `::ffff:127.0.0.1` into `127.0.0.1`).
   `cluster.Request.Validate` applies the content rules too (`Profile.ValidateContent`), at the one choke point every backend calls.
+- **A port that is not a number does not fail the load (R1).** `host_port` and `node_port` are `config.PortNumber`, an
+  integer type whose `UnmarshalYAML` accepts an integer and remembers anything else (a word, a fraction, a number too large
+  for any integer) as `PortInvalid` instead of returning an error. `Validate()` then reports
+  `kubernetes.profiles[i].ports[j].host_port` (or `node_port`) with the fixed sentence, never the written text, and `Neutral()` leaves
+  that profile out. **A `Save` writes an invalid port as `0`**: the original text is not kept, the value stays refused by
+  `Validate()` (so a save never turns an invalid port into a valid one, and the next load reports the same field), and the user fixes it
+  in the file. An integer outside 1 to 65535 is kept as written and refused by the same check.
 - **Warned, never refused** (`cluster.Profile.Warnings(cluster.Checks)`, shown by the creation
   confirmation, OC-63a): a node image not pinned by digest (the text carries the whole reference), an image outside
   the registry or the repository of the backend's default (the text names its registry), a node with no image when the
@@ -474,7 +482,9 @@ kubernetes:
   reach the port), a sensitive host mount. `Capabilities.DefaultImage` and `DefaultImagePinned` are data
   the backend declares; `Capabilities.ProfileChecks(sensitive)` builds the `Checks`. `internal/cluster` cannot import
   `internal/docker`, so the caller passes `docker.HostPathSensitivity` (the S4 classification of `SensitiveMounts`,
-  OC-20, for one absolute path, the same fixed sentences) as `Checks.SensitiveMount`.
+  OC-20, for one absolute path, the same fixed sentences) as `Checks.SensitiveMount`. On Windows DevDesk cannot classify a path, so
+  every host path answers one fixed Warn, `This path could not be verified on this platform, ...` (the seam `hostGOOS` lets a test
+  answer for that platform).
 - **The view** (below) shows the backend and the number of profiles, read-only.
 
 **`agent_usage.prices` — the price table of the cost estimate (DEVDESK-47).**
@@ -661,7 +671,8 @@ written for it.
   so a box ticked on `scan` changes a heading at once. `ctrl+r` there asks the
   router to detect again; greyed on the other tabs (Rule 130).
 - **`kubernetes`** (OC-60a) is one group, `Clusters`, of two static rows read from the configuration
-  (`staticFrom`, `field.read`): `Cluster backend` (the effective backend, the written value as it is when invalid) and
+  (`staticFrom`, `field.read`): `Cluster backend` (the effective backend; when invalid it is the written value, shown through `components.Printable` and cut at 64 bytes,
+  since it is a string from a file that must not reach the terminal as written) and
   `Cluster profiles` (the count, or `none`). Profiles are a list, edited in the context file like monitors and registries
   are edited where they are consulted; the help section `Cluster profiles` says so. A tab of static rows only is
   navigable: `settleFocus` returns where it started, `renderField` draws a static row unfocused whatever the index,

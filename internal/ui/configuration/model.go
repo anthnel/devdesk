@@ -213,6 +213,17 @@ func (f field) takesText() bool {
 // focus indicator on a row no key acts upon says the opposite.
 func (f field) focusable() bool { return f.Kind != kindStatic }
 
+// hasFocusable reports whether the active tab has a field the cursor may stop on: the cluster
+// tab shows facts only, and ↑↓ has nothing to move between there (Rule 130).
+func (m Model) hasFocusable() bool {
+	for _, f := range m.fields() {
+		if f.focusable() {
+			return true
+		}
+	}
+	return false
+}
+
 // revealed reports whether the secret on the focused row is currently shown.
 // The set is keyed by label because the field table is rebuilt whenever the
 // configuration is saved, and an index would then point somewhere else.

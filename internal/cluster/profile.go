@@ -29,7 +29,7 @@ const (
 	ReasonProfilePort          = "Port must be between 1 and 65535"
 	ReasonProfileProtocol      = "Protocol must be TCP, UDP or SCTP"
 	ReasonProfileListenAddress = "Listen address must be an IP address"
-	ReasonProfileAPIAddress    = "API address must be a loopback address"
+	ReasonProfileAPIAddress    = "API address must be a loopback address (127.0.0.0/8 or ::1)"
 	ReasonProfileHostPath      = "Host path must be an absolute path without control characters"
 	ReasonProfileNodePath      = "Node path must be an absolute path without control characters"
 	ReasonProfileNameUsed      = "Name is already used by another profile"
@@ -122,7 +122,8 @@ func (p Profile) validateContent(prefix string) error {
 			return refuse(field+"node_path", ReasonProfileNodePath)
 		}
 	}
-	if addr := p.APIAddress; addr.IsValid() && !addr.IsLoopback() {
+	// Loopback is all of 127.0.0.0/8 and ::1, the IPv4-mapped form included; a zone is free text.
+	if addr := p.APIAddress; addr.IsValid() && (addr.Zone() != "" || !addr.Unmap().IsLoopback()) {
 		return refuse("api_address", ReasonProfileAPIAddress)
 	}
 	return nil
@@ -205,7 +206,7 @@ func (p Profile) Warnings(c Checks) []Warning {
 		}
 	}
 	for i, port := range p.Ports {
-		if addr := port.ListenAddress; addr.IsValid() && !addr.IsLoopback() {
+		if addr := port.ListenAddress; addr.IsValid() && !addr.Unmap().IsLoopback() {
 			warn("ports["+strconv.Itoa(i)+"].listen_address",
 				"Port %d is published on %s: other machines on the network can reach it", port.HostPort, addr)
 		}

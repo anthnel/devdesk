@@ -508,7 +508,7 @@ func (m Model) GetShortcuts() shortcut.Shortcuts {
 	}
 
 	return []shortcut.Shortcut{
-		{Key: "↑↓", Description: move},
+		{Key: "↑↓", Description: move, Disabled: !m.hasFocusable()},
 		{Key: "←→", Description: "Change value", Disabled: field.Kind != kindCycle},
 		{Key: "enter", Description: "Browse", Disabled: !field.path},
 		{Key: "space", Description: "Toggle", Disabled: field.Kind != kindToggle},

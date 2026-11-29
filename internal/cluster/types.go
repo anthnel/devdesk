@@ -1,7 +1,6 @@
 package cluster
 
 import (
-	"errors"
 	"net/netip"
 	"slices"
 	"time"
@@ -130,9 +129,6 @@ func (r Request) Validate() error {
 	}
 	if err := CheckKubeconfig(r.Name, r.Kubeconfig); err != nil {
 		return err
-	}
-	if addr := r.Profile.APIAddress; addr.IsValid() && !addr.IsLoopback() {
-		return errors.New("the API address must be a loopback address")
 	}
 	return r.Profile.ValidateContent()
 }

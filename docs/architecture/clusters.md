@@ -111,7 +111,8 @@ only `clustertest.Install` and this package's tests call it. Global state: **no 
   outside `A-Za-z0-9._/:@-` or exceeds 512 bytes, a host or node port outside 1 to 65535, a protocol outside TCP, UDP, SCTP
   (case-insensitive, empty is TCP), a zoned listen address, a host path that is not absolute or holds a control,
   line-separator, format (bidi override, zero width) or invalid character, a node path that does not start with `/`
-  or holds one, an API address that is valid and not loopback. A listen address that is not loopback is **not**
+  or holds one, an API address that is valid and not a loopback address (`127.0.0.0/8` or `::1`, the IPv4-mapped form included) or that holds a zone (`Request.Validate` says it with the
+  same `ReasonProfileAPIAddress`, once). A listen address that is not loopback is **not**
   refused.
 - **`Profile.Warnings(Checks)`** lists what a creation says next to the path and the version of the tool, in
   document order: a node image not pinned by a `sha256:` or `sha512:` digest (the text carries the whole
@@ -123,8 +124,13 @@ only `clustertest.Install` and this package's tests call it. Global state: **no 
   `Capabilities.DefaultImage` and `DefaultImagePinned` are data a backend declares (OC-59b fills them from the
   measurement of OC-58); `Capabilities.ProfileChecks(sensitive)` builds the `Checks`. The package imports no
   `internal/docker`, so the router passes `docker.HostPathSensitivity` (`internal/docker/launch_mounts.go`): the S4
-  classification of `SensitiveMounts` for one path, same categories and same sentences, nothing started, `"not
-  sensitive"` on Windows. No sentence names the tool (the tests match the word at the word, as G10 does).
+  classification of `SensitiveMounts` for one path, same categories and same sentences, nothing started; on Windows every path answers one fixed Warn, "could not be verified on this platform" (seam `hostGOOS`). No sentence names the tool (the tests match the word at the word, as G10 does).
+- **For OC-59b (the backend).** An empty `listen_address` means the backend's loopback default: write `127.0.0.1` explicitly in the
+  native file (a test on the generated file), never leave the tool's own default. Generate the native file with a yaml.v3 marshaler,
+  never from a template or by concatenation: a value is data. The backend receives only a `cluster.Request` (validated by
+  `Request.Validate`), never a `config` type.
+- **For OC-63a (the confirmation).** The profile Warn (a port open to the network, a sensitive or unverified mount, an image not pinned by digest)
+  are shown in the confirmation, before any command is run.
 - **Not done here:** the consumers (`N` and its confirmation, OC-63a; the greyed `N` with the validation error,
   OC-61a), the default profile and its digest table (OC-60b), the native-file escape hatch (OC-60c).
 
