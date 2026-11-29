@@ -1,0 +1,51 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "b82082c754c7",
+  "strategy": "manual-commit",
+  "branch": "feat/oci-54-project-delete",
+  "checkpoints_count": 3,
+  "files_touched": [
+    "docs/architecture/network.md",
+    "internal/ui/containers/project_delete.go",
+    "internal/ui/containers/project_scope.go",
+    "internal/ui/containers/view.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/b8/2082c754c7/0/metadata.json",
+      "transcript": "/b8/2082c754c7/0/full.jsonl",
+      "compact_transcript": "/b8/2082c754c7/0/transcript.jsonl",
+      "content_hash": "/b8/2082c754c7/0/content_hash.txt",
+      "prompt": "/b8/2082c754c7/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 14,
+    "cache_creation_tokens": 8636,
+    "cache_read_tokens": 492394,
+    "output_tokens": 1315,
+    "api_call_count": 4,
+    "subagent_tokens": {
+      "input_tokens": 40,
+      "cache_creation_tokens": 33156,
+      "cache_read_tokens": 3629024,
+      "output_tokens": 15173,
+      "api_call_count": 19
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 352,
+    "layers": {
+      "betterleaks": 99,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 160,
+      "credentialed_uri": 24,
+      "entropy": 68,
+      "key_context": 25,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
