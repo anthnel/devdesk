@@ -196,11 +196,17 @@ func ValidCPUs(s string) bool {
 }
 
 // ValidWorkDir reports whether s is an absolute path without a control character
-// (NUL, newline, tab, ESC, DEL, the C1 range). The launch form shares it with the
-// launcher.
+// (NUL, newline, tab, ESC, DEL, the C1 range) or an invisible one: a format
+// character (zero-width space, bidirectional overrides and isolates) or a line or
+// paragraph separator, which would reorder or hide part of the preview and of the
+// copied command. It is the predicate of components.Printable, which docker cannot
+// import. The launch form shares this function with the launcher.
 func ValidWorkDir(s string) bool {
 	return strings.HasPrefix(s, "/") && utf8.ValidString(s) &&
-		!strings.ContainsFunc(s, unicode.IsControl)
+		!strings.ContainsFunc(s, func(r rune) bool {
+			return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) ||
+				unicode.Is(unicode.Zl, r) || unicode.Is(unicode.Zp, r)
+		})
 }
 
 // SharesHostNetwork reports whether network is the host network: "host", once

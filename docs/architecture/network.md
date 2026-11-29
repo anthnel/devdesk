@@ -595,7 +595,9 @@ Two things about the engine are worth knowing before changing this code:
     and simple, to be widened by a story, not here); **CPUs** a plain decimal above
     zero (`1`, `1.5`, `0.25`; no sign, exponent, comma, `.5` or `1.`); **Working
     dir** an absolute path with no control character (NUL, newline, tab, ESC, DEL,
-    the C1 range) and valid UTF-8, a space is fine; **Restart** the closed list
+    the C1 range), no invisible one (format characters such as the zero-width space and
+    the bidirectional overrides and isolates, the line and paragraph separators: the
+    predicate of `components.Printable`) and valid UTF-8, a space is fine; **Restart** the closed list
     `no`, `on-failure`, `unless-stopped`, `always` (`on-failure:5` is refused: the
     form has no field for the count).
   - **The form.** Two sections after Options, before the Launch button: `Resources`
@@ -618,9 +620,11 @@ Two things about the engine are worth knowing before changing this code:
     `omitempty` (a file written before OC-47 reads with the zero values, and `no` is
     cached as empty). None is a secret; `working_dir` is free text, a path inside the
     container, and is kept as typed. `ApplyCached` brings `Restart` back to `no` when
-    the cached policy is not in the list and validates nothing else: a Memory, CPUs or
-    Working dir that was edited by hand to start with a dash is refused at the submit
-    like a typed one.
+    the cached policy is not in the list (`docker.ValidRestartPolicy`), and judges the
+    raw cached Memory, CPUs and Working dir before the text input's sanitizer sees
+    them (it would drop an escape and turn a newline into a space): a value outside
+    its grammar leaves the field empty. A value that starts with a dash is kept and
+    refused at the submit with its own sentence, like a typed one.
   - **A form taller than the terminal.** The form now has more than 40 lines, more than
     the 11 an 80x24 terminal leaves a view. `LaunchForm.SetHeight` (called with the
     height the router gives the view) makes `View` show a window of that many lines
@@ -628,14 +632,20 @@ Two things about the engine are worth knowing before changing this code:
     in `View`): the least scroll that shows the focused row and, for a text field,
     its input; one line of context above when the focus moves up, so a section title
     shows with its first field; the Launch button is on screen when it has the focus.
-    Nothing is pinned. Without a height (0) the form is drawn whole. A test that reads
+    Nothing is pinned. Without a height (0) the form is drawn whole. The preview
+    column (width 100 and more) is not scrolled: it is cut at the same height from its
+    top, so with many options the last lines of the command (the image included) can be
+    off screen; `ctrl+y` copies the whole command. A test that reads
     the screen for a field the focus is not on gives its model a tall window
-    (`wholeFormHeight`). Tests: `internal/app/launch_form_height_test.go`.
+    (`wholeFormHeight`). Tests: `internal/app/launch_form_height_test.go`,
+    `internal/ui/oci_resources/launch_form_window_test.go` (heights 1 to 40, one and two
+    columns).
   - **Limits.** `--restart` next to `--rm` (the form's Remove) is not refused: the
     engine decides, not measured. A Podman rootless host without the `cpu` cgroup
     controller delegated ignores or refuses `--cpus`; DevDesk neither detects nor says
     so yet (criterion 6 of the story, not done: it needs a measured engine call or a
-    read of `cgroup.controllers` first, follow-up story). `--memory` and `--cpus` are
+    read of `cgroup.controllers` first). These three limits (criterion 6, `--restart` with `--rm`, the
+    strict `--memory` grammar) are the follow-up story DEVDESK-961. `--memory` and `--cpus` are
     not checked against the host. Tests: `internal/docker/launch_limits_test.go`,
     `internal/ui/oci_resources/launch_limits_test.go`,
     `internal/cache/launch_options_limits_test.go`.

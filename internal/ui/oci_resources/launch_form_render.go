@@ -224,10 +224,15 @@ func (f *LaunchForm) followFocus() {
 	first, last := focusSpan(lines)
 	switch {
 	case first < f.top:
-		// One line of context above: the section title of a field that opens one.
-		f.top = max(first-1, 0)
+		// One line of context above (the section title of a field that opens one),
+		// when the window has room for it besides the focused row and its input.
+		f.top = first
+		if first > 0 && last-first+1 < f.height {
+			f.top = first - 1
+		}
 	case last >= f.top+f.height:
-		f.top = last - f.height + 1
+		// The marker row has priority over the input under it in a window of one line.
+		f.top = min(last-f.height+1, first)
 	}
 	f.top = min(max(f.top, 0), len(lines)-f.height)
 }

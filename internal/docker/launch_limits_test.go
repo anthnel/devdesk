@@ -318,6 +318,7 @@ func TestANewValueOutsideItsGrammarIsRefusedAndStartsNothing(t *testing.T) {
 		{workdir, "app"}, {workdir, "./app"}, {workdir, "../app"}, {workdir, "~/app"}, {workdir, `C:\app`},
 		{workdir, "/app\n"}, {workdir, "/app\x00"}, {workdir, "/a\tb"}, {workdir, "/app\x1b[0m"}, {workdir, "/a\x7fb"},
 		{workdir, "/a\u009bb"}, {workdir, "/app\r"}, {workdir, " /app"},
+		{workdir, "/a\u202eb"}, {workdir, "/a\u200bb"}, {workdir, "/a\u2066b"}, {workdir, "/a\u2069b"}, {workdir, "/a\u2028b"},
 		{restart, "sometimes"}, {restart, "on-failure:5"}, {restart, "on-failure:0"}, {restart, "always "}, {restart, "always\n"},
 		{restart, "always;id"}, {restart, "no "}, {restart, "unless_stopped"}, {restart, "$(id)"},
 	}

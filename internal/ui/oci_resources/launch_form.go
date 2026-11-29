@@ -242,6 +242,17 @@ func (f *LaunchForm) cachedRestart() string {
 	return f.selectedRestart()
 }
 
+// cachedValue returns v when it is in the grammar valid accepts, and "" otherwise.
+// A value that starts with a dash is kept, as the other cached fields are: it is
+// shown and refused at the submit with its own sentence (OC-21), and the input's
+// sanitizer cannot make it valid.
+func cachedValue(v string, valid func(string) bool) string {
+	if valid(v) || startsWithDash(v) {
+		return v
+	}
+	return ""
+}
+
 // ApplyCached pre-fills the form fields from a cached launch options entry.
 // The cache holds Environment names only: each comes back as `NAME=` with an
 // empty value, and envRestored makes the field say the values are to be typed
@@ -257,14 +268,20 @@ func (f *LaunchForm) ApplyCached(entry cache.LaunchOptionsEntry) {
 	f.optionRemove = entry.Remove
 	f.optionDetach = entry.Detach
 	f.optionInteractiveTTY = entry.Interactive
-	f.memoryInput.SetValue(entry.Memory)
-	f.cpusInput.SetValue(entry.CPUs)
-	f.workdirInput.SetValue(entry.WorkDir)
+	// The input's sanitizer would quietly turn an escape or a newline of a hand-edited
+	// file into something valid, so the raw value is judged first: a value outside
+	// its grammar leaves the field empty (a dash is kept, see cachedValue).
+	f.memoryInput.SetValue(cachedValue(entry.Memory, docker.ValidMemory))
+	f.cpusInput.SetValue(cachedValue(entry.CPUs, docker.ValidCPUs))
+	f.workdirInput.SetValue(cachedValue(entry.WorkDir, docker.ValidWorkDir))
 	f.optionReadOnly = entry.ReadOnly
 	f.optionDropCaps = entry.DropAllCapabilities
 	f.optionNoNewPrivs = entry.NoNewPrivileges
 	// The file is the user's to edit: a policy outside the closed list is dropped.
-	f.restartIdx = max(slices.Index(restartPolicies, entry.Restart), 0)
+	f.restartIdx = 0
+	if docker.ValidRestartPolicy(entry.Restart) {
+		f.restartIdx = max(slices.Index(restartPolicies, entry.Restart), 0)
+	}
 
 	// Apply cached network selection by name
 	if entry.Network != "" {
