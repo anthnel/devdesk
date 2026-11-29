@@ -28,7 +28,7 @@ import (
 // DEVDESK-649: CI runs the tests under `-race` on every pull request. The job
 // named `Test` runs `mise run test-race`, including on a docs-only pull
 // request: the docs-only shortcut is reserved for `Lint and build`. The job has
-// a 15 minute timeout, no `needs`, installs only Go through mise-action, uses no
+// a 20 minute timeout (15 until DEVDESK-958), no `needs`, installs only Go through mise-action, uses no
 // secret, restores the Go build and module caches with actions/cache/restore on
 // every run and saves them with actions/cache/save only on a push to main. The
 // TestCITestJob* tests below read ci.yml as YAML and check each of these points.
@@ -375,11 +375,13 @@ func TestCITestJobIsNeverSkipped(t *testing.T) {
 	})
 }
 
-// DEVDESK-649 criterion 6: explicit 15 minute timeout, no `needs`, Go only,
-// no secret.
-func TestCITestJobTimeoutIs15Minutes(t *testing.T) {
-	if got := testJob(t).TimeoutMinutes; got != 15 {
-		t.Errorf("job %q timeout-minutes = %d, want 15: a stuck test must turn the check red, not run forever", testJobName, got)
+// DEVDESK-649 criterion 6: explicit timeout, no `needs`, Go only, no secret.
+// The timeout was 15 minutes; DEVDESK-958 raised it to 20 to leave room for the
+// Compose batch after the suite got within 90 s of the limit. Lower it again,
+// here and in ci.yml, once the durations allow.
+func TestCITestJobTimeoutIs20Minutes(t *testing.T) {
+	if got := testJob(t).TimeoutMinutes; got != 20 {
+		t.Errorf("job %q timeout-minutes = %d, want 20: a stuck test must turn the check red, not run forever", testJobName, got)
 	}
 }
 

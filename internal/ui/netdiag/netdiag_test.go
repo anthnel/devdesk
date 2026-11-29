@@ -11,6 +11,7 @@ import (
 	"github.com/anthnel/devdesk/internal/config"
 	"github.com/anthnel/devdesk/internal/netcheck"
 	"github.com/anthnel/devdesk/internal/testutil/fakecli"
+	"github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/testutil"
 )
 
@@ -38,6 +39,10 @@ func testConfig() *config.Config {
 // newTestModel returns a laid-out model on the diagnostics tab.
 func newTestModel(t *testing.T) *Model {
 	t.Helper()
+	// A footer message arms a 3 s expiry timer when the Cmd that carries it is
+	// built, and a helper that runs that Cmd (testutil.Msgs) would sleep for it
+	// (DEVDESK-958). Shortened before the first Update, it costs nothing.
+	testutil.FastTimers(t, &components.FooterMsgDuration)
 	m := New(testConfig())
 	// No test of this package may reach ports.Kill: the Ports tab signals through
 	// a recording fake (DEVDESK-708). A test that wants to read the PIDs calls

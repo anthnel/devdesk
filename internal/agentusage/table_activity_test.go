@@ -151,9 +151,7 @@ func TestToolCallsCrossFileCountedOnce(t *testing.T) {
 
 // Past maxNoIDEntries lines without message id the counts stay exact.
 func TestToolCallsExactPastTheNoIDCap(t *testing.T) {
-	if testing.Short() {
-		t.Skip("builds more than maxNoIDEntries lines")
-	}
+	lowerCaps(t)
 	n := maxNoIDEntries + 25
 	tb := newTable()
 	b := blocksLine("assistant", "", 0, "", tuBlock("t1"))

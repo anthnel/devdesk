@@ -134,6 +134,9 @@ type pressed struct {
 // timer and the viewer or router requests do not).
 func press(t *testing.T, m Model, key string) pressed {
 	t.Helper()
+	// The footer timer starts when the Cmd is built and Msgs below would sleep for
+	// it, whatever model the test built (DEVDESK-958).
+	testutil.FastTimers(t, &sharedcomponents.FooterMsgDuration)
 	next, cmd := step(t, m, testutil.Key(key))
 	p := pressed{model: next, footer: next.footer.Text(), level: next.footer.Level(), hasTimer: cmd != nil}
 	p.acted = next.choiceModal != nil || next.confirmModal != nil || next.shellDetecting ||

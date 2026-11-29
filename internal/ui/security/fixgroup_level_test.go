@@ -160,6 +160,7 @@ func TestCopyIsGreyedWhenTheGroupHasNoCommand(t *testing.T) {
 
 // A command that is not plain words is never copied (scan.PlainWords).
 func TestCopyRefusesACommandThatIsNotPlainWords(t *testing.T) {
+	testutil.FastTimers(t, &components.FooterMsgDuration) // the footer timer starts when the Cmd is built (DEVDESK-958)
 	findings := []scan.Finding{cve("CVE-1", "~evil", "npm", "1.0.0", "1.0.1", scan.SeverityHigh)}
 	written := stubClipboard(t, nil)
 	m := feed(t, groupModelOf(t, findings, 160), testutil.Key(groupToggleKey))

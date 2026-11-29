@@ -46,6 +46,7 @@ mise run cover        # Coverage per package
 go test -v ./...      # Run all tests with verbose output
 go test ./internal/command  # Run tests for specific package
 mise run test-race    # Detect race conditions (critical for Bubble Tea Cmds)
+mise run test-slow    # Rank the 10 slowest packages and tests under -race (needs jq; heavy, manual; DEVDESK-958: the CI `Test` job warns past 10 min and has a 20 min limit)
 
 # Code Quality
 mise run fmt          # Format code
@@ -163,6 +164,8 @@ Test files follow Go conventions (`*_test.go`):
 - `internal/app/app_test.go` - App router tests
 
 Use table-driven tests where appropriate.
+
+**A test must not really wait (DEVDESK-958).** A footer message arms a 3 s timer when its Cmd is built, and `testutil.Msgs`/`MsgOf` sleep for a `tea.Tick` they run, so a view test that runs the Cmds of a key press waited 3 s per press until `testutil.FastTimers(t, &components.FooterMsgDuration)` was called first: `newTestModel` / `newModel` of `oci_resources`, `containers`, `netdiag` and `configuration` do it, so build the model through them. A test that builds a model without going through `newTestModel`/`newModel` does not get `FastTimers`. Likewise lower a cap instead of filling it (`lowerCaps` in `internal/agentusage`). Find the waits with `go test -blockprofile`; find the heavy tests with `mise run test-slow`.
 
 **`go test` does not detect races or explore fuzz targets.** `mise run test` runs
 only the fuzz seeds, so `internal/agentusage` concurrency tests

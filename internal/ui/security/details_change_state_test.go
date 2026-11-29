@@ -478,6 +478,7 @@ func TestTheShortcutColumnIsTheSameInEveryPreviewState(t *testing.T) {
 // Rule 130, "one computation": a stale preview greys ctrl+o with the stale
 // reason, and the press says it in the footer, as a warning, computing nothing.
 func TestAStalePreviewGreysCtrlOWithItsReason(t *testing.T) {
+	testutil.FastTimers(t, &components.FooterMsgDuration) // the footer timer starts when the Cmd is built (DEVDESK-958)
 	s := expiredScene(t)
 	if s.m.changePreview.State != previewExpired {
 		t.Fatalf("state = %v, want expired (Err %v)", s.m.changePreview.State, s.msg.Prepared.Err)

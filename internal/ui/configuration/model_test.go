@@ -34,6 +34,10 @@ func TestMain(m *testing.M) {
 
 func newModel(t *testing.T) Model {
 	t.Helper()
+	// A footer message arms a 3 s expiry timer when the Cmd that carries it is
+	// built, and a helper that runs that Cmd (testutil.Msgs) would sleep for it
+	// (DEVDESK-958). Shortened before the first Update, it costs nothing.
+	testutil.FastTimers(t, &sharedcomponents.FooterMsgDuration)
 	m := New(config.Default(), MCPFacts{}, ThemeFacts{})
 	updated, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
 	return updated.(Model)

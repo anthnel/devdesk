@@ -1223,8 +1223,10 @@ func aggEntries(a *Aggregate) int {
 // are the ones spilled follows position (mergeCapped keeps the smallest
 // positions), not arrival: the declared exception to D3.
 func TestAggregateBoundsNoIDEntriesAcrossDeltas(t *testing.T) {
+	lowerCaps(t)
 	s := newSess(t)
-	const perDelta, deltas = 35000, 3 // 105000 > maxNoIDEntries
+	const deltas = 3
+	perDelta := maxNoIDEntries/deltas + 1 // deltas * perDelta > maxNoIDEntries
 	total := perDelta * deltas
 	if total <= maxNoIDEntries {
 		t.Fatal("setup: not enough lines to pass the cap")

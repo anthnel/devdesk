@@ -12,6 +12,16 @@ const (
 	// maxFileIssuesPerFile caps the unreadable/oversized FileIssue entries
 	// kept per file; the counters keep counting past it.
 	maxFileIssuesPerFile = 100
+	maxModelsPerAgent    = 64
+	maxVersions          = 64
+	// maxLabelLen is the longest label (model, version, id, file name) kept, in bytes.
+	maxLabelLen = 128
+)
+
+// The two table caps are variables only so that a test can lower them
+// (lowerCaps in the tests): proving a cap at 100000 entries costs about 20 s
+// per test under -race (DEVDESK-958). Nothing in production assigns them.
+var (
 	// maxNoIDEntries caps the per-message table for lines without a message
 	// id. Past it a line still counts in NoMessageID, Messages and tokens,
 	// but gets no table entry.
@@ -19,11 +29,7 @@ const (
 	// maxToolEntries caps the table of distinct tool calls. Past it a new call
 	// is counted without being remembered, so a repeat of it would count again:
 	// the total can then overshoot, and never undershoot.
-	maxToolEntries    = 100000
-	maxModelsPerAgent = 64
-	maxVersions       = 64
-	// maxLabelLen is the longest label (model, version, id, file name) kept, in bytes.
-	maxLabelLen = 128
+	maxToolEntries = 100000
 )
 
 // sanitizeLabel cleans a short label read from disk; see sanitize.
