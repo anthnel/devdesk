@@ -9,6 +9,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/anthnel/devdesk/internal/docker"
+	"github.com/anthnel/devdesk/internal/engine"
 	"github.com/anthnel/devdesk/internal/imagepull"
 	sharedcomponents "github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/theme"
@@ -29,9 +30,10 @@ const (
 	// tagFieldKey is the validation key of the reference field.
 	tagFieldKey = "reference"
 
-	tagDigestRefusal = "A tag cannot hold a digest"
-	tagAlreadyText   = "This image already has this tag"
-	tagFailedText    = "Failed to add the tag — check logs"
+	tagDigestRefusal    = "A tag cannot hold a digest"
+	tagLowercaseRefusal = "A repository name must be lowercase"
+	tagAlreadyText      = "This image already has this tag"
+	tagFailedText       = "Failed to add the tag — check logs"
 
 	// tagModalChrome is what the modals take around their text: the border (2) and the padding (4).
 	tagModalChrome = 6
@@ -203,6 +205,11 @@ func tagErrors(ref string) []sharedcomponents.FieldError {
 	if strings.Contains(ref, "@") {
 		return []sharedcomponents.FieldError{{Key: tagFieldKey, Text: tagDigestRefusal}}
 	}
+	// The engine refuses an upper-case repository name; the host and the tag may hold capitals.
+	name, _ := splitReferenceTag(ref)
+	if _, path := splitHost(name); path != strings.ToLower(path) {
+		return []sharedcomponents.FieldError{{Key: tagFieldKey, Text: tagLowercaseRefusal}}
+	}
 	return nil
 }
 
@@ -252,12 +259,13 @@ func (m Model) handleImageTagComplete(msg ImageTagCompleteMsg) (tea.Model, tea.C
 // carries it, and whether another image does. A row with no repository or no tag carries
 // nothing (`orphan:<none>` is not `orphan:latest`).
 func (m Model) tagCarriers(id, ref string) (same, other bool) {
-	want := canonicalReference(ref)
+	engineName := engine.Current().Name
+	want := canonicalReference(ref, engineName)
 	for _, img := range m.images {
 		if img.Repository == "" || img.Repository == "<none>" || img.Tag == "" || img.Tag == "<none>" {
 			continue
 		}
-		if canonicalReference(img.Repository+":"+img.Tag) != want {
+		if canonicalReference(img.Repository+":"+img.Tag, engineName) != want {
 			continue
 		}
 		if strings.TrimPrefix(img.ID, "sha256:") == strings.TrimPrefix(id, "sha256:") {
@@ -269,19 +277,43 @@ func (m Model) tagCarriers(id, ref string) (same, other bool) {
 	return same, other
 }
 
-// canonicalReference is the form two spellings of one name share: the tag `latest` when none
-// is written (the port of a registry host is not a tag), the host in lower case, and Docker
-// Hub's `docker.io/library/<x>`, `docker.io/<x>` and `library/<x>` as `<x>` (Podman lists
-// `docker.io/library/nginx`). Other aliases of a host (`index.docker.io`, `registry-1.docker.io`)
-// are not folded: a reference spelled that way is told apart from its short form, and the
-// engine decides.
-func canonicalReference(ref string) string {
-	name, tag := ref, "latest"
+// splitReferenceTag cuts a reference into its name and its tag, `latest` when none is written (the port
+// of a registry host is not a tag).
+func splitReferenceTag(ref string) (name, tag string) {
 	if i := strings.LastIndex(ref, ":"); i > strings.LastIndex(ref, "/") {
-		name, tag = ref[:i], ref[i+1:]
+		return ref[:i], ref[i+1:]
 	}
-	if host, rest, found := strings.Cut(name, "/"); found && (strings.ContainsAny(host, ".:") || host == "localhost") {
-		name = strings.ToLower(host) + "/" + rest
+	return ref, "latest"
+}
+
+// splitHost cuts a name into its registry host and the repository path. The first segment is
+// a host when it holds a dot or a colon, or is `localhost`; otherwise there is none.
+func splitHost(name string) (host, path string) {
+	first, rest, found := strings.Cut(name, "/")
+	if found && (strings.ContainsAny(first, ".:") || first == "localhost") {
+		return first, rest
+	}
+	return "", name
+}
+
+// canonicalReference is the form two spellings of one name share on the engine in use: the tag
+// `latest` when none is written, the host in lower case, and Docker Hub's `docker.io/library/<x>`,
+// `docker.io/<x>` and `library/<x>` as `<x>` (Podman lists `docker.io/library/nginx`).
+//
+// Podman qualifies a name that has no registry host with `localhost/` (`web:dev` is listed as
+// `localhost/web:dev`, the measurement of docs/measurements/2026-11-28-container-usage-shapes.md),
+// so on Podman a name with no host gets it, and is no longer Docker Hub's: `nginx` is
+// `localhost/nginx`, not `docker.io/library/nginx`. Other aliases of a host (`index.docker.io`,
+// `registry-1.docker.io`) are not folded, and neither is Podman's registries.conf: the engine
+// decides, and moves the tag without a question.
+func canonicalReference(ref, engineName string) string {
+	name, tag := splitReferenceTag(ref)
+	host, path := splitHost(name)
+	switch {
+	case host != "":
+		name = strings.ToLower(host) + "/" + path
+	case engineName == engine.Podman:
+		name = "localhost/" + path
 	}
 	name = strings.TrimPrefix(name, "docker.io/")
 	name = strings.TrimPrefix(name, "library/")

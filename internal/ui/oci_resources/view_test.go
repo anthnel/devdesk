@@ -128,7 +128,11 @@ func TestFormsReplaceTheViewAndModalsOverlayIt(t *testing.T) {
 	t.Run("a form replaces the table", func(t *testing.T) {
 		// N asks first (OC-49): Run container is the focused button, and the form opens
 		// once the engine answered the exposed ports.
-		m := feed(t, loadedModel(t), testutil.Key(keymap.New), testutil.Key("enter"))
+		m := feed(t, loadedModel(t), testutil.Key(keymap.New))
+		m, cmd := step(t, m, testutil.Key("enter"))
+		for _, msg := range testutil.Msgs(cmd) { // the modal's pick, which closes the question
+			m, _ = step(t, m, msg)
+		}
 		m = feed(t, m, ImageExposedPortsMsg{ImageName: "api:v1"})
 		if m.launchForm == nil {
 			t.Fatal("N, then Run container, opened no launch form")
