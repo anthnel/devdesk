@@ -1,0 +1,53 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "a95d355d47e7",
+  "strategy": "manual-commit",
+  "branch": "feat/oci-49-add-image-tag",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "docs/architecture/network.md",
+    "internal/ui/components/choice_modal_test.go",
+    "internal/ui/oci_resources/image_tag.go",
+    "internal/ui/oci_resources/image_tag_reference_test.go",
+    "internal/ui/oci_resources/launch.go",
+    "internal/ui/oci_resources/view_test.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/a9/5d355d47e7/0/metadata.json",
+      "transcript": "/a9/5d355d47e7/0/full.jsonl",
+      "compact_transcript": "/a9/5d355d47e7/0/transcript.jsonl",
+      "content_hash": "/a9/5d355d47e7/0/content_hash.txt",
+      "prompt": "/a9/5d355d47e7/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 24,
+    "cache_creation_tokens": 32409,
+    "cache_read_tokens": 4714918,
+    "output_tokens": 13673,
+    "api_call_count": 8,
+    "subagent_tokens": {
+      "input_tokens": 378,
+      "cache_creation_tokens": 1167993,
+      "cache_read_tokens": 38658964,
+      "output_tokens": 173407,
+      "api_call_count": 182
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 287,
+    "layers": {
+      "betterleaks": 91,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 160,
+      "credentialed_uri": 16,
+      "entropy": 24,
+      "key_context": 12,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
