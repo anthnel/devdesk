@@ -13,8 +13,9 @@ import (
 // Apply bounds it: the table the pass hands over is already bounded, and the
 // totals are exact and equal to ParseSession's.
 func TestFullReadBoundsNoIDEntriesAcrossFiles(t *testing.T) {
+	lowerCaps(t)
 	s := newSess(t)
-	const perFile = maxNoIDEntries/2 + 1
+	perFile := maxNoIDEntries/2 + 1
 	const files = 3
 	total := perFile * files
 	line := append(msgLine("", "m", "end_turn", 1, 0, 0, 0), '\n')

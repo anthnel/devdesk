@@ -36,9 +36,7 @@ func TestToolEntriesAreCapped(t *testing.T) {
 
 // The cap holds across merges and the total does not depend on their order.
 func TestToolEntriesCapHoldsAcrossMerges(t *testing.T) {
-	if testing.Short() {
-		t.Skip("builds more than maxToolEntries lines")
-	}
+	lowerCaps(t)
 	n := maxToolEntries + 25
 	all := distinctToolLines(n)
 	half := n / 2
@@ -115,9 +113,7 @@ func TestWireBlocksKeepsOnlyToolUse(t *testing.T) {
 // and by sorting when it is large; both must keep exactly the maxToolEntries
 // smallest positions and count the rest per agent.
 func TestTrimToolsKeepsTheSmallestPositions(t *testing.T) {
-	if testing.Short() {
-		t.Skip("builds more than maxToolEntries entries")
-	}
+	lowerCaps(t)
 	for _, excess := range []int{1, 7, maxSelectInsertion, maxSelectInsertion + 1, 1000} {
 		tb := newTable()
 		n := maxToolEntries + excess

@@ -183,6 +183,10 @@ func groupCacheFixture() map[string]cache.RegistryGroupEntry {
 // newTestModel returns a laid-out model with no data yet.
 func newTestModel(t *testing.T) Model {
 	t.Helper()
+	// A footer message arms a 3 s expiry timer when the Cmd that carries it is
+	// built, and a helper that runs that Cmd (testutil.Msgs) would sleep for it
+	// (DEVDESK-958). Shortened before the first Update, it costs nothing.
+	testutil.FastTimers(t, &sharedcomponents.FooterMsgDuration)
 	return feed(t, New(testConfig()), tea.WindowSizeMsg{Width: 180, Height: 30})
 }
 

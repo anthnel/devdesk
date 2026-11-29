@@ -65,6 +65,7 @@ func TestTheEndOfAPullIsToldWhereTheUserIsWhenTheOCIViewIsOffScreen(t *testing.T
 
 // On screen the view's own footer is the message: a second one would be a duplicate.
 func TestTheEndOfAPullIsNotRepeatedWhenTheOCIViewIsOnScreen(t *testing.T) {
+	testutil.FastTimers(t, &components.FooterMsgDuration) // the footer timer starts when the Cmd is built (DEVDESK-958)
 	listsEngine(t)
 	a := ociOnDashboard(t)
 	a.currentView = command.ViewOCIResources

@@ -164,10 +164,12 @@ func TestAggregateByModelSyntheticExcluded(t *testing.T) {
 // Past maxNoIDEntries the table spills the oldest id-less entries into
 // totals; the per-model figures must spill with them.
 func TestAggregateByModelSurvivesSpill(t *testing.T) {
-	const n = maxNoIDEntries + 5000
+	lowerCaps(t)
+	lines := maxNoIDEntries + 5000
+	n := int64(lines)
 	a := newTestAgg([]Agent{{ID: "main", Main: true}})
 	models := []string{"model-a", "model-b"}
-	for i := 0; i < n; i++ {
+	for i := 0; i < lines; i++ {
 		raw := ""
 		if i%3 == 0 {
 			raw = "1"

@@ -73,6 +73,19 @@ description = "Run tests with race detector (requires a C toolchain: gcc/clang)"
 env = { CGO_ENABLED = "1" }
 run = "go test -race ./..."
 
+[tasks.test-slow]
+description = "Rank the 10 slowest packages and tests of the suite under -race (DEVDESK-958): runs go test -race -json ./... and reads it with .github/scripts/slowest-tests.sh; needs jq and a C compiler; heavy (the whole suite) and manual, outside ci, check and test"
+shell = "bash -c"
+env = { CGO_ENABLED = "1" }
+run = """
+out=$(mktemp)
+trap 'rm -f "$out"' EXIT
+status=0
+go test -race -count=1 -json ./... > "$out" || status=$?
+bash .github/scripts/slowest-tests.sh "$out" 10
+exit "$status"
+"""
+
 [tasks.engine-survey]
 description = "List the tests that reach a real container engine (guard G1, DEVDESK-798, DEVDESK-799): the guard panics by default and the survey is opt-in; this task runs the whole suite once in survey mode, which is heavy, and prints each (test, operation, binary) outside a fakecli directory; never part of ci, check or test"
 shell = "bash -c"

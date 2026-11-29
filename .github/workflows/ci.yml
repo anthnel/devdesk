@@ -54,8 +54,13 @@ jobs:
         run: mise run build
 
   # Runs the whole suite under the race detector (`-race` covers what a plain
-  # `go test` does) on every pull request and every push to main. The 15 minute
+  # `go test` does) on every pull request and every push to main. The 20 minute
   # timeout turns a stuck test into a red check instead of a run that never ends.
+  # It was 15 minutes until DEVDESK-958: the job took 13 min 26 s after OC-45 and
+  # a pull request was cancelled at the limit, so the slowest tests were made
+  # cheaper and the limit was raised to leave room for the Compose batch. Lower it
+  # again once `mise run test-slow` and the summary of the "Test duration" step
+  # show the room is there. A run of more than 10 minutes raises a warning.
   # No `needs`: this job runs in parallel with `Lint and build`. Only Go and
   # kubeconform are installed through mise; the job receives no secret. The Go build and module
   # caches are restored on every run and saved only on a push to main, so pull
@@ -68,7 +73,7 @@ jobs:
   test:
     name: Test
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
         with:
@@ -92,11 +97,24 @@ jobs:
           key: ${{ runner.os }}-go-${{ steps.goenv.outputs.goversion }}-${{ hashFiles('**/go.sum') }}-race
           restore-keys: |
             ${{ runner.os }}-go-${{ steps.goenv.outputs.goversion }}-
+      - name: Note when the tests start
+        run: echo "TEST_STARTED=$(date +%s)" >> "$GITHUB_ENV"
       # GOFLAGS=-count=1 disables Go's test result cache: a warm build cache must
       # never report a package as "(cached)" and hide a real failure.
       - run: mise run test-race
         env:
           GOFLAGS: -count=1
+      # Non-blocking: shows how long the tests took, and warns past 10 minutes
+      # (DEVDESK-958). `mise run test-slow` says which tests weigh.
+      - name: Test duration
+        if: always()
+        run: |
+          [ -n "${TEST_STARTED:-}" ] || exit 0
+          seconds=$(( $(date +%s) - TEST_STARTED ))
+          echo "The test step took $((seconds / 60)) min $((seconds % 60)) s; the job limit is 20 min and also covers checkout, toolchain and cache steps (warning past 10 min of tests)" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$seconds" -gt 600 ]; then
+            echo "::warning title=Tests are slow::The test step took $((seconds / 60)) min $((seconds % 60)) s, past the 10 minute alert; run mise run test-slow to see which tests weigh (DEVDESK-958)"
+          fi
       # Proves the end-to-end kustomize tests ran: they skip silently without
       # kubeconform, so the step fails on any SKIP or on a missing PASS.
       - name: Real-kustomize tests are not skipped
