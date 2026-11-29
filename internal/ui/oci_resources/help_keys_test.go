@@ -150,8 +150,10 @@ func TestOCIHelpNamesNToLaunchAndGToPull(t *testing.T) {
 	if len(n) != 1 {
 		t.Fatalf("%d bindings for N (Images), want 1", len(n))
 	}
-	wantN := "Launch a container from the selected image — a launch that mounts a sensitive part of the host " +
-		"(the root, /etc, your home, ~/.ssh, ~/.devdesk, the engine socket) or that uses the host network asks first, Cancel by default"
+	wantN := "Ask what to do with the selected image. Run container opens the launch form — a launch that mounts a sensitive part of the host " +
+		"(the root, /etc, your home, ~/.ssh, ~/.devdesk, the engine socket) or that uses the host network asks first, Cancel by default. " +
+		"Add tag gives the image another name (a reference such as web:dev), as many as you like; a name another image already carries asks first, " +
+		"Cancel by default, and the image keeps its other names. Cancel or esc leaves everything as it was. Greyed on the placeholder row of a pull"
 	if n[0].Description != wantN {
 		t.Errorf("N (Images) = %q, want exactly %q", n[0].Description, wantN)
 	}

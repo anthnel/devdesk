@@ -3,6 +3,7 @@ package docker
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -483,14 +484,29 @@ func PullImageContext(ctx context.Context, imageName string) error {
 	return err
 }
 
-// TagImage gives the image source the name target. A verified pull fetches a
-// digest — never a tag, which could move between the check and the pull — and
-// then names it the way it was asked for (§3.82).
+// ErrInvalidTagArgument is returned by TagImage, before any argv is built, for a source or a
+// target that is empty or starts with a dash: it would read as an option. The error never holds
+// the value.
+var ErrInvalidTagArgument = errors.New("invalid tag argument: a source or a target cannot be empty or start with a dash")
+
+// TagImage gives the image source the name target: `tag <source> <target>`, bare. A verified pull
+// fetches a digest — never a tag, which could move between the check and the pull — and then
+// names it the way it was asked for (§3.82); the Images tab's Add tag runs it on an image ID
+// (OC-49). An argument that reads as a flag is refused before anything runs (the callers validate
+// the reference, but a function that takes two strings does not trust them), and an engine that
+// could not be asked is typed (OC-24), so a view says the fixed sentence of its class.
 func TagImage(source, target string) error {
+	if source == "" || target == "" || strings.HasPrefix(source, "-") || strings.HasPrefix(target, "-") {
+		return fmt.Errorf("%s: %w", cmdLabel("tag"), ErrInvalidTagArgument)
+	}
 	if err := engineAvailable(); err != nil {
 		return err
 	}
-	return mutate(cmdLabel("tag"), "tag", source, target)
+	err := mutate(cmdLabel("tag"), "tag", source, target)
+	if err != nil && ClassifyUnavailable(err) != UnavailabilityUnknown {
+		return readFailure(cmdLabel("tag"), err)
+	}
+	return err
 }
 
 // GetImageExposedPorts returns the container port specs declared by EXPOSE in an image.

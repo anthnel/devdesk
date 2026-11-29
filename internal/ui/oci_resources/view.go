@@ -33,7 +33,7 @@ func (m Model) modalView() string {
 // InEditMode returns true when a form, modal or filter is active
 func (m Model) InEditMode() bool {
 	return m.launchForm != nil || m.resourceForm != nil || m.registryForm != nil ||
-		m.networkInspectForm != nil || m.mountModal != nil ||
+		m.networkInspectForm != nil || m.mountModal != nil || m.tag != nil ||
 		m.confirmModal != nil || m.scanAllModal != nil ||
 		(m.activeTab == tabImages && m.imageTable.InEditMode()) ||
 		m.registryBrowser != nil
@@ -112,6 +112,11 @@ func (m Model) engineDownOfActiveTab() sharedcomponents.EngineDown {
 // for that tab's list (OC-24), then the selected image's own activity
 // composed with the running action or the batch progress. None has a timer.
 func (m Model) status() sharedcomponents.Status {
+	// The Add tag prompt: the error of the reference, or the note that the image has it
+	// already, ahead of everything the table behind it says.
+	if st, ok := m.tagStatus(); ok {
+		return st
+	}
 	// The Layers level is a screen of its own: its state is what the footer says.
 	if m.layers.open {
 		return m.layers.status()
@@ -433,6 +438,19 @@ func (m Model) GetShortcuts() shortcut.Shortcuts {
 			}
 		}
 	}
+	if m.tag != nil {
+		if m.tag.stage == tagStagePrompt {
+			return []shortcut.Shortcut{
+				{Key: "enter", Description: "Add tag"},
+				{Key: "esc", Description: "Cancel"},
+			}
+		}
+		return []shortcut.Shortcut{
+			{Key: "←→", Description: "Choose"},
+			{Key: "enter", Description: "Confirm"},
+			{Key: "esc", Description: "Cancel"},
+		}
+	}
 	if m.mountModal != nil {
 		// The modal answers to these keys only: no letter, y included, stands for a choice.
 		return []shortcut.Shortcut{
@@ -494,10 +512,9 @@ func (m Model) GetShortcuts() shortcut.Shortcuts {
 		// scanned, where they used to be replaced by a fake entry — a spinner
 		// and the word "scanning...", in the column that lists keys. The row's
 		// own Scanned cell already carries that spinner (Rule 139).
-		act := m.imageActions()
 		base = append(base,
 			shortcut.Shortcut{Key: "enter", Description: "Scan details", Disabled: !m.imageOpen().Enabled()},
-			shortcut.Shortcut{Key: keymap.New, Description: "Launch", Disabled: !act.Enabled()},
+			shortcut.Shortcut{Key: keymap.New, Description: "Launch or tag", Disabled: !m.imageNew().Enabled()},
 			shortcut.Shortcut{Key: keymap.Scan, Description: "Scan", Disabled: !m.imageScan().Enabled()},
 			shortcut.Shortcut{Key: keymap.Delete, Description: "Delete", Disabled: !m.imageDelete().Enabled()},
 			shortcut.Shortcut{Key: keymap.Jump, Description: "Go to containers", Disabled: !m.imageJump().Enabled()},
@@ -560,6 +577,10 @@ func (m Model) View() tea.View { return tea.NewView(m.Render()) }
 
 // Render renders the view (Rule 112: forms in viewport, modals centered)
 func (m Model) Render() string {
+	// Priority -2: the question N asks on an image, its prompt and its confirmation (OC-49)
+	if m.tag != nil {
+		return m.renderTag()
+	}
 	// Priority -1: the sensitive-mount modal, drawn instead of the form it sits over
 	if m.mountModal != nil {
 		return m.placeModal(m.mountModal.View())
@@ -658,7 +679,7 @@ func (m Model) GetHelpContent() help.Content {
 		KeyBindings: []help.KeyBinding{
 			{Key: "tab", Description: "Switch between Images, Networks, Volumes, and Registries tabs"},
 			{Key: "enter (Images)", Description: "View scan details for the selected image (loads from cache; falls back to scan if not yet scanned)"},
-			{Key: "N (Images)", Description: "Launch a container from the selected image — a launch that mounts a sensitive part of the host (the root, /etc, your home, ~/.ssh, ~/.devdesk, the engine socket) or that uses the host network asks first, Cancel by default"},
+			{Key: "N (Images)", Description: "Ask what to do with the selected image. Run container opens the launch form — a launch that mounts a sensitive part of the host (the root, /etc, your home, ~/.ssh, ~/.devdesk, the engine socket) or that uses the host network asks first, Cancel by default. Add tag gives the image another name (a reference such as web:dev), as many as you like; a name another image already carries asks first, Cancel by default, and the image keeps its other names. Cancel or esc leaves everything as it was. Greyed on the placeholder row of a pull"},
 			{Key: "S (Images)", Description: "Launch a scan for the selected image"},
 			{Key: "G (Images)", Description: "Update the selected image to what its Update column shows — the newer patch tag, or the same tag's new build — then remove the image it replaces. Refused while any container, running or stopped, was created from it; the footer names them"},
 			{Key: "A (Images)", Description: "Scan every image. The confirmation carries a checkbox to purge the cached results first — unchecked, only what has never been scanned is scanned"},

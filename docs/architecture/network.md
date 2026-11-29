@@ -1470,6 +1470,34 @@ OC-39 for volumes, from the same usage snapshot (OC-25: one `ps -a -q --no-trunc
   **The format is not recorded**: no `image inspect` exchange of a whole document is versioned (docker 29.10.1 and 28.5.2, podman 6.2.1 and 5.8.11); the documents of the tests are hand-written and marked NOT RECORDED (`internal/docker/image_inspect_test.go`), the
   same gap as `image history` (DEVDESK-962): the scenario `images/inspect` is to be recorded, and where docker and podman put `ContainerConfig` and `History` is to be confirmed by it.
 
+### `N` on an image: Run container or Add tag (OC-49, DEVDESK-860)
+
+- **The question** (`internal/ui/oci_resources/image_tag.go`). `N` on the Images tab opens a `ChoiceModal` (`.Safe()`, `docs/architecture/ui-components.md`) with `Run container`, `Add tag` and Cancel, the focus on `Run container` (`N`
+  then `enter` is the launch form as before, which a destructive modal's Cancel default would have changed). `Update` asks the engine nothing. The modal counts in `InEditMode()`, the header announces `←→ enter esc`, and the image is
+  **frozen** (`tagFlow.image`, a copy) when `N` is pressed: a list that arrives while the question, the prompt or the confirmation is open changes nothing about what is run or tagged. `N` has one availability for the header and the handler
+  (`imageNew`, Rule 130): no row `No image selected`, an image being scanned `reasonImageScanned`, and the placeholder row of a pull (no ID yet) `reasonImagePulling` (Run container used to open on it; it is greyed as a whole now). The key
+  set of the tab is unchanged, only the description of `N` (`Launch or tag`). The image name is drawn through `components.Printable`. The `ChoiceModalPickedMsg` of this flow and the one of a held launch (OC-20, OC-21) are told apart by
+  `m.tag != nil` (`routeChoicePicked`, `routeChoiceCancelled`): the two never coexist, since Run container closes the flow before the form opens.
+- **The prompt.** `Add tag` opens a one-field prompt (a `textinput`, empty, named after the image) that holds the keyboard: a letter that is a shortcut is text (`web:NDSGJPA`, Rule 111), a paste goes to the field, `esc` closes it, `enter` submits.
+  The rule is `imagepull.ValidateReference` and nothing else, plus one fixed sentence (`A tag cannot hold a digest`: `ValidateReference` accepts `repo@sha256:...` for a pull, a tag cannot be one). An invalid value underlines the field
+  (`theme.StyleInvalidField` through `InvalidMarks`, Rule 140), says the sentence in the footer at level Error **derived on every frame** (`tagStatus`, no timer; `Validation` revalidates after each edit), keeps the prompt open and asks the engine
+  nothing.
+- **The argv.** A valid reference runs ONE `tag <image ID> <reference as typed>` (`docker.TagImage`, in a Cmd, the ID being the frozen row's), then the usual `image ls` read. The table shows the alias as another row of the same ID. A success is
+  silent (OC-34: creations are), a failure is a fixed sentence at level Error: the class of an engine that cannot be asked (`docker.UnavailableMessage`, OC-24), `Failed to add the tag — check logs` otherwise, no word of the engine (the log gets `docker.LogText`).
+  Nothing is retried and the prompt is closed when the answer comes: the user presses `N` again. An image with several names, `<none>:<none>` and `orphan:<none>` are taggable; the source is always the ID, never a name.
+- **`docker.TagImage(source, target)`** refuses a source or a target that is empty or starts with a dash (`ErrInvalidTagArgument`, never holding the value) before any argv is built, and types its failures with `readFailure` when
+  `ClassifyUnavailable` recognizes them (`*UnavailableError` in the chain); another failure keeps its text, with no `UnavailableError`. The verified pull's `imagepull.Deps.Tag` uses the same function (`tag <repo>@<digest> <ref>`).
+- **Overwrite.** A reference another image already carries opens a second `ChoiceModal` (`Replace tag`, `Move tag`, Cancel by default: `enter` alone does not tag, `esc` neither, and either closes the prompt too, nothing was tagged); the
+  same image already carrying it says `This image already has this tag` at level Info (derived while the prompt is open, dropped by the next edit), opens no modal and asks the engine nothing. The check reads the list in memory
+  (`tagCarriers`), never the engine, so it is as fresh as the last refresh: a tag taken in the meantime is moved by the engine without a question. Both spellings go through **one** helper, `canonicalReference`: `:latest` when no tag is
+  written (the port of a registry host is not a tag: `localhost:5000/web` is `:latest`), the host in lower case, and `docker.io/library/<x>`, `docker.io/<x>` and `library/<x>` read as `<x>` (Podman lists `docker.io/library/nginx`). A row with
+  no repository or no tag (`<none>`) carries no tag, so `orphan` is free while `orphan:<none>` exists. **Limits:** other spellings of Docker Hub (`index.docker.io`, `registry-1.docker.io`) are not folded (the engine decides, and moves
+  the tag without a question); the list holds the names as the engine prints them, so an image whose repository the engine shows differently from how it resolves it is not matched.
+- **The answer** is `ImageTagCompleteMsg`, routed by `routeAnswer(ViewOCIResources, ...)` in `internal/app/app.go` (DEVDESK-953, `internal/app/image_tag_routing_test.go`): the view hears it wherever the user is (a failure is said, a success
+  reads the list again; a view that comes back runs `Init`, which reads it too) and no modal can open from it.
+- **Tests.** `internal/docker/image_tag_test.go` (argv on both engines, the dash refusal, the typed failures), `internal/ui/oci_resources/image_tag_test.go` and `image_tag_reference_test.go` (the flow with `fakecli` on both engines, the exact
+  journal, the overwrite table, the canonical form).
+
 ### `K` per state — `lifecycleActions` (OC-29, DEVDESK-827; DEVDESK-952)
 
 `K` in `:containers` offers the actions that have a meaning for the state of the selected row, and says why when it offers none

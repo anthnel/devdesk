@@ -20,6 +20,7 @@ func (m *Model) resize(width, height int) {
 		m.launchForm.SetWidth(width - 2)
 		m.launchForm.SetHeight(height)
 	}
+	m.resizeTag(width)
 	if m.mountPending != nil {
 		// Wrapped again for the new width; the focus is back on Cancel, the safe side.
 		m.mountModal = newMountModal(m.mountPending, width)

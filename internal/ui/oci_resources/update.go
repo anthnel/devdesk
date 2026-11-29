@@ -183,10 +183,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleResourceFormSubmit(msg)
 
 	case sharedcomponents.ChoiceModalPickedMsg:
-		return m.handleMountChoicePicked()
+		return m.routeChoicePicked(msg)
 
 	case sharedcomponents.ChoiceModalCancelledMsg:
-		return m.handleMountChoiceCancelled()
+		return m.routeChoiceCancelled()
+
+	case ImageTagCompleteMsg:
+		return m.handleImageTagComplete(msg)
 
 	case sharedcomponents.ConfirmModalYesMsg:
 		return m.handleConfirmYes()
@@ -280,6 +283,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 // delegateUpdate forwards unhandled messages to the active form or table
 func (m Model) delegateUpdate(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if m.tag != nil {
+		// The prompt's cursor blinks; the modals have nothing to hear.
+		if m.tag.stage == tagStagePrompt {
+			var cmd tea.Cmd
+			m.tag.input, cmd = m.tag.input.Update(msg)
+			return m, cmd
+		}
+		return m, nil
+	}
 	if m.registryBrowser != nil {
 		var cmd tea.Cmd
 		m.registryBrowser, cmd = m.registryBrowser.Update(msg)
@@ -334,6 +346,10 @@ func (m Model) delegateUpdate(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 // handleKeyMsg processes keyboard input with priority chain
 func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	// Priority -2: the question N asks on an image, and what follows it (OC-49)
+	if m.tag != nil {
+		return m.handleTagKey(msg)
+	}
 	// Priority -1: the sensitive-mount modal sits over the launch form and has the keyboard
 	if m.mountModal != nil {
 		var cmd tea.Cmd
@@ -397,6 +413,10 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 func (m Model) handlePaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	switch {
+	case m.tag != nil: // the prompt takes a paste as text, the modals drop it
+		if m.tag.stage == tagStagePrompt {
+			cmd = m.tag.edit(msg)
+		}
 	case m.mountModal != nil: // a modal drops a paste
 	case m.registryBrowser != nil:
 		m.registryBrowser, cmd = m.registryBrowser.Update(msg)

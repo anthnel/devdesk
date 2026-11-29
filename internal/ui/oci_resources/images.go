@@ -13,16 +13,6 @@ import (
 	sharedcomponents "github.com/anthnel/devdesk/internal/ui/components"
 )
 
-// openLaunchForm fetches exposed ports then opens the launch form
-func (m Model) openLaunchForm() (tea.Model, tea.Cmd) {
-	img := m.getSelectedImage()
-	if img == nil {
-		return m, nil
-	}
-	name := img.Name()
-	return m, fetchImageExposedPortsCmd(name)
-}
-
 // getSelectedImage returns the selected image or nil.
 //
 // The cursor is resolved against the very slice the rows were built from, so it

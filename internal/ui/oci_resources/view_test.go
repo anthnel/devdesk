@@ -126,9 +126,12 @@ func TestTableCellsCarryNoEscapeSequences(t *testing.T) {
 // Rule 112: forms take the whole viewport; only confirmations are modals.
 func TestFormsReplaceTheViewAndModalsOverlayIt(t *testing.T) {
 	t.Run("a form replaces the table", func(t *testing.T) {
-		m := feed(t, loadedModel(t), testutil.Key(keymap.New))
+		// N asks first (OC-49): Run container is the focused button, and the form opens
+		// once the engine answered the exposed ports.
+		m := feed(t, loadedModel(t), testutil.Key(keymap.New), testutil.Key("enter"))
+		m = feed(t, m, ImageExposedPortsMsg{ImageName: "api:v1"})
 		if m.launchForm == nil {
-			t.Skip("ctrl+e did not open the launch form")
+			t.Fatal("N, then Run container, opened no launch form")
 		}
 
 		if view := m.Render(); strings.Contains(view, "cache:v2") {

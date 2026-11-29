@@ -37,6 +37,13 @@ resource action, and there are no vim-style `hjkl` aliases.
 
 `Q` and `Z` are the only free letters left.
 
+`N` on the OCI Images tab asks first: **Run container** opens the launch form,
+**Add tag** gives the image another name (a reference such as `web:dev`, the
+same as `docker tag`), and Cancel or `esc` does nothing. Run container has the
+focus, so `N` then `enter` opens the launch form as `N` alone used to. A name
+another image already carries asks for a confirmation (Cancel by default)
+before it moves.
+
 Three declared exceptions to "uppercase for actions": `o` (open the resolved
 CI pipeline, security/results/CI tab only), `ctrl+y` (copy the `docker run`
 command, OCI launch form) and `ctrl+o` (write a fix to disk, security
