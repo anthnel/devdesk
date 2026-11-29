@@ -212,6 +212,13 @@ func (e *engineError) Error() string { return e.Label + " failed: " + e.Output }
 
 func (e *engineError) Unwrap() error { return e.Err }
 
+// LogText is the label and the redacted first line of what the engine printed: a log line
+// never carries the whole output, which can run to many lines and name a registry URL with
+// a credential (OC-48 review).
+func (e *engineError) LogText() string {
+	return e.Label + " failed: " + redactCause(firstLine(e.Output))
+}
+
 // prune runs a prune subcommand and returns its trimmed report.
 func prune(label string, args ...string) (string, error) {
 	output, err := dockerCombined(args...)

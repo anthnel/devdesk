@@ -65,7 +65,7 @@ func (a *App) routePullComplete(msg ociresources.RegistryPullCompleteMsg) (tea.M
 	if after == before || text == "" {
 		return a, cmd
 	}
-	return a, tea.Batch(cmd, components.PostFooter(level, text))
+	return a, tea.Batch(cmd, components.PostFooter(level, components.Printable(text)))
 }
 
 // ociFooterNotice reads the footer message of the OCI view, zero when it is not built.

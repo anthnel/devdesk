@@ -124,10 +124,10 @@ func TestAPinnedReferenceIsNeitherResolvedNorRetagged(t *testing.T) {
 	v, e := &verifier{verdict: trust.Verified}, &engine{}
 	d := deps(v, e, userKeyRule)
 	d.Digest = func(string) (string, error) { t.Error("a pinned reference was resolved"); return "", nil }
-	if _, err := Pull(context.Background(), "registry.corp.example/app@sha256:abc", d); err != nil {
+	if _, err := Pull(context.Background(), "registry.corp.example/app@"+digest, d); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(e.calls, []string{"pull registry.corp.example/app@sha256:abc"}) {
+	if !slices.Equal(e.calls, []string{"pull registry.corp.example/app@" + digest}) {
 		t.Errorf("calls %q", e.calls)
 	}
 }
@@ -215,5 +215,37 @@ func TestReplacingContinuesTheReplacedImage(t *testing.T) {
 	}
 	if got := d.Replacing("").Current("node:20.11.4"); got != "" {
 		t.Errorf("a local build replaced: current = %q, want the target's own", got)
+	}
+}
+
+// Every pull is judged on the shape of its reference, whichever path asked (the browser, G,
+// an agent, `:pull`): nothing reaches the engine, cosign or the registry for a refused one.
+func TestAPullOfAMalformedReferenceNeverStarts(t *testing.T) {
+	for _, ref := range []string{"", "--all-tags", "nginx 1.27", "user:secret@registry.corp.example/app:1", "nginx\x1b[2J"} {
+		v, e := &verifier{verdict: trust.Verified}, &engine{}
+		digested := false
+		d := deps(v, e, userKeyRule)
+		d.Digest = func(string) (string, error) { digested = true; return "sha256:new", nil }
+		_, err := Pull(context.Background(), ref, d)
+		if !errors.Is(err, ErrInvalidReference) {
+			t.Errorf("Pull(%q) err = %v, want ErrInvalidReference", ref, err)
+		}
+		if len(e.calls) != 0 || len(v.asked) != 0 || digested {
+			t.Errorf("Pull(%q) went on: engine %q, verified %q, digest asked %v", ref, e.calls, v.asked, digested)
+		}
+	}
+}
+
+// The host of a reference is case-insensitive and a rule's pattern is not: the same image
+// spelled with another case of the host meets the same rule (a block does not slip away).
+func TestAHostInAnyCaseMeetsTheSameRule(t *testing.T) {
+	v, e := &verifier{verdict: trust.Unsigned}, &engine{}
+	_, err := Pull(context.Background(), "REGISTRY.Corp.Example/app:1.2", deps(v, e, userKeyRule))
+	var blocked *BlockedError
+	if !errors.As(err, &blocked) {
+		t.Fatalf("err = %v, want the refusal of the rule written for registry.corp.example", err)
+	}
+	if len(e.calls) != 0 {
+		t.Errorf("a refused pull ran: %q", e.calls)
 	}
 }

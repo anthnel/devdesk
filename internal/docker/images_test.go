@@ -528,3 +528,29 @@ func (r *cancelAfterFirst) Run(cmd dockerCmd) ([]byte, error) {
 }
 
 func (*cancelAfterFirst) Build(...string) *exec.Cmd { return nil }
+
+// A pull `K` stopped says so (errors.Is the context's error), so a view can tell a
+// cancellation from a failure; the engine's own error stays in the chain (OC-48).
+func TestAPullTheContextStoppedIsACancellation(t *testing.T) {
+	s := stub(t, &stubRunner{err: map[string]error{"pull": errors.New("signal: killed")}})
+	_ = s
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	err := PullImageContext(ctx, "api:v1")
+
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v, want it to be context.Canceled", err)
+	}
+}
+
+// Without a stopped context a failed pull is just the engine's failure.
+func TestAFailedPullIsNotACancellation(t *testing.T) {
+	stub(t, &stubRunner{err: map[string]error{"pull": errors.New("exit status 1")}})
+
+	err := PullImageContext(context.Background(), "api:v1")
+
+	if err == nil || errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v, want a plain failure", err)
+	}
+}

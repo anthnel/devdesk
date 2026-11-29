@@ -43,7 +43,14 @@ func (e *BlockedError) Error() string { return e.Result.Reason() }
 // Pull verifies, then pulls. The Result says what the check found; a Warn is
 // carried there, for the caller to show. An error is either a *BlockedError or
 // the engine's own failure.
+//
+// The shape of the reference is judged first (ValidateReference), whoever asks: this is the
+// one place every pull passes, so a name that reads as an option, holds a credential before an @
+// or a control character never reaches cosign, a log line or the engine's argv.
 func Pull(ctx context.Context, ref string, d Deps) (trust.Result, error) {
+	if err := ValidateReference(ref); err != nil {
+		return trust.Result{}, err
+	}
 	if !d.Enabled {
 		return trust.Result{}, d.Pull(ctx, ref)
 	}

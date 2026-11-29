@@ -81,6 +81,7 @@ Press `ctrl+p` (or `:`, outside a text field) to open the command palette:
 | `ctx -`           |              | Back to the previous context    |
 | `ctx new <name>`  |              | Create a context and switch     |
 | `context list`    |              | List available contexts         |
+| `pull <image>`    |              | Pull an image, signature checked |
 | `quit`            | `q`          | Exit                             |
 
 There is one spelling per command — see `docs/architecture/app-shell.md` if

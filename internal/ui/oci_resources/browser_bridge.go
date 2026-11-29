@@ -1,6 +1,7 @@
 package ociresources
 
 import (
+	"context"
 	"errors"
 	"log"
 	"time"
@@ -99,6 +100,9 @@ func (m Model) handleMultiRegistryTagsMeta(msg MultiRegistryTagsMetaMsg) (tea.Mo
 // already being pulled. The router says it too, for `:pull` (OC-48).
 const PullInProgressText = "Pull already in progress"
 
+// PullCancelledText is the footer Info of a pull `K` stopped.
+const PullCancelledText = "Pull cancelled"
+
 // FooterNotice is the message this view's footer holds, with its identity: the router reads
 // it after the end of a pull to say it where the user is when this view is not on screen
 // (OC-48). A new message has a new id, so a stale one is told apart from the end of the pull.
@@ -141,22 +145,28 @@ func (m Model) handleRegistryPullComplete(msg RegistryPullCompleteMsg) (tea.Mode
 	if msg.Replaces != "" {
 		return m.handleImageUpdated(msg)
 	}
-	if isBlocked(msg.Err) {
+	name := sharedcomponents.Printable(msg.ImageName)
+	switch {
+	case isBlocked(msg.Err):
 		log.Printf("ERROR [oci_resources] pull %s refused: %v", msg.ImageName, msg.Err)
-		return m, m.footer.Error("Pull of " + msg.ImageName + " refused: " + msg.Err.Error())
+		return m, m.footer.Error("Pull of " + name + " refused: " + sharedcomponents.Printable(msg.Err.Error()))
+	case errors.Is(msg.Err, context.Canceled):
+		// `K` stopped it: the user asked for this, it is not a failure to show in red.
+		log.Printf("INFO [oci_resources] pull %s cancelled", msg.ImageName)
+		return m, m.footer.Info(PullCancelledText)
 	}
 	if message, ok := docker.UnavailableMessage(msg.Err); ok {
 		log.Printf("ERROR [oci_resources] pull %s: %s", msg.ImageName, docker.LogText(msg.Err))
 		return m, m.footer.Error(message)
 	}
 	if msg.Err != nil {
-		log.Printf("ERROR [oci_resources] pull %s: %v", msg.ImageName, msg.Err)
+		log.Printf("ERROR [oci_resources] pull %s: %s", msg.ImageName, docker.LogText(msg.Err))
 		return m, m.footer.Error("Pull failed — check logs")
 	}
 	if msg.Check.Decision == trust.Warn {
-		return m, tea.Batch(fetchImages(), m.footer.Warn("Pulled "+msg.ImageName+" — "+msg.Check.Reason()))
+		return m, tea.Batch(fetchImages(), m.footer.Warn("Pulled "+name+" — "+msg.Check.Reason()))
 	}
-	return m, tea.Batch(fetchImages(), m.footer.Info("Image pulled: "+msg.ImageName))
+	return m, tea.Batch(fetchImages(), m.footer.Info("Image pulled: "+name))
 }
 
 // handleRegistryTagDirectScan starts a direct remote Trivy scan without pulling the image.

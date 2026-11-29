@@ -470,6 +470,11 @@ func PullImageContext(ctx context.Context, imageName string) error {
 		return err
 	}
 	err := mutateContext(ctx, cmdLabel("pull"), "pull", imageName)
+	// A pull the context stopped (`K`) fails with the engine's "signal: killed"; say whose
+	// decision it was, so a view can tell a cancellation from a failure.
+	if err != nil && ctx.Err() != nil {
+		return fmt.Errorf("%w: %w", ctx.Err(), err)
+	}
 	// An engine that could not be asked is typed (OC-24), so the view says the fixed
 	// sentence of its class; any other failure keeps its text (OC-48).
 	if err != nil && ClassifyUnavailable(err) != UnavailabilityUnknown {
