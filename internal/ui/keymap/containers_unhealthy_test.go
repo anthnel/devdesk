@@ -33,7 +33,7 @@ func TestContainersDeclaresTheUnhealthyFilterKey(t *testing.T) {
 // `u` is the UDP filter of the ports tab and the unhealthy filter of Containers: a toggle changes
 // nothing, so one letter serves both surfaces without contradiction (the same argument as `l`).
 // Declaring it for Containers must not take it from netdiag, and must not spread it to a surface
-// that does not use it.
+// that does not use it: the Images tab of the OCI view uses it for unused images (OC-40).
 func TestTheUnhealthyKeyIsDeclaredWhereItIsUsedAndNowhereElse(t *testing.T) {
 	var declaring []string
 	for _, surface := range LocalToggles() {
@@ -42,7 +42,7 @@ func TestTheUnhealthyKeyIsDeclaredWhereItIsUsedAndNowhereElse(t *testing.T) {
 		}
 	}
 	slices.Sort(declaring)
-	if want := []string{"containers", "netdiag/ports"}; !slices.Equal(declaring, want) {
+	if want := []string{"containers", "netdiag/ports", "oci/images"}; !slices.Equal(declaring, want) {
 		t.Errorf("`u` is declared by %v, want exactly %v", declaring, want)
 	}
 	if IsAction("u") {

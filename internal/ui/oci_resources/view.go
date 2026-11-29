@@ -350,6 +350,9 @@ func (m Model) GetHeaderInfo(_ string) []shortcut.HeaderInfo {
 		if sig, ok := m.signatureHeader(); ok {
 			infos = append(infos, sig)
 		}
+		if rec, ok := m.reclaimableHeader(); ok {
+			infos = append(infos, rec)
+		}
 		return infos
 	}
 }
@@ -484,6 +487,7 @@ func (m Model) GetShortcuts() shortcut.Shortcuts {
 			shortcut.Shortcut{Key: ".", Description: "Sort"},
 			shortcut.Shortcut{Key: "/", Description: "Filter"},
 		)
+		base = append(base, imageFilterShortcuts()...)
 	case tabNetworks:
 		base = append(base,
 			shortcut.Shortcut{Key: "enter", Description: "Inspect"},
@@ -633,6 +637,9 @@ func (m Model) GetHelpContent() help.Content {
 			{Key: "A (Images)", Description: "Scan every image. The confirmation carries a checkbox to purge the cached results first — unchecked, only what has never been scanned is scanned"},
 			{Key: keymap.Delete + " (Images, Networks, Volumes)", Description: "Delete the selected image, network or volume, with a confirmation that names it and removes exactly it, never forced. When a container uses it, stopped ones included, the key is greyed and the footer names the containers (Cannot delete nginx:1.27: used by api, web — delete them first); that is known from a snapshot read with the lists, so pressing it asks the engine nothing. When the removal worked the footer says Deleted 'name'. If the snapshot could not be read the key stays active and the engine's own refusal is reported. A network is checked again just before it is removed, because the engine does not refuse a network a stopped container is attached to"},
 			{Key: keymap.Jump + " (Images)", Description: "Open the Containers view on the containers created from the selected image, stopped ones included (the Used column counts them). It is read from the snapshot taken with the lists, so pressing it asks the engine nothing: when no container uses the image the footer says so and the view stays; when the snapshot could not be read the footer says so, never that nobody uses the image. z in the Containers view ends the filter"},
+			{Key: "u (Images)", Description: "Toggle the unused images: those no container, stopped ones included, was created from, read from the snapshot taken with the lists, so it asks the engine nothing. Cumulative with d (either one shows). With no snapshot (not read yet, or the last read failed) it shows no image and the footer says so, since nothing is known to be unused"},
+			{Key: "d (Images)", Description: "Toggle the dangling images: those with no repository and no tag, used or not. Cumulative with u"},
+			{Key: "z (Images)", Description: "Reset the filters: turns u and d off and drops the search"},
 			{Key: keymap.Prune + " (Images)", Description: "Remove the dangling images (no tag). The engine is asked which containers were created from each (if it cannot say, nothing is removed) and those are left out; the confirmation lists the rest and removes exactly those, one by one, never forced, so an image that gets used meanwhile is reported as not removed; the footer then says what went (`Removed 2 images (up to 150.3 MB)`, the size being an upper bound of the space the removed images held); nothing to remove says `Nothing to prune` and opens no confirmation"},
 			{Key: keymap.Prune + " (Networks)", Description: "Prune all unused networks (with confirmation)"},
 			{Key: keymap.Prune + " (Volumes)", Description: "Remove the volumes no container uses, stopped containers included. The engine is asked which containers use which volume first (if it cannot say, nothing is removed); the confirmation lists the volumes, marks an anonymous one (64 hexadecimal digits) by its first 12 digits and `(anonymous)`, says `Their data cannot be recovered.`, and removes exactly those by their full names, one by one, never forced; the footer says what went (`Removed 3 volumes`), or `Nothing to prune`"},
@@ -671,6 +678,7 @@ func (m Model) GetHelpContent() help.Content {
 				Title: "Images Tab",
 				Body: "Shows all local " + engTitle + " images with disk usage, content size, and CVE scan results.\n" +
 					"Used: how many containers, stopped ones included, were created from the image; a dash means the engine could not say yet, which is not a zero. Created: how long ago the image was built; a dash when the engine gave no date. Both are the first columns dropped on a narrow terminal. A row with no name or tag (<none>) is dimmed. Press J to see the containers of the selected image.\n" +
+					"While u or d is on, the header adds Reclaimable: the content size of the unused images shown, each counted once. It is an upper bound, since layers are shared with images that stay, so removing them may free less; it is absent when the usage is unknown or when the size of a counted image could not be read, and 0 B when nothing shown is unused.\n" +
 					"Update: an arrow when the image's registry has something newer — a later patch tag on the same line (node:20.11.1 → 20.11.4), or new content behind the same tag (the arrow alone — a new build: latest, a codename, or a tag rebuilt in place). Only pulled images are asked; the registries are asked in the background when the list loads, and each answer is kept 6 hours. G updates it: it pulls the newer image and removes the one it replaces, and refuses while any container — running or stopped — uses that image, naming them in the footer. A pull done any other way clears the arrow too. Otherwise the cell says why there is none, with an icon: a check mark (up to date), an hourglass (the registry has not answered yet), a question mark in a circle (it did not answer — see the logs), a hammer (built or loaded here, never sent to a registry).\n" +
 					"Sig: the signature of the content you have — the digest the image was pulled under — checked against your rules (~/.devdesk/trust.yaml) and the built-in ones, in the background when the list loads. A check mark is a proven signature; a dash, no rule covers the image (nothing is asked then); a hammer, built or loaded here, with no published signature to check; an hourglass, a check still running. A red cross is an unexpected identity, or no signature where a rule asks for one; an orange sign, a check that could not run. The column only informs: G is verified when it runs, whatever the cell says.\n" +
 					"With the Misconfiguration category on, a CFG column counts what Trivy found in the Dockerfile instructions baked into the layers, coloured by the worst severity among them; a dash means no misconfiguration stage read the image, which is not a zero.\n" +

@@ -1205,6 +1205,25 @@ at the end of that part.
   of the other tag too. The join is on the names the usage holds (the container name from the inspect, without docker's leading `/`): a container renamed between the usage read and the jump
   is not shown, and one created since is not either; the next `J` reads the newer snapshot (the usage is read every 10 s). No end-to-end test from the key to the router.
 
+### The Images tab filters the unused and the dangling images and says what the unused ones hold (OC-40, DEVDESK-851)
+
+- **Two tokens, `u` and `d`, and `z`** (`internal/ui/oci_resources/images_filter.go`). The Images `datatable` declares two `FilterToken`s, `unused` then `dangling` (`imageTokens`), with
+  `matchImageTokens` as `TokenMatch`: OR between the tokens that are on, **every image when none is** (no default state, unlike Containers). They are local toggles, declared in
+  `keymap.localToggles` as the surface `oci/images` (`ui/oci_resources/`, keys `u d z`); the registry browser keeps its own longer prefix and its one `r`. They are handled in `handleImagesKeyMsg` only,
+  so in the search field (`/`) they are text and on the other tabs they do nothing (`U` of Registries is uppercase). Each toggle takes the cursor to the top; `z` turns both off, drops the search and goes to the top.
+  The bar names the token that is on (Rule 136). The set of keys in the header is the same in every state: `u`, `d` and `z` are never greyed, a toggle needs no row and no usage (Rule 130).
+- **Unused** is `imageRow.isUnused()`: `UsedKnown && Used == 0`, read from the rows, so from the usage snapshot of OC-25 and OC-39 (stopped containers count as users), never from `Image.Containers`.
+  An unknown usage (never read, the last read failed, an image of a container could not be read) never makes an image unused (fail closed), and a failed read empties `u`. **Dangling** is `isDangling`
+  (`<none>:<none>`), whatever the usage says; `d` works with no snapshot. The placeholder row of a pull (no ID) is neither. Rows are rebuilt by every list refresh and every usage answer, which re-applies the tokens.
+  No engine call is added (`TestTheTokensAskTheEngineForNothing`).
+- **`u` with no usage** turns the token on, shows no row (the table stays a table, Rule 139) and says `Container usage is not available yet` at level Warn (`usageNotAvailable`, the sentence of `J`); the usage
+  counts as unknown when images are listed and none has a known count. With a usage, `u` says nothing; `d` never warns.
+- **`Reclaimable <size>`** is a header field (`reclaimableHeader`), only on the Images tab and only while a token is on: the sum of `Image.Size` (the content size, the figure `P` adds up in OC-27) of the
+  unused images among the **visible** rows, each image ID counted once (so it follows `d` alone, the search and the tokens together). It is an **upper bound**: the layers a removed image shares with one that stays
+  are not freed, and `Image.Size` is not what the engine frees (`docs/measurements/2026-11-28-image-size-vs-freed.md`). It is absent when the usage is unknown and when the size of a counted image is not above zero
+  (the rule of `prunedUpTo`: a sum with a missing term would say too little), and says `0 B` when the usage is known and nothing shown is unused.
+- **Not delivered / limits.** The shortcut carries no on/off state; the bar says it. The two tokens are not offered on the registry browser. No end-to-end test from the key to the router.
+
 ### `K` per state — `lifecycleActions` (OC-29, DEVDESK-827; DEVDESK-952)
 
 `K` in `:containers` offers the actions that have a meaning for the state of the selected row, and says why when it offers none
