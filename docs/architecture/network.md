@@ -1181,6 +1181,11 @@ the engine reports (the `com.docker.compose.*` labels), never a file. Two halves
     from a scan of a directory (`runBuildContextStage`, whenever the Misconfiguration category is on, and it acts only when a Dockerfile sits at the root), never from an action on a container project.
   To add an exception: key = file + function, `Sites` = the exact count, a reason a reviewer can disagree with; to remove one: delete the
   entry. The list is a debt register and does not grow for convenience.
+  The engine's `ps` template holds the NAME of the label `com.docker.compose.project` (`engine.psProjectLabel`, OC-51: the Project column reads
+  the label the engine reports, never a file). It is not a site of the static half (it is neither a Compose file name nor an argv word: the
+  constant is one long word) and the canary's argv check lets exactly that substring through in the value of `--format` of an argv that
+  starts with `ps` (`composeArgvWord`, `TestNoEngineArgvHoldsComposeExceptTheProjectLabelOfPs`); any other `compose` there, in another
+  subcommand (`inspect`), in a `--filter`, or `io.podman.compose.project`, still fails.
   `composeMustSee` (eight synthetic sources) fails the test when the detector stops seeing what it must (the module itself may have no
   site left, so that proof is on sources in memory); `TestAComposeReadAddedElsewhereFailsTheGuard`, `TestComposeDetectorOnSources` and
   `TestComposeJudgement` show it fails on a read or a launch added anywhere else.
@@ -3544,8 +3549,9 @@ The `Health` column and the `u` filter read one fact, `Container.Facts.Health`
 (`docker.Health`: `HealthNone`, `HealthHealthy`, `HealthStarting`,
 `HealthUnhealthy`; `String()` gives `healthy`, `starting`, `unhealthy` and "" for
 none), which `ParseStatus` fills from the `Status` text the existing `ps` already
-returns. **No engine call is added and the `ps` template does not change**
-(`TestThePSTemplateIsUnchangedByTheHealthColumn`,
+returns. **No engine call is added and the `ps` template does not change** for it
+(it only gained an eighth field after the seven, for the Compose project, OC-51;
+`TestThePSTemplateIsUnchangedByTheHealthColumn`,
 `TestTheHealthColumnComesFromTheOneRecordedPS`). The views read the Facts and
 never the `Status` text.
 
@@ -3571,6 +3577,59 @@ never the `Status` text.
   stated health: `Running since 3 hr ago — unhealthy`. The story writes
   `Running 3 hr ago — unhealthy`; the sentence of the view has said `Running since`
   since DEVDESK-152 and is not reworded (D193).
+
+### The Compose project of a container (OC-51, DEVDESK-866)
+
+The `Project` column of Containers shows the value of the label `com.docker.compose.project`, read out of
+the one `ps` DevDesk already runs: **no `inspect` per container, no `compose` command, no file read** (no
+`.env`, no `compose.yaml`; OC-50's guard G9 holds the source side, `TestShowingTheProjectColumnReadsNoFile`
+the view's). The value is `Container.Project` (`""` for no label or an empty one, case kept, the text as the
+container carries it, not cleaned: the view passes it through `components.Printable`, in the cell and in the
+search text), and it is never part of an argv (`TestAProjectNameIsNeverPartOfAnArgv`).
+
+- **The template.** `engine.Templates.PS` has an **eighth and last field** after the seven it had: the label
+  written through `json`, so a value holding a tab or a newline cannot add a field or forge a row
+  (`TestAHostileProjectNeitherShiftsNorForgesARow`). Docker: `{{json (.Label "com.docker.compose.project")}}`.
+  Podman: `{{json (index .Labels "com.docker.compose.project")}}`, because `.Label` is not documented for
+  `podman ps` (`.Labels` is the map, and an absent key is an empty string). **The Podman template was NOT
+  measured** (to be confirmed on the test VMs, DEVDESK-969). The parser (`parseContainers`, `SplitN(line, "\t", 8)`)
+  decodes the field as a JSON string; anything else (an unquoted word, a number, an object, an unterminated
+  string) is `""`, never the raw text. An output of seven or four fields (an older engine, the versioned
+  fixtures) still parses, with no project. `PSState` is unchanged.
+- **Bounds.** A label is the container's text, and an image can carry one of several MiB that the view would
+  print-sanitize, lower-case and compare at every render, sort and keystroke. `parseProject` refuses a raw field
+  over 4 KiB (`maxProjectField`) before decoding it (no project, the row stays) and cuts a decoded value to
+  256 bytes (`maxProjectBytes`) without splitting a rune, with no marker; the cell, `Search` and `Less` only
+  see the bounded value (`containers_project_bounds_test.go`: 1 MiB, exactly 256, 3-byte runes cut at 255).
+  The fallback below is not taken when the context of the call is done (`ctx.Err() != nil`): one call, no second.
+- **The label.** Only `com.docker.compose.project` is read: it is present on every container with both
+  Compose providers under Podman 6.2.1 and 5.8.11, whereas `io.podman.compose.project` is absent with
+  `docker-compose` (`docs/measurements/2026-11-27-compose-providers.md`). A test fails on a template that names
+  the other one. A container recreated by hand with no label has no project; one run by a tool that sets no
+  Compose label has none either.
+- **A fallback.** An engine that refuses the placeholder fails the whole `ps`, which would empty the view.
+  `ListContainersContext` therefore asks once more with the seven-field template
+  (`Templates.PSWithoutProject()`, the template without its project field, with or without `--all`) when the
+  first call fails for a reason that is **not** an unavailability (`ClassifyUnavailable` unknown): the list comes
+  back with no project and no error. An engine that cannot be asked (`*UnavailableError`) is asked once; both
+  calls failing returns the error of the second, labelled `<engine> ps failed`. Cost: while an engine refuses the
+  field, every refresh runs two commands. The refusal text of the tests is hand-written.
+- **The column** (`composeProjectColumn`, `internal/ui/containers/model.go`) is titled `Project`, `Optional`, not
+  `DropFirst`, no activity column, `Cell` = `Printable(Project)` (empty, not `-`, without a label), `Search` = the
+  cell, `Less` case-insensitive on the cell (rows with no project come first when ascending: a plain string
+  comparison). It sits right after `Health` (`columnProject = columnImage + 2`; `columnPorts` and `columnCreated`
+  moved by one), so it drops **after `Update` and before `Health`**: gauges, `Created`, `Scanned`, `H`, `C`, the
+  I/O counters, `Update`, `Project`, `Health`. The help names the label, the drop order, the `/` search and the
+  `.` cycle (`Name -> Image -> Project -> CPU ...`).
+- **Not delivered: the rename warning (criterion 5).** A project name changing between two reads is not
+  signalled at the footer: it waits for OC-72, not done yet.
+- **Recorded fixtures.** The four `containers/ps-health` fixtures (docker 29.10.1 and 28.5.2, podman 6.2.1 and
+  5.8.11) were recorded with the seven-field template and are not edited. The tests that replay them
+  (`TestTheRecordedPSHealthIsReadOnEveryConfiguration`, `TestTheHealthColumnComesFromTheOneRecordedPS`) replay the
+  exchange under the current argv, only after proving that the recorded template plus the eighth field is exactly
+  `Templates.PS`; the recorded output reads with no project. **`TestContractPsReportsTheHealthOfAContainer` in
+  verify mode fails on the VMs until the fixtures are recorded again (DEVDESK-969).** The synthetic `ps-all`
+  fixture follows the template and holds three rows with the eighth field.
 
 ## Verified pulls — `internal/imagepull` (§3.82)
 

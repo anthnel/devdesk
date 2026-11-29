@@ -131,8 +131,12 @@ func TestTheHealthColumnIsOptionalAndSitsBetweenImageAndUpdate(t *testing.T) {
 	if columnHealth != columnImage+1 {
 		t.Errorf("columnHealth = %d, want right after Image (%d)", columnHealth, columnImage+1)
 	}
-	if got := cols[columnHealth+1].Title; got != "Update" {
-		t.Errorf("the column after Health is %q, want \"Update\"", got)
+	// OC-51 (DEVDESK-866): Project sits between Health and Update.
+	if got := cols[columnHealth+1].Title; got != "Project" {
+		t.Errorf("the column after Health is %q, want \"Project\"", got)
+	}
+	if got := cols[columnHealth+2].Title; got != "Update" {
+		t.Errorf("the column after Project is %q, want \"Update\"", got)
 	}
 }
 
@@ -625,6 +629,17 @@ func TestTheHealthColumnComesFromTheOneRecordedPS(t *testing.T) {
 			if len(ps) != 1 {
 				t.Fatalf("%d ps-health fixtures, want exactly one", len(ps))
 			}
+			// Recorded before OC-51 (DEVDESK-866) with the seven-field template: replayed under the
+			// current one, once the recorded template plus the Compose project field is proven to
+			// be it. The recorded output has seven fields and reads with no project. The contract
+			// `ps-health` fails in verify mode on the VMs until it is recorded again (DEVDESK-969).
+			templates := engine.ShapeFor(string(c.tool)).Templates
+			without, ok := templates.PSWithoutProject()
+			if !ok || !slices.Equal(ps[0].Exchange.Argv, []string{"ps", "--all", "--format", without}) {
+				t.Fatalf("recorded argv %q is not the current template %q without its project field: record the fixture again (DEVDESK-969)",
+					ps[0].Exchange.Argv, templates.PS)
+			}
+			ps[0].Exchange.Argv = []string{"ps", "--all", "--format", templates.PS}
 			useEngine(t, string(c.tool))
 			fake := fakecli.Install(t, fakecli.Fixtures(t, ps...), string(c.tool))
 

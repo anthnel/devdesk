@@ -192,13 +192,26 @@ func ListContainersContext(ctx context.Context, all bool) ([]Container, error) {
 		return nil, err
 	}
 
-	args := []string{"ps"}
-	if all {
-		args = append(args, "--all")
+	psArgs := func(template string) []string {
+		args := []string{"ps"}
+		if all {
+			args = append(args, "--all")
+		}
+		return append(args, "--format", template)
 	}
-	args = append(args, "--format", templates().PS)
 
-	output, err := runner.Run(dockerCmd{Args: args, Ctx: ctx})
+	tpl := templates()
+	output, err := runner.Run(dockerCmd{Args: psArgs(tpl.PS), Ctx: ctx})
+	// A context that is done is not a refusal of the template: no second call.
+	if err != nil && (ctx == nil || ctx.Err() == nil) && ClassifyUnavailable(err) == UnavailabilityUnknown {
+		// The Compose project field was never measured on podman (OC-51): an engine that
+		// refuses it fails the whole command, which would empty the view. Ask once more
+		// without it; Project stays empty. An engine that cannot be asked at all is not
+		// asked twice.
+		if without, ok := tpl.PSWithoutProject(); ok {
+			output, err = runner.Run(dockerCmd{Args: psArgs(without), Ctx: ctx})
+		}
+	}
 	if err != nil {
 		return nil, readFailure(cmdLabel("ps"), err)
 	}

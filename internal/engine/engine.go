@@ -78,7 +78,8 @@ type Shape struct {
 // a fixed-width table scraped by column offsets (internal/docker/images.go),
 // because no --format exposes per-image unique size. See ParsesSystemDFVerbose.
 type Templates struct {
-	// PS lists containers: id, name, image, state, status, created, ports.
+	// PS lists containers: id, name, image, state, status, created, ports and, last, the
+	// Compose project label written through json (OC-51). PSWithoutProject drops that field.
 	PS string
 	// PSState asks for nothing but the state column, to count containers.
 	PSState string
@@ -141,7 +142,7 @@ const Auto = "auto"
 // against. podmanTemplates is a copy, and stays a copy until the measurement
 // described on Templates has been made.
 var dockerTemplates = Templates{
-	PS:                "{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}\t{{.CreatedAt}}\t{{.Ports}}",
+	PS:                "{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}\t{{.CreatedAt}}\t{{.Ports}}" + psProjectField,
 	PSState:           "{{.State}}",
 	Stats:             "{{.ID}}\t{{.CPUPerc}}\t{{.MemUsage}}\t{{.MemPerc}}\t{{.NetIO}}\t{{.BlockIO}}",
 	Info:              "{{.NCPU}}\t{{.MemTotal}}",
@@ -154,6 +155,32 @@ var dockerTemplates = Templates{
 	VolumeLS:          "{{.Name}}\t{{.Driver}}\t{{.Mountpoint}}",
 	SystemDF:          "{{.Type}}\t{{.TotalCount}}\t{{.Size}}\t{{.Reclaimable}}",
 	Version:           "{{.Client.Version}}",
+}
+
+// psProjectLabel is the label OC-51 reads, the only one: it is present with both Compose
+// providers under Podman, whereas io.podman.compose.project is absent with docker-compose
+// (docs/measurements/2026-11-27-compose-providers.md).
+const psProjectLabel = "com.docker.compose.project"
+
+// psProjectField is the eighth and last field of the `ps` template: the Compose project label
+// through `json`, so a value holding a tab or a newline cannot add a field or a row. Docker reads a
+// label with .Label; podman's `ps` template documents no such function, so podman reads the
+// .Labels map (an absent key gives an empty string). Neither was measured for podman (DEVDESK-962).
+const psProjectField = "\t{{json (.Label \"" + psProjectLabel + "\")}}"
+
+// podmanPSProjectField is psProjectField for podman: the key of the .Labels map.
+const podmanPSProjectField = "\t{{json (index .Labels \"" + psProjectLabel + "\")}}"
+
+// PSWithoutProject returns the template of the container list without the Compose project field,
+// and whether there is a field to drop. It is the template docker.ListContainers falls back to
+// when an engine refuses the project field, which was never measured on podman (OC-51).
+func (t Templates) PSWithoutProject() (string, bool) {
+	for _, field := range []string{psProjectField, podmanPSProjectField} {
+		if base, found := strings.CutSuffix(t.PS, field); found {
+			return base, true
+		}
+	}
+	return t.PS, false
 }
 
 // volumeLSDateField is the fourth column podman's VolumeLS adds.
@@ -188,6 +215,10 @@ func (t Templates) VolumeLSWithoutDate() (string, bool) {
 //   - SystemDF: podman's template-formatted row exposes Total, not the
 //     TotalCount its own `--format json` uses for the same count.
 //
+// PS reads the Compose project through the .Labels map instead of docker's .Label function
+// (OC-51); not measured, docker.ListContainers asks again without it (PSWithoutProject) when
+// podman refuses it.
+//
 // VolumeLS adds the creation date podman documents as .CreatedAt; it was not measured
 // (DEVDESK-962, DEVDESK-963). Docker's template stays as it was: it has no such placeholder.
 // docker.ListVolumes asks again without the field (VolumeLSWithoutDate) when podman refuses it.
@@ -202,6 +233,7 @@ var podmanTemplates = func() Templates {
 	t.NetworkLS = "{{.ID}}\t{{.Name}}\t{{.Driver}}\t\t{{.Created}}"
 	t.SystemDF = "{{.Type}}\t{{.Total}}\t{{.Size}}\t{{.Reclaimable}}"
 	t.VolumeLS = dockerTemplates.VolumeLS + volumeLSDateField
+	t.PS = strings.TrimSuffix(dockerTemplates.PS, psProjectField) + podmanPSProjectField
 	return t
 }()
 

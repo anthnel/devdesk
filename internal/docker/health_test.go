@@ -201,13 +201,36 @@ func psHealthFixture(t *testing.T, tool enginefixture.Tool, version string, mode
 	return found[0]
 }
 
+// underTheCurrentPS answers a recorded ps-health exchange to the template DevDesk builds today.
+//
+// The four versioned fixtures were recorded before OC-51 (DEVDESK-866), with the seven-field
+// template; DevDesk now asks for an eighth field, the Compose project. A recorded file is never
+// edited by hand, so the exchange is replayed under the current argv, and only after checking that
+// the recorded template plus the eighth field IS the current one: a template that changed in any
+// other way fails here. The recorded output has seven fields and is read with no project, the
+// behavior wanted of an older output. The contract `ps-health` in verify mode fails on the VMs
+// until the fixtures are recorded again (DEVDESK-969).
+func underTheCurrentPS(t *testing.T, f enginefixture.Fixture, tool enginefixture.Tool) enginefixture.Fixture {
+	t.Helper()
+	templates := engine.ShapeFor(string(tool)).Templates
+	if len(f.Exchange.Argv) != 4 || f.Exchange.Argv[0] != "ps" || f.Exchange.Argv[1] != "--all" || f.Exchange.Argv[2] != "--format" {
+		t.Fatalf("%s: argv %q is not a `ps --all --format <template>`", f.Name, f.Exchange.Argv)
+	}
+	if without, ok := templates.PSWithoutProject(); !ok || without != f.Exchange.Argv[3] {
+		t.Fatalf("%s recorded the template %q, but the current one is %q: record the fixture again (DEVDESK-969)",
+			f.Name, f.Exchange.Argv[3], templates.PS)
+	}
+	f.Exchange.Argv = []string{"ps", "--all", "--format", templates.PS}
+	return f
+}
+
 // Criterion 4: the formats of Docker and Podman, N and N-1, come from the fixtures. The health
 // container is healthy on all four, the sentinel (no healthcheck) has none, and the argv is the
 // one DevDesk already sends: the replay refuses any other, so a second call would fail the test.
 func TestTheRecordedPSHealthIsReadOnEveryConfiguration(t *testing.T) {
 	for _, c := range psHealthConfigs {
 		t.Run(string(c.tool)+" "+c.version, func(t *testing.T) {
-			f := psHealthFixture(t, c.tool, c.version, c.mode)
+			f := underTheCurrentPS(t, psHealthFixture(t, c.tool, c.version, c.mode), c.tool)
 			runner := useFixtures(t, f)
 			engine.SetCurrent(engine.ShapeFor(string(c.tool)))
 
@@ -270,11 +293,15 @@ func TestParseHealthReadsTheStatusOfEveryRecordedRow(t *testing.T) {
 
 // Criterion 6, the template: the health rides on `{{.Status}}`, which `ps` already prints. A
 // column added to the template (or a second call such as `inspect`) is a change to this test.
+//
+// OC-51 (DEVDESK-866) adds one: the Compose project label, as ONE MORE field at the END. The seven
+// fields before it are what this test holds; the field itself is held by internal/engine
+// (ps_project_test.go) and the parse by containers_project_test.go.
 func TestThePSTemplateIsUnchangedByTheHealthColumn(t *testing.T) {
 	const want = "{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}\t{{.CreatedAt}}\t{{.Ports}}"
 	for _, name := range []string{"docker", "podman"} {
-		if got := engine.ShapeFor(name).Templates.PS; got != want {
-			t.Errorf("%s ps template = %q, want %q", name, got, want)
+		if got := engine.ShapeFor(name).Templates.PS; !strings.HasPrefix(got, want) {
+			t.Errorf("%s ps template = %q, want it to start with %q", name, got, want)
 		}
 	}
 }
