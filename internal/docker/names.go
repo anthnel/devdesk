@@ -2,8 +2,8 @@ package docker
 
 import "log"
 
-// ImageNames names the images present on this machine, and says whether it
-// could find out.
+// ImageNames names the images present on this machine, by name and by short ID, and says
+// whether it could find out.
 //
 // The second return is the whole point. "Docker is not running" and "the image
 // is gone" are the same silence from a caller's side, and reading the first as
@@ -24,6 +24,11 @@ var ImageNames = func() (map[string]struct{}, bool) {
 	names := make(map[string]struct{}, len(list))
 	for _, img := range list {
 		names[img.Name()] = struct{}{}
+		// A scan cached under the short ID of its image (a scan a container asked for, OC-46) is
+		// not a stale entry while that image is here, whatever tag it carries or lost.
+		if short := ShortImageID(img.ID); short != "" {
+			names[short] = struct{}{}
+		}
 	}
 	return names, true
 }

@@ -65,12 +65,7 @@ func scanJobOf(img docker.Image) imageScanJob {
 
 // shortImageID is the 12 hex digits `image ls` prints for an image ID, "" when id is not an image
 // ID. It is the cache key of a scan that is not cached under a tag (OC-46).
-func shortImageID(id string) string {
-	if !docker.IsImageID(id) {
-		return ""
-	}
-	return id[strings.Index(id, ":")+1:][:12]
-}
+func shortImageID(id string) string { return docker.ShortImageID(id) }
 
 // lookupScan is the one reader of the scan cache for a listed image (OC-46). The entry cached under
 // the image's name is the image's only if it records no ID (an entry written before the cache did)

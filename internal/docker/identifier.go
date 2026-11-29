@@ -46,6 +46,16 @@ func IsImageID(s string) bool {
 	return isLowerHexID(strings.TrimPrefix(s, "sha256:"))
 }
 
+// ShortImageID is the 12 hexadecimal digits `image ls` prints for an image ID, without any
+// "sha256:" prefix, and "" when id is not an image ID. It is the key a scan is cached under when no
+// tag names the image (OC-46).
+func ShortImageID(id string) string {
+	if !IsImageID(id) {
+		return ""
+	}
+	return strings.TrimPrefix(id, "sha256:")[:12]
+}
+
 // IsVolumeName reports whether s is a volume name the engine accepts:
 // [A-Za-z0-9][A-Za-z0-9_.-]*. An anonymous volume is a 64-digit hex name and
 // matches too. The first character is alphanumeric, so a name is never an option.

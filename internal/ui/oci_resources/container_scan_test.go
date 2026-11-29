@@ -262,12 +262,17 @@ func TestTheScanOfAContainersImageSurvivesARetag(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			withEngine(t, name)
 			noDocker(t)
+			// Docker prints an image ID with its sha256: prefix, Podman without it.
+			id := nginxID
+			if name == "podman" {
+				id = strings.TrimPrefix(nginxID, "sha256:")
+			}
 			m := imagesModel(t, y, x)
 			if len(m.imageRows()) != 2 {
 				t.Fatalf("setup: %d rows, want 2", len(m.imageRows()))
 			}
 
-			_, cmd := step(t, m, containerRequest())
+			_, cmd := step(t, m, ContainerImageScanRequestedMsg{Image: "nginx:1.27", ImageID: id})
 			start, ok := testutil.MsgOf[jobs.StartMsg](cmd)
 			if !ok {
 				t.Fatalf("the request produced %T, want jobs.StartMsg", testutil.Msg(cmd))
@@ -276,7 +281,7 @@ func TestTheScanOfAContainersImageSurvivesARetag(t *testing.T) {
 			if key == "nginx:1.27" {
 				t.Fatalf("the run is cached under the tag, which names Y now")
 			}
-			done := ImageScanFinishedMsg{ImageName: key, Entry: cache.ImageScanEntry{ImageID: nginxID, Critical: 3, High: 4}}
+			done := ImageScanFinishedMsg{ImageName: key, Entry: cache.ImageScanEntry{ImageID: id, Critical: 3, High: 4}}
 			m = feed(t, m, done)
 
 			rows := map[string]imageRow{}
@@ -292,7 +297,7 @@ func TestTheScanOfAContainersImageSurvivesARetag(t *testing.T) {
 
 			// An entry the tag held before the retag, recorded for X, is not Y's.
 			m = feed(t, m, ScanCacheLoadedMsg{Entries: map[string]cache.ImageScanEntry{
-				"nginx:1.27": {ImageID: nginxID, Critical: 9},
+				"nginx:1.27": {ImageID: id, Critical: 9},
 				key:          done.Entry,
 			}})
 			for _, r := range m.imageRows() {

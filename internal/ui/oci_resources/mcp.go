@@ -3,6 +3,7 @@ package ociresources
 import (
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/anthnel/devdesk/internal/docker"
 	"github.com/anthnel/devdesk/internal/jobs"
 )
 
@@ -33,12 +34,12 @@ func (m Model) handleImageScanRequested(msg ImageScanRequestedMsg) (tea.Model, t
 		return m, cmd
 	}
 
-	local := make(map[string]imageScanJob, len(m.images))
+	local := make(map[string]docker.Image, len(m.images))
 	for _, img := range m.images {
 		if img.Repository == "<none>" {
 			continue
 		}
-		local[img.Name()] = scanJobOf(img)
+		local[img.Name()] = img
 	}
 
 	var queue []imageScanJob
@@ -56,12 +57,12 @@ func (m Model) handleImageScanRequested(msg ImageScanRequestedMsg) (tea.Model, t
 		}
 	} else {
 		for _, name := range msg.Images {
-			job, ok := local[name]
+			img, ok := local[name]
 			if !ok {
 				return m, jobs.Refuse(msg.Invocation, "No image "+name+" on this machine — images_list is what is here")
 			}
-			if !m.scanningImage(name) {
-				queue = append(queue, job)
+			if !m.scanningImageRow(img) {
+				queue = append(queue, scanJobOf(img))
 			}
 		}
 		if len(queue) == 0 {

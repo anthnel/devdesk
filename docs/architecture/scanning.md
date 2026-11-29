@@ -2441,7 +2441,9 @@ taken, else the image is unscanned. So after a retag the row of the image the ta
 the old image's scan, and the old image (now untagged) shows the scan its container asked for.
 The registry browser reads by name only: it is given `browserScanCache`, the cache without the entries a
 local image of that name contradicts (a name no local image carries is a remote tag and stays). The
-Containers view joins on `Entry.ImageID` across all entries, whatever the key. A scan running under
+Containers view joins on `Entry.ImageID` across all entries, whatever the key. `docker.ImageNames`, which the `:sec` inventory, the dashboard posture and the MCP inventory use to drop the
+entries of images that are gone (`cache.ImageGone`), names each image by its tag **and by its short ID**
+(`docker.ShortImageID`), so an entry cached under a short ID stays while its image is here. A scan running under
 either key is seen as the image's (`scanningImageRow`), and `ctrl+a` purges both keys of an image.
 
 The Containers view's `S` sends `ociresources.ContainerImageScanRequestedMsg`; the OCI view validates it

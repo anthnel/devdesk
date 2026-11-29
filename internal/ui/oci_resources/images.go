@@ -154,7 +154,7 @@ func (m Model) scanSelectedImage() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	name := img.Name()
-	if m.scanningImage(name) {
+	if m.scanningImageRow(*img) {
 		return m, m.footer.Warn("Scan already in progress")
 	}
 	return m, jobs.Start(
