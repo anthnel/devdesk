@@ -16,6 +16,7 @@ import (
 // drift apart on the wording (Rule 129 — English US).
 const (
 	reasonNoImage      = "No image selected"
+	reasonNoVolume     = "No volume selected"
 	reasonImagePulling = "This image is still being pulled"
 	reasonImageScanned = "This image is being scanned"
 	reasonNoRegistry   = "No registry selected"
@@ -69,6 +70,16 @@ func (m Model) imageJump() shortcut.Availability {
 		return shortcut.Unavailable(reasonNoImage)
 	case img.ID == "":
 		return shortcut.Unavailable(reasonImagePulling)
+	}
+	return shortcut.Availability{}
+}
+
+// volumeJump reports whether J has a volume to lead from: a row, nothing else. A usage that
+// is not known greys nothing (the key then says why in the footer), since J only reads
+// (OC-43). The header and the handler both read it (Rule 130).
+func (m Model) volumeJump() shortcut.Availability {
+	if m.getSelectedVolume() == nil {
+		return shortcut.Unavailable(reasonNoVolume)
 	}
 	return shortcut.Availability{}
 }

@@ -1078,13 +1078,13 @@ naming it again from the command line does not rebuild it
 (`TestNamingNetdiagDoesNotDropAStopInFlight`). What the stop does is in
 `network.md`, « Two-step stop ».
 
-### Containers opened on an image's containers (OC-39, DEVDESK-850)
+### Containers opened on an image's or a volume's containers (OC-39, DEVDESK-850; OC-43, DEVDESK-854)
 
 `J` on the OCI Images tab sends `ociresources.ContainersOfImageRequestMsg{Image, Names}` (`App.update` has one case, `handleContainersOfImage`,
-`internal/app/oci_containers_jump.go`). It is `handleOCIFocusImage` the other way: `switchView(ViewContainers)` first, so a view that refuses to be left keeps
+`internal/app/oci_containers_jump.go`); on the Volumes tab it sends `ContainersOfVolumeRequestMsg{Volume, Names}` (case `handleContainersOfVolume`, same route, `openContainersWith`). It is `handleOCIFocusImage` the other way: `switchView(ViewContainers)` first, so a view that refuses to be left keeps
 the user, the request is dropped and the Containers view is not built; then `routeToView(ViewContainers, msg)`, which holds the request until the first
 listing when the view was just built. The screen the user leaves never receives it. What the view does with it is in `network.md`, "The Images tab says who uses an image".
-Covered by `internal/app/oci_containers_jump_test.go`.
+Covered by `internal/app/oci_containers_jump_test.go` and `oci_containers_volume_jump_test.go`; the volume side is in `network.md`, "The Volumes tab says which containers use a volume".
 
 ### `S` in Containers: the scan of a container's image (OC-46, DEVDESK-857)
 

@@ -71,7 +71,7 @@ func (m Model) status() sharedcomponents.Status {
 	}
 	text := m.progressLine()
 	if text == "" {
-		text = m.imageScopeLine()
+		text = m.scopeLine()
 	}
 	return sharedcomponents.Status{Detail: m.selectedDetail(), Text: text, Activity: m.shellDetecting}
 }
@@ -233,7 +233,7 @@ func (m Model) GetHelpContent() help.Content {
 			{Key: "s", Description: "Filter: stopped containers (exited, dead)"},
 			{Key: "t", Description: "Filter: containers in transition (created, restarting, removing)"},
 			{Key: "u", Description: "Filter: unhealthy containers, the running ones whose healthcheck says unhealthy. It is cumulative with r, p, s and t: 'u' alone shows only them, 's'+'u' the stopped ones and them"},
-			{Key: "z", Description: "Reset — drops every state filter, the search and the image filter a J from the Images tab set, back to running only"},
+			{Key: "z", Description: "Reset — drops every state filter, the search and the image or volume filter a J from the Images or Volumes tab set, back to running only"},
 			{Key: ".", Description: "Cycle sort column (Name → Image → CPU → Mem → Net RX → Net TX → Block RX → Block TX → Created). Each press toggles asc/desc then moves to next column."},
 			{Key: "ctrl+r", Description: "Refresh containers and metrics"},
 			{Key: "/", Description: "Activate filter input to search by name, image, or state"},

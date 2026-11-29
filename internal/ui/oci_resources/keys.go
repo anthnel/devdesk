@@ -118,6 +118,8 @@ func (m Model) handleVolumesKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, m.footer.Warn(act.Reason)
 		}
 		return m.deleteSelectedVolume()
+	case keymap.Jump:
+		return m.jumpToVolumeContainers()
 	case keymap.Prune:
 		return m.pruneVolumes()
 	case "ctrl+r":

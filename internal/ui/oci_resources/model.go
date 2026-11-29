@@ -88,7 +88,10 @@ type Model struct {
 	loadingNets  bool
 	// Volumes tab
 
-	volumeTable datatable.Model[docker.Volume]
+	// volumes is the last list the engine gave; the table shows it decorated with the
+	// usage snapshot (volumeRow), rebuilt by updateVolumeTable.
+	volumes     []docker.Volume
+	volumeTable datatable.Model[volumeRow]
 	loadingVols bool
 	// Registries tab
 	registries          []config.RegistryItem
@@ -541,11 +544,11 @@ func New(cfg *config.Config) Model {
 	})
 	nt.Blur()
 
-	vt := datatable.New(datatable.Config[docker.Volume]{
+	vt := datatable.New(datatable.Config[volumeRow]{
 		Columns:    volumeColumns(),
 		SortColumn: -1,
 		// A volume has no ID: its name is its identity.
-		Key: func(v docker.Volume) string { return v.Name },
+		Key: func(v volumeRow) string { return v.Name },
 	})
 	vt.Blur()
 

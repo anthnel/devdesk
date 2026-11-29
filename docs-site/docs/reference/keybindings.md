@@ -33,7 +33,7 @@ resource action, and there are no vim-style `hjkl` aliases.
 | `G` | Pull (*get*) | `U` | Login / logout |
 | `X` | Exclude | `R` | MR · PR |
 | `I` | Issues | `Y` | Copy (path, content, MCP connect command) |
-| `H` | Open network diagnostics on this target; in Network Diagnostics, trace the path to it | `J` | Jump to the related resource — a container's image, in the OCI view; from the OCI Images tab, the containers of the image |
+| `H` | Open network diagnostics on this target; in Network Diagnostics, trace the path to it | `J` | Jump to the related resource — a container's image, in the OCI view; from the OCI Images and Volumes tabs, the containers of the image or the volume |
 
 `Q` and `Z` are the only free letters left.
 

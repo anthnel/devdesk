@@ -262,14 +262,16 @@ func (m Model) handleVolumesList(msg VolumesListMsg) (tea.Model, tea.Cmd) {
 		log.Printf("ERROR [oci_resources] volume list: %s", docker.LogText(msg.Err))
 		if m.volumesDown.Observe(msg.Err) {
 			m.footer.ClearUnlessRemoval()
-			m.volumeTable.SetItems(nil)
+			m.volumes = nil
+			m.updateVolumeTable()
 			return m, nil
 		}
 		return m, m.footer.Error("Failed to load volumes — check logs")
 	}
 	m.volumesDown.Clear()
 	m.footer.ClearUnlessRemoval()
-	m.volumeTable.SetItems(msg.Volumes)
+	m.volumes = msg.Volumes
+	m.updateVolumeTable()
 
 	return m, nil
 }

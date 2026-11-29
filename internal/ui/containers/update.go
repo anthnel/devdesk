@@ -72,6 +72,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case ociresources.ContainersOfImageRequestMsg:
 		return m.handleContainersOfImage(msg)
 
+	case ociresources.ContainersOfVolumeRequestMsg:
+		return m.handleContainersOfVolume(msg)
+
 	case ContainerMetricsMsg:
 		return m.handleContainerMetrics(msg)
 
@@ -255,7 +258,7 @@ func (m Model) handleNormalKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 // toggleToken flips a state filter and returns to the top, since the list under
 // the cursor is not the list the user was looking at any more.
 func (m *Model) toggleToken(label string) {
-	m.endImageScope() // the user picks another filter: the image one would hide it
+	m.endScope() // the user picks another filter: the resource one would hide it
 	m.containerTable.SetTokenActive(label, !m.containerTable.IsTokenActive(label))
 	m.containerTable.GotoTop()
 }
