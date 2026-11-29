@@ -1,0 +1,64 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "f13e540ec3fa",
+  "strategy": "manual-commit",
+  "branch": "feat/oci-52-batch-bilan",
+  "checkpoints_count": 11,
+  "files_touched": [
+    "docs/architecture/app-shell.md",
+    "docs/architecture/network.md",
+    "docs/architecture/ui-components.md",
+    "internal/app/app.go",
+    "internal/app/containers_batch_routing_test.go",
+    "internal/docker/batch.go",
+    "internal/docker/batch_lifecycle_test.go",
+    "internal/jobs/jobs.go",
+    "internal/jobs/jobs_test.go",
+    "internal/jobs/lifecycle_kind_test.go",
+    "internal/ui/components/batch_footer.go",
+    "internal/ui/components/batch_footer_test.go",
+    "internal/ui/containers/batch.go",
+    "internal/ui/containers/batch_test.go",
+    "internal/ui/containers/model.go",
+    "internal/ui/containers/update.go",
+    "internal/ui/containers/view.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/f1/3e540ec3fa/0/metadata.json",
+      "transcript": "/f1/3e540ec3fa/0/full.jsonl",
+      "compact_transcript": "/f1/3e540ec3fa/0/transcript.jsonl",
+      "content_hash": "/f1/3e540ec3fa/0/content_hash.txt",
+      "prompt": "/f1/3e540ec3fa/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 0,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 0,
+    "output_tokens": 0,
+    "api_call_count": 0,
+    "subagent_tokens": {
+      "input_tokens": 52,
+      "cache_creation_tokens": 210453,
+      "cache_read_tokens": 2033956,
+      "output_tokens": 19713,
+      "api_call_count": 25
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 299,
+    "layers": {
+      "betterleaks": 99,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 160,
+      "credentialed_uri": 24,
+      "entropy": 24,
+      "key_context": 16,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
