@@ -154,6 +154,9 @@ func lifecycleActions(state, engineName string) ([]lifecycleAction, string) {
 // handler (one computation, Rule 130). An action already running on the row is NOT a cause:
 // `K` stays enabled and pressing it says busyMessage.
 func (m Model) lifecycle() shortcut.Availability {
+	if m.containerTable.MarkCount() > 0 {
+		return m.selectionLifecycle() // the marks, not the row under the cursor (OC-55)
+	}
 	c := m.getSelectedContainer()
 	if c == nil {
 		return shortcut.Unavailable(reasonNoContainer)

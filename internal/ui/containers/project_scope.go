@@ -248,6 +248,9 @@ type projectReading struct {
 	seq     uint64
 	project string
 	cancel  context.CancelFunc
+	// selection is true when the read is that of a selection's targets (OC-55): the status does
+	// not name a project and the launch of the lot clears the marks.
+	selection bool
 }
 
 // runProjectVerb starts the action the verb modal returned: one Cmd reads the full IDs, and its
@@ -334,11 +337,17 @@ func (m *Model) takeReading(seq uint64) bool {
 // re-emitted as a message, since one queued behind a rebuilt view would reach a new Model that
 // never asked for it, with the full IDs of the old one.
 func (m Model) handleProjectResolved(msg ProjectResolvedMsg) (tea.Model, tea.Cmd) {
+	selection := m.reading != nil && m.reading.selection
 	if !m.takeReading(msg.Seq) {
 		log.Printf("INFO [containers] project action: an answer that is no longer awaited was dropped")
 		return m, nil
 	}
-	return m.handleBatchRequest(msg.Request)
+	busy := m.batch != nil
+	next, cmd := m.handleBatchRequest(msg.Request)
+	if selection {
+		next = launchedSelection(busy, next)
+	}
+	return next, cmd
 }
 
 // handleProjectActionFailed says why nothing ran, in DevDesk's words, and logs the cause.
@@ -371,10 +380,11 @@ func (m Model) readingStatus() (sharedcomponents.Status, bool) {
 	if m.reading == nil {
 		return sharedcomponents.Status{}, false
 	}
-	return sharedcomponents.Status{
-		Text:     fmt.Sprintf("Reading the containers of '%s'…", shownProject(m.reading.project)),
-		Activity: true,
-	}, true
+	text := statusSelectionReading
+	if !m.reading.selection {
+		text = fmt.Sprintf("Reading the containers of '%s'…", shownProject(m.reading.project))
+	}
+	return sharedcomponents.Status{Text: text, Activity: true}, true
 }
 
 // escShortcut is the one `esc` entry of the header (Rule 130): it cancels an action on several

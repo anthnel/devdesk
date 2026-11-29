@@ -841,7 +841,7 @@ the model keeps its own.
   (`columnMark`), the header entry is `Selection` = `3 selected`, `Space` is greyed with no row (`needsRow`, `No
   container selected`) and nothing else, and the first `Space` of the life of the model says `Space marks rows — pause
   is in K` once (`FooterMessage.Hint`: Info, one timer, kept through the list refresh that follows, never over a Warn or an Error: then nothing is set, the tip is not used up and comes at the next `Space`). A context switch
-  builds the views again, so the tip may show again after one. Acting on the selection is OC-55.
+  builds the views again, so the tip may show again after one. `K` and `D` read the marks since OC-55 (`MarkCount() > 0` beats the Compose scope and the row; `P` ignores them): they act on `Marked()` frozen when the key is pressed, refuse with a fixed sentence when `MarkCount() != len(Marked())`, say `N selected rows hidden by the filter` in the footer (derived, no timer) and in their confirmations, and clear the marks only when the lot is launched; see `network.md`, "Actions on the marked selection".
 
 ### The Health column and the `u` token of Containers (OC-35, DEVDESK-833)
 
