@@ -128,7 +128,8 @@ func (m Model) handleVolumesKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.pruneVolumes()
 	case "ctrl+r":
 		m.loadingVols = true
-		return m, fetchVolumes()
+		sizes := m.readVolumeSizes()
+		return m, tea.Batch(fetchVolumes(), sizes)
 	}
 	return m, m.volumeTable.Update(msg)
 }

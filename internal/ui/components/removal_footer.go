@@ -50,16 +50,32 @@ func (k ItemKind) noun(n int) string {
 // "(up to ...)" after the head when something was removed; "" omits it. No word of the
 // engine's text, no target, reaches the sentence.
 func RemovalSummary(kind ItemKind, report docker.RemovalReport, upTo string) string {
+	size := ""
+	if upTo != "" {
+		size = " (up to " + upTo + ")"
+	}
+	return removalSummary(kind, report, size)
+}
+
+// RemovalSummaryAbout is RemovalSummary with ` (about <size>)` instead of the upper bound:
+// the sizes of volumes are read before the confirmation opens, so they can be out of date
+// and the sum is an estimate, not a bound (OC-45). "" omits it.
+func RemovalSummaryAbout(kind ItemKind, report docker.RemovalReport, about string) string {
+	size := ""
+	if about != "" {
+		size = " (about " + about + ")"
+	}
+	return removalSummary(kind, report, size)
+}
+
+// removalSummary is the bilan with its already-formatted size mark ("" for none).
+func removalSummary(kind ItemKind, report docker.RemovalReport, size string) string {
 	removed := report.Count(docker.RemovalRemoved)
 	refused := report.Count(docker.RemovalRefused)
 	gone := report.Count(docker.RemovalGone)
 	total := removed + refused + gone
 	if total == 0 {
 		return "Nothing removed"
-	}
-	size := ""
-	if upTo != "" {
-		size = " (up to " + upTo + ")"
 	}
 	if removed == total {
 		return fmt.Sprintf("Removed %d %s%s", removed, kind.noun(removed), size)
@@ -109,7 +125,16 @@ func (f *FooterMessage) Removal(kind ItemKind, report docker.RemovalReport) tea.
 
 // RemovalUpTo is Removal with the upper bound of the space the removed images held.
 func (f *FooterMessage) RemovalUpTo(kind ItemKind, report docker.RemovalReport, upTo string) tea.Cmd {
-	text := RemovalSummary(kind, report, upTo)
+	return f.removalLine(report, RemovalSummary(kind, report, upTo))
+}
+
+// RemovalAbout is Removal with the estimate of the space the removed volumes held (OC-45).
+func (f *FooterMessage) RemovalAbout(kind ItemKind, report docker.RemovalReport, about string) tea.Cmd {
+	return f.removalLine(report, RemovalSummaryAbout(kind, report, about))
+}
+
+// removalLine sets the bilan text at the level its report calls for.
+func (f *FooterMessage) removalLine(report docker.RemovalReport, text string) tea.Cmd {
 	var cmd tea.Cmd
 	switch {
 	case report.CountRefused(docker.ReasonOther) > 0:

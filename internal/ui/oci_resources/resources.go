@@ -138,7 +138,13 @@ func (m Model) handleVolumePruneUsers(msg VolumePruneUsersMsg) (tea.Model, tea.C
 	for i, name := range m.pruneTargets {
 		labels[i] = volumePreviewLabel(name) // the display only: pruneTargets keeps the full names
 	}
+	m.pruneSizes = m.frozenVolumeSizes(m.pruneTargets)
+	labels, total := volumePreviewSizes(m.pruneTargets, labels, m.pruneSizes)
+	warning := volumeDataWarning
+	if total != "" {
+		warning += "\n" + total
+	}
 	m.confirmModal = sharedcomponents.NewConfirmModal("Prune Volumes",
-		sharedcomponents.RemovalPreviewWarning("unused volumes", labels, volumeDataWarning))
+		sharedcomponents.RemovalPreviewWarning("unused volumes", labels, warning))
 	return m, nil
 }
