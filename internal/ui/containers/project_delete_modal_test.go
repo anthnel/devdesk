@@ -222,7 +222,7 @@ func TestThisContainerOfDActsOnTheRowFrozenWhenTheScopeOpened(t *testing.T) {
 		m = o.pickLabel(t, m, thisContainer)
 		wantModalNames(t, modalText(t, m), []string{"api"}, []string{"alpha"})
 		m, cmd := pickInModal(t, m, choiceStopAndDelete)
-		m = o.pump(t, m, cmd)
+		o.pump(t, m, cmd)
 
 		wantJournal(t, fake, []string{"stop", "a1a1a1a1a1a1"}, []string{"rm", "a1a1a1a1a1a1"})
 	})
