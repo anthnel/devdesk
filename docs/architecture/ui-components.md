@@ -880,6 +880,30 @@ Project sort (`Name -> Image -> Project -> CPU ...`) and `/` finds the rows of a
 (`TestProjectDropsAfterUpdateAndBeforeHealth`). The value comes from the one `ps`: see `network.md`, "The Compose
 project of a container".
 
+### `g` groups the containers by Compose project (OC-57, DEVDESK-872)
+
+`g` orders the list by project, then by name, both case-insensitively (project text through `Printable`), the
+containers with no project **last** (outside the grouping, `.` on Project keeps putting them first), stable on a tie.
+There is no group header row. It is `datatable.Model.SetOrder(func([]T) []T)`: an order the view computes
+replaces the column sort on every rebuild (so a new list and the metrics keep it) while `sortColumn` and
+`sortDesc` are left untouched, which is how a second `g` (`SetOrder(nil)`) gives back exactly the same
+`SortState`, "no explicit sort" included. While an order is set the header shows no sort arrow, since the column
+sort is not what orders the rows. The keys are built once per sort (`groupByProject`), never `Printable` per
+comparison. `sorted` accepts the order only as a permutation of what it gave (same count, each `Key` once, on a copy of the
+slice) and otherwise falls back on the column sort, so a faulty order cannot hide or duplicate a row. The cursor is put back on the container that was selected, found by ID in the new order. `g` is
+declared for the `containers` surface in `keymap.localToggles`, is always lit (it acts on the list, Rule 130) and
+issues no command and no engine call. `.` ends the grouping, then takes its next step from the sort the table kept;
+`z` resets the filters and keeps the grouping; a toggle on an empty table is recorded and the next list arrives
+grouped.
+
+The footer says `shop — 3 of 4 running` (`Model.projectLine`) while the grouping is on and the selected container has
+a project: a state derived in `status()` (no message, no timer), after the row's own sentence, and displaced by the
+action progress and by the `Containers of image` line (which come first) and by any Warn or Error message. M is the
+project's containers in the list in memory (`containerTable.Items()`, filters ignored, the project compared as the
+exact value, so `Shop` and `shop` are two projects), N those whose `State` is `running`; the name is `Printable` and
+cut to 40 cells. The header gains a `Group: project` entry while the grouping is on (next to `Selection`), so the state
+shows even when the selected row has no project.
+
 ### The C, H and Scanned columns and `S` of Containers (OC-46, DEVDESK-857)
 
 Three optional columns sit after `Block TX` and before `Ports` (`columnPorts` is `columnImage+15`,

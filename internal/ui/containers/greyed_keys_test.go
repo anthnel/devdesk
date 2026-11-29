@@ -65,8 +65,8 @@ func reasonFor(key, state string, hasRow bool) string {
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 
-// neverGreyedKeys are the keys of the header that do not act on a row.
-var neverGreyedKeys = []string{keymap.Prune, "r", "p", "s", "t", "u", "z", ".", "ctrl+r", "/", "?"}
+// neverGreyedKeys are the keys of the header that do not act on a row (`g`, OC-57, acts on the list).
+var neverGreyedKeys = []string{keymap.Prune, "r", "p", "s", "t", "u", "z", "g", ".", "ctrl+r", "/", "?"}
 
 // stateCase is the view with the cursor on one row (or on none).
 type stateCase struct {

@@ -99,7 +99,10 @@ once.
     pressing `z` produce the same screen. "All" is the four tokens together;
     there is no `all` token, that would be a fifth state to select alongside
     four real ones. That is the difference from netdiag/Ports, where nothing
-    active means "no opinion" and shows everything.
+    active means "no opinion" and shows everything. `g` (OC-57) is the one
+    letter of this view that is not a filter: it groups the list by Compose
+    project (sorted by project then name, no project last) and a second `g`
+    gives back the previous order; `.` ends it, `z` keeps it.
   - `f` `c` `w` `v` `t` `n` `g` `s` `m` (viewer): display, coloring, line
     wrapping, verbosity, timestamps, line numbers, go-to-line, search case
     sensitivity, masked environment values of a container inspect (OC-13).

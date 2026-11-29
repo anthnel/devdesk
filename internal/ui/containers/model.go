@@ -100,7 +100,10 @@ type Model struct {
 	shellDetecting bool
 	// batch is the action on several containers that runs, nil when none does (OC-52). Only
 	// Update writes it (Rule 110).
-	batch         *runningBatch
+	batch *runningBatch
+	// grouped is true while `g` has the list ordered by Compose project (OC-57). The order lives in
+	// the table (SetOrder), the column sort under it is untouched. Only Update writes it (Rule 110).
+	grouped       bool
 	width, height int
 }
 

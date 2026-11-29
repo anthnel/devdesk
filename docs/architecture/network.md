@@ -3630,6 +3630,7 @@ search text), and it is never part of an argv (`TestAProjectNameIsNeverPartOfAnA
   `Templates.PS`; the recorded output reads with no project. **`TestContractPsReportsTheHealthOfAContainer` in
   verify mode fails on the VMs until the fixtures are recorded again (DEVDESK-969).** The synthetic `ps-all`
   fixture follows the template and holds three rows with the eighth field.
+- **Grouping.** `g` (OC-57, DEVDESK-872) orders the list by this value and the footer says `<project> — N of M running`; it reads the `Project` of the list in memory and nothing else, so it asks the engine for nothing (`ui-components.md`, "`g` groups the containers by Compose project").
 
 ## Verified pulls — `internal/imagepull` (§3.82)
 
