@@ -68,6 +68,7 @@ var wantListAlias = map[string]string{
 	"templates":     "tpl",
 	"workspaces":    "ws",
 	"context":       "ctx",
+	"pull":          "", // no alias: `p` is worth more than this
 	"quit":          "q",
 }
 
@@ -85,7 +86,7 @@ func TestListAliasOfEveryRegistryEntry(t *testing.T) {
 		if got := e.ListAlias(); got != want {
 			t.Errorf("%s: ListAlias() = %q, want %q (aliases %q)", e.Name, got, want, e.Aliases)
 		}
-		if !slices.Contains(e.Aliases, e.ListAlias()) {
+		if want != "" && !slices.Contains(e.Aliases, e.ListAlias()) {
 			t.Errorf("%s: ListAlias() %q is not one of its aliases %q", e.Name, e.ListAlias(), e.Aliases)
 		}
 	}

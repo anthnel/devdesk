@@ -750,7 +750,7 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a.routeWork(command.ViewOCIResources, msg)
 
 	case ociresources.RegistryPullCompleteMsg:
-		return a.routeWork(command.ViewOCIResources, msg)
+		return a.routePullComplete(msg)
 
 	case security.InventoryScanStartingMsg:
 		return a.routeWork(command.ViewSecurity, msg)

@@ -3367,6 +3367,51 @@ the `:jobs` detail an agent reads is the same sentence; a Warn goes ahead and
 says why after the pull. The Images tab header shows `Signatures: off`, or
 `trust.yaml invalid` — read once when the view starts (`checkTrustPolicyCmd`).
 
+**The reference rule (OC-48, DEVDESK-859).** `imagepull.ValidateReference(ref)` (`reference.go`) is
+the one check of the shape of a reference typed by hand or sent by an agent, run before any run or
+argv: it refuses an empty reference, any space, control or format character (bidi marks, U+2028,
+no-break space) and a reference that starts with a dash, so the engine can never read it as an
+option. It reads the string only (no registry, no engine) and does not look at the case: the
+engine decides, and the case is passed as typed. The error wraps `ErrInvalidReference` and its text is
+one of three fixed one-line sentences (`An image reference cannot be empty`, `... cannot contain
+spaces or control characters`, `... cannot start with a dash`), never the value, so it can be shown
+in a footer, a log line or to an MCP client as it is (Rules 128, 129).
+
+**`:pull <image>` (OC-48).** `pull` is an action of the `ctrl+p` registry (`command.CommandPull`,
+`<image>`, no alias; free text, so the palette suggests nothing for the argument). The router
+(`runPull`, `internal/app/pull_command.go`) closes the line like `:context`, joins the arguments (none
+is an empty reference, several are refused as a space) and asks `ValidateReference`: a refusal is
+`components.PostFooter` at level Error with the sentence of the rule, and builds and starts nothing.
+A valid reference builds the OCI view if needed (`createView`) and hands it
+`ociresources.ImagePullRequestedMsg{Image}` with no `Invocation`, the request an agent's
+`image_pull_start` already is, and the user stays on their view (as for OC-46's scan). So the
+pull is `handleImagePullRequested` -> `pullRun` -> `pullOneImageCmd` -> `imagepull.Pull`: the same run
+(kind pull, origin the OCI view) in `:jobs`, `K` is `Registry.CancelItem`, which calls the `Cancel` the
+starting message carries (the context `imagepull.Pull` runs under), and guard G8 is unchanged. The
+view runs `ValidateReference` again, for an agent too (a refusal is `jobs.Refuse` with the sentence;
+with no invocation it is a footer Error). A reference already being pulled starts no second run:
+the router checks the registry itself and posts the Warning `Pull already in progress` (the view's
+own footer would be off screen); the view says the same in its footer, and an agent still gets
+`This image is already being pulled`. A reference with no tag (`nginx`) is passed as typed: the
+digest lookup (`registryDigest`) reads it as `latest`, `trust.Repository` normalizes it to
+`docker.io/library/nginx`, and the verified pull is `pull <repo>@<digest>` then `tag` back to `nginx`,
+so no rewriting is needed; the success line names the reference as typed. Limit: the command line
+holds 50 runes (`CharLimit`, 45 after `pull `), so a reference pinned by a digest (`nginx@sha256:...`,
+78 runes) cannot be typed there; the rule and the pull accept it, from an agent for instance. The
+line itself drops control characters when it is typed or pasted (`textinput` sanitizer), so a reference
+with an escape sequence reaches the rule only through an agent.
+
+**What a pull says when it ends.** `handleRegistryPullComplete` is shared by the browser's pull, `G`
+and `:pull`: success `Image pulled: <ref>`, a signature refusal `Pull of <ref> refused: <reason>`
+(unchanged), an engine that cannot be asked the fixed sentence of `docker.UnavailableMessage` (OC-24,
+`docker.PullImageContext` types such a failure with `readFailure` when `ClassifyUnavailable` reads the
+engine's output), any other failure `Pull failed — check logs` with the engine's text only in the log.
+The message lands in the footer of the OCI view; when that view is not on screen the router
+(`routePullComplete`) reads that footer after the message (`Model.FooterNotice`, only when its identity
+changed) and posts the same text with `components.PostFooter`, for every pull, so a `:pull` started on
+another view is not silent. Limit: it lands only on a view that holds a `FooterMessage`, and the other
+`:oci` results that happen while the view is off screen are still not relayed (DEVDESK-953).
+
 **The `Sig` column** of the Images tab (`signatures.go`, the shared
 `internal/ui/sigcol`) is each local image's verdict on the content on disk:
 `imagepull.LocalDigest` picks the `RepoDigests` entry of the image's own

@@ -23,6 +23,7 @@ palette, then type any of these. The header always shows the hint
 | `context -` | `ctx -` | Return to the previous context of this session |
 | `context new <name>` | `ctx new <name>` | Create context `<name>` and switch to it |
 | `context list` | | List available contexts |
+| `pull <image>` | | Pull an image by reference with the signature check (for example `pull nginx:1.27`): the pull is in Jobs, `K` stops it, and you stay on the view you are on |
 | `quit` | `q` | Exit |
 
 One spelling per command — there is no forge-prefixed alternative

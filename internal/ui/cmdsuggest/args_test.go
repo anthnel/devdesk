@@ -47,7 +47,7 @@ func TestArgFiletShowsHeadingAndRowsShowValues(t *testing.T) {
 	if !strings.Contains(last, "Contexts · 4 of 5") {
 		t.Errorf("filet lacks the heading: %q", last)
 	}
-	if strings.Contains(last, "available") || strings.Contains(last, "of 17") {
+	if strings.Contains(last, "available") || strings.Contains(last, "of 18") {
 		t.Errorf("filet still shows the command count: %q", last)
 	}
 	for i, want := range []string{"web", "work", "-", "new"} {

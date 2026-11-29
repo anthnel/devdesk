@@ -31,6 +31,7 @@ var wantEntries = []struct {
 	{"templates", []string{"tpl"}, KindView, ""},
 	{"workspaces", []string{"ws", "w"}, KindView, ""},
 	{"context", []string{"ctx", "c"}, KindAction, "<name>"},
+	{"pull", nil, KindAction, "<image>"},
 	{"quit", []string{"q"}, KindAction, ""},
 }
 
@@ -194,7 +195,7 @@ func TestEntriesWithoutArgUseNameAsLabel(t *testing.T) {
 		t.Fatal("Entries() is empty")
 	}
 	for _, e := range entries {
-		if e.Name == "context" {
+		if e.Name == "context" || e.Name == "pull" {
 			continue
 		}
 		if e.TakesArg() {

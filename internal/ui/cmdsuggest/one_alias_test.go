@@ -31,6 +31,7 @@ var wantShownAlias = map[string]string{
 	"templates":     "tpl",
 	"workspaces":    "ws",
 	"context":       "ctx",
+	"pull":          "", // no alias
 	"quit":          "q",
 }
 
@@ -124,7 +125,7 @@ func TestSingleAliasEntriesRenderByteForByte(t *testing.T) {
 				continue
 			}
 			for _, cursor := range []int{-1, 0} {
-				in := Input{Rows: []Row{{Entry: e}}, Total: 17, Cursor: cursor, Width: w, Visible: 1}
+				in := Input{Rows: []Row{{Entry: e}}, Total: 18, Cursor: cursor, Width: w, Visible: 1}
 				got := render(t, in)[0]
 				// The expected line is built from the entry's only alias, never from ListAlias.
 				cell := cells{name: e.Label(), alias: e.Aliases[0], desc: e.Description}
@@ -143,7 +144,7 @@ func TestJobsLineIsUnchangedLiteral(t *testing.T) {
 	const w = 80
 	l := Columns(w)
 	e := command.Entry{Name: "jobs", Aliases: []string{"j"}, Description: "Long-running jobs started this session"}
-	in := Input{Rows: []Row{{Entry: e}}, Total: 17, Cursor: -1, Width: w, Visible: 1}
+	in := Input{Rows: []Row{{Entry: e}}, Total: 18, Cursor: -1, Width: w, Visible: 1}
 	got := plain(render(t, in))[0]
 	want := "│" + " " + "  " + pad("jobs", l.Name) + pad("j", l.Alias) + pad(e.Description, l.Desc)
 	want += strings.Repeat(" ", w-2-(len([]rune(want))-1)) + "│"

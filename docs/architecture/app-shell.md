@@ -335,6 +335,7 @@ Press `ctrl+p` to enter command mode, then type:
 - `context -` or `ctx -` - Return to the previous context of this session
 - `context new <name>` or `ctx new <name>` - Create a context and switch to it
 - `context list` - Show available contexts
+- `pull <image>` - Pull an image by reference with the signature check, without opening the registry browser: the run is in the jobs view, K stops it there, and the user stays on the view they are on (OC-48, see [network.md](network.md), ":pull <image>")
 - `quit` - Exit application
 
 **The About screen opens the online help (DEVDESK-792).** `W` (`keymap.Web`) opens
