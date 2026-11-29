@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01FsbYWZRQxt8N3yEWMwByXX",
+  "agent_id": "a1278b5bdb4afd325",
+  "subagent_type": "project-tester",
+  "task_description": "OC-56 tests rouges (Space marque)",
+  "token_usage": {
+    "input_tokens": 120,
+    "cache_creation_tokens": 344936,
+    "cache_read_tokens": 13477526,
+    "output_tokens": 89242,
+    "api_call_count": 58
+  },
+  "started_at": "2026-11-29T18:47:06.284899908+01:00",
+  "completed_at": "2026-11-29T18:49:17.902366415+01:00"
+}

@@ -1,0 +1,64 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "37118d1ee877",
+  "strategy": "manual-commit",
+  "branch": "feat/oci-51-project-column",
+  "checkpoints_count": 11,
+  "files_touched": [
+    "docs/architecture/network.md",
+    "docs/architecture/ui-components.md",
+    "internal/docker/container_network.go",
+    "internal/docker/containers.go",
+    "internal/docker/containers_project_test.go",
+    "internal/docker/fixture_equivalence_test.go",
+    "internal/docker/health_test.go",
+    "internal/docker/unavailable_test.go",
+    "internal/engine/engine.go",
+    "internal/engine/ps_project_test.go",
+    "internal/enginefixture/format_test.go",
+    "internal/enginefixture/testdata/synthetic/ps-all--docker-29.10.1-rootful.cli",
+    "internal/ui/containers/health_test.go",
+    "internal/ui/containers/model.go",
+    "internal/ui/containers/project_test.go",
+    "internal/ui/containers/update_test.go",
+    "internal/ui/containers/view.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/37/118d1ee877/0/metadata.json",
+      "transcript": "/37/118d1ee877/0/full.jsonl",
+      "compact_transcript": "/37/118d1ee877/0/transcript.jsonl",
+      "content_hash": "/37/118d1ee877/0/content_hash.txt",
+      "prompt": "/37/118d1ee877/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 76,
+    "cache_creation_tokens": 97410,
+    "cache_read_tokens": 21223122,
+    "output_tokens": 36581,
+    "api_call_count": 28,
+    "subagent_tokens": {
+      "input_tokens": 618,
+      "cache_creation_tokens": 2299398,
+      "cache_read_tokens": 50210309,
+      "output_tokens": 313114,
+      "api_call_count": 296
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 325,
+    "layers": {
+      "betterleaks": 99,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 160,
+      "credentialed_uri": 24,
+      "entropy": 47,
+      "key_context": 19,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
