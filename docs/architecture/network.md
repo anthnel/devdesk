@@ -1155,6 +1155,53 @@ a constant of another file (reported, so it needs an exception or a literal); a 
 positional argument; a `-u` whose readable text has no `:`; a URL built by a call whose literal arguments hold no
 `scheme://`; the environment lists are not checked.
 
+**Guard G9, no Compose file or `.env` is read and no `compose` is launched (OC-50, DEVDESK-865, requirement S7).** A repository the
+user opens is untrusted: a Compose file names images, build contexts, commands and environments, and a `.env` holds secrets. S7 says no
+`.env` is copied or cached and no Compose file is searched for automatically, so the Compose projects of OC-51 onward read only what
+the engine reports (the `com.docker.compose.*` labels), never a file. Two halves.
+
+- *Static*: `internal/engineguard/compose_guard_test.go` (`TestNoComposeFileIsRead`, reusing the helpers of G2, G3 and G8) reads every
+  non-test `.go` file and fails, with file, line and function, on (a) a string literal, or a constant or concatenation of literals
+  folded, whose base name (after the last `/` or `\`, any letter case) is a Compose file (`compose`, `docker-compose` or
+  `podman-compose` with `.yml` or `.yaml`, and their `override` or environment variants, `.`, `-` or `_` separated: `docker-compose-prod.yml`, `compose-dev.yaml`; also the bare `docker-compose` and `podman-compose` and a literal that starts with `compose.`, `docker-compose.` or `podman-compose.`), `.env` or `.env.<anything>`, or a glob that
+  contains `compose` or `env` and matches one of them (`compose.y*ml`, `docker-compose*`, `*.env`, `.env*`), whatever it is handed to
+  (`os.Open`, `Glob`, `filepath.Join`, a map key, a struct field: the name is spelled, so it is a site); (b) an argv (a `[]string`
+  literal, the arguments of `exec.Command(Context)` binary included, an argv helper of G3) with the word `compose`, `docker-compose`,
+  `podman-compose` or `compose-spec` (a path and `.exe` ignored). Not sites: a comment, a longer sentence that contains the word,
+  `composer.json`, `versions.env` (a name that merely ends in `.env`), `.envrc`, `config-*.yaml`, a test file. The register
+  `composeExceptions` (key = file + function, `Sites` exact, a reason, fails when its code is gone) holds three entries, all
+  **permanent**, in two files:
+  - `internal/ui/fileicon/fileicon.go`, `<package level>`, 6 sites: the name-to-icon tables of `:files` and `ws` (the four Compose names
+    and `.env` in `basenames`, `.env` in `extensions`). They match the name of an entry the user already sees in a listing; nothing is
+    opened.
+  - `internal/scan/buildcontext.go`, `<package level>` (1, `sensitiveNames`) and `isSensitiveName` (1, the `.env.` prefix): `CheckBuildContext`
+    lists the names of a build context (`os.ReadDir`, then the bounded `filepath.WalkDir` of `sensitiveCandidates`) to say that a `.env` or
+    `.env.<suffix>` would be copied into the image (DEVDESK-CTX-002; templates such as `.env.example` are let through). It never opens
+    or reads a `.env`: the only files it reads are the Dockerfiles and their ignore files (`wholeContextCopy`, `contextFilter`). It runs only
+    from a scan of a directory (`runBuildContextStage`, whenever the Misconfiguration category is on, and it acts only when a Dockerfile sits at the root), never from an action on a container project.
+  To add an exception: key = file + function, `Sites` = the exact count, a reason a reviewer can disagree with; to remove one: delete the
+  entry. The list is a debt register and does not grow for convenience.
+  `composeMustSee` (eight synthetic sources) fails the test when the detector stops seeing what it must (the module itself may have no
+  site left, so that proof is on sources in memory); `TestAComposeReadAddedElsewhereFailsTheGuard`, `TestComposeDetectorOnSources` and
+  `TestComposeJudgement` show it fails on a read or a launch added anywhere else.
+- *Run time*: the canary. `composeDecoyDir(t)` (`compose_decoy_test.go`) creates a directory with a `.env`, `.env.local`, `.env.production`,
+  `compose.yaml`, `podman-compose.yaml`, `compose.override.yaml`, `docker-compose.yml` and `docker-compose.override.yml`, each holding `SECRET=canary`, makes
+  it the working directory, and gives a `canary.Files` surface plus `AssertUntouched`. `internal/ui/containers/compose_decoy_actions_test.go`
+  runs the actions of the view with it, and `internal/app/compose_decoy_surfaces_test.go` does the same through the router
+  (`TestComposeDecoyReachesNoRouterSurface`): the value must reach no cache, log, message, screen, clipboard, argv or child environment.
+  It does **not** prove nothing read the files (a read leaves no trace the test can see): that is the static half's business. The helper
+  is declared twice, with the same name, in the two test packages (a non-test file that writes `.env` and `compose.yaml` would be a site
+  of the guard itself): the duplication is a known debt, to share once a third package needs it. A story that adds an action on a Compose
+  project (OC-53 `K`, OC-54 `D`, OC-51 the name) runs it with this decoy and asserts the surfaces.
+- Limits, listed in the test header and still not seen: a file name built at run time (`name + ".yaml"`, `fmt.Sprintf`), read from a
+  variable, a field or the environment (`COMPOSE_FILE`, `COMPOSE_PROJECT_NAME`, `COMPOSE_ENV_FILES`), and a constant of another file; a
+  walk that reads every `*.yaml` and decides by content never spells a Compose name, so it is not seen: `k8s.Discover` is one, and it
+  opens a `compose.yaml` when the repository has one. It has the status of the external tools: Trivy, Gitleaks, plumber, kubeconform
+  and git read what the user points them at, and that is theirs, outside the perimeter. Also not seen: an argv that is a named slice type (`type argv []string`), an array (`[2]string{}`), `append([]string{"docker"}, "compose")` and the argument of a helper outside `argvCallees` (the module has none today); a word list built word by word, a
+  verb from a variable, a shell line (`sh -c "docker compose up"`) and a function value; only a literal that spells the name exactly is
+  a site (`"see docker-compose.yml"` is a sentence); `docs-site`, `testdata`, `vendor` and dot directories are not walked, and non-Go
+  sources (scripts, workflows, `mise.toml`) are not read. `.envrc` is not reported.
+
 ### Who uses an image, a volume or a network, and `StopAndRemoveContainer` (OC-25, DEVDESK-823)
 
 Delivered in two PRs: the docker layer and the footer sentence, then the views (below, "The views"). What is still not delivered is listed
