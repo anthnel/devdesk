@@ -135,6 +135,9 @@ func removeImagesCmd(ids []string) tea.Cmd {
 type imageScanJob struct {
 	Name   string // cache key and display name
 	Target string // Trivy scan target (may differ from Name for untagged images)
+	// ImageID is the ID of the image behind Name, recorded in the cache entry so a reader can
+	// join on the image and not on the tag (OC-46). Empty when the caller does not know it.
+	ImageID string
 }
 
 // scanOneImageCmd scans a single image, using a semaphore to limit concurrency.
@@ -178,6 +181,7 @@ func scanOneImageCmd(job imageScanJob, opts scan.ScanOptions, sem chan struct{})
 			}
 
 			entry := cache.ImageScanEntry{
+				ImageID:  job.ImageID,
 				Critical: result.Counts.Critical,
 				High:     result.Counts.High,
 				Medium:   result.Counts.Medium,

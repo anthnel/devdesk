@@ -2421,6 +2421,25 @@ Two independent disk+memory caches in `internal/cache/`:
 - `ImageScanCache` — keyed by `"repo:tag"`, metadata at `~/.devdesk/cache/image-scans.json`, full results in `image-results/<sha256>.json`
 - `WorkspaceScanCache` — keyed by absolute repo path, metadata at `~/.devdesk/cache/workspace-scans.json`, full results in `workspace-results/<sha256>.json`
 
+**Every image scan records the ID of the image it describes** (`ImageScanEntry.ImageID`, OC-46,
+DEVDESK-857): `imageScanJob.ImageID` is filled by the Images tab's `S` and scan-all
+(`scanJobOf`), by the rescan the router asks for when a stored report went missing, by an agent's `image_scan_start` and by the Containers view's `S`, and
+`scanOneImageCmd` writes it into the entry. It is what the Containers view joins on (its `C`, `H` and
+`Scanned` columns): a tag that moved since a container was created names another image, so no tag is
+ever compared. An entry written before this change has no ID and matches no container until the image
+is scanned again. The Containers view's `S` sends `ociresources.ContainerImageScanRequestedMsg`; the OCI
+view runs it with the same guard as the Images tab (`ImageScanGuard`: no scanner, the engine socket
+missing, an image already being scanned) and the same run (`jobs.KindScan`, origin the OCI view,
+target the image name, which is the cache key), without listing the images first (the router can build
+the view just for it). **The scanner is given the image ID** for a request from a container, so a moved tag
+cannot redirect it; the Images tab keeps its own target (the name, or the short ID for an untagged
+image). Limit, not measured: Trivy resolving an image ID through the Podman socket (a Podman user with
+`podman system service`); the Docker case is the one the tests and the fake replay.
+**Known limit (to follow up):** the cache is keyed by `Image.Name()`, so every untagged image shares the
+key `<none>` and the last scan wins; a container created from an image whose tag is gone is scanned under
+the name `ps` prints (its short ID) and joined by the ID in the entry, but two untagged images scanned from
+the Images tab overwrite one another's entry, and the Containers view then finds the ID of only one.
+
 Both entries carry the four severity counts and `Sensitive *bool`, the secret
 verdict written by `scan.Result.SecretVerdict()` (see Security Scanning). `nil`
 is a value: it means no stage looked, and it is what every image entry written

@@ -8,6 +8,7 @@ import (
 
 	"github.com/anthnel/devdesk/internal/docker"
 	"github.com/anthnel/devdesk/internal/imageupdate"
+	"github.com/anthnel/devdesk/internal/ui/testutil"
 )
 
 // stubUpdates answers the two seams for one test and counts registry checks.
@@ -43,7 +44,8 @@ func TestAContainerOnAnOutdatedImageShowsTheArrow(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("a first list asked nothing")
 	}
-	m = feed(t, next.(Model), cmd())
+	// The list also asks for the image IDs (OC-46): the command is a batch of the two reads.
+	m = feed(t, next.(Model), testutil.Msgs(cmd)...)
 
 	if want := [][]string{{"nginx:latest"}}; !reflect.DeepEqual(*asked, want) {
 		t.Errorf("registry asked %v, want only the pulled image", *asked)

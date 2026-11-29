@@ -10,6 +10,7 @@ import (
 	"charm.land/bubbles/v2/table"
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/anthnel/devdesk/internal/cache"
 	"github.com/anthnel/devdesk/internal/config"
 	"github.com/anthnel/devdesk/internal/docker"
 	"github.com/anthnel/devdesk/internal/imageupdate"
@@ -42,6 +43,9 @@ func TestMain(m *testing.M) {
 	// No engine and no registry is reached from a test (§3.88).
 	containerImageDigests = func([]string) map[string][]string { return nil }
 	checkImageUpdates = func([]string) map[string]imageupdate.Facts { return nil }
+	// Nor the engine for the image IDs, nor the disk for the scan cache (OC-46).
+	containerImageIDs = func([]string) map[string]string { return nil }
+	loadImageScans = func() map[string]cache.ImageScanEntry { return nil }
 	code := m.Run()
 	log.SetOutput(os.Stderr)
 	os.Exit(code)
@@ -232,7 +236,7 @@ func tableRows(m Model) []table.Row { return m.containerTable.Table().Rows() }
 // so "descending" means what a second press of `.` produces.
 func orderUnder(column int, desc bool) []string {
 	dt := datatable.New(datatable.Config[docker.Container]{
-		Columns:    containerColumns(nil),
+		Columns:    containerColumns(nil, nil),
 		SortColumn: column,
 	})
 	if desc {

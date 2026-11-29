@@ -2,7 +2,6 @@ package ociresources
 
 import (
 	"github.com/anthnel/devdesk/internal/config"
-	"github.com/anthnel/devdesk/internal/engine"
 	"github.com/anthnel/devdesk/internal/scan"
 	sharedcomponents "github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/shortcut"
@@ -121,25 +120,8 @@ func (m Model) imageScan() shortcut.Availability {
 	if act := m.imageActions(); !act.Enabled() {
 		return act
 	}
-	if m.deps == nil {
-		return shortcut.Availability{}
-	}
-	if !m.deps.CanScan(m.config.Scan.Categories, scan.TargetImage) {
-		return shortcut.Unavailable(reasonNoScanner)
-	}
-	if m.deps.Status(scan.ToolTrivy).Source != scan.ToolSourceContainer {
-		// A Trivy binary reads the image through the engine itself and needs
-		// no socket of its own.
-		return shortcut.Availability{}
-	}
-	// The server address goes through OptionsFromConfig rather than being read
-	// off the config: it is ignored unless the client-server checkbox is on,
-	// and a second reading of that rule is a second chance to get it wrong.
-	server := scan.OptionsFromConfig(m.config).TrivyServer
-	if reason := m.deps.ImageScanBlocked(engine.Current().Name, server); reason != "" {
-		return shortcut.Unavailable(reason)
-	}
-	return shortcut.Availability{}
+	// The Containers view's S asks the same question (OC-46): one guard.
+	return ImageScanGuard(m.deps, m.config)
 }
 
 // imageOpen reports whether enter has an image to open the details of.

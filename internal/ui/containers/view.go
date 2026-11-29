@@ -160,6 +160,7 @@ func (m Model) GetShortcuts() shortcut.Shortcuts {
 		{Key: keymap.Terminal, Description: "Shell", Disabled: !m.shell().Enabled()},
 		{Key: keymap.Logs, Description: "Logs", Disabled: !m.needsRow().Enabled()},
 		{Key: keymap.Jump, Description: "Go to image", Disabled: !m.needsRow().Enabled()},
+		{Key: keymap.Scan, Description: "Scan image", Disabled: !m.imageScan().Enabled()},
 		{Key: "enter", Description: "Inspect", Disabled: !m.needsRow().Enabled()},
 		{Key: "r", Description: "Toggle running"},
 		{Key: "p", Description: "Toggle paused"},
@@ -225,6 +226,7 @@ func (m Model) GetHelpContent() help.Content {
 			{Key: keymap.Terminal, Description: "Open an interactive shell (bash if available, sh otherwise) in the selected container. In place or in a new window, per app.terminal_new_window. Greyed unless the container is running, and pressing it says `" + reasonShellNeedsRunning + "`"},
 			{Key: keymap.Logs, Description: "Open the container's logs in the viewer (Esc returns here)"},
 			{Key: keymap.Jump, Description: "Jump to the container's image in the OCI view (Images tab, cursor on it)"},
+			{Key: keymap.Scan, Description: "Scan the image the selected container runs (the image it was created from, not what its tag names today). The scan runs in the OCI view's scanner, its progress is in :jobs and the counts reach the C and H columns when it ends. Greyed, with the reason in the footer, when nothing can scan an image, when the " + eng + " socket Trivy needs is missing, when that image is already being scanned, or until the image ID has been read"},
 			{Key: "enter", Description: "Open '" + eng + " inspect' in the viewer, as a navigable JSON tree (Esc returns here)"},
 			{Key: "r", Description: "Filter: running containers"},
 			{Key: "p", Description: "Filter: paused containers"},
@@ -256,12 +258,13 @@ func (m Model) GetHelpContent() help.Content {
 					"Net TX: Cumulative network bytes transmitted since container start.\n" +
 					"Block RX: Cumulative block device bytes read since container start.\n" +
 					"Block TX: Cumulative block device bytes written since container start.\n" +
+					"C/H/Scanned: the vulnerabilities of the last scan of the image the container runs, in three columns: the number of critical ones, the number of high ones, and how long ago that scan ended. '-' when that image was never scanned, or its scan predates the image ID being recorded; a zero and a dash are dim, a non-zero count is colored like its severity. The scan is found by the image's ID, never by a tag, so a tag that moved to another image shows nothing here. 'S' scans it.\n" +
 					"Ports: One entry per publication — the host port, and an icon saying who can reach it: " +
 					theme.IconNetwork + " every interface, " + theme.IconHome + " this machine only, " +
 					theme.IconServer + " one named address, " + theme.IconLock + " declared by the image but published by nobody. " +
 					"A protocol is named only when it is not tcp. The two lines " + eng + " prints for a dual-stack publication are one entry here, and the container-side port is left out — press enter for the full mapping.\n" +
 					"Created: Relative timestamp when the container was created.\n" +
-					"On a narrow terminal the two gauges are the first columns to go, then Update after the I/O counters, and Health last of the optional columns: they draw a number that stays on screen without them. They also lose their color on the selected row, like every colored column.",
+					"On a narrow terminal the two gauges are the first columns to go, then Created, the three scan columns, the I/O counters and Update, and Health last of the optional columns: they draw a number that stays on screen without them. They also lose their color on the selected row, like every colored column.",
 			},
 			indicator.Legend(indicator.ContainersLegend...),
 			{
@@ -287,8 +290,8 @@ func (m Model) GetHelpContent() help.Content {
 			{
 				Title: "Greyed Keys",
 				Body: "A key with nothing to act on is greyed in the header, never removed, and pressing it says why in the footer, in orange, and does nothing else. It is recomputed at every render, so it follows the row when its state changes. " +
-					"'K' is greyed on a dead, restarting, removing or unknown-state container, 'T' unless the container is running, Space unless it is running or paused. " +
-					"With no container selected (an empty list, or every row hidden by the filters) 'K', Space, 'D', 'T', 'L', 'J' and enter are greyed and say '" + reasonNoContainer + "'. " +
+					"'K' is greyed on a dead, restarting, removing or unknown-state container, 'T' unless the container is running, Space unless it is running or paused, 'S' when nothing can scan an image, while that image is being scanned or until its ID is read. " +
+					"With no container selected (an empty list, or every row hidden by the filters) 'K', Space, 'D', 'T', 'L', 'J', 'S' and enter are greyed and say '" + reasonNoContainer + "'. " +
 					"'L' and enter are never greyed on a container that is stopped: its logs and its inspect stay readable.",
 			},
 			{

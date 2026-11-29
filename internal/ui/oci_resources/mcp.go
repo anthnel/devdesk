@@ -33,12 +33,12 @@ func (m Model) handleImageScanRequested(msg ImageScanRequestedMsg) (tea.Model, t
 		return m, cmd
 	}
 
-	local := make(map[string]string, len(m.images))
+	local := make(map[string]imageScanJob, len(m.images))
 	for _, img := range m.images {
 		if img.Repository == "<none>" {
 			continue
 		}
-		local[img.Name()] = img.ScanTarget()
+		local[img.Name()] = scanJobOf(img)
 	}
 
 	var queue []imageScanJob
@@ -49,7 +49,7 @@ func (m Model) handleImageScanRequested(msg ImageScanRequestedMsg) (tea.Model, t
 			}
 			name := img.Name()
 			if _, scanned := m.scanCache[name]; !scanned && !m.scanningImage(name) {
-				queue = append(queue, imageScanJob{Name: name, Target: img.ScanTarget()})
+				queue = append(queue, scanJobOf(img))
 			}
 		}
 		if len(queue) == 0 {
@@ -57,12 +57,12 @@ func (m Model) handleImageScanRequested(msg ImageScanRequestedMsg) (tea.Model, t
 		}
 	} else {
 		for _, name := range msg.Images {
-			target, ok := local[name]
+			job, ok := local[name]
 			if !ok {
 				return m, jobs.Refuse(msg.Invocation, "No image "+name+" on this machine — images_list is what is here")
 			}
 			if !m.scanningImage(name) {
-				queue = append(queue, imageScanJob{Name: name, Target: target})
+				queue = append(queue, job)
 			}
 		}
 		if len(queue) == 0 {

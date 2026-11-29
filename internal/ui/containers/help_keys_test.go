@@ -232,7 +232,7 @@ func TestContainersHelpListsEveryKeyOfTheViewOnce(t *testing.T) {
 		got = append(got, kb.Key)
 	}
 	want := []string{
-		keymap.Kill, "Space", keymap.Prune, keymap.Delete, keymap.Terminal, keymap.Logs, keymap.Jump,
+		keymap.Kill, "Space", keymap.Prune, keymap.Delete, keymap.Terminal, keymap.Logs, keymap.Jump, keymap.Scan,
 		"enter", "r", "p", "s", "t", "u", "z", ".", "ctrl+r", "/", "↑", "↓", "ctrl+p", "?",
 	}
 	if !slices.Equal(got, want) {

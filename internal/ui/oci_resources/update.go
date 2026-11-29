@@ -60,6 +60,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case ImagePullRequestedMsg:
 		return m.handleImagePullRequested(msg)
 
+	// The Containers view's S: the scan of the image a container runs (OC-46).
+	case ContainerImageScanRequestedMsg:
+		return m.handleContainerImageScanRequested(msg)
+
 	case TrustPolicyCheckedMsg:
 		return m.handleTrustPolicyChecked(msg)
 

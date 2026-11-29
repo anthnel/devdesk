@@ -159,7 +159,7 @@ func (m Model) scanSelectedImage() (tea.Model, tea.Cmd) {
 	}
 	return m, jobs.Start(
 		m.scanRun([]string{name}),
-		batchScanCmd([]imageScanJob{{Name: name, Target: img.ScanTarget()}}, m.scanOptions()),
+		batchScanCmd([]imageScanJob{scanJobOf(*img)}, m.scanOptions()),
 	)
 }
 
@@ -202,7 +202,7 @@ func (m Model) scanAllUnscanned() (tea.Model, tea.Cmd) {
 		}
 		name := img.Name()
 		if _, ok := m.scanCache[name]; !ok {
-			queue = append(queue, imageScanJob{Name: name, Target: img.ScanTarget()})
+			queue = append(queue, scanJobOf(img))
 		}
 	}
 	if len(queue) == 0 {
@@ -227,7 +227,7 @@ func (m Model) requestScanAll() (tea.Model, tea.Cmd) {
 			continue
 		}
 		name := img.Name()
-		queue = append(queue, imageScanJob{Name: name, Target: img.ScanTarget()})
+		queue = append(queue, scanJobOf(img))
 		cacheKeys = append(cacheKeys, name)
 		delete(m.scanCache, name)
 	}
@@ -275,6 +275,14 @@ func (m Model) handleScanRequest(msg ScanRequestMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	job := imageScanJob{Name: msg.ImageName, Target: msg.ImageName}
+	// The row is still in the list: its ID goes with the scan, so the rescan does not
+	// overwrite an entry that recorded it with one that does not (OC-46).
+	for _, img := range m.images {
+		if img.Name() == msg.ImageName {
+			job.ImageID = img.ID
+			break
+		}
+	}
 	return m, jobs.Start(
 		m.scanRun([]string{msg.ImageName}),
 		batchScanCmd([]imageScanJob{job}, m.scanOptions()),

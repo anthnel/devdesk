@@ -212,8 +212,9 @@ func TestOnlyAStoppedContainerRendersAPlaceholderGauge(t *testing.T) {
 }
 
 // gaugeWidth is a terminal wide enough to keep both gauges: they are the first
-// columns to go (§3.71), and since the Update column (§3.88) they need 180.
-var gaugeWidth = tea.WindowSizeMsg{Width: 180, Height: 30}
+// columns to go (§3.71), and since the Update column (§3.88) they need 180, and 210 since the
+// C, H and Scanned columns (OC-46).
+var gaugeWidth = tea.WindowSizeMsg{Width: 210, Height: 30}
 
 // Each level's colour shows up somewhere in the rendered table — green for an
 // idle container, orange and red once a level crosses its threshold — and a
@@ -289,7 +290,7 @@ func TestTheGaugeTrackKeepsItsOwnColourRegardlessOfLoad(t *testing.T) {
 // A gauge is the first thing to go when the table runs out of room, whatever
 // its position — it illustrates a number that stays behind (§3.71).
 func TestTheGaugesAreTheFirstColumnsDropped(t *testing.T) {
-	columns := containerColumns(nil)
+	columns := containerColumns(nil, nil)
 
 	for i, col := range columns {
 		gauge := col.Title == "1 core" || col.Title == "Limit"
@@ -439,10 +440,10 @@ func TestCycleSortWalksDirectionThenColumn(t *testing.T) {
 	}
 
 	// Each sortable column is visited ascending then descending, so a full
-	// cycle returns to the start. Six columns do not sort: the status glyph,
-	// Health, Update, Ports, and the two gauges — a bar sorts by the number it draws, and that
-	// number's own column already offers it.
-	sortable := len(containerColumns(nil)) - 6
+	// cycle returns to the start. Nine columns do not sort: the status glyph,
+	// Health, Update, Ports, the three scan columns (C, H, Scanned; OC-46) and the two gauges — a
+	// bar sorts by the number it draws, and that number's own column already offers it.
+	sortable := len(containerColumns(nil, nil)) - 9
 	for range sortable*2 - 2 {
 		m = feed(t, m, testutil.Key("."))
 	}
@@ -533,7 +534,7 @@ func TestSortIndicatorFollowsTheActiveColumn(t *testing.T) {
 // reordered: the six metric columns sit between Image and these two, so an
 // offset stays plausible while pointing at the wrong column.
 func TestTheNamedColumnsAreWhereTheirNamesSay(t *testing.T) {
-	cols := containerColumns(nil)
+	cols := containerColumns(nil, nil)
 	for _, tc := range []struct {
 		index int
 		title string

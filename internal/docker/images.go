@@ -151,12 +151,15 @@ func parseRepoDigests(s string) []string {
 	return digests
 }
 
-// ContainerImageDigests returns, for each container, the registry digests of
-// the image it runs — the image it was created from, which a later pull of the
-// same tag does not change. Keyed by the container ID as given; a container
-// that is gone, or an image with no digest, is absent.
-func ContainerImageDigests(containerIDs []string) map[string][]string {
-	out := map[string][]string{}
+// ContainerImageIDs returns, for each container, the ID of the image it runs:
+// the image it was created from, which a later pull of the same tag does not
+// change, as the engine prints it (with "sha256:" on Docker, without on Podman).
+// It is one `container inspect` for the whole list, never one per container.
+// Keyed by the container ID as given; a container that is gone is absent, and
+// when one is removed between the list and this call the whole answer is empty
+// and the caller asks again (OC-46, DEVDESK-857).
+func ContainerImageIDs(containerIDs []string) map[string]string {
+	out := map[string]string{}
 	if len(containerIDs) == 0 || engineAvailable() != nil {
 		return out
 	}
@@ -167,26 +170,38 @@ func ContainerImageDigests(containerIDs []string) map[string][]string {
 		// inspect; the next refresh asks again.
 		return out
 	}
-	imageOf := map[string]string{}
-	var imageIDs []string
 	for i, line := range splitLines(output) {
 		if i >= len(containerIDs) {
 			break
 		}
-		id := strings.TrimSpace(line)
-		if id == "" {
-			continue
+		if id := strings.TrimSpace(line); id != "" {
+			out[containerIDs[i]] = id
 		}
-		if _, seen := imageOf[id]; !seen {
+	}
+	return out
+}
+
+// ContainerImageDigests returns, for each container, the registry digests of
+// the image it runs — the image it was created from, which a later pull of the
+// same tag does not change. Keyed by the container ID as given; a container
+// that is gone, or an image with no digest, is absent.
+func ContainerImageDigests(containerIDs []string) map[string][]string {
+	out := map[string][]string{}
+	imageOf := ContainerImageIDs(containerIDs)
+	var imageIDs []string
+	seen := map[string]bool{}
+	for _, containerID := range containerIDs {
+		if id, ok := imageOf[containerID]; ok && !seen[id] {
+			seen[id] = true
 			imageIDs = append(imageIDs, id)
 		}
-		imageOf[containerIDs[i]] = id
 	}
 	if len(imageIDs) == 0 {
 		return out
 	}
-	args = append([]string{"image", "inspect", "--format", templates().ImageInspect}, imageIDs...)
-	if output, err = dockerOutput(args...); err != nil {
+	args := append([]string{"image", "inspect", "--format", templates().ImageInspect}, imageIDs...)
+	output, err := dockerOutput(args...)
+	if err != nil {
 		return out
 	}
 	byImage := parseImageInspect(output)

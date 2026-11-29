@@ -12,6 +12,8 @@ import (
 	"github.com/anthnel/devdesk/internal/config"
 	"github.com/anthnel/devdesk/internal/docker"
 	"github.com/anthnel/devdesk/internal/imageupdate"
+	"github.com/anthnel/devdesk/internal/jobs"
+	"github.com/anthnel/devdesk/internal/scan"
 	sharedcomponents "github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/datatable"
 	"github.com/anthnel/devdesk/internal/ui/indicator"
@@ -47,7 +49,16 @@ type Model struct {
 	// imageScope is the image whose containers the list is restricted to, set by a J from
 	// the OCI Images tab (OC-39) and nil otherwise. The restriction itself lives in the
 	// table (SetScope); this is what the footer names. Only Update writes it (Rule 110).
-	imageScope   *imageScope
+	imageScope *imageScope
+	// scans is what the C, H and Scanned columns and `S` know of the images the containers run
+	// (OC-46). A pointer for the reason `updates` is one: the columns read it through a closure
+	// built once in New. Only Update writes it (Rule 110).
+	scans *containerScans
+	// scanTools is the router's detection of the scanners, which decides whether `S` is offered
+	// (nil until it has answered: not knowing is not a no, Rule 130). jobs is the registry's
+	// snapshot, which says whether the image of the row is being scanned already.
+	scanTools    *scan.Report
+	jobs         []jobs.Run
 	confirmModal *sharedcomponents.ConfirmModal
 	// choiceModal is K's actions for the state of the row, then Cancel. Separate from confirmModal
 	// because the two answer different messages, and one field holding either
@@ -178,9 +189,11 @@ const columnHealth = columnImage + 1
 // Ports and Created traded places — the six metric columns sit between, so the
 // offsets are right up until the order changes and then wrong in silence.
 // TestTheNamedColumnsAreWhereTheirNamesSay is what keeps these honest.
+//
+// The three scan columns (C, H, Scanned; OC-46) sit between the I/O counters and Ports.
 const (
-	columnPorts   = columnImage + 11
-	columnCreated = columnImage + 12
+	columnPorts   = columnImage + 14
+	columnCreated = columnImage + 15
 )
 
 // The state glyph column carries no title — the icons say what they are — and
@@ -205,8 +218,9 @@ const (
 // precedence — busy wins.
 //
 // status says whether a newer image exists for a container (§3.88); nil says
-// nothing, for the tests that only look at the layout.
-func containerColumns(status func(docker.Container) imageupdate.Status) []datatable.Column[docker.Container] {
+// nothing, for the tests that only look at the layout. scanOf is the cached scan of the
+// image a container runs (OC-46); nil says the image was never scanned.
+func containerColumns(status func(docker.Container) imageupdate.Status, scanOf scanLookup) []datatable.Column[docker.Container] {
 	if status == nil {
 		status = func(docker.Container) imageupdate.Status { return imageupdate.Status{} }
 	}
@@ -228,7 +242,7 @@ func containerColumns(status func(docker.Container) imageupdate.Status) []datata
 		return func(a, b docker.Container) bool { return get(a) < get(b) }
 	}
 
-	return []datatable.Column[docker.Container]{
+	head := []datatable.Column[docker.Container]{
 		datatable.IndicatorColumn(observedState, restIcon, restStyle),
 		{
 			Title: "Name", Sizing: datatable.SizingContent, MinWidth: 14, Flex: 2,
@@ -303,6 +317,10 @@ func containerColumns(status func(docker.Container) imageupdate.Status) []datata
 			Cell: transfer(blockIO, func(c docker.Container) int64 { return c.BlockTX }),
 			Less: byInt64(func(c docker.Container) int64 { return c.BlockTX }),
 		},
+	}
+	// C, H and Scanned (OC-46) sit after Health and before Ports: the table drops the rightmost
+	// optional column first, so they go before Health does.
+	tail := []datatable.Column[docker.Container]{
 		{
 			// No Flex, and a floor of one entry: the column is as wide as its
 			// widest cell and no wider. A Flex share gave a lone "󰛳 5000" forty
@@ -326,6 +344,7 @@ func containerColumns(status func(docker.Container) imageupdate.Status) []datata
 			Less: func(a, b docker.Container) bool { return a.CreatedAt < b.CreatedAt },
 		},
 	}
+	return slices.Concat(head, scanColumns(scanOf), tail)
 }
 
 // healthCell is the text of the Health column: the status icon (Rule 121) and
@@ -525,11 +544,13 @@ func matchContainerTokens(c docker.Container, active map[string]bool) bool {
 // New creates a new containers view
 func New(cfg *config.Config) Model {
 	updates := &containerUpdates{}
+	scans := &containerScans{}
 	return Model{
 		config:  cfg,
 		updates: updates,
+		scans:   scans,
 		containerTable: datatable.New(datatable.Config[docker.Container]{
-			Columns: containerColumns(updates.status),
+			Columns: containerColumns(updates.status, scans.of),
 			// Explicit rather than left at the zero value, which would open the
 			// list Z→A and disagree with the status view (D9).
 			SortColumn:     columnName,

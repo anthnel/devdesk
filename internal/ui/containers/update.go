@@ -29,6 +29,7 @@ func (m Model) Init() tea.Cmd {
 	return tea.Batch(
 		tickCmd(),
 		fetchContainers(),
+		loadImageScansCmd(),
 	)
 }
 
@@ -76,6 +77,22 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case ContainerUpdatesCheckedMsg:
 		return m.handleContainerUpdatesChecked(msg)
+
+	// What the C, H and Scanned columns and `S` read (OC-46).
+	case ContainerImageIDsMsg:
+		return m.handleContainerImageIDs(msg)
+
+	case ImageScansLoadedMsg:
+		return m.handleImageScansLoaded(msg)
+
+	case ociresources.ImageScanFinishedMsg:
+		return m.handleImageScanFinished(msg)
+
+	case shared.ScanToolsMsg:
+		return m.handleScanTools(msg)
+
+	case jobs.ChangedMsg:
+		return m.handleScanJobsChanged(msg)
 
 	case ContainerActionMsg:
 		return m.handleContainerAction(msg)
@@ -207,7 +224,8 @@ func (m Model) handleNormalKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 	case "ctrl+r":
 		m.loading = true
-		return m, tea.Batch(fetchContainers(), fetchMetrics())
+		m.scans.requested = "" // the next list reads the image IDs again, which retries a failed read
+		return m, tea.Batch(fetchContainers(), fetchMetrics(), loadImageScansCmd())
 
 	// The "new window" variant is a setting rather than a second key: the
 	// capability belongs to the environment, not to the moment (§3.26).
@@ -219,6 +237,9 @@ func (m Model) handleNormalKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 	case keymap.Jump:
 		return m.jumpToSelectedImage()
+
+	case keymap.Scan:
+		return m.scanSelectedContainerImage()
 
 	// Inspect moved off `i`, which the dashboard needed for issues. `enter` was
 	// unbound here and is already the inspect gesture in OCI/Networks.
@@ -726,7 +747,7 @@ func (m Model) handleContainersList(msg ContainersListMsg) (tea.Model, tea.Cmd) 
 	// the metrics, which change every tick, arrive through a separate message
 	// into fixed-width columns.
 	m.containerTable.Remeasure()
-	return m, m.updates.updatesCmd(msg.Containers, time.Now())
+	return m, tea.Batch(m.updates.updatesCmd(msg.Containers, time.Now()), m.scans.imageIDsCmd(msg.Containers))
 }
 
 // handleContainersListFailure reports a list that failed. An engine that could not
