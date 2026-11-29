@@ -64,7 +64,7 @@ func (m *Model) toggleImageToken(label string) tea.Cmd {
 	on := !m.imageTable.IsTokenActive(label)
 	m.imageTable.SetTokenActive(label, on)
 	m.imageTable.GotoTop()
-	if on && label == filterTokenUnused && !m.imageUsageKnown() {
+	if listed, known := m.imageUsage(); on && label == filterTokenUnused && listed && !known {
 		return m.footer.Warn(usageNotAvailable)
 	}
 	return nil
@@ -81,20 +81,19 @@ func (m *Model) clearImageFilters() {
 	m.imageTable.GotoTop()
 }
 
-// imageUsageKnown reports whether the usage snapshot answers for the images listed: at
-// least one of them has a known count. With no image listed there is nothing to be unknown.
-func (m Model) imageUsageKnown() bool {
-	listed := false
+// imageUsage reports whether an image is listed, and whether the usage snapshot answers for
+// the images listed: at least one of them has a known count.
+func (m Model) imageUsage() (listed, known bool) {
 	for _, r := range m.imageTable.Items() {
 		if r.Image.ID == "" {
 			continue
 		}
 		listed = true
 		if r.UsedKnown {
-			return true
+			return true, true
 		}
 	}
-	return !listed
+	return listed, false
 }
 
 // reclaimableHeader is the `Reclaimable` field of the header: what the unused images shown
@@ -103,7 +102,8 @@ func (m Model) imageUsageKnown() bool {
 // on and the usage is known, and only when every counted size is above zero: a sum with a
 // missing term would say too little (the rule of prunedUpTo, OC-27).
 func (m Model) reclaimableHeader() (shortcut.HeaderInfo, bool) {
-	if !m.imageFilterOn() || !m.imageUsageKnown() {
+	// Nothing listed (before the first listing, or a list that failed) is nothing read.
+	if listed, known := m.imageUsage(); !m.imageFilterOn() || !listed || !known {
 		return shortcut.HeaderInfo{}, false
 	}
 	var sum int64

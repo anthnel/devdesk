@@ -1221,7 +1221,7 @@ at the end of that part.
 - **`Reclaimable <size>`** is a header field (`reclaimableHeader`), only on the Images tab and only while a token is on: the sum of `Image.Size` (the content size, the figure `P` adds up in OC-27) of the
   unused images among the **visible** rows, each image ID counted once (so it follows `d` alone, the search and the tokens together). It is an **upper bound**: the layers a removed image shares with one that stays
   are not freed, and `Image.Size` is not what the engine frees (`docs/measurements/2026-11-28-image-size-vs-freed.md`). It is absent when the usage is unknown and when the size of a counted image is not above zero
-  (the rule of `prunedUpTo`: a sum with a missing term would say too little), and says `0 B` when the usage is known and nothing shown is unused.
+  (the rule of `prunedUpTo`: a sum with a missing term would say too little), and says `0 B` when the usage is known and nothing shown is unused. With no image listed (before the first listing, or a list that failed) it is absent too. A jump from Containers (`FocusImageRequestMsg`) to an image the tokens hide turns them off and lands on the row (`handleFocusImage`), as it does for a search; `Image X is not listed` is only for an image that is really absent.
 - **Not delivered / limits.** The shortcut carries no on/off state; the bar says it. The two tokens are not offered on the registry browser. No end-to-end test from the key to the router.
 
 ### `K` per state — `lifecycleActions` (OC-29, DEVDESK-827; DEVDESK-952)
