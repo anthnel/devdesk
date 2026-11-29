@@ -1,0 +1,204 @@
+// Package clustertest holds an in-memory cluster.Backend for tests and the
+// conformance suite every backend runs. Imported by _test.go files only
+// (guard TestOnlyTestsImportClusterTest).
+package clustertest
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"sync"
+	"testing"
+
+	"github.com/anthnel/devdesk/internal/cluster"
+)
+
+// NodeLabel is the label key the fake reads.
+const NodeLabel = "devdesk.test/cluster"
+
+// startedBuffer is how many creations CreateStarted holds for a test that reads late.
+const startedBuffer = 64
+
+// Fake is an in-memory Backend. Safe for concurrent use; the exported fields are
+// set before the fake is shared.
+type Fake struct {
+	ToolResult  cluster.Tool
+	DetectErr   error
+	Caps        cluster.Capabilities // default: linux and wsl2; detect, list, create, delete
+	ListErr     error
+	CreateErr   error // returned after the request is validated and recorded
+	DeleteErr   error
+	BlockCreate bool // Create waits for its context to end: cancellation tests
+
+	mu       sync.Mutex
+	clusters []cluster.Cluster
+	calls    []Call
+	started  chan cluster.Request
+}
+
+// Call is one entry of the journal: a creation or a deletion, in order.
+type Call struct {
+	Op         cluster.Operation
+	Name       string
+	Kubeconfig string
+}
+
+// New returns a fake that lists clusters.
+func New(clusters ...cluster.Cluster) *Fake {
+	f := &Fake{
+		Caps: cluster.Capabilities{
+			Platforms:  []cluster.Platform{cluster.PlatformLinux, cluster.PlatformWSL2},
+			Operations: []cluster.Operation{cluster.OpDetect, cluster.OpList, cluster.OpCreate, cluster.OpDelete},
+		},
+		started: make(chan cluster.Request, startedBuffer),
+	}
+	f.SetClusters(clusters...)
+	return f
+}
+
+// SetClusters replaces the clusters the fake lists.
+func (f *Fake) SetClusters(clusters ...cluster.Cluster) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.clusters = cloneClusters(clusters)
+}
+
+// Calls returns a copy of the journal, in order.
+func (f *Fake) Calls() []Call {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.calls)
+}
+
+// CreateStarted receives each request when Create starts, after it is validated and
+// recorded. Requests beyond the buffer are dropped.
+func (f *Fake) CreateStarted() <-chan cluster.Request { return f.started }
+
+func cloneClusters(in []cluster.Cluster) []cluster.Cluster {
+	out := slices.Clone(in)
+	for i := range out {
+		out[i].Nodes = slices.Clone(out[i].Nodes)
+	}
+	return out
+}
+
+// Capabilities returns the Caps field.
+func (f *Fake) Capabilities() cluster.Capabilities { return f.Caps }
+
+// Detect returns DetectErr, else ToolResult.
+func (f *Fake) Detect(ctx context.Context) (cluster.Tool, error) {
+	if err := ctx.Err(); err != nil {
+		return cluster.Tool{}, err
+	}
+	if f.DetectErr != nil {
+		return cluster.Tool{}, f.DetectErr
+	}
+	return f.ToolResult, nil
+}
+
+// List returns ListErr, else a copy of the clusters.
+func (f *Fake) List(ctx context.Context) ([]cluster.Cluster, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if f.ListErr != nil {
+		return nil, f.ListErr
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return cloneClusters(f.clusters), nil
+}
+
+// Create validates the request, records it, then either waits for the context
+// (BlockCreate), fails (CreateErr) or adds a running one-node cluster. A context
+// that ended answers with its own error, never a *cluster.Error, but for a deadline.
+func (f *Fake) Create(ctx context.Context, req cluster.Request, progress func(cluster.Step)) error {
+	if err := req.Validate(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	f.calls = append(f.calls, Call{Op: cluster.OpCreate, Name: req.Name.String(), Kubeconfig: req.Kubeconfig})
+	f.mu.Unlock()
+	select {
+	case f.started <- req:
+	default:
+	}
+
+	if f.BlockCreate {
+		<-ctx.Done()
+	}
+	if err := ctx.Err(); err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return cluster.NewError(cluster.ClassTimeout, cluster.OpCreate, req.Name, "", err)
+		}
+		return err
+	}
+	if f.CreateErr != nil {
+		return f.CreateErr
+	}
+	if progress != nil {
+		for _, s := range cluster.Steps() {
+			progress(s)
+		}
+	}
+	f.add(req.Name)
+	return nil
+}
+
+// add lists a running one-node cluster named n, replacing one of the same name.
+func (f *Fake) add(n cluster.Name) {
+	created := cluster.Cluster{
+		Name: n.String(),
+		Ref:  n,
+		Nodes: []cluster.Node{{
+			Name: n.String() + "-control-plane", Role: cluster.RoleControlPlane, Running: true,
+		}},
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.clusters = slices.DeleteFunc(f.clusters, func(c cluster.Cluster) bool { return c.Name == created.Name })
+	f.clusters = append(f.clusters, created)
+}
+
+// Delete refuses the zero Name, records the call, then returns DeleteErr or removes
+// the cluster.
+func (f *Fake) Delete(ctx context.Context, name cluster.Name, kubeconfig string) error {
+	if _, err := cluster.ParseName(name.String()); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, Call{Op: cluster.OpDelete, Name: name.String(), Kubeconfig: kubeconfig})
+	if f.DeleteErr != nil {
+		return f.DeleteErr
+	}
+	f.clusters = slices.DeleteFunc(f.clusters, func(c cluster.Cluster) bool { return c.Name == name.String() })
+	return nil
+}
+
+// NodeLabelKeys returns the one label key the fake reads.
+func (f *Fake) NodeLabelKeys() []string { return []string{NodeLabel} }
+
+// OwnsContainer reads NodeLabel: its value names the cluster.
+func (f *Fake) OwnsContainer(labels map[string]string) (string, bool) {
+	name := labels[NodeLabel]
+	return name, name != ""
+}
+
+// NodeLabels builds the labels of a node of the named cluster.
+func NodeLabels(clusterName string) map[string]string {
+	return map[string]string{NodeLabel: clusterName}
+}
+
+// Install registers f under cluster.DefaultBackend for the test and restores the
+// previous registry when it ends. It touches global state: no t.Parallel.
+func Install(t testing.TB, f *Fake) {
+	t.Helper()
+	previous := cluster.SwapOpenersForTest(map[string]cluster.Opener{
+		cluster.DefaultBackend: func(cluster.Env) (cluster.Backend, error) { return f, nil },
+	})
+	t.Cleanup(func() { cluster.SwapOpenersForTest(previous) })
+}

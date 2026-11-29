@@ -4,12 +4,10 @@ import (
 	"errors"
 	"io/fs"
 	"os/exec"
-	"regexp"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/anthnel/devdesk/internal/engine"
+	"github.com/anthnel/devdesk/internal/logredact"
 )
 
 // Unavailability is why the engine could not be asked at all (OC-24, DEVDESK-822).
@@ -187,7 +185,7 @@ var (
 const maxScannedLines = 3
 
 // maxCauseBytes caps the cause kept for the logs.
-const maxCauseBytes = 200
+const maxCauseBytes = logredact.MaxBytes
 
 // ClassifyUnavailable says whether err is an engine that could not be asked, and
 // why. It reads only the engine's own words — the Stderr of an *exec.ExitError and
@@ -305,56 +303,9 @@ func classifyLine(line string) Unavailability {
 	return UnavailabilityUnknown
 }
 
-// urlPattern finds the URLs of a line: a scheme, "://", then everything up to a
-// space, a quote or a bracket.
-var urlPattern = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.\-]*://[^\s"'<>()\[\]{}]*`)
-
-// redactURL keeps the scheme and the host of an URL and drops what may carry a
-// secret: the whole userinfo (up to the LAST "@", so a password holding "/" or "@"
-// goes too; the name is replaced as well) and the query and fragment. It cuts by
-// hand rather than through url.Parse because a log line is not always a valid URL
-// ("tcp://h:2375." with its full stop, a password with "/") and a failed parse
-// must not leave the text as it was.
-func redactURL(raw string) string {
-	trimmed := strings.TrimRight(raw, ".,;:!")
-	suffix := raw[len(trimmed):]
-	scheme, rest, _ := strings.Cut(trimmed, "://")
-	if i := strings.LastIndex(rest, "@"); i >= 0 {
-		rest = "***@" + rest[i+1:]
-	}
-	if i := strings.IndexAny(rest, "?#"); i >= 0 {
-		rest = rest[:i]
-	}
-	return scheme + "://" + rest + suffix
-}
-
-// isInvisible reports a character a log line must not carry: a control character
-// (C0, DEL and C1, so U+009B CSI too) or a bidirectional mark that could reorder
-// what a terminal shows.
-func isInvisible(r rune) bool {
-	return unicode.IsControl(r) ||
-		(r >= 0x202A && r <= 0x202E) || (r >= 0x2066 && r <= 0x2069)
-}
-
-// redactCause makes one line of engine text fit for the log: URLs reduced by
-// redactURL, invisible characters dropped, at most maxCauseBytes. The redaction
-// comes before the cut so that a cut never leaves half a secret.
-func redactCause(line string) string {
-	line = urlPattern.ReplaceAllStringFunc(line, redactURL)
-	line = strings.Map(func(r rune) rune {
-		if isInvisible(r) {
-			return -1
-		}
-		return r
-	}, line)
-	if len(line) > maxCauseBytes {
-		line = line[:maxCauseBytes]
-		for !utf8.ValidString(line) {
-			line = line[:len(line)-1]
-		}
-	}
-	return strings.TrimSpace(line)
-}
+// redactCause makes one line of engine text fit for the log: URLs reduced,
+// invisible characters dropped, at most maxCauseBytes (see logredact.Line).
+func redactCause(line string) string { return logredact.Line(line) }
 
 // firstEngineLine is the first non-empty line of the engine's text, redacted.
 func firstEngineLine(err error) string {
@@ -394,7 +345,7 @@ func LogText(err error) string {
 	}
 	// An error that carries no engine text of its own is still logged without the
 	// credentials a URL in its message may hold.
-	return urlPattern.ReplaceAllStringFunc(err.Error(), redactURL)
+	return logredact.URLs(err.Error())
 }
 
 // readFailure replaces wrapErr in the read functions. A failure the engine's words

@@ -1207,6 +1207,20 @@ the engine reports (the `com.docker.compose.*` labels), never a file. Two halves
   a site (`"see docker-compose.yml"` is a sentence); `docs-site`, `testdata`, `vendor` and dot directories are not walked, and non-Go
   sources (scripts, workflows, `mise.toml`) are not read. `.envrc` is not reported.
 
+**Guard G10, no text names the cluster tool (OC-59a, DEVDESK-874, decision D25).** DevDesk says "a local Kubernetes cluster" and "the
+cluster tool"; the tool that runs the clusters today is one backend among those a second could join, and the word is allowed only as
+data (the value of `kubernetes.backend`, a path, a version, an image reference, a context name, a log). `internal/engineguard/cluster_guard_test.go`
+(`TestNoUserFacingTextNamesTheBackend`, reusing the helpers of G2, G3, G8 and G9) fails, with file, line and function, on a non-test
+string literal, or a folded concatenation of literals and file-level constants, that holds the word `kind` at the word in any letter case,
+in a declared list of packages (`vocabularyScopes`: `internal/cluster` with `clustertest`, `internal/command`, `internal/jobs`, and
+`internal/ui/clusters` as optional until OC-62). The English word is a false positive on purpose: rephrase, do not except. One exception,
+permanent, in `vocabularyExceptions`: `internal/cluster/backend.go` `<package level>`, 1 site, `DefaultBackend`. A second test,
+`TestTheViewsDoNotImportABackend`, fails on an import of `internal/kind` (tests included) outside `main.go` and `internal/kind/`;
+`TestOnlyTestsImportClusterTest` keeps `internal/cluster/clustertest` out of non-test files. `vocabularyMustSee` fails the test when the
+detector goes blind. Limits, still not seen: a word built at run time or read from a variable, a field, a file or a constant of another
+file; a word joined by `_` (`KIND_EXPERIMENTAL_PROVIDER`); data, which reaches the screen on purpose; a package outside the list (the
+configuration view, `:jobs`, whose column is titled `Kind`, and the MCP tools); non-Go text. See `docs/architecture/clusters.md`.
+
 ### Who uses an image, a volume or a network, and `StopAndRemoveContainer` (OC-25, DEVDESK-823)
 
 Delivered in two PRs: the docker layer and the footer sentence, then the views (below, "The views"). What is still not delivered is listed
