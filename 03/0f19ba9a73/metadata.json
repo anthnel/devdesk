@@ -1,0 +1,63 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "030f19ba9a73",
+  "strategy": "manual-commit",
+  "branch": "feat/oci-45-volume-size",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "docs/architecture/network.md",
+    "internal/app/app.go",
+    "internal/app/volume_sizes_routing_test.go",
+    "internal/docker/parse.go",
+    "internal/docker/unavailable.go",
+    "internal/docker/volume_sizes.go",
+    "internal/docker/volume_sizes_test.go",
+    "internal/ui/oci_resources/keys.go",
+    "internal/ui/oci_resources/model.go",
+    "internal/ui/oci_resources/resources.go",
+    "internal/ui/oci_resources/results.go",
+    "internal/ui/oci_resources/table.go",
+    "internal/ui/oci_resources/update.go",
+    "internal/ui/oci_resources/view.go",
+    "internal/ui/oci_resources/volume_sizes.go",
+    "internal/ui/oci_resources/volume_sizes_test.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/03/0f19ba9a73/0/metadata.json",
+      "transcript": "/03/0f19ba9a73/0/full.jsonl",
+      "compact_transcript": "/03/0f19ba9a73/0/transcript.jsonl",
+      "content_hash": "/03/0f19ba9a73/0/content_hash.txt",
+      "prompt": "/03/0f19ba9a73/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 0,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 0,
+    "output_tokens": 0,
+    "api_call_count": 0,
+    "subagent_tokens": {
+      "input_tokens": 2,
+      "cache_creation_tokens": 682,
+      "cache_read_tokens": 316794,
+      "output_tokens": 1514,
+      "api_call_count": 1
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 287,
+    "layers": {
+      "betterleaks": 91,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 160,
+      "credentialed_uri": 16,
+      "entropy": 24,
+      "key_context": 12,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
