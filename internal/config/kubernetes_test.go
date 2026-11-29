@@ -512,3 +512,78 @@ func TestKubernetes_ProfilesFollowTheActiveContext(t *testing.T) {
 		}
 	}
 }
+
+// ── OC-60a review ────────────────────────────────────────────────────────────
+
+// R1: a port that is not a number (or does not fit one) must not fail the load of the whole context:
+// the section validates on demand, the view greys N with the reason, and the rest of the file is
+// still usable. Validate names the field of the port and never repeats what was written; Neutral
+// leaves that profile out and keeps the others.
+func TestKubernetes_APortThatIsNotANumberDoesNotFailTheLoad(t *testing.T) {
+	skipWindows(t)
+	for _, tt := range []struct {
+		name, ports, wantField, leak string
+	}{
+		{"a word as a host port", "        - host_port: eighty\n          node_port: 30080\n", "ports[0].host_port", "eighty"},
+		{"a host port too large for any integer", "        - host_port: 99999999999999999999\n          node_port: 30080\n", "ports[0].host_port", "99999999999999999999"},
+		{"a word as a node port", "        - host_port: 8080\n          node_port: thirty\n", "ports[0].node_port", "thirty"},
+		{"a node port too large for any integer", "        - host_port: 8080\n          node_port: 99999999999999999999\n", "ports[0].node_port", "99999999999999999999"},
+		{"a fraction", "        - host_port: 80.5\n          node_port: 30080\n", "ports[0].host_port", "80.5"},
+		{"a second port that is bad", "        - host_port: 8080\n          node_port: 30080\n        - host_port: x1\n          node_port: 1\n", "ports[1].host_port", "x1"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			setupTmpHome(t)
+			kubernetesContext(t, "default", "kubernetes:\n  profiles:\n    - name: good\n    - name: broken\n      ports:\n"+tt.ports)
+			cfg, err := LoadContext("default")
+			if err != nil {
+				t.Fatalf("LoadContext failed on a bad port: %v (the section validates on demand instead)", err)
+			}
+			if len(cfg.Kubernetes.Profiles) != 2 {
+				t.Fatalf("the profiles were not kept: %+v", cfg.Kubernetes.Profiles)
+			}
+			err = cfg.Kubernetes.Validate()
+			if err == nil {
+				t.Fatal("Validate accepted the bad port")
+			}
+			want := "kubernetes.profiles[1]." + tt.wantField
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("error %q does not name %q", err, want)
+			}
+			if strings.Contains(err.Error(), tt.leak) {
+				t.Errorf("error %q repeats the written value %q", err, tt.leak)
+			}
+			profiles, nerr := cfg.Kubernetes.Neutral()
+			if nerr == nil || len(profiles) != 1 || profiles[0].Name != "good" {
+				t.Errorf("Neutral = %+v, %v; want only the good profile and the error for the other", profiles, nerr)
+			}
+		})
+	}
+}
+
+// M1: the API address. Any 127.0.0.0/8 address is loopback; the IPv4-mapped loopback is normalized to
+// plain IPv4 by Neutral; a zone is refused with the field api_address.
+func TestKubernetes_APIAddress(t *testing.T) {
+	skipWindows(t)
+	profile := func(addr string) KubernetesConfig {
+		return KubernetesConfig{Profiles: []ClusterProfile{{Name: "dev", APIAddress: addr}}}
+	}
+	for _, a := range []string{"127.0.0.1", "127.0.0.2", "::1"} {
+		if err := profile(a).Validate(); err != nil {
+			t.Errorf("Validate refused the loopback API address %s: %v", a, err)
+		}
+	}
+	profiles, err := profile("::ffff:127.0.0.1").Neutral()
+	if err != nil || len(profiles) != 1 {
+		t.Fatalf("Neutral of the mapped loopback = %+v, %v", profiles, err)
+	}
+	if got, want := profiles[0].APIAddress, netip.MustParseAddr("127.0.0.1"); got != want {
+		t.Errorf("APIAddress = %v (4in6 %v), want the plain %v", got, got.Is4In6(), want)
+	}
+	err = profile("::1%eth0").Validate()
+	if err == nil || !strings.Contains(err.Error(), "kubernetes.profiles[0].api_address") {
+		t.Errorf("Validate of a zoned API address = %v, want a refusal naming kubernetes.profiles[0].api_address", err)
+	}
+	if err != nil && strings.Contains(err.Error(), "eth0") {
+		t.Errorf("error %q repeats the zone", err)
+	}
+}

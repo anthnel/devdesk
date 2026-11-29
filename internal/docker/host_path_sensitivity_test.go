@@ -1,6 +1,10 @@
 package docker
 
-import "testing"
+import (
+	"regexp"
+	"strings"
+	"testing"
+)
 
 // OC-60a (DEVDESK-875): a cluster profile mounts host directories, and cluster cannot import
 // docker, so the router hands cluster.Checks.SensitiveMount this function. It is the S4
@@ -63,5 +67,57 @@ func TestHostPathSensitivityAgreesWithSensitiveMounts(t *testing.T) {
 		if sensitive && got != mounts[0].Reason {
 			t.Errorf("%q: reason %q, SensitiveMounts says %q", p, got, mounts[0].Reason)
 		}
+	}
+}
+
+// OC-60a review (S4): DevDesk cannot classify a Windows host path (SensitiveMounts returns nil there),
+// and "nothing sensitive" would be a lie. On Windows every host path answers with the one fixed Warn
+// "not verified on this platform"; Linux and macOS are unchanged. The platform is the seam hostGOOS
+// (a package variable a test replaces, like the other seams: no t.Parallel).
+func TestHostPathSensitivityOnWindowsIsNeverSilent(t *testing.T) {
+	old := hostGOOS
+	hostGOOS = "windows"
+	t.Cleanup(func() { hostGOOS = old })
+
+	paths := []string{
+		`C:\`, `C:\Users\someone`, `D:\data\project`, `\\server\share\dir`, `\\.\pipe\docker_engine`,
+		`\\?\C:\data`, "/mnt/c/Users", "/", "",
+	}
+	toolWord := regexp.MustCompile(`(?i)(^|[^\p{L}\p{N}_])kind([^\p{L}\p{N}_]|$)`)
+	var first string
+	for _, p := range paths {
+		reason, sensitive := HostPathSensitivity(p)
+		if !sensitive {
+			t.Errorf("HostPathSensitivity(%q) on windows = not sensitive; a path DevDesk cannot read is unverified, not harmless", p)
+			continue
+		}
+		low := strings.ToLower(reason)
+		if !strings.Contains(low, "verif") || !strings.Contains(low, "platform") {
+			t.Errorf("reason %q must say the path is not verified on this platform", reason)
+		}
+		if toolWord.MatchString(reason) {
+			t.Errorf("reason %q names the cluster tool", reason)
+		}
+		if first == "" {
+			first = reason
+		} else if reason != first {
+			t.Errorf("reason %q differs from %q: one fixed sentence", reason, first)
+		}
+	}
+}
+
+// Off Windows nothing changes: the classification of SensitiveMounts, project paths stay silent.
+func TestHostPathSensitivityOffWindowsIsUnchanged(t *testing.T) {
+	e := newMountEnv(t)
+	for _, goos := range []string{"linux", "darwin"} {
+		old := hostGOOS
+		hostGOOS = goos
+		if reason, sensitive := HostPathSensitivity(e.home + "/projects"); sensitive {
+			t.Errorf("%s: a project directory is sensitive (%q)", goos, reason)
+		}
+		if _, sensitive := HostPathSensitivity("/etc"); !sensitive {
+			t.Errorf("%s: /etc is not sensitive", goos)
+		}
+		hostGOOS = old
 	}
 }

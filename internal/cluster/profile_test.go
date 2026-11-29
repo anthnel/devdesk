@@ -581,3 +581,62 @@ func TestProfileWarningsNameNoTool(t *testing.T) {
 		}
 	}
 }
+
+// ── OC-60a review (M1): the API address ──────────────────────────────────────
+
+// Loopback is all of 127.0.0.0/8 and ::1.
+func TestAPIAddressLoopbackIsTheWholeBlock(t *testing.T) {
+	for _, a := range []string{"127.0.0.1", "127.0.0.2", "127.255.255.254", "::1"} {
+		p := validProfile(t)
+		p.APIAddress = netip.MustParseAddr(a)
+		if err := p.ValidateContent(); err != nil {
+			t.Errorf("ValidateContent refused the loopback API address %s: %v", a, err)
+		}
+		r := validRequest(t)
+		r.Profile.APIAddress = p.APIAddress
+		if err := r.Validate(); err != nil {
+			t.Errorf("Request.Validate refused the loopback API address %s: %v", a, err)
+		}
+	}
+}
+
+// A zone is free text ("::1%eth0"): refused by the profile rules and by the request, as a listen
+// address with a zone already is.
+func TestAPIAddressWithAZoneIsRefused(t *testing.T) {
+	zoned := netip.MustParseAddr("::1%eth0")
+	p := validProfile(t)
+	p.APIAddress = zoned
+	var perr *cluster.ProfileError
+	if err := p.ValidateContent(); !errors.As(err, &perr) || perr.Field != "api_address" {
+		t.Errorf("ValidateContent = %v, want a *ProfileError on api_address", err)
+	}
+	r := validRequest(t)
+	r.Profile.APIAddress = zoned
+	err := r.Validate()
+	if err == nil {
+		t.Fatal("Request.Validate accepted an API address with a zone")
+	}
+	if strings.Contains(err.Error(), "eth0") {
+		t.Errorf("error %q repeats the zone", err)
+	}
+}
+
+// One sentence, one test: what Request.Validate says for an API address that is not loopback is
+// exactly ReasonProfileAPIAddress, as a *ProfileError on api_address, not a second wording.
+func TestRequestValidateSaysTheAPIAddressReasonOnce(t *testing.T) {
+	for _, a := range []string{"0.0.0.0", "192.168.1.2", "::", "10.0.0.1"} {
+		r := validRequest(t)
+		r.Profile.APIAddress = netip.MustParseAddr(a)
+		err := r.Validate()
+		if err == nil {
+			t.Fatalf("Request.Validate accepted the API address %s", a)
+		}
+		var perr *cluster.ProfileError
+		if !errors.As(err, &perr) || perr.Field != "api_address" || perr.Reason != cluster.ReasonProfileAPIAddress {
+			t.Errorf("%s: error %v, want a *ProfileError{api_address, %q}", a, err, cluster.ReasonProfileAPIAddress)
+		}
+		if !errors.Is(err, cluster.ErrInvalidProfile) || !strings.Contains(err.Error(), cluster.ReasonProfileAPIAddress) {
+			t.Errorf("%s: error %q must match ErrInvalidProfile and carry %q", a, err, cluster.ReasonProfileAPIAddress)
+		}
+	}
+}
