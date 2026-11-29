@@ -1,0 +1,65 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "c4a82ffee9ae",
+  "strategy": "manual-commit",
+  "branch": "feat/oci-53-project-scope",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "docs-site/docs/explanation/network.md",
+    "docs/architecture/app-shell.md",
+    "docs/architecture/network.md",
+    "internal/app/app.go",
+    "internal/docker/container_full_ids.go",
+    "internal/docker/container_full_ids_test.go",
+    "internal/ui/containers/batch.go",
+    "internal/ui/containers/batch_gone_test.go",
+    "internal/ui/containers/help_keys_test.go",
+    "internal/ui/containers/model.go",
+    "internal/ui/containers/project_scope.go",
+    "internal/ui/containers/project_scope_batch_test.go",
+    "internal/ui/containers/project_scope_decoy_test.go",
+    "internal/ui/containers/project_scope_help_test.go",
+    "internal/ui/containers/project_scope_modal_test.go",
+    "internal/ui/containers/project_scope_support_test.go",
+    "internal/ui/containers/update.go",
+    "internal/ui/containers/view.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/c4/a82ffee9ae/0/metadata.json",
+      "transcript": "/c4/a82ffee9ae/0/full.jsonl",
+      "compact_transcript": "/c4/a82ffee9ae/0/transcript.jsonl",
+      "content_hash": "/c4/a82ffee9ae/0/content_hash.txt",
+      "prompt": "/c4/a82ffee9ae/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 6,
+    "cache_creation_tokens": 6841,
+    "cache_read_tokens": 1771906,
+    "output_tokens": 2085,
+    "api_call_count": 2,
+    "subagent_tokens": {
+      "input_tokens": 42,
+      "cache_creation_tokens": 113242,
+      "cache_read_tokens": 3585342,
+      "output_tokens": 16667,
+      "api_call_count": 21
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 348,
+    "layers": {
+      "betterleaks": 99,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 160,
+      "credentialed_uri": 24,
+      "entropy": 68,
+      "key_context": 21,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
