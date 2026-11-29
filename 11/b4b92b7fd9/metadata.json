@@ -1,0 +1,58 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "11b4b92b7fd9",
+  "strategy": "manual-commit",
+  "branch": "feat/oci-40-images-unused-dangling-filters",
+  "checkpoints_count": 2,
+  "files_touched": [
+    "docs-site/docs/reference/keybindings.md",
+    "docs/architecture/network.md",
+    "internal/ui/keymap/containers_unhealthy_test.go",
+    "internal/ui/keymap/keymap.go",
+    "internal/ui/keymap/oci_images_filters_test.go",
+    "internal/ui/oci_resources/images_filter.go",
+    "internal/ui/oci_resources/images_unused_dangling_test.go",
+    "internal/ui/oci_resources/keys.go",
+    "internal/ui/oci_resources/model.go",
+    "internal/ui/oci_resources/prune_bilan_test.go",
+    "internal/ui/oci_resources/view.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/11/b4b92b7fd9/0/metadata.json",
+      "transcript": "/11/b4b92b7fd9/0/full.jsonl",
+      "compact_transcript": "/11/b4b92b7fd9/0/transcript.jsonl",
+      "content_hash": "/11/b4b92b7fd9/0/content_hash.txt",
+      "prompt": "/11/b4b92b7fd9/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 48,
+    "cache_creation_tokens": 87137,
+    "cache_read_tokens": 3009953,
+    "output_tokens": 26724,
+    "api_call_count": 17,
+    "subagent_tokens": {
+      "input_tokens": 428,
+      "cache_creation_tokens": 1070031,
+      "cache_read_tokens": 32214266,
+      "output_tokens": 188723,
+      "api_call_count": 211
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 11,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 6,
+      "credentialed_uri": 0,
+      "entropy": 0,
+      "key_context": 5,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
