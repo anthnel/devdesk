@@ -127,8 +127,9 @@ func TestSInContainersStartsTheScanOfTheImageInTheOCIViewAndStaysOnContainers(t 
 	if len(starts) != 1 {
 		t.Fatalf("the request started %d runs, want 1", len(starts))
 	}
-	if run := starts[0].Run; run.Kind != jobs.KindScan || len(run.Items) != 1 || run.Items[0].Target != "nginx:1.27" {
-		t.Errorf("the run is %+v, want a scan of nginx:1.27", run)
+	// Cached and named under the short ID of the image (not the tag `ps` printed), with the name as display.
+	if run := starts[0].Run; run.Kind != jobs.KindScan || len(run.Items) != 1 || run.Items[0].Target != "aaaaaaaaaaaa" || run.Items[0].Display != "nginx:1.27" {
+		t.Errorf("the run is %+v, want a scan of the image aaaaaaaaaaaa shown as nginx:1.27", run)
 	}
 
 	a.Update(starts[0])

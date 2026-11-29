@@ -36,7 +36,7 @@ func (m Model) imageActions() shortcut.Availability {
 	switch {
 	case img == nil:
 		return shortcut.Unavailable(reasonNoImage)
-	case m.scanningImage(img.Name()):
+	case m.scanningImageRow(*img):
 		return shortcut.Unavailable(reasonImageScanned)
 	}
 	return shortcut.Availability{}

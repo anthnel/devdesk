@@ -2423,22 +2423,41 @@ Two independent disk+memory caches in `internal/cache/`:
 
 **Every image scan records the ID of the image it describes** (`ImageScanEntry.ImageID`, OC-46,
 DEVDESK-857): `imageScanJob.ImageID` is filled by the Images tab's `S` and scan-all
-(`scanJobOf`), by the rescan the router asks for when a stored report went missing, by an agent's `image_scan_start` and by the Containers view's `S`, and
-`scanOneImageCmd` writes it into the entry. It is what the Containers view joins on (its `C`, `H` and
-`Scanned` columns): a tag that moved since a container was created names another image, so no tag is
-ever compared. An entry written before this change has no ID and matches no container until the image
-is scanned again. The Containers view's `S` sends `ociresources.ContainerImageScanRequestedMsg`; the OCI
-view runs it with the same guard as the Images tab (`ImageScanGuard`: no scanner, the engine socket
-missing, an image already being scanned) and the same run (`jobs.KindScan`, origin the OCI view,
-target the image name, which is the cache key), without listing the images first (the router can build
-the view just for it). **The scanner is given the image ID** for a request from a container, so a moved tag
-cannot redirect it; the Images tab keeps its own target (the name, or the short ID for an untagged
-image). Limit, not measured: Trivy resolving an image ID through the Podman socket (a Podman user with
-`podman system service`); the Docker case is the one the tests and the fake replay.
-**Known limit (to follow up):** the cache is keyed by `Image.Name()`, so every untagged image shares the
-key `<none>` and the last scan wins; a container created from an image whose tag is gone is scanned under
-the name `ps` prints (its short ID) and joined by the ID in the entry, but two untagged images scanned from
-the Images tab overwrite one another's entry, and the Containers view then finds the ID of only one.
+(`scanJobOf`), by the rescan the router asks for when a stored report went missing
+(`scanJobNamed`), by an agent's `image_scan_start` and by the Containers view's `S`, and
+`scanOneImageCmd` writes it into the entry. (The registry browser's direct remote scan does not: it
+scans what the registry holds, which may not be the local image of that name, so it records no ID.)
+An entry written before this change has no ID.
+
+**Which key an entry is cached under, and who reads it** (`container_scan.go`). The Images tab caches
+a scan under the image's name (`repo:tag`; `<none>` for an untagged one, the pre-existing shared key).
+A scan a container asked for is cached and named in `:jobs` under **the short ID (12 hex) of its image**
+(`containerScanKey`, with the name `ps` printed as the run's display), because the tag `ps` prints may
+name another image by now; the name is used as the key only when the image listed under it is this very
+image. One reader serves every row of the Images tab (`lookupScan`, `scanEntryFor`, `scanKeyFor`; the
+scan-all and agent paths, and Enter, go through it): the entry cached under the image's name counts only
+if it records no ID (an old entry) or this image's ID, else the entry under the image's short ID is
+taken, else the image is unscanned. So after a retag the row of the image the tag now names does not show
+the old image's scan, and the old image (now untagged) shows the scan its container asked for.
+The registry browser reads by name only: it is given `browserScanCache`, the cache without the entries a
+local image of that name contradicts (a name no local image carries is a remote tag and stays). The
+Containers view joins on `Entry.ImageID` across all entries, whatever the key. A scan running under
+either key is seen as the image's (`scanningImageRow`), and `ctrl+a` purges both keys of an image.
+
+The Containers view's `S` sends `ociresources.ContainerImageScanRequestedMsg`; the OCI view validates it
+first (an image ID, `docker.IsImageID`, is required, and an image name that is empty or starts with `-`
+is refused; nothing starts and the log line holds no value), then runs it with the same guard as the
+Images tab (`ImageScanGuard`: no scanner, the engine socket missing, an image already being scanned) and
+the same kind of run (`jobs.KindScan`, origin the OCI view), without listing the images first (the
+router can build the view just for it). **The scanner is given the image ID** for a request from a
+container, so a moved tag cannot redirect it; the Images tab keeps its own target (the name, or the short
+ID for an untagged image). Limit, not measured: Trivy resolving an image ID through the Podman socket (a
+Podman user with `podman system service`); the Docker case is the one the tests and the fake replay.
+**Known limit (to follow up):** every untagged image scanned from the Images tab still shares the key
+`<none>` and the last scan wins; the entry records the ID, so no row reads another image's scan, but the
+loser shows as unscanned until it is scanned again (a scan a container asked for is not affected: it has
+its own key). Reads of the Containers view's image IDs go through `docker.ContainerImageIDs`: only
+container IDs reach the argv, in batches of 200, and only image IDs come back.
 
 Both entries carry the four severity counts and `Sensitive *bool`, the secret
 verdict written by `scan.Result.SecretVerdict()` (see Security Scanning). `nil`

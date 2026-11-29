@@ -47,8 +47,7 @@ func (m Model) handleImageScanRequested(msg ImageScanRequestedMsg) (tea.Model, t
 			if img.Repository == "<none>" {
 				continue
 			}
-			name := img.Name()
-			if _, scanned := m.scanCache[name]; !scanned && !m.scanningImage(name) {
+			if _, scanned := scanEntryFor(m.scanCache, img); !scanned && !m.scanningImageRow(img) {
 				queue = append(queue, scanJobOf(img))
 			}
 		}

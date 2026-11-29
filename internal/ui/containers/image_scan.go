@@ -138,18 +138,25 @@ func loadImageScansCmd() tea.Cmd {
 	return func() tea.Msg { return ImageScansLoadedMsg{Entries: loadImageScans()} }
 }
 
-// handleContainerImageIDs records which image each container runs. An empty answer is a read
-// that failed (a container removed between the list and the call fails the whole inspect): what
-// was known stays, and the read is made again when the set of containers changes or on ctrl+r.
+// handleContainerImageIDs records which image each container runs; only a value that is an image ID
+// is kept. An answer with nothing to keep is a read that failed (a container removed between the
+// list and the call fails the whole inspect, or the engine hiccuped): what was known stays and the
+// read is made again with the next list, at most once per list and never per row.
 func (m Model) handleContainerImageIDs(msg ContainerImageIDsMsg) (tea.Model, tea.Cmd) {
-	if len(msg.IDs) == 0 {
-		return m, nil
-	}
-	if m.scans.imageIDs == nil {
-		m.scans.imageIDs = make(map[string]string, len(msg.IDs))
-	}
+	kept := 0
 	for containerID, imageID := range msg.IDs {
+		if !docker.IsImageID(imageID) {
+			continue
+		}
+		if m.scans.imageIDs == nil {
+			m.scans.imageIDs = make(map[string]string, len(msg.IDs))
+		}
 		m.scans.imageIDs[containerID] = imageID
+		kept++
+	}
+	if kept == 0 {
+		m.scans.requested = ""
+		return m, nil
 	}
 	return m.rejoinScans()
 }
@@ -211,7 +218,7 @@ func (m Model) imageScan() shortcut.Availability {
 	if m.imageBeingScanned(*c) {
 		return shortcut.Unavailable(ociresources.ReasonImageScanned)
 	}
-	if m.scans.imageID(c.ID) == "" {
+	if !docker.IsImageID(m.scans.imageID(c.ID)) {
 		return shortcut.Unavailable(reasonImageIDUnknown)
 	}
 	return shortcut.Availability{}
@@ -219,8 +226,8 @@ func (m Model) imageScan() shortcut.Availability {
 
 // imageBeingScanned reports whether a scan that would write the same cache entry, or that reads
 // the same image, is queued or running, whoever started it. A run is matched by the name it was
-// started under (the cache key) and, when it was started on an image ID, by that ID, so a retag
-// does not hide it.
+// started under (the cache key), and by the image when it was started on an image ID: that is how
+// the OCI view names a scan a container asked for (its short ID), so a retag does not hide it.
 func (m Model) imageBeingScanned(c docker.Container) bool {
 	imageID := m.scans.imageID(c.ID)
 	for _, run := range jobs.Unfinished(m.jobs) {
@@ -231,7 +238,7 @@ func (m Model) imageBeingScanned(c docker.Container) bool {
 			if item.State.Terminal() {
 				continue
 			}
-			if item.Target == c.Image || (imageID != "" && docker.IsImageID(item.Target) && docker.SameImageID(item.Target, imageID)) {
+			if item.Target == c.Image || (docker.IsImageID(imageID) && docker.IsImageID(item.Target) && docker.SameImageID(item.Target, imageID)) {
 				return true
 			}
 		}
@@ -284,7 +291,7 @@ func scanColumns(scanOf scanLookup) []datatable.Column[docker.Container] {
 		count("H", "HIGH", func(e cache.ImageScanEntry) int { return e.High }),
 		{
 			// How long ago the scan of the image ended, as the Images tab says it.
-			Title: "Scanned", Sizing: datatable.SizingFixed, Optional: true, MinWidth: 12,
+			Title: "Scanned", Sizing: datatable.SizingFixed, Optional: true, MinWidth: 11,
 			Cell: func(c docker.Container) string {
 				if e, ok := scanOf(c); ok {
 					if age := theme.TimeAgo(e.ScannedAt); age != "" {

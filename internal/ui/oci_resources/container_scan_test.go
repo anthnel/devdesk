@@ -32,7 +32,8 @@ import (
 //     nothing starts for a request that names no image.
 
 const (
-	nginxID = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	nginxID    = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	nginxShort = "aaaaaaaaaaaa"
 )
 
 func containerRequest() ContainerImageScanRequestedMsg {
@@ -60,8 +61,10 @@ func TestAContainerImageScanRequestStartsTheScanRunWithoutAList(t *testing.T) {
 	if start.Run.Origin != command.ViewOCIResources {
 		t.Errorf("Run.Origin = %q, want the OCI view: `:jobs` sends the user back where the scan lives", start.Run.Origin)
 	}
-	if len(start.Run.Items) != 1 || start.Run.Items[0].Target != "nginx:1.27" {
-		t.Errorf("Run.Items = %+v, want one item targeting nginx:1.27 (the cache key)", start.Run.Items)
+	// The key is the short ID of the image, not the tag `ps` prints: the entry belongs to that image
+	// and to no tag; the name stays readable in `:jobs` as the display.
+	if len(start.Run.Items) != 1 || start.Run.Items[0].Target != nginxShort || start.Run.Items[0].Display != "nginx:1.27" {
+		t.Errorf("Run.Items = %+v, want one item targeting %s (the cache key) displayed as nginx:1.27", start.Run.Items, nginxShort)
 	}
 	if start.Work == nil {
 		t.Error("the run has no work")
@@ -92,8 +95,8 @@ func TestTheRequestedScanIsRunByIDAndTheEntryRecordsTheID(t *testing.T) {
 			done = f
 		}
 	}
-	if done.ImageName != "nginx:1.27" || done.Err != nil {
-		t.Fatalf("the scan finished with %+v, want a success for nginx:1.27", done)
+	if done.ImageName != nginxShort || done.Err != nil {
+		t.Fatalf("the scan finished with %+v, want a success cached under %s", done, nginxShort)
 	}
 	if !docker.SameImageID(done.Entry.ImageID, nginxID) {
 		t.Errorf("Entry.ImageID = %q, want the ID of the image the container runs (%s)", done.Entry.ImageID, nginxID)
@@ -119,11 +122,11 @@ func TestTheRequestedScanIsRunByIDAndTheEntryRecordsTheID(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reopening the scan cache: %v", err)
 	}
-	entry := cached.Get("nginx:1.27")
+	entry := cached.Get(nginxShort)
 	if entry == nil || !docker.SameImageID(entry.ImageID, nginxID) {
-		t.Errorf("the cache on disk holds %+v under nginx:1.27, want an entry that records the image ID", entry)
+		t.Errorf("the cache on disk holds %+v under %s, want an entry that records the image ID", entry, nginxShort)
 	}
-	if _, err := cache.LoadImageScanResult("nginx:1.27"); err != nil {
+	if _, err := cache.LoadImageScanResult(nginxShort); err != nil {
 		t.Errorf("the full report was not saved under the name: %v", err)
 	}
 }
@@ -173,8 +176,12 @@ func TestAContainerImageScanRequestIsRefusedByTheGuardOfTheImagesTab(t *testing.
 			},
 			nil, containerRequest(),
 		},
-		{"the image is already being scanned", nil, runningScan("nginx:1.27"), containerRequest()},
+		{"the image is already being scanned", nil, runningScan(nginxShort), containerRequest()},
 		{"the request names no image", nil, nil, ContainerImageScanRequestedMsg{ImageID: nginxID}},
+		{"the request names an image that reads as a flag", nil, nil, ContainerImageScanRequestedMsg{Image: "--help", ImageID: nginxID}},
+		{"the request carries no image ID", nil, nil, ContainerImageScanRequestedMsg{Image: "nginx:1.27"}},
+		{"the request carries a malformed image ID", nil, nil, ContainerImageScanRequestedMsg{Image: "nginx:1.27", ImageID: "--format={{.Id}}"}},
+		{"the request carries a short image ID", nil, nil, ContainerImageScanRequestedMsg{Image: "nginx:1.27", ImageID: "abc"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -225,4 +232,85 @@ func runningScan(name string) []jobs.Run {
 	run := jobs.NewRun(jobs.KindScan, command.ViewOCIResources, "", "images", name)
 	run.Items[0].State = jobs.ItemRunning
 	return []jobs.Run{run}
+}
+
+// When the image listed under the name `ps` printed is this very image, the scan is cached and
+// named under that name too, so the Images tab finds it by name.
+func TestARequestForTheImageListedUnderItsNameIsCachedUnderTheName(t *testing.T) {
+	noDocker(t)
+	m := imagesModel(t, docker.Image{ID: "aaaaaaaaaaaa", Repository: "nginx", Tag: "1.27"})
+
+	_, cmd := step(t, m, containerRequest())
+
+	start, ok := testutil.MsgOf[jobs.StartMsg](cmd)
+	if !ok {
+		t.Fatalf("the request produced %T, want jobs.StartMsg", testutil.Msg(cmd))
+	}
+	if got := start.Run.Items[0].Target; got != "nginx:1.27" {
+		t.Errorf("Run target = %q, want the name of the listed image, which is the image", got)
+	}
+}
+
+// The scenario of the retag, on both engines: a container runs image X by the tag nginx:1.27, and
+// the tag has since moved to image Y. The scan the container asked for belongs to X: the Images
+// row of Y stays unscanned, the row of X (now untagged) shows it, and an older entry cached under
+// the tag that records X does not read as Y's either.
+func TestTheScanOfAContainersImageSurvivesARetag(t *testing.T) {
+	x := docker.Image{ID: "aaaaaaaaaaaa", Repository: "<none>", Tag: "<none>"}
+	y := docker.Image{ID: "bbbbbbbbbbbb", Repository: "nginx", Tag: "1.27"}
+	for _, name := range []string{"docker", "podman"} {
+		t.Run(name, func(t *testing.T) {
+			withEngine(t, name)
+			noDocker(t)
+			m := imagesModel(t, y, x)
+			if len(m.imageRows()) != 2 {
+				t.Fatalf("setup: %d rows, want 2", len(m.imageRows()))
+			}
+
+			_, cmd := step(t, m, containerRequest())
+			start, ok := testutil.MsgOf[jobs.StartMsg](cmd)
+			if !ok {
+				t.Fatalf("the request produced %T, want jobs.StartMsg", testutil.Msg(cmd))
+			}
+			key := start.Run.Items[0].Target
+			if key == "nginx:1.27" {
+				t.Fatalf("the run is cached under the tag, which names Y now")
+			}
+			done := ImageScanFinishedMsg{ImageName: key, Entry: cache.ImageScanEntry{ImageID: nginxID, Critical: 3, High: 4}}
+			m = feed(t, m, done)
+
+			rows := map[string]imageRow{}
+			for _, r := range m.imageRows() {
+				rows[r.Image.ID] = r
+			}
+			if rows[y.ID].Scanned {
+				t.Errorf("the row of nginx:1.27 (image Y) shows the scan of image X: %+v", rows[y.ID].Entry)
+			}
+			if r := rows[x.ID]; !r.Scanned || r.Entry.Critical != 3 {
+				t.Errorf("the row of image X shows %+v (scanned %v), want the scan its container asked for", r.Entry, r.Scanned)
+			}
+
+			// An entry the tag held before the retag, recorded for X, is not Y's.
+			m = feed(t, m, ScanCacheLoadedMsg{Entries: map[string]cache.ImageScanEntry{
+				"nginx:1.27": {ImageID: nginxID, Critical: 9},
+				key:          done.Entry,
+			}})
+			for _, r := range m.imageRows() {
+				if r.Image.ID == y.ID && r.Scanned {
+					t.Errorf("the old entry of the tag reads as the scan of Y: %+v", r.Entry)
+				}
+			}
+			// The browser reads names: the tag's old entry is not served there either.
+			if _, ok := m.browserScanCache()["nginx:1.27"]; ok {
+				t.Error("the registry browser would read the scan of X under the tag now carried by Y")
+			}
+			// An entry that records no ID (written before this change) is still read by name.
+			m = feed(t, m, ScanCacheLoadedMsg{Entries: map[string]cache.ImageScanEntry{"nginx:1.27": {Critical: 1}}})
+			for _, r := range m.imageRows() {
+				if r.Image.ID == y.ID && !r.Scanned {
+					t.Error("an entry without an ID is no longer read by name")
+				}
+			}
+		})
+	}
 }

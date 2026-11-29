@@ -151,31 +151,48 @@ func parseRepoDigests(s string) []string {
 	return digests
 }
 
+// containerImageIDsBatch is how many containers one `container inspect` is asked about at most:
+// a whole list is one call up to this size, and an engine with more containers than that is asked
+// in as many calls as it takes, so the argv stays bounded.
+const containerImageIDsBatch = 200
+
 // ContainerImageIDs returns, for each container, the ID of the image it runs:
 // the image it was created from, which a later pull of the same tag does not
 // change, as the engine prints it (with "sha256:" on Docker, without on Podman).
-// It is one `container inspect` for the whole list, never one per container.
-// Keyed by the container ID as given; a container that is gone is absent, and
-// when one is removed between the list and this call the whole answer is empty
-// and the caller asks again (OC-46, DEVDESK-857).
+// It is one `container inspect` for the whole list (up to containerImageIDsBatch
+// containers, then one per batch), never one per container. Keyed by the container
+// ID as given; a container that is gone is absent, and when one is removed between
+// the list and this call the answer of its batch is empty and the caller asks
+// again (OC-46, DEVDESK-857). An identifier that is not a container ID never
+// reaches the argv, and a line the engine prints that is not an image ID is
+// ignored.
 func ContainerImageIDs(containerIDs []string) map[string]string {
 	out := map[string]string{}
 	if len(containerIDs) == 0 || engineAvailable() != nil {
 		return out
 	}
-	args := append([]string{"container", "inspect", "--format", "{{.Image}}"}, containerIDs...)
-	output, err := dockerOutput(args...)
-	if err != nil {
-		// One container removed between the list and this call fails the whole
-		// inspect; the next refresh asks again.
-		return out
-	}
-	for i, line := range splitLines(output) {
-		if i >= len(containerIDs) {
-			break
+	valid := make([]string, 0, len(containerIDs))
+	for _, id := range containerIDs {
+		if IsContainerID(id) {
+			valid = append(valid, id)
 		}
-		if id := strings.TrimSpace(line); id != "" {
-			out[containerIDs[i]] = id
+	}
+	for start := 0; start < len(valid); start += containerImageIDsBatch {
+		batch := valid[start:min(start+containerImageIDsBatch, len(valid))]
+		args := append([]string{"container", "inspect", "--format", "{{.Image}}"}, batch...)
+		output, err := dockerOutput(args...)
+		if err != nil {
+			// One container removed between the list and this call fails the whole
+			// inspect; the next refresh asks again.
+			continue
+		}
+		for i, line := range splitLines(output) {
+			if i >= len(batch) {
+				break
+			}
+			if id := strings.TrimSpace(line); IsImageID(id) {
+				out[batch[i]] = id
+			}
 		}
 	}
 	return out

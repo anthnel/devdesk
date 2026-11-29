@@ -835,8 +835,9 @@ the cached scan of the image the container runs, and `Scanned`, how long ago tha
 `TestTheGaugesAreTheFirstColumnsDropped` keeps the gauges the only ones) and have no `Less`. Being
 right of `Health`, they go before it: the rightmost optional column drops first, so the order is
 gauges, `Created`, `Scanned`, `H`, `C`, the I/O counters, `Update`, `Health`. The cost, stated:
-the three need 26 more cells, so on a terminal narrower than about 206 columns the gauges are gone
-and the counts are there (`gaugeWidth` of the tests is 210). The cell is plain text (`-` for an image
+the three need 25 more cells (`Scanned` is 11 wide: the longest age `TimeAgo` says, `29 days ago`), so on a
+terminal narrower than about 205 columns the gauges are gone and the counts are there (it used to take
+180 to keep the gauges; `gaugeWidth` of the tests is 210). The cell is plain text (`-` for an image
 nobody scanned, else the count, zeroes included); the `Style` is `theme.SeverityTextStyle("CRITICAL")`
 or `("HIGH")` for a non-zero count and `theme.DimStyle` for a zero or a dash, as on the Images tab;
 `Scanned` is dim without a scan.
@@ -849,8 +850,9 @@ the most recent one winning when two names were scanned for the same image. An e
 ID (every one written before this story) matches nothing, a container whose image ID is unknown has
 `-`. The IDs are ONE grouped read, `docker.ContainerImageIDs` (a single `container inspect --format
 {{.Image}}` for the whole list, shared with `ContainerImageDigests`' first step), issued when the set
-of containers changes and never on an identical list nor per row; a failed read (a container removed
-between the list and the call) is retried when the set changes or on `ctrl+r`. The cache comes from
+of containers changes and never on an identical list nor per row; a read that answers nothing (a container
+removed between the list and the call, an engine hiccup) is made again with the next list, once per
+list and never per row, and only image IDs are kept (`docker.IsImageID`). The cache comes from
 `loadImageScans` (the seam) at `Init` and on `ctrl+r` (`ImageScansLoadedMsg`; a cache that cannot be read
 keeps what the view holds) and from the `ociresources.ImageScanFinishedMsg` of each scan that ends,
 which the router hands the view wherever the user is (`app-shell.md`). The router sends the two
