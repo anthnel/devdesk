@@ -260,14 +260,15 @@ func (b *runningBatch) run(runs []jobs.Run) (jobs.Run, bool) {
 }
 
 // learnRun finds this batch's run in a snapshot the first time it holds it: an unfinished
-// lifecycle run of this view over exactly the targets of the batch, the newest one (a run
-// the view abandoned is older and the router cancels it, see abandonBatches).
+// lifecycle run of this view over exactly the targets of the batch, the newest one that
+// was not cancelled (a run the view abandoned is cancelled by the router, see abandonBatches,
+// and must not be taken for the new batch's).
 func (b *runningBatch) learnRun(runs []jobs.Run) {
 	if b.runID != 0 {
 		return
 	}
 	for _, run := range jobs.Unfinished(runs) {
-		if run.Kind != jobs.KindLifecycle || run.Origin != command.ViewContainers || len(run.Items) != len(b.targets) || run.ID <= b.runID {
+		if run.Kind != jobs.KindLifecycle || run.Origin != command.ViewContainers || run.Cancelled() || len(run.Items) != len(b.targets) {
 			continue
 		}
 		same := true

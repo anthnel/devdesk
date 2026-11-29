@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 )
 
 // OC-52 (DEVDESK-867): ONE function applies a lifecycle verb to a list of container IDs
@@ -83,11 +84,7 @@ func ApplyToContainer(ctx context.Context, verb BatchVerb, id string) RemovalRes
 		return refusedTarget(id, err)
 	}
 	for i, step := range steps {
-		stepCtx := ctx
-		if i > 0 {
-			stepCtx = context.WithoutCancel(ctx)
-		}
-		err := mutateContext(stepCtx, cmdLabel(step), step, id)
+		err := applyStep(ctx, i, step, id)
 		if err == nil {
 			continue
 		}
@@ -97,6 +94,23 @@ func ApplyToContainer(ctx context.Context, verb BatchVerb, id string) RemovalRes
 		return classifyStep(id, step, err)
 	}
 	return RemovalResult{Target: id, Status: RemovalRemoved}
+}
+
+// batchRmDeadline bounds the `rm` of a delete, which runs once the `stop` has answered whether
+// or not the batch was cancelled (a variable so a test can lower it). Without it a daemon that
+// stopped answering would block the target for good, out of reach of `esc` and `K`, and leave
+// the CLI process behind if DevDesk quits. An `rm` that overruns is a refusal (ReasonOther).
+var batchRmDeadline = 30 * time.Second
+
+// applyStep runs argv number i of a target. The first is bound to the batch's context; the
+// ones after it (the `rm` of a delete) are not cancellable by it, only by their own deadline.
+func applyStep(ctx context.Context, i int, step, id string) error {
+	if i == 0 {
+		return mutateContext(ctx, cmdLabel(step), step, id)
+	}
+	rmCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), batchRmDeadline)
+	defer cancel()
+	return mutateContext(rmCtx, cmdLabel(step), step, id)
 }
 
 // ApplyToContainers applies verb to each id, in order, one result per distinct id: a

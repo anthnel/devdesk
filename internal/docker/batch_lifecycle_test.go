@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/anthnel/devdesk/internal/engine"
 )
@@ -619,4 +620,45 @@ func TestIsBatchVerbKnowsTheSixOnly(t *testing.T) {
 			t.Errorf("IsBatchVerb(%q) = true", verb)
 		}
 	}
+}
+
+// blockingRm is a runner whose `rm` never answers by itself: it returns when its context ends,
+// as a CLI killed by exec.CommandContext does.
+type blockingRm struct{ *stubRunner }
+
+func (b blockingRm) Run(dc dockerCmd) ([]byte, error) {
+	if len(dc.Args) > 0 && dc.Args[0] == "rm" {
+		b.calls = append(b.calls, dc)
+		if dc.Ctx == nil {
+			return nil, errors.New("rm has no context: a silent daemon would block it for good")
+		}
+		<-dc.Ctx.Done()
+		return nil, errors.New("signal: killed")
+	}
+	return b.stubRunner.Run(dc)
+}
+
+// The `rm` of a delete is out of reach of the batch's cancellation, so it has a deadline of its
+// own: a daemon that stops answering after the `stop` is a refusal, not a target blocked for good.
+func TestTheRmOfADeleteEndsAtItsDeadline(t *testing.T) {
+	forEachEngine(t, func(t *testing.T, _ engine.Shape) {
+		previous := batchRmDeadline
+		batchRmDeadline = 50 * time.Millisecond
+		t.Cleanup(func() { batchRmDeadline = previous })
+		s := stubStrict(t, reply{argv: []string{"stop", batchIDs[0]}})
+		runner = blockingRm{s}
+		t.Cleanup(func() { runner = s })
+
+		done := make(chan RemovalResult, 1)
+		go func() { done <- ApplyToContainer(context.Background(), BatchDelete, batchIDs[0]) }()
+
+		select {
+		case r := <-done:
+			if r.Status != RemovalRefused || r.Reason != ReasonOther {
+				t.Errorf("result = %+v, want a refusal (ReasonOther) once the rm overran", r)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("the rm of a delete never ended: it has no deadline")
+		}
+	})
 }

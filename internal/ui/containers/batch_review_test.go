@@ -160,3 +160,29 @@ func TestARepeatedTargetIsOneItem(t *testing.T) {
 		t.Fatalf("run = %+v (found %v), want 4 items", start.Run.Items, ok)
 	}
 }
+
+// An abandoned run still has its in-flight target (it reports its own outcome), so it reads
+// unfinished, and it holds the same targets as the next batch. It is cancelled, and `esc` must
+// not take it for the new batch's run.
+func TestEscDoesNotTakeACancelledRunWithTheSameTargetsForItsOwn(t *testing.T) {
+	installEngine(t, runEngine(t, engine.Docker), batchStopOK(batchIDs()...)...)
+	reg := jobs.New()
+	orphan := reg.Start(jobs.NewRun(jobs.KindLifecycle, command.ViewContainers, "", "Stopping 4 containers", batchIDs()...))
+	reg.Advance(orphan, batchIDs()[0], jobs.ItemRunning, "")
+	reg.Cancel(orphan)
+	m := batchModel(t)
+	m, cmd := step(t, m, BatchActionRequestMsg{Verb: docker.BatchStop, Targets: batchTargets()})
+	start, ok := testutil.MsgOf[jobs.StartMsg](cmd)
+	if !ok {
+		t.Fatal("no run requested")
+	}
+	own := reg.Start(start.Run)
+	m = feed(t, m, jobs.ChangedMsg{Runs: reg.Snapshot()})
+
+	_, escCmd := step(t, m, testutil.Key("esc"))
+
+	cancel, ok := testutil.MsgOf[jobs.CancelMsg](escCmd)
+	if !ok || cancel.ID != own {
+		t.Errorf("esc cancelled run %d (found %v), want its own run %d, not the cancelled orphan %d", cancel.ID, ok, own, orphan)
+	}
+}

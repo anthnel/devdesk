@@ -1278,7 +1278,7 @@ caller sends `containers.BatchActionRequestMsg{Verb, Targets}` with a list it fr
 - **Cancellation.** A cancelled context: the targets whose turn has not come are `NotProcessed` (`Err` wraps `context.Canceled`), no argv. A call cut by
   the cancellation is `NotProcessed` too (its outcome is unknown, never "done" nor "failed"); a call that finished anyway keeps its outcome. **Risk:** the CLI
   process is killed, the daemon may still finish the action. **A delete is a pair:** cancellation is not read between its `stop` and its `rm`; once the `stop` has answered, the `rm`
-  runs on the same target under a context that cannot be cancelled (a quick call), so a container is never left stopped and reported "not processed". Only a `stop` cut by the
+  runs on the same target under a context that the batch cannot cancel but that has its own deadline (`batchRmDeadline`, 30 s; an overrun is `Refused/ReasonOther`), so a container is never left stopped and reported "not processed". Only a `stop` cut by the
   cancellation is "not processed", and then no `rm` follows; the targets behind are not processed.
 - **Footer** (`components.BatchProgressLine`, `BatchSummary`, `(*FooterMessage).Batch`, `BatchRunLabel`; `internal/ui/components/batch_footer.go`). Words per verb:
   Stopped/Stopping, Started/Starting, Restarted/Restarting, Paused/Pausing, Resumed/Resuming, Deleted/Deleting. Grammar, **proposed** where the story is silent (levels: Info when everything was done; Warning when something failed, was cut or the engine went away with at least one target done, or when nothing was done and nothing failed;
@@ -1299,7 +1299,9 @@ caller sends `containers.BatchActionRequestMsg{Verb, Targets}` with a list it fr
   its run's `JobID` from the first snapshot that holds it, and `esc` cancels that run only. A target cut out from `:jobs` (`CancelItem` on a queued target) is read from the last snapshot
   before its turn and reported not processed with no argv (a cut that reaches the registry between that read and the launch is not seen: the target runs and the registry, which has it
   as skipped, drops its outcome). When the views are destroyed in the middle of a batch (context switch, saved configuration, logout) the router cancels the lifecycle runs of the
-  containers view (`abandonBatches`): the context is cut, the queued targets are skipped, and the target in flight reports its own outcome to the registry. Transitions: each target is announced `ItemRunning` when its call goes out (`ContainerBatchStartedMsg`, sent next to its Cmd), so a `K` leaves the one in flight to report its own outcome
+  containers view (`abandonBatches`): the context is cut, the queued targets are skipped, and the target in flight reports its own outcome to the registry.
+  Known limits, not fixed: a `ContainerBatchStartedMsg` very late from an old batch could set running the same target of a new batch when the old item is already terminal (the registry does not see
+  the batch identifier); and a target cut from `:jobs` is counted in the bilan as `cancelled, 1 not processed` although the batch goes on: keep it in mind for OC-53 and the following. Transitions: each target is announced `ItemRunning` when its call goes out (`ContainerBatchStartedMsg`, sent next to its Cmd), so a `K` leaves the one in flight to report its own outcome
   instead of showing a deleted container as cancelled; the answer is `ItemDone` (done or gone), `ItemFailed` (the `Detail` is DevDesk's word) or `ItemSkipped` (not processed). `esc` is not advertised in
   `GetShortcuts` (no key starts a batch yet): OC-53 to OC-55 add it with their key.
 - Not recorded yet: the `No such container` answers of the five lifecycle verbs and Podman's lifecycle refusals as fixtures (DEVDESK-967).
