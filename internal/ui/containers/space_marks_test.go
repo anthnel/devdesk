@@ -612,8 +612,9 @@ func TestOnlyTheFirstSpaceShowsTheTip(t *testing.T) {
 // ── Criterion 7: the pause stays possible without Space ──────────────────────
 
 // K offers Pause on a running container and Resume on a paused one, and runs them on the row
-// under the cursor only: the marks, on this row or on others, have no effect on K here.
-func TestKPausesAndResumesTheRowUnderTheCursorWhateverIsMarked(t *testing.T) {
+// under the cursor. A mark would make K act on the selection instead (OC-55), so the marks set
+// here are removed again with Space before K is pressed: an empty selection is the row.
+func TestKPausesAndResumesTheRowUnderTheCursorOnceTheMarksAreRemoved(t *testing.T) {
 	cases := []struct{ row, label, verb, want string }{
 		{"run1", "Pause", "pause", "Paused 'run1'"},
 		{"pau1", "Resume", "unpause", "Resumed 'pau1'"},
@@ -625,9 +626,13 @@ func TestKPausesAndResumesTheRowUnderTheCursorWhateverIsMarked(t *testing.T) {
 				fake := installEngine(t, shape, verbOK(c.verb, row.id))
 
 				m := kModel(t, row)
-				m = markNamed(t, m, "ex000") // another row, not the one K will act on
+				m = markNamed(t, m, "ex000") // another row
 				m = markNamed(t, m, row.name)
-				marked := markedIDs(m)
+				m = markNamed(t, m, "ex000") // unmarked again
+				m = markNamed(t, m, row.name)
+				if marked := markedIDs(m); len(marked) != 0 {
+					t.Fatalf("setup: marked = %q, want none", marked)
+				}
 				m, _ = pressKey(t, m)
 				if !slices.Contains(modalOffers(m), c.label) {
 					t.Fatalf("K on a %s container offers %q, want %q among them", row.state, modalOffers(m), c.label)
@@ -637,9 +642,6 @@ func TestKPausesAndResumesTheRowUnderTheCursorWhateverIsMarked(t *testing.T) {
 
 				wantJournal(t, fake, []string{c.verb, row.id})
 				wantSuccess(t, after, next, c.want)
-				if got := markedIDs(after); !slices.Equal(got, marked) {
-					t.Errorf("marked = %q after the action, want %q: K does not touch the selection", got, marked)
-				}
 			})
 		}
 	})

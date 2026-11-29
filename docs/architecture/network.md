@@ -3699,6 +3699,39 @@ tests `project_delete_*_test.go`.
   scope modal and hold short IDs: a container that joined the project later is not touched, one that left is `already gone` (DEVDESK-949 for the short-ID name clash). The project name is the container's own
   text (see OC-53): the list shown is a display, not a proof.
 
+### Actions on the marked selection (OC-55, DEVDESK-870)
+
+`K` and `D` act on the containers marked with `Space` (OC-56) when there is at least one mark, even a single one. Code: `internal/ui/containers/selection.go`
+(small hooks in `update.go`, `availability.go`, `view.go` and `project_scope.go`); tests `selection_*_test.go`.
+
+- **Priority.** `MarkCount() > 0` beats the Compose scope of OC-53, which beats the row of OC-29/OC-25: the marks decide, never the row under the cursor, and no scope is asked. With no mark
+  every earlier behavior is unchanged. `P` ignores the selection (it prunes the stopped containers of the whole list).
+- **`K`.** Freezes the marked containers (`containerTable.Marked()`, list order, **whatever the filters hide**, `frozenSelection`) and opens a `ChoiceModal` with the verbs that apply to at least one of them
+  (`lifecycleActions(state, engine)` per member, button order Stop, Restart, Pause, Start, Resume; **never Kill**). The pick opens the confirmation, a `ChoiceModal` with ONE action (the verb), Cancel by
+  default: it names the targets (up to 20, then `and M more`), their count, and `N skipped (reason)` for the others **without their names**, nothing when none is skipped. Reasons: `not running`
+  (Stop, Pause), `not stopped` (Start; `created` counts as stopped), `not paused` (Resume), `not running or stopped` (Restart), and `busy` (an action already runs on the row, for `K` and `D`);
+  several reasons share one line, the state first and `busy` last (`2 skipped (not running, busy)`). A state reason wins over `busy` for the same container. Nothing left to act on says
+  `No action applies to the selected containers`.
+- **`D`.** One confirmation (`ChoiceModal`, one `Delete` button, Cancel by default) with the names, the count, `Each running container is stopped just before it is deleted, one after the other. Volumes are not deleted.`, the busy skipped
+  and the hidden rows; the lot is `docker.BatchDelete` (`stop <id>` then `rm <id>` per target, never forced), bilan `Deleted 3 of 3`.
+- **The lot.** The confirmation's action starts the read of OC-53 (`runSelection`: ONE `ps -a -q --no-trunc` through `resolveProjectCmd`, `projectReading.selection`, status `Reading the selected
+  containers…` with the dot, `esc` abandons it) then `handleBatchRequest` with the applicable targets, full IDs, list order. The members are frozen when the key is pressed (a state that changes after
+  or a container that left is not read again; a member the engine lost is `already gone`). More than 500 **applicable** targets: `batchTooManyMessage`, no `ps`; a lot running: `batchBusyMessage`;
+  a read under way: `projectReadingNotice`.
+- **The marks are spent when the lot is launched**, in `handleProjectResolved` (`launchedSelection`, only when this answer started the batch): the header's `N selected` goes then. Only the
+  marks of the frozen selection are cleared (`projectReading.marked`, `datatable.UnmarkKeys`), the skipped ones included: `Space` stays active while the IDs are read, and a mark set during the
+  read is not a target of the lot and stays. A cancelled modal, an abandoned or failed read (`Could not identify the selected containers — nothing was done, check logs`) and every refusal leave all the marks.
+- **`K` and `D` while the IDs are read.** Whatever the scope of the read (a selection or a Compose project), and whatever the marks or the row are by then (the selection may have been emptied with
+  `Space`, the row may have no project), `K` and `D` are refused first (`refuseWhileReading`): a Warn, no modal, no argv. `Already reading the containers for an action — esc cancels it` for a
+  selection read, `projectReadingNotice` for a project read.
+- **A selection that cannot be read** (`MarkCount() != len(Marked())`: it only happens with an empty or partial list, as after `SetItemsKeepingMarks` while the engine is away; `SetItems` already drops the marks of a container that left) greys `K` and `D` in the header and refuses them with
+  `The selected containers cannot be read right now — nothing was done` at Warn (`selectionResolved`, one availability for the header and the handler, Rule 130). `K` is also greyed with `No action
+  applies to the selected containers` when no verb applies to any member (`selectionLifecycle`); `lifecycle()` and `deletion()` read the marks first.
+- **Hidden rows.** The footer says `1 selected row hidden by the filter` (`N selected rows hidden by the filter`) for as long as a marked row is hidden by a token, a search or `z`
+  (`hiddenSelectionLine`, derived in `status()`, no timer, after the progress line and before the scope and project lines); the confirmations of `K` and `D` say it too, and those rows are listed and acted on.
+- **Limits.** The confirmation counts the busy containers when it opens; one that becomes busy afterwards is not skipped. Marking 500+ rows is slow because `bubbles/table` re-renders every row at each
+  `SetRows`/`SetStyles`/`MoveDown` (about 7 s for 501 `Space` and 501 `down` in the tests); nothing in this feature adds to it.
+
 ## Verified pulls — `internal/imagepull` (§3.82)
 
 **Every pull goes through `imagepull.Pull`** — the registry browser's `G`, an

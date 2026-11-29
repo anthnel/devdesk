@@ -97,6 +97,9 @@ type Model struct {
 	// projectScope is what `K` froze when it opened the scope modal of a Compose project, or
 	// the verb modal that follows it (OC-53). Nil when neither is open.
 	projectScope *frozenProject
+	// selection is what `K` or `D` froze when it opened its modal over the marked containers
+	// (OC-55), or the confirmation that follows. Nil when neither is open.
+	selection *frozenSelection
 	// reading is the read of the full IDs of a project's members that the verb pick started, nil
 	// when none runs (OC-53). Only Update writes it (Rule 110).
 	reading *projectReading

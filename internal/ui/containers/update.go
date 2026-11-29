@@ -143,6 +143,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.deleteTarget = nil
 		m.lifecycleTarget = nil
 		m.projectScope = nil
+		m.selection = nil
 		return m, nil
 
 	case ContainerPruneMsg:
@@ -358,9 +359,16 @@ func (m Model) startAction(c *docker.Container, label string, cmd tea.Cmd) (tea.
 // The row and the actions are frozen here: the pick acts on that container, never on the row
 // the cursor reached while the modal was open (the list reloads every 2 s; DEVDESK-952).
 func (m Model) openLifecycleChoice() (tea.Model, tea.Cmd) {
+	if cmd, refused := m.refuseWhileReading(); refused {
+		return m, cmd
+	}
 	if a := m.lifecycle(); !a.Enabled() {
 		log.Printf("INFO [containers] K: refused: %s", sharedcomponents.Printable(a.Reason))
 		return m, m.footer.Warn(a.Reason)
+	}
+	// A selection beats the Compose scope and the row under the cursor (OC-55).
+	if m.containerTable.MarkCount() > 0 {
+		return m.openSelectionVerbs()
 	}
 	c := m.getSelectedContainer()
 	if m.containerTable.IsBusy(c.ID) {
@@ -398,6 +406,9 @@ const choiceStopAndDelete = "Stop and delete"
 // `D` froze. A pick with no modal of either open acts on nothing.
 func (m Model) handleChoicePicked(msg sharedcomponents.ChoiceModalPickedMsg) (tea.Model, tea.Cmd) {
 	m.choiceModal = nil
+	if m.selection != nil {
+		return m.handleSelectionChoice(msg)
+	}
 	if m.projectScope != nil {
 		return m.handleProjectChoice(msg)
 	}
@@ -492,8 +503,14 @@ func (m Model) markSelectedContainer(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 // engine would refuse a plain removal), any other state keeps the confirmation.
 // What the answer acts on is the frozen target, never the row under the cursor then.
 func (m Model) deleteSelectedContainer() (tea.Model, tea.Cmd) {
-	if cmd, refused := m.refuse(keymap.Delete, m.needsRow()); refused {
+	if cmd, refused := m.refuseWhileReading(); refused {
 		return m, cmd
+	}
+	if cmd, refused := m.refuse(keymap.Delete, m.deletion()); refused {
+		return m, cmd
+	}
+	if m.containerTable.MarkCount() > 0 {
+		return m.openSelectionDelete()
 	}
 	c := m.getSelectedContainer()
 	// A container that shares its Compose project with another one is offered the whole project

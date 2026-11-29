@@ -84,6 +84,32 @@ func (m *Model[T]) ClearMarks() {
 	m.rebuild()
 }
 
+// UnmarkKeys forgets the marks of these keys and keeps the others. Like ClearMarks it builds a new
+// set, which a copy of the Model may share; a key that is not marked is ignored.
+func (m *Model[T]) UnmarkKeys(keys []string) {
+	if len(m.marks) == 0 || len(keys) == 0 {
+		return
+	}
+	drop := make(map[string]struct{}, len(keys))
+	for _, k := range keys {
+		drop[k] = struct{}{}
+	}
+	kept := make(map[string]struct{}, len(m.marks))
+	for k := range m.marks {
+		if _, gone := drop[k]; !gone {
+			kept[k] = struct{}{}
+		}
+	}
+	if len(kept) == len(m.marks) {
+		return
+	}
+	if len(kept) == 0 {
+		kept = nil
+	}
+	m.marks = kept
+	m.rebuild()
+}
+
 // toggleMark marks the item under the cursor, or unmarks it. Nothing under the cursor, nothing
 // to mark.
 func (m *Model[T]) toggleMark() {
