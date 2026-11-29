@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/anthnel/devdesk/internal/inspectmask"
 	"github.com/anthnel/devdesk/internal/secretenv"
 	viewerpkg "github.com/anthnel/devdesk/internal/viewer"
 )
@@ -47,9 +48,9 @@ const inspectFixture = `[
 
 func mustMask(t *testing.T, raw string, m *secretenv.Matcher) (string, int) {
 	t.Helper()
-	out, n, err := maskInspectEnv([]byte(raw), m)
+	out, n, err := inspectmask.Container([]byte(raw), m)
 	if err != nil {
-		t.Fatalf("maskInspectEnv: %v", err)
+		t.Fatalf("inspectmask.Container: %v", err)
 	}
 	return string(out), n
 }
@@ -60,7 +61,7 @@ func TestMaskInspectEnvHidesTheSensitiveValue(t *testing.T) {
 	if n != 1 {
 		t.Errorf("masked %d values, want 1 (API_TOKEN)", n)
 	}
-	if !strings.Contains(out, `"API_TOKEN=`+maskedValue+`"`) {
+	if !strings.Contains(out, `"API_TOKEN=`+inspectmask.MaskedValue+`"`) {
 		t.Errorf("API_TOKEN is not shown as a masked value:\n%s", out)
 	}
 	if !strings.Contains(out, `"LOG_LEVEL=info"`) {
@@ -75,8 +76,8 @@ func TestMaskInspectEnvHidesTheSensitiveValue(t *testing.T) {
 // and a non-ASCII bullet is what a terminal, a clipboard and a test each
 // handle their own way.
 func TestTheMaskIsFixedLengthASCII(t *testing.T) {
-	if maskedValue != "********" {
-		t.Fatalf("maskedValue = %q, want eight asterisks", maskedValue)
+	if inspectmask.MaskedValue != "********" {
+		t.Fatalf("inspectmask.MaskedValue = %q, want eight asterisks", inspectmask.MaskedValue)
 	}
 	for _, value := range []string{"x", "canary", strings.Repeat("s3cr3t", 40), ""} {
 		raw := `[{"Config":{"Env":["API_TOKEN=` + value + `"]}}]`
@@ -84,7 +85,7 @@ func TestTheMaskIsFixedLengthASCII(t *testing.T) {
 		if n != 1 {
 			t.Errorf("value %q: masked %d, want 1", value, n)
 		}
-		if want := `[{"Config":{"Env":["API_TOKEN=` + maskedValue + `"]}}]`; out != want {
+		if want := `[{"Config":{"Env":["API_TOKEN=` + inspectmask.MaskedValue + `"]}}]`; out != want {
 			t.Errorf("value %q: got %s, want %s", value, out, want)
 		}
 	}
@@ -95,7 +96,7 @@ func TestTheMaskIsFixedLengthASCII(t *testing.T) {
 func TestOnlyConfigEnvIsMasked(t *testing.T) {
 	out, _ := mustMask(t, inspectFixture, nil)
 
-	want := strings.Replace(inspectFixture, `"API_TOKEN=canary"`, `"API_TOKEN=`+maskedValue+`"`, 1)
+	want := strings.Replace(inspectFixture, `"API_TOKEN=canary"`, `"API_TOKEN=`+inspectmask.MaskedValue+`"`, 1)
 	if out != want {
 		t.Errorf("the document differs from the engine's beyond the masked value.\n got: %s\nwant: %s", out, want)
 	}
@@ -118,7 +119,7 @@ func TestMaskedInspectIsStillValidJSON(t *testing.T) {
 		t.Fatalf("the masked inspect is not JSON: %v\n%s", err, out)
 	}
 	got := strings.Join(doc[0].Config.Env, "|")
-	if want := "API_TOKEN=" + maskedValue + "|LOG_LEVEL=info|PATH=/usr/local/bin:/usr/bin"; got != want {
+	if want := "API_TOKEN=" + inspectmask.MaskedValue + "|LOG_LEVEL=info|PATH=/usr/local/bin:/usr/bin"; got != want {
 		t.Errorf("Config.Env = %q, want %q", got, want)
 	}
 }
@@ -197,7 +198,7 @@ func TestMaskEdgeCases(t *testing.T) {
 // pass-through is the one way the masking could fail open.
 func TestMaskRefusesWhatItCannotRead(t *testing.T) {
 	for _, raw := range []string{``, `not json`, `[{"Config":{"Env":["API_TOKEN=canary"`, `[{"Config":{"Env":["API_TOKEN=canary"]}`} {
-		out, n, err := maskInspectEnv([]byte(raw), nil)
+		out, n, err := inspectmask.Container([]byte(raw), nil)
 		if err == nil {
 			t.Errorf("%q: no error (output %q, %d masked)", raw, out, n)
 		}

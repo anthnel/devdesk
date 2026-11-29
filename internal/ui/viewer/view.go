@@ -259,7 +259,8 @@ func (m Model) GetHelpContent() help.Content {
 			{Key: "←", Description: "Collapse the selected node (tree)"},
 			{Key: "f", Description: "Switch between the derived view — tree, or rendered Markdown — and the source"},
 			{Key: "c", Description: "Turn syntax coloring on or off"},
-			{Key: "m", Description: "Mask or reveal the environment values of a container inspect — Config.Env and Config.CreateCommand (masked when it opens)"},
+			{Key: "m", Description: "Mask or reveal the environment values of a container inspect — Config.Env and Config.CreateCommand (masked when it opens)" +
+				"; in the inspect of an image, Config.Env, ContainerConfig.Env and the build instructions it repeats"},
 			{Key: keymap.Copy, Description: "Copy the document's content to the clipboard"},
 			{Key: keymap.IDE, Description: "Open the file in the configured IDE (files only)"},
 			{Key: "w", Description: "Soft-wrap long lines (text)"},
@@ -352,7 +353,11 @@ func (m Model) GetHelpContent() help.Content {
 					"the values and the header says Env revealed; m again hides them and drops the search, which " +
 					"may hold what was just hidden. What is shown is what a " +
 					"search looks through and what Y copies. Reload keeps the state; closing the inspect and " +
-					"opening it again starts masked, and nothing is saved.",
+					"opening it again starts masked, and nothing is saved.\n" +
+					"The inspect of an image (opened from the Layers level of the Images tab) is masked the same way: " +
+					"Config.Env and ContainerConfig.Env, and the values assigned by the build instructions the document " +
+					"repeats (History created_by, ContainerConfig.Cmd, Config.OnBuild). Its labels, Config.Cmd and " +
+					"Config.Entrypoint are shown as they are.",
 			},
 			{
 				Title: "Copying and editing",

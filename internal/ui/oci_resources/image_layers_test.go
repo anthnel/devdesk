@@ -490,10 +490,10 @@ func TestRightIsGreyedWithItsReasonWhenThereIsNothingToOpen(t *testing.T) {
 // ── Keys of the Images tab that the level does not have ──────────────────────
 
 // Rule 130: on the level, every key that acts on an image row is greyed with a reason or
-// absent, and none of them does anything. `enter` is not the scan details here (OC-42 gives
-// it the inspect, later).
+// absent, and none of them does anything. `enter` is not in the list: on the level
+// it is the inspect of the image (OC-42, image_inspect_test.go), never the scan details.
 func TestTheImageKeysDoNothingOnTheLayersLevel(t *testing.T) {
-	keys := []string{keymap.New, keymap.Scan, keymap.Delete, keymap.Jump, keymap.Get, keymap.ScanAll, keymap.Prune, keymap.Browser, "enter", "u", "d", "z"}
+	keys := []string{keymap.New, keymap.Scan, keymap.Delete, keymap.Jump, keymap.Get, keymap.ScanAll, keymap.Prune, keymap.Browser, "u", "d", "z"}
 	eachEngine(t, func(t *testing.T, shape engine.Shape) {
 		for _, key := range keys {
 			t.Run(key, func(t *testing.T) {
