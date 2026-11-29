@@ -221,9 +221,10 @@ var localToggles = []Surface{
 	{"viewer", "ui/viewer/", []string{"f", "c", "w", "v", "t", "n", "g", "s", "m"}},
 	{"netdiag/ports", "ui/netdiag/ports_model.go", []string{"t", "u", "l", "e", "n", "z"}},
 	{"netdiag/checks", "ui/netdiag/", []string{"p"}},
-	// The Images tab of the OCI view: unused, dangling, reset. The registry browser's files
+	// The Images tab of the OCI view: unused, dangling, reset, and `m`, which reveals the
+	// masked values of an image's Layers level (OC-41). The registry browser's files
 	// (browser_) have the longer prefix and keep their one letter.
-	{"oci/images", "ui/oci_resources/", []string{"u", "d", "z"}},
+	{"oci/images", "ui/oci_resources/", []string{"u", "d", "z", "m"}},
 	{"oci/browser", "ui/oci_resources/browser_", []string{"r"}},
 	// g is "Group by fix" here (DEVDESK-754): it switches the CVE list between one
 	// row per finding and one row per cause. The key means go-to or find in the

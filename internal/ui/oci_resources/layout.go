@@ -41,6 +41,9 @@ func (m *Model) resize(width, height int) {
 	// component's rather than written out here four more times.
 	m.registryTable.Resize(width, m.tableHeight())
 	m.imageTable.Resize(width, m.tableHeight())
+	if m.layers.open {
+		m.layers.table.Resize(width, m.tableHeight())
+	}
 	m.networkTable.Resize(width, m.tableHeight())
 	m.volumeTable.Resize(width, m.tableHeight())
 }

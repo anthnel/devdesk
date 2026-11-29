@@ -1305,6 +1305,48 @@ at the end of that part.
   (the rule of `prunedUpTo`: a sum with a missing term would say too little), and says `0 B` when the usage is known and nothing shown is unused. With no image listed (before the first listing, or a list that failed) it is absent too. A jump from Containers (`FocusImageRequestMsg`) to an image the tokens hide turns them off and lands on the row (`handleFocusImage`), as it does for a search; `Image X is not listed` is only for an image that is really absent.
 - **Not delivered / limits.** The shortcut carries no on/off state; the bar says it. The two tokens are not offered on the registry browser. No end-to-end test from the key to the router.
 
+### The layers of an image, `→` on the Images tab (OC-41, DEVDESK-852)
+
+- **The level** (`internal/ui/oci_resources/image_layers.go`). `→` on a row of the Images tab opens the Layers level, titled `Images › nginx:1.27 (Layers)`; `←` and `esc` go back, with the image table and its cursor
+  untouched underneath, and `tab` leaves it too (`switchTab` drops it, as it drops the state of any other level). It is a field of the model (`layers layersLevel`, plus `layersGen`), not a tab and not a second view.
+  The table has three columns, `Size` (`formatBytes`, `0 B` for a known zero, a dash when the engine gave no readable size), `Created` (`timeAgo`, a dash for an unreadable date) and `Created by` (the instruction,
+  the flexible one, cut with `…` and never wrapped). No sort, no filter (the engine's order, newest first, is the history), no activity column (nothing runs on a layer, so it is not in `ActivityTables`). The body is
+  always the table (Rule 139): the header says `Layers = N`, the footer carries the state.
+- **One read per opening.** `→` returns `readLayersCmd(gen, id)`; `Update` asks the engine nothing (Rule 110) and the level shows at once, loading. The answer is `ImageLayersMsg{Gen, ID, Layers, Err}`, routed to the OCI view by the router wherever the user is (`routeAnswer`, like the answers of `P`: a read can last its 60 s, and an answer dropped off screen would
+  leave the level loading for good); one whose `Gen` is not the level on screen (closed, or opened again) is dropped. The layers of an ID never change, so no tick, no new list, no usage answer and no `ctrl+r` reads them again, and none moves the level
+  (`TestARefreshDoesNotReadTheLayersAgain`). The read has a 60 s deadline of its own. A failure says `Failed to read the layers — check logs` at level Error (or the fixed sentence of an `*UnavailableError`), the footer
+  state says `Could not read the layers`, and the log line is `err.Error()` (the label, no word of the engine): the engine's own line may repeat the instruction it could not read, and an instruction may hold a secret.
+- **The engine half** (`internal/docker/image_history.go`). `ImageHistoryContext(ctx, id)` runs ONE `image history --no-trunc --human=false --format <Templates.ImageHistory> <id>` through the runner (guard G2), after
+  `IsImageID` (a malformed ID is `ErrInvalidImageID` and never reaches the engine; a `sha256:` prefix is dropped). `--no-trunc` because the engine cuts the instruction at 45 characters otherwise, `--human=false` so the
+  size is a number of bytes. The template is `{{.ID}}\t{{.CreatedAt}}\t{{.Size}}\t{{.CreatedBy}}` on both engines (`engine.Templates.ImageHistory`; podman documents the same four placeholders): the instruction is the last field,
+  so a tab inside it shifts nothing. `ParseImageHistory` keeps the engine's order and text (trimmed at the ends, CRLF tolerated), reads an RFC 3339 date (fractions included) or a Unix one, makes an unreadable date a zero
+  time and an unreadable or negative size `SizeKnown == false` (never 0), and leaves out a line that is not a layer. An output with text and no layer is an error (an engine that ignored `--format`), a blank one is no layer and no
+  error. Everything the engine printed goes through `components.Printable` when drawn, not before.
+- **Masking** (`maskLayerCommand(command, matcher) (string, int)`). The matcher is `secretenv` with the context's `containers.sensitive_env` (OC-12), the mask is `********` whatever the length (OC-13). What is read:
+  `ENV` and `ARG` (with or without the legacy `/bin/sh -c #(nop)  ` prefix, in any case, and the old `ENV NAME value` form), and the `|N` prefix of a RUN (with or without a leading `RUN`), where exactly N assignments follow.
+  A value in quotes is hidden whole; an empty value is hidden like any other; an unquoted value is hidden **up to the next assignment** (or the `/bin/sh` of a RUN), so a secret with spaces in it is not left half shown (fail
+  closed: a harmless word after it may go with it). `KEYBOARD_LAYOUT` is hidden by `KEY`, the accepted false positive of OC-12. **Not hidden, and the footer says so**: a secret in the free text of a RUN (`curl -H
+  "Authorization: ..."`, `export TOKEN=...`), in a `LABEL`, a `CMD`, a `COPY` path, or in a form this pass does not know. The raw layers stay in the model (as the viewer keeps the bytes of an inspect), so `m` re-masks without a read.
+  Limits of the masking, known: an unquoted secret with spaces followed by a word shaped `x=y` hides only up to that word (`extendValue` stops at the next assignment, so `y` stays visible); `export`, `LABEL`, `CMD`,
+  `COPY` and the free text of a RUN are not read; a URL carrying `user:pass@` is not recognised; a variable whose name is outside the patterns (`ENV PASS=...`) is shown unless `containers.sensitive_env` lists it.
+  Words are separated by spaces and tabs. An instruction is cut at 16 KiB (on a UTF-8 boundary, ending with `…`) and at most 1000 layers are read (`ParseImageHistory`; docker caps a history near 127): the cut removes the end,
+  and the masking applies to what is left.
+- **`m` reveals and masks again** (a local toggle: `keymap.localToggles` declares `m` on `oci/images`, not on `oci/browser`). The reveal belongs to one opening: leaving the level (`←`, `esc`, `tab`, a jump from
+  Containers) drops it, and nothing is written. Leaving the **view** ends it too: the router keeps the OCI view, so `Model.Leave` (`app.LeavingView`, called by `switchView`) masks again and rebuilds the table, leaving the level
+  open on the same row (`TestTheRevealEndsWhenTheUserLeavesTheOCIView`, `internal/app/layers_routing_test.go`). `m` is greyed with its reason (`The layers are still loading`, `The layers could not be read`, `No value is masked`) by one availability read by the header and the handler;
+  pressed before the answer it reveals nothing that arrives later. The footer is a derived state, no timer (Rule 128): `7 layers · 187.0 MB · masking can miss secrets, m reveals them`, `... values revealed, m masks
+  them again`, `1 layer · ...`, `0 layers`, and `Loading layers...` with the activity dot (`WantsBlink`). The total adds up the sizes that were read and ends with `+` when one was not.
+- **Keys.** `→` is announced on the Images tab and greyed (`reasonNoImage`, `reasonImagePulling`, Warn) when no image can open, the same availability as `J` (`imageLocal`); a `<none>` row opens, titled with its short ID. On the
+  level only `tab`, `←`, `m` and `?` are announced, the same in every state; `N S D J G A P B enter u d z` do nothing and are not announced, and `enter` does not open the scan details (OC-42 gives it the inspect).
+  The help (`→ (Images)`, `← / esc (Layers)`, `m (Layers)`, the `Image Layers` section) says masking can miss secrets, and `help_keys_test.go` tries its keys in a `Layers` state.
+- **Canary** (OC-23, criterion 5). `canary_layers_test.go` types `SECRET=canary` in an ENV, an ARG and the `|1` prefix of the history the fake engine prints, and reads the title, the header, the shortcuts, the footer, the masked
+  body, the files under HOME, the log, the clipboard and the process environment, while loading, once answered, after `m`, after leaving, and after an empty answer and a failure that repeats the value on stderr.
+- **Not delivered / limits.** **The format is not recorded**: no `image history` exchange is versioned (docker 29.10.1 and 28.5.2, podman 6.2.1 and 5.8.11), so the template, the date and size fields and the `<missing>` ID
+  come from the documentation of the two engines and from hand-written samples marked NOT RECORDED in `image_history_test.go`; `TestImageHistoryReadsTheRecordedFixtures` skips until the scenario `images/history`
+  is recorded (DEVDESK-962). Podman's `.CreatedAt` is the one placeholder to check first. **A multi-line `CreatedBy`** (a RUN written as a heredoc, a script with line breaks) is not handled: the parser is line based, so the instruction is cut at its first
+  line and the other lines, which have no four fields, are dropped (with their content, secrets included, which is the safe side). The lead is `{{json .CreatedBy}}` in the template, to be decided with the recording (DEVDESK-962). A secret outside the assignments above is shown; a quoted value glued to more text is hidden up to the next space only. The
+  layers of a image removed between the list and the key are an error, not an empty level. No end-to-end test from the key to the router.
+
 ### `K` per state — `lifecycleActions` (OC-29, DEVDESK-827; DEVDESK-952)
 
 `K` in `:containers` offers the actions that have a meaning for the state of the selected row, and says why when it offers none

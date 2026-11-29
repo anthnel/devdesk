@@ -113,6 +113,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case ImagesListMsg:
 		return m.handleImagesList(msg)
 
+	case ImageLayersMsg:
+		return m.handleImageLayers(msg)
+
 	case ImageUpdatesCheckedMsg:
 		return m.handleImageUpdatesChecked(msg)
 
@@ -302,7 +305,11 @@ func (m Model) delegateUpdate(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch m.activeTab {
 		case tabImages:
 			var cmd tea.Cmd
-			cmd = m.imageTable.Update(msg)
+			if m.layers.open {
+				cmd = m.layers.table.Update(msg)
+			} else {
+				cmd = m.imageTable.Update(msg)
+			}
 			return m, cmd
 		case tabNetworks:
 			var cmd tea.Cmd
@@ -368,6 +375,10 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.scanAllModal, cmd = m.scanAllModal.Update(msg)
 		return m, cmd
 	}
+	// Priority 4: the Layers level of an image
+	if m.layers.open {
+		return m.handleLayersKeyMsg(msg)
+	}
 	// Priority 4: filter input active (images tab only)
 	if m.imageTable.InEditMode() {
 		return m, m.imageTable.Update(msg)
@@ -424,6 +435,7 @@ func (m Model) handleNormalKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 // switchTab changes the active tab and updates table focus
 func (m Model) switchTab(idx int) (tea.Model, tea.Cmd) {
+	m.layers = layersLevel{} // the Layers level belongs to the Images tab
 	m.activeTab = ociTab(idx)
 	m.imageTable.Blur()
 	m.networkTable.Blur()

@@ -861,6 +861,12 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case ociresources.PruneCompleteMsg, ociresources.VolumePruneCompleteMsg, ociresources.NetworkPruneCompleteMsg:
 		return a.routeAnswer(command.ViewOCIResources, msg)
 
+	// The history of an image the Layers level asked for (OC-41): the read can last up to its
+	// 60 s deadline, and an answer dropped because the user left would leave the level on
+	// "Loading layers..." for good.
+	case ociresources.ImageLayersMsg:
+		return a.routeAnswer(command.ViewOCIResources, msg)
+
 	// The answer of the check of the name and the host ports a launch starts (OC-26): the
 	// form must hear it to end its wait, wherever the user is.
 	case ociresources.LaunchPreflightMsg:

@@ -7,6 +7,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/anthnel/devdesk/internal/engine"
+	"github.com/anthnel/devdesk/internal/testutil/fakecli"
 	"github.com/anthnel/devdesk/internal/ui/help"
 	"github.com/anthnel/devdesk/internal/ui/keymap"
 	"github.com/anthnel/devdesk/internal/ui/shortcut"
@@ -78,6 +80,12 @@ func ociHelpCheck() testutil.HelpCheck {
 				return m
 			}),
 			ociState("Registry browser, image search results", false, []string{"Browser", "Browser images"}, lvl1ImagesModel),
+			// OC-41: the Layers level of an image, where m and the way back act.
+			ociState("Image layers", false, []string{"Layers"}, func(t *testing.T) Model {
+				layersEngine(t, engine.Current(), fakecli.Reply{Stdout: nginxLayers()})
+				m, cmd := openLayers(t, imagesAtWidth(t, 180))
+				return answered(t, m, cmd)
+			}),
 			ociState("Launch form", true, []string{"Launch form"}, func(t *testing.T) Model {
 				return launchingModel(t, "80/tcp")
 			}),
@@ -89,6 +97,7 @@ func ociHelpCheck() testutil.HelpCheck {
 			"Registries Tab":   {"Registries"},
 			"Registry Browser": {"Browser", "Images"},
 			"Image Signatures": {"Images", "Browser"},
+			"Image Layers":     {"Layers", "Images"},
 			"Launch Form":      {"Launch form"},
 		},
 		NotKeys: map[string]string{
