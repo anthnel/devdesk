@@ -187,7 +187,7 @@ func TestKAndDWhileTheIDsAreReadAreRefused(t *testing.T) {
 			if anyModalOpen(next) {
 				t.Errorf("%s opened a modal while the IDs are read", key)
 			}
-			footerIsExactly(t, next, sharedcomponents.LevelWarning, projectReadingNotice)
+			footerIsExactly(t, next, sharedcomponents.LevelWarning, wantReadingNotice)
 		}
 	})
 }
