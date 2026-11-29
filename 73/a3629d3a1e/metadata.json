@@ -1,0 +1,53 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "73a3629d3a1e",
+  "strategy": "manual-commit",
+  "branch": "feat/oci-50-compose-guard",
+  "checkpoints_count": 11,
+  "files_touched": [
+    "docs/architecture/network.md",
+    "internal/app/compose_decoy_surfaces_test.go",
+    "internal/app/compose_decoy_test.go",
+    "internal/engineguard/compose_guard_test.go",
+    "internal/ui/containers/compose_decoy_actions_test.go",
+    "internal/ui/containers/compose_decoy_test.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/73/a3629d3a1e/0/metadata.json",
+      "transcript": "/73/a3629d3a1e/0/full.jsonl",
+      "compact_transcript": "/73/a3629d3a1e/0/transcript.jsonl",
+      "content_hash": "/73/a3629d3a1e/0/content_hash.txt",
+      "prompt": "/73/a3629d3a1e/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 2,
+    "cache_creation_tokens": 25665,
+    "cache_read_tokens": 658595,
+    "output_tokens": 10893,
+    "api_call_count": 1,
+    "subagent_tokens": {
+      "input_tokens": 238,
+      "cache_creation_tokens": 391686,
+      "cache_read_tokens": 20223853,
+      "output_tokens": 74558,
+      "api_call_count": 117
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 299,
+    "layers": {
+      "betterleaks": 99,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 160,
+      "credentialed_uri": 24,
+      "entropy": 24,
+      "key_context": 16,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
