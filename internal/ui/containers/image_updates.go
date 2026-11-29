@@ -97,6 +97,6 @@ func (u *containerUpdates) updatesCmd(containers []docker.Container, now time.Ti
 func (m Model) handleContainerUpdatesChecked(msg ContainerUpdatesCheckedMsg) (tea.Model, tea.Cmd) {
 	m.updates.digests = msg.Digests
 	m.updates.tracker.Store(msg.Facts)
-	m.containerTable.SetItems(m.containerTable.Items())
+	m.containerTable.Refresh()
 	return m, nil
 }

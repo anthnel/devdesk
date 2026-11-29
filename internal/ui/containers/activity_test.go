@@ -112,8 +112,9 @@ func TestColumnZeroIsTheActivityColumn(t *testing.T) {
 			t.Errorf("column %d declares an indicator; only column 0 may", i+1)
 		}
 	}
-	if columnIndicator != 0 || columnName != 1 || columnImage != 2 {
-		t.Errorf("column indexes = %d/%d/%d, want 0/1/2", columnIndicator, columnName, columnImage)
+	// The mark column (OC-56) sits right after the activity column, which stays the first.
+	if columnIndicator != 0 || columnMark != 1 || columnName != 2 || columnImage != 3 {
+		t.Errorf("column indexes = %d/%d/%d/%d, want 0/1/2/3", columnIndicator, columnMark, columnName, columnImage)
 	}
 }
 
@@ -287,7 +288,7 @@ func busyVia(t *testing.T, how string) Model {
 	case "restart":
 		m, _ = pressK(t, m, "Restart")
 	case "pause":
-		m, _ = step(t, m, testutil.Key(" "))
+		m, _ = pressK(t, m, "Pause") // Space marks since OC-56: the pause is a button of K
 	case "remove":
 		// run1 is running: since OC-25 D offers `Stop and delete` instead of the
 		// plain confirmation (adapted from ConfirmModalYesMsg).

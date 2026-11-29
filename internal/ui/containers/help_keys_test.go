@@ -91,6 +91,17 @@ func containersHelpCheck() testutil.HelpCheck {
 				},
 			},
 			{
+				// esc clears the selection only while there is one (OC-56): the help cites it, so
+				// there is a state where it does something.
+				Name:   "containers with a mark",
+				Scopes: []string{"Containers"},
+				Fresh:  func(t *testing.T) tea.Model { return feed(t, loadedModel(t), testutil.Key(keymap.Space)) },
+				Render: func(m tea.Model) string { return screenOf(m.(Model)) },
+				Shortcuts: func(m tea.Model) shortcut.Shortcuts {
+					return m.(Model).GetShortcuts()
+				},
+			},
+			{
 				// The section about logs and inspect explains the keys of the viewer that
 				// opens, so they are checked there. Explicit only: a key of the viewer
 				// cited anywhere else in this help would be a key this list does not have.
@@ -232,7 +243,7 @@ func TestContainersHelpListsEveryKeyOfTheViewOnce(t *testing.T) {
 		got = append(got, kb.Key)
 	}
 	want := []string{
-		keymap.Kill, "Space", keymap.Prune, keymap.Delete, keymap.Terminal, keymap.Logs, keymap.Jump, keymap.Scan,
+		keymap.Kill, "Space", "esc", keymap.Prune, keymap.Delete, keymap.Terminal, keymap.Logs, keymap.Jump, keymap.Scan,
 		"enter", "r", "p", "s", "t", "u", "z", ".", "ctrl+r", "/", "↑", "↓", "ctrl+p", "?",
 	}
 	if !slices.Equal(got, want) {

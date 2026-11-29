@@ -3,7 +3,6 @@ package containers
 import (
 	"fmt"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/anthnel/devdesk/internal/docker"
@@ -38,12 +37,10 @@ func actsOn(key, state string, hasRow bool) bool {
 	switch key {
 	case keymap.Terminal:
 		return state == "running"
-	case keymap.Space:
-		return state == "running" || state == "paused"
 	case keymap.Kill:
 		return slices.Contains([]string{"running", "paused", "created", "exited", "stopped"}, state)
 	}
-	return true // D, L, J, S and enter work on every state: the logs of a stopped container stay readable (S needs the image ID, which stateCases feeds)
+	return true // Space (a mark has no precondition, OC-56), D, L, J, S and enter work on every state: the logs of a stopped container stay readable (S needs the image ID, which stateCases feeds)
 }
 
 // reasonFor is the sentence a greyed key says, per criterion 1 and 2 and the reasons of OC-29.
@@ -54,8 +51,6 @@ func reasonFor(key, state string, hasRow bool) string {
 	switch key {
 	case keymap.Terminal:
 		return reasonShellNeedsRunning
-	case keymap.Space:
-		return reasonPauseNeedsRunning
 	}
 	switch state { // only K is left, with the reasons of OC-29
 	case "dead":
@@ -160,18 +155,6 @@ func TestTheShellReasonIsTheOneTheCriterionNames(t *testing.T) {
 	}
 }
 
-// Criterion 2 only says the pause needs a running container: the exact sentence is proposed, it
-// is read from the constant everywhere, and it must say both things.
-func TestThePauseReasonSaysThePauseNeedsARunningContainer(t *testing.T) {
-	lower := strings.ToLower(reasonPauseNeedsRunning)
-	if !strings.Contains(lower, "pause") || !strings.Contains(lower, "running container") {
-		t.Errorf("reasonPauseNeedsRunning = %q, want a sentence about the pause that names a running container", reasonPauseNeedsRunning)
-	}
-	if reasonPauseNeedsRunning == reasonShellNeedsRunning {
-		t.Errorf("T and Space share the reason %q: each says what it needs", reasonPauseNeedsRunning)
-	}
-}
-
 // Criterion 1: on a container that is not running, T is advertised and greyed, and pressing it
 // says why at level Warn, with the footer's timer, and starts nothing: no shell detection, no
 // process, no engine call, in place or in a new window.
@@ -229,63 +212,66 @@ func TestTIsLitOnARunningContainer(t *testing.T) {
 	})
 }
 
-// Criterion 2: on a container that cannot be paused, Space is advertised and greyed, and
-// pressing it says why at level Warn, marks no row busy and asks the engine nothing. It stays
-// lit on a running container (pause) and a paused one (resume).
-func TestSpaceIsGreyedWhereThePauseHasNothingToDo(t *testing.T) {
+// OC-56: Space marks a row and the pause is a button of K, so Space has no state to be greyed
+// on: it is advertised and lit on every state of a row, including the ones where K offers
+// nothing (dead, restarting, removing). With no row it is greyed like the other keys of a row,
+// and pressing it says `No container selected` at level Warn, marks nothing and asks the engine
+// nothing. (The pause reason of OC-31, "Pause needs a running container", is gone with the pause.)
+func TestSpaceIsLitOnEveryRowAndGreyedOnlyWithNoRow(t *testing.T) {
 	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
 		fake := installEngine(t, shape)
 		for _, r := range kRows {
 			t.Run(r.state, func(t *testing.T) {
 				m := kModel(t, r)
-				shortcuts := m.GetShortcuts()
-				if !testutil.HasShortcut(shortcuts, keymap.Space) {
+				if !testutil.HasShortcut(m.GetShortcuts(), keymap.Space) {
 					t.Fatal("space is not advertised: an entry is greyed out, never removed (Rule 130)")
 				}
+				if !testutil.ShortcutEnabled(m.GetShortcuts(), keymap.Space) {
+					t.Errorf("space is greyed on a %s container: a mark has no precondition on the state", r.state)
+				}
+			})
+		}
+		for name, m := range map[string]Model{"no row": newTestModel(t), "no visible row": filteredOutModel(t)} {
+			t.Run(name, func(t *testing.T) {
+				if !testutil.ShortcutDisabled(m.GetShortcuts(), keymap.Space) {
+					t.Error("space is not greyed with no row")
+				}
 				got := press(t, m, keymap.Space)
-
-				if r.state == "running" || r.state == "paused" {
-					if !testutil.ShortcutEnabled(shortcuts, keymap.Space) {
-						t.Errorf("space is greyed on a %s container", r.state)
-					}
-					if len(got.model.containerTable.BusyLabels()) != 1 || got.footer != "" {
-						t.Errorf("space on a %s container: busy = %q, footer = %q, want one action running and no message", r.state, got.model.containerTable.BusyLabels(), got.footer)
-					}
-					return
-				}
-				if !testutil.ShortcutDisabled(shortcuts, keymap.Space) {
-					t.Errorf("space is not greyed on a %s container", r.state)
-				}
-				footerIsExactly(t, got.model, sharedcomponents.LevelWarning, reasonPauseNeedsRunning)
+				footerIsExactly(t, got.model, sharedcomponents.LevelWarning, reasonNoContainer)
 				if !got.hasTimer {
 					t.Error("the refusal has no timer: it would never disappear")
 				}
-				if got.acted || len(got.model.containerTable.BusyLabels()) != 0 {
-					t.Errorf("space on a %s container started something: busy = %q", r.state, got.model.containerTable.BusyLabels())
-				}
-				if calls := fake.Invocations(); len(calls) != 0 {
-					t.Errorf("space on a %s container reached the engine: %v", r.state, calls)
+				if got.acted || got.model.containerTable.MarkCount() != 0 {
+					t.Errorf("space with no row did something: acted = %v, marked = %d", got.acted, got.model.containerTable.MarkCount())
 				}
 			})
+		}
+		if calls := fake.Invocations(); len(calls) != 0 {
+			t.Errorf("space reached the engine: %v", calls)
 		}
 	})
 }
 
-// Criterion 2, second half, held here next to the first: K never offers Pause on a container
-// that is not running (OC-29, TestNoStateOffersPauseUnlessRunning and the K modal tests). What
-// is new is that the two keys agree: Space is greyed on exactly the states where K does not
-// offer Pause.
-func TestSpaceIsLitExactlyWhereKCouldOfferAPauseOrAResume(t *testing.T) {
-	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
-		installEngine(t, shape)
-		for _, r := range kRows {
-			offered := kOffers(r, shape.Name)
-			canToggle := slices.Contains(offered, "Pause") || slices.Contains(offered, "Resume")
-			if got := testutil.ShortcutEnabled(kModel(t, r).GetShortcuts(), keymap.Space); got != canToggle {
-				t.Errorf("%s: space lit = %v but K offers %q", r.state, got, offered)
-			}
-		}
-	})
+// A selection is a mode (Rule 130): the header lists `esc Clear selection` while there is a
+// mark, greyed never, and the keys of the table are otherwise the same. With no mark the entry
+// is not there, and esc is not advertised for a thing it does not do.
+func TestEscIsListedOnlyWhileThereIsASelection(t *testing.T) {
+	m := loadedModel(t)
+	if testutil.HasShortcut(m.GetShortcuts(), "esc") {
+		t.Error("esc is advertised with no selection")
+	}
+	marked := markNamed(t, m, "web")
+	if !testutil.ShortcutEnabled(marked.GetShortcuts(), "esc") {
+		t.Error("esc is missing or greyed while a row is marked")
+	}
+	want := append(testutil.ShortcutKeys(m.GetShortcuts()), "esc")
+	if got := testutil.ShortcutKeys(marked.GetShortcuts()); !slices.Equal(slices.Sorted(slices.Values(got)), slices.Sorted(slices.Values(want))) {
+		t.Errorf("with a selection the header lists %q, want the keys without one plus esc: %q", got, want)
+	}
+	cleared := feed(t, marked, testutil.Key("esc"))
+	if testutil.HasShortcut(cleared.GetShortcuts(), "esc") {
+		t.Error("esc is still advertised once the selection is cleared")
+	}
 }
 
 // ── Criterion 3: L and enter work on a stopped container ─────────────────────
@@ -332,16 +318,16 @@ func TestTheGreyedStateIsRecomputedWhenTheRowChangesState(t *testing.T) {
 		m := activityModel(t, 160, listWith("running").Containers...)
 
 		steps := []struct {
-			state              string
-			shell, pause, kill bool // lit
-			shellWhy, pauseWhy string
+			state       string
+			shell, kill bool // lit
+			shellWhy    string
 		}{
-			{"running", true, true, true, "", ""},
-			{"exited", false, false, true, reasonShellNeedsRunning, reasonPauseNeedsRunning},
-			{"paused", false, true, true, reasonShellNeedsRunning, ""},
-			{"running", true, true, true, "", ""},
-			{"dead", false, false, false, reasonShellNeedsRunning, reasonPauseNeedsRunning},
-			{"created", false, false, true, reasonShellNeedsRunning, reasonPauseNeedsRunning},
+			{"running", true, true, ""},
+			{"exited", false, true, reasonShellNeedsRunning},
+			{"paused", false, true, reasonShellNeedsRunning},
+			{"running", true, true, ""},
+			{"dead", false, false, reasonShellNeedsRunning},
+			{"created", false, true, reasonShellNeedsRunning},
 		}
 		for _, s := range steps {
 			t.Run(s.state, func(t *testing.T) {
@@ -350,7 +336,7 @@ func TestTheGreyedStateIsRecomputedWhenTheRowChangesState(t *testing.T) {
 					t.Fatalf("setup: the selected row is %+v after the refresh, want state %q", c, s.state)
 				}
 				shortcuts := m.GetShortcuts()
-				for key, lit := range map[string]bool{keymap.Terminal: s.shell, keymap.Space: s.pause, keymap.Kill: s.kill} {
+				for key, lit := range map[string]bool{keymap.Terminal: s.shell, keymap.Space: true, keymap.Kill: s.kill} {
 					if got := testutil.ShortcutEnabled(shortcuts, key); got != lit {
 						t.Errorf("after the refresh to %s: %s lit = %v, want %v", s.state, key, got, lit)
 					}
@@ -358,8 +344,8 @@ func TestTheGreyedStateIsRecomputedWhenTheRowChangesState(t *testing.T) {
 				if got := m.shell().Reason; got != s.shellWhy {
 					t.Errorf("after the refresh to %s: T's reason = %q, want %q", s.state, got, s.shellWhy)
 				}
-				if got := m.pause().Reason; got != s.pauseWhy {
-					t.Errorf("after the refresh to %s: Space's reason = %q, want %q", s.state, got, s.pauseWhy)
+				if got := m.needsRow().Reason; got != "" {
+					t.Errorf("after the refresh to %s: Space's reason = %q, want none", s.state, got)
 				}
 				// The press reads the new state too, not the one the last render showed.
 				if s.shellWhy != "" {
@@ -453,6 +439,17 @@ func TestNoGreyedKeyOfContainersAnswersInSilence(t *testing.T) {
 						}
 						continue
 					}
+					if key == keymap.Space {
+						// A mark is what Space does (OC-56): it starts nothing, and the first one says
+						// where the pause went at level Info; what it must never do is refuse.
+						if got.model.containerTable.MarkCount() != 1 {
+							t.Errorf("lit %s marked %d rows, want 1: it answers in silence", key, got.model.containerTable.MarkCount())
+						}
+						if got.level == sharedcomponents.LevelWarning || got.level == sharedcomponents.LevelError {
+							t.Errorf("lit %s refused with %q", key, got.footer)
+						}
+						continue
+					}
 					if !got.acted {
 						t.Errorf("lit %s did nothing: it answers in silence", key)
 					}
@@ -474,7 +471,7 @@ func TestNoGreyedKeyOfContainersAnswersInSilence(t *testing.T) {
 func TestEachRowKeyReadsOneAvailabilityForTheHeaderAndTheHandler(t *testing.T) {
 	availability := map[string]func(Model) shortcut.Availability{
 		keymap.Kill:     Model.lifecycle,
-		keymap.Space:    Model.pause,
+		keymap.Space:    Model.needsRow,
 		keymap.Terminal: Model.shell,
 		keymap.Delete:   Model.needsRow,
 		keymap.Logs:     Model.needsRow,

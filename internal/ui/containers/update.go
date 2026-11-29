@@ -224,11 +224,9 @@ func (m Model) handleNormalKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case keymap.Kill:
 		return m.openLifecycleChoice()
 
-	// Space stays unconfirmed, deliberately: pause is reversible and instant,
-	// and a modal seen ten times an hour trains the user to hit y without
-	// reading — which is exactly what makes the delete confirmation worthless.
+	// Space marks the row (OC-56). The pause it used to run is a button of K now.
 	case keymap.Space:
-		return m.pauseToggleSelectedContainer()
+		return m.markSelectedContainer(msg)
 
 	case keymap.Prune:
 		return m.pruneContainers()
@@ -288,7 +286,7 @@ func (m *Model) toggleToken(label string) {
 // were before, when the default was a lit token and `z` unlit it.
 func (m Model) clearFilters() (tea.Model, tea.Cmd) {
 	m.dropFilters()
-	m.containerTable.SetItems(m.containerTable.Items()) // re-apply with the query gone
+	m.containerTable.Refresh() // re-apply with the query gone
 	m.containerTable.GotoTop()
 	return m, nil
 }
@@ -439,16 +437,21 @@ func (m Model) listedContainer(id string) (docker.Container, bool) {
 	return docker.Container{}, false
 }
 
-// pauseToggleSelectedContainer pauses a running container or unpauses a paused one
-func (m Model) pauseToggleSelectedContainer() (tea.Model, tea.Cmd) {
-	if cmd, refused := m.refuse(keymap.Space, m.pause()); refused {
+// markSelectedContainer marks the row under the cursor, or unmarks it, in the table (OC-56). It
+// asks the engine nothing. The first mark of the life of the view says where the pause went, once.
+func (m Model) markSelectedContainer(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	if cmd, refused := m.refuse(keymap.Space, m.needsRow()); refused {
 		return m, cmd
 	}
-	c := m.getSelectedContainer()
-	if c.State == "paused" {
-		return m.startAction(c, "Resuming", unpauseContainer(c.ID, c.Name))
+	m.containerTable.Update(msg)
+	if m.markTipShown {
+		return m, nil
 	}
-	return m.startAction(c, "Pausing", pauseContainer(c.ID, c.Name))
+	// Only a tip that reached the screen is used up: a Warning or an Error on screen keeps it for
+	// the next Space.
+	cmd := m.footer.Hint(markTip)
+	m.markTipShown = cmd != nil
+	return m, cmd
 }
 
 // deleteSelectedContainer freezes the selected container as the target of `D` and
@@ -779,7 +782,9 @@ func (m Model) handleContainersListFailure(err error) (tea.Model, tea.Cmd) {
 	log.Printf("ERROR [containers] list: %s", docker.LogText(err))
 	if m.engineDown.Observe(err) {
 		m.footer.ClearUnlessRemoval()
-		m.containerTable.SetItems(nil)
+		// The marks stay: an engine that cannot be asked says nothing about the containers
+		// that were marked, and the first list that succeeds drops the ones that are gone.
+		m.containerTable.SetItemsKeepingMarks(nil)
 		return m, nil
 	}
 	return m, m.footer.Error("Failed to load containers — check logs")
@@ -802,7 +807,7 @@ func (m Model) handleContainerMetrics(msg ContainerMetricsMsg) (tea.Model, tea.C
 		}
 	}
 
-	m.containerTable.SetItems(containers)
+	m.containerTable.SetItemsKeepingMarks(containers) // the same containers, with their metrics
 	return m, nil
 }
 

@@ -806,6 +806,43 @@ used as progress titles, and `Failed to <verb>`, which explorer, templates and
 (`resource_scope.go`, one scope of a resource shared by both requests, OC-43), whatever their state; the view owns the footer line that says so and ends the scope itself (`z`, a state token). The scope is a field of the model value,
 so a copy of the table keeps its own.
 
+### `Marking` — Space marks rows (OC-56, DEVDESK-871)
+
+`Config.Marking` switches on a selection held in the component: `Space` marks the row under the cursor and marks it
+off again, `esc` clears every mark. It is **off by default** and needs `Config.Key` (without an identity nothing can
+follow a row, so `Space` marks nothing): a table that does not set it never reacts to `Space` or to a bare `esc`.
+The marks are a set of `Key`s on the model, read through `IsMarked(key)`, `MarkCount()`, `MarkedKeys()` and `Marked()`
+(the last two in the order of `Items()`) and cleared by `ClearMarks()`. They are replaced, never edited, so a copy of
+the model keeps its own.
+
+- **A mark is an identity, not a row.** It follows the item through a sort, a state token, a scope, a search and a
+  refresh. `SetItems` drops the marks whose item is not in the new list, and it reads `Items()`, not the visible rows:
+  a row a filter or a scope hides is not a row that is gone, and `MarkCount()` counts it. Nothing else clears: not a
+  sort, a token, `z`, `ctrl+r`, a scope, a resize or the search. `SetItemsKeepingMarks` is `SetItems` for a view that
+  empties its list because its source could not be asked (Containers with the engine down): the marks wait, the next
+  `SetItems` prunes, and only a new list prunes: `Refresh()` rebuilds the rows from the items held (a scan joined, an
+  update checked, `z`) and a metrics merge uses `SetItemsKeepingMarks`, so neither forgets the marks of an empty table.
+  Limit: after `SetItemsKeepingMarks(nil)` `MarkCount()` still counts the marks while `Marked()` and `MarkedKeys()`
+  are empty (they resolve against `Items()`); a feature that acts on the selection (OC-55) must never act on an
+  unresolved selection, and its confirmation must refuse with a fixed sentence when `MarkCount() != len(Marked())`.
+  A mark on an empty `Key` is refused, like `MarkBusy`.
+- **The column is `MarkColumn[T]()`**: untitled, `SizingFixed`, `IconColumnWidth`, no `Less`, no `Search`, not
+  `Optional`, and never the activity column (Rule 125; it goes right after it). Its cell is the plain `MarkGlyph`
+  (`✓`) for a marked row and empty for the others (Rule 122). The column does not know the `Model`: `Column.Mark`,
+  set by `MarkColumn` alone, makes `cellText` answer, and `cellText` is the one text read by the measurement
+  (`rebuild`) and by the rendering (`rowLine`).
+- **Keys.** `Update` handles `keymap.Space` (toggle, nothing under the cursor means nothing marked) and `esc` (clears
+  only when there is a mark, so a table with no selection keeps its own `esc`). While the search has the keyboard it
+  takes both first: `Space` is a character, the first `esc` closes the bar and keeps the marks, the second clears
+  them. A paste never marks (Rule 111). An empty table stays a table (Rule 139).
+- **A view's part:** declare `Marking: true` and the column, say `N selected` in `GetHeaderInfo`, list `Space` as `Mark`
+  and, while `MarkCount() > 0`, `esc` as `Clear selection` in the shortcuts (a selection is a mode, Rule 130), and
+  document both in `GetHelpContent()`. `:containers` is the only one so far: the mark column is index 1
+  (`columnMark`), the header entry is `Selection` = `3 selected`, `Space` is greyed with no row (`needsRow`, `No
+  container selected`) and nothing else, and the first `Space` of the life of the model says `Space marks rows — pause
+  is in K` once (`FooterMessage.Hint`: Info, one timer, kept through the list refresh that follows, never over a Warn or an Error: then nothing is set, the tip is not used up and comes at the next `Space`). A context switch
+  builds the views again, so the tip may show again after one. Acting on the selection is OC-55.
+
 ### The Health column and the `u` token of Containers (OC-35, DEVDESK-833)
 
 `Health` is the containers table's column right after `Image` (`columnHealth`;

@@ -129,7 +129,7 @@ func (m *Model[T]) rowLine(cols []table.Column, item T, selected bool) string {
 		if c.Indicator != nil {
 			state = m.indicatorState(c, item, busy)
 		}
-		text := c.Cell(item)
+		text := m.cellText(c, item)
 		if state != indicator.Idle {
 			text = indicator.Glyph(state, m.blinkOn)
 			// Padded with runewidth, not lipgloss: lipgloss always counts an

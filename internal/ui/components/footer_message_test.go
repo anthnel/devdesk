@@ -356,3 +356,40 @@ func stripEscapes(s string) string {
 	}
 	return b.String()
 }
+
+// ── Hint (OC-56) ─────────────────────────────────────────────────────────────
+
+// A hint is an Info with one timer that replaces an Info, never a Warning or an Error, and
+// survives the list refresh like the line of an action that worked.
+func TestAHintReplacesAnInfoButNeverAWarningOrAnError(t *testing.T) {
+	var f FooterMessage
+	f.Info("a notice")
+	if cmd := f.Hint("a tip"); cmd == nil || f.Text() != "a tip" || f.Level() != LevelInfo {
+		t.Fatalf("Hint over an Info: cmd nil = %v, footer = %q at %v, want the tip at Info and a timer", cmd == nil, f.Text(), f.Level())
+	}
+	for name, set := range map[string]func(string) tea.Cmd{"Warning": f.Warn, "Error": f.Error} {
+		set("kept")
+		id := f.ID()
+		if cmd := f.Hint("a tip"); cmd != nil || f.Text() != "kept" || f.ID() != id {
+			t.Errorf("Hint over a %s: cmd nil = %v, footer = %q (id %d, was %d), want it left alone and no timer", name, cmd == nil, f.Text(), f.ID(), id)
+		}
+	}
+	f.Clear()
+	if cmd := f.Hint("a tip"); cmd == nil || f.Text() != "a tip" {
+		t.Errorf("Hint on an empty footer: cmd nil = %v, footer = %q", cmd == nil, f.Text())
+	}
+}
+
+func TestAHintSurvivesTheListRefreshAndExpiresWithItsTimer(t *testing.T) {
+	var f FooterMessage
+	f.Hint("a tip")
+
+	f.ClearUnlessRemoval()
+	if f.Text() != "a tip" {
+		t.Errorf("the refresh wiped the hint: %q", f.Text())
+	}
+	f.Handle(expiry(&f))
+	if f.IsSet() {
+		t.Errorf("the hint did not leave with its timer: %q", f.Text())
+	}
+}

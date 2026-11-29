@@ -2,6 +2,7 @@ package containers
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -127,9 +128,14 @@ func (m Model) GetIcon() string {
 // filter bar carries it now, tokens and all.
 func (m Model) GetHeaderInfo(_ string) []shortcut.HeaderInfo {
 	total := len(m.containerTable.Visible())
-	return []shortcut.HeaderInfo{
+	info := []shortcut.HeaderInfo{
 		{Key: "Containers", Value: fmt.Sprintf("%d", total), Style: theme.HeaderValueStyle},
 	}
+	// The selection counts the marked containers a filter hides: a mark follows the ID (OC-56).
+	if n := m.containerTable.MarkCount(); n > 0 {
+		info = append(info, shortcut.HeaderInfo{Key: "Selection", Value: fmt.Sprintf("%d selected", n), Style: theme.HeaderValueStyle})
+	}
+	return info
 }
 
 // GetShortcuts returns the keyboard shortcuts for the header
@@ -155,9 +161,9 @@ func (m Model) GetShortcuts() shortcut.Shortcuts {
 			{Key: "esc", Description: "Cancel"},
 		}
 	}
-	return []shortcut.Shortcut{
+	shortcuts := []shortcut.Shortcut{
 		{Key: keymap.Kill, Description: "Start or stop", Disabled: !m.lifecycle().Enabled()},
-		{Key: keymap.Space, Description: "Pause/Resume", Disabled: !m.pause().Enabled()},
+		{Key: keymap.Space, Description: "Mark", Disabled: !m.needsRow().Enabled()},
 		{Key: keymap.Prune, Description: "Prune"},
 		{Key: keymap.Delete, Description: "Delete", Disabled: !m.needsRow().Enabled()},
 		{Key: keymap.Terminal, Description: "Shell", Disabled: !m.shell().Enabled()},
@@ -176,6 +182,11 @@ func (m Model) GetShortcuts() shortcut.Shortcuts {
 		{Key: "/", Description: "Filter"},
 		{Key: "?", Description: "Help"},
 	}
+	// A selection is a mode: the way out of it is listed while there is one (Rule 130).
+	if m.containerTable.MarkCount() > 0 {
+		shortcuts = slices.Insert(shortcuts, 2, shortcut.Shortcut{Key: "esc", Description: "Clear selection"})
+	}
+	return shortcuts
 }
 
 // View is the Bubble Tea v2 face of Render: the content only. The terminal
@@ -223,7 +234,8 @@ func (m Model) GetHelpContent() help.Content {
 		Description: "This view lists and manages " + engTitle + " containers. It displays real-time metrics (CPU, Memory, Network RX/TX) and supports filtering, sorting, lifecycle actions, and interactive shell access.",
 		KeyBindings: []help.KeyBinding{
 			{Key: keymap.Kill, Description: "Ask what to do with the selected container: Stop, Restart, Pause or Kill (SIGKILL) when it runs (Kill asks for a second confirmation, No by default, because the process gets no time to stop cleanly); Start (and Restart once exited) when it is exited or created; Resume (and Stop on Docker) when it is paused. A dead, restarting or removing container has no action: the footer says why. When the engine has answered, the footer says what was done (Stopped 'name', Started, Restarted, Resumed, Paused, Killed)"},
-			{Key: "Space", Description: "Toggle pause: pause a running container, or resume a paused one, and the footer says Paused 'name' or Resumed 'name' when the engine has answered. Greyed on any other state, and pressing it says `" + reasonPauseNeedsRunning + "`"},
+			{Key: "Space", Description: "Mark or unmark the selected container, in any state: a ✓ shows in the column after the activity dot and the header says how many are selected. A mark follows the container through a refresh, a sort and the filters, and it starts nothing: what can be done to a container is in K, and the first Space says so. Greyed, with `" + reasonNoContainer + "`, when no container is selected"},
+			{Key: "esc", Description: "Clear the selection (every mark, the ones a filter hides included) when there is one; first it closes the search that holds the keyboard. With no selection it does what it did before"},
 			{Key: keymap.Prune, Description: "Prune: remove the stopped containers shown in the confirmation, one by one, never forced; the footer says what went (`Removed 3 containers`), or `Nothing to prune`"},
 			{Key: keymap.Delete, Description: "Delete the selected container (with confirmation); a running container is offered 'Stop and delete', which stops it then removes it, never forced; the footer then says Deleted 'name'"},
 			{Key: keymap.Terminal, Description: "Open an interactive shell (bash if available, sh otherwise) in the selected container. In place or in a new window, per app.terminal_new_window. Greyed unless the container is running, and pressing it says `" + reasonShellNeedsRunning + "`"},
@@ -294,7 +306,7 @@ func (m Model) GetHelpContent() help.Content {
 			{
 				Title: "Greyed Keys",
 				Body: "A key with nothing to act on is greyed in the header, never removed, and pressing it says why in the footer, in orange, and does nothing else. It is recomputed at every render, so it follows the row when its state changes. " +
-					"'K' is greyed on a dead, restarting, removing or unknown-state container, 'T' unless the container is running, Space unless it is running or paused, 'S' when nothing can scan an image, while that image is being scanned or until its ID is read. " +
+					"'K' is greyed on a dead, restarting, removing or unknown-state container, 'T' unless the container is running, 'S' when nothing can scan an image, while that image is being scanned or until its ID is read. " +
 					"With no container selected (an empty list, or every row hidden by the filters) 'K', Space, 'D', 'T', 'L', 'J', 'S' and enter are greyed and say '" + reasonNoContainer + "'. " +
 					"'L' and enter are never greyed on a container that is stopped: its logs and its inspect stay readable.",
 			},

@@ -194,7 +194,7 @@ once.
 - **Control**:
   - `Enter`: Validate, Execute, or Open.
   - `Esc`: Close modal, cancel, or go back.
-  - `Space`: Toggle, Select, or Pause/Resume.
+  - `Space`: Toggle or Select (a checkbox; a mark on a row of a table that sets `Config.Marking`, where `esc` clears the marks).
 - **Sorting**:
   - `.` (dot): Cycle sort column. This is the only sort control; the "sorting
     menu" on `Shift+S` this rule used to announce never existed in the code,

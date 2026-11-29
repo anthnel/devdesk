@@ -440,10 +440,10 @@ func TestCycleSortWalksDirectionThenColumn(t *testing.T) {
 	}
 
 	// Each sortable column is visited ascending then descending, so a full
-	// cycle returns to the start. Nine columns do not sort: the status glyph,
+	// cycle returns to the start. Ten columns do not sort: the status glyph, the mark (OC-56),
 	// Health, Update, Ports, the three scan columns (C, H, Scanned; OC-46) and the two gauges — a
 	// bar sorts by the number it draws, and that number's own column already offers it.
-	sortable := len(containerColumns(nil, nil)) - 9
+	sortable := len(containerColumns(nil, nil)) - 10
 	for range sortable*2 - 2 {
 		m = feed(t, m, testutil.Key("."))
 	}
@@ -540,6 +540,7 @@ func TestTheNamedColumnsAreWhereTheirNamesSay(t *testing.T) {
 		title string
 	}{
 		{columnIndicator, ""},
+		{columnMark, ""},
 		{columnName, "Name"},
 		{columnImage, "Image"},
 		{columnHealth, "Health"},
@@ -689,15 +690,17 @@ func TestRestartActsOnAnExitedContainer(t *testing.T) {
 	}
 }
 
-func TestSpaceTogglesPauseAccordingToState(t *testing.T) {
+// OC-56: Space no longer pauses or resumes, whatever the state of the row: it marks it, and
+// starts nothing (the pause is a button of K, TestKPausesAndResumesTheRowUnderTheCursorWhateverIsMarked).
+// Adapted from TestSpaceTogglesPauseAccordingToState, which held the opposite for the same rows.
+func TestSpaceMarksTheRowAndNeverPausesItWhateverItsState(t *testing.T) {
 	tests := []struct {
-		name       string
-		downs      int
-		wantAction string
+		name  string
+		downs int
 	}{
-		{"exited container is refused", 0, ""},
-		{"paused container resumes", 1, "Resuming cache"},
-		{"running container pauses", 2, "Pausing web"},
+		{"exited container", 0},
+		{"paused container", 1},
+		{"running container", 2},
 	}
 
 	for _, tc := range tests {
@@ -706,26 +709,15 @@ func TestSpaceTogglesPauseAccordingToState(t *testing.T) {
 			for i := 0; i < tc.downs; i++ {
 				m = feed(t, m, testutil.Key("down"))
 			}
+			id := m.getSelectedContainer().ID
 
-			m, cmd := step(t, m, testutil.Key(" "))
+			m, _ = step(t, m, testutil.Key(keymap.Space))
 
-			if tc.wantAction == "" {
-				// OC-31: space on a container that cannot be paused is no longer inert, it says why
-				// (Warn, with the footer's timer as the only command; greyed_keys_test.go has the rest).
-				if got := m.containerTable.BusyLabels(); len(got) != 0 {
-					t.Errorf("busy = %q, want nothing running", got)
-				}
-				footerIsExactly(t, m, sharedcomponents.LevelWarning, reasonPauseNeedsRunning)
-				if cmd == nil {
-					t.Error("the refusal has no timer")
-				}
-				return
+			if got := m.containerTable.BusyLabels(); len(got) != 0 {
+				t.Errorf("busy = %q, want nothing running: Space does not pause", got)
 			}
-			if got := footerText(m, 120); !strings.Contains(got, tc.wantAction) {
-				t.Errorf("footer = %q, want it to name %q", got, tc.wantAction)
-			}
-			if cmd == nil {
-				t.Error("no command issued for the action")
+			if !m.containerTable.IsMarked(id) {
+				t.Errorf("the container %s is not marked", id)
 			}
 		})
 	}
@@ -735,7 +727,7 @@ func TestActionsAreInertWithoutASelection(t *testing.T) {
 	// K is not in this list since OC-29: with nothing selected it says so in the footer
 	// (TestKWithoutASelectionSaysSo), which is no longer inert.
 	// Space is not in this list since OC-31: with nothing selected it says so in the footer
-	// (greyed_keys_test.go), which is no longer inert.
+	// (greyed_keys_test.go), which is no longer inert; it marks a row since OC-56.
 	for _, key := range []string{"r", "ctrl+d", "l", "i"} {
 		t.Run(key, func(t *testing.T) {
 			m := newTestModel(t) // no containers

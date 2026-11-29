@@ -28,7 +28,7 @@ import (
 //	4. a name with control characters is drawn through components.Printable.
 //
 // What the code does today (and what these tests fail on): handleContainerAction ends a
-// success with `m.footer.Clear()`, so every K action, Space (pause/resume) and a D of a stopped
+// success with `m.footer.Clear()`, so every K action (pause and resume included) and a D of a stopped
 // container finish in silence, and `Stop and delete` says `Removed 1 container`.
 //
 // Decisions of the orchestrator the tests hold:
@@ -329,31 +329,6 @@ func TestKillEndsWithItsInfoMessage(t *testing.T) {
 		}
 		wantJournal(t, fake, []string{"kill", row.id})
 		wantSuccess(t, after, next, "Killed 'run1'")
-	})
-}
-
-// Space pauses a running container and resumes a paused one: the same messages as K's buttons.
-func TestSpaceEndsPauseAndResumeWithTheirInfoMessage(t *testing.T) {
-	cases := []struct{ row, verb, want string }{
-		{"run1", "pause", "Paused 'run1'"},
-		{"pau1", "unpause", "Resumed 'pau1'"},
-	}
-	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
-		for _, c := range cases {
-			t.Run(c.verb, func(t *testing.T) {
-				row := kRowNamed(t, c.row)
-				fake := installEngine(t, shape, verbOK(c.verb, row.id))
-
-				before, cmd := step(t, kModel(t, row), testutil.Key(keymap.Space))
-				after, next := answered(t, before, cmd)
-
-				if before.footer.IsSet() {
-					t.Errorf("footer = %q before the engine answered, want no message yet (criterion 3)", before.footer.Text())
-				}
-				wantJournal(t, fake, []string{c.verb, row.id})
-				wantSuccess(t, after, next, c.want)
-			})
-		}
 	})
 }
 

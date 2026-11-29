@@ -171,6 +171,20 @@ func (f *FooterMessage) Info(text string) tea.Cmd  { return f.set(text, LevelInf
 func (f *FooterMessage) Warn(text string) tea.Cmd  { return f.set(text, LevelWarning) }
 func (f *FooterMessage) Error(text string) tea.Cmd { return f.set(text, LevelError) }
 
+// Hint sets a one-off tip at level Info and returns its expiry timer. It is protected from the
+// list refresh like the line of an action that worked (ClearUnlessRemoval): a tip that the next
+// two-second refresh wipes is not read. Replaced by the next message set, but it never replaces
+// a Warning or an Error still on screen (Rule 128): then it sets nothing and returns nil, so the
+// caller knows the tip was not shown.
+func (f *FooterMessage) Hint(text string) tea.Cmd {
+	if f.text != "" && f.level != LevelInfo {
+		return nil
+	}
+	cmd := f.Info(text)
+	f.success = text != ""
+	return cmd
+}
+
 func (f *FooterMessage) set(text string, level Level) tea.Cmd {
 	if text == "" {
 		f.Clear()
