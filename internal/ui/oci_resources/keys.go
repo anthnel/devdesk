@@ -37,6 +37,15 @@ func (m Model) handleImagesKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.deleteSelectedImage()
 	case keymap.Jump:
 		return m.jumpToContainers()
+	// The filters change nothing on the engine (OC-40): the list already holds every
+	// image and the usage snapshot says who uses what.
+	case "u":
+		return m, m.toggleImageToken(filterTokenUnused)
+	case "d":
+		return m, m.toggleImageToken(filterTokenDangling)
+	case "z":
+		m.clearImageFilters()
+		return m, nil
 	case keymap.Prune:
 		return m.pruneImages()
 	case keymap.Get:

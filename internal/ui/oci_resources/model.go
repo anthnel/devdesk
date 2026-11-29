@@ -529,6 +529,9 @@ func New(cfg *config.Config) Model {
 			return r.Image.ID
 		},
 		// The activity column shows a removal in flight; no other cell animates it.
+		// None of the tokens starts on: no token means every image (OC-40).
+		Tokens:     imageTokens(),
+		TokenMatch: matchImageTokens,
 	})
 
 	nt := datatable.New(datatable.Config[docker.Network]{

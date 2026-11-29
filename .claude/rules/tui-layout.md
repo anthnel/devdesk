@@ -100,7 +100,9 @@ once.
     wrapping, verbosity, timestamps, line numbers, go-to-line, search case
     sensitivity, masked environment values of a container inspect (OC-13).
   - `t` `u` `l` `e` `n` `z` (netdiag/Ports): protocol and state filters.
-  - `r` (OCI browser): registry shown.
+  - `u` `d` `z` (OCI Images tab): unused and dangling images, **cumulative**
+    (OR), plus the reset; none on means every image (no default state, unlike
+    Containers). `r` (OCI browser): registry shown.
   - `c` `h` `m` `l` (security): severities, **cumulative** — `c`+`h` asks for
     "CRITICAL **or** HIGH", which a single threshold cannot express.
   - `p` `g` (security): `p` is the Pod Security filter (Misconfigurations tab);

@@ -30,7 +30,16 @@ func (m Model) handleFocusImage(msg FocusImageRequestMsg) (tea.Model, tea.Cmd) {
 	updated, cmd := m.switchTab(int(tabImages))
 	m = updated.(Model)
 
-	if !m.focusImage(msg.Image) && m.imageTable.FilterBar().SearchQuery() != "" {
+	// The unused and dangling tokens are dropped the same way, and only when the target
+	// is hidden: an image a container uses is not shown by `u`.
+	if !m.focusImage(msg.Image) && m.imageFilterOn() {
+		for _, label := range imageFilterTokens {
+			m.imageTable.SetTokenActive(label, false)
+		}
+		m.imageTable.SetItems(m.imageTable.Items()) // re-apply with the tokens off
+		m.focusImage(msg.Image)
+	}
+	if row, ok := m.imageTable.Selected(); (!ok || !imageMatches(row.Image, msg.Image)) && m.imageTable.FilterBar().SearchQuery() != "" {
 		m.imageTable.FilterBar().ClearSearch()
 		m.imageTable.SetItems(m.imageTable.Items()) // re-apply with the query gone
 		m.focusImage(msg.Image)

@@ -257,6 +257,11 @@ func TestImagesPruneSaysDanglingNeverUnused(t *testing.T) {
 			if !strings.Contains(kb.Key, "(Images)") {
 				continue
 			}
+			// The u filter (OC-40) is about unused images, which is what it is called; the
+			// words of P stay dangling.
+			if kb.Key == "u (Images)" {
+				continue
+			}
 			never("the help of "+kb.Key, kb.Description)
 			if kb.Key == keymap.Prune+" (Images)" && strings.Contains(kb.Description, "dangling") {
 				sawDangling = true
