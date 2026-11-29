@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_0169QE97JfqUhobxbDfMcRne",
+  "agent_id": "aa3d30e4b18729c45",
+  "subagent_type": "project-coder",
+  "task_description": "OC-53 implémentation (vert)",
+  "token_usage": {
+    "input_tokens": 130,
+    "cache_creation_tokens": 560000,
+    "cache_read_tokens": 13183169,
+    "output_tokens": 73580,
+    "api_call_count": 61
+  },
+  "started_at": "2026-11-29T19:29:06.984924724+01:00",
+  "completed_at": "2026-11-29T19:35:35.708622111+01:00"
+}

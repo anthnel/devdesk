@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01MP5QNv1xYfKf7bBNA9qDN2",
+  "agent_id": "af3e8b5c20d6017e4",
+  "subagent_type": "project-tester",
+  "task_description": "OC-55 tests rouges (actions sélection)",
+  "token_usage": {
+    "input_tokens": 92,
+    "cache_creation_tokens": 317123,
+    "cache_read_tokens": 7982128,
+    "output_tokens": 77174,
+    "api_call_count": 45
+  },
+  "started_at": "2026-11-29T20:28:50.797280943+01:00",
+  "completed_at": "2026-11-29T20:39:39.012773096+01:00"
+}
