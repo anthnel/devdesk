@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01Wk2bw9PE6P615RCgRYUF3S",
+  "agent_id": "a4dddd6c46c01307f",
+  "subagent_type": "project-coder",
+  "task_description": "Code vert DEVDESK-976 détail CVE",
+  "token_usage": {
+    "input_tokens": 18,
+    "cache_creation_tokens": 166917,
+    "cache_read_tokens": 1198424,
+    "output_tokens": 4864,
+    "api_call_count": 9
+  },
+  "started_at": "2026-11-30T20:35:49.922958806+01:00",
+  "completed_at": "2026-11-30T20:40:56.485712349+01:00"
+}

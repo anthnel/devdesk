@@ -1,0 +1,46 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "f36871b1591e",
+  "strategy": "manual-commit",
+  "branch": "fix/oc-62-plane-id",
+  "checkpoints_count": 2,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/f3/6871b1591e/0/metadata.json",
+      "transcript": "/f3/6871b1591e/0/full.jsonl",
+      "compact_transcript": "/f3/6871b1591e/0/transcript.jsonl",
+      "content_hash": "/f3/6871b1591e/0/content_hash.txt",
+      "prompt": "/f3/6871b1591e/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 4,
+    "cache_creation_tokens": 1911,
+    "cache_read_tokens": 794355,
+    "output_tokens": 1157,
+    "api_call_count": 1,
+    "subagent_tokens": {
+      "input_tokens": 4,
+      "cache_creation_tokens": 1023,
+      "cache_read_tokens": 723267,
+      "output_tokens": 1912,
+      "api_call_count": 2
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 419,
+    "layers": {
+      "betterleaks": 137,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 160,
+      "credentialed_uri": 38,
+      "entropy": 68,
+      "key_context": 54,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
