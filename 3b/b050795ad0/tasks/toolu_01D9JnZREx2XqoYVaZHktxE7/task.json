@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01D9JnZREx2XqoYVaZHktxE7",
+  "agent_id": "a8f67fb5998ab9347",
+  "subagent_type": "project-tester",
+  "task_description": "Tests rouges DEVDESK-976 détail CVE",
+  "token_usage": {
+    "input_tokens": 38,
+    "cache_creation_tokens": 155298,
+    "cache_read_tokens": 2358873,
+    "output_tokens": 23081,
+    "api_call_count": 19
+  },
+  "started_at": "2026-11-30T20:31:41.460707044+01:00",
+  "completed_at": "2026-11-30T20:35:36.812679005+01:00"
+}

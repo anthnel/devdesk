@@ -1,0 +1,46 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "3bb050795ad0",
+  "strategy": "manual-commit",
+  "branch": "fix/devdesk-976-details-paint",
+  "checkpoints_count": 2,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/3b/b050795ad0/0/metadata.json",
+      "transcript": "/3b/b050795ad0/0/full.jsonl",
+      "compact_transcript": "/3b/b050795ad0/0/transcript.jsonl",
+      "content_hash": "/3b/b050795ad0/0/content_hash.txt",
+      "prompt": "/3b/b050795ad0/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 24,
+    "cache_creation_tokens": 17297,
+    "cache_read_tokens": 7847938,
+    "output_tokens": 7173,
+    "api_call_count": 10,
+    "subagent_tokens": {
+      "input_tokens": 40,
+      "cache_creation_tokens": 723761,
+      "cache_read_tokens": 5605558,
+      "output_tokens": 10113,
+      "api_call_count": 18
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 419,
+    "layers": {
+      "betterleaks": 137,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 160,
+      "credentialed_uri": 38,
+      "entropy": 68,
+      "key_context": 54,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
