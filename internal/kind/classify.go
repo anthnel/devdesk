@@ -23,7 +23,8 @@ const (
 	// the engine are behind it.
 	commandOutput = "Command Output: "
 	// waitExpired is the warning of a wait that ran out: the exit code is 0, the cluster and its
-	// kubeconfig stay (probe section 5).
+	// kubeconfig stay (probe section 5). A `✗ Waiting` step line is the second trace of the same
+	// event (waitFailedLine).
 	waitExpired = "WARNING: Timed out waiting for Ready"
 	// deletedNodes starts the line that says the tool removed the nodes of a failed creation.
 	deletedNodes = "Deleted nodes:"
@@ -55,14 +56,19 @@ var (
 )
 
 // classifyCreate reads the outcome of `create cluster` for req: false is a creation that worked.
-// An exit 0 is a success unless the wait ran out (ClassTimeout: the cluster exists, it is not
-// ready); any other exit code is a failure, classified by the table above. defaultImage is the
-// node image of the tool, the one a node with no image gets.
+// An exit 0 is a success unless the wait ran out, which the tool shows by its warning line or by
+// a `✗ Waiting` step line (ClassTimeout: the cluster exists, it is not ready); a `✗` on another
+// step, or a wait that only started or ended well, is no timeout. Any other exit code is a
+// failure, classified by the table above. defaultImage is the node image of the tool, the one a
+// node with no image gets.
 func classifyCreate(req cluster.Request, defaultImage string, out outcome) (verdict, bool) {
 	lines := stderrLines(out.Stderr)
 	redact := netproxy.ContainerForward().Redactor()
 	if out.ExitCode == 0 {
 		if line, ok := lineContaining(lines, waitExpired); ok {
+			return verdict{Class: cluster.ClassTimeout, Cause: redact(line)}, true
+		}
+		if line, ok := waitFailedLine(lines); ok {
 			return verdict{Class: cluster.ClassTimeout, Cause: redact(line)}, true
 		}
 		return verdict{}, false
@@ -73,7 +79,8 @@ func classifyCreate(req cluster.Request, defaultImage string, out outcome) (verd
 
 // classifyFailure is the table of the failures: the class and the line that decided it.
 func classifyFailure(req cluster.Request, defaultImage string, out outcome, lines []string) (cluster.Class, string) {
-	if line, ok := nameTakenLine(lines, req.Name); ok {
+	own := toolLines(lines)
+	if line, ok := nameTakenLine(own, req.Name); ok {
 		return cluster.ClassNameTaken, line
 	}
 	if line, ok := engineUnreachableLine(lines); ok {
@@ -82,7 +89,7 @@ func classifyFailure(req cluster.Request, defaultImage string, out outcome, line
 	if line, ok := imagePullLine(lines, req.Profile, defaultImage); ok {
 		return cluster.ClassImagePull, line
 	}
-	if line, ok := portTakenLine(lines, req.Profile); ok {
+	if line, ok := portTakenLine(own, req.Profile); ok {
 		return cluster.ClassPortTaken, line
 	}
 	if first, ok := linePrefixed(lines, kubeadmFailed); ok {
@@ -102,6 +109,31 @@ func classifyFailure(req cluster.Request, defaultImage string, out outcome, line
 		}
 	}
 	return cluster.ClassUnknown, decisiveOf(lines, out.ExitCode)
+}
+
+// toolLines are the lines that the tool or the engine it ran wrote about the failure: up to and
+// including the first `Command Output:` line, which holds the first words of the command the tool
+// ran (the measured engine words of a port taken are on that line). What follows is the output of
+// a node or a container, text another party writes: it must not choose the class of the name or
+// of the port, so a node that copies the sentences of the tool is no failure of the name.
+func toolLines(lines []string) []string {
+	for i, line := range lines {
+		if strings.HasPrefix(line, commandOutput) {
+			return lines[:i+1]
+		}
+	}
+	return lines
+}
+
+// waitFailedLine is the `✗ Waiting` step line of a wait that ran out (probe section 5): a `✗` on any
+// other step is not one.
+func waitFailedLine(lines []string) (string, bool) {
+	for _, line := range lines {
+		if step, ok := parseStepLine(line); ok && step.Mark == '✗' && step.Text == "Waiting" {
+			return line, true
+		}
+	}
+	return "", false
 }
 
 // nameTakenLine: the line is exactly the one the tool prints for a name it knows, and the name

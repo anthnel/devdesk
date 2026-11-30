@@ -181,6 +181,11 @@ func (e *Error) Error() string {
 	return "cluster " + string(e.Op) + " failed: " + e.Class.String()
 }
 
+// Cause is the cause as NewError stored it: the first non-empty line of what the backend gave,
+// redacted, "" when there was none. It is for the log and for a caller that adds a note to the log
+// of a failure it did not build; neither Error() nor UserMessage() ever holds it.
+func (e *Error) Cause() string { return e.cause }
+
 // LogText is Error() plus the redacted cause, when there is one.
 func (e *Error) LogText() string {
 	if e.cause == "" {

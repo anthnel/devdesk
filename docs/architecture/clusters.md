@@ -415,7 +415,7 @@ view reads the list again, and a second `Delete` refuses upstream (the file is s
 carries the operation asked for); (8) a name that is listed, by the tool or by the labels of the engine, is `ClassNameTaken`, the tool is **not**
 started, the file is **not** touched and `~/.kube` is not even created: **the name is read before the file is judged**, because a cluster
 of that name that is alive has a 0600 kubeconfig that can look like a residue, and removing it would lose its credentials; (9) the native
-configuration is built (`nativeConfig`, a refusal of the profile comes back as it is); (10) `prepareDedicated` (the directory and its parents,
+configuration is built (`nativeConfig`, a refusal of the profile comes back as it is, before anything on disk changes); (10) `prepareDedicated` (the directory and its parents,
 then the judgement of the file): absent, nothing; `fileResidue` (at most 64 bytes, what the tool keeps after a deletion), removed so the tool
 writes a new file; `fileCredentials` (larger, never read), **never removed**, `ClassNameTaken` with the log `a dedicated kubeconfig with credentials
 exists while no cluster of this name is listed` (the kubeconfig of a cluster of that name on the other engine, or deleted outside DevDesk);
@@ -423,9 +423,10 @@ exists while no cluster of this name is listed` (the kubeconfig of a cluster of 
 never `--retain`, never `--image`: the image of each node is in the configuration) and the configuration on **stdin** (nothing on disk, nothing
 of the profile in the argv; the proxy is in the environment only, S9); (12) an exit code other than 0 is classified by `classifyCreate` and
 **nothing is touched afterwards**; (13) an exit 0, with or without the warning of an expired wait, runs `secureCreated` (0600 through the
-descriptor). A wait that expired (exit 0 and a line that holds `WARNING: Timed out waiting for Ready`, probe section 5) is `ClassTimeout`
-**after** `secureCreated`, the cluster and its private kubeconfig stay (the caller refreshes the list and the user deletes it from there); an
-error of `secureCreated` wins over that timeout and its log says both (`withTimeout`); an exit 0 with no file is `ClassUnknown` (`no kubeconfig
+descriptor). A wait that expired is `ClassTimeout` **after** `secureCreated`; the tool shows it by **two** signals, either of which is enough (probe
+section 5): an exit 0 and a line that holds `WARNING: Timed out waiting for Ready`, or an exit 0 and a `✗ Waiting ...` step line (`waitFailedLine`,
+through `parseStepLine`: a `✗` on another step is no timeout, and a `• Waiting` or `✓ Waiting` alone stays a success). The cluster is left, the cluster and its private kubeconfig stay (the caller refreshes the list and the user deletes it from there); an
+error of `secureCreated` wins over that timeout and its log says both (`withTimeout`, which reads `Error.Cause()`, the redacted cause as stored, "" when there is none: the log is `Error()` + `: ` + `Cause()` and a failure with no cause adds no separator); an exit 0 with no file is `ClassUnknown` (`no kubeconfig
 after a creation the tool reported as done`), never `ClassKubeconfigUnsafe`. A cancel or a deadline during the tool is the bare `context.Canceled`
 or a `ClassTimeout` wrapping `DeadlineExceeded`: no file call after it, no compensation. `progress` is **never** called: stderr is read at the end
 (`stepsIn` exists and is tested, the streamed reading is OC-76a).
@@ -440,8 +441,9 @@ asked for confirms it. First that applies wins:
 
 | Condition | Confirmation | Class |
 |---|---|---|
-| exit 0 and a line holds `WARNING: Timed out waiting for Ready` | none | `ClassTimeout` (after `secureCreated`) |
+| exit 0 and a line holds `WARNING: Timed out waiting for Ready`, or a `✗ Waiting ...` step line | none | `ClassTimeout` (after `secureCreated`) |
 | exit 0 otherwise | none | success |
+| (name and port rows) only the lines up to and including the first `Command Output:` line are read (`toolLines`): what follows is the output of a node or a container, which another party writes | none | none |
 | the line is exactly `ERROR: failed to create cluster: node(s) already exist for a cluster with the name "<n>"` | `<n>` is the name asked for | `ClassNameTaken` |
 | a line (after `Command Output: `) starts `Cannot connect to the Docker daemon at ` or `Cannot connect to Podman.`, or an `ERROR:` line holds `executable file not found in $PATH` with `exec: "docker"` or `exec: "podman"` | none | `ClassEngineUnavailable`, nothing wrapped, so `MsgEngineUnavailable`; the cause is the engine's line, never the very long JSON line of the engine information |
 | a line starts `ERROR: failed to create cluster: failed to pull image "<ref>"` | the **repository** of `<ref>` (`cluster.ImageRepository`) is one a node asked for, or the default image for a node with none (or no node) | `ClassImagePull`; the image of the balancer is the tool's own and stays `ClassUnknown` |
@@ -501,8 +503,19 @@ so `List` needed no change (`TestListShowsTheLoadBalancerAndItsAPIPort`), and `O
 - **The proxy reaches the process table.** The tool copies the proxy variables into the environment of the node and the engine's own `run`
   carries them in its argv, for the length of the call (probe section 12, both engines); DevDesk's own argv holds none (S9). A proxy with
   credentials gets the Warn of "Profiles" (`WarnProxyCredentials`), not a refusal.
-- **The text of an expired wait is the tool's own.** A version that changes `WARNING: Timed out waiting for Ready` would make an expired wait
-  a silent success (the line becomes `running` when it is ready); the dated table and `TestedVersions` are the net (OC-68).
+- **The text of an expired wait is the tool's own.** If the `WARNING: Timed out waiting for Ready` text changes, the second signal (a `✗ Waiting`
+  step line, which is the step table's text and not the warning's) still makes the exit 0 a timeout; the dated table and `TestedVersions` are the
+  net (OC-68).
+- **A dedicated kubeconfig of more than 64 bytes with no cluster listed is announced as "name taken".** The file is neither read nor removed
+  (it may hold the credentials of a cluster on the other engine, or of one deleted outside DevDesk); the sentence does not say why. The view of
+  OC-63a has to say it better.
+- **A foreign node image can make the tool print a line of a class.** Only the lines before the first output of a node count for the name and
+  the port (`toolLines`: up to and including the first `Command Output:` line); the other markers are read on the whole stderr, and no action
+  depends on the class (it picks a sentence and, for `NodesMayRemain`, a re-read of the list).
+- **Conditions for the callers (OC-63a, OC-63a2, OC-64).** The confirmation is the only barrier: no path, the MCP server included, may call
+  `Create` without it. One creation at a time per name. `Delete` is offered only for a name that is listed on the current engine. After a cancel,
+  a deadline or `NodesMayRemain`, the list is read again (after `NodesMayAppearWithin` for the flag), because privileged nodes can remain with
+  their published ports.
 - **`::1` as the API address and the wait written as `5m0s` have not been run against the tool** (`ValidateContent` accepts `::1`, the tool may
   want an IP family; `time.ParseDuration(d.String())` is tested, the tool parses a Go duration, `5s` was measured). A failure would be
   `ClassUnknown` with the words in the log.
