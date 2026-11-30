@@ -108,14 +108,13 @@ type launchRunner struct {
 	File string // slash path from the module root
 	// Required is true for a runner that exists: it must still carry a site, or
 	// the guard would be reading a file that no longer does the work. The kind
-	// runner does not exist yet (its package comes with the kind stories), so its
-	// rules are active and the file is optional.
+	// runner is Required since OC-59b1 (DEVDESK-970), which creates it.
 	Required bool
 }
 
 var launchRunners = []launchRunner{
 	{File: "internal/docker/exec.go", Required: true},
-	{File: "internal/kind/runner.go", Required: false},
+	{File: "internal/kind/runner.go", Required: true},
 	{File: "internal/scan/container_run.go", Required: true},
 }
 
