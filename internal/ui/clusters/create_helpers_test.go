@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/netip"
-	"regexp"
 	"testing"
 	"time"
 
@@ -238,8 +237,3 @@ func mustParse(name string) cluster.Name {
 	}
 	return n
 }
-
-// ── Words ────────────────────────────────────────────────────────────────────
-
-// toolWord is the guard G10's word, at the word and in any case: no text of the creation holds it.
-var toolWord = regexp.MustCompile(`(?i)(^|[^\p{L}\p{N}_])kind([^\p{L}\p{N}_]|$)`)

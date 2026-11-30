@@ -125,8 +125,14 @@ func TestRouteWorkHandsTheContinuerToTheViewToo(t *testing.T) {
 	_, cmd := a.routeWork(command.ViewClusters, stepMsg{target: "cluster:dev", state: jobs.ItemRunning, ran: &ran})
 	testutil.Msgs(cmd)
 
-	if len(view.received) != 1 {
-		t.Errorf("the view received %d messages, want the one it is about", len(view.received))
+	got := 0
+	for _, msg := range view.received {
+		if _, ok := msg.(stepMsg); ok {
+			got++
+		}
+	}
+	if got != 1 {
+		t.Errorf("the view received the message %d times, want once (the broadcast of the registry is another message)", got)
 	}
 	if ran.Load() != 1 {
 		t.Errorf("the next step ran %d times with the view present, want once", ran.Load())

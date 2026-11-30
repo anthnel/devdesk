@@ -135,7 +135,7 @@ func TestNextCreatesWithTheDedicatedPathAndTheDefaultWait(t *testing.T) {
 	home := isolateHome(t)
 	fake := fakeBackend()
 	profile := profileFor("dev")
-	_, start := startOf(t, newModel(t), confirmedFor(t, fake, "dev", profile))
+	_, start := startOf(t, modelAtHome(t), confirmedFor(t, fake, "dev", profile))
 
 	created := createdBy(t, startedBy(t, start))
 

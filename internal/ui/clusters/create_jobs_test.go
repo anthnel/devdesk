@@ -158,6 +158,9 @@ func TestACancelledCreationSaysNothing(t *testing.T) {
 }
 
 // E4: nodes may appear up to 30 s after a failed creation (measured on Docker): a second read follows.
+// The delay is a command that waits on a timer of its own, NOT tea.Tick: the activity guard of the router
+// (TestActivityGuardMigratedSourcesUseNoRetiredMechanism, A-16) fails on any reference to bubbletea's Tick
+// in internal/ui/clusters, a migrated view whose rows are animated by the router's one tick.
 func TestNodesThatMayRemainAreReadAgainLater(t *testing.T) {
 	useRelistAfter(t, time.Millisecond)
 	dev := mustParse("dev")
@@ -223,8 +226,11 @@ func TestADelayedReadWithNoBackendDoesNothing(t *testing.T) {
 
 // The default delay is the measured one, and nothing hard-codes another.
 func TestTheDelayedReadWaitsForTheMeasuredDelay(t *testing.T) {
-	if relistAfter != cluster.NodesMayAppearWithin || relistAfter != 30*time.Second {
-		t.Errorf("relistAfter = %v, want cluster.NodesMayAppearWithin = 30s", relistAfter)
+	if relistAfter != cluster.NodesMayAppearWithin {
+		t.Errorf("relistAfter = %v, want cluster.NodesMayAppearWithin", relistAfter)
+	}
+	if cluster.NodesMayAppearWithin != 30*time.Second {
+		t.Errorf("cluster.NodesMayAppearWithin = %v, want 30s", cluster.NodesMayAppearWithin)
 	}
 	if createTimeout != 15*time.Minute {
 		t.Errorf("createTimeout = %v, want 15m (hypothesis X6: a pull plus the 5 minute wait)", createTimeout)
@@ -518,7 +524,7 @@ func TestNoMessageOfACreationDoesIOInUpdate(t *testing.T) {
 	listed := fake.ListCalls()
 
 	m, _ = step(t, m, reg.changed(ctxName))
-	m, _ = m.startCreation(confirmedFor(t, fake, "dev-2", profileFor("dev-2")))
+	m, _ = startOf(t, m, confirmedFor(t, fake, "dev-2", profileFor("dev-2")))
 	_, _ = step(t, m, ClusterCreatedMsg{Name: mustParse("dev")})
 	_, _ = step(t, m, ClusterCreatedMsg{Name: mustParse("dev"), Err: context.DeadlineExceeded})
 	_, _ = step(t, m, clustersRelistMsg{name: mustParse("dev")})
