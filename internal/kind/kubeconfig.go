@@ -17,10 +17,13 @@ import (
 // tool left. A path is never followed: every judgement is an lstat, so a link is a state, not a
 // door to another file.
 //
-// What remains open, and is accepted (plan D29): a file that becomes a link between the judgement
-// and the tool, or between the tool and the removal. The removal re-reads the type with an lstat
-// and unlinks a name (a link is never removed, a directory is refused), so a link planted in
-// that window costs the user nothing but a residue file left behind.
+// The model: the directory is not writable by another uid (a directory others can write in is
+// refused, so no one else can swap the file or its directory), and no mode is changed through a
+// path. What remains open, and is accepted (plan D29): the same uid replacing the file between the
+// judgement and the tool, or between the tool and the removal. The removal re-reads the type with
+// an lstat and unlinks a name (a link is never removed, a directory is refused), so such a swap
+// costs a residue file left behind. An unlinkat on a held directory descriptor would close the
+// window; it was not retained, for the platform-specific code it needs.
 
 // fileState is the judgement of the dedicated file before the tool runs.
 type fileState int
@@ -61,11 +64,31 @@ func ownedByUser(info fs.FileInfo) bool {
 	return known && ok && owner == user
 }
 
-// prepareKubeDir makes sure the directory of the dedicated file exists and is the user's. A
-// missing one is created 0700, whatever the umask (the chmod is explicit), because the tool would
-// create it 0755 and it holds kubeconfigs. An existing one is left exactly as it is (no chmod,
-// its other files untouched), when it is a directory of the user or a link that resolves to one
-// (~/.kube is often a link into dotfiles); anything else is refused and never replaced.
+// othersCanWrite reports a directory that someone but the user may write in: a write bit for
+// others (the sticky bit does not excuse it: a name in a sticky directory can still be created, and
+// it is the directory the tool writes its file into), or a write bit for a group that is not the
+// primary group of the user. A group that cannot be read counts as foreign when the group may write.
+func othersCanWrite(info fs.FileInfo) bool {
+	perm := info.Mode().Perm()
+	if perm&0o002 != 0 {
+		return true
+	}
+	if perm&0o020 == 0 {
+		return false
+	}
+	group, known := groupOf(info)
+	mine, ok := currentGroup()
+	return !known || !ok || group != mine
+}
+
+// prepareKubeDir makes sure the directory of the dedicated file exists and is the user's alone to
+// write in. A missing one is created 0700 whatever the umask (createPrivateDir: the tool would
+// create it 0755, and the directory holds kubeconfigs). An existing one is left exactly as it is
+// (no chmod, its other files untouched) when it is a directory of the current user, or a link that
+// resolves to one (~/.kube into dotfiles is common; the link is kept, nothing is written through
+// it), and no one else can write in it (othersCanWrite). A regular file, a link to a file or to
+// nothing, a directory of another user or one others can write in is ClassKubeconfigUnsafe, never
+// replaced and never changed.
 func prepareKubeDir(kubeconfig string) error {
 	if !fileChecksSupported {
 		return fileFailure(errUnsupportedFiles)
@@ -75,11 +98,13 @@ func prepareKubeDir(kubeconfig string) error {
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		// A concurrent creation makes Mkdir fail with ErrExist: refuse rather than judge a directory
-		// that was not read. The chmod that follows acts on the directory just made.
-		if err := os.Mkdir(dir, 0o700); err != nil {
-			return fileFailure(err)
+		// that was not read.
+		err := createPrivateDir(dir)
+		var classified *cluster.Error
+		if errors.As(err, &classified) {
+			return err
 		}
-		return fileFailure(os.Chmod(dir, 0o700))
+		return fileFailure(err)
 	case err != nil:
 		return fileFailure(err)
 	}
@@ -95,6 +120,9 @@ func prepareKubeDir(kubeconfig string) error {
 	}
 	if !ownedByUser(info) {
 		return unsafeFile("the directory of the kubeconfig does not belong to the user")
+	}
+	if othersCanWrite(info) {
+		return unsafeFile("the directory of the kubeconfig can be written to by others")
 	}
 	return nil
 }
@@ -115,6 +143,11 @@ func inspectDedicated(kubeconfig string) (fileState, error) {
 		return fileUnsafe, fileFailure(err)
 	}
 	if !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 || !ownedByUser(info) {
+		return fileUnsafe, nil
+	}
+	// A file with another name is not the dedicated one: the tool rewrites it in place, and what it
+	// writes through this name it writes through the other. An unreadable count is no proof.
+	if links, known := linkCount(info); !known || links != 1 {
 		return fileUnsafe, nil
 	}
 	return fileResidue, nil
@@ -139,6 +172,23 @@ func removeDedicated(kubeconfig string) error {
 	}
 	if err := os.Remove(kubeconfig); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fileFailure(err)
+	}
+	return nil
+}
+
+// checkDedicatedPath is the input check of Delete that needs the machine: the path must be exactly
+// the dedicated path of the cluster under the home of the user, recomputed here from
+// os.UserHomeDir() and the name (cluster.CheckKubeconfig only reads the shape of a path, which
+// another directory called .kube satisfies). A home that is empty or not absolute leaves nothing
+// to compare with, and is refused the same way, before any input or output. The error is the one
+// of the input, not a classified failure.
+func checkDedicatedPath(name cluster.Name, kubeconfig string) error {
+	home, err := os.UserHomeDir()
+	if err != nil || !filepath.IsAbs(home) {
+		return cluster.ErrKubeconfigPath
+	}
+	if want, err := cluster.KubeconfigPath(home, name); err != nil || want != kubeconfig {
+		return cluster.ErrKubeconfigPath
 	}
 	return nil
 }

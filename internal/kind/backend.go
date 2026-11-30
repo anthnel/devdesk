@@ -57,12 +57,18 @@ func (b *Backend) Create(ctx context.Context, req cluster.Request, _ func(cluste
 // the dedicated file judged, so the tool is never handed a link or a file that is not private;
 // the tool runs; the file it keeps behind is removed. A cluster the tool does not know is a
 // success (it exits 0), and so is a second delete. After a failure, a cancel or a deadline the
-// file is not touched: the tool may not have run to its end.
+// file is not touched: the tool may not have run to its end. The path must be the one recomputed
+// from the home of the user. An error from the last step (a link that appeared while the tool
+// ran) comes AFTER the cluster is deleted: the caller reads the list again, and a second Delete
+// refuses upstream while the link is there, until the user removes it.
 func (b *Backend) Delete(ctx context.Context, name cluster.Name, kubeconfig string) error {
 	if err := endedError(ctx, cluster.OpDelete, name); err != nil {
 		return err
 	}
 	if err := cluster.CheckKubeconfig(name, kubeconfig); err != nil {
+		return err
+	}
+	if err := checkDedicatedPath(name, kubeconfig); err != nil {
 		return err
 	}
 	if err := b.preflight(cluster.OpDelete, name); err != nil {

@@ -26,12 +26,17 @@ const kubeconfigVariable = "KUBECONFIG"
 // are other names and stay.
 const variablePrefix = "KIND_"
 
-// childEnviron is the whole environment of the tool: base without KUBECONFIG and without any
-// variable whose name starts with variablePrefix (a variable of the user's shell must not change
-// what the argv of DevDesk means; an entry with no "=" is a name too), the provider set to
-// engineName (the one KIND_ variable written, always, from the engine in use), and the proxy of the user through netproxy (the one entry
-// point; values travel in the environment, never in argv, S9). NO_PROXY is passed as it is:
-// the tool completes it for the node itself (OC-58, section 4). base is not modified.
+// childEnviron is the whole environment of the tool, built from base in this order:
+//   - KUBECONFIG and every variable whose name starts with variablePrefix are dropped, so a
+//     variable of the user's shell cannot change what the argv of DevDesk means (an entry with
+//     no "=" is a name too);
+//   - the provider is set to engineName, the one KIND_ variable written, always, from the
+//     engine in use;
+//   - the proxy of the user is added through netproxy, the one entry point: values travel in the
+//     environment, never in argv (S9). NO_PROXY is passed as it is, the tool completes it for
+//     the node itself (OC-58, section 4).
+//
+// base is not modified.
 func childEnviron(base []string, engineName string, fwd netproxy.Forward) []string {
 	env := make([]string, 0, len(base)+1)
 	for _, kv := range base {

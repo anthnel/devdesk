@@ -274,7 +274,9 @@ nothing and writes nothing: the backend declares only what it does, so the views
 `Delete(ctx, name, kubeconfig)` does these things in this order, and nothing else is started (no engine call, no `get clusters`: the tool
 is idempotent, measurement section 3 and 5, and DevDesk asks it every time): (1) a context that ended is answered first
 (`endedError`); (2) the input is validated (`cluster.CheckKubeconfig`: the zero name, any file but `<home>/.kube/devdesk-<name>.yaml`,
-`ErrKubeconfigPath`, not classified), and `~/.kube` is **not** created for input that is refused; (3) `preflight` (the engine in use,
+`ErrKubeconfigPath`, not classified; then `checkDedicatedPath`: the path must be **exactly** `cluster.KubeconfigPath(os.UserHomeDir(), name)`,
+recomputed, so another directory called `.kube` or the same home written through a link is refused with `ErrKubeconfigPath`, and an empty or
+relative home is refused the same way, before any input or output), and `~/.kube` is **not** created for input that is refused; (3) `preflight` (the engine in use,
 an engine configured by a path); (4) `prepareKubeDir` and `inspectDedicated`, which refuse with `ClassKubeconfigUnsafe` **before the tool
 starts**; (5) the tool, `delete cluster --name <n> --kubeconfig <path>` (`deleteArgv`, `argv.go`, the one function that spells the verb:
 G3 and G4, see `network.md`); (6) after an exit 0, `removeDedicated`. A cluster the tool does not know is exit 0 and so a success, a second
@@ -284,13 +286,18 @@ run to its end); a cancel kills the process through the context only (G6) and `D
 The files (`kubeconfig.go`, `kubeconfig_unix.go`, `kubeconfig_other.go`) judge with **`Lstat` only, never `Stat`**: a link is a state,
 not a door to another file.
 
-- `prepareKubeDir`: a missing `~/.kube` is created `0700` by `Mkdir` then an explicit `Chmod(0o700)` (the umask must not decide, and the
-  tool would create it `0755`, measurement section 5, while the directory holds kubeconfigs); an existing one is **left exactly as it is**
-  (no chmod, its other files untouched) when it is a directory of the current user or a link that resolves to one (`~/.kube` into
-  dotfiles is common; the link is kept, nothing is written through it); a regular file, a link to a file or to nothing, or a directory of
-  another user is `ClassKubeconfigUnsafe`, never replaced.
+- `prepareKubeDir`: a missing `~/.kube` is created `0700` whatever the umask (`createPrivateDir`: `Mkdir`, then the directory is opened
+  `O_DIRECTORY|O_NOFOLLOW`, checked to be a directory of the user and given `0700` by `Fchmod` on the descriptor: **no mode is ever
+  changed through a path**, `TestTheFileLayerChangesNoModeThroughAPath`; the tool would create it `0755`, measurement section 5, while the
+  directory holds kubeconfigs); an existing one is **left exactly as it is** (no chmod, its other files untouched) when it is a directory of
+  the current user or a link that resolves to one (`~/.kube` into dotfiles is common; the link is kept, nothing is written through it) **and
+  no one else can write in it** (`othersCanWrite`): a write bit for others refuses it, the sticky bit does not excuse it, and a write bit
+  for the group refuses it unless the group is the primary group of the user (`os.Getgid()`; a group that cannot be read counts as foreign).
+  `0700`, `0750`, `0755`, and `0770`/`0775` of the user's own group (Ubuntu's private groups) are accepted. A regular file, a link to a file
+  or to nothing, a directory of another user or one others can write in is `ClassKubeconfigUnsafe`, never replaced.
 - `inspectDedicated`: `fileAbsent`; `fileResidue` (a regular file of the user, mode exactly `0600`: what the tool leaves); `fileUnsafe`
-  for anything else (a link, even to a perfect file, a directory, a pipe, another mode, another owner, an owner that cannot be read), as a
+  for anything else (a link, even to a perfect file, a directory, a pipe, another mode, another owner, an owner that cannot be read, a file
+  with more than one name: a hard link to `~/.kube/config` would be rewritten by the tool through the dedicated name), as a
   state with a nil error. A file system that cannot be read is an error, `ClassUnknown`. `Delete` turns `fileUnsafe` into
   `ClassKubeconfigUnsafe` with the name and the operation, the tool not started, the target untouched: the tool rewrites a file in place
   and would write through a link.
@@ -298,19 +305,26 @@ not a door to another file.
   `apiVersion: v1` / `kind: Config` file the tool keeps after the last delete, mode `0600`, is what is expected); an absent one is a
   success; a link is neither followed nor removed and a directory is not removed (`ClassKubeconfigUnsafe`, the target intact). Only the
   dedicated file of this cluster goes: `~/.kube/config` and the other `devdesk-*.yaml` are never touched.
-- The owner is read through the seam `ownerOf` (`Stat_t.Uid` on unix) and compared with `os.Getuid()`; a test replaces the seam because a
-  foreign owner cannot be made without root. On a platform with no owner to read (`kubeconfig_other.go`, `fileChecksSupported` false: the
+- The owner and the group are read through the seams `ownerOf` and `groupOf` (`Stat_t.Uid` and `Gid` on unix) and compared with `os.Getuid()`
+  and `os.Getgid()`; a test replaces the seams because a foreign owner or group cannot be made without root. The link count is read from
+  `Stat_t.Nlink` behind `linkCount` in `kubeconfig_unix.go`. On a platform with no owner to read (`kubeconfig_other.go`, `fileChecksSupported` false: the
   backend is not declared there) every file operation answers `ClassUnknown` and `Delete` never starts the tool.
 - Errors of this layer are `*cluster.Error` with no operation and no name; `Delete` sets both (`withOperation`). The reason is in the log
   (`LogText`), never a path in a sentence.
 
-The window that stays open (D29), accepted: a file that becomes a link, or another owner's, between the judgement and the tool, or between
-the tool and the removal. The tool is not given a link it could be told about, and the removal re-reads the type by `Lstat` and unlinks
-a name (`os.Remove`), so a link planted there is not followed and costs a residue file at worst. Every path is a `0600` file in a private
-directory of the user: whoever can race it already is the user.
+The model and the window that stays open. No other uid can write in the directory (a directory others can write in is refused), so no one
+else can swap the dedicated file or its directory; and no mode is changed through a path. What is accepted (D29) is the **same uid** replacing
+the file between the judgement and the tool, or between the tool and the removal. The tool is not given a link it could be told about, and the
+removal re-reads the type by `Lstat` and unlinks a name (`os.Remove`), so a link planted there is not followed and costs a residue file at
+worst. An `Unlinkat` on a held directory descriptor would close the window; it was not retained, for the platform-specific code it needs. When
+a link appears between the tool and `removeDedicated`, the cluster is **already deleted** when the `ClassKubeconfigUnsafe` error comes out: the
+view reads the list again, and a second `Delete` refuses upstream (the file is still a link) until the user removes the link.
 
 ### Known limits, to settle in 59b3
 
+- **`delete cluster --name` removes every cluster of that name in the engine, DevDesk's or not**: the tool knows no owner. The confirmation of
+  OC-62 and OC-65 must show where the cluster comes from (a dedicated kubeconfig exists or not) before it is deleted.
+- **`LogText()` of an I/O error holds a path** (the text of the file system error): a local log, accepted. `Error()` and `UserMessage()` never do.
 - **A container that disappears between `ps` and `inspect`** makes the read fail (closed, `ClassUnknown`, nothing listed): the same
   fail-closed rule as OC-25. A retry belongs to the callers that run during a creation or a deletion.
 - **`ps --filter label=<key>` without a value is not measured** (OC-58 passed `label=<key>=<value>` only). It is an optimization, every
