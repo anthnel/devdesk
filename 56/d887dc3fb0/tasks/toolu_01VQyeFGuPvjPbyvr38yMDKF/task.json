@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01VQyeFGuPvjPbyvr38yMDKF",
+  "agent_id": "a30c65b5fe50a4e5c",
+  "subagent_type": "dev-team:architect",
+  "task_description": "Plan architect OC-62 et OC-66",
+  "token_usage": {
+    "input_tokens": 120,
+    "cache_creation_tokens": 367388,
+    "cache_read_tokens": 13909587,
+    "output_tokens": 69588,
+    "api_call_count": 57
+  },
+  "started_at": "2026-11-30T19:21:31.402920216+01:00",
+  "completed_at": "2026-11-30T19:21:36.759406924+01:00"
+}
