@@ -169,24 +169,28 @@ func (f *createForm) confirm(b cluster.Backend) (c confirmedCreation, ok bool) {
 // ── The model's side ─────────────────────────────────────────────────────────
 
 // openCreateForm opens the form on `N`. Update only: it reads no file. The checks of every profile run in
-// ONE Cmd, numbered by the model so that an answer of an earlier opening is never taken for this one.
+// ONE Cmd, numbered by the package counter so that an answer of an earlier opening, of this view or of a rebuilt one,
+// is never taken for this one.
 func (m Model) openCreateForm() (tea.Model, tea.Cmd) {
 	m.failuresSeen = jobs.LatestFailureSeq(m.failures)
 	m.footer.Clear()
-	m.checkSeq++
 	f := newCreateForm(m.profiles, m.droppedProfiles, m.prereq.Caps, m.prereq.Tool, components.Printable(theme.FoldHome(m.prereq.ToolLine())), m.width, m.height)
-	f.checkSeq = m.checkSeq
+	f.checkSeq = nextChecksSeq()
 	m.form = f
 	m.proposeName()
 	checks := profileChecksCmd(f.checkSeq, f.profiles(), m.prereq.Caps, proxyForward().HasCredentials())
 	return m, tea.Batch(checks, f.focusInput())
 }
 
-// handleChecks takes the answer of the checks. One that is not the open form's is dropped.
+// handleChecks takes the answer of the checks. One that is not the open form's, or that does not hold
+// exactly one entry per choice, is dropped.
 func (m Model) handleChecks(msg ProfileChecksMsg) (tea.Model, tea.Cmd) {
 	f := m.form
 	if f == nil || msg.Seq != f.checkSeq {
 		return m, nil
+	}
+	if len(msg.Warnings) != len(f.choices) {
+		return m, nil // an answer that does not cover every profile would show "No warnings" for one nobody checked
 	}
 	f.warnings = append([][]cluster.Warning{}, msg.Warnings...)
 	f.followFocus()

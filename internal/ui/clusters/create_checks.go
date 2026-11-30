@@ -1,6 +1,8 @@
 package clusters
 
 import (
+	"sync/atomic"
+
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/anthnel/devdesk/internal/cluster"
@@ -15,6 +17,14 @@ var (
 	hostPathSensitivity = docker.HostPathSensitivity
 	proxyForward        = netproxy.ContainerForward
 )
+
+// checksSeq numbers the openings of the form for the whole package, so a view rebuilt by the router (a
+// context switch, a saved configuration) never hands out a number a late answer of its predecessor still
+// carries. It moves only in Update, through nextChecksSeq; it is atomic so a read from elsewhere stays safe.
+var checksSeq atomic.Int64
+
+// nextChecksSeq returns the number of a new opening of the form. Update only (Rule 110).
+func nextChecksSeq() int { return int(checksSeq.Add(1)) }
 
 // ProfileChecksMsg is the answer of the checks of every profile the form offers (G12). Warnings has one
 // entry per choice of the form, in the form's order, the default profile first. Seq numbers the opening
