@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01DR9sxLyQCrBdpguShvmcik",
+  "agent_id": "a8def16bf1af0767c",
+  "subagent_type": "dev-team:reviewer",
+  "task_description": "Revue OC-60a (reviewer)",
+  "token_usage": {
+    "input_tokens": 36,
+    "cache_creation_tokens": 130218,
+    "cache_read_tokens": 1770721,
+    "output_tokens": 15593,
+    "api_call_count": 18
+  },
+  "started_at": "2026-11-29T22:49:22.177421351+01:00",
+  "completed_at": "2026-11-29T22:51:30.893037451+01:00"
+}

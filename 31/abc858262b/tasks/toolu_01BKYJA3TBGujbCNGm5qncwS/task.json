@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01BKYJA3TBGujbCNGm5qncwS",
+  "agent_id": "a724141ada1dbe6ea",
+  "subagent_type": "project-coder",
+  "task_description": "OC-60a coder (profils de cluster)",
+  "token_usage": {
+    "input_tokens": 120,
+    "cache_creation_tokens": 196877,
+    "cache_read_tokens": 8183338,
+    "output_tokens": 48411,
+    "api_call_count": 58
+  },
+  "started_at": "2026-11-29T22:41:40.103687892+01:00",
+  "completed_at": "2026-11-29T22:47:35.337035927+01:00"
+}

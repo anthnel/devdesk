@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01BahvnZpUmgwMbGY7ox9EhP",
+  "agent_id": "ad5c75bd2e50efc9b",
+  "subagent_type": "project-tester",
+  "task_description": "OC-60a tests rouges (profils de cluster)",
+  "token_usage": {
+    "input_tokens": 152,
+    "cache_creation_tokens": 555349,
+    "cache_read_tokens": 14107916,
+    "output_tokens": 97418,
+    "api_call_count": 73
+  },
+  "started_at": "2026-11-29T22:30:52.680685573+01:00",
+  "completed_at": "2026-11-29T22:38:26.27363923+01:00"
+}

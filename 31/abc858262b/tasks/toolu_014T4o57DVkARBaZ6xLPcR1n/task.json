@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_014T4o57DVkARBaZ6xLPcR1n",
+  "agent_id": "a7774d44d81d85062",
+  "subagent_type": "product-team:pm",
+  "task_description": "PM : réécrire les stories du lot 5",
+  "token_usage": {
+    "input_tokens": 60,
+    "cache_creation_tokens": 258112,
+    "cache_read_tokens": 4411608,
+    "output_tokens": 96129,
+    "api_call_count": 28
+  },
+  "started_at": "2026-11-29T21:29:10.647750993+01:00",
+  "completed_at": "2026-11-29T21:36:25.779314983+01:00"
+}
