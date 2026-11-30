@@ -116,11 +116,14 @@ func TestSlashOpensTheFilterAndTheLettersAreText(t *testing.T) {
 	}
 }
 
+// The filter carries the name, the origin and the state WORD (review finding A): the Nodes column is not
+// searchable, so "0/3 running" (a stopped cluster) is not found by "running", and a count finds nothing.
 func TestTheFilterMatchesNameOriginAndState(t *testing.T) {
 	m := loaded(t,
-		rowOf(clusterOf("alpha", 3, 0), cluster.OriginDevDesk),
-		rowOf(clusterOf("bravo", 0, 2), cluster.OriginOther),
-		rowOf(clusterOf("charlie", 1, 2), cluster.OriginDevDesk),
+		rowOf(clusterOf("alpha", 3, 0), cluster.OriginDevDesk),   // 3/3 running, state running
+		rowOf(clusterOf("bravo", 0, 2), cluster.OriginOther),     // 0/2 running, state stopped
+		rowOf(clusterOf("charlie", 1, 2), cluster.OriginDevDesk), // 1/3 running, state partial
+		rowOf(clusterOf("delta", 0, 3), cluster.OriginOther),     // 0/3 running, state stopped
 	)
 	filter := func(query string) []string {
 		f := typeText(t, feed(t, m, testutil.Key("/")), query)
@@ -131,15 +134,37 @@ func TestTheFilterMatchesNameOriginAndState(t *testing.T) {
 		want  []string
 	}{
 		{"alp", []string{"alpha"}},
-		{"other", []string{"bravo"}},
+		{"other", []string{"bravo", "delta"}},
 		{"devdesk", []string{"alpha", "charlie"}},
-		{"stopped", []string{"bravo"}},
+		{"stopped", []string{"bravo", "delta"}},
 		{"partial", []string{"charlie"}},
+		// The word of the Nodes cell is not the state: only the cluster whose STATE is running.
+		{"running", []string{"alpha"}},
+		{"1/3", nil},
+		{"3/3", nil},
+		{"0/3 running", nil},
 		{"zzzz", nil},
 	} {
 		if got := filter(tc.query); !slices.Equal(got, tc.want) {
 			t.Errorf("/%s shows %q, want %q", tc.query, got, tc.want)
 		}
+	}
+}
+
+// Review finding E: the Search of the Origin column is its cell, so a dash finds the rows whose origin
+// could not be read, as the user reads it.
+func TestTheFilterFindsAnUnknownOriginByItsDash(t *testing.T) {
+	m := loaded(t,
+		rowOf(clusterOf("alpha", 3, 0), cluster.OriginDevDesk),
+		rowOf(clusterOf("bravo", 2, 0), cluster.OriginUnknown),
+		rowOf(clusterOf("charlie", 1, 0), cluster.OriginOther),
+	)
+	if got := cellsOf(m)[1][2]; got != "-" {
+		t.Fatalf("setup: the Origin cell of the unknown row is %q, want a dash", got)
+	}
+	f := typeText(t, feed(t, m, testutil.Key("/")), "-")
+	if got := namesOf(f); !slices.Equal(got, []string{"bravo"}) {
+		t.Errorf("/- shows %q, want only bravo, whose origin is a dash", got)
 	}
 }
 
