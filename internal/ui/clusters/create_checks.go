@@ -1,0 +1,46 @@
+package clusters
+
+import (
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/anthnel/devdesk/internal/cluster"
+	"github.com/anthnel/devdesk/internal/docker"
+	"github.com/anthnel/devdesk/internal/netproxy"
+)
+
+// The seams of the checks, replaced by tests: the mount reader touches the file system (links, sockets)
+// and the proxy reader the environment of the process, so neither is called in Update (Rule 110) but
+// through profileChecksCmd, and a test never reads the real machine.
+var (
+	hostPathSensitivity = docker.HostPathSensitivity
+	proxyForward        = netproxy.ContainerForward
+)
+
+// ProfileChecksMsg is the answer of the checks of every profile the form offers (G12). Warnings has one
+// entry per choice of the form, in the form's order, the default profile first. Seq numbers the opening
+// of the form it was asked for: an answer of another number is dropped. It is exported because the router
+// carries it to the view like any other message.
+type ProfileChecksMsg struct {
+	Seq      int
+	Warnings [][]cluster.Warning
+}
+
+// profileChecksCmd checks every profile in ONE Cmd: Profile.Warnings reads the file system through the
+// mount reader, which Update must not do. It reads copies, never the model. proxyCredentials is the fact
+// the caller read from the environment; the value of a proxy is never passed here.
+func profileChecksCmd(seq int, profiles []cluster.Profile, caps cluster.Capabilities, proxyCredentials bool) tea.Cmd {
+	own := make([]cluster.Profile, len(profiles))
+	for i, p := range profiles {
+		own[i] = p.Clone()
+	}
+	read := hostPathSensitivity
+	return func() tea.Msg {
+		checks := caps.ProfileChecks(read)
+		checks.ProxyCredentials = proxyCredentials
+		out := make([][]cluster.Warning, len(own))
+		for i, p := range own {
+			out[i] = p.Warnings(checks)
+		}
+		return ProfileChecksMsg{Seq: seq, Warnings: out}
+	}
+}

@@ -42,6 +42,7 @@ func (m Model) handleJobsChanged(msg jobs.ChangedMsg) (tea.Model, tea.Cmd) {
 		m.jobsFed = true
 	}
 	m.refreshActivity()
+	m.refreshForm()
 	return m, nil
 }
 

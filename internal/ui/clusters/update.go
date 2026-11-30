@@ -27,6 +27,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.resize(msg.Width, msg.Height)
 		return m, nil
 
+	case ProfileChecksMsg:
+		return m.handleChecks(msg)
+
 	case shared.ClusterPrerequisitesMsg:
 		return m.handlePrerequisites(msg)
 
@@ -53,6 +56,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	m.footer.Handle(msg)
+	if m.form != nil { // the blink of the cursor of the Name input
+		var cmd tea.Cmd
+		m.form.name, cmd = m.form.name.Update(msg)
+		return m, cmd
+	}
 	return m, nil
 }
 
@@ -94,6 +102,7 @@ func (m Model) handleListed(msg ClustersListedMsg) (tea.Model, tea.Cmd) {
 		m.engineDown.Clear()
 		m.setRows(msg.Rows)
 		m.dedicated = msg.Dedicated
+		m.refreshForm()
 		return m, m.syncNodes()
 	case errors.Is(msg.Err, context.Canceled):
 		return m, nil
@@ -145,6 +154,9 @@ func (m Model) handleFrameMsg(msg jobs.FrameMsg) (tea.Model, tea.Cmd) {
 // handlePaste hands pasted text to the filter while it has the keyboard; with no field focused a paste
 // is dropped, never read as keys (Rule 111).
 func (m Model) handlePaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
+	if m.form != nil {
+		return m.handleFormPaste(msg)
+	}
 	if m.InEditMode() {
 		return m.forwardToTable(msg)
 	}
@@ -157,6 +169,9 @@ func (m Model) handlePaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 // for now and say why; OC-65 and OC-66 give each its action. → and ← (or esc) go down into the nodes of a
 // cluster and back.
 func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	if m.form != nil {
+		return m.handleFormKey(msg)
+	}
 	m.failuresSeen = jobs.LatestFailureSeq(m.failures)
 	if m.InEditMode() {
 		return m.forwardToTable(msg)
@@ -164,7 +179,10 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	a := m.availability()
 	switch msg.String() {
 	case keymap.New:
-		return m.refuse(a.Create)
+		if !a.Create.Enabled() {
+			return m.refuse(a.Create)
+		}
+		return m.openCreateForm()
 	case keymap.Delete:
 		return m.refuse(a.Delete)
 	case keymap.Copy:
@@ -226,7 +244,7 @@ func (m *Model) filterBar() *components.FilterBar {
 
 // InEditMode tells the router the creation form or the filter has the keyboard (app.FormView): a letter
 // is text there, and ? and q are not keys of the router.
-func (m Model) InEditMode() bool { return m.filterBar().InEditMode() }
+func (m Model) InEditMode() bool { return m.form != nil || m.filterBar().InEditMode() }
 
 // resize lays both tables out, the nodes' too while they are closed, so opening a cluster never shows
 // a table sized for another window. The footer's lines are asked of the router by GetFooterHeight, so
@@ -235,4 +253,7 @@ func (m *Model) resize(width, height int) {
 	m.width, m.height = width, height
 	m.table.Resize(width, max(height-1, 1))
 	m.nodeTable.Resize(width, max(height-1, 1))
+	if m.form != nil {
+		m.form.resize(width, height)
+	}
 }
