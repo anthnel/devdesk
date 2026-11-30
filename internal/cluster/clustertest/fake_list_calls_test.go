@@ -9,7 +9,7 @@ import (
 	"github.com/anthnel/devdesk/internal/cluster/clustertest"
 )
 
-// OC-62 (DEVDESK-878), step 62a.1: the view reads the list in a Cmd and never in Update (Rule 110),
+// OC-62 (DEVDESK-879), step 62a.1: the view reads the list in a Cmd and never in Update (Rule 110),
 // and a test proves it by counting the calls of List, as the router's tests count Detect. The count
 // is outside the journal Calls(), which holds creations and deletions only.
 //

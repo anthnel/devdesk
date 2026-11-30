@@ -20,7 +20,7 @@ import (
 	"github.com/anthnel/devdesk/internal/ui/theme"
 )
 
-// OC-62 (DEVDESK-878), step 62a.4: the `:clusters` view through the real router. The view gets its
+// OC-62 (DEVDESK-879), step 62a.4: the `:clusters` view through the real router. The view gets its
 // backend from the router's answer (shared.ClusterPrerequisitesMsg) and lists with it; the router adds no
 // message and no state for it (plan C3). Every test installs clustertest.Fake (without it Open answers
 // ErrBackendNotLinked and no tool is reached, guard G1) and runs on the Linux platform of TestMain.

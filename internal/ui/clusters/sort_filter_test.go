@@ -8,7 +8,7 @@ import (
 	"github.com/anthnel/devdesk/internal/ui/testutil"
 )
 
-// OC-62 (DEVDESK-878), step 62a.2: `.` sorts, `/` filters (Rule 136). While the filter has the keyboard
+// OC-62 (DEVDESK-879), step 62a.2: `.` sorts, `/` filters (Rule 136). While the filter has the keyboard
 // the uppercase vocabulary is text (Rule 111).
 
 // sortedBy is the column the table is sorted by, by its title, and the direction.

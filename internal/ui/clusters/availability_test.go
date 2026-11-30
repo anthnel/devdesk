@@ -12,7 +12,7 @@ import (
 	"github.com/anthnel/devdesk/internal/ui/testutil"
 )
 
-// OC-62 (DEVDESK-878), step 62a.2: `N`, `D` and `Y` are greyed with a reason (Rule 130, criterion 6),
+// OC-62 (DEVDESK-879), step 62a.2: `N`, `D` and `Y` are greyed with a reason (Rule 130, criterion 6),
 // by ONE computation that the header reads to grey the key and the handler reads to refuse. This is
 // also the test OC-61a postponed to this view: `N` read by both (plan 61a, "end-to-end wiring of N").
 

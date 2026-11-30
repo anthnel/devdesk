@@ -21,7 +21,7 @@ import (
 	"github.com/anthnel/devdesk/internal/ui/testutil"
 )
 
-// OC-62 (DEVDESK-878), PR 62a: the `:clusters` view, clusters level. These tests are written first
+// OC-62 (DEVDESK-879), PR 62a: the `:clusters` view, clusters level. These tests are written first
 // (TDD) against the signatures of the plan .claude/plans/2026-11-30-oc-62-66-clusters-view-plan.md,
 // section 4.3. What the production code must provide for this package to compile:
 //

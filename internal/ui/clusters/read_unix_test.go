@@ -13,7 +13,7 @@ import (
 	"github.com/anthnel/devdesk/internal/ui/testutil"
 )
 
-// OC-62 (DEVDESK-878), step 62a.3, the half that needs a FIFO or a mode: the view never opens the
+// OC-62 (DEVDESK-879), step 62a.3, the half that needs a FIFO or a mode: the view never opens the
 // dedicated kubeconfig (OC-66 criterion 4: it is judged by os.Lstat and nothing else).
 
 // A FIFO with no writer blocks an open for ever: the list arriving proves the file was not opened.

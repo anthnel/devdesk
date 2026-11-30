@@ -6,7 +6,7 @@ import (
 	"github.com/anthnel/devdesk/internal/ui/testutil"
 )
 
-// OC-62 (DEVDESK-878), step 62a.2, DEVDESK-201 D3 and Rule 111: a paste reaches the filter once `/` has
+// OC-62 (DEVDESK-879), step 62a.2, DEVDESK-201 D3 and Rule 111: a paste reaches the filter once `/` has
 // opened it, newlines become spaces, and no action fires; with no field focused a paste is dropped.
 
 func TestAPasteReachesTheFilter(t *testing.T) {

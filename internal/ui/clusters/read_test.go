@@ -20,7 +20,7 @@ import (
 	"github.com/anthnel/devdesk/internal/ui/testutil"
 )
 
-// OC-62 (DEVDESK-878), step 62a.3: how the list is read. The view gets its backend ONLY from
+// OC-62 (DEVDESK-879), step 62a.3: how the list is read. The view gets its backend ONLY from
 // shared.ClusterPrerequisitesMsg (V2); every answer that does not block starts ONE read, in a Cmd, with
 // a number (V14); Update does no I/O (Rule 110); a stale answer is dropped; the table is never replaced
 // by a message (Rule 139).

@@ -12,7 +12,7 @@ import (
 	"github.com/anthnel/devdesk/internal/ui/testutil"
 )
 
-// OC-62 (DEVDESK-878), step 62a.3, V15 and OC-61a criterion 6: an engine that cannot be asked at all
+// OC-62 (DEVDESK-879), step 62a.3, V15 and OC-61a criterion 6: an engine that cannot be asked at all
 // (absent, stopped, refusing access) is a STATE of the view, like :containers (OC-24, DEVDESK-822): the
 // table is emptied (Rule 139), the sentence is the footer's, derived, at level Error, with no timer;
 // `N` is greyed with that very sentence; a list that succeeds ends it. The backend wraps the

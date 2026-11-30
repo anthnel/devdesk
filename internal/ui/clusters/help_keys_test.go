@@ -14,7 +14,7 @@ import (
 	"github.com/anthnel/devdesk/internal/ui/testutil"
 )
 
-// OC-62 (DEVDESK-878), step 62a.2, criterion 6 and Rule 114: the help lists N, D and Y, says what `:k8s`
+// OC-62 (DEVDESK-879), step 62a.2, criterion 6 and Rule 114: the help lists N, D and Y, says what `:k8s`
 // is, and names only keys the view acts on (OC-32).
 
 func screenOf(m Model) string { return m.Render() + "\n" + m.RenderFooter(160) }

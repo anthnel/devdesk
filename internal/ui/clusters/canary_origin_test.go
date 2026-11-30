@@ -11,7 +11,7 @@ import (
 	"github.com/anthnel/devdesk/internal/ui/testutil"
 )
 
-// OC-62 (DEVDESK-878), step 62a.3, OC-66 criterion 4 (seen from this view): the view lists the clusters of
+// OC-62 (DEVDESK-879), step 62a.3, OC-66 criterion 4 (seen from this view): the view lists the clusters of
 // the machine and judges each dedicated kubeconfig by its presence. A kubeconfig is a secret: the view
 // never reads it, so nothing of it can be on any surface. The full canary of OC-66 (the node level, `Y`,
 // the clipboard) is PR 66's; this is the part the clusters level owes.

@@ -15,7 +15,7 @@ import (
 	"github.com/anthnel/devdesk/internal/ui/testutil"
 )
 
-// OC-62a (DEVDESK-878), findings of the review of the Clusters view, pinned as tests.
+// OC-62a (DEVDESK-879), findings of the review of the Clusters view, pinned as tests.
 //
 // Seams the production code must provide (package variables, replaced by a test and restored in
 // t.Cleanup; no t.Parallel):
