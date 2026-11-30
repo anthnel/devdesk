@@ -32,7 +32,8 @@ const maxDedicatedEntries = 1000
 // ReadDedicatedFiles lists <home>/.kube by name and looks at each devdesk-<name>.yaml (a name
 // ParseName accepts) with the lstat of its directory entry: it never opens a file, so a FIFO does
 // not block and a file the user cannot read is still judged (OC-66 criterion 4). The key of the
-// result is the name. A missing ~/.kube is an empty map; a directory that cannot be read is an
+// result is the name. A missing ~/.kube is an empty map; a ~/.kube that is not a directory (nor a link
+// to one) is judged by its lstat and never opened; a directory that cannot be read is an
 // error, since not knowing is not knowing it is empty; a home that is not absolute is an error
 // with no I/O. At most maxDedicatedEntries entries are looked at. It does I/O: call it from a
 // Cmd only.
@@ -40,10 +41,25 @@ func ReadDedicatedFiles(home string) (map[string]DedicatedFile, error) {
 	if !filepath.IsAbs(home) {
 		return nil, errors.New("the home directory is not absolute")
 	}
-	dir, err := os.Open(filepath.Join(home, ".kube")) // a directory: Open reads names, never a kubeconfig
+	kube := filepath.Join(home, ".kube")
+	// The directory is judged by its lstat before anything opens it: an open of a FIFO with no writer
+	// blocks for ever. Only a directory, or a link that resolves to one, is read.
+	info, err := os.Lstat(kube)
 	if errors.Is(err, fs.ErrNotExist) {
 		return map[string]DedicatedFile{}, nil
 	}
+	if err != nil {
+		return nil, err
+	}
+	if info.Mode()&fs.ModeSymlink != 0 {
+		if info, err = os.Stat(kube); err != nil {
+			return nil, err
+		}
+	}
+	if !info.IsDir() {
+		return nil, errors.New("the kube directory is not a directory")
+	}
+	dir, err := os.Open(kube) // a directory: Open reads names, never a kubeconfig
 	if err != nil {
 		return nil, err
 	}
