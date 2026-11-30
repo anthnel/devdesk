@@ -1,0 +1,46 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "1b2082c3ec30",
+  "strategy": "manual-commit",
+  "branch": "feat/oci-63a2-create-gesture",
+  "checkpoints_count": 3,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/1b/2082c3ec30/0/metadata.json",
+      "transcript": "/1b/2082c3ec30/0/full.jsonl",
+      "compact_transcript": "/1b/2082c3ec30/0/transcript.jsonl",
+      "content_hash": "/1b/2082c3ec30/0/content_hash.txt",
+      "prompt": "/1b/2082c3ec30/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 2,
+    "cache_creation_tokens": 6503,
+    "cache_read_tokens": 143250,
+    "output_tokens": 1777,
+    "api_call_count": 1,
+    "subagent_tokens": {
+      "input_tokens": 326,
+      "cache_creation_tokens": 1192197,
+      "cache_read_tokens": 64191651,
+      "output_tokens": 245106,
+      "api_call_count": 161
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 422,
+    "layers": {
+      "betterleaks": 137,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 160,
+      "credentialed_uri": 38,
+      "entropy": 68,
+      "key_context": 57,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
