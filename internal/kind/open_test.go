@@ -1,8 +1,10 @@
 package kind
 
 import (
+	"context"
 	"errors"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/anthnel/devdesk/internal/cluster"
@@ -77,4 +79,43 @@ func TestOpenHandsBackABackendOfThePackage(t *testing.T) {
 		t.Errorf("Open returned %T, want *Backend", b)
 	}
 	var _ cluster.Opener = Open // the signature the registry takes
+}
+
+// OC-59b1 review: the failure of Open (and of the engine check every call makes) has no
+// operation to name, and Error() must not show the hole ("cluster  failed: ..."): it is
+// read by a log and by anyone who greps it.
+func TestTheErrorOfAnEngineNotSupportedHasNoHoleInItsSentence(t *testing.T) {
+	_, err := Open(cluster.Env{Engine: engine.Docker, Configured: "/opt/bin/nerdctl"})
+	if !errors.Is(err, cluster.ErrEngineNotSupported) {
+		t.Fatalf("Open = %v, want ErrEngineNotSupported", err)
+	}
+	var classified *cluster.Error
+	if !errors.As(err, &classified) {
+		t.Fatalf("error %T is not a *cluster.Error", err)
+	}
+	for what, text := range map[string]string{"Error()": classified.Error(), "LogText()": classified.LogText()} {
+		if strings.Contains(text, "  ") || strings.HasSuffix(strings.TrimSpace(text), ":") {
+			t.Errorf("%s = %q has a hole where the operation should be", what, text)
+		}
+		if !strings.HasPrefix(text, "cluster ") || !strings.Contains(text, "engine not supported") {
+			t.Errorf("%s = %q, want it to start with %q and to say %q", what, text, "cluster ", "engine not supported")
+		}
+	}
+}
+
+// The same error out of a call (the engine of the configuration is not the one on PATH) has the
+// operation that was called, and no hole either.
+func TestTheEngineCheckOfACallNamesItsOperation(t *testing.T) {
+	shape := useEngine(t, engine.Podman)
+	install(t, shape, nil, toolBinary, shape.Name)
+	other := t.TempDir() + "/podman" // a file nobody put there: not the one on PATH
+	b, err := Open(cluster.Env{Engine: engine.Podman, Configured: other})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = b.List(context.Background())
+	classified := wantClass(t, err, cluster.ClassEngineNotSupported, cluster.OpList)
+	if strings.Contains(classified.Error(), "  ") {
+		t.Errorf("Error() = %q has a hole", classified.Error())
+	}
 }

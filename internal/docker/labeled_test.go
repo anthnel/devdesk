@@ -395,6 +395,72 @@ func TestListLabeledContainersFailsClosed(t *testing.T) {
 	})
 }
 
+// OC-59b1 review finding: the ID the read returns is the ID it ASKED for, validated (a container
+// ID), never the text the inspect printed. An inspect that answers with the asked ID followed by
+// anything, or with something longer than 64 characters that starts with it, is not an answer
+// for that container: the read fails closed (an error and no container), it does not cut the ID
+// back to the one asked. The ID goes on to be a join key and to argv words of later stories.
+func TestListLabeledContainersFailsClosedOnAnIdThatExtendsTheOneAsked(t *testing.T) {
+	a := strings.Repeat("a1", 32)
+	extras := map[string]string{
+		"two more hex digits":     "00",
+		"a space":                 " ",
+		"a NUL":                   `\u0000`,
+		"a line feed":             `\n`,
+		"a path":                  "/../x",
+		"another full ID":         strings.Repeat("b2", 32),
+		"a suffix":                "-extra",
+		"an uppercase look-alike": "FF",
+	}
+	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
+		for name, extra := range extras {
+			t.Run(name, func(t *testing.T) {
+				ctrs := []lblCtr{{id: a, name: "p-control-plane", state: "running", labels: kindLabels("p", "control-plane"), bindings: apiBinding("36331")}}
+				exact := lblInspectOut(shape, ctrs)
+				line := strings.Replace(exact, `"Id":"`+a+`"`, `"Id":"`+a+extra+`"`, 1)
+				if line == exact {
+					t.Fatal("the test did not change the Id of the inspect")
+				}
+				stubStrict(t,
+					reply{argv: lblPsArgv(nodeClusterLabel), out: lblPsOut(ctrs)},
+					reply{argv: lblInspectArgv(a), out: line},
+				)
+				got, err := ListLabeledContainers(context.Background(), kindQuery)
+				if err == nil {
+					t.Fatalf("an inspect that answers the asked ID plus %q was accepted: %+v", extra, got)
+				}
+				if got != nil {
+					t.Errorf("an error came with %+v, want no container", got)
+				}
+			})
+		}
+	})
+}
+
+// The exact ID, and only it, is returned, as the ID that was asked.
+func TestListLabeledContainersReturnsTheIdThatWasAsked(t *testing.T) {
+	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
+		a, b := strings.Repeat("a1", 32), strings.Repeat("b2", 32)
+		ctrs := []lblCtr{
+			{id: a, name: "p-control-plane", state: "running", labels: kindLabels("p", "control-plane"), bindings: apiBinding("36331")},
+			{id: b, name: "q-control-plane", state: "running", labels: kindLabels("q", "control-plane"), bindings: apiBinding("36421")},
+		}
+		stubStrict(t,
+			reply{argv: lblPsArgv(nodeClusterLabel), out: lblPsOut(ctrs)},
+			reply{argv: lblInspectArgv(a, b), out: lblInspectOut(shape, ctrs)},
+		)
+		got, err := ListLabeledContainers(context.Background(), kindQuery)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range got {
+			if !IsContainerID(c.ID) || len(c.ID) != 64 || (c.ID != a && c.ID != b) {
+				t.Errorf("ID = %q, want one of the 64-hex IDs that were asked", c.ID)
+			}
+		}
+	})
+}
+
 // Criterion 3 and OC-24: an engine that cannot be asked comes back typed, with the probed
 // class, the engine and the label; the exit error stays reachable.
 func TestListLabeledContainersReturnsATypedUnavailability(t *testing.T) {

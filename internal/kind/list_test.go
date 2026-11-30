@@ -109,6 +109,12 @@ func sameHostPorts(got, want []cluster.HostPort) bool {
 	})
 }
 
+// unmeasuredNoClusters is what the tool says when it has no cluster to list: NOT MEASURED (the
+// measurement of OC-58 has no run with zero cluster), taken from the tool's own source, where it
+// goes to stderr; the tests below feed it on stdout too, the worst case. The word of the tool is
+// DATA here, a fixture, never a sentence DevDesk shows.
+const unmeasuredNoClusters = "No kind clusters found."
+
 func TestParseClusterNames(t *testing.T) {
 	for _, tt := range []struct {
 		name, in string
@@ -123,6 +129,16 @@ func TestParseClusterNames(t *testing.T) {
 		{"a duplicate", "p\nq\np\n", []string{"p", "q"}},
 		{"nothing", "", nil},
 		{"only blank lines", "\n \n\t\n", nil},
+		// OC-59b1 review: the measurement does not say which stream the Podman preamble
+		// reaches for `get clusters`; if it is stdout, its two lines are not names. A name has
+		// no space in it (the tool refuses a name outside [a-z0-9.-]), so a line with one is
+		// a sentence of the tool, never a cluster.
+		{"the Podman preamble on stdout", measuredPodmanPreamble + "p\nq\n", []string{"p", "q"}},
+		{"the Podman preamble alone", measuredPodmanPreamble, nil},
+		{"a sentence alone", unmeasuredNoClusters + "\n", nil},
+		{"a sentence between names", "p\n" + unmeasuredNoClusters + "\nq\n", []string{"p", "q"}},
+		{"a tab inside a line", "a\tb\n", nil},
+		{"names the tool accepts", "a.b\n1abc\nmy-cluster\nx\n", []string{"a.b", "1abc", "my-cluster", "x"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := parseClusterNames([]byte(tt.in)); !slices.Equal(got, tt.want) {
@@ -430,6 +446,43 @@ func TestListRunsExactlyGetClusters(t *testing.T) {
 		inv := invocationsOf(fake, toolBinary)
 		if len(inv) != 1 || !slices.Equal(inv[0].Args, []string{"get", "clusters"}) {
 			t.Errorf("tool invocations = %+v, want exactly `get clusters`", inv)
+		}
+	})
+}
+
+// OC-59b1 review: List never shows a phantom cluster made of a line of the tool's own prose,
+// whichever stream the Podman preamble comes out on, and whether the tool says "no cluster"
+// on stdout or stderr.
+func TestListShowsNoPhantomClusterFromTheToolsOwnWords(t *testing.T) {
+	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
+		cases := []struct {
+			name           string
+			stdout, stderr string
+			want           []string
+		}{
+			{"the preamble on stdout", measuredPodmanPreamble + "p\nq\n", "", []string{"p", "q"}},
+			{"the preamble on both streams", measuredPodmanPreamble + "p\nq\n", measuredPodmanPreamble, []string{"p", "q"}},
+			{"the preamble on stdout after a blank line", "\n" + measuredPodmanPreamble + "\np\n", "", []string{"p"}},
+			{"no cluster, said on stdout", unmeasuredNoClusters + "\n", "", nil},
+			{"no cluster, said on stderr", "", unmeasuredNoClusters + "\n", nil},
+			{"no cluster, with the preamble on stdout", measuredPodmanPreamble + unmeasuredNoClusters + "\n", "", nil},
+			{"a valid name stays", "my-cluster\n", "", []string{"my-cluster"}},
+		}
+		for _, c := range cases {
+			t.Run(c.name, func(t *testing.T) {
+				install(t, shape, append(engineReads(shape, nil), kindExchange([]string{"get", "clusters"}, c.stdout, c.stderr, 0)))
+				got, err := open(t, shape).List(context.Background())
+				if err != nil {
+					t.Fatalf("List = %v, want no error: a line that is not a name is not a failure", err)
+				}
+				var names []string
+				for _, cl := range got {
+					names = append(names, cl.Name)
+				}
+				if !slices.Equal(names, c.want) {
+					t.Errorf("clusters = %q, want %q (no cluster named after a sentence of the tool)", names, c.want)
+				}
+			})
 		}
 	})
 }
