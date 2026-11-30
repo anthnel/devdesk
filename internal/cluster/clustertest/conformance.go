@@ -166,6 +166,9 @@ func checkNotDedicatedKubeconfig(t testing.TB, b cluster.Backend) {
 func checkNodeImages(t testing.TB, b cluster.Backend) {
 	t.Helper()
 	caps := b.Capabilities()
+	if len(caps.NodeImages) > 0 && caps.DefaultImage == "" {
+		t.Errorf("NodeImages is declared with an empty DefaultImage: the default profile cannot check the repository of its images")
+	}
 	for version, image := range caps.NodeImages {
 		switch {
 		case version == "":

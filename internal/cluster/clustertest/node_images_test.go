@@ -108,6 +108,9 @@ func TestCheckBackendFailsOnABadTableOfNodeImages(t *testing.T) {
 		{"a digest that is not 64 hex characters", func(c *cluster.Capabilities) {
 			c.NodeImages["1.0.0"] = niRepo + ":v1@sha256:abc"
 		}},
+		{"a table with no default image to compare its repositories with", func(c *cluster.Capabilities) {
+			c.DefaultImage = ""
+		}},
 		{"an image of a registry other than the default one", func(c *cluster.Capabilities) {
 			c.NodeImages["1.0.0"] = "quay.io/other/node@" + niDigest
 		}},

@@ -178,9 +178,9 @@ A non-test package imported by `_test.go` files only (`TestOnlyTestsImportCluste
   not a `*cluster.Error`; `Create` refuses an invalid `Request`; `Delete` refuses the zero `Name` and a kubeconfig that is not the dedicated one; `Detect`, `List`, `Create` and `Delete` answer a cancelled
   context with a bare `context.Canceled` and an expired deadline with a `*cluster.Error` of `ClassTimeout` that wraps both `ErrTimeout`
   and `context.DeadlineExceeded`; any `*cluster.Error` returned has a fixed `Error()`; `checkNodeImages` (OC-60b): every tested version has an entry in `NodeImages` or
-`DefaultImagePinned` is true, no key is empty or outside `TestedVersions`, no value is empty, and `DefaultProfile` of each version
-is valid and has **no Warn** (so each image is valid, pinned by digest and of the repository of `DefaultImage`); a failure says
-`NodeImages` or `default profile`. It takes a `testing.TB` and runs no `t.Run`, so a test proves it fails on a lying backend with a recording `TB`.
+  `DefaultImagePinned` is true, no key is empty or outside `TestedVersions`, no value is empty, and `DefaultProfile` of each version
+  is valid and has **no Warn** (so each image is valid, pinned by digest and of the repository of `DefaultImage`); a failure says
+  `NodeImages` or `default profile`. It takes a `testing.TB` and runs no `t.Run`, so a test proves it fails on a lying backend with a recording `TB`.
 
 ## Guard G10 — no text names the tool
 
@@ -283,7 +283,7 @@ nothing and writes nothing: the backend declares only what it does, so the views
   not empty. `Capabilities`: Linux and WSL2; `Operations` `[detect list delete]` (`create` joins it with 59b3); `TestedVersions` `0.33.0` and `0.32.0` (a test holds them
   equal to `KIND_N_VERSION` and `KIND_N1_VERSION` of `tools/engine-vms/versions.env`); `DefaultImage` `docker.io/kindest/node`,
   `DefaultImagePinned` false (that the tool pins it by digest is not measured: a Warn too many, never one too few); `NodeImages` the two
-digests of `versions.env` (OC-60b, see "The default profile"); not a `Stopper`
+  digests of `versions.env` (OC-60b, see "The default profile"); not a `Stopper`
   (OC-70).
 - **The measured texts** are a dated Go table, `internal/kind/measured_test.go`, not `.cli` fixtures: the format of a recorded fixture
   names a tool `docker` or `podman` and a recorder `synthetic` or `contract`, so a hand-written one for the cluster tool would break
