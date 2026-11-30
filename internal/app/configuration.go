@@ -44,6 +44,8 @@ func (a *App) handleConfigSaved(msg configuration.ConfigSavedMsg) (tea.Model, te
 	}
 	if msg.EngineChanged {
 		a.resolveContainerEngine()
+		// The backend that was opened, and judged, was for the old engine.
+		a.forgetClusterPrerequisites()
 	}
 	if msg.ForgeChanged {
 		a.closeForgeSession()

@@ -32,7 +32,9 @@ var allClasses = []cluster.Class{
 
 func TestTheFixedSentencesAreTheDocumentedOnes(t *testing.T) {
 	for _, c := range []struct{ got, want string }{
-		{cluster.MsgToolNotFound, "No cluster tool found on this machine"},
+		// OC-61a criterion 2 (61a-D13): the sentence points to the Clusters page of the documentation,
+		// which names the tool; the sentence itself never does.
+		{cluster.MsgToolNotFound, "No cluster tool found on this machine — see the Clusters page of the documentation"},
 		{cluster.MsgRootlessDelegation, "The container engine cannot run a cluster as a regular user (CPU limits are not delegated)"},
 		{cluster.MsgPortTaken, "A port the cluster needs is already in use"},
 		{cluster.MsgImagePull, "The node image could not be pulled"},

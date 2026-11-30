@@ -85,7 +85,9 @@ var sentinels = map[Class]error{
 
 // UI sentences, US English, fixed.
 const (
-	MsgToolNotFound       = "No cluster tool found on this machine"
+	// MsgToolNotFound points to the Clusters page of the documentation, which is the one place
+	// that names the tool (OC-61a criterion 2); the sentence itself never does.
+	MsgToolNotFound       = "No cluster tool found on this machine — see the Clusters page of the documentation"
 	MsgRootlessDelegation = "The container engine cannot run a cluster as a regular user (CPU limits are not delegated)"
 	MsgPortTaken          = "A port the cluster needs is already in use"
 	MsgImagePull          = "The node image could not be pulled"

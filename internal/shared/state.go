@@ -1,6 +1,7 @@
 package shared
 
 import (
+	"github.com/anthnel/devdesk/internal/cluster"
 	"github.com/anthnel/devdesk/internal/credentials"
 	"github.com/anthnel/devdesk/internal/forge"
 	"github.com/anthnel/devdesk/internal/forgeindex"
@@ -117,7 +118,29 @@ type State struct {
 	// views each ran a detection of their own: a `--version` per tool per
 	// view, and four answers free to disagree.
 	Tools *scan.Report
+
+	// Clusters is the one answer to "can this machine create a cluster?" (OC-61a), made by
+	// the router when a view asks and read by every view. Nil until it lands, and not knowing
+	// is not knowing it is a no: a view keeps N offered meanwhile. Forgotten at a context
+	// switch and when a saved configuration changes the engine.
+	Clusters *ClusterState
 }
+
+// ClusterState is the verdict of the cluster prerequisites with the backend that was judged, so
+// a view lists with the very backend whose tool was found.
+type ClusterState struct {
+	// Backend is the opened backend; nil when kubernetes.backend could not be opened.
+	Backend       cluster.Backend
+	Prerequisites cluster.Prerequisites
+}
+
+// ClusterPrerequisitesRequestMsg asks the router for the cluster prerequisites: a view sends it
+// from its Init, and with Refresh from ctrl+r. Without Refresh a known answer is sent again and
+// nothing runs; a detection already under way is not started a second time.
+type ClusterPrerequisitesRequestMsg struct{ Refresh bool }
+
+// ClusterPrerequisitesMsg hands every view the router's answer; State is never nil.
+type ClusterPrerequisitesMsg struct{ State *ClusterState }
 
 // ScanToolsMsg hands a view the router's current detection. The router sends
 // it to every view it holds whenever a detection lands, and to a view it

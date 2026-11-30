@@ -55,7 +55,7 @@ go. The classes and their sentences (`UserMessage()`, US English, fixed):
 
 | Class | Sentence |
 |---|---|
-| `ClassToolNotFound` | `No cluster tool found on this machine` |
+| `ClassToolNotFound` | `No cluster tool found on this machine — see the Clusters page of the documentation` (OC-61a: the page, `docs-site/docs/reference/clusters.md`, is the one place that names the tool; the sentence never does) |
 | `ClassEngineUnavailable` | the sentence of the engine layer when the wrapped chain carries one (an error with a non-empty `UserMessage()`, such as `*docker.UnavailableError`, found without importing `docker`), else `MsgEngineUnavailable`: `The container engine could not be reached — check logs` (names neither the tool nor an engine) |
 | `ClassRootlessDelegation` | `The container engine cannot run a cluster as a regular user (CPU limits are not delegated)` |
 | `ClassNameTaken` | `A cluster named 'dev' already exists` |
@@ -91,7 +91,7 @@ follow the same rules. Each class has a sentinel (`ErrNameTaken`...) matched by 
 The router must not import a backend (criterion 6), yet a real `Backend` has to reach the views. `main.go` calls
 `cluster.Provide(cluster.DefaultBackend, kind.Open)` once, from `provideClusterBackends()` in `runTUI` (OC-59b1; `TestTheClusterBackendIsLinked`
 and `TestMainCallsProvideClusterBackendsOnce` hold it); the router calls `cluster.Open(cfg.Kubernetes.Backend, cluster.Env{Engine, Configured})`
-(OC-61a). `Env.Configured` is `app.container_engine` as written (`""`, `auto`, `docker`, `podman` or a path), passed as it is and never
+(OC-61a, in `Update`, at a view's request, never at startup: `Open` does no I/O). `Env.Configured` is `app.container_engine` as written (`""`, `auto`, `docker`, `podman` or a path), passed as it is and never
 `engine.Shape.Binary` (a G2 site): `Engine` alone cannot tell a path the backend cannot use, since `engine.Resolve` takes a name it does not
 recognize for docker.
 `Open` answers, in this order: `*BackendError` (`errors.Is(err, ErrUnknownBackend)`, message `kubernetes.backend: unknown value "k3d"
@@ -139,7 +139,7 @@ only `clustertest.Install` and this package's tests call it. Global state: **no 
 - **For OC-63a (the confirmation).** The profile Warn (a port open to the network, a sensitive or unverified mount, an image not pinned by digest)
   are shown in the confirmation, before any command is run.
 - **Not done here:** the consumers (`N` and its confirmation, OC-63a; the greyed `N` with the validation error,
-  OC-61a), the native-file escape hatch (OC-60c).
+  OC-61a, now `cluster.CreateAvailability`, see "Prerequisites"), the native-file escape hatch (OC-60c).
 
 ### The default profile (OC-60b, DEVDESK-876)
 
@@ -168,9 +168,11 @@ A non-test package imported by `_test.go` files only (`TestOnlyTestsImportCluste
 - **`Fake`**: an in-memory `Backend`, safe for concurrent use. `New(clusters...)`, `SetClusters`, `Calls()` (the journal of creations
   and deletions, in order, a copy), `CreateStarted()` (each request, once validated and recorded). `ToolResult`, `DetectErr`, `ListErr`,
   `CreateErr` (returned after the request is validated and recorded), `DeleteErr`, `Caps` (default: linux and wsl2; detect, list,
-  create, delete) and `BlockCreate` (Create waits for its context and returns its error: cancellation tests, OC-64). A successful
+  create, delete; no `TestedVersions`) and `BlockCreate` (Create waits for its context and returns its error: cancellation tests, OC-64). A successful
   `Create` lists a running one-node cluster; `Delete` refuses the zero name without a call. The fake reads the label
   `devdesk.test/cluster` (`NodeLabel`, `NodeLabels(name)`).
+- **`DetectCalls()`** (OC-61a) counts the calls of `Detect`, cancelled ones included, under the fake's lock (safe under `-race`), outside the
+  journal `Calls()`: a test proves the router starts the tool once, or not at all, by counting here.
 - **`Install(t, fake)`** registers the fake under `cluster.DefaultBackend` and restores the registry in `t.Cleanup`.
 - **`CheckBackend(t testing.TB, open func(t testing.TB) cluster.Backend)`** is the conformance suite every backend runs in its own
   tests (the fake here, `internal/kind` on fixtures in OC-59b): a `Stopper` exactly when `OpStop` and `OpStart` are supported;
@@ -204,7 +206,9 @@ file or a constant of another file is not seen; a word joined by `_` (`KIND_EXPE
 backend package, out of scope); data (binary path and version, node image reference, written value, kubeconfig context name, logs)
 reaches the screen without being seen, on purpose; a package outside the list is not read (the configuration view shows the value
 written; `:jobs`, whose column is titled `Kind`, and the MCP tools are not in the perimeter); non-Go text (docs-site) is not read, and
-the user documentation page names the tool (OC-61a).
+the user documentation page, `docs-site/docs/reference/clusters.md` (OC-61a), names the tool: that is wanted, and the sentence of a missing
+tool sends the user there (`internal/cluster/docs_page_test.go` holds the page, its entry in `mkdocs.yml` under `Reference` and the tested versions of
+`tools/engine-vms/versions.env`).
 
 ## Backend import guard
 
@@ -213,6 +217,59 @@ backend package (`clusterBackendPackages`, today `internal/kind`) outside an all
 backend package itself. A file under `internal/ui/` or `internal/app/` gets the message that cites criterion 6; any other says to wire the
 backend in `main.go` with `cluster.Provide`. A view and the router use `cluster.Backend` and, in tests, `clustertest.Fake`.
 `TestOnlyTestsImportClusterTest` keeps the fake out of the `dk` binary.
+
+## Prerequisites (OC-61a, DEVDESK-877)
+
+`internal/cluster/prerequisites.go`. "Can this machine create a cluster?" is a verdict, `Prerequisites{Platform, Caps, Tool, Problem}`, with
+private `reason` and `logText`. Three pieces:
+
+- **`Assess(Facts) Prerequisites`** is pure (a table test, no fake). It returns ONE `Problem`, the first in this order: `ProblemBackend`
+  (`kubernetes.backend` is not a known value; the reason is `(*BackendError).Error()` as it is, quoting the value and the accepted ones: a
+  datum, the one text that may hold the tool's name), `ProblemNotLinked` (`ErrBackendNotLinked`; any other error of `Open` too, with the
+  generic sentence and its cause in the log), `ProblemEngineNotSupported` (`ErrInvalidEngine` or `ClassEngineNotSupported`, at the opening
+  or from `Detect`), `ProblemPlatform` (`!Caps.RunsOn(Platform)`; `Detected` is ignored), `ProblemToolNotFound` (`ClassToolNotFound`),
+  `ProblemToolUnanswered` (any other error of `Detect`, unclassified ones included). Caps is ignored when `OpenErr` is set, and the tool is kept
+  only when `Detect` was reached and answered.
+- **`CheckPrerequisites(ctx, platform, b, openErr)`** gathers the facts and adds the one call `b.Detect`, made only when `Assess` of what
+  is known before it blocks nothing (no tool on a platform that is refused, none when the backend did not open, criterion 5 of the story). A
+  failure of `Detect` is a verdict; the one error returned is the bare cancellation of `ctx`, which the caller drops. A deadline is a
+  `ClassTimeout` of `Detect`, so `ProblemToolUnanswered`.
+- **`CreateAvailability(p *Prerequisites, engineDown string) Availability`** is THE computation of `N` (Rule 130): the header greys with it
+  and the handler refuses with it, the reason at level Warn. Order: `p.Reason()` when `p.Blocks()`, then `engineDown`, then
+  `ReasonCreateNotOffered` when the backend does not declare `OpCreate`, else available. `p == nil` (not known yet) is available. An engine
+  that is missing, stopped or refusing access is a **state of the view** (`components.EngineDown`, fed by its own lists, OC-24), not a
+  prerequisite: a snapshot taken once would stay grey after the engine started. The view passes `m.engineDown.Text()`; the end-to-end wiring
+  is OC-62's. `Availability` mirrors `shortcut.Availability` (an empty reason is available) because `internal/cluster` imports no view.
+
+`Blocks()` is every problem but `ProblemNone` and `ProblemToolUnanswered`: a tool that did not answer does not grey `N` (not knowing is not
+knowing it is a no, the creation will say what fails). `Reason()` is empty unless it blocks. `Notice()` is the status line of the view,
+derived on every frame, no timer: an Error for a blocking problem (its reason) or a tool that did not answer, an Info for a version that is
+not among the tested ones or could not be read (nothing is greyed, D14), nothing otherwise. `ToolLine()` is the value of the header entry
+`ToolHeaderKey` (`Cluster tool`): `<path> <version>`, `<path> (version unknown)`, `""` when no tool was found; the path is data, to draw
+through `components.Printable`. `LogText()` is the redacted text of the error that decided, for a tool that did not answer (and a backend
+that could not be opened): the router logs it, never `%v`.
+
+| Situation | `CreateAvailability` (Warn when pressed) | `Notice()` | `Detect` called |
+|---|---|---|---|
+| `kubernetes.backend: k3d` | `kubernetes.backend: unknown value "k3d" (accepted: kind)` | same, Error | no |
+| no backend linked | `This build of DevDesk has no cluster backend` | same, Error | no |
+| engine refused (at the opening or by `Detect`) | `MsgEngineNotSupported` | same, Error | no / yes |
+| macOS, native Windows, WSL1, other | `Clusters are supported on Linux and WSL2 for now` (`ReasonPlatform`) | same, Error | no |
+| no tool | `MsgToolNotFound` | same, Error | yes |
+| tool that did not answer | available | `The cluster tool did not answer when asked for its version — check logs`, Error | yes |
+| version outside N and N-1, or unreadable | available | `The cluster tool version is not among the tested versions — everything stays available`, Info | yes |
+| engine missing, stopped or refusing (the view) | the sentence of `EngineDown`, word for word | the view shows `EngineDown.Status()` first | n/a |
+| `create` not declared | `Creating a cluster is not available yet` (`ReasonCreateNotOffered`) | none | n/a |
+
+`ReasonPlatform` is a constant because the story fixes the text; `TestThePlatformSentenceNamesThePlatformsOfTheBackend`
+(`internal/kind/platform_sentence_test.go`) ties it to the platforms the backend declares, so a change of platforms is a red test and not a
+sentence that lies. Declaring `OpCreate` (OC-59b3) removes `ReasonCreateNotOffered` with no other change.
+
+**State and router.** `shared.State.Clusters *shared.ClusterState{Backend, Prerequisites}` is nil until a view asked and the answer landed.
+The router (`internal/app/cluster_prerequisites.go`) holds `clustersState{clusterGen, clusterDetecting}`; see `app-shell.md`, "The cluster
+prerequisites are detected on request". A detection in flight is not started a second time, except by a `Refresh`, which makes the older answer stale and lets its process end on its own. The detection costs one `LookPath`, one read of `/proc/sys/kernel/osrelease` and at most one
+`<tool> version`, in ONE `Cmd` with a 10 s deadline (`clusterDetectTimeout`, an assumption: `version` is near instant). It writes nothing,
+creates nothing and never calls `config.Save`.
 
 ## Decisions to remember
 
@@ -373,5 +430,5 @@ view reads the list again, and a second `Delete` refuses upstream (the file is s
 ## Still to come
 
 OC-59b3 (`Create`: native configuration, the secured creation of the kubeconfig, classification on measured texts only, the
-step table), OC-60c (native file), OC-61 (prerequisites, greyed keys), OC-62 (the view), OC-63 to OC-67 (create,
+step table), OC-60c (native file), OC-61b (the rest of the prerequisites: rootless delegation, ports, memory, to add to the same `Cmd`), OC-62 (the view), OC-63 to OC-67 (create,
 cancel, delete, kubeconfig), OC-70 (`Stopper`), OC-86 (the container list tells which containers are nodes).

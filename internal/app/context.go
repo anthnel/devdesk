@@ -232,6 +232,7 @@ func (a *App) handleContextSwitchComplete(msg ContextSwitchCompleteMsg) (tea.Mod
 	// The new context's tools may run from elsewhere: its views start from
 	// "not known yet" rather than from the previous context's answer.
 	a.forgetScanTools()
+	a.forgetClusterPrerequisites()
 
 	// Reinitialize views with new config; auth state is already populated above
 	initCmd := tea.Batch(a.reinitializeViews(), a.applyMotion(msg.Config), a.applyWhenUnfocused(msg.Config))
