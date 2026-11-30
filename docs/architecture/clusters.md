@@ -460,13 +460,16 @@ Files: `internal/ui/clusters/create_form.go` (the model, the keys, the name), `c
 form lists `DefaultProfile(caps, tool)` first (generated, never saved, label `Default profile`), then the valid profiles of the context in file
 order (`config.KubernetesConfig.Neutral()` is read once by `New(cfg)`; the number of invalid ones is `dropped`, said by a note under `Profile`). With
 one profile the focus starts on `Name`, else on `Profile`. Opening acknowledges the failures (`failuresSeen`, below), clears the footer, numbers the
-checks (`checkSeq`) and returns the checks and the cursor blink in one `tea.Batch`.
+checks (`nextChecksSeq`, below) and returns the checks and the cursor blink in one `tea.Batch`.
 
 **The checks run in a `Cmd` (Rule 110; G12).** `Profile.Warnings` reads the file system through the mount reader, so Update never calls it.
 `profileChecksCmd(seq, profiles, caps, proxyCredentials)` copies every profile (`Clone`), builds `caps.ProfileChecks(hostPathSensitivity)`, sets
 `Checks.ProxyCredentials` and answers ONE `ProfileChecksMsg{Seq, Warnings}`, one entry per choice, in the form's order. `proxyForward().HasCredentials()`
 (the seam on `netproxy.ContainerForward`) is read in Update, as a boolean: the value of a proxy is never passed. `handleChecks` drops an answer whose `Seq`
-is not the open form's. **The router** carries `clusters.ProfileChecksMsg` with `routeAnswer(command.ViewClusters, msg)` (`internal/app/app.go`), on screen or
+is not the open form's and one whose `Warnings` do not hold exactly one entry per choice (an empty answer would show `No warnings` for profiles nobody
+checked). `Seq` comes from a **package** counter (`checksSeq`, `nextChecksSeq`, atomic, moved only in Update), not from the model: the router builds the
+view again at a context switch, a saved configuration or a theme, and a counter that restarts at 0 in every `Model` would hand a late answer of the old
+view the number of the new form's opening. **The router** carries `clusters.ProfileChecksMsg` with `routeAnswer(command.ViewClusters, msg)` (`internal/app/app.go`), on screen or
 not, so an answer that arrives while the user is on another view reaches the view and the button does not stay on `Checking the profile...` for good.
 Until the answer is in, the button is `disabled` and reads `Checking the profile...`, the body says so where the warnings go, and `enter` on it says
 `reasonChecking` (`The profile is still being checked`) at level Warn.
@@ -491,15 +494,18 @@ the `Cmd`; the seam is `readDedicated`): the entries of `<home>/.kube` named `de
 their directory entry, **never opened** (a FIFO does not block, an unreadable file is still judged; OC-66 criterion 4): `DedicatedResidue` (a regular
 file of at most `ResidueMaxBytes` = 64, a creation replaces it), `DedicatedHeld` (a larger regular file, which may hold credentials), `DedicatedOther`
 (anything that is not a regular file). At most 1 000 entries; a missing `~/.kube` is an empty map; a directory that cannot be read, or a relative home,
-is an error. The result is `ClustersListedMsg.Dedicated`; an error is logged (no footer) and leaves nil, and a failed list keeps the files of the last
+is an error. `~/.kube` itself is judged by its `Lstat` before anything opens it: only a directory, or a link that resolves to one, is opened; anything
+else (a FIFO, a regular file) is an error at once and never an `Open`, which on a FIFO with no writer would block the one read of the list for ever.
+The result is `ClustersListedMsg.Dedicated`; an error is logged (no footer, and **no path**: the line holds the fixed words `dedicated kubeconfigs` and the
+errno alone, `errnoText`, since the text of a `*fs.PathError` holds the home of the user and their name) and leaves nil, and a failed list keeps the files of the last
 good one. `ResidueMaxBytes` is shared with `internal/kind` (`residueMaxBytes = cluster.ResidueMaxBytes`).
 
 **The body (`create_form_render.go`).** One list of painted lines: a blank line (Rule 131), `Profile` (`IconSelect`, `›`, the value, `(2 of 3)` in dim
 with two or more), an optional note (invalid profiles, else where to write one's own), `Name`, a blank line, `What will be created` (`SubTitleStyle`), the
 entries (`Nodes`, `Node image`, `API server`, `Ports and mounts` on one line when both are empty or `Ports` and `Mounts`, `Kubeconfig`, `Cluster tool`,
 `Time`), a blank line, `Warnings (n)` (or `No warnings`, or `Checking the profile...`) with one entry per warning, a blank line and the button.
-`Create anyway` when there is at least one warning, `Create` otherwise. The content is at most `maxContentCells` = 100 wide, every line is painted on
-the whole width (Rule 115). A value is **never shortened**: sentences wrap at word boundaries with `ansi.Wrap`, data (image, ports, mounts, kubeconfig,
+`Create anyway` when there is at least one warning, `Create` otherwise. The usable width is the frame less the two columns of border the router's viewport takes off (`usableWidth` = `max(width-2, 1)`): every line is painted on
+it (Rule 115) and the content is at most `maxContentCells` = 100 wide within it (`contentWidth` = `min(usableWidth, 100)`). A value is **never shortened**: sentences wrap at word boundaries with `ansi.Wrap`, data (image, ports, mounts, kubeconfig,
 tool line) are cut at the column with `ansi.Hardwrap`, both on the plain text before it is styled, so no escape sequence is cut and no character is lost.
 There is no `theme.ShortPath` on the kubeconfig (it reduces middle segments, `~/.kube` would read `~/.k`). The warning about proxy credentials is shown
 first (a stable partition on `cluster.WarnProxyCredentials`), then `Profile.Warnings` in its order. Everything the form says is drawn through `components.Printable`
@@ -537,8 +543,9 @@ exception `(*createForm).confirm`. See `network.md`, "Guard G11b".
   catches up on return.
 - `failureLine` (R18): the failure of `jobs.KindProvision` with the highest `Seq` that is of this context (`jobsContext`) and above `failuresSeen`, as
   `components.FailureEvent(...)` at Error, **derived, with no timer**. `failuresSeen` is the read acknowledgement: set in Update only, by the first
-  `jobs.ChangedMsg` the view receives (`jobsFed`: a view born after a failure, for example rebuilt by `reinitializeViews`, does not repeat it), by every key
-  outside the form and by opening the form. A failure is therefore said at the end of the creation (`handleCreated` still posts the timed Error), and again,
+  `jobs.ChangedMsg` the view receives (`jobsFed`: a view born after a failure, for example rebuilt by `reinitializeViews`, does not repeat it), by opening the
+  form and by a key outside the form **only when `status()` showed the failure** (`acknowledgeShownFailure`): one that the state of the engine, a notice at
+  Error or the load of an empty table stood in front of was not read, so the key leaves it and it is said once nothing hides it. A failure is therefore said at the end of the creation (`handleCreated` still posts the timed Error), and again,
   when the timed one has expired or the user was on another view, until the next key. A success of the same name clears the failure in the registry
   (`record`: a `done` clears the key) and the line disappears. `status()` order: the load of an empty table, the engine, a notice at Error, **`failureLine`**,
   `creationLine`, the selected row, a notice at Info (Rule 128: an unread failure comes before a progress). Limit, accepted: a failure that happened in a context
@@ -699,7 +706,7 @@ started, the file is **not** touched and `~/.kube` is not even created: **the na
 of that name that is alive has a 0600 kubeconfig that can look like a residue, and removing it would lose its credentials; (9) the native
 configuration is built (`nativeConfig`, a refusal of the profile comes back as it is, before anything on disk changes); (10) `prepareDedicated` (the directory and its parents,
 then the judgement of the file): absent, nothing; `fileResidue` (at most 64 bytes, what the tool keeps after a deletion), removed so the tool
-writes a new file; `fileCredentials` (larger, never read), **never removed**, `ClassNameTaken` with the log `a dedicated kubeconfig with credentials
+writes a new file; `fileCredentials` (larger, never read), **never removed**, `ClassKubeconfigLeft` with the log `a dedicated kubeconfig with credentials
 exists while no cluster of this name is listed` (the kubeconfig of a cluster of that name on the other engine, or deleted outside DevDesk);
 `fileUnsafe`, `ClassKubeconfigUnsafe`; (11) `start` with `createArgv` (`create cluster --name <n> --kubeconfig <path> --config - --wait <d>`,
 never `--retain`, never `--image`: the image of each node is in the configuration) and the configuration on **stdin** (nothing on disk, nothing
