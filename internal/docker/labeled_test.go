@@ -51,26 +51,25 @@ import (
 // The inspect shape is the one of OC-25 (container_usage_test.go, measurement 2026-11-28) plus
 // Config.Labels and HostConfig.PortBindings as OC-58 measured them (docs/measurements/
 // 2026-11-30-cluster-kind.md section 4: label io.x-k8s.kind.cluster, HostIp 127.0.0.1, the API
-// port 6443/tcp published on a random high port). They are probed shapes, NOT versioned
+// port 6443/tcp published on a random high port; probed 2026-11-30 on docker 29.10.1 and 28.5.2,
+// podman 6.2.1 and 5.8.11). They are probed shapes, NOT versioned
 // fixtures (OC-09 scenario to add, plan R5).
-
-const labelProbeDate = "2026-11-30" // OC-58, docker 29.10.1 / 28.5.2, podman 6.2.1 / 5.8.11
 
 const (
 	nodeClusterLabel = "io.x-k8s.kind.cluster"
 	nodeRoleLabel    = "io.x-k8s.kind.role"
 )
 
-// labeledCtr is one container as `inspect --format {{json .}}` prints it, reduced to what the read
+// lblCtr is one container as `inspect --format {{json .}}` prints it, reduced to what the read
 // looks at, plus decoys no read may keep.
-type labeledCtr struct {
+type lblCtr struct {
 	id, name, state string
 	labels          map[string]string
 	bindings        map[string][]map[string]string // HostConfig.PortBindings; nil prints null
 	omitBindings    bool
 }
 
-func (c labeledCtr) json(shape engine.Shape) string {
+func (c lblCtr) json(shape engine.Shape) string {
 	name := c.name
 	if shape.Name == engine.Docker {
 		name = "/" + name // docker's Name starts with "/", podman's does not (measured 2026-11-28)
@@ -93,7 +92,7 @@ func (c labeledCtr) json(shape engine.Shape) string {
 	return string(line)
 }
 
-func labeledPs(ctrs []labeledCtr) string {
+func lblPsOut(ctrs []lblCtr) string {
 	var b strings.Builder
 	for _, c := range ctrs {
 		b.WriteString(c.id + "\n")
@@ -101,9 +100,9 @@ func labeledPs(ctrs []labeledCtr) string {
 	return b.String()
 }
 
-// labeledInspect prints docker's lines newest first and podman's in the order asked, so a read
+// lblInspectOut prints docker's lines newest first and podman's in the order asked, so a read
 // that joined by position would fail on one of them.
-func labeledInspect(shape engine.Shape, ctrs []labeledCtr) string {
+func lblInspectOut(shape engine.Shape, ctrs []lblCtr) string {
 	var b strings.Builder
 	if shape.Name == engine.Docker {
 		for i := len(ctrs) - 1; i >= 0; i-- {
@@ -117,11 +116,11 @@ func labeledInspect(shape engine.Shape, ctrs []labeledCtr) string {
 	return b.String()
 }
 
-func labeledPsArgv(key string) []string {
+func lblPsArgv(key string) []string {
 	return []string{"ps", "-a", "-q", "--no-trunc", "--filter", "label=" + key}
 }
 
-func labeledInspectArgv(ids ...string) []string {
+func lblInspectArgv(ids ...string) []string {
 	return append([]string{"inspect", "--format", "{{json .}}"}, ids...)
 }
 
@@ -135,7 +134,7 @@ func apiBinding(hostPort string) map[string][]map[string]string {
 
 var kindQuery = LabelQuery{Filter: nodeClusterLabel, Keep: []string{nodeClusterLabel, nodeRoleLabel}}
 
-func labeledByID(t *testing.T, got []LabeledContainer) map[string]LabeledContainer {
+func lblByID(t *testing.T, got []LabeledContainer) map[string]LabeledContainer {
 	t.Helper()
 	byID := map[string]LabeledContainer{}
 	for _, c := range got {
@@ -182,7 +181,7 @@ func TestListLabeledContainersAcceptsAWellFormedKey(t *testing.T) {
 			nodeClusterLabel, "a", "com.docker.compose.project", "example.com/key_1.x-y", "9a", strings.Repeat("a", 253),
 		} {
 			t.Run(fmt.Sprintf("%.20q", key), func(t *testing.T) {
-				stubStrict(t, reply{argv: labeledPsArgv(key), out: ""})
+				stubStrict(t, reply{argv: lblPsArgv(key), out: ""})
 				got, err := ListLabeledContainers(context.Background(), LabelQuery{Filter: key})
 				if err != nil || len(got) != 0 {
 					t.Errorf("ListLabeledContainers(%.20q) = (%v, %v), want nothing and no error", key, got, err)
@@ -195,12 +194,12 @@ func TestListLabeledContainersAcceptsAWellFormedKey(t *testing.T) {
 // Criterion 8 (the cost of a List): ONE ps, no inspect when there is no container.
 func TestListLabeledContainersWithNoContainerRunsOnlyThePs(t *testing.T) {
 	forEachEngine(t, func(t *testing.T, _ engine.Shape) {
-		s := stubStrict(t, reply{argv: labeledPsArgv(nodeClusterLabel), out: "\n"})
+		s := stubStrict(t, reply{argv: lblPsArgv(nodeClusterLabel), out: "\n"})
 		got, err := ListLabeledContainers(context.Background(), kindQuery)
 		if err != nil || len(got) != 0 {
 			t.Fatalf("ListLabeledContainers = (%v, %v), want nothing and no error", got, err)
 		}
-		if want := [][]string{labeledPsArgv(nodeClusterLabel)}; !slices.EqualFunc(callsOf(s), want, slices.Equal[[]string]) {
+		if want := [][]string{lblPsArgv(nodeClusterLabel)}; !slices.EqualFunc(callsOf(s), want, slices.Equal[[]string]) {
 			t.Errorf("calls = %q, want only the ps", callsOf(s))
 		}
 	})
@@ -209,15 +208,15 @@ func TestListLabeledContainersWithNoContainerRunsOnlyThePs(t *testing.T) {
 func TestListLabeledContainersReadsTheNodesWithOneGroupedInspect(t *testing.T) {
 	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
 		a, b := strings.Repeat("a1", 32), strings.Repeat("b2", 32)
-		ctrs := []labeledCtr{
+		ctrs := []lblCtr{
 			{id: a, name: "p-control-plane", state: "running", labels: kindLabels("p", "control-plane"), bindings: apiBinding("36331")},
 			{id: b, name: "q-worker", state: "exited", labels: kindLabels("q", "worker"), bindings: map[string][]map[string]string{
 				"30080/udp": {{"HostIp": "0.0.0.0", "HostPort": "18081"}, {"HostIp": "127.0.0.1", "HostPort": "18082"}},
 			}},
 		}
 		s := stubStrict(t,
-			reply{argv: labeledPsArgv(nodeClusterLabel), out: labeledPs(ctrs)},
-			reply{argv: labeledInspectArgv(a, b), out: labeledInspect(shape, ctrs)},
+			reply{argv: lblPsArgv(nodeClusterLabel), out: lblPsOut(ctrs)},
+			reply{argv: lblInspectArgv(a, b), out: lblInspectOut(shape, ctrs)},
 		)
 
 		got, err := ListLabeledContainers(context.Background(), kindQuery)
@@ -227,7 +226,7 @@ func TestListLabeledContainersReadsTheNodesWithOneGroupedInspect(t *testing.T) {
 		if len(s.calls) != 2 {
 			t.Errorf("%d engine calls, want a ps and ONE inspect: %q", len(s.calls), callsOf(s))
 		}
-		byID := labeledByID(t, got)
+		byID := lblByID(t, got)
 		if len(byID) != 2 {
 			t.Fatalf("got %d containers, want 2: %+v", len(byID), got)
 		}
@@ -262,20 +261,20 @@ func TestListLabeledContainersReadsTheNodesWithOneGroupedInspect(t *testing.T) {
 func TestListLabeledContainersJoinsByIdNotByPosition(t *testing.T) {
 	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
 		ids := []string{strings.Repeat("01", 32), strings.Repeat("02", 32), strings.Repeat("03", 32)}
-		var ctrs []labeledCtr
+		var ctrs []lblCtr
 		for i, id := range ids {
-			ctrs = append(ctrs, labeledCtr{id: id, name: fmt.Sprintf("c%d-control-plane", i), state: "running",
+			ctrs = append(ctrs, lblCtr{id: id, name: fmt.Sprintf("c%d-control-plane", i), state: "running",
 				labels: kindLabels(fmt.Sprintf("c%d", i), "control-plane"), bindings: apiBinding(fmt.Sprint(40000 + i))})
 		}
 		stubStrict(t,
-			reply{argv: labeledPsArgv(nodeClusterLabel), out: labeledPs(ctrs)},
-			reply{argv: labeledInspectArgv(ids...), out: labeledInspect(shape, ctrs)},
+			reply{argv: lblPsArgv(nodeClusterLabel), out: lblPsOut(ctrs)},
+			reply{argv: lblInspectArgv(ids...), out: lblInspectOut(shape, ctrs)},
 		)
 		got, err := ListLabeledContainers(context.Background(), kindQuery)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for i, c := range labeledByID(t, got) {
+		for i, c := range lblByID(t, got) {
 			n := slices.Index(ids, i)
 			if c.Name != fmt.Sprintf("c%d-control-plane", n) || c.Labels[nodeClusterLabel] != fmt.Sprintf("c%d", n) ||
 				len(c.PortBindings) != 1 || c.PortBindings[0].HostPort != uint16(40000+n) {
@@ -290,14 +289,14 @@ func TestListLabeledContainersJoinsByIdNotByPosition(t *testing.T) {
 func TestListLabeledContainersDropsAnEntryWithoutTheFilterLabel(t *testing.T) {
 	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
 		a, b, c := strings.Repeat("a1", 32), strings.Repeat("b2", 32), strings.Repeat("c3", 32)
-		ctrs := []labeledCtr{
+		ctrs := []lblCtr{
 			{id: a, name: "p-control-plane", state: "running", labels: kindLabels("p", "control-plane"), bindings: apiBinding("36331")},
 			{id: b, name: "web", state: "running", labels: map[string]string{"app": "web"}},
 			{id: c, name: "empty", state: "running", labels: map[string]string{nodeClusterLabel: ""}},
 		}
 		stubStrict(t,
-			reply{argv: labeledPsArgv(nodeClusterLabel), out: labeledPs(ctrs)},
-			reply{argv: labeledInspectArgv(a, b, c), out: labeledInspect(shape, ctrs)},
+			reply{argv: lblPsArgv(nodeClusterLabel), out: lblPsOut(ctrs)},
+			reply{argv: lblInspectArgv(a, b, c), out: lblInspectOut(shape, ctrs)},
 		)
 		got, err := ListLabeledContainers(context.Background(), kindQuery)
 		if err != nil {
@@ -313,14 +312,14 @@ func TestListLabeledContainersDropsAnEntryWithoutTheFilterLabel(t *testing.T) {
 func TestListLabeledContainersReadsAnEmptyOrAbsentPortBindings(t *testing.T) {
 	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
 		a, b, c := strings.Repeat("a1", 32), strings.Repeat("b2", 32), strings.Repeat("c3", 32)
-		ctrs := []labeledCtr{
+		ctrs := []lblCtr{
 			{id: a, name: "a-control-plane", state: "created", labels: kindLabels("a", "control-plane"), bindings: nil},
 			{id: b, name: "b-control-plane", state: "running", labels: kindLabels("b", "control-plane"), bindings: map[string][]map[string]string{}},
 			{id: c, name: "c-control-plane", state: "running", labels: kindLabels("c", "control-plane"), omitBindings: true},
 		}
 		stubStrict(t,
-			reply{argv: labeledPsArgv(nodeClusterLabel), out: labeledPs(ctrs)},
-			reply{argv: labeledInspectArgv(a, b, c), out: labeledInspect(shape, ctrs)},
+			reply{argv: lblPsArgv(nodeClusterLabel), out: lblPsOut(ctrs)},
+			reply{argv: lblInspectArgv(a, b, c), out: lblInspectOut(shape, ctrs)},
 		)
 		got, err := ListLabeledContainers(context.Background(), kindQuery)
 		if err != nil {
@@ -340,10 +339,10 @@ func TestListLabeledContainersReadsAnEmptyOrAbsentPortBindings(t *testing.T) {
 func TestListLabeledContainersKeepsNothingWhenKeepIsEmpty(t *testing.T) {
 	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
 		a := strings.Repeat("a1", 32)
-		ctrs := []labeledCtr{{id: a, name: "p-control-plane", state: "running", labels: kindLabels("p", "control-plane"), bindings: apiBinding("36331")}}
+		ctrs := []lblCtr{{id: a, name: "p-control-plane", state: "running", labels: kindLabels("p", "control-plane"), bindings: apiBinding("36331")}}
 		stubStrict(t,
-			reply{argv: labeledPsArgv(nodeClusterLabel), out: labeledPs(ctrs)},
-			reply{argv: labeledInspectArgv(a), out: labeledInspect(shape, ctrs)},
+			reply{argv: lblPsArgv(nodeClusterLabel), out: lblPsOut(ctrs)},
+			reply{argv: lblInspectArgv(a), out: lblInspectOut(shape, ctrs)},
 		)
 		got, err := ListLabeledContainers(context.Background(), LabelQuery{Filter: nodeClusterLabel})
 		if err != nil || len(got) != 1 {
@@ -379,9 +378,9 @@ func TestListLabeledContainersFailsClosed(t *testing.T) {
 	forEachEngine(t, func(t *testing.T, _ engine.Shape) {
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
-				replies := []reply{{argv: labeledPsArgv(nodeClusterLabel), out: tt.ps, err: tt.psErr}}
+				replies := []reply{{argv: lblPsArgv(nodeClusterLabel), out: tt.ps, err: tt.psErr}}
 				if tt.wantIn {
-					replies = append(replies, reply{argv: labeledInspectArgv(a), out: tt.inspect, err: tt.inErr})
+					replies = append(replies, reply{argv: lblInspectArgv(a), out: tt.inspect, err: tt.inErr})
 				}
 				stubStrict(t, replies...)
 				got, err := ListLabeledContainers(context.Background(), kindQuery)
@@ -405,7 +404,7 @@ func TestListLabeledContainersReturnsATypedUnavailability(t *testing.T) {
 				continue
 			}
 			t.Run(p.String(), func(t *testing.T) {
-				stubStrict(t, reply{argv: labeledPsArgv(nodeClusterLabel), err: exitWith(p.stderr)})
+				stubStrict(t, reply{argv: lblPsArgv(nodeClusterLabel), err: exitWith(p.stderr)})
 				got, err := ListLabeledContainers(context.Background(), kindQuery)
 				var unavailable *UnavailableError
 				if !errors.As(err, &unavailable) {
@@ -480,10 +479,10 @@ func TestListLabeledContainersWithAnEndedContextCallsNothing(t *testing.T) {
 func TestListLabeledContainersHandsTheContextToBothReads(t *testing.T) {
 	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
 		a := strings.Repeat("a1", 32)
-		ctrs := []labeledCtr{{id: a, name: "p-control-plane", state: "running", labels: kindLabels("p", "control-plane"), bindings: apiBinding("36331")}}
+		ctrs := []lblCtr{{id: a, name: "p-control-plane", state: "running", labels: kindLabels("p", "control-plane"), bindings: apiBinding("36331")}}
 		s := stubStrict(t,
-			reply{argv: labeledPsArgv(nodeClusterLabel), out: labeledPs(ctrs)},
-			reply{argv: labeledInspectArgv(a), out: labeledInspect(shape, ctrs)},
+			reply{argv: lblPsArgv(nodeClusterLabel), out: lblPsOut(ctrs)},
+			reply{argv: lblInspectArgv(a), out: lblInspectOut(shape, ctrs)},
 		)
 		ctx, cancel := context.WithCancel(context.Background())
 		if _, err := ListLabeledContainers(ctx, kindQuery); err != nil {
@@ -550,17 +549,17 @@ func (r *cancelAfterPs) Run(dc dockerCmd) ([]byte, error) {
 // Budget: the cost does not depend on the number of containers.
 func TestListLabeledContainersCostsTwoCallsWhateverTheCount(t *testing.T) {
 	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
-		var ctrs []labeledCtr
+		var ctrs []lblCtr
 		var ids []string
 		for i := range 30 {
 			id := fmt.Sprintf("%064x", i+1)
 			ids = append(ids, id)
-			ctrs = append(ctrs, labeledCtr{id: id, name: fmt.Sprintf("c%d-control-plane", i), state: "running",
+			ctrs = append(ctrs, lblCtr{id: id, name: fmt.Sprintf("c%d-control-plane", i), state: "running",
 				labels: kindLabels(fmt.Sprintf("c%d", i), "control-plane"), bindings: apiBinding(fmt.Sprint(30000 + i))})
 		}
 		s := stubStrict(t,
-			reply{argv: labeledPsArgv(nodeClusterLabel), out: labeledPs(ctrs)},
-			reply{argv: labeledInspectArgv(ids...), out: labeledInspect(shape, ctrs)},
+			reply{argv: lblPsArgv(nodeClusterLabel), out: lblPsOut(ctrs)},
+			reply{argv: lblInspectArgv(ids...), out: lblInspectOut(shape, ctrs)},
 		)
 		got, err := ListLabeledContainers(context.Background(), kindQuery)
 		if err != nil || len(got) != 30 || len(s.calls) != 2 {
