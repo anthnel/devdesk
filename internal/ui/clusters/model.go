@@ -1,5 +1,6 @@
 // Package clusters is the `:clusters` screen: the local Kubernetes clusters on the machine and the
-// state of their nodes (OC-62, DEVDESK-879).
+// state of their nodes (OC-62, DEVDESK-879). The clusters are the first level; → opens the nodes of the
+// selected one, from the list already read.
 //
 // It lists and starts nothing. The backend and the verdict on the prerequisites come from the router
 // (shared.ClusterPrerequisitesMsg), the list is read in a Cmd with that backend, once per entry into
@@ -33,6 +34,14 @@ type ClusterRow struct {
 	Kubeconfig string
 }
 
+// level is what the view shows: the clusters, or the nodes of one of them.
+type level int
+
+const (
+	levelClusters level = iota
+	levelNodes
+)
+
 // Model is the Clusters view.
 type Model struct {
 	// backend and prereq are the last answer of the router; prereq is nil until the first one, and
@@ -53,8 +62,14 @@ type Model struct {
 	listing bool
 	settled bool
 
-	table  datatable.Model[ClusterRow]
-	footer components.FooterMessage
+	// level is the table on screen. At levelNodes, openName is the Cluster.Name of the cluster whose
+	// nodes nodeTable holds: they come from the rows of table, never from a read of their own.
+	level    level
+	openName string
+
+	table     datatable.Model[ClusterRow]
+	nodeTable datatable.Model[nodeRow]
+	footer    components.FooterMessage
 
 	width, height int
 }
@@ -69,6 +84,7 @@ func New(_ *config.Config) Model {
 			Columns:    columns(),
 			SortColumn: columnName,
 		}),
+		nodeTable: newNodeTable(),
 	}
 }
 

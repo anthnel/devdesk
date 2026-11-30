@@ -213,7 +213,7 @@ gone, whose count differs or that sits outside the perimeter fails): `internal/c
 file or a constant of another file is not seen; a word joined by `_` (`KIND_EXPERIMENTAL_PROVIDER`) is not seen (such names live in the
 backend package, out of scope); data (binary path and version, node image reference, written value, kubeconfig context name, logs)
 reaches the screen without being seen, on purpose; a package outside the list is not read (the configuration view shows the value
-written; `:jobs`, whose column is titled `Kind`, and the MCP tools are not in the perimeter); non-Go text (docs-site) is not read, and
+written; the MCP tools are not in the perimeter, while `internal/ui/jobsview` is since OC-62b: its first text column is titled `Type`); non-Go text (docs-site) is not read, and
 the user documentation page, `docs-site/docs/reference/clusters.md` (OC-61a), names the tool: that is wanted, and the sentence of a missing
 tool sends the user there (`internal/cluster/docs_page_test.go` holds the page, its entry in `mkdocs.yml` under `Reference` and the tested versions of
 `tools/engine-vms/versions.env`).
@@ -279,10 +279,10 @@ prerequisites are detected on request". A detection in flight is not started a s
 `<tool> version`, in ONE `Cmd` with a 10 s deadline (`clusterDetectTimeout`, an assumption: `version` is near instant). It writes nothing,
 creates nothing and never calls `config.Save`.
 
-## The Clusters view (OC-62a, DEVDESK-879)
+## The Clusters view (OC-62, DEVDESK-879)
 
-`internal/ui/clusters`, opened by `:clusters` or `:k8s` (`command.ViewClusters`; no spelling is the name of the tool, `TestKindIsNotACommand`). This
-change is the clusters level, read only; the nodes level is OC-62b, the export copy `Y` is OC-66, creation is OC-63a and deletion OC-65.
+`internal/ui/clusters`, opened by `:clusters` or `:k8s` (`command.ViewClusters`; no spelling is the name of the tool, `TestKindIsNotACommand`). OC-62a is
+the clusters level, OC-62b the nodes level (below), both read only; the export copy `Y` is OC-66, creation is OC-63a and deletion OC-65.
 
 **The flow.** The view takes its backend ONLY from `shared.ClusterPrerequisitesMsg` (`State.Backend`), so it lists with the very backend
 whose tool was found, and it never calls `cluster.Open`. `Init` sends `shared.ClusterPrerequisitesRequestMsg{Refresh: false}` (the router
@@ -347,11 +347,31 @@ the reason at level Warn and starts nothing. `.` sorts, `/` filters, `ctrl+r` re
 (`migratedTables[ViewClusters] = {"clusters"}`, `migratedSources` the whole package, `seedClustersFooter`, `footerFrameConsumers["ui/clusters"]`),
 G10 (`Required`) and `TestTheViewsDoNotImportABackend` (the view imports no `internal/kind`).
 
+**The nodes level (OC-62b).** `→` on a cluster opens its nodes (`levelNodes`, `Model.openName` is the `Cluster.Name`, `Model.nodeTable` a second
+`datatable` over `nodeRow{Node}`); `←` and `esc` go back, the cursor staying on that cluster. The nodes come from the rows of the list already read
+(`fillNodes` over `table.Items()`): opening and closing read nothing, ask the router for nothing and leave a read in flight alone
+(`TestOpeningAndClosingTheNodesReadsNothing`). Columns: the activity column (running is at rest, stopped is `indicator.Skipped`), `Name`, `Role`
+(`control-plane`, `worker`, `load-balancer`, a dim dash for a node with no known role), `State` (`running` or `stopped`), `Ports` and `ID`
+(12 characters), the last two `Optional`, so a narrow terminal keeps the three that identify a node. The nodes open sorted by Name; `.` walks Name,
+Role and State (Ports and ID have no `Less`); `/` filters by name, role and state. Each level has its own filter bar and sort; opening a cluster
+starts a fresh nodes table, so a filter on one cluster is never applied to another. Under the table a breadcrumb (`theme.RenderTrail`,
+`Clusters`, then the cluster, Rule 123) takes a line of `GetFooterHeight`, the title says `Clusters › <name>`, and the footer line of the selected
+node is derived (`dev-control-plane — control-plane, running`, no timer). The header is the same at both levels. One `availability()` holds the
+drill (`Open`: `No cluster selected`, `This cluster has no node`, `Already inside a cluster`; `Close`: `Already at the top level`, which is greyed
+and says nothing when pressed, as in `:jobs`) and `D` and `Y` say `Go back to the list of clusters first` inside a cluster; `N` does not depend on
+a row and keeps its sentence at both levels. A new list follows the open cluster (`syncNodes`: the nodes are filled again from the new rows, the
+cursor staying on its node); a cluster the list no longer holds takes the view back to the clusters with the Info
+`Cluster '<name>' is no longer listed`; what empties the list (a verdict that blocks, an engine that cannot be asked, `clearRows`) closes the nodes silently, and a failure that
+keeps the rows keeps the nodes. The name of the cluster and of each node is untrusted text, drawn through `components.Printable` in the cells, the
+search, the title, the breadcrumb and the footer. The nodes table is the activity guard's `clusters/nodes`, resized while closed
+(`TestTheNodesTableIsSizedBeforeItIsOpened`), and `filterBar()` has a pointer receiver because the bar lives in the model.
+
 ## Decisions to remember
 
 - **`jobs.Kind`.** OC-63a adds a kind `provision` (verb `Creating`), non-cancellable at first; OC-64 makes it cancellable with the
-  compensating delete and updates the D7 table. A cluster deletion keeps `KindDelete`. Not done in OC-59a. The `:jobs` column titled
-  `Kind` is a homonym left alone for now (question for OC-63a).
+  compensating delete and updates the D7 table. A cluster deletion keeps `KindDelete`. Not done in OC-59a. The `:jobs` column that was
+  titled `Kind` is titled `Type` since OC-62b (a homonym of the tool's name once a cluster has jobs), and `internal/ui/jobsview` is in guard
+  G10; the identifier `jobs.Kind`, the constant `runColumnKind` and the wire name `kind` of the MCP tools did not change.
 - **One cluster operation at a time** is not enforced by the jobs registry; OC-63a adds a process-wide lane (`cluster.Lane`).
 - **A second backend** is a package, one line in `main.go` and one name in `Backends()`. The strict name rule becomes the strictest of
   the linked backends: changing it can invalidate existing profiles.
@@ -602,5 +622,5 @@ so `List` needed no change (`TestListShowsTheLoadBalancerAndItsAPIPort`), and `O
 
 OC-76a (streamed reading of stderr: the `progress` callback of `Create` is never called until then, `stepsIn` is ready), OC-63a2 and OC-64
 (the read of the list after `NodesMayAppearWithin` when `NodesMayRemain` is set, the serialization and the compensation of a cancelled creation),
-OC-60c (native file), OC-61b (the rest of the prerequisites: rootless delegation, ports, memory, to add to the same `Cmd`), OC-62b (the nodes level of the view), OC-63
+OC-60c (native file), OC-61b (the rest of the prerequisites: rootless delegation, ports, memory, to add to the same `Cmd`), OC-63
 to OC-67 (create, cancel, delete, kubeconfig), OC-70 (`Stopper`), OC-86 (the container list tells which containers are nodes).
