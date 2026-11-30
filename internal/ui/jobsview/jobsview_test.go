@@ -373,7 +373,7 @@ func TestTheNamedColumnsAreWhereTheirNamesSay(t *testing.T) {
 		title string
 	}{
 		{runColumnState, ""},
-		{runColumnKind, "Kind"},
+		{runColumnKind, "Type"}, // OC-62b: the column was titled Kind, a homonym of the cluster tool's name (G10)
 		{runColumnLabel, "Label"},
 		{runColumnProgress, "Progress"},
 		{runColumnStateText, "State"},
