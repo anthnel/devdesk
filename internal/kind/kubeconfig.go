@@ -47,8 +47,9 @@ const (
 )
 
 // residueMaxBytes is the largest file taken for the residue of the tool: the emptied file it keeps
-// after a deletion is 28 bytes (OC-58 section 5).
-const residueMaxBytes = 64
+// after a deletion is 28 bytes (OC-58 section 5). The rule is DevDesk's and the creation form
+// applies it too, so the constant is the one of the cluster package.
+const residueMaxBytes = cluster.ResidueMaxBytes
 
 // errUnsupportedFiles is the answer of the file layer on a platform that has no owner to read
 // (kubeconfig_other.go); it is never returned where fileChecksSupported is true.

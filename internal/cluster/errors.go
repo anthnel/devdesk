@@ -30,6 +30,11 @@ const (
 	// in, is not a private file of the user (a link, a directory, another mode or owner), so
 	// the backend left it untouched (OC-59b2).
 	ClassKubeconfigUnsafe
+
+	// ClassKubeconfigLeft: a dedicated kubeconfig of more than ResidueMaxBytes is on the machine
+	// and no listed cluster explains it, so the backend left it as it was (OC-63a2). It is a
+	// name taken that says what is really there; errors.Is answers ErrNameTaken too.
+	ClassKubeconfigLeft
 )
 
 // String is the log words of the class, never the tool's name.
@@ -53,6 +58,8 @@ func (c Class) String() string {
 		return "engine not supported"
 	case ClassKubeconfigUnsafe:
 		return "kubeconfig unsafe"
+	case ClassKubeconfigLeft:
+		return "kubeconfig left"
 	}
 	return "unknown"
 }
@@ -69,6 +76,7 @@ var (
 
 	ErrEngineNotSupported = errors.New("cluster engine not supported")
 	ErrKubeconfigUnsafe   = errors.New("cluster kubeconfig is not a private file")
+	ErrKubeconfigLeft     = errors.New("cluster kubeconfig left without a cluster")
 )
 
 // sentinels maps a class to its errors.Is target.
@@ -82,6 +90,7 @@ var sentinels = map[Class]error{
 	ClassTimeout:            ErrTimeout,
 	ClassEngineNotSupported: ErrEngineNotSupported,
 	ClassKubeconfigUnsafe:   ErrKubeconfigUnsafe,
+	ClassKubeconfigLeft:     ErrKubeconfigLeft,
 }
 
 // UI sentences, US English, fixed.
@@ -93,7 +102,10 @@ const (
 	MsgPortTaken          = "A port the cluster needs is already in use"
 	MsgImagePull          = "The node image could not be pulled"
 	MsgTimeout            = "The cluster did not become ready in time"
-	MsgFailed             = "The cluster operation failed — check logs"
+	// MsgTimeoutLeft is the sentence of a creation whose wait expired with the cluster in place
+	// (Error.ClusterLeft): the other timeouts leave nothing, or may leave nodes, and keep MsgTimeout.
+	MsgTimeoutLeft = "The cluster did not become ready in time; it was left in place"
+	MsgFailed      = "The cluster operation failed — check logs"
 
 	// MsgEngineNotSupported names the engines on purpose (it tells the user what to
 	// write) and never the cluster tool.
@@ -113,6 +125,10 @@ const (
 	msgKubeconfigUnsafeAnonymous = "The kubeconfig of the cluster is not private to you — DevDesk left it as it was"
 )
 
+// msgKubeconfigLeftAnonymous says the same as KubeconfigLeftMessage for an error that carries
+// no name.
+const msgKubeconfigLeftAnonymous = "A kubeconfig of this cluster name is still on this machine — DevDesk left it as it was; choose another name"
+
 // NameTakenMessage is the sentence for a name already in use.
 func NameTakenMessage(n Name) string {
 	return "A cluster named '" + n.String() + "' already exists"
@@ -128,6 +144,20 @@ func KubeconfigUnsafeMessage(n Name) string {
 	return "The kubeconfig of cluster '" + n.String() + "' is not private to you — DevDesk left it as it was"
 }
 
+// KubeconfigLeftMessage is the sentence for a dedicated kubeconfig that holds more than a
+// residue while no listed cluster has that name. It names the cluster and never a path.
+func KubeconfigLeftMessage(n Name) string {
+	if n.IsZero() {
+		return msgKubeconfigLeftAnonymous
+	}
+	return "Cluster '" + n.String() + "' is not listed, but a kubeconfig of that name is still on this machine — DevDesk left it as it was; choose another name"
+}
+
+// NameBeingCreatedMessage is the sentence for a name that a creation, queued or running, holds.
+func NameBeingCreatedMessage(n Name) string {
+	return "A cluster named '" + n.String() + "' is already being created"
+}
+
 // Error is a classified failure of a backend. Error() is fixed ("cluster <op>
 // failed: <class words>"); the words of the tool are in LogText() only.
 type Error struct {
@@ -139,8 +169,12 @@ type Error struct {
 	// the caller reads the list again after NodesMayAppearWithin. It is a fact for the caller,
 	// never a compensation, and it changes nothing of what the user reads.
 	NodesMayRemain bool
-	cause          string
-	err            error
+	// ClusterLeft is set by a backend when a creation ended with the cluster in place but not
+	// ready (the wait of the tool expired, exit 0). Only a ClassTimeout reads it: UserMessage
+	// then says so.
+	ClusterLeft bool
+	cause       string
+	err         error
 }
 
 // NodesMayAppearWithin is how long after a failed creation the engine may still bring nodes up
@@ -153,6 +187,13 @@ const NodesMayAppearWithin = 30 * time.Second
 func NodesMayRemain(err error) bool {
 	var classified *Error
 	return errors.As(err, &classified) && classified.NodesMayRemain
+}
+
+// ClusterLeft reports whether err holds a *Error flagged by its backend as a creation that left
+// its cluster in place.
+func ClusterLeft(err error) bool {
+	var classified *Error
+	return errors.As(err, &classified) && classified.ClusterLeft
 }
 
 // NewError is how a backend builds one: cause is the text of the tool that decided
@@ -213,11 +254,16 @@ func (e *Error) UserMessage() string {
 	case ClassImagePull:
 		return MsgImagePull
 	case ClassTimeout:
+		if e.ClusterLeft {
+			return MsgTimeoutLeft
+		}
 		return MsgTimeout
 	case ClassEngineNotSupported:
 		return MsgEngineNotSupported
 	case ClassKubeconfigUnsafe:
 		return KubeconfigUnsafeMessage(e.Name)
+	case ClassKubeconfigLeft:
+		return KubeconfigLeftMessage(e.Name)
 	case ClassEngineUnavailable:
 		var relay interface{ UserMessage() string }
 		if errors.As(e.err, &relay) {
@@ -236,7 +282,10 @@ func (e *Error) Unwrap() error { return e.err }
 // Is matches the sentinel of the class.
 func (e *Error) Is(target error) bool {
 	sentinel, ok := sentinels[e.Class]
-	return ok && target == sentinel
+	if ok && target == sentinel {
+		return true
+	}
+	return e.Class == ClassKubeconfigLeft && target == ErrNameTaken
 }
 
 // UserMessage is the sentence a view shows for err: the sentence of a *Error in the
