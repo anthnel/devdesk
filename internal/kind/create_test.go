@@ -325,8 +325,12 @@ func TestCreateWhenTheWaitExpires(t *testing.T) {
 		err := open(t, shape).Create(context.Background(), w.request(cluster.Profile{}, 5*time.Second), nil)
 
 		classified := wantClass(t, err, cluster.ClassTimeout, cluster.OpCreate)
-		if classified.Name != w.name || classified.UserMessage() != cluster.MsgTimeout || classified.Error() != "cluster create failed: timeout" {
-			t.Errorf("error = %q (user %q), want the fixed timeout", classified.Error(), classified.UserMessage())
+		// OC-63a2 (R18): the cluster is left in place, and the sentence says so.
+		if classified.Name != w.name || classified.UserMessage() != cluster.MsgTimeoutLeft || classified.Error() != "cluster create failed: timeout" {
+			t.Errorf("error = %q (user %q), want the fixed timeout that says the cluster was left", classified.Error(), classified.UserMessage())
+		}
+		if !classified.ClusterLeft || !cluster.ClusterLeft(err) {
+			t.Error("ClusterLeft is not set: the wait expired with exit 0, the cluster is in place")
 		}
 		if !errors.Is(err, cluster.ErrTimeout) {
 			t.Error("the error does not match ErrTimeout")
@@ -434,8 +438,9 @@ func TestCreateWhenTheWaitFailedWithoutItsWarning(t *testing.T) {
 		err := open(t, shape).Create(context.Background(), w.request(cluster.Profile{}, 5*time.Second), nil)
 
 		classified := wantClass(t, err, cluster.ClassTimeout, cluster.OpCreate)
-		if classified.Name != w.name || classified.UserMessage() != cluster.MsgTimeout {
-			t.Errorf("error = (name %q, user %q), want the timeout of dev", classified.Name, classified.UserMessage())
+		if classified.Name != w.name || classified.UserMessage() != cluster.MsgTimeoutLeft || !classified.ClusterLeft {
+			t.Errorf("error = (name %q, user %q, left %v), want the timeout of dev that says the cluster was left",
+				classified.Name, classified.UserMessage(), classified.ClusterLeft)
 		}
 		wantFileIs(t, w.path, kubeconfigContent, 0o600) // left, and secured before the failure is returned
 		if len(stub.creates()) != 1 || len(stub.calls) != 2 || len(fake.Invocations()) != 1 {
@@ -585,9 +590,14 @@ func TestCreateRefusesAKubeconfigWithCredentials(t *testing.T) {
 
 			err := open(t, shape).Create(context.Background(), w.request(cluster.Profile{}, 0), nil)
 
-			classified := wantClass(t, err, cluster.ClassNameTaken, cluster.OpCreate)
-			if classified.Name != w.name || classified.UserMessage() != cluster.NameTakenMessage(w.name) {
-				t.Errorf("error = (name %q, user %q), want the name-taken sentence of dev", classified.Name, classified.UserMessage())
+			// OC-63a2 (X1): no cluster is listed, so the sentence does not say one exists; it is still a
+			// name taken for a caller that tests errors.Is(err, cluster.ErrNameTaken).
+			classified := wantClass(t, err, cluster.ClassKubeconfigLeft, cluster.OpCreate)
+			if classified.Name != w.name || classified.UserMessage() != cluster.KubeconfigLeftMessage(w.name) {
+				t.Errorf("error = (name %q, user %q), want the kubeconfig-left sentence of dev", classified.Name, classified.UserMessage())
+			}
+			if !errors.Is(err, cluster.ErrKubeconfigLeft) || !errors.Is(err, cluster.ErrNameTaken) {
+				t.Error("the error must match ErrKubeconfigLeft and, for the old callers, ErrNameTaken")
 			}
 			if !strings.Contains(classified.LogText(), "a dedicated kubeconfig with credentials exists while no cluster of this name is listed") {
 				t.Errorf("LogText = %q, want the reason", classified.LogText())
