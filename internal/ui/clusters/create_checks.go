@@ -10,9 +10,10 @@ import (
 	"github.com/anthnel/devdesk/internal/netproxy"
 )
 
-// The seams of the checks, replaced by tests: the mount reader touches the file system (links, sockets)
-// and the proxy reader the environment of the process, so neither is called in Update (Rule 110) but
-// through profileChecksCmd, and a test never reads the real machine.
+// The seams of the checks, replaced by tests: the mount reader touches the file system (links, sockets),
+// so it is never called in Update (Rule 110) but through profileChecksCmd. The proxy reader only looks at
+// the environment of the process, in memory and with no I/O, so openCreateForm calls it in Update for one
+// boolean and hands that to the Cmd. A test replaces both and never reads the real machine.
 var (
 	hostPathSensitivity = docker.HostPathSensitivity
 	proxyForward        = netproxy.ContainerForward

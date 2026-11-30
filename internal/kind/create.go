@@ -24,7 +24,7 @@ import (
 //  3. ~/.kube is prepared (created 0700, its parents judged) and the dedicated file judged:
 //     absent, nothing; the residue the tool keeps after a deletion (at most residueMaxBytes),
 //     removed so the tool writes a new file; larger, a kubeconfig that may hold credentials, never
-//     removed (ClassNameTaken); anything else ClassKubeconfigUnsafe;
+//     removed (ClassKubeconfigLeft); anything else ClassKubeconfigUnsafe;
 //  4. the tool is started with the configuration on its standard input, the name, the dedicated
 //     path and the wait on the command line;
 //  5. an exit code other than 0 is classified (classifyCreate) and nothing is touched afterwards;
