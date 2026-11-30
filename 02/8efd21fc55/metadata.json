@@ -1,0 +1,31 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "028efd21fc55",
+  "strategy": "manual-commit",
+  "branch": "feat/oci-59b2-cluster-delete",
+  "checkpoints_count": 2,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/02/8efd21fc55/0/metadata.json",
+      "transcript": "/02/8efd21fc55/0/full.jsonl",
+      "compact_transcript": "/02/8efd21fc55/0/transcript.jsonl",
+      "content_hash": "/02/8efd21fc55/0/content_hash.txt",
+      "prompt": "/02/8efd21fc55/0/prompt.txt"
+    }
+  ],
+  "redaction": {
+    "replacements": 382,
+    "layers": {
+      "betterleaks": 113,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 160,
+      "credentialed_uri": 34,
+      "entropy": 68,
+      "key_context": 41,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
