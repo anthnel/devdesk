@@ -13,6 +13,7 @@ palette, then type any of these. The header always shows the hint
 | `workspaces` | `ws`, `w` | Workspaces |
 | `security` | `sec` | Security scanner |
 | `templates` | `tpl` | Repository template catalog |
+| `clusters` | `k8s` | Clusters: the local Kubernetes clusters and their nodes (see [Clusters](clusters.md)) |
 | `containers` | `cont`, `ct` | Containers |
 | `oci-resources` | `oci` | OCI Resources |
 | `netdiag` | `net` | Network Diagnostics (Diagnostics, Ports, Interfaces and Forward tabs) |

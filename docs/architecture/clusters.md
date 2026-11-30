@@ -178,6 +178,8 @@ A non-test package imported by `_test.go` files only (`TestOnlyTestsImportCluste
   `devdesk.test/cluster` (`NodeLabel`, `NodeLabels(name)`).
 - **`DetectCalls()`** (OC-61a) counts the calls of `Detect`, cancelled ones included, under the fake's lock (safe under `-race`), outside the
   journal `Calls()`: a test proves the router starts the tool once, or not at all, by counting here.
+- **`ListCalls()`** (OC-62a) is the same for `List`: it counts the calls, cancelled ones included, under the lock and outside `Calls()`. A view test
+  proves the list is read in a `Cmd` and never in `Update` (Rule 110) by reading it before and after the `Cmd` runs.
 - **`Install(t, fake)`** registers the fake under `cluster.DefaultBackend` and restores the registry in `t.Cleanup`.
 - **`CheckBackend(t testing.TB, open func(t testing.TB) cluster.Backend)`** is the conformance suite every backend runs in its own
   tests (the fake here, `internal/kind` on fixtures in OC-59b): a `Stopper` exactly when `OpStop` and `OpStart` are supported;
@@ -194,13 +196,14 @@ A non-test package imported by `_test.go` files only (`TestOnlyTestsImportCluste
 `internal/engineguard/cluster_guard_test.go`, `TestNoUserFacingTextNamesTheBackend`, reuses the helpers of G2, G3, G8 and G9
 (`scanDestructiveTree`, `constString`, `fileConsts`, `funcLabel`). It fails, with file, line and function, on a string literal (or a
 concatenation of literals and file-level constants, folded) of a **declared list of packages** (`vocabularyScopes`: `internal/cluster`
-with `clustertest`, `internal/command`, `internal/jobs`, and `internal/ui/clusters`, optional until OC-62) that holds the word `kind`
+with `clustertest`, `internal/command`, `internal/jobs`, and `internal/ui/clusters`, required since OC-62a) that holds the word `kind`
 at the word, in any letter case (`(?i)(^|[^\p{L}\p{N}_])kind([^\p{L}\p{N}_]|$)`). Seen: `"kind"`, `"Kind cluster"`, `"kind-dev"`,
 `"ki" + "nd"`. Not seen: `kindest/node`, `kindly`, `mankind`, an identifier (`jobs.Kind`), a comment, an import path, a struct tag
 (`yaml:"kind"`), a `_test.go` file. The English word *kind* (« this kind of ») is a false positive **on purpose**: rephrase, do not
 add an exception. A path that is `Required` and absent, or that holds no scanned file, fails
 (`TestVocabularyScopesAndExceptionsAreWellFormed`). `internal/config/kubernetes.go` is in the list since OC-60a (one file: the rest of
-`internal/config` carries the `kind` YAML tag of the registries); a later story sets `internal/ui/clusters` to `Required` (OC-62).
+`internal/config` carries the `kind` YAML tag of the registries); `internal/ui/clusters` is `Required` since the view exists (OC-62a). The help of the view says
+"cluster tool", and the English "any kind of" is avoided there for the same reason.
 
 One exception, `vocabularyExceptions` (key = file + function, `Sites` exact, a reason; an exception without a reason, whose code is
 gone, whose count differs or that sits outside the perimeter fails): `internal/cluster/backend.go`, `<package level>`, 1 site,
@@ -243,8 +246,8 @@ private `reason` and `logText`. Three pieces:
   and the handler refuses with it, the reason at level Warn. Order: `p.Reason()` when `p.Blocks()`, then `engineDown`, then
   `ReasonCreateNotOffered` when the backend does not declare `OpCreate`, else available. `p == nil` (not known yet) is available. An engine
   that is missing, stopped or refusing access is a **state of the view** (`components.EngineDown`, fed by its own lists, OC-24), not a
-  prerequisite: a snapshot taken once would stay grey after the engine started. The view passes `m.engineDown.Text()`; the end-to-end wiring
-  is OC-62's. `Availability` mirrors `shortcut.Availability` (an empty reason is available) because `internal/cluster` imports no view.
+  prerequisite: a snapshot taken once would stay grey after the engine started. The view passes `m.engineDown.Text()` (`internal/ui/clusters`, OC-62a: the
+  wiring is end to end, `TestClustersViewGreysCreateWithTheEngineSentence`). `Availability` mirrors `shortcut.Availability` (an empty reason is available) because `internal/cluster` imports no view.
 
 `Blocks()` is every problem but `ProblemNone` and `ProblemToolUnanswered`: a tool that did not answer does not grey `N` (not knowing is not
 knowing it is a no, the creation will say what fails). `Reason()` is empty unless it blocks. `Notice()` is the status line of the view,
@@ -275,6 +278,74 @@ The router (`internal/app/cluster_prerequisites.go`) holds `clustersState{cluste
 prerequisites are detected on request". A detection in flight is not started a second time, except by a `Refresh`, which makes the older answer stale and lets its process end on its own. The detection costs one `LookPath`, one read of `/proc/sys/kernel/osrelease` and at most one
 `<tool> version`, in ONE `Cmd` with a 10 s deadline (`clusterDetectTimeout`, an assumption: `version` is near instant). It writes nothing,
 creates nothing and never calls `config.Save`.
+
+## The Clusters view (OC-62a, DEVDESK-878)
+
+`internal/ui/clusters`, opened by `:clusters` or `:k8s` (`command.ViewClusters`; no spelling is the name of the tool, `TestKindIsNotACommand`). This
+change is the clusters level, read only; the nodes level is OC-62b, the export copy `Y` is OC-66, creation is OC-63a and deletion OC-65.
+
+**The flow.** The view takes its backend ONLY from `shared.ClusterPrerequisitesMsg` (`State.Backend`), so it lists with the very backend
+whose tool was found, and it never calls `cluster.Open`. `Init` sends `shared.ClusterPrerequisitesRequestMsg{Refresh: false}` (the router
+calls `Init` on every entry, so each entry asks again; a known answer is sent again and nothing runs). Each answer that does not block
+(`Prerequisites.Blocks()` false) starts ONE read: `startList` numbers it (`listSeq`, `listing`) in `Update` and returns the `Cmd`
+(`listClustersCmd`) that calls `Backend.List` under `listTimeout` (30 s), then `os.UserHomeDir` and `cluster.ReadOrigin` per cluster. The
+answer is `ClustersListedMsg{Seq, Rows, Err}`; one whose number is not the current one is dropped. A verdict that blocks starts nothing
+(no process), makes a read in flight stale, empties the table and ends the state of the engine. **No polling**: the list is read on entry
+and on `ctrl+r` (`requestPrerequisites(true)`: the router detects again, and its answer reads again; **ignored while a read is in flight**, with the Info
+`Already reading the clusters`, since a second one would only start a second process), so a cluster stopped from another view
+shows as running until then. An answer that arrives while another view is on screen is lost, and the next entry reads.
+
+**Bounded reads.** `listClustersCmd` checks `ctx.Err()` before each `ReadOrigin` (seams `readOrigin` and `listContext`) and answers with the context's
+error when it ended, so the clusters after it are not looked at. Known limit: an `os.Lstat` on a hard NFS mount blocks and nothing can interrupt
+it; the check only happens between two clusters. The prerequisites are logged by the router, once, not by the view; the view logs only `list:`.
+`ClusterRow.Kubeconfig` carries no authority: `Y` and `D` recompute and recheck the path when they act.
+
+**Rule 110.** `Update` does no I/O: `TestAnAnswerListsOnceInTheCmdNotInUpdate` counts `Fake.ListCalls()` before and after the `Cmd`, and the
+FIFO test (`TestTheListNeverOpensTheDedicatedKubeconfig`) proves the dedicated file is never opened.
+
+**Rows.** `ClusterRow{Cluster, Origin, Kubeconfig}`. Columns: activity, `Name`, `Origin`, `Nodes` (`3/3 running`, a dimmed `-` for no node),
+`State` (`cluster.DeriveState`, never stored). No API, engine or version column: the version of the tool is in the header, every cluster listed
+is on the engine in use. Sorts: `Name` (default), `Origin` (DevDesk first), `Nodes` (by nodes that run, then by nodes), `State`. The filter matches
+name, origin (the cell's text, `-` for unknown) and state word; the `Nodes` column is not searchable, or `/running` would find a stopped
+cluster through `0/3 running`. The activity glyph: `running` at rest (the Kubernetes icon, role `container`), `stopped` skipped, `partial` with a node failed,
+no node unknown (`◌`: a cluster the tool lists with no node is not "stopped"); the State word takes the colour of the glyph (`observedCluster`,
+`indicator.Style`). The legend is `clustersLegend`, in this package and not in `indicator/legend.go`, because the package is in G10's perimeter.
+
+**`Origin` and `cluster.ReadOrigin(home, ref) (Origin, path)`** (`internal/cluster/origin.go`). `os.Lstat` of `<home>/.kube/devdesk-<ref>.yaml`
+and nothing else, never `Open` (OC-66 criterion 4: a kubeconfig is a secret DevDesk does not read, log, show, cache or copy). A regular file is
+`OriginDevDesk` (`DevDesk`); an absent file, a link, a directory, a FIFO, or a name that `ParseName` refused (zero `Ref`, no I/O, path `""`) is
+`OriginOther` (`other`); a home that is not absolute, or any other error (`EACCES`), is `OriginUnknown` (the zero value, shown as a dimmed `-`):
+not knowing is not knowing it is a no. The path comes from `cluster.KubeconfigPath`, one source for the origin and for what OC-66 will copy.
+**It is a display, never a proof**: anyone can create a file of that name, so no decision of security (OC-65 deleting, OC-66 copying) rests on it.
+
+**Untrusted text.** `Cluster.Name`, `Node.Name`, container IDs and the tool line are data: `components.Printable` in `Cell`, `Search`, the
+footer line and the header (`TestUntrustedNamesAreDrawnPrintable`), so the width measured and the text searched are those drawn.
+
+**The status line** (`status()`, derived, no timer), in this order: the load of an empty table (`Loading clusters...`, the shared dot; a new
+view is loading until something answers), the state of the engine (`components.EngineDown`), a notice at level Error (what blocks, a tool that did not
+answer), the selected cluster (`dev — 3 of 3 nodes running`, `solo — 1 of 1 node running`, `empty — no node found`, the name cut at 40 cells; as
+a `RowDetail{Glyph (not Idle), Lead}` with no `Text`, so the glyph is in the footer once), a notice at level Info. This differs from the order of
+`Prerequisites` above (engine before notice, load first): a `ctrl+r` must show the dot even when the engine is down. A version that was not
+tested is also posted as `footer.Info` (3 s) when a NEW detection arrives (identity of the `*shared.ClusterState`, `noticed`), so it is seen with a row
+selected; the same answer broadcast again on each entry does not post it, nor arm a timer, but still reads the list. The body is always `table.View()`
+(Rule 139). The header always has the same two entries, `Clusters` (`<n> (<r> running)`, rows on screen, a cluster running when every node runs) and
+`Cluster tool` (`ToolLine()` through `FoldHome` and `Printable`, a dimmed `-` until there is one).
+
+**Failures** (`handleListed`). A cancellation says nothing. An `*docker.UnavailableError` in the chain (`EngineDown.Observe`; the backend wraps it in a
+`ClassEngineUnavailable`) is the state of the view: the table is emptied, no message, `N` is greyed with that sentence; a list that succeeds ends it.
+Any other failure keeps the rows and posts `cluster.UserMessage(err)` at level Error with its timer (`MsgEngineUnavailable` is that, an event, not a
+state), the log line being `ERROR [ui/clusters] list: <cluster.LogText(err)>`, never `%v`.
+
+**The keys** (`availability`, one computation read by `GetShortcuts` and `handleKeyMsg`, Rule 130; the code spells `keymap.New`, `keymap.Delete`,
+`keymap.Copy`). `N`: `cluster.CreateAvailability(prereq, engineDown.Text())`, and while nothing blocks, greyed with
+`ReasonCreateNotOffered` (OC-63a1 replaces that last line with the opening of the form). `D` and `Y`: `No cluster selected` with no row, else
+`Deleting a cluster is not available yet` and `Copying the KUBECONFIG export is not available yet` (OC-65 and OC-66 replace them). A refusal is
+the reason at level Warn and starts nothing. `.` sorts, `/` filters, `ctrl+r` refreshes, `esc` says nothing at this level.
+
+**Tests.** `internal/ui/clusters` (the view on hand-made rows and on a `clustertest.Fake`), `internal/app/clusters_view_test.go` (through the router, with
+`clustertest.Install`; `TestClustersViewGreysCreateWithTheEngineSentence` is the end-to-end check of OC-61a criterion 6), the activity guard
+(`migratedTables[ViewClusters] = {"clusters"}`, `migratedSources` the whole package, `seedClustersFooter`, `footerFrameConsumers["ui/clusters"]`),
+G10 (`Required`) and `TestTheViewsDoNotImportABackend` (the view imports no `internal/kind`).
 
 ## Decisions to remember
 
@@ -493,8 +564,9 @@ so `List` needed no change (`TestListShowsTheLoadBalancerAndItsAPIPort`), and `O
 - **`Delete` of a name the tool does not know removes the dedicated file when it is a `fileCredentials`** (the kubeconfig of a cluster of
   the same name alive on the OTHER engine, which `delete cluster` does not see): its access is lost, nothing leaks. The confirmation of
   OC-65 must say where the cluster comes from.
-- **`delete cluster --name` removes every cluster of that name in the engine, DevDesk's or not**: the tool knows no owner. The confirmation of
-  OC-62 and OC-65 must show where the cluster comes from (a dedicated kubeconfig exists or not) before it is deleted.
+- **`delete cluster --name` removes every cluster of that name in the engine, DevDesk's or not**: the tool knows no owner. The `Origin` column
+  of the view (OC-62a) shows where the cluster comes from (a dedicated kubeconfig exists or not) and the confirmation of OC-65 must show it
+  again before the deletion; it is a display, not a proof (see "The Clusters view").
 - **`LogText()` of an I/O error holds a path** (the text of the file system error): a local log, accepted. `Error()` and `UserMessage()` never do.
 - **A container that disappears between `ps` and `inspect`** makes the read fail (closed, `ClassUnknown`, nothing listed): the same
   fail-closed rule as OC-25. A retry belongs to the callers that run during a creation or a deletion.
@@ -530,5 +602,5 @@ so `List` needed no change (`TestListShowsTheLoadBalancerAndItsAPIPort`), and `O
 
 OC-76a (streamed reading of stderr: the `progress` callback of `Create` is never called until then, `stepsIn` is ready), OC-63a2 and OC-64
 (the read of the list after `NodesMayAppearWithin` when `NodesMayRemain` is set, the serialization and the compensation of a cancelled creation),
-OC-60c (native file), OC-61b (the rest of the prerequisites: rootless delegation, ports, memory, to add to the same `Cmd`), OC-62 (the view), OC-63
+OC-60c (native file), OC-61b (the rest of the prerequisites: rootless delegation, ports, memory, to add to the same `Cmd`), OC-62b (the nodes level of the view), OC-63
 to OC-67 (create, cancel, delete, kubeconfig), OC-70 (`Stopper`), OC-86 (the container list tells which containers are nodes).

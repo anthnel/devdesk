@@ -44,9 +44,9 @@ func base(width int) Input {
 	return Input{Rows: rows, Total: len(rows), Cursor: -1, Width: width, Visible: 4}
 }
 
-func TestRegistryHasEighteenEntries(t *testing.T) {
-	if n := len(command.Entries()); n != 18 {
-		t.Fatalf("fixture assumes 18 entries, registry has %d", n)
+func TestRegistryHasNineteenEntries(t *testing.T) {
+	if n := len(command.Entries()); n != 19 {
+		t.Fatalf("fixture assumes 19 entries, registry has %d", n)
 	}
 }
 
@@ -226,14 +226,14 @@ func TestNoMatchRow(t *testing.T) {
 func TestFiletLabel(t *testing.T) {
 	empty := base(80)
 	empty.Visible = 8
-	if got := FiletLabel(empty); got != "18 available · ▼ 10 more" {
+	if got := FiletLabel(empty); got != "19 available · ▼ 11 more" {
 		t.Errorf("empty input: %q", got)
 	}
 
 	scrolled := base(80)
 	scrolled.Visible, scrolled.Cursor = 8, 8
 	scrolled.Offset = Window(8, 0, 8)
-	if got, want := FiletLabel(scrolled), "18 available · ▲ 1 more · ▼ 9 more"; got != want {
+	if got, want := FiletLabel(scrolled), "19 available · ▲ 1 more · ▼ 10 more"; got != want {
 		t.Errorf("scrolled: %q, want %q", got, want)
 	}
 
@@ -241,14 +241,14 @@ func TestFiletLabel(t *testing.T) {
 	typed.Rows, typed.Query, typed.Visible = typed.Rows[:9], "c", 4
 	typed.Offset = 2
 	typed.Cursor = 2
-	want := "9 of 18 · ▲ 2 more · ▼ 3 more"
+	want := "9 of 19 · ▲ 2 more · ▼ 3 more"
 	if got := FiletLabel(typed); got != want {
 		t.Errorf("typed: %q, want %q", got, want)
 	}
 
 	short := base(80)
 	short.Rows, short.Query, short.Visible, short.Cursor = short.Rows[:3], "co", 3, 0
-	if got := FiletLabel(short); got != "3 of 18" {
+	if got := FiletLabel(short); got != "3 of 19" {
 		t.Errorf("short: %q", got)
 	}
 

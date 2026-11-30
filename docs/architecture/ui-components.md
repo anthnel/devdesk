@@ -1211,7 +1211,7 @@ and `:oci` every 10 s, so the line would blink or vanish (D47); `Status.Level` w
   `*docker.UnavailableError` found in `err`'s chain (`docker.UnavailableMessage`) and reports true; any other error, `nil` included,
   leaves the state as it was and reports false (a view then shows its generic `... — check logs`). `Clear()` ends the state;
   `Active()`, `Text()` and `Status()` read it. No `WantsBlink`: there is no `Activity`.
-- **How a view uses it.** A field `engineDown` (`:containers`) or one per tab (`imagesDown`, `networksDown`, `volumesDown` on `:oci`). In
+- **How a view uses it.** A field `engineDown` (`:containers`, and `:clusters` since OC-62a, whose list failure is a `*cluster.Error` of `ClassEngineUnavailable` wrapping the `*docker.UnavailableError`, found through the chain; its sentence is also the reason `N` is greyed with, `clusters.md`) or one per tab (`imagesDown`, `networksDown`, `volumesDown` on `:oci`). In
   `Update()`, a failed list calls `Observe`: when it holds, the table is emptied (`SetItems(nil)`; Rule 139, the body stays
   `m.table.View()`, header and no rows, the count at 0 in `GetHeaderInfo`) and **no footer message is set**; a stale message is cleared with
   `ClearUnlessRemoval`, so the bilan of a `P` or `D` survives. When it does not hold the view keeps its generic message and its rows. The

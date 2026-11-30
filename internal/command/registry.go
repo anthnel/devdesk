@@ -72,6 +72,7 @@ var registry = []spec{
 	// opened once to read a version and not returned to.
 	{Entry{Name: "about", Aliases: []string{"version"}, Description: "Build version and where files are kept"}, ViewAbout, ""},
 	{Entry{Name: "agent-usage", Aliases: []string{"au"}, Description: "Claude Code sessions and token usage"}, ViewAgentUsage, ""},
+	{Entry{Name: "clusters", Aliases: []string{"k8s"}, Description: "Local Kubernetes clusters and their nodes"}, ViewClusters, ""},
 	{Entry{Name: "configuration", Aliases: []string{"config", "cfg"}, Description: "Settings of the current context"}, ViewConfiguration, ""},
 	{Entry{Name: "containers", Aliases: []string{"cont", "ct"}, Description: "Containers, metrics and logs"}, ViewContainers, ""},
 	{Entry{Name: "dashboard", Aliases: []string{"dash", "d"}, Description: "Code, health, host and Docker at a glance"}, ViewDashboard, ""},

@@ -1,7 +1,5 @@
 # Clusters
 
-The Clusters view that shows these messages arrives in a later release.
-
 DevDesk creates and lists local Kubernetes clusters through one external tool,
 [kind](https://kind.sigs.k8s.io/). This page says what the machine needs before a
 cluster can be created, and what each message about it means. DevDesk never
@@ -66,3 +64,25 @@ quotes what you wrote and lists the accepted values, for example
 The detection runs when you open the Clusters view and again on `ctrl+r`, never at startup, and
 it runs at most one command: the tool's `version`. It is forgotten when you switch context or
 change the container engine in the configuration.
+
+## The Clusters view
+
+Open it with `:clusters` or `:k8s` (there is no `:kind` command: it is an unknown command). It lists the local
+Kubernetes clusters the tool knows on the container engine in use, whether DevDesk created them or not. For now the
+view only lists: creating, deleting and opening the nodes of a cluster arrive in later releases.
+
+| Column | Meaning |
+|---|---|
+| (first) | The state as a glyph: the cluster's own icon when every node runs, `⊖` when none does, `⊗` when only some do, `◌` when the tool lists the cluster with no node |
+| Name | The name of the cluster |
+| Origin | `DevDesk` when a kubeconfig that DevDesk writes (`devdesk-<name>.yaml` in `~/.kube`) stands there, `other` when there is none, `-` when it could not be looked at. DevDesk only checks that the file exists, it never opens it. Origin is not a proof of who created a cluster: anyone can create a file of that name |
+| Nodes | How many nodes run, over how many the cluster has: `3/3 running` |
+| State | `running` (every node runs), `stopped` (none does) or `partial` |
+
+The header shows how many clusters are on screen, how many of them are running, and the path and version of the tool.
+The footer says how many nodes of the selected cluster run. `.` sorts, `/` filters by name, origin or state.
+
+The list is read when the view opens and on `ctrl+r` (ignored while a read is under way), which also detects the tool again: it is never read on a timer, so a
+cluster stopped from another view still shows as running until the next read. The keys `N` (create), `D` (delete) and `Y`
+(copy the `export KUBECONFIG` line) are shown greyed; pressing one says why in the footer. When the container engine is
+missing, stopped or refusing access, the table is empty and the footer shows the same sentence as the Containers view.

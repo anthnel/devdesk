@@ -9,6 +9,7 @@ import (
 	"github.com/anthnel/devdesk/internal/command"
 	"github.com/anthnel/devdesk/internal/ui/about"
 	"github.com/anthnel/devdesk/internal/ui/agentusageview"
+	"github.com/anthnel/devdesk/internal/ui/clusters"
 	"github.com/anthnel/devdesk/internal/ui/configuration"
 	"github.com/anthnel/devdesk/internal/ui/containers"
 	"github.com/anthnel/devdesk/internal/ui/dashboard"
@@ -248,6 +249,8 @@ func (a *App) createView(view command.ViewType) {
 		a.setView(view, netdiag.New(a.config))
 	case command.ViewAgentUsage:
 		a.setView(view, agentusageview.New(a.config))
+	case command.ViewClusters:
+		a.setView(view, clusters.New(a.config))
 	case command.ViewConfiguration:
 		a.setView(view, configuration.New(a.config, a.mcpFacts(), a.themeFacts()))
 	case command.ViewJobs:
