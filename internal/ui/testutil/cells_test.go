@@ -1,6 +1,7 @@
 package testutil
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -279,5 +280,88 @@ func TestFormatCellsIsStable(t *testing.T) {
 	frame := "\x1b[48;2;1;2;3mab\x1b[m \n\x1b[31mcd"
 	if a, b := FormatCells(Cells(frame)), FormatCells(Cells(frame)); a != b {
 		t.Fatalf("two formats of one frame differ:\n%s\n%s", a, b)
+	}
+}
+
+// ── AssertPainted (DEVDESK-976) ──────────────────────────────────────────────
+
+// paintBG is the background the AssertPainted tests paint with.
+const paintBG = "#102030"
+
+// onBG draws text on paintBG.
+func onBG(text string) string { return "\x1b[48;2;16;32;48m" + text + "\x1b[m" }
+
+// recorder is a testing.TB that records failures instead of failing the test.
+type recorder struct {
+	testing.TB
+	failures []string
+}
+
+func (r *recorder) Helper() {}
+func (r *recorder) Errorf(format string, args ...any) {
+	r.failures = append(r.failures, fmt.Sprintf(format, args...))
+}
+
+func TestAssertPaintedAcceptsAFullyPaintedFrame(t *testing.T) {
+	frame := onBG("abc") + "\n" + onBG("   ") + "\n" + onBG("世x")
+	r := &recorder{TB: t}
+	AssertPainted(r, frame, 3, 3, paintBG)
+	if len(r.failures) != 0 {
+		t.Fatalf("a painted 3x3 frame failed: %v", r.failures)
+	}
+}
+
+func TestAssertPaintedRejectsWhatIsNotPainted(t *testing.T) {
+	full := onBG("abc")
+	for name, tc := range map[string]struct {
+		frame         string
+		width, height int
+	}{
+		"a row that is too short":        {full + "\n" + onBG("ab"), 3, 2},
+		"a row that is too long":         {full + "\n" + onBG("abcd"), 3, 2},
+		"a bare cell":                    {full + "\n" + onBG("ab") + " ", 3, 2},
+		"a bare cell after a reset":      {full + "\n" + "\x1b[48;2;16;32;48mab\x1b[m ", 3, 2},
+		"a cell of another background":   {full + "\n" + onBG("ab") + "\x1b[48;2;1;2;3mc\x1b[m", 3, 2},
+		"a row too many":                 {full + "\n" + full + "\n" + full, 3, 2},
+		"a row too few":                  {full, 3, 2},
+		"a trailing newline (extra row)": {full + "\n" + full + "\n", 3, 2},
+		"an empty frame":                 {"", 3, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := &recorder{TB: t}
+			AssertPainted(r, tc.frame, tc.width, tc.height, paintBG)
+			if len(r.failures) == 0 {
+				t.Fatalf("AssertPainted accepted %q as %dx%d", ansi.Strip(tc.frame), tc.width, tc.height)
+			}
+		})
+	}
+}
+
+func TestAssertPaintedNamesTheBareCellAndItsRow(t *testing.T) {
+	frame := onBG("abc") + "\n" + onBG("hi") + " "
+	r := &recorder{TB: t}
+	AssertPainted(r, frame, 3, 2, paintBG)
+	if len(r.failures) != 1 {
+		t.Fatalf("failures = %v, want one", r.failures)
+	}
+	for _, want := range []string{"row 1", "col 2", "bare", `"hi "`} {
+		if !strings.Contains(r.failures[0], want) {
+			t.Errorf("failure %q does not mention %q", r.failures[0], want)
+		}
+	}
+}
+
+func TestAssertPaintedListsAtMostEightPositions(t *testing.T) {
+	var rows []string
+	for range 30 {
+		rows = append(rows, "abc") // every row bare
+	}
+	r := &recorder{TB: t}
+	AssertPainted(r, strings.Join(rows, "\n"), 3, 30, paintBG)
+	if len(r.failures) > 9 { // eight positions and one summary
+		t.Fatalf("%d failure lines, want at most 9: %v", len(r.failures), r.failures)
+	}
+	if len(r.failures) < 2 {
+		t.Fatalf("a frame of 30 bare rows reported %v", r.failures)
 	}
 }
