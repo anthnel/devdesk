@@ -109,11 +109,11 @@ func sameHostPorts(got, want []cluster.HostPort) bool {
 	})
 }
 
-// unmeasuredNoClusters is what the tool says when it has no cluster to list: NOT MEASURED (the
-// measurement of OC-58 has no run with zero cluster), taken from the tool's own source, where it
-// goes to stderr; the tests below feed it on stdout too, the worst case. The word of the tool is
+// measuredNoClusters is what the tool says when it has no cluster to list: MEASURED by the probe
+// of OC-58 (section 8: `No kind clusters found.` after the provider lines, exit 0), on stderr; the
+// tests below feed it on stdout too, the worst case. The word of the tool is
 // DATA here, a fixture, never a sentence DevDesk shows.
-const unmeasuredNoClusters = "No kind clusters found."
+const measuredNoClusters = "No kind clusters found."
 
 func TestParseClusterNames(t *testing.T) {
 	for _, tt := range []struct {
@@ -135,8 +135,8 @@ func TestParseClusterNames(t *testing.T) {
 		// a sentence of the tool, never a cluster.
 		{"the Podman preamble on stdout", measuredPodmanPreamble + "p\nq\n", []string{"p", "q"}},
 		{"the Podman preamble alone", measuredPodmanPreamble, nil},
-		{"a sentence alone", unmeasuredNoClusters + "\n", nil},
-		{"a sentence between names", "p\n" + unmeasuredNoClusters + "\nq\n", []string{"p", "q"}},
+		{"a sentence alone", measuredNoClusters + "\n", nil},
+		{"a sentence between names", "p\n" + measuredNoClusters + "\nq\n", []string{"p", "q"}},
 		{"a tab inside a line", "a\tb\n", nil},
 		{"names the tool accepts", "a.b\n1abc\nmy-cluster\nx\n", []string{"a.b", "1abc", "my-cluster", "x"}},
 	} {
@@ -298,8 +298,8 @@ func TestList(t *testing.T) {
 
 // A node the engine holds and the tool does not list is still listed (the union), and so is a
 // name the tool lists that has no node. Nothing at all is an empty list and no error. The output
-// of `get clusters` with no cluster is NOT MEASURED: it is taken here as an empty stdout (the
-// tool says "No kind clusters found." on stderr in its source; nothing here reads stderr for it).
+// of `get clusters` with no cluster is the sentence on STDERR with exit 0 (probe of OC-58, section 8:
+// measuredNoClusters); stdout is taken here as empty, and nothing here reads stderr for it.
 func TestListWithNoClusterAtAll(t *testing.T) {
 	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
 		fake := install(t, shape, append(engineReads(shape, nil), getClusters(shape, "")))
@@ -463,9 +463,9 @@ func TestListShowsNoPhantomClusterFromTheToolsOwnWords(t *testing.T) {
 			{"the preamble on stdout", measuredPodmanPreamble + "p\nq\n", "", []string{"p", "q"}},
 			{"the preamble on both streams", measuredPodmanPreamble + "p\nq\n", measuredPodmanPreamble, []string{"p", "q"}},
 			{"the preamble on stdout after a blank line", "\n" + measuredPodmanPreamble + "\np\n", "", []string{"p"}},
-			{"no cluster, said on stdout", unmeasuredNoClusters + "\n", "", nil},
-			{"no cluster, said on stderr", "", unmeasuredNoClusters + "\n", nil},
-			{"no cluster, with the preamble on stdout", measuredPodmanPreamble + unmeasuredNoClusters + "\n", "", nil},
+			{"no cluster, said on stdout", measuredNoClusters + "\n", "", nil},
+			{"no cluster, said on stderr", "", measuredNoClusters + "\n", nil},
+			{"no cluster, with the preamble on stdout", measuredPodmanPreamble + measuredNoClusters + "\n", "", nil},
 			{"a valid name stays", "my-cluster\n", "", []string{"my-cluster"}},
 		}
 		for _, c := range cases {

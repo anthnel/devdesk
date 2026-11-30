@@ -167,7 +167,7 @@ func TestDeleteOfAKubeconfigThatHoldsCredentials(t *testing.T) {
 
 			err := open(t, shape).Delete(context.Background(), w.name, w.path)
 
-			wantClass(t, err, cluster.ClassUnknown, cluster.OpDelete)
+			_ = wantClass(t, err, cluster.ClassUnknown, cluster.OpDelete)
 			if got := readFile(t, w.path); got != credentials {
 				t.Error("the kubeconfig was touched after a failure of the tool")
 			}

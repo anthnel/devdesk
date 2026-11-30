@@ -416,7 +416,7 @@ func TestDeleteRefusesAHomeUnderADirectoryOfAnotherUser(t *testing.T) {
 
 		err := open(t, shape).Delete(context.Background(), w.name, w.path)
 
-		wantClass(t, err, cluster.ClassKubeconfigUnsafe, cluster.OpDelete)
+		_ = wantClass(t, err, cluster.ClassKubeconfigUnsafe, cluster.OpDelete)
 		assertNeutral(t, err)
 		if n := len(fake.Invocations()); n != 0 {
 			t.Errorf("%d process(es) started, want none", n)

@@ -208,3 +208,14 @@ func podmanPreamble(shape engine.Shape) string {
 	}
 	return ""
 }
+
+// providerPreamble is what the tool writes first on every call when KIND_EXPERIMENTAL_PROVIDER is
+// set, and DevDesk always sets it (probe of OC-58, section 8): under Docker ONE line, under Podman
+// the two lines of podmanPreamble. The tests of Create (59b3b) put it before the text of the tool;
+// those of Delete keep their own, which is the Podman one only.
+func providerPreamble(shape engine.Shape) string {
+	if shape.Name == engine.Podman {
+		return measuredPodmanPreamble
+	}
+	return measuredDockerProviderLine
+}
