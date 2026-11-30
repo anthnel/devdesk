@@ -1,0 +1,46 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "e4be81349273",
+  "strategy": "manual-commit",
+  "branch": "feat/oci-62b-clusters-nodes",
+  "checkpoints_count": 9,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/e4/be81349273/0/metadata.json",
+      "transcript": "/e4/be81349273/0/full.jsonl",
+      "compact_transcript": "/e4/be81349273/0/transcript.jsonl",
+      "content_hash": "/e4/be81349273/0/content_hash.txt",
+      "prompt": "/e4/be81349273/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 62,
+    "cache_creation_tokens": 81930,
+    "cache_read_tokens": 19391185,
+    "output_tokens": 12260,
+    "api_call_count": 23,
+    "subagent_tokens": {
+      "input_tokens": 296,
+      "cache_creation_tokens": 1970233,
+      "cache_read_tokens": 43103274,
+      "output_tokens": 133157,
+      "api_call_count": 139
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 421,
+    "layers": {
+      "betterleaks": 137,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 160,
+      "credentialed_uri": 38,
+      "entropy": 68,
+      "key_context": 56,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
