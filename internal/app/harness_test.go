@@ -14,6 +14,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/anthnel/devdesk/internal/cluster"
 	"github.com/anthnel/devdesk/internal/command"
 	"github.com/anthnel/devdesk/internal/config"
 	"github.com/anthnel/devdesk/internal/credentials"
@@ -70,6 +71,10 @@ func TestMain(m *testing.M) {
 	detectTools = func(config.ScanTools) scan.Report {
 		return scan.Report{Tools: map[scan.ToolID]scan.ToolStatus{}}
 	}
+	// Never the machine's platform: a cluster-prerequisites request would read /proc to tell WSL
+	// from Linux, so the verdict, and the one Detect call, would depend on where the tests run
+	// (DEVDESK-877). The production value is kept in productionClusterPlatform.
+	clusterPlatform = func() cluster.Platform { return cluster.PlatformLinux }
 	// Never the host secret store: a test that forgets isolateHome meets this
 	// empty in-memory one instead of the keyring, git credential or session bus
 	// of the machine (DEVDESK-610).
