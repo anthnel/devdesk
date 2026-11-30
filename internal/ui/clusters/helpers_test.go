@@ -128,8 +128,7 @@ func newModel(t *testing.T) Model {
 // modelAtHome is newModel for a test that has set HOME itself (internal/testutil/canary.Home).
 func modelAtHome(t *testing.T) Model {
 	t.Helper()
-	testutil.FastTimers(t, &components.FooterMsgDuration)
-	return feed(t, New(config.Default()), testutil.Resize(120, 30))
+	return modelWithConfig(t, config.Default())
 }
 
 // newModelAt is newModel at a given size.
