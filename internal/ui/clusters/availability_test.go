@@ -99,9 +99,11 @@ func withEngineDown(unavailable error) func(t *testing.T) (Model, *clustertest.F
 }
 
 func TestCreateIsGreyedByTheSameComputationInHeaderAndHandler(t *testing.T) {
-	notOffered := cluster.ReasonCreateNotOffered
-	if notOffered != "Creating a cluster is not available yet" {
-		t.Fatalf("ReasonCreateNotOffered = %q: OC-63a replaces it, the view says it until then", notOffered)
+	// OC-63a2: nothing blocks and the backend creates, so N is available (the rows that said "not available
+	// yet" for a tool that did not answer, an untested version and a machine that is fine are in
+	// create_form_availability_test.go). The sentence stays for a backend that declares no creation.
+	if cluster.ReasonCreateNotOffered != "Creating a cluster is not available yet" {
+		t.Fatalf("ReasonCreateNotOffered = %q", cluster.ReasonCreateNotOffered)
 	}
 	unknownBackend := cluster.ValidateBackend("k3d")
 	if unknownBackend == nil {
@@ -124,9 +126,6 @@ func TestCreateIsGreyedByTheSameComputationInHeaderAndHandler(t *testing.T) {
 		{"a backend that is not linked", withPrereq(cluster.Assess(cluster.Facts{Platform: cluster.PlatformLinux, OpenErr: cluster.ErrBackendNotLinked})), cluster.ReasonNotLinked},
 		{"the Docker engine is down", withEngineDown(dockerUnreachable()), dockerSentence},
 		{"the Podman engine is down", withEngineDown(podmanUnreachable()), podmanSentence},
-		{"a tool that did not answer", withPrereq(prereqWithDetectError(cluster.NewError(cluster.ClassUnknown, cluster.OpDetect, cluster.Name{}, "", nil))), notOffered},
-		{"a version that was not tested", withPrereq(prereqWithVersion(untestedVersion)), notOffered},
-		{"everything is fine", withPrereq(prereqOK()), notOffered},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, fake := tc.build(t)
@@ -174,8 +173,8 @@ func TestTheEngineReasonLeavesWithTheEngineState(t *testing.T) {
 	m, _ = run(t, m, cmd)
 	m = feed(t, m, answerOf(fakeBackend(), prereqOK()))
 	m = feed(t, m, ClustersListedMsg{Seq: m.listSeq})
-	if got := m.createAvailability().Reason; got != cluster.ReasonCreateNotOffered {
-		t.Errorf("after a list that succeeds N says %q, want %q", got, cluster.ReasonCreateNotOffered)
+	if got := m.createAvailability(); !got.Enabled() {
+		t.Errorf("after a list that succeeds N says %q, want it available (OC-63a2)", got.Reason)
 	}
 }
 

@@ -405,7 +405,8 @@ func TestDeleteAndCopyAreGreyedInsideACluster(t *testing.T) {
 	}
 }
 
-// N does not depend on a row, so it is the same key with the same reason at both levels.
+// N does not depend on a row, so it is the same key with the same availability at both levels. OC-63a2 lights
+// it: inside a cluster it opens the form like at the top, and esc comes back to the nodes.
 func TestCreateKeepsItsAvailabilityAtBothLevels(t *testing.T) {
 	for name, p := range map[string]cluster.Prerequisites{"a tested version": prereqOK(), "an untested one": prereqWithVersion(untestedVersion)} {
 		t.Run(name, func(t *testing.T) {
@@ -415,12 +416,16 @@ func TestCreateKeepsItsAvailabilityAtBothLevels(t *testing.T) {
 			if got := in.availability().Create; got != top {
 				t.Errorf("N at the nodes level = %+v, at the clusters level = %+v: it does not depend on a row", got, top)
 			}
-			if !testutil.ShortcutDisabled(in.GetShortcuts(), "N") {
-				t.Error("N is not greyed at the nodes level")
+			if !top.Enabled() || !testutil.ShortcutEnabled(in.GetShortcuts(), "N") {
+				t.Errorf("N is greyed at the nodes level (reason %q): nothing blocks", top.Reason)
 			}
 			next, _ := press(t, in, "N")
-			if next.footer.Text() != top.Reason || next.footer.Level() != components.LevelWarning {
-				t.Errorf("N inside a cluster says %q at %v, want %q at Warn", next.footer.Text(), next.footer.Level(), top.Reason)
+			if next.form == nil {
+				t.Fatalf("N inside a cluster did not open the form (footer %q)", next.footer.Text())
+			}
+			back, _ := press(t, next, "esc")
+			if back.form != nil || back.level != levelNodes || back.openName != "dev" {
+				t.Errorf("esc after N inside a cluster: form open %v, level %v, cluster %q, want the nodes of dev again", back.form != nil, back.level, back.openName)
 			}
 		})
 	}

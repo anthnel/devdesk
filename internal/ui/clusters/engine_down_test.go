@@ -88,8 +88,8 @@ func TestAnEngineThatCannotBeAskedEmptiesTheTable(t *testing.T) {
 			if got := len(m.table.Items()); got != 2 {
 				t.Errorf("%d rows after the engine came back, want 2", got)
 			}
-			if got := m.createAvailability().Reason; got != cluster.ReasonCreateNotOffered {
-				t.Errorf("N says %q once the engine is back, want %q", got, cluster.ReasonCreateNotOffered)
+			if got := m.createAvailability(); !got.Enabled() {
+				t.Errorf("N says %q once the engine is back, want it available (OC-63a2)", got.Reason)
 			}
 		})
 	}
