@@ -417,7 +417,9 @@ func TestTheKubeconfigIsNeverShortened(t *testing.T) {
 	}
 }
 
-// R5: the content is at most 100 cells wide, each line is painted on the whole width.
+// R5: the content is at most 100 cells wide, each line is painted on the whole width: the width of the frame
+// the router gave, less the two cells of its borders (review finding 1: a line of the whole frame is wrapped
+// by the viewport).
 func TestTheContentIsAtMost100CellsWide(t *testing.T) {
 	p := profileNamed("wide", "control-plane")
 	p.Nodes[0].Image = "registry.example.com/" + strings.Repeat("team-", 20) + "node:1@sha256:" + strings.Repeat("a", 64)
@@ -427,8 +429,8 @@ func TestTheContentIsAtMost100CellsWide(t *testing.T) {
 	m, _ = press(t, m, "right")
 
 	for i, l := range strings.Split(m.Render(), "\n") {
-		if w := ansi.StringWidth(l); w != 200 {
-			t.Errorf("line %d is %d cells wide, want exactly 200: a line is painted on the whole width (Rule 115)", i, w)
+		if w := ansi.StringWidth(l); w != 198 {
+			t.Errorf("line %d is %d cells wide, want exactly 198 (200 less the two borders): a line is painted on the whole width (Rule 115)", i, w)
 		}
 	}
 	for i, l := range bodyOf(m) {
