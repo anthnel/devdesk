@@ -55,8 +55,8 @@ var migratedTables = map[command.ViewType][]string{
 	command.ViewNetdiag:      {"netdiag/ports"},
 	command.ViewAgentUsage:   {"agent-usage/agents"},
 	command.ViewContainers:   {"containers"},
-	// OC-62 (DEVDESK-879): the Clusters view, clusters level (the nodes level, 62b, adds "clusters/nodes").
-	command.ViewClusters: {"clusters"},
+	// OC-62 (DEVDESK-879): the Clusters view, both levels (the nodes level is OC-62b).
+	command.ViewClusters: {"clusters", "clusters/nodes"},
 }
 
 // exemptViews have no long-running operation to show per row (inventory:

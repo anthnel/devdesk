@@ -1714,14 +1714,15 @@ trail is a breadcrumb below the table (Rule 123). It goes through `theme.RenderT
 
 | | Columns |
 |---|---|
-| runs | activity indicator (untitled, `IconColumnWidth`), Kind, Label, Progress, State, Started |
+| runs | activity indicator (untitled, `IconColumnWidth`), Type, Label, Progress, State, Started |
 | targets | activity indicator, Target, State, Detail |
 
 **Column 0 is the activity indicator** (DEVDESK-142, Rule 125), built by
 `datatable.IndicatorColumn` over `components.RunIndicator` / `ItemIndicator`
 (`job_activity.go`): queued `◴`, running `●`/`○`, done `◉`, failed `⊗`,
 cancelled `⊘`, skipped `⊖`. It is the state, not the kind: a jobs list is
-scanned for the run that failed and the one still going. The Kind column
+scanned for the run that failed and the one still going. The Type column
+(titled `Kind` until OC-62b: a homonym of the cluster tool, guard G10 reads `internal/ui/jobsview`)
 carries the state in its `Search` so `/failed` and `/scan` both work while the
 glyph column stays out of the filter. The State word takes the dot's colour
 (`indicator.Style`), so the row has one colour source; `done` is neutral, not
@@ -1818,7 +1819,7 @@ closed it) and no exception to shrink:
 
 | List | Meaning |
 |---|---|
-| `migratedTables` | the view's tables are on the activity column (`:jobs`: `jobs/runs`, `jobs/targets`; ws: `ws`; `:sec`: `sec/inventory`; OCI: `oci/images`, `oci/networks`, `oci/volumes`, `oci/registries`, `oci/registry-browser`, `oci/registry-search` (6 tables for `:oci`; the guard also scans `browser_flow.go` and `browser_images.go`); explorer: `explorer/tree`, `explorer/clone-list`; templates: `templates`; netdiag: `netdiag/ports`; `:agent-usage`: `agent-usage/agents`; containers: `containers`; `:clusters`: `clusters`) |
+| `migratedTables` | the view's tables are on the activity column (`:jobs`: `jobs/runs`, `jobs/targets`; ws: `ws`; `:sec`: `sec/inventory`; OCI: `oci/images`, `oci/networks`, `oci/volumes`, `oci/registries`, `oci/registry-browser`, `oci/registry-search` (6 tables for `:oci`; the guard also scans `browser_flow.go` and `browser_images.go`); explorer: `explorer/tree`, `explorer/clone-list`; templates: `templates`; netdiag: `netdiag/ports`; `:agent-usage`: `agent-usage/agents`; containers: `containers`; `:clusters`: `clusters`, `clusters/nodes`) |
 | `exemptViews` | views with no activity to show (dashboard, status, git-auth, configuration, about, files, viewer), each with its reason |
 
 A view in neither list, or an exempt view that is also migrated, fails by name (`classificationProblems`, unit-tested on fictitious classifications). A migrated view
@@ -1829,7 +1830,7 @@ The netdiag view's `migratedSources` are two files only, `ports_model.go` and `p
 
 The `:agent-usage` view's `migratedSources` is the whole `ui/agentusageview/` package (no `tea.Tick` in it: `pollTickCmd` sleeps inside a `Cmd`), it reports `agent-usage/agents` from `ActivityTables()` and implements `WantsBlink()`; its footer seed (`seedAgentUsageFooter`) puts a transcript with a fresh line on disk and expects `indicator.Running`, without running the 2 s poll `Cmd`.
 
-The `:clusters` view's `migratedSources` is the whole `ui/clusters/` package (no `tea.Tick` in it: the list is read on entry and on `ctrl+r`, never on a timer); it reports `clusters` from `ActivityTables()` and implements `WantsBlink()`; its footer seed (`seedClustersFooter`) opens the view on a `clustertest.Fake` with one stopped cluster selected and expects `indicator.Skipped`, its loading seed (`seedClustersLoading`) the view before the router answered.
+The `:clusters` view's `migratedSources` is the whole `ui/clusters/` package (no `tea.Tick` in it: the list is read on entry and on `ctrl+r`, never on a timer); it reports `clusters` and `clusters/nodes` (the nodes level, OC-62b) from `ActivityTables()` and implements `WantsBlink()`; its footer seed (`seedClustersFooter`) opens the view on a `clustertest.Fake` with one stopped cluster selected and expects `indicator.Skipped`, its loading seed (`seedClustersLoading`) the view before the router answered.
 
 The templates view's `migratedSources` is the whole `ui/templates/` package; it reports `templates` from `ActivityTables()` and has a footer seed (a sync running on the selected row).
 

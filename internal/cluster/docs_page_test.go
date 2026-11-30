@@ -131,3 +131,16 @@ func TestTheClustersPageNamesTheToolAndTheTestedVersions(t *testing.T) {
 		}
 	}
 }
+
+// OC-62b (DEVDESK-879): the page says how to open the nodes of a cluster and what their columns mean.
+func TestTheClustersPageDescribesTheNodesLevel(t *testing.T) {
+	page := readFile(t, docsPage)
+	for _, want := range []string{"→", "`esc`", "Ports", "control-plane", "load-balancer"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the Clusters page does not describe the nodes level: %q is missing", want)
+		}
+	}
+	if strings.Contains(page, "opening the nodes of a cluster arrive") {
+		t.Error("the Clusters page still says opening the nodes of a cluster arrives in a later release")
+	}
+}

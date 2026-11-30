@@ -69,7 +69,7 @@ change the container engine in the configuration.
 
 Open it with `:clusters` or `:k8s` (there is no `:kind` command: it is an unknown command). It lists the local
 Kubernetes clusters the tool knows on the container engine in use, whether DevDesk created them or not. For now the
-view only lists: creating, deleting and opening the nodes of a cluster arrive in later releases.
+view only lists: creating and deleting a cluster arrive in later releases. Press `→` on a cluster to see its nodes (below), `esc` or `←` to go back.
 
 | Column | Meaning |
 |---|---|
@@ -81,6 +81,25 @@ view only lists: creating, deleting and opening the nodes of a cluster arrive in
 
 The header shows how many clusters are on screen, how many of them are running, and the path and version of the tool.
 The footer says how many nodes of the selected cluster run. `.` sorts, `/` filters by name, origin or state.
+
+### The nodes of a cluster
+
+`→` on a cluster opens its nodes, the containers that run it; it is greyed when no cluster is selected or the cluster
+has no node. The nodes come from the list already read, so opening a cluster reads nothing, and `esc` (or `←`) goes back
+with the cursor on that cluster. A breadcrumb under the table says where you are.
+
+| Column | Meaning |
+|---|---|
+| (first) | `⊖` when the node is stopped, the container icon when it runs |
+| Name | The name of the node's container |
+| Role | `control-plane` (runs the cluster's API), `worker` (runs workloads), `load-balancer` (stands in front of several control planes), or `-` for a node with no role DevDesk knows |
+| State | `running` or `stopped` |
+| Ports | The ports the node publishes on this machine, `127.0.0.1:41234/tcp`, `-` when it publishes none. Dropped first on a narrow terminal |
+| ID | The first 12 characters of the container's identifier. Dropped first on a narrow terminal |
+
+The nodes open sorted by name; `.` sorts by name, role or state and `/` filters by name, role or state. `D` and `Y` say
+to go back to the list first: they act on a cluster. If a new read finds that the open cluster is gone, the view goes
+back to the list and says so.
 
 The list is read when the view opens and on `ctrl+r` (ignored while a read is under way), which also detects the tool again: it is never read on a timer, so a
 cluster stopped from another view still shows as running until the next read. The keys `N` (create), `D` (delete) and `Y`

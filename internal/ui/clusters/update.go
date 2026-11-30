@@ -10,6 +10,7 @@ import (
 	"github.com/anthnel/devdesk/internal/cluster"
 	"github.com/anthnel/devdesk/internal/jobs"
 	"github.com/anthnel/devdesk/internal/shared"
+	"github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/keymap"
 )
 
@@ -59,7 +60,7 @@ func (m Model) handlePrerequisites(msg shared.ClusterPrerequisitesMsg) (tea.Mode
 		m.listSeq++
 		m.listing, m.settled = false, true
 		m.engineDown.Clear()
-		m.table.SetItems(nil)
+		m.clearRows()
 		return m, nil
 	}
 	read := m.startList()
@@ -83,13 +84,13 @@ func (m Model) handleListed(msg ClustersListedMsg) (tea.Model, tea.Cmd) {
 	case msg.Err == nil:
 		m.engineDown.Clear()
 		m.setRows(msg.Rows)
-		return m, nil
+		return m, m.syncNodes()
 	case errors.Is(msg.Err, context.Canceled):
 		return m, nil
 	}
 	log.Printf("ERROR [ui/clusters] list: %s", cluster.LogText(msg.Err))
 	if m.engineDown.Observe(msg.Err) {
-		m.table.SetItems(nil)
+		m.clearRows()
 		return m, nil
 	}
 	return m, m.footer.Error(cluster.UserMessage(msg.Err))
@@ -104,21 +105,21 @@ func (m *Model) setRows(rows []ClusterRow) {
 	}
 	m.table.SetItems(rows)
 	m.table.Remeasure()
-	if name == "" {
-		return
-	}
-	for i, row := range m.table.Visible() {
-		if row.Cluster.Name == name {
-			m.table.SetCursor(i)
-			return
-		}
-	}
+	followCursor(&m.table, name, func(r ClusterRow) string { return r.Cluster.Name })
+}
+
+// clearRows empties the list, and with it the nodes of the cluster that was open: nodes of a list that
+// is gone are not shown.
+func (m *Model) clearRows() {
+	m.table.SetItems(nil)
+	m.leaveNodes()
 }
 
 // handleFrameMsg takes the animation's frame: the blink phase of the table and of the footer dot,
 // read at render. No row is rebuilt and the router owns the chain, so no Cmd comes back.
 func (m Model) handleFrameMsg(msg jobs.FrameMsg) (tea.Model, tea.Cmd) {
 	m.table.SetBlinkPhase(msg.Blink)
+	m.nodeTable.SetBlinkPhase(msg.Blink)
 	m.footer.SetBlinkPhase(msg.Blink)
 	return m, nil
 }
@@ -127,17 +128,17 @@ func (m Model) handleFrameMsg(msg jobs.FrameMsg) (tea.Model, tea.Cmd) {
 // is dropped, never read as keys (Rule 111).
 func (m Model) handlePaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 	if m.InEditMode() {
-		return m, m.table.Update(msg)
+		return m.forwardToTable(msg)
 	}
 	return m, nil
 }
 
 // handleKeyMsg routes a key. The filter comes first (Rule 136): while it has the keyboard, every key
 // is text. `N`, `D` and `Y` are greyed for now and say why (Rule 130); OC-63a, OC-65 and OC-66 give
-// each its action.
+// each its action. → and ← (or esc) go down into the nodes of a cluster and back.
 func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.InEditMode() {
-		return m, m.table.Update(msg)
+		return m.forwardToTable(msg)
 	}
 	a := m.availability()
 	switch msg.String() {
@@ -147,15 +148,41 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.refuse(a.Delete)
 	case keymap.Copy:
 		return m.refuse(a.Copy)
+	case "right":
+		return m.openNodes()
+	case "left", "esc":
+		return m.closeNodes()
 	case "ctrl+r":
 		return m.handleRefresh()
 	case ".":
-		m.table.CycleSort()
-		return m, nil
+		return m.cycleSort()
 	case "/":
-		return m, m.table.FilterBar().ActivateSearch()
+		cmd := m.filterBar().ActivateSearch() // the bar lives in m: activate it before m is returned
+		return m, cmd
+	}
+	return m.forwardToTable(msg)
+}
+
+// forwardToTable hands a message to the table of the level on screen.
+func (m Model) forwardToTable(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if m.level == levelNodes {
+		return m, m.nodeTable.Update(msg)
 	}
 	return m, m.table.Update(msg)
+}
+
+// cycleSort moves the table of the level on to its next sortable column. It reads the same availability
+// the header does (Rule 130).
+func (m Model) cycleSort() (tea.Model, tea.Cmd) {
+	if sort := m.availability().Sort; !sort.Enabled() {
+		return m.refuse(sort)
+	}
+	if m.level == levelNodes {
+		m.nodeTable.CycleSort()
+	} else {
+		m.table.CycleSort()
+	}
+	return m, nil
 }
 
 // handleRefresh detects the tool again and reads the list again, unless a read is already in flight:
@@ -167,12 +194,23 @@ func (m Model) handleRefresh() (tea.Model, tea.Cmd) {
 	return m, requestPrerequisites(true)
 }
 
-// InEditMode tells the router the filter has the keyboard (app.FormView).
-func (m Model) InEditMode() bool { return m.table.InEditMode() }
+// filterBar is the filter bar of the level on screen: each level has its own (Rule 136). It points into
+// the model, so it has a pointer receiver: a copy of the model would hand out a bar nobody keeps.
+func (m *Model) filterBar() *components.FilterBar {
+	if m.level == levelNodes {
+		return m.nodeTable.FilterBar()
+	}
+	return m.table.FilterBar()
+}
 
-// resize lays the table out. The footer's lines are asked of the router by GetFooterHeight, so they
-// are not taken off the table here.
+// InEditMode tells the router the filter has the keyboard (app.FormView).
+func (m Model) InEditMode() bool { return m.filterBar().InEditMode() }
+
+// resize lays both tables out, the nodes' too while they are closed, so opening a cluster never shows
+// a table sized for another window. The footer's lines are asked of the router by GetFooterHeight, so
+// they are not taken off the tables here.
 func (m *Model) resize(width, height int) {
 	m.width, m.height = width, height
 	m.table.Resize(width, max(height-1, 1))
+	m.nodeTable.Resize(width, max(height-1, 1))
 }

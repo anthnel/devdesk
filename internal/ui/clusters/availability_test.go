@@ -26,6 +26,8 @@ func TestTheShortcutsAreTheDocumentedOnes(t *testing.T) {
 	}
 	want := []entry{
 		{"N", "Create"}, {"D", "Delete"}, {"Y", "Copy export"},
+		// OC-62b: the drill goes after Y, the same list at both levels.
+		{"→", "Open nodes"}, {"esc", "Go back"},
 		{".", "Sort"}, {"/", "Filter"}, {"ctrl+r", "Refresh"}, {"?", "Help"},
 	}
 	if !slices.Equal(got, want) {

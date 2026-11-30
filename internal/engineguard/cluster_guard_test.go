@@ -78,13 +78,15 @@ type vocabularyScope struct {
 // vocabularyScopes is the declared list of packages whose texts are the user's. A story that
 // creates texts adds its package here: internal/config/kubernetes.go (OC-60a, one file: the rest
 // of internal/config carries the yaml tag `kind` of the registries) and internal/ui/clusters
-// (OC-62a, Required since the view exists).
+// (OC-62a, Required since the view exists) and internal/ui/jobsview (OC-62b, the `Kind` column of :jobs
+// is titled `Type`).
 var vocabularyScopes = []vocabularyScope{
 	{Path: "internal/cluster", Required: true, Story: "OC-59a"},              // clustertest included
 	{Path: "internal/command", Required: true, Story: "OC-59a"},              // the aliases of the view (OC-62 adds :clusters, :k8s)
 	{Path: "internal/jobs", Required: true, Story: "OC-59a"},                 // the words of a cluster run (OC-63a adds a kind of run)
 	{Path: "internal/config/kubernetes.go", Required: true, Story: "OC-60a"}, // one file: the rest of internal/config carries the yaml tag `kind` of the registries
 	{Path: "internal/ui/clusters", Required: true, Story: "OC-62"},           // the view exists since OC-62a (DEVDESK-879)
+	{Path: "internal/ui/jobsview", Required: true, Story: "OC-62"},           // OC-62b: its column is `Type` since it was `Kind`, a homonym of the tool's name
 }
 
 // vocabularyException is a function that spells the word in a text, and why it may.
@@ -562,6 +564,40 @@ func f() string { return "Create a kind cluster" }
 	}
 }
 
+// OC-62b: :jobs is in the perimeter. A text of internal/ui/jobsview that holds the word is a site; the
+// guard no longer lets its column be titled Kind (a homonym of the tool's name once a cluster has jobs).
+func TestJobsViewIsInThePerimeter(t *testing.T) {
+	const src = `package p
+
+func title() string { return "Kind" }
+
+func help() string { return "Filter by kind, state, label or target" }
+
+func fine() string { return "Type" }
+
+func stopRefusal(kind string) string { return "A " + kind + " cannot be stopped" } // a variable, not seen
+`
+	sites, err := scanVocabulary("internal/ui/jobsview/model.go", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var funcs []string
+	for _, s := range sites {
+		funcs = append(funcs, s.Func)
+	}
+	if want := []string{"title", "help"}; !slices.Equal(funcs, want) {
+		t.Errorf("the sites of internal/ui/jobsview are in %q, want %q", funcs, want)
+	}
+	if test, err := scanVocabulary("internal/ui/jobsview/model_test.go", []byte(src)); err != nil || len(test) != 0 {
+		t.Errorf("a test file of the package is read: %v, %v", test, err)
+	}
+	for _, s := range vocabularyScopes {
+		if s.Path == "internal/ui/jobsview" && !s.Required {
+			t.Error("internal/ui/jobsview exists: its scope is Required")
+		}
+	}
+}
+
 // A source outside the declared packages is not read: internal/kind is the one place that is
 // meant to name the tool, and the other packages are not in the perimeter (their story adds them).
 func TestVocabularyOutOfScopeIsNotRead(t *testing.T) {
@@ -574,8 +610,9 @@ func f() string { return "kind" }
 		"internal/kind/runner.go",
 		"internal/docker/x.go",
 		"internal/config/x.go",
-		"internal/ui/jobsview/x.go", // starts like internal/jobs, is not below it
-		"internal/clusterx/x.go",    // starts like internal/cluster, is not below it
+		"internal/ui/jobsviewx/x.go", // starts like internal/ui/jobsview, is not below it
+		"internal/jobsview/x.go",     // starts like internal/jobs, is not below it
+		"internal/clusterx/x.go",     // starts like internal/cluster, is not below it
 		"internal/ui/clustersx/x.go",
 		"internal/mcp/x.go",
 		"main.go",

@@ -14,6 +14,13 @@ const (
 	reasonNoCluster    = "No cluster selected"
 	reasonDeleteNotYet = "Deleting a cluster is not available yet"
 	reasonCopyNotYet   = "Copying the KUBECONFIG export is not available yet"
+
+	// The drill (OC-62b): → needs a cluster that has nodes, esc and ← need to be inside one, and D and Y
+	// act on a cluster, so inside one they say to go back first.
+	reasonNoNodes       = "This cluster has no node"
+	reasonInsideCluster = "Already inside a cluster"
+	reasonTopLevel      = "Already at the top level"
+	reasonGoBack        = "Go back to the list of clusters first"
 )
 
 // msgReading is what ctrl+r says while a read is in flight (Info: nothing failed, nothing was refused).
@@ -21,9 +28,14 @@ const msgReading = "Already reading the clusters"
 
 // availability is what the state of the view and the selected row permit, computed once and read by
 // both halves of the view: one field per key, an empty reason meaning available, so the greying and the
-// refusal cannot disagree.
+// refusal cannot disagree. The keys are the same at both levels and only the greying changes (Rule 130).
 type availability struct {
 	Create, Delete, Copy shortcut.Availability
+	// Open and Close are the drill: → opens the nodes of the selected cluster, esc goes back.
+	Open, Close shortcut.Availability
+	// Sort is always available: both tables sort. It is a field so the header and the handler read it
+	// the same way as the others.
+	Sort shortcut.Availability
 }
 
 func (m Model) availability() availability {
@@ -31,7 +43,34 @@ func (m Model) availability() availability {
 		Create: m.createAvailability(),
 		Delete: m.rowAvailability(reasonDeleteNotYet),
 		Copy:   m.rowAvailability(reasonCopyNotYet),
+		Open:   m.openAvailability(),
+		Close:  m.closeAvailability(),
 	}
+}
+
+// openAvailability is the one computation of →: inside a cluster there is nothing under a node, then a
+// row is needed, and a cluster the tool lists with no node has none to show.
+func (m Model) openAvailability() shortcut.Availability {
+	if m.level == levelNodes {
+		return shortcut.Unavailable(reasonInsideCluster)
+	}
+	row, ok := m.table.Selected()
+	switch {
+	case !ok:
+		return shortcut.Unavailable(reasonNoCluster)
+	case len(row.Cluster.Nodes) == 0:
+		return shortcut.Unavailable(reasonNoNodes)
+	}
+	return shortcut.Availability{}
+}
+
+// closeAvailability is the one computation of esc. At the top level there is nowhere to go, and the
+// key says nothing when pressed: it is greyed, which says it before.
+func (m Model) closeAvailability() shortcut.Availability {
+	if m.level == levelClusters {
+		return shortcut.Unavailable(reasonTopLevel)
+	}
+	return shortcut.Availability{}
 }
 
 // createAvailability is the one computation of `N`: the reason the prerequisites, or the engine, give;
@@ -44,9 +83,12 @@ func (m Model) createAvailability() shortcut.Availability {
 	return shortcut.Unavailable(cluster.ReasonCreateNotOffered)
 }
 
-// rowAvailability is the greying of a key that acts on the selected cluster: a row first, then the
-// reason the action is not there yet (OC-65 and OC-66 replace it).
+// rowAvailability is the greying of a key that acts on the selected cluster: not inside one, then a row,
+// then the reason the action is not there yet (OC-65 and OC-66 replace it).
 func (m Model) rowAvailability(notYet string) shortcut.Availability {
+	if m.level == levelNodes {
+		return shortcut.Unavailable(reasonGoBack)
+	}
 	if _, ok := m.table.Selected(); !ok {
 		return shortcut.Unavailable(reasonNoCluster)
 	}

@@ -34,10 +34,10 @@ func restStyle(ClusterRow) lipgloss.Style { return theme.IconStyle(theme.IconRol
 // stateStyle gives the State word the colour of the glyph, so a row has one colour source.
 func stateStyle(r ClusterRow) lipgloss.Style { return indicator.Style(observedCluster(r)) }
 
-// ActivityTables returns the read-only face of the view's table, keyed by the name the
-// activity-column guard (internal/app) knows it by.
+// ActivityTables returns the read-only face of the view's tables, keyed by the name the
+// activity-column guard (internal/app) knows them by.
 func (m Model) ActivityTables() map[string]datatable.ActivityTable {
-	return map[string]datatable.ActivityTable{"clusters": &m.table}
+	return map[string]datatable.ActivityTable{"clusters": &m.table, "clusters/nodes": &m.nodeTable}
 }
 
 // WantsBlink is the router's BlinkingView hook: true while the footer shows the loading dot.

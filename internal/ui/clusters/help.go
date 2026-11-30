@@ -14,8 +14,17 @@ var clustersLegend = []indicator.LegendEntry{
 	{State: indicator.Unknown, Label: "no node found"},
 }
 
+// nodesLegend is the legend at the nodes level: a node runs, or it is stopped.
+var nodesLegend = []indicator.LegendEntry{
+	{State: indicator.Skipped, Label: "stopped"},
+}
+
 // GetHelpContent returns the help for `?` (Rule 114). It cites only keys the view acts on.
 func (m Model) GetHelpContent() help.Content {
+	legend := clustersLegend
+	if m.level == levelNodes {
+		legend = nodesLegend
+	}
 	return help.Content{
 		Title: "Clusters",
 		Description: "The local Kubernetes clusters the cluster tool knows on the container engine in use, whether DevDesk created them or not, with the state of their nodes. " +
@@ -25,8 +34,10 @@ func (m Model) GetHelpContent() help.Content {
 			{Key: keymap.New, Description: "Create a cluster. Not available yet: the key is greyed and the footer says why"},
 			{Key: keymap.Delete, Description: "Delete the selected cluster. Not available yet: greyed with a row, and with no row it says no cluster is selected"},
 			{Key: keymap.Copy, Description: "Copy the export line of the selected cluster's kubeconfig. Not available yet, with the same greying as delete"},
+			{Key: "→", Description: "Open the nodes of the selected cluster. Greyed when no cluster is selected or the cluster has no node; the nodes come from the list already read, nothing is read again"},
+			{Key: "esc", Description: "Go back from the nodes to the list of clusters, the cursor on that cluster. Greyed at the list"},
 			{Key: ".", Description: "Cycle the sort column. Each press toggles asc/desc, then moves to the next column"},
-			{Key: "/", Description: "Filter by name, origin or state"},
+			{Key: "/", Description: "Filter by name, origin or state; inside a cluster, by name, role or state"},
 			{Key: "ctrl+r", Description: "Detect the cluster tool again and read the list"},
 			{Key: "↑/↓", Description: "Move the selection"},
 			{Key: keymap.CommandMode, Description: "Open command mode"},
@@ -42,7 +53,17 @@ func (m Model) GetHelpContent() help.Content {
 					"Nodes: the nodes that run over the nodes the cluster has.\n" +
 					"State: running (every node runs), stopped (none does) or partial (some do). A cluster the tool lists with no node is partial, with its own glyph.",
 			},
-			indicator.Legend(clustersLegend...),
+			{
+				Title: "Nodes",
+				Body: "Press → on a cluster to list its nodes, the containers that run it. The list is the one already read, so opening a cluster reads nothing; ctrl+r reads it again.\n" +
+					"Name: the container's name.\n" +
+					"Role: control-plane (runs the cluster's API), worker (runs workloads), load-balancer (stands in front of several control planes), or a dash for a node with no role known to DevDesk.\n" +
+					"State: running or stopped.\n" +
+					"Ports: the ports the node publishes on this machine, address, port and protocol; a dash when it publishes none. Dropped first when the terminal is narrow.\n" +
+					"ID: the first 12 characters of the container's identifier. Dropped first when the terminal is narrow.\n" +
+					"The order of the nodes follows the sort column, Name by default. If a read finds that the cluster is gone, the view goes back to the list and says so.",
+			},
+			indicator.Legend(legend...),
 			{
 				Title: "Where the list comes from",
 				Body: "The cluster tool and the labels of the containers on the engine named by app.container_engine, nothing else. " +

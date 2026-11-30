@@ -18,8 +18,15 @@ import (
 // maxNameCells cuts a cluster name in the footer line, so a long one leaves room for the count.
 const maxNameCells = 40
 
-// GetTitle names the view.
-func (m Model) GetTitle() string { return theme.IconKubernetes + " Clusters" }
+// GetTitle names the view, and the cluster when its nodes are open. The name is untrusted and is cut to
+// maxNameCells, so a long one never widens the title line of the frame (Rule 116).
+func (m Model) GetTitle() string {
+	title := theme.IconKubernetes + " Clusters"
+	if m.level == levelNodes {
+		title += " " + theme.IconChevronRight + " " + theme.TruncateWidth(components.Printable(m.openName), maxNameCells)
+	}
+	return title
+}
 
 // GetIcon returns the view icon. The title carries it, as everywhere else.
 func (m Model) GetIcon() string { return "" }
@@ -51,32 +58,50 @@ func (m Model) GetHeaderInfo(_ string) []shortcut.HeaderInfo {
 }
 
 // GetShortcuts returns the header's shortcut column (Rules 130, 137, 138). The list is the same in
-// every state; only the greying changes.
+// every state and at both levels; only the greying changes.
 func (m Model) GetShortcuts() shortcut.Shortcuts {
 	a := m.availability()
 	return []shortcut.Shortcut{
 		{Key: keymap.New, Description: "Create", Disabled: !a.Create.Enabled()},
 		{Key: keymap.Delete, Description: "Delete", Disabled: !a.Delete.Enabled()},
 		{Key: keymap.Copy, Description: "Copy export", Disabled: !a.Copy.Enabled()},
-		{Key: ".", Description: "Sort"},
+		{Key: "→", Description: "Open nodes", Disabled: !a.Open.Enabled()},
+		{Key: "esc", Description: "Go back", Disabled: !a.Close.Enabled()},
+		{Key: ".", Description: "Sort", Disabled: !a.Sort.Enabled()},
 		{Key: "/", Description: "Filter"},
 		{Key: "ctrl+r", Description: "Refresh"},
 		{Key: "?", Description: "Help"},
 	}
 }
 
-// GetFooterHeight budgets the footer (Rules 124, 136): the blank line, the message line, and the
-// filter bar when it is visible.
-func (m Model) GetFooterHeight() int { return 2 + m.table.FilterBar().ExtraHeight() }
+// GetFooterHeight budgets the footer (Rules 124, 136): the blank line, the message line, the filter bar
+// of the level when it is visible, and the breadcrumb inside a cluster (Rule 123).
+func (m Model) GetFooterHeight() int {
+	height := 2 + m.filterBar().ExtraHeight()
+	if m.level == levelNodes {
+		height++
+	}
+	return height
+}
 
-// RenderFooter renders the lines below the viewport (Rule 124).
+// RenderFooter renders the lines below the viewport (Rule 124): the breadcrumb under the table, the
+// filter bar, the blank line and the message.
 func (m Model) RenderFooter(width int) string {
 	var parts []string
-	if bar := m.table.FilterBar(); bar.IsVisible() {
+	if m.level == levelNodes {
+		parts = append(parts, m.renderBreadcrumb(width))
+	}
+	if bar := m.filterBar(); bar.IsVisible() {
 		parts = append(parts, bar.View())
 	}
 	parts = append(parts, theme.EmptyLineBg(width), m.footer.View(width, m.status()))
 	return strings.Join(parts, "\n")
+}
+
+// renderBreadcrumb is the trail under the table inside a cluster: Clusters, then the cluster. It is not
+// navigable and the name is untrusted text.
+func (m Model) renderBreadcrumb(width int) string {
+	return theme.RenderTrail([]theme.TabItem{{Label: "Clusters"}, {Label: components.Printable(m.openName)}}, width)
 }
 
 // status is the derived line of the footer, with no timer (Rule 128). In this order: the load of an
@@ -97,8 +122,8 @@ func (m Model) status() components.Status {
 	if notice.Level == cluster.NoticeError {
 		return components.Status{Text: notice.Text, Level: components.LevelError}
 	}
-	if row, ok := m.table.Selected(); ok {
-		return components.Status{Detail: components.RowDetail{Glyph: indicator.Glyph(observedCluster(row), true), Lead: m.rowLine()}}
+	if glyph, ok := m.selectedGlyph(); ok {
+		return components.Status{Detail: components.RowDetail{Glyph: glyph, Lead: m.rowLine()}}
 	}
 	if notice.Level == cluster.NoticeInfo {
 		return components.Status{Text: notice.Text}
@@ -106,9 +131,24 @@ func (m Model) status() components.Status {
 	return components.Status{}
 }
 
-// rowLine is what the footer says of the selected cluster: its name and how many of its nodes run.
-// The name is untrusted text and is cut, so a long one leaves room for the count.
+// selectedGlyph is the activity mark of the selected row of the level on screen, and whether there is a
+// row: the footer carries it so a stopped one reads without its row in sight.
+func (m Model) selectedGlyph() (string, bool) {
+	if m.level == levelNodes {
+		row, ok := m.nodeTable.Selected()
+		return indicator.Glyph(observedNode(row), true), ok
+	}
+	row, ok := m.table.Selected()
+	return indicator.Glyph(observedCluster(row), true), ok
+}
+
+// rowLine is what the footer says of the selected row: of a cluster, its name and how many of its nodes
+// run; of a node, its name, its role and whether it runs. The name is untrusted text and is cut, so a
+// long one leaves room for the rest.
 func (m Model) rowLine() string {
+	if m.level == levelNodes {
+		return m.nodeLine()
+	}
 	row, ok := m.table.Selected()
 	if !ok {
 		return ""
@@ -127,6 +167,11 @@ func (m Model) rowLine() string {
 // View is the Bubble Tea v2 face of Render: the content only.
 func (m Model) View() tea.View { return tea.NewView(m.Render()) }
 
-// Render renders the table, always (Rule 139): loading, a verdict that blocks, an engine that is down
-// and a filter with no match are the footer's and the header's to say, never the body's.
-func (m Model) Render() string { return m.table.View() }
+// Render renders the table of the level, always (Rule 139): loading, a verdict that blocks, an engine
+// that is down and a filter with no match are the footer's and the header's to say, never the body's.
+func (m Model) Render() string {
+	if m.level == levelNodes {
+		return m.nodeTable.View()
+	}
+	return m.table.View()
+}

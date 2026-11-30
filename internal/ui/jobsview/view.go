@@ -169,7 +169,7 @@ func (m Model) GetHelpContent() help.Content {
 			{Key: "→", Description: "Open the selected run and list its targets"},
 			{Key: "esc", Description: "Go back to the list of runs"},
 			{Key: ".", Description: "Cycle the sort column (runs only). Each press toggles asc/desc, then moves to the next column"},
-			{Key: "/", Description: "Filter by kind, state, label or target"},
+			{Key: "/", Description: "Filter by type, state, label or target"},
 			{Key: "↑/↓", Description: "Move the selection"},
 			{Key: "ctrl+p", Description: "Open command mode"},
 			{Key: "?", Description: "Show this help"},
@@ -178,7 +178,7 @@ func (m Model) GetHelpContent() help.Content {
 			{
 				Title: "Runs",
 				Body: "Activity (first, untitled): the run's state as a dot — see the legend below.\n" +
-					"Kind: what the run does — scan, sync, clone, pull, create, delete, index (the forge listing the explorer and its g read, refreshed when a session opens).\n" +
+					"Type: what the run does — scan, sync, clone, pull, create, delete, index (the forge listing the explorer and its g read, refreshed when a session opens).\n" +
 					"Label: what the batch was launched on — the directory, the registry, the repository.\n" +
 					"Progress: targets settled over targets held. A target that was skipped or that failed has settled: progress reports on what is left to wait for, not on what succeeded.\n" +
 					"State: queued, running, done, failed or cancelled. A run is failed as soon as one of its targets is, and cancelled beats failed — a run stopped on purpose reads cancelled even though its targets failed because of it.\n" +
@@ -200,7 +200,7 @@ func (m Model) GetHelpContent() help.Content {
 			},
 			{
 				Title: "Stopping work",
-				Body: "'" + keymap.Kill + "' on a run stops its queue: nothing further starts, whatever the kind. Targets still waiting are marked skipped, and the ones already running report their own outcome when they get there — a run that was stopped reads 'cancelled' rather than 'done', which is the distinction the list exists to keep.\n\n" +
+				Body: "'" + keymap.Kill + "' on a run stops its queue: nothing further starts, whatever its type. Targets still waiting are marked skipped, and the ones already running report their own outcome when they get there — a run that was stopped reads 'cancelled' rather than 'done', which is the distinction the list exists to keep.\n\n" +
 					"'" + keymap.Kill + "' on a single target is offered only where cutting the work leaves nothing behind: a scan and an image pull can be cut, a clone cannot — a half-written repository on disk is worse than one that finished. A sync waits out the fetch in flight, and a delete is never cut at all.\n\n" +
 					"The key is greyed when there is nothing to stop, and pressing it then says why in the footer rather than doing nothing.",
 			},
