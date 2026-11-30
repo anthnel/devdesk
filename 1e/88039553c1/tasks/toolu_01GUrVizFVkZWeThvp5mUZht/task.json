@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01GUrVizFVkZWeThvp5mUZht",
+  "agent_id": "ad4a0b9d1fda8ead9",
+  "subagent_type": "project-coder",
+  "task_description": "Code vert OC-60b profil par défaut",
+  "token_usage": {
+    "input_tokens": 40,
+    "cache_creation_tokens": 99759,
+    "cache_read_tokens": 1486694,
+    "output_tokens": 11407,
+    "api_call_count": 19
+  },
+  "started_at": "2026-11-30T16:37:12.132617022+01:00",
+  "completed_at": "2026-11-30T16:40:52.421407526+01:00"
+}
