@@ -18,8 +18,9 @@ import (
 // door to another file.
 //
 // The model: the directory is not writable by another uid (a directory others can write in is
-// refused, so no one else can swap the file or its directory), and no mode is changed through a
-// path. What remains open, and is accepted (plan D29): the same uid replacing the file between the
+// refused, so no one else can swap the file or its directory), neither is any parent of it up to
+// the root (checkAncestors: the rule of OpenSSH's StrictModes, on the resolved path), and no mode
+// is changed through a path. What remains open, and is accepted (plan D29): the same uid replacing the file between the
 // judgement and the tool, or between the tool and the removal. The removal re-reads the type with
 // an lstat and unlinks a name (a link is never removed, a directory is refused), so such a swap
 // costs a residue file left behind. An unlinkat on a held directory descriptor would close the
@@ -31,12 +32,23 @@ type fileState int
 const (
 	// fileAbsent: nothing at the path (a cluster that was never created, or already deleted).
 	fileAbsent fileState = iota
-	// fileResidue: a regular file of the user, of mode exactly 0600: what the tool leaves.
+	// fileResidue: a regular file of the user, of mode exactly 0600 with one name, no larger than
+	// residueMaxBytes: what the tool leaves.
 	fileResidue
+	// fileCredentials: the same, larger than residueMaxBytes. A kubeconfig that holds a cluster
+	// carries a certificate in base64, over 1 KiB, so the size tells it from the residue without
+	// reading the file. It is the kubeconfig of a cluster that is alive (on the other engine) or
+	// was deleted outside DevDesk: a deletion removes it like the residue, a creation never
+	// replaces it.
+	fileCredentials
 	// fileUnsafe: anything else (a link, a directory, a special file, another mode, another
 	// owner, an owner that cannot be read). It is a state, not an error: the caller refuses.
 	fileUnsafe
 )
+
+// residueMaxBytes is the largest file taken for the residue of the tool: the emptied file it keeps
+// after a deletion is 28 bytes (OC-58 section 5).
+const residueMaxBytes = 64
 
 // errUnsupportedFiles is the answer of the file layer on a platform that has no owner to read
 // (kubeconfig_other.go); it is never returned where fileChecksSupported is true.
@@ -81,14 +93,50 @@ func othersCanWrite(info fs.FileInfo) bool {
 	return !known || !ok || group != mine
 }
 
-// prepareKubeDir makes sure the directory of the dedicated file exists and is the user's alone to
-// write in. A missing one is created 0700 whatever the umask (createPrivateDir: the tool would
-// create it 0755, and the directory holds kubeconfigs). An existing one is left exactly as it is
-// (no chmod, its other files untouched) when it is a directory of the current user, or a link that
-// resolves to one (~/.kube into dotfiles is common; the link is kept, nothing is written through
-// it), and no one else can write in it (othersCanWrite). A regular file, a link to a file or to
-// nothing, a directory of another user or one others can write in is ClassKubeconfigUnsafe, never
-// replaced and never changed.
+// ownedByUserOrRoot reports an owner that is known and is the current user or root: root owns
+// /, /home and /tmp, and the user owns what is under the home.
+func ownedByUserOrRoot(info fs.FileInfo) bool {
+	owner, known := ownerOf(info)
+	user, ok := currentUser()
+	return known && (owner == 0 || (ok && owner == user))
+}
+
+// checkAncestors judges every parent of p, from its own parent up to the root, as OpenSSH's
+// StrictModes does: a parent that is a link is refused (p is a resolved path, so a link there
+// appeared after it was resolved), a parent that belongs to neither root nor the user is refused,
+// and a parent that someone else may write in (othersCanWrite) must carry the sticky bit, so that
+// /tmp stays acceptable and /home with a loose mode does not. Anyone who can rename a parent can
+// put a directory of their own in place of ~/.kube between the check and the write of the tool.
+// The reasons go to the log only. Nothing is created, changed or started.
+func checkAncestors(p string) error {
+	for a := filepath.Dir(p); ; a = filepath.Dir(a) {
+		info, err := os.Lstat(a)
+		switch {
+		case err != nil:
+			return fileFailure(err)
+		case info.Mode()&fs.ModeSymlink != 0:
+			return unsafeFile("a parent of the kubeconfig directory changed while it was checked")
+		case !ownedByUserOrRoot(info):
+			return unsafeFile("a parent of the kubeconfig directory belongs to another user")
+		case othersCanWrite(info) && info.Mode()&fs.ModeSticky == 0:
+			return unsafeFile("a parent of the kubeconfig directory can be changed by another user")
+		}
+		if filepath.Dir(a) == a {
+			return nil
+		}
+	}
+}
+
+// prepareKubeDir makes sure the directory of the dedicated file exists and that it, and every
+// parent of it, is the user's alone to write in. A missing one is created 0700 whatever the umask
+// (createPrivateDir: the tool would create it 0755, and the directory holds kubeconfigs) once the
+// parents of the place it will have are judged. An existing one is left exactly as it is (no
+// chmod, its other files untouched) when its resolved path is a directory of the current user, or
+// a link that resolves to one (~/.kube into dotfiles is common; the link is kept, nothing is
+// written through it), no one else can write in it (othersCanWrite), and the parents of the
+// resolved path pass checkAncestors. A regular file, a link to a file or to nothing, a directory
+// of another user, one others can write in or under a parent that does not pass is
+// ClassKubeconfigUnsafe, never replaced and never changed.
 func prepareKubeDir(kubeconfig string) error {
 	if !fileChecksSupported {
 		return fileFailure(errUnsupportedFiles)
@@ -97,9 +145,17 @@ func prepareKubeDir(kubeconfig string) error {
 	info, err := os.Lstat(dir)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
+		// The home is resolved, so a link above ~/.kube is judged by what it reaches.
+		home, err := filepath.EvalSymlinks(filepath.Dir(dir))
+		if err != nil {
+			return unsafeFile("the directory of the kubeconfig cannot be resolved")
+		}
+		if err := checkAncestors(filepath.Join(home, filepath.Base(dir))); err != nil {
+			return err
+		}
 		// A concurrent creation makes Mkdir fail with ErrExist: refuse rather than judge a directory
 		// that was not read.
-		err := createPrivateDir(dir)
+		err = createPrivateDir(dir)
 		var classified *cluster.Error
 		if errors.As(err, &classified) {
 			return err
@@ -108,11 +164,15 @@ func prepareKubeDir(kubeconfig string) error {
 	case err != nil:
 		return fileFailure(err)
 	}
-	if info.Mode()&fs.ModeSymlink != 0 {
-		// The one place a link is followed, on purpose and for a directory only: what it reaches is
-		// judged below, and nothing is written through it.
-		if info, err = os.Stat(dir); err != nil {
-			return unsafeFile("the directory of the kubeconfig is a link that does not reach a directory")
+	// The one place a link is followed, on purpose and for a directory only: what it reaches is
+	// judged below, and nothing is written through it.
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return unsafeFile("the directory of the kubeconfig cannot be resolved")
+	}
+	if resolved != dir {
+		if info, err = os.Lstat(resolved); err != nil {
+			return unsafeFile("the directory of the kubeconfig cannot be resolved")
 		}
 	}
 	if !info.IsDir() {
@@ -124,11 +184,13 @@ func prepareKubeDir(kubeconfig string) error {
 	if othersCanWrite(info) {
 		return unsafeFile("the directory of the kubeconfig can be written to by others")
 	}
-	return nil
+	return checkAncestors(resolved)
 }
 
 // inspectDedicated judges the dedicated file with an lstat. An absent file is fileAbsent; a
-// regular file of the user with the mode 0600 exactly is fileResidue; everything else, a link
+// regular file of the user with the mode 0600 exactly and one name is fileResidue, or
+// fileCredentials when it is larger than residueMaxBytes (judged by its size, never by reading it);
+// everything else, a link
 // (even to a perfect file, even to nothing) included, is fileUnsafe with a nil error. The error
 // is for a file system that cannot be read.
 func inspectDedicated(kubeconfig string) (fileState, error) {
@@ -149,6 +211,9 @@ func inspectDedicated(kubeconfig string) (fileState, error) {
 	// writes through this name it writes through the other. An unreadable count is no proof.
 	if links, known := linkCount(info); !known || links != 1 {
 		return fileUnsafe, nil
+	}
+	if info.Size() > residueMaxBytes {
+		return fileCredentials, nil
 	}
 	return fileResidue, nil
 }

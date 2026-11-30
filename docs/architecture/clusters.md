@@ -56,17 +56,17 @@ go. The classes and their sentences (`UserMessage()`, US English, fixed):
 | Class | Sentence |
 |---|---|
 | `ClassToolNotFound` | `No cluster tool found on this machine — see the Clusters page of the documentation` (OC-61a: the page, `docs-site/docs/reference/clusters.md`, is the one place that names the tool; the sentence never does) |
-| `ClassEngineUnavailable` | the sentence of the engine layer when the wrapped chain carries one (an error with a non-empty `UserMessage()`, such as `*docker.UnavailableError`, found without importing `docker`), else `MsgEngineUnavailable`: `The container engine could not be reached — check logs` (names neither the tool nor an engine) |
+| `ClassEngineUnavailable` | the sentence of the engine layer when the wrapped chain carries one (an error with a non-empty `UserMessage()`, such as `*docker.UnavailableError`, found without importing `docker`), else `MsgEngineUnavailable`: `The cluster tool could not reach the container engine — check logs` (OC-59b3a: it says that the TOOL could not, DevDesk's own read having succeeded; it names neither the tool nor an engine) |
 | `ClassRootlessDelegation` | `The container engine cannot run a cluster as a regular user (CPU limits are not delegated)` |
 | `ClassNameTaken` | `A cluster named 'dev' already exists` |
 | `ClassPortTaken` | `A port the cluster needs is already in use` |
 | `ClassImagePull` | `The node image could not be pulled` |
 | `ClassTimeout` | `The cluster did not become ready in time` |
-| `ClassEngineNotSupported` (OC-59b1, after `ClassTimeout`: class values are stable) | `The configured container engine cannot be used for clusters — set app.container_engine to docker or podman` (names the engines on purpose, it tells the user what to write, never the tool) |
-| `ClassKubeconfigUnsafe` (OC-59b2, value 9, log words `kubeconfig unsafe`, sentinel `ErrKubeconfigUnsafe`) | `KubeconfigUnsafeMessage(name)`: `The kubeconfig file of cluster 'dev' is not a private file of yours — DevDesk left it untouched` (the name, never a path; with no name: `The kubeconfig file of the cluster is not a private file of yours — DevDesk left it untouched`; wording to validate with the techwriter, plan Q4). It is not `ErrKubeconfigPath` (the wrong path): here the path was right and the file was not |
+| `ClassEngineNotSupported` (OC-59b1, after `ClassTimeout`: class values are stable) | `Clusters can only use the docker or podman found on PATH — set app.container_engine to docker or podman` (OC-59b3a: names the engines on purpose, it tells the user what to write, never the tool) |
+| `ClassKubeconfigUnsafe` (OC-59b2, value 9, log words `kubeconfig unsafe`, sentinel `ErrKubeconfigUnsafe`) | `KubeconfigUnsafeMessage(name)`: `The kubeconfig of cluster 'dev' is not private to you — DevDesk left it as it was` (the name, never a path; with no name: `The kubeconfig of the cluster is not private to you — DevDesk left it as it was`; OC-59b3a: the class covers the file, its directory and every parent of it, so the sentence no longer says "file"). It is not `ErrKubeconfigPath` (the wrong path): here the path was right and the file or its surroundings were not |
 | `ClassUnknown` | `The cluster operation failed — check logs` |
 
-`cluster.UserMessage(err)` reads a `*Error` in the chain, answers `""` for a cancellation (the caller says `Cancelled`), the timeout
+`cluster.UserMessage(err)` reads a `*Error` in the chain, then the fixed `Reason` of a `*NameError` or a `*ProfileError` (OC-59b3a: a creation returns them, never the written value; `MsgFailed` before), answers `""` for a cancellation (the caller says `Cancelled`), the timeout
 sentence for a bare `context.DeadlineExceeded` and the fallback for anything else. `cluster.LogText(err)` and `cluster.ClassOf(err)`
 follow the same rules. Each class has a sentinel (`ErrNameTaken`...) matched by `errors.Is`.
 
@@ -132,6 +132,11 @@ only `clustertest.Install` and this package's tests call it. Global state: **no 
   `docker.io/kindest/node`, not pinned, by hypothesis); `Capabilities.ProfileChecks(sensitive)` builds the `Checks`. The package imports no
   `internal/docker`, so the router passes `docker.HostPathSensitivity` (`internal/docker/launch_mounts.go`): the S4
   classification of `SensitiveMounts` for one path, same categories and same sentences, nothing started; on Windows every path answers one fixed Warn, "could not be verified on this platform" (seam `hostGOOS`). No sentence names the tool (the tests match the word at the word, as G10 does).
+- **The proxy Warn (OC-59b3a).** `Checks.ProxyCredentials` is a fact of the host, set by the caller (`netproxy.ContainerForward().HasCredentials()`, the one reading of credentials of the module: the same as `Redactor`, `NO_PROXY` aside, never the value) and **never** by `ProfileChecks` (its signature is unchanged). When it is true `Warnings` adds **last** `Warning{Field: "", Text: WarnProxyCredentials}`: an empty `Field` is a warning of the host, not of a field of the profile, and the confirmation of OC-63a already shows `Warnings`. The text (`The proxy credentials are copied into the cluster node — anyone who can inspect it, or list this machine's processes while it is created, can read them`) is the "argv" variant: the probe of OC-58 (section 12) saw the proxy in the argv of the engine's `run` and in `Config.Env` of the node, on both engines. DevDesk hands the proxy over as it is (without it the node pulls nothing behind a company proxy) and warns instead. The Warn belongs to this backend (another tool might not copy the proxy): a second backend will add a capability; not before.
+
+### Name limit per profile (OC-59b3a)
+
+`MaxNameLength` (49) is the budget of a cluster with one control plane. A backend that has a shorter budget for some profiles implements `cluster.NameLimiter` (`NameLimit(Profile) int`) and the number is **its data**: the package holds no constant that supposes the tool. `cluster.CheckNameLimit(backend, name, profile)` is nil for a backend that is no limiter, for a limit that is zero, negative or not tighter than `MaxNameLength`, and for the zero name; else a `*NameError` with `ReasonNameTooLongForProfile(limit)` (`Name is longer than 40 characters, the limit for this profile`), so `errors.Is(err, ErrInvalidName)` holds. `Request.Validate` does not call it (it has no backend); `Create` calls it right after `Validate` and the form of OC-63a1 at each keystroke: one function, one sentence. `internal/kind` answers 40 from two control planes (the tool adds a `<name>-external-load-balancer` node, 23 characters, probe section 10) and 49 otherwise; workers do not count and there is no tier of 48. The name of a cluster that exists is never judged again, so the figure can be raised without a migration.
 - **For OC-59b (the backend).** An empty `listen_address` means the backend's loopback default: write `127.0.0.1` explicitly in the
   native file (a test on the generated file), never leave the tool's own default. Generate the native file with a yaml.v3 marshaler,
   never from a template or by concatenation: a value is data. The backend receives only a `cluster.Request` (validated by
@@ -290,7 +295,7 @@ name, the `io.x-k8s.kind.*` labels, the provider variable). Nothing it returns n
 (`assertNeutral` in its tests is the run-time net), and the tool's words reach a log through `LogText()` only. OC-59b is delivered in three
 PRs along the operations `Capabilities().Operations` declares: **59b1** `detect` and `list`, **59b2** (this one) `delete`, **59b3**
 `create`. `Create` validates its input (`Request.Validate`) and then refuses with `ClassUnknown` (`not supported yet` in the log), starts
-nothing and writes nothing: the backend declares only what it does, so the views can bind to it.
+nothing and writes nothing: the backend declares only what it does, so the views can bind to it. 59b3 is split in two: **59b3a** (OC-59b3a) delivers the pieces a creation needs and tests them alone (the ancestors of `~/.kube`, the fourth state of the dedicated file, `secureCreated`, the name limit, the native configuration, the argv, the proxy Warn, the final sentences); **59b3b** assembles `Create` and declares `create`.
 
 - **The runner** (`runner.go`) is the one file that starts the tool (guard G2: `exec.CommandContext(ctx, toolBinary, ...)` with
   `toolBinary = "kind"`, found on PATH: no download, no checksum). `LookPath` and `Run` begin with `engineguard.Check` (G1), so a test
@@ -368,7 +373,7 @@ The files (`kubeconfig.go`, `kubeconfig_unix.go`, `kubeconfig_other.go`) judge w
 not a door to another file. The one exception is deliberate: when `~/.kube` itself is a link, `os.Stat` reads its target, which is judged as a
 directory (a link to a file or to nothing is refused); the dedicated file is never read through `Stat`.
 
-- `prepareKubeDir`: a missing `~/.kube` is created `0700` whatever the umask (`createPrivateDir`: `Mkdir`, then the directory is opened
+- `prepareKubeDir`: **every parent of `~/.kube` is judged too** (OC-59b3a, `checkAncestors`, the `StrictModes` rule of OpenSSH on the **resolved** path; it holds whether `~/.kube` is a link or not, and so for `Delete` as for a creation). A missing `~/.kube` has the parents of the place it will have judged (the home is resolved with `filepath.EvalSymlinks`, so `$HOME` itself is the first parent) before it is created; an existing one is resolved and its resolved path is judged (the target of a link, then its parents). From the parent of that path up to `/`, each `Lstat`ed: a link is refused (it appeared after the resolution), an owner that is neither root nor the user (or that cannot be read, `ownedByUserOrRoot`) is refused, and a parent that others can write in (`othersCanWrite`, the same rule as for the directory) is refused **unless it carries the sticky bit**, so `/tmp` stays an acceptable parent and a loose `/home` does not. A path that cannot be resolved (a dangling link, a home that does not exist) is `ClassKubeconfigUnsafe` too. Nothing is created, changed or started on a refusal; the reason (`a parent of the kubeconfig directory can be changed by another user`...) is in `LogText()` only. This is visible for `Delete`, which shipped without it: a home under a directory of a service uid, or under one others can write in with no sticky bit, is now refused (accepted, lot 5 point 5.3). A missing `~/.kube` is created `0700` whatever the umask (`createPrivateDir`: `Mkdir`, then the directory is opened
   `O_DIRECTORY|O_NOFOLLOW`, checked to be a directory of the user and given `0700` by `Fchmod` on the descriptor: **no mode is ever
   changed through a path**, `TestTheFileLayerChangesNoModeThroughAPath`; the tool would create it `0755`, measurement section 5, while the
   directory holds kubeconfigs); an existing one is **left exactly as it is** (no chmod, its other files untouched) when it is a directory of
@@ -377,7 +382,7 @@ directory (a link to a file or to nothing is refused); the dedicated file is nev
   for the group refuses it unless the group is the primary group of the user (`os.Getgid()`; a group that cannot be read counts as foreign).
   `0700`, `0750`, `0755`, and `0770`/`0775` of the user's own group (Ubuntu's private groups) are accepted. A regular file, a link to a file
   or to nothing, a directory of another user or one others can write in is `ClassKubeconfigUnsafe`, never replaced.
-- `inspectDedicated`: `fileAbsent`; `fileResidue` (a regular file of the user, mode exactly `0600`: what the tool leaves); `fileUnsafe`
+- `inspectDedicated`: `fileAbsent`; `fileResidue` (a regular file of the user, mode exactly `0600`, one name, **at most `residueMaxBytes` = 64 bytes**: what the tool leaves, 28 bytes measured); `fileCredentials` (the same, **larger**: a kubeconfig that holds a cluster carries a certificate in base64 and is over 1 KiB, so the size tells it from the residue **without reading the file**, OC-66 criterion 4; the kubeconfig of a cluster of the same name on the other engine, or of one deleted outside DevDesk. `Delete` treats it like the residue; a creation (59b3b) refuses it as a name taken and never replaces it); `fileUnsafe`
   for anything else (a link, even to a perfect file, a directory, a pipe, another mode, another owner, an owner that cannot be read, a file
   with more than one name: a hard link to `~/.kube/config` would be rewritten by the tool through the dedicated name), as a
   state with a nil error. A file system that cannot be read is an error, `ClassUnknown`. `Delete` turns `fileUnsafe` into
@@ -391,6 +396,7 @@ directory (a link to a file or to nothing is refused); the dedicated file is nev
   and `os.Getgid()`; a test replaces the seams because a foreign owner or group cannot be made without root. The link count is read from
   `Stat_t.Nlink` behind `linkCount` in `kubeconfig_unix.go`. On a platform with no owner to read (`kubeconfig_other.go`, `fileChecksSupported` false: the
   backend is not declared there) every file operation answers `ClassUnknown` and `Delete` never starts the tool.
+- `secureCreated(path)` (OC-59b3a, run after a creation the tool reported as done): the file is opened `O_RDONLY|O_NOFOLLOW|O_NONBLOCK` (a link is refused, a named pipe does not block the open), judged **on the descriptor** (a regular file of the user with one name) and, when its mode is not exactly `0600`, changed with `Fchmod` on that descriptor, never through the path. An absent file is `ClassUnknown` (log `no kubeconfig after a creation the tool reported as done`: "not private to you" would be false); anything that is not a private regular file of the user is `ClassKubeconfigUnsafe` and nothing is changed. On a platform with no owner to read it answers `ClassUnknown`.
 - Errors of this layer are `*cluster.Error` with no operation and no name; `Delete` sets both (`withOperation`). The reason is in the log
   (`LogText`), never a path in a sentence.
 
@@ -402,13 +408,8 @@ worst. An `Unlinkat` on a held directory descriptor would close the window; it w
 a link appears between the tool and `removeDedicated`, the cluster is **already deleted** when the `ClassKubeconfigUnsafe` error comes out: the
 view reads the list again, and a second `Delete` refuses upstream (the file is still a link) until the user removes the link.
 
-### Known limits, to settle in 59b3
+### Known limits
 
-- **The parents of the target of a `~/.kube` link are not judged.** With `~/.kube -> /shared/x`, `x` is judged (owner, `othersCanWrite`) but
-  `/shared` is not: if another uid can write in `/shared` with no sticky bit, it can swap `x` between the check and the tool. Weak for
-  `Delete` (the tool removes entries and the file is judged again after), but **a prerequisite of 59b3, before the creation**, because the
-  kubeconfig then holds the admin certificates: resolve the path (`filepath.EvalSymlinks`), walk up to `/` and refuse a parent that another
-  uid can write in without the sticky bit.
 - **A shared primary group or a named POSIX ACL can leave a `0775` directory writable by another uid.** The group rule trusts `os.Getgid()`:
   on a distribution with no private groups (a primary group `users` shared by everyone) the group of the directory is the user's and the
   directory is accepted, and a named-user ACL shows in the mode only as the group bits. Neither is detected.
@@ -417,11 +418,11 @@ view reads the list again, and a second `Delete` refuses upstream (the file is s
 - **`LogText()` of an I/O error holds a path** (the text of the file system error): a local log, accepted. `Error()` and `UserMessage()` never do.
 - **A container that disappears between `ps` and `inspect`** makes the read fail (closed, `ClassUnknown`, nothing listed): the same
   fail-closed rule as OC-25. A retry belongs to the callers that run during a creation or a deletion.
-- **`ps --filter label=<key>` without a value is not measured** (OC-58 passed `label=<key>=<value>` only). It is an optimization, every
-  inspected container is checked again; an engine contract scenario (OC-09 / OC-68) is to add.
-- **Proxy values in the argv of the engine.** The tool copies the proxy variables into the node and may pass them in the argv of its own
-  `run` of the engine, visible in the process table for the length of the call (DevDesk's own argv holds none, S9). To check on the test
-  VMs before `create`, with a warning when the proxy of the user carries credentials.
+- **`ps --filter label=<key>` without a value** is measured (probe of OC-58, section 9): it lists the nodes of every cluster, which is
+  what the tool itself runs. The label of each entry is still read again (defense).
+- **The proxy reaches the process table.** The tool copies the proxy variables into the environment of the node and the engine's own `run`
+  carries them in its argv, for the length of the call (probe section 12, both engines); DevDesk's own argv holds none (S9). A proxy with
+  credentials gets the Warn of "Profiles" (`WarnProxyCredentials`), not a refusal.
 - **The names `List` returns are untrusted text** (`Cluster.Name`, `Node.Name`): the view draws them through `components.Printable`; only
   `Cluster.Ref` is a validated `Name`.
 - **The stream of the Podman preamble for `get clusters` is not measured**, so `parseClusterNames` drops its two lines and any line with a

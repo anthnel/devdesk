@@ -171,7 +171,15 @@ type Checks struct {
 	DefaultImagePinned bool
 	// SensitiveMount says why a host path is sensitive (S4); nil checks no mount.
 	SensitiveMount func(hostPath string) (reason string, sensitive bool)
+	// ProxyCredentials is a fact of the host: the proxy handed to the tool carries credentials
+	// (netproxy.Forward.HasCredentials). Set by the caller, never by ProfileChecks.
+	ProxyCredentials bool
 }
+
+// WarnProxyCredentials is the warning of a proxy with credentials: the tool copies the proxy
+// variables of the user into the node, and the engine's own `run` shows them in its argv for the
+// length of the call (probe of OC-58, section 12, both engines).
+const WarnProxyCredentials = "The proxy credentials are copied into the cluster node — anyone who can inspect it, or list this machine's processes while it is created, can read them"
 
 // Warning is something worth saying before a creation that is not a refusal.
 type Warning struct {
@@ -182,7 +190,8 @@ type Warning struct {
 // Warnings lists what a creation should say next to the path and the version of the tool,
 // in document order: node images (not pinned by digest, a registry or repository other than
 // the default's, no image while the tool does not pin its own), a listen address that is not
-// loopback (the network can reach the port), sensitive mounts.
+// loopback (the network can reach the port), sensitive mounts; last, with no field (it is a
+// warning of the host, not of a field of the profile), the credentials of the proxy.
 func (p Profile) Warnings(c Checks) []Warning {
 	var out []Warning
 	warn := func(field, format string, args ...any) {
@@ -217,6 +226,9 @@ func (p Profile) Warnings(c Checks) []Warning {
 				warn("mounts["+strconv.Itoa(i)+"].host_path", "%s", reason)
 			}
 		}
+	}
+	if c.ProxyCredentials {
+		warn("", "%s", WarnProxyCredentials)
 	}
 	return out
 }

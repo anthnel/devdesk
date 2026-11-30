@@ -133,6 +133,36 @@ func cut(s string, limit int) string {
 	return s[:limit]
 }
 
+// NameLimiter is implemented by a backend whose node names leave a shorter budget than
+// MaxNameLength for some profiles (a profile with a load balancer node, for the first backend).
+// The number is the backend's data: this package holds no constant that supposes the tool.
+type NameLimiter interface {
+	// NameLimit is the longest name the profile accepts; zero or a value of MaxNameLength or
+	// more says nothing more than ParseNewName.
+	NameLimit(p Profile) int
+}
+
+// ReasonNameTooLongForProfile is the reason of a name over the limit a profile gives.
+func ReasonNameTooLongForProfile(limit int) string {
+	return "Name is longer than " + strconv.Itoa(limit) + " characters, the limit for this profile"
+}
+
+// CheckNameLimit refuses a name longer than the limit b gives for p. Nil for a backend that is
+// no NameLimiter, for a limit that is zero, negative or not tighter than MaxNameLength, and for
+// the zero name (ParseNewName judges that one). Request.Validate does not call it: it has no
+// backend. The creation of a backend does, and so does the form, at each keystroke.
+func CheckNameLimit(b Backend, n Name, p Profile) error {
+	limiter, ok := b.(NameLimiter)
+	if !ok {
+		return nil
+	}
+	limit := limiter.NameLimit(p)
+	if limit <= 0 || limit >= MaxNameLength || len(n.s) <= limit {
+		return nil
+	}
+	return newNameError(n.s, ReasonNameTooLongForProfile(limit))
+}
+
 // KubeconfigPath is the dedicated kubeconfig of a cluster:
 // <home>/.kube/devdesk-<name>.yaml. home must be absolute and n non-zero.
 func KubeconfigPath(home string, n Name) (string, error) {

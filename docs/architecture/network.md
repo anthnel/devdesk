@@ -1015,7 +1015,7 @@ literal and every `exec.Command(Context)` call, **whole**, at any position of th
 side by side; it must hold exactly one `--kubeconfig` and exactly one `--name`, each followed by a word that is neither an option nor the empty
 string. Anywhere in `internal/kind`, invocation or not, `delete clusters`, `get kubeconfig`, `export kubeconfig`, a word `--all` or `--retain` and
 the glued forms `--kubeconfig=...` and `--name=...` are refused. The argv of the tool is built in one literal per function (`argv.go`), which is what
-makes the guard exact. `kindArgvMustSee` (`delete cluster` today, `create cluster` with OC-59b3) fails the test when the detector goes blind;
+makes the guard exact. `kindArgvMustSee` (`delete cluster` and, since OC-59b3a, `create cluster`: `createArgv` in `argv.go`, one literal `{"create","cluster","--name",n,"--kubeconfig",k,"--config","-","--wait",d}`, never `--retain` nor `--image`) fails the test when the detector goes blind;
 `TestKindArgvDetectorOnSources` pins positives and negatives on in-memory sources and the failure message cites file, line and function.
 `TestTheForceGuardReadsTheDeleteOfTheClusterTool` keeps guard F/P reading the delete of the tool. Limits: an argv assembled word by word
 (`append(args, "--all")`), a verb or an option read from a variable or a function result, a constant of another file and a flag value that is itself
@@ -4625,6 +4625,10 @@ forwards the proxy itself.
   and the userinfo and the password disappear, as written, as Go escapes them and
   decoded. A value with no credentials is left alone. The limits are in
   `scanning.md`.
+- **`Forward.HasCredentials()`** (OC-59b3a) says whether a proxy value (`NO_PROXY` aside) carries credentials, by the **same
+  reading** as `Redactor` (a value the redactor would change has credentials, `http://@proxy` and a value that cannot be parsed
+  but holds an `@` included) and never exposes the value: it is the one fact the cluster creation confirmation needs for its
+  `WarnProxyCredentials` (see `clusters.md`, "Profiles"). There is no second analysis of a proxy URL in the module.
 - **The loopback warning.** When the HTTPS or HTTP value names this machine's
   loopback (`Forward.Loopback`, first the HTTPS pair; `localhost` exactly and
   loopback IPs, not `*.localhost`) and a containerised tool is about to run,

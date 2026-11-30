@@ -61,7 +61,7 @@ quotes what you wrote and lists the accepted values, for example
 | `The cluster tool version is not among the tested versions` | The version found is neither N nor N-1, or its version could not be read. Everything stays available; this is information, not a refusal |
 | `The cluster tool did not answer when asked for its version` | The tool was found but did not answer the version question in time, or failed. Creating a cluster stays offered and will say what fails; the cause is in the log |
 | `This build of DevDesk has no cluster backend` | This build of DevDesk was made without the tool's support. Install a regular release |
-| `The configured container engine cannot be used for clusters` | `app.container_engine` is a path, or an engine the tool cannot use. Set it to `docker` or `podman` |
+| `Clusters can only use the docker or podman found on PATH` | `app.container_engine` is a path, or an engine the tool cannot use. Set it to `docker` or `podman` |
 
 The detection runs when you open the Clusters view and again on `ctrl+r`, never at startup, and
 it runs at most one command: the tool's `version`. It is forgotten when you switch context or

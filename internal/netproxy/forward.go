@@ -150,6 +150,22 @@ func (f Forward) Redactor() func(string) string {
 	return r.replacer()
 }
 
+// HasCredentials reports whether a proxy value (NO_PROXY aside) carries credentials, read exactly
+// as Redactor reads them: a value Redactor would change is a value that has credentials. The
+// value is never exposed.
+func (f Forward) HasCredentials() bool {
+	for _, p := range f.pairs() {
+		if p.names[0] == "NO_PROXY" {
+			continue
+		}
+		var r redaction
+		if r.addValue(p.value); len(r.values) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // redaction collects what Redact removes. strings.Replacer tries its arguments
 // in order at each position, so replacer lists the longest kinds first.
 type redaction struct {

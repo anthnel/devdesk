@@ -85,9 +85,10 @@ type labeledInspect struct {
 // ListLabeledContainers reads the containers, stopped ones included, that carry the
 // label q.Filter, with ONE `<engine> ps -a -q --no-trunc --filter label=<key>` and,
 // when it lists something, ONE grouped `<engine> inspect --format {{json .}} <id>...`:
-// two calls whatever the number of containers. The filter is an optimization (it was
-// measured with a value only): a container whose Config.Labels has no value for the key
-// is dropped, whatever the engine did with the filter.
+// two calls whatever the number of containers. The filter with no value is measured
+// (probe of OC-58, section 9: it lists the nodes of every cluster, which is what the cluster
+// tool itself runs), and the label of every entry is still read again: a container whose
+// Config.Labels has no value for the key is dropped, whatever the engine did with the filter.
 //
 // It fails closed, as ListContainerUsageContext does: a malformed key (nothing is run),
 // an ID that is not a container ID, an error of either call, an output that is not
