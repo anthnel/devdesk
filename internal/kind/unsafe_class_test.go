@@ -1,3 +1,5 @@
+//go:build unix
+
 package kind
 
 // msgKubeconfigUnsafe is the sentence of cluster.ClassKubeconfigUnsafe for cluster name (plan D28,
