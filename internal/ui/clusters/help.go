@@ -52,7 +52,7 @@ func (m Model) GetHelpContent() help.Content {
 			{
 				Title: "Cluster tool",
 				Body: "The header shows the path and the version of the cluster tool found on this machine, a dash when there is none. " +
-					"A version that is not among the tested ones is said once when the view opens; nothing is refused for it.",
+					"A version that is not among the tested ones is said once per detection; nothing is refused for it.",
 			},
 		},
 	}

@@ -16,6 +16,7 @@ import (
 
 	"github.com/anthnel/devdesk/internal/cluster"
 	"github.com/anthnel/devdesk/internal/config"
+	"github.com/anthnel/devdesk/internal/shared"
 	"github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/datatable"
 	"github.com/anthnel/devdesk/internal/ui/theme"
@@ -26,7 +27,9 @@ type ClusterRow struct {
 	Cluster cluster.Cluster
 	// Origin is a display, never a proof (cluster.ReadOrigin).
 	Origin cluster.Origin
-	// Kubeconfig is the dedicated path, "" when it cannot be computed. It is never read.
+	// Kubeconfig is the dedicated path, "" when it cannot be computed. It is never read. It is
+	// read from this machine at list time and carries no authority: `Y` (OC-66) and `D` (OC-65) must
+	// never take it as an argument; they compute the path again and check it again when they act.
 	Kubeconfig string
 }
 
@@ -36,6 +39,9 @@ type Model struct {
 	// not knowing is not knowing it is a no.
 	backend cluster.Backend
 	prereq  *cluster.Prerequisites
+	// noticed is the answer the Info of an untested version was posted for: the same answer
+	// broadcast again (each entry into the view) does not post it again, a new detection does.
+	noticed *shared.ClusterState
 
 	// engineDown is the derived state of an engine that could not be asked at all (OC-24).
 	engineDown components.EngineDown
@@ -83,19 +89,20 @@ func columns() []datatable.Column[ClusterRow] {
 			Cell:   originCell,
 			Style:  func(r ClusterRow) lipgloss.Style { return dimIf(originCell(r) == placeholder) },
 			Less:   func(a, b ClusterRow) bool { return originRank(a.Origin) < originRank(b.Origin) },
-			Search: func(r ClusterRow) string { return r.Origin.String() },
+			Search: originCell,
 		},
 		{
 			Title: "Nodes", Sizing: datatable.SizingContent, MinWidth: 11,
-			Cell:   nodesCell,
-			Style:  func(r ClusterRow) lipgloss.Style { return dimIf(nodesCell(r) == placeholder) },
-			Less:   lessNodes,
-			Search: func(r ClusterRow) string { return nodesCell(r) },
+			Cell:  nodesCell,
+			Style: func(r ClusterRow) lipgloss.Style { return dimIf(nodesCell(r) == placeholder) },
+			Less:  lessNodes,
+			// No Search: "0/3 running" would make a filter on running find a stopped cluster; the
+			// state word is what /running reads.
 		},
 		{
 			Title: "State", Sizing: datatable.SizingFixed, MinWidth: 8,
 			Cell:   stateCell,
-			Style:  func(r ClusterRow) lipgloss.Style { return stateStyle(r) },
+			Style:  stateStyle,
 			Less:   func(a, b ClusterRow) bool { return stateCell(a) < stateCell(b) },
 			Search: stateCell,
 		},

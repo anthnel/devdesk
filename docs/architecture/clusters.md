@@ -291,8 +291,14 @@ calls `Init` on every entry, so each entry asks again; a known answer is sent ag
 (`listClustersCmd`) that calls `Backend.List` under `listTimeout` (30 s), then `os.UserHomeDir` and `cluster.ReadOrigin` per cluster. The
 answer is `ClustersListedMsg{Seq, Rows, Err}`; one whose number is not the current one is dropped. A verdict that blocks starts nothing
 (no process), makes a read in flight stale, empties the table and ends the state of the engine. **No polling**: the list is read on entry
-and on `ctrl+r` (`requestPrerequisites(true)`: the router detects again, and its answer reads again), so a cluster stopped from another view
+and on `ctrl+r` (`requestPrerequisites(true)`: the router detects again, and its answer reads again; **ignored while a read is in flight**, with the Info
+`Already reading the clusters`, since a second one would only start a second process), so a cluster stopped from another view
 shows as running until then. An answer that arrives while another view is on screen is lost, and the next entry reads.
+
+**Bounded reads.** `listClustersCmd` checks `ctx.Err()` before each `ReadOrigin` (seams `readOrigin` and `listContext`) and answers with the context's
+error when it ended, so the clusters after it are not looked at. Known limit: an `os.Lstat` on a hard NFS mount blocks and nothing can interrupt
+it; the check only happens between two clusters. The prerequisites are logged by the router, once, not by the view; the view logs only `list:`.
+`ClusterRow.Kubeconfig` carries no authority: `Y` and `D` recompute and recheck the path when they act.
 
 **Rule 110.** `Update` does no I/O: `TestAnAnswerListsOnceInTheCmdNotInUpdate` counts `Fake.ListCalls()` before and after the `Cmd`, and the
 FIFO test (`TestTheListNeverOpensTheDedicatedKubeconfig`) proves the dedicated file is never opened.
@@ -300,7 +306,8 @@ FIFO test (`TestTheListNeverOpensTheDedicatedKubeconfig`) proves the dedicated f
 **Rows.** `ClusterRow{Cluster, Origin, Kubeconfig}`. Columns: activity, `Name`, `Origin`, `Nodes` (`3/3 running`, a dimmed `-` for no node),
 `State` (`cluster.DeriveState`, never stored). No API, engine or version column: the version of the tool is in the header, every cluster listed
 is on the engine in use. Sorts: `Name` (default), `Origin` (DevDesk first), `Nodes` (by nodes that run, then by nodes), `State`. The filter matches
-name, origin and state. The activity glyph: `running` at rest (the Kubernetes icon, role `container`), `stopped` skipped, `partial` with a node failed,
+name, origin (the cell's text, `-` for unknown) and state word; the `Nodes` column is not searchable, or `/running` would find a stopped
+cluster through `0/3 running`. The activity glyph: `running` at rest (the Kubernetes icon, role `container`), `stopped` skipped, `partial` with a node failed,
 no node unknown (`◌`: a cluster the tool lists with no node is not "stopped"); the State word takes the colour of the glyph (`observedCluster`,
 `indicator.Style`). The legend is `clustersLegend`, in this package and not in `indicator/legend.go`, because the package is in G10's perimeter.
 
@@ -319,7 +326,8 @@ view is loading until something answers), the state of the engine (`components.E
 answer), the selected cluster (`dev — 3 of 3 nodes running`, `solo — 1 of 1 node running`, `empty — no node found`, the name cut at 40 cells; as
 a `RowDetail{Glyph (not Idle), Lead}` with no `Text`, so the glyph is in the footer once), a notice at level Info. This differs from the order of
 `Prerequisites` above (engine before notice, load first): a `ctrl+r` must show the dot even when the engine is down. A version that was not
-tested is also posted once as `footer.Info` (3 s) when the answer arrives, so it is seen with a row selected. The body is always `table.View()`
+tested is also posted as `footer.Info` (3 s) when a NEW detection arrives (identity of the `*shared.ClusterState`, `noticed`), so it is seen with a row
+selected; the same answer broadcast again on each entry does not post it, nor arm a timer, but still reads the list. The body is always `table.View()`
 (Rule 139). The header always has the same two entries, `Clusters` (`<n> (<r> running)`, rows on screen, a cluster running when every node runs) and
 `Cluster tool` (`ToolLine()` through `FoldHome` and `Printable`, a dimmed `-` until there is one).
 

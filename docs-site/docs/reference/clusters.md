@@ -82,7 +82,7 @@ view only lists: creating, deleting and opening the nodes of a cluster arrive in
 The header shows how many clusters are on screen, how many of them are running, and the path and version of the tool.
 The footer says how many nodes of the selected cluster run. `.` sorts, `/` filters by name, origin or state.
 
-The list is read when the view opens and on `ctrl+r`, which also detects the tool again: it is never read on a timer, so a
+The list is read when the view opens and on `ctrl+r` (ignored while a read is under way), which also detects the tool again: it is never read on a timer, so a
 cluster stopped from another view still shows as running until the next read. The keys `N` (create), `D` (delete) and `Y`
 (copy the `export KUBECONFIG` line) are shown greyed; pressing one says why in the footer. When the container engine is
 missing, stopped or refusing access, the table is empty and the footer shows the same sentence as the Containers view.

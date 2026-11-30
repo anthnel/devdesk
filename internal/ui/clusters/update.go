@@ -14,7 +14,9 @@ import (
 )
 
 // Init asks the router for the prerequisites. The router calls it on every entry into the view, so
-// each entry reads the list again; nothing reads it while the view stays open (no polling).
+// each entry reads the list again; nothing reads it while the view stays open (no polling). An answer
+// that lands while another view is on screen is lost on purpose: nothing reads for a view nobody
+// sees, and the next entry reads.
 func (m Model) Init() tea.Cmd { return requestPrerequisites(false) }
 
 // Update handles messages.
@@ -53,9 +55,6 @@ func (m Model) handlePrerequisites(msg shared.ClusterPrerequisitesMsg) (tea.Mode
 	}
 	p := msg.State.Prerequisites
 	m.backend, m.prereq = msg.State.Backend, &p
-	if text := p.LogText(); text != "" {
-		log.Printf("ERROR [ui/clusters] prerequisites: %s", text)
-	}
 	if p.Blocks() {
 		m.listSeq++
 		m.listing, m.settled = false, true
@@ -64,7 +63,9 @@ func (m Model) handlePrerequisites(msg shared.ClusterPrerequisitesMsg) (tea.Mode
 		return m, nil
 	}
 	read := m.startList()
-	if n := p.Notice(); n.Level == cluster.NoticeInfo {
+	fresh := msg.State != m.noticed
+	m.noticed = msg.State
+	if n := p.Notice(); fresh && n.Level == cluster.NoticeInfo {
 		return m, tea.Batch(m.footer.Info(n.Text), read)
 	}
 	return m, read
@@ -147,7 +148,7 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case keymap.Copy:
 		return m.refuse(a.Copy)
 	case "ctrl+r":
-		return m, requestPrerequisites(true)
+		return m.handleRefresh()
 	case ".":
 		m.table.CycleSort()
 		return m, nil
@@ -155,6 +156,15 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, m.table.FilterBar().ActivateSearch()
 	}
 	return m, m.table.Update(msg)
+}
+
+// handleRefresh detects the tool again and reads the list again, unless a read is already in flight:
+// a second ctrl+r would only start a second process of the tool, so it says so and does nothing.
+func (m Model) handleRefresh() (tea.Model, tea.Cmd) {
+	if m.listing {
+		return m, m.footer.Info(msgReading)
+	}
+	return m, requestPrerequisites(true)
 }
 
 // InEditMode tells the router the filter has the keyboard (app.FormView).

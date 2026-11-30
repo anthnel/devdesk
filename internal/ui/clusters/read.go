@@ -33,12 +33,24 @@ func (m *Model) startList() tea.Cmd {
 	return listClustersCmd(m.listSeq, m.backend)
 }
 
+// readOrigin and listContext are seams for the tests: the one call to cluster.ReadOrigin and the
+// context of one read.
+var (
+	readOrigin  = cluster.ReadOrigin
+	listContext = func() (context.Context, context.CancelFunc) {
+		return context.WithTimeout(context.Background(), listTimeout)
+	}
+)
+
 // listClustersCmd reads the list with the backend that was judged, then looks at the dedicated
 // kubeconfig of each cluster (cluster.ReadOrigin: an os.Lstat, the file is never opened). A home
-// directory that cannot be found leaves the origins unknown. It touches no model field (Rule 110).
+// directory that cannot be found leaves the origins unknown. The context is checked before each
+// look, so a read whose deadline passed (or that was cancelled) does no more I/O and answers with the
+// context's error; an os.Lstat that blocks on a hard NFS mount cannot be interrupted, which is a
+// known limit. It touches no model field (Rule 110).
 func listClustersCmd(seq int, b cluster.Backend) tea.Cmd {
 	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), listTimeout)
+		ctx, cancel := listContext()
 		defer cancel()
 		found, err := b.List(ctx)
 		if err != nil {
@@ -47,7 +59,10 @@ func listClustersCmd(seq int, b cluster.Backend) tea.Cmd {
 		home, _ := os.UserHomeDir()
 		rows := make([]ClusterRow, len(found))
 		for i, c := range found {
-			origin, path := cluster.ReadOrigin(home, c.Ref)
+			if err := ctx.Err(); err != nil {
+				return ClustersListedMsg{Seq: seq, Err: err}
+			}
+			origin, path := readOrigin(home, c.Ref)
 			rows[i] = ClusterRow{Cluster: c, Origin: origin, Kubeconfig: path}
 		}
 		return ClustersListedMsg{Seq: seq, Rows: rows}

@@ -16,6 +16,9 @@ const (
 	reasonCopyNotYet   = "Copying the KUBECONFIG export is not available yet"
 )
 
+// msgReading is what ctrl+r says while a read is in flight (Info: nothing failed, nothing was refused).
+const msgReading = "Already reading the clusters"
+
 // availability is what the state of the view and the selected row permit, computed once and read by
 // both halves of the view: one field per key, an empty reason meaning available, so the greying and the
 // refusal cannot disagree.
