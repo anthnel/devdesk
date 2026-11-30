@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -24,15 +25,16 @@ var ErrInvalidProfile = errors.New("invalid cluster profile")
 
 // Reasons (UI text, US English, fixed: never built from what was written, Rule 140).
 const (
-	ReasonProfileNodeRole      = "Role must be control-plane or worker"
-	ReasonProfileImage         = "Image may only hold letters, digits and . _ - / : @, and cannot start with a dash"
-	ReasonProfilePort          = "Port must be between 1 and 65535"
-	ReasonProfileProtocol      = "Protocol must be TCP, UDP or SCTP"
-	ReasonProfileListenAddress = "Listen address must be an IP address"
-	ReasonProfileAPIAddress    = "API address must be a loopback address (127.0.0.0/8 or ::1)"
-	ReasonProfileHostPath      = "Host path must be an absolute path without control characters"
-	ReasonProfileNodePath      = "Node path must be an absolute path without control characters"
-	ReasonProfileNameUsed      = "Name is already used by another profile"
+	ReasonProfileNodeRole       = "Role must be control-plane or worker"
+	ReasonProfileImage          = "Image may only hold letters, digits and . _ - / : @, and cannot start with a dash"
+	ReasonProfilePort           = "Port must be between 1 and 65535"
+	ReasonProfileProtocol       = "Protocol must be TCP, UDP or SCTP"
+	ReasonProfileListenAddress  = "Listen address must be an IP address"
+	ReasonProfileAPIAddress     = "API address must be a loopback address (127.0.0.0/8 or ::1)"
+	ReasonProfileHostPath       = "Host path must be an absolute path without control characters"
+	ReasonProfileNodePath       = "Node path must be an absolute path without control characters"
+	ReasonProfileNameUsed       = "Name is already used by another profile"
+	ReasonProfileNoControlPlane = "At least one node must be a control-plane"
 )
 
 // maxImageBytes bounds a node image reference.
@@ -99,6 +101,12 @@ func (p Profile) validateContent(prefix string) error {
 		if !validImage(n.Image) {
 			return refuse(field+"image", ReasonProfileImage)
 		}
+	}
+	// A profile that lists nodes needs a control plane (an API server to create); one that lists
+	// none is valid, the backend then creates its default control plane. A role that is not one was
+	// reported above, in document order.
+	if len(p.Nodes) > 0 && !slices.ContainsFunc(p.Nodes, func(n NodeSpec) bool { return n.Role == RoleControlPlane }) {
+		return refuse("nodes", ReasonProfileNoControlPlane)
 	}
 	for i, port := range p.Ports {
 		field := "ports[" + strconv.Itoa(i) + "]."

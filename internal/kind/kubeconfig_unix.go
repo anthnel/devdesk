@@ -6,6 +6,8 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"os/user"
+	"strconv"
 	"syscall"
 
 	"github.com/anthnel/devdesk/internal/cluster"
@@ -32,6 +34,24 @@ var groupOf = func(info fs.FileInfo) (gid uint32, ok bool) {
 		return 0, false
 	}
 	return st.Gid, true
+}
+
+// groupIsPrivate says whether a group is the private group of the user: it is their primary
+// group AND it is named like them (the convention of Debian, Ubuntu and Fedora, one group per
+// user). A write bit for such a group is the user's own; a write bit for a shared primary group
+// (`users`, `domain users`) lets every other user of the machine in. A name that cannot be read is
+// not private. Limit: the convention does not see the members someone added to a private group. A
+// variable so a test can say what the groups of the machine are.
+var groupIsPrivate = func(gid uint32) bool {
+	if mine, ok := currentGroup(); !ok || gid != mine {
+		return false
+	}
+	u, err := user.Current()
+	if err != nil {
+		return false
+	}
+	g, err := user.LookupGroupId(strconv.FormatUint(uint64(gid), 10))
+	return err == nil && g.Name == u.Username
 }
 
 // linkCount is the number of names a file has; ok is false when the platform does not say.

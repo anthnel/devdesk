@@ -55,18 +55,40 @@ const residueMaxBytes = 64
 var errUnsupportedFiles = errors.New("the dedicated kubeconfig cannot be checked on this platform")
 
 // unsafeFile is a refusal of the file layer. The operation and the name are set by the caller;
-// the reason goes to the log only, never a path.
+// the reason is a fixed phrase of this file (never a path, an owner or a name), and goes to the log
+// only.
 func unsafeFile(reason string) error {
 	return cluster.NewError(cluster.ClassKubeconfigUnsafe, "", cluster.Name{}, reason, nil)
 }
 
 // fileFailure wraps an error of the file system, which is none of the user's doing and is not a
-// statement about the file (permission denied on ~/.kube, a full disk).
+// statement about the file (permission denied on ~/.kube, a full disk). What is logged and wrapped
+// is the errno alone (errnoOf): the text of a *fs.PathError holds the path, so the home of the
+// user and their name, in a log that gets pasted into an issue.
 func fileFailure(err error) error {
 	if err == nil {
 		return nil
 	}
+	err = errnoOf(err)
 	return cluster.NewError(cluster.ClassUnknown, "", cluster.Name{}, err.Error(), err)
+}
+
+// errnoOf strips the operation and the path of an error of the file system and keeps the errno
+// (`permission denied`), which still matches fs.ErrPermission and the like through errors.Is. An
+// error that carries no path is returned as it is.
+func errnoOf(err error) error {
+	var pathErr *fs.PathError
+	var syscallErr *os.SyscallError
+	var linkErr *os.LinkError
+	switch {
+	case errors.As(err, &pathErr):
+		return pathErr.Err
+	case errors.As(err, &syscallErr):
+		return syscallErr.Err
+	case errors.As(err, &linkErr):
+		return linkErr.Err
+	}
+	return err
 }
 
 // ownedByUser reports an owner that is known and is the current user.
@@ -77,9 +99,15 @@ func ownedByUser(info fs.FileInfo) bool {
 }
 
 // othersCanWrite reports a directory that someone but the user may write in: a write bit for
-// others (the sticky bit does not excuse it: a name in a sticky directory can still be created, and
-// it is the directory the tool writes its file into), or a write bit for a group that is not the
-// primary group of the user. A group that cannot be read counts as foreign when the group may write.
+// others (the sticky bit does not excuse it here: a name in a sticky directory can still be
+// created, and it is the directory the tool writes its file into; checkAncestors lets a sticky
+// parent through, never ~/.kube), or a write bit for a group that is not the user's own. A group
+// is the user's own when it is the primary group of the user AND it is private (groupIsPrivate:
+// named like the user, the convention of the private groups). On a machine where every user shares
+// one primary group (`users`, `domain users`) that group is not private and its write bit lets
+// every other user in. A group that cannot be read counts as foreign when the group may write.
+// Limit: the convention does not see the extra members someone added to a private group, nor a
+// named ACL.
 func othersCanWrite(info fs.FileInfo) bool {
 	perm := info.Mode().Perm()
 	if perm&0o002 != 0 {
@@ -90,7 +118,7 @@ func othersCanWrite(info fs.FileInfo) bool {
 	}
 	group, known := groupOf(info)
 	mine, ok := currentGroup()
-	return !known || !ok || group != mine
+	return !known || !ok || group != mine || !groupIsPrivate(group)
 }
 
 // ownedByUserOrRoot reports an owner that is known and is the current user or root: root owns
@@ -128,34 +156,37 @@ func checkAncestors(p string) error {
 }
 
 // prepareKubeDir makes sure the directory of the dedicated file exists and that it, and every
-// parent of it, is the user's alone to write in. A missing one is created 0700 whatever the umask
-// (createPrivateDir: the tool would create it 0755, and the directory holds kubeconfigs) once the
-// parents of the place it will have are judged. An existing one is left exactly as it is (no
-// chmod, its other files untouched) when its resolved path is a directory of the current user, or
-// a link that resolves to one (~/.kube into dotfiles is common; the link is kept, nothing is
-// written through it), no one else can write in it (othersCanWrite), and the parents of the
-// resolved path pass checkAncestors. A regular file, a link to a file or to nothing, a directory
-// of another user, one others can write in or under a parent that does not pass is
-// ClassKubeconfigUnsafe, never replaced and never changed.
+// parent of it, is the user's alone to write in. The home is resolved with filepath.EvalSymlinks
+// and judged with the parents of ~/.kube first (checkAncestors), whether ~/.kube exists, is a link
+// or is missing: a home another uid can write in lets it rename ~/.kube, or the link, and put its
+// own in place between the check and the write of the tool. A missing ~/.kube is then created 0700
+// whatever the umask (createPrivateDir: the tool would create it 0755, and the directory holds
+// kubeconfigs). An existing one is left exactly as it is (no chmod, its other files untouched) when
+// its resolved path is a directory of the current user, or a link that resolves to one (~/.kube
+// into dotfiles is common; the link is kept, nothing is written through it), no one else can write
+// in it (othersCanWrite), and, for a link, the parents of what it reaches pass checkAncestors too.
+// A regular file, a link to a file or to nothing, a directory of another user, one others can write
+// in or under a parent that does not pass is ClassKubeconfigUnsafe, never replaced and never
+// changed.
 func prepareKubeDir(kubeconfig string) error {
 	if !fileChecksSupported {
 		return fileFailure(errUnsupportedFiles)
 	}
 	dir := filepath.Dir(kubeconfig)
-	info, err := os.Lstat(dir)
+	home, err := filepath.EvalSymlinks(filepath.Dir(dir))
+	if err != nil {
+		return unsafeFile("the directory of the kubeconfig cannot be resolved")
+	}
+	kube := filepath.Join(home, filepath.Base(dir))
+	if err := checkAncestors(kube); err != nil {
+		return err
+	}
+	info, err := os.Lstat(kube)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		// The home is resolved, so a link above ~/.kube is judged by what it reaches.
-		home, err := filepath.EvalSymlinks(filepath.Dir(dir))
-		if err != nil {
-			return unsafeFile("the directory of the kubeconfig cannot be resolved")
-		}
-		if err := checkAncestors(filepath.Join(home, filepath.Base(dir))); err != nil {
-			return err
-		}
 		// A concurrent creation makes Mkdir fail with ErrExist: refuse rather than judge a directory
 		// that was not read.
-		err = createPrivateDir(dir)
+		err := createPrivateDir(kube)
 		var classified *cluster.Error
 		if errors.As(err, &classified) {
 			return err
@@ -166,11 +197,11 @@ func prepareKubeDir(kubeconfig string) error {
 	}
 	// The one place a link is followed, on purpose and for a directory only: what it reaches is
 	// judged below, and nothing is written through it.
-	resolved, err := filepath.EvalSymlinks(dir)
+	resolved, err := filepath.EvalSymlinks(kube)
 	if err != nil {
 		return unsafeFile("the directory of the kubeconfig cannot be resolved")
 	}
-	if resolved != dir {
+	if resolved != kube {
 		if info, err = os.Lstat(resolved); err != nil {
 			return unsafeFile("the directory of the kubeconfig cannot be resolved")
 		}
@@ -183,6 +214,9 @@ func prepareKubeDir(kubeconfig string) error {
 	}
 	if othersCanWrite(info) {
 		return unsafeFile("the directory of the kubeconfig can be written to by others")
+	}
+	if resolved == kube {
+		return nil // its parents were judged above
 	}
 	return checkAncestors(resolved)
 }
