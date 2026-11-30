@@ -993,13 +993,34 @@ information, and reports each site with file, line and enclosing function:
   `TestEveryDestructiveFunctionIsCovered` in `internal/kind/destructive_test.go` reads the non-test sources with `go/parser`
   and fails on a function whose string literals hold the word `delete` next to `cluster` or `clusters` and that is not in
   `destructiveFunctions` (each entry must refuse the zero name and a kubeconfig that is not the dedicated one before any
-  process starts). The table is empty and true in 59b1 (`Delete` is validated, then refused; 59b2 adds it).
-  `TestAnExemptHomeHasItsRunTimeInvariant` keeps failing, with a message that says what to add, for a home without it.
+  process starts, and, since OC-59b2, before `~/.kube` is created). The table was empty and true in 59b1; since 59b2 it holds
+  `deleteArgv` (`internal/kind/argv.go`, the one function that spells `delete cluster`), exercised through `Backend.Delete`, whose own body
+  therefore holds no literal with both words. `TestAnExemptHomeHasItsRunTimeInvariant` keeps failing, with a message that says what to add, for a home without it.
+- `destructiveMustSee` is a table **by home** since OC-59b2: `internal/docker` holds the verbs it builds (`stop`, `kill`, `rm`, `rmi`, `volume rm`,
+  `network rm`, `network prune`), `internal/kind` holds `delete cluster` (`create cluster` joins it with OC-59b3). The guard fails when a home no longer
+  shows one of its verbs, and a verb seen in the other home does not count (`TestDestructiveMustSeeHasOneEntryPerHome`: every home has an entry
+  and every entry is a home). `judgeDestructive` takes the table as a parameter, so the self-tests run on in-memory sources.
 - Limits, listed in the test header: an argv assembled word by word, a verb read from a variable, field or
   function result, a constant from another file, a shell line or script, a function value; the check is on words,
   so a `[]string{"rm", path}` for `/bin/rm` is reported too; restart, pause and unpause are not verbs of this
   guard (they destroy nothing); an option whose value is a variable ends the run of constants, so the verb after it
   is not seen, and neither is a verb behind an option placed between a group word and its verb (`compose -p x down`); a package home is exempt as a whole, file by file.
+
+**Guard G4, every invocation of the cluster tool carries its cluster and its kubeconfig (OC-59b2, DEVDESK-970, criterion 2).** Without `--name`
+the tool acts on the cluster it names by default, and without `--kubeconfig` it writes to `$KUBECONFIG` or to the user's `~/.kube/config`.
+`internal/engineguard/kind_argv_guard_test.go` (`TestEveryKindInvocationCarriesItsKubeconfig`, reusing the helpers of G3: `constString`,
+`fileConsts`, `funcLabel`, `scanDestructiveTree`) reads the non-test `.go` files of `internal/kind` with `go/parser` and looks at every `[]string`
+literal and every `exec.Command(Context)` call, **whole**, at any position of the words (G3 reads only the leading run of constants, which
+`--name <var>` would end before `--kubeconfig`). An invocation is a literal in which the constant words `create cluster` or `delete cluster` stand
+side by side; it must hold exactly one `--kubeconfig` and exactly one `--name`, each followed by a word that is neither an option nor the empty
+string. Anywhere in `internal/kind`, invocation or not, `delete clusters`, `get kubeconfig`, `export kubeconfig`, a word `--all` or `--retain` and
+the glued forms `--kubeconfig=...` and `--name=...` are refused. The argv of the tool is built in one literal per function (`argv.go`), which is what
+makes the guard exact. `kindArgvMustSee` (`delete cluster` today, `create cluster` with OC-59b3) fails the test when the detector goes blind;
+`TestKindArgvDetectorOnSources` pins positives and negatives on in-memory sources and the failure message cites file, line and function.
+`TestTheForceGuardReadsTheDeleteOfTheClusterTool` keeps guard F/P reading the delete of the tool. Limits: an argv assembled word by word
+(`append(args, "--all")`), a verb or an option read from a variable or a function result, a constant of another file and a flag value that is itself
+an option at run time are not seen; only `internal/kind` is read (an argv for the tool elsewhere is G2's and G3's); `_test.go` files are not read;
+words are read, not the program, so a `[]string{"get", "kubeconfig"}` that is not an argv of the tool would be reported too. See `docs/architecture/clusters.md`.
 
 **Guard F and P, destroy what was previewed (OC-22, DEVDESK-820, requirements S2 and C2).** What `P` and `D` destroy is exactly what
 the confirmation showed, one identifier at a time, never forced, and never a volume a container uses, stopped or not.

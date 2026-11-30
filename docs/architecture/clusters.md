@@ -63,6 +63,7 @@ go. The classes and their sentences (`UserMessage()`, US English, fixed):
 | `ClassImagePull` | `The node image could not be pulled` |
 | `ClassTimeout` | `The cluster did not become ready in time` |
 | `ClassEngineNotSupported` (OC-59b1, after `ClassTimeout`: class values are stable) | `The configured container engine cannot be used for clusters — set app.container_engine to docker or podman` (names the engines on purpose, it tells the user what to write, never the tool) |
+| `ClassKubeconfigUnsafe` (OC-59b2, value 9, log words `kubeconfig unsafe`, sentinel `ErrKubeconfigUnsafe`) | `KubeconfigUnsafeMessage(name)`: `The kubeconfig file of cluster 'dev' is not a private file of yours — DevDesk left it untouched` (the name, never a path; with no name: `The kubeconfig file of the cluster is not a private file of yours — DevDesk left it untouched`; wording to validate with the techwriter, plan Q4). It is not `ErrKubeconfigPath` (the wrong path): here the path was right and the file was not |
 | `ClassUnknown` | `The cluster operation failed — check logs` |
 
 `cluster.UserMessage(err)` reads a `*Error` in the chain, answers `""` for a cancellation (the caller says `Cancelled`), the timeout
@@ -207,9 +208,9 @@ backend in `main.go` with `cluster.Provide`. A view and the router use `cluster.
 name, the `io.x-k8s.kind.*` labels, the provider variable). Nothing it returns names the tool: every error is a `*cluster.Error`, a
 `*cluster.NameError`, a `*cluster.ProfileError`, `cluster.ErrKubeconfigPath`, `cluster.ErrInvalidEngine` or a bare `context.Canceled`
 (`assertNeutral` in its tests is the run-time net), and the tool's words reach a log through `LogText()` only. OC-59b is delivered in three
-PRs along the operations `Capabilities().Operations` declares: **59b1** (this one) `detect` and `list`, **59b2** `delete`, **59b3**
-`create`. `Create` and `Delete` of 59b1 validate their input (`Request.Validate`; `CheckKubeconfig`) and then refuse with `ClassUnknown`
-(`not supported yet` in the log), start nothing and write nothing: the backend declares only what it does, so the views can bind to it.
+PRs along the operations `Capabilities().Operations` declares: **59b1** `detect` and `list`, **59b2** (this one) `delete`, **59b3**
+`create`. `Create` validates its input (`Request.Validate`) and then refuses with `ClassUnknown` (`not supported yet` in the log), starts
+nothing and writes nothing: the backend declares only what it does, so the views can bind to it.
 
 - **The runner** (`runner.go`) is the one file that starts the tool (guard G2: `exec.CommandContext(ctx, toolBinary, ...)` with
   `toolBinary = "kind"`, found on PATH: no download, no checksum). `LookPath` and `Run` begin with `engineguard.Check` (G1), so a test
@@ -222,7 +223,11 @@ PRs along the operations `Capabilities().Operations` declares: **59b1** (this on
   G6 read; a test replaces it to start a helper process in place of the tool.
 - **The environment of the tool** (`env.go`, `childEnviron`): the provider variable `KIND_EXPERIMENTAL_PROVIDER` is **always** set to the
   engine DevDesk resolved, Docker included (what the tool picks alone with both engines installed is not measured), whatever the user's
-  environment held; `KUBECONFIG` is dropped, so no file but `--kubeconfig` can be read or written; the proxy of the user goes through
+  environment held; `KUBECONFIG` is dropped, so no file but `--kubeconfig` can be read or written; **every inherited variable whose name
+  starts with the exact prefix `KIND_` is dropped** (OC-59b2: `KIND_CLUSTER_NAME` names the cluster a command without `--name` acts on,
+  `KIND_EXPERIMENTAL_DOCKER_NETWORK` and `KIND_EXPERIMENTAL_PODMAN_NETWORK` pick the network a node joins; an entry with no `=` is a name
+  too, and the provider is then written once, last, by DevDesk; `KIND`, `KINDLE`, `kind_x` and `XKIND_` are other names and stay);
+  the proxy of the user goes through
   `netproxy.ContainerForward().Environ` (both casings, `NO_PROXY` as written: the tool completes it for the node itself, OC-58 section 4).
   A value never enters argv (S9). Known limit: the tool copies the proxy values into the environment of the node it creates, and if it
   passes them in the argv of its own `docker run`, they are visible in the process table of the host for the length of the call; DevDesk
@@ -252,7 +257,7 @@ PRs along the operations `Capabilities().Operations` declares: **59b1** (this on
   of a failure is **never** read from a text nobody measured; the classification of `create` (port taken, kubeadm timeout) arrives
   with 59b3, on measured texts only.
 - **Labels and capabilities.** `NodeLabelKeys()` is the two labels; `OwnsContainer` answers the value of the cluster label when it is
-  not empty. `Capabilities`: Linux and WSL2; `Operations` `[detect list]`; `TestedVersions` `0.33.0` and `0.32.0` (a test holds them
+  not empty. `Capabilities`: Linux and WSL2; `Operations` `[detect list delete]` (`create` joins it with 59b3); `TestedVersions` `0.33.0` and `0.32.0` (a test holds them
   equal to `KIND_N_VERSION` and `KIND_N1_VERSION` of `tools/engine-vms/versions.env`); `DefaultImage` `docker.io/kindest/node`,
   `DefaultImagePinned` false (that the tool pins it by digest is not measured: a Warn too many, never one too few); not a `Stopper`
   (OC-70).
@@ -264,10 +269,48 @@ PRs along the operations `Capabilities().Operations` declares: **59b1** (this on
   measurement does not hold (the output of `version`, an empty `get clusters`, the filter `label=<key>` without a value, `--wait`) is
   written as a hypothesis where it is used.
 
-### Known limits, to settle in 59b2 and 59b3
+### `Delete` and the dedicated kubeconfig (OC-59b2)
 
-- **Inherited `KIND_*` variables** other than the provider and `KUBECONFIG` are not filtered from the environment of the tool: decide
-  before `create` and `delete` whether the child's environment becomes an allow list.
+`Delete(ctx, name, kubeconfig)` does these things in this order, and nothing else is started (no engine call, no `get clusters`: the tool
+is idempotent, measurement section 3 and 5, and DevDesk asks it every time): (1) a context that ended is answered first
+(`endedError`); (2) the input is validated (`cluster.CheckKubeconfig`: the zero name, any file but `<home>/.kube/devdesk-<name>.yaml`,
+`ErrKubeconfigPath`, not classified), and `~/.kube` is **not** created for input that is refused; (3) `preflight` (the engine in use,
+an engine configured by a path); (4) `prepareKubeDir` and `inspectDedicated`, which refuse with `ClassKubeconfigUnsafe` **before the tool
+starts**; (5) the tool, `delete cluster --name <n> --kubeconfig <path>` (`deleteArgv`, `argv.go`, the one function that spells the verb:
+G3 and G4, see `network.md`); (6) after an exit 0, `removeDedicated`. A cluster the tool does not know is exit 0 and so a success, a second
+`Delete` too, and no file is created. After a failure of the tool, a cancel or a deadline the file is not touched (the tool may not have
+run to its end); a cancel kills the process through the context only (G6) and `Delete` does not compensate.
+
+The files (`kubeconfig.go`, `kubeconfig_unix.go`, `kubeconfig_other.go`) judge with **`Lstat` only, never `Stat`**: a link is a state,
+not a door to another file.
+
+- `prepareKubeDir`: a missing `~/.kube` is created `0700` by `Mkdir` then an explicit `Chmod(0o700)` (the umask must not decide, and the
+  tool would create it `0755`, measurement section 5, while the directory holds kubeconfigs); an existing one is **left exactly as it is**
+  (no chmod, its other files untouched) when it is a directory of the current user or a link that resolves to one (`~/.kube` into
+  dotfiles is common; the link is kept, nothing is written through it); a regular file, a link to a file or to nothing, or a directory of
+  another user is `ClassKubeconfigUnsafe`, never replaced.
+- `inspectDedicated`: `fileAbsent`; `fileResidue` (a regular file of the user, mode exactly `0600`: what the tool leaves); `fileUnsafe`
+  for anything else (a link, even to a perfect file, a directory, a pipe, another mode, another owner, an owner that cannot be read), as a
+  state with a nil error. A file system that cannot be read is an error, `ClassUnknown`. `Delete` turns `fileUnsafe` into
+  `ClassKubeconfigUnsafe` with the name and the operation, the tool not started, the target untouched: the tool rewrites a file in place
+  and would write through a link.
+- `removeDedicated`: after an exit 0, a **regular file** at the dedicated path is removed whatever it holds (the 28-byte
+  `apiVersion: v1` / `kind: Config` file the tool keeps after the last delete, mode `0600`, is what is expected); an absent one is a
+  success; a link is neither followed nor removed and a directory is not removed (`ClassKubeconfigUnsafe`, the target intact). Only the
+  dedicated file of this cluster goes: `~/.kube/config` and the other `devdesk-*.yaml` are never touched.
+- The owner is read through the seam `ownerOf` (`Stat_t.Uid` on unix) and compared with `os.Getuid()`; a test replaces the seam because a
+  foreign owner cannot be made without root. On a platform with no owner to read (`kubeconfig_other.go`, `fileChecksSupported` false: the
+  backend is not declared there) every file operation answers `ClassUnknown` and `Delete` never starts the tool.
+- Errors of this layer are `*cluster.Error` with no operation and no name; `Delete` sets both (`withOperation`). The reason is in the log
+  (`LogText`), never a path in a sentence.
+
+The window that stays open (D29), accepted: a file that becomes a link, or another owner's, between the judgement and the tool, or between
+the tool and the removal. The tool is not given a link it could be told about, and the removal re-reads the type by `Lstat` and unlinks
+a name (`os.Remove`), so a link planted there is not followed and costs a residue file at worst. Every path is a `0600` file in a private
+directory of the user: whoever can race it already is the user.
+
+### Known limits, to settle in 59b3
+
 - **A container that disappears between `ps` and `inspect`** makes the read fail (closed, `ClassUnknown`, nothing listed): the same
   fail-closed rule as OC-25. A retry belongs to the callers that run during a creation or a deletion.
 - **`ps --filter label=<key>` without a value is not measured** (OC-58 passed `label=<key>=<value>` only). It is an optimization, every
@@ -282,6 +325,6 @@ PRs along the operations `Capabilities().Operations` declares: **59b1** (this on
 
 ## Still to come
 
-OC-59b2 and OC-59b3 (`Delete`, then `Create`: kubeconfig handling, native configuration, classification on measured texts only, the
-step table, guard G4), OC-60b and OC-60c (default profile, native file), OC-61 (prerequisites, greyed keys), OC-62 (the view), OC-63 to OC-67 (create,
+OC-59b3 (`Create`: native configuration, the secured creation of the kubeconfig, classification on measured texts only, the
+step table), OC-60b and OC-60c (default profile, native file), OC-61 (prerequisites, greyed keys), OC-62 (the view), OC-63 to OC-67 (create,
 cancel, delete, kubeconfig), OC-70 (`Stopper`), OC-86 (the container list tells which containers are nodes).

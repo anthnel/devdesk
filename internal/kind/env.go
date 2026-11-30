@@ -20,14 +20,22 @@ const providerVariable = "KIND_EXPERIMENTAL_PROVIDER"
 // one named by --kubeconfig can be read or written.
 const kubeconfigVariable = "KUBECONFIG"
 
-// childEnviron is the whole environment of the tool: base without the two variables above,
-// the provider set to engineName, and the proxy of the user through netproxy (the one entry
+// variablePrefix starts the name of every variable the tool reads for itself: KIND_CLUSTER_NAME
+// names the cluster a command without --name acts on, KIND_EXPERIMENTAL_*_NETWORK picks the
+// network a node joins. Case matters (variables do on Linux): `KIND`, `KINDLE` and `kind_x`
+// are other names and stay.
+const variablePrefix = "KIND_"
+
+// childEnviron is the whole environment of the tool: base without KUBECONFIG and without any
+// variable whose name starts with variablePrefix (a variable of the user's shell must not change
+// what the argv of DevDesk means; an entry with no "=" is a name too), the provider set to
+// engineName (the one KIND_ variable written, always, from the engine in use), and the proxy of the user through netproxy (the one entry
 // point; values travel in the environment, never in argv, S9). NO_PROXY is passed as it is:
 // the tool completes it for the node itself (OC-58, section 4). base is not modified.
 func childEnviron(base []string, engineName string, fwd netproxy.Forward) []string {
 	env := make([]string, 0, len(base)+1)
 	for _, kv := range base {
-		if name, _, _ := strings.Cut(kv, "="); name != providerVariable && name != kubeconfigVariable {
+		if name, _, _ := strings.Cut(kv, "="); name != kubeconfigVariable && !strings.HasPrefix(name, variablePrefix) {
 			env = append(env, kv)
 		}
 	}
