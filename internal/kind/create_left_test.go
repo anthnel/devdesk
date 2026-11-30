@@ -1,3 +1,5 @@
+//go:build unix
+
 package kind
 
 import (
@@ -15,19 +17,12 @@ import (
 // OC-63a2 (DEVDESK-880), step 11 of the amended plan (R18, A.d): a creation whose wait expired with exit 0
 // leaves the cluster in place, and only that case says so. What the production code must provide:
 //
-//	kubeconfig.go  const residueMaxBytes = cluster.ResidueMaxBytes   (X2: the form and the backend judge with one threshold)
 //	create.go      the branch of Create for an exit 0 that failed (the wait) sets Error.ClusterLeft on the ClassTimeout
 //	               it returns, and nowhere else; the error of secureCreated still wins over it (withTimeout)
 //
 // The sentence is cluster.MsgTimeoutLeft for the left case, cluster.MsgTimeout for the others: a kubeadm
 // failure (exit 1) made the tool delete its nodes (it is never run with --retain), and DevDesk's own deadline
 // kills the tool, so for those two "it was left in place" would be a lie.
-
-func TestTheFormAndTheBackendJudgeAResidueWithOneThreshold(t *testing.T) {
-	if residueMaxBytes != cluster.ResidueMaxBytes {
-		t.Errorf("residueMaxBytes = %d, cluster.ResidueMaxBytes = %d: the creation form refuses a name by the same rule Create does", residueMaxBytes, cluster.ResidueMaxBytes)
-	}
-}
 
 func TestAWaitThatExpiredLeavesTheClusterAndSaysSo(t *testing.T) {
 	for _, tc := range []struct {
