@@ -83,6 +83,8 @@ func TestEveryNamedViewCanBeReached(t *testing.T) {
 		{"netdiag", command.ViewNetdiag},
 		{"agent-usage", command.ViewAgentUsage},
 		{"au", command.ViewAgentUsage},
+		{"clusters", command.ViewClusters},
+		{"k8s", command.ViewClusters},
 	}
 
 	for _, tt := range views {

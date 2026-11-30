@@ -105,6 +105,9 @@ var footerLoadingSeeds = map[command.ViewType][]loadingSeed{
 	},
 	command.ViewGitAuth: {{"login", seedGitAuthLoading,
 		func() tea.Msg { return auth.AuthResultMsg{Error: errors.New("401 Unauthorized")} }, nil}},
+	// OC-62 (DEVDESK-878): the Clusters view says Loading clusters... while its table is empty and the router
+	// has not answered; a verdict that blocks ends it.
+	command.ViewClusters: {{"first answer", seedClustersLoading, clustersLoadEnd, nil}},
 	command.ViewOCIResources: {
 		{"images tab", seedOCIImagesLoading, func() tea.Msg { return ociresources.ImagesListMsg{} }, nil},
 		{"networks tab", seedOCINetworksLoading, func() tea.Msg { return ociresources.NetworksListMsg{} }, nil},
@@ -398,6 +401,7 @@ var footerFrameConsumers = map[string]command.ViewType{
 	"ui/viewer":         command.ViewViewer,
 	"ui/containers":     command.ViewContainers,
 	"ui/agentusageview": command.ViewAgentUsage,
+	"ui/clusters":       command.ViewClusters,
 	"ui/netdiag":        command.ViewNetdiag,
 	"ui/forge/auth":     command.ViewGitAuth,
 }

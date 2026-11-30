@@ -17,6 +17,7 @@ import (
 var wantShownAlias = map[string]string{
 	"about":         "version",
 	"agent-usage":   "au",
+	"clusters":      "k8s",
 	"configuration": "cfg",
 	"containers":    "ct",
 	"dashboard":     "dash",

@@ -50,10 +50,11 @@ func TestListAliasRule(t *testing.T) {
 }
 
 // wantListAlias is the alias the palette list shows for each registry entry:
-// five entries narrow to one alias, the twelve others have only one.
+// five entries narrow to one alias, the thirteen others have only one.
 var wantListAlias = map[string]string{
 	"about":         "version",
 	"agent-usage":   "au",
+	"clusters":      "k8s",
 	"configuration": "cfg",
 	"containers":    "ct",
 	"dashboard":     "dash",

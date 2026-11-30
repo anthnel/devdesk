@@ -17,6 +17,7 @@ var wantEntries = []struct {
 }{
 	{"about", []string{"version"}, KindView, ""},
 	{"agent-usage", []string{"au"}, KindView, ""},
+	{"clusters", []string{"k8s"}, KindView, ""},
 	{"configuration", []string{"config", "cfg"}, KindView, ""},
 	{"containers", []string{"cont", "ct"}, KindView, ""},
 	{"dashboard", []string{"dash", "d"}, KindView, ""},

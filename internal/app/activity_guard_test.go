@@ -55,6 +55,8 @@ var migratedTables = map[command.ViewType][]string{
 	command.ViewNetdiag:      {"netdiag/ports"},
 	command.ViewAgentUsage:   {"agent-usage/agents"},
 	command.ViewContainers:   {"containers"},
+	// OC-62 (DEVDESK-878): the Clusters view, clusters level (the nodes level, 62b, adds "clusters/nodes").
+	command.ViewClusters: {"clusters"},
 }
 
 // exemptViews have no long-running operation to show per row (inventory:
@@ -262,6 +264,9 @@ var migratedSources = map[command.ViewType][]string{
 	// tea.Tick is the 2 s data refresh, and image_updates.go, ports.go and
 	// sources.go, which carry no row state.
 	command.ViewContainers: {"ui/containers/activity.go", "ui/containers/model.go", "ui/containers/update.go", "ui/containers/view.go"},
+	// The Clusters view is fully migrated (OC-62, DEVDESK-878): the whole package, and it has no tick at all
+	// (no polling, V8): the list is read on entry and on ctrl+r.
+	command.ViewClusters: {"ui/clusters/"},
 }
 
 // sourceDeclarationProblems says what is wrong with the link between migrated
@@ -680,6 +685,7 @@ var migratedFooterSeeds = map[command.ViewType]func(*testing.T, *App) indicator.
 	command.ViewNetdiag:      seedNetdiagFooter,
 	command.ViewAgentUsage:   seedAgentUsageFooter,
 	command.ViewContainers:   seedContainersFooter,
+	command.ViewClusters:     seedClustersFooter,
 }
 
 // seedOCIFooter puts a scan of the first Images row (nginx:1.27, the selected
