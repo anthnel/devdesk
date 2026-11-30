@@ -2,12 +2,14 @@ package clusters
 
 import (
 	"context"
+	"log"
 	"os"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/anthnel/devdesk/internal/cluster"
+	"github.com/anthnel/devdesk/internal/logredact"
 	"github.com/anthnel/devdesk/internal/shared"
 )
 
@@ -33,11 +35,12 @@ func (m *Model) startList() tea.Cmd {
 	return listClustersCmd(m.listSeq, m.backend)
 }
 
-// readOrigin and listContext are seams for the tests: the one call to cluster.ReadOrigin and the
-// context of one read.
+// readOrigin, readDedicated and listContext are seams for the tests: the one call to cluster.ReadOrigin,
+// the one to cluster.ReadDedicatedFiles and the context of one read.
 var (
-	readOrigin  = cluster.ReadOrigin
-	listContext = func() (context.Context, context.CancelFunc) {
+	readOrigin    = cluster.ReadOrigin
+	readDedicated = cluster.ReadDedicatedFiles
+	listContext   = func() (context.Context, context.CancelFunc) {
 		return context.WithTimeout(context.Background(), listTimeout)
 	}
 )
@@ -56,7 +59,7 @@ func listClustersCmd(seq int, b cluster.Backend) tea.Cmd {
 		if err != nil {
 			return ClustersListedMsg{Seq: seq, Err: err}
 		}
-		home, _ := os.UserHomeDir()
+		home, homeErr := os.UserHomeDir()
 		rows := make([]ClusterRow, len(found))
 		for i, c := range found {
 			if err := ctx.Err(); err != nil {
@@ -65,6 +68,21 @@ func listClustersCmd(seq int, b cluster.Backend) tea.Cmd {
 			origin, path := readOrigin(home, c.Ref)
 			rows[i] = ClusterRow{Cluster: c, Origin: origin, Kubeconfig: path}
 		}
-		return ClustersListedMsg{Seq: seq, Rows: rows}
+		return ClustersListedMsg{Seq: seq, Rows: rows, Dedicated: dedicatedOrNil(home, homeErr)}
 	}
+}
+
+// dedicatedOrNil reads the dedicated kubeconfigs for a list that succeeded. A home directory that cannot
+// be found or a directory that cannot be read leaves the answer nil and is logged, never shown: the engine
+// decides at Create.
+func dedicatedOrNil(home string, homeErr error) map[string]cluster.DedicatedFile {
+	if homeErr != nil {
+		return nil
+	}
+	found, err := readDedicated(home)
+	if err != nil {
+		log.Printf("ERROR [ui/clusters] dedicated kubeconfigs: %s", logredact.Line(err.Error()))
+		return nil
+	}
+	return found
 }

@@ -93,6 +93,7 @@ func (m Model) handleListed(msg ClustersListedMsg) (tea.Model, tea.Cmd) {
 	case msg.Err == nil:
 		m.engineDown.Clear()
 		m.setRows(msg.Rows)
+		m.dedicated = msg.Dedicated
 		return m, m.syncNodes()
 	case errors.Is(msg.Err, context.Canceled):
 		return m, nil
@@ -150,10 +151,13 @@ func (m Model) handlePaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// handleKeyMsg routes a key. The filter comes first (Rule 136): while it has the keyboard, every key
-// is text. `N`, `D` and `Y` are greyed for now and say why (Rule 130); OC-63a, OC-65 and OC-66 give
-// each its action. → and ← (or esc) go down into the nodes of a cluster and back.
+// handleKeyMsg routes a key. The creation form comes first, then the filter (Rule 136): while either has
+// the keyboard, every key is text. Any other key is a key of the user, so it reads the failure of a
+// creation (R18). `N` opens the creation form, or says why it cannot (Rule 130); `D` and `Y` are greyed
+// for now and say why; OC-65 and OC-66 give each its action. → and ← (or esc) go down into the nodes of a
+// cluster and back.
 func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	m.failuresSeen = jobs.LatestFailureSeq(m.failures)
 	if m.InEditMode() {
 		return m.forwardToTable(msg)
 	}
@@ -220,7 +224,8 @@ func (m *Model) filterBar() *components.FilterBar {
 	return m.table.FilterBar()
 }
 
-// InEditMode tells the router the filter has the keyboard (app.FormView).
+// InEditMode tells the router the creation form or the filter has the keyboard (app.FormView): a letter
+// is text there, and ? and q are not keys of the router.
 func (m Model) InEditMode() bool { return m.filterBar().InEditMode() }
 
 // resize lays both tables out, the nodes' too while they are closed, so opening a cluster never shows

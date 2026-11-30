@@ -28,12 +28,19 @@ var provisionKinds = []jobs.Kind{jobs.KindProvision}
 // provisionPrefix is the beginning of the registry identity of a cluster (cluster.Name.JobTarget).
 const provisionPrefix = "cluster:"
 
-// handleJobsChanged keeps the copy of the registry and the context it was taken for, and gives the
-// rows the activity it implies.
+// handleJobsChanged keeps the copy of the registry and the context it was taken for, gives the rows the
+// activity it implies, and, while the creation form is open, judges its name again: a creation that
+// started elsewhere holds its name.
 func (m Model) handleJobsChanged(msg jobs.ChangedMsg) (tea.Model, tea.Cmd) {
 	m.runs = msg.Runs
 	m.failures = slices.Clone(msg.Failures)
 	m.jobsContext = msg.Context
+	if !m.jobsFed {
+		// The first registry a view sees is history: a view built after a failure (a context switch
+		// rebuilds them all) does not say it again.
+		m.failuresSeen = jobs.LatestFailureSeq(msg.Failures)
+		m.jobsFed = true
+	}
 	m.refreshActivity()
 	return m, nil
 }
@@ -103,8 +110,10 @@ func (m Model) beingCreated(name string) bool {
 
 // creationLine says what is being created in the current context: the one that runs, else the first
 // that waits, and how many others wait. It is the derived state of the footer, with no timer; the
-// elapsed time counts from the moment the creation started running, not from its queueing. The name
-// is untrusted text: it is drawn printable and cut.
+// elapsed time counts from the moment the creation started running, not from its queueing, and it moves
+// with the animation frame of the router, which keeps its chain while a creation is unfinished (R16).
+// The name is untrusted text: it is drawn printable and cut. The duration always comes before the hint to
+// :jobs, so a cut at the end of a narrow footer removes the hint and never the name or the time (R15).
 func (m Model) creationLine() (components.Status, bool) {
 	var here []creation
 	for _, c := range m.pendingCreations() {
@@ -125,10 +134,34 @@ func (m Model) creationLine() (components.Status, bool) {
 	if item.State == jobs.ItemRunning {
 		text = "Creating cluster '" + name + "' — " + theme.CompactDuration(now().Sub(item.RunningSince))
 	}
+	hint := " · see :jobs"
 	if others := len(here) - 1; others > 0 {
 		text += " · " + strconv.Itoa(others) + " more waiting"
+	} else if item.State == jobs.ItemRunning {
+		hint = " · runs in the background, see :jobs"
 	}
-	return components.Status{Text: text, Activity: true}, true
+	return components.Status{Text: text + hint, Activity: true}, true
+}
+
+// failureLine says again the failure of a creation that the user has not had the chance to read: the
+// latest one of this context whose number is above the one acknowledged by a key (R18). It is derived on
+// every render and has no timer: a message shown for three seconds is gone when the user comes back from
+// another view.
+func (m Model) failureLine() (components.Status, bool) {
+	var latest jobs.Failure
+	found := false
+	for _, f := range m.failures {
+		if f.Kind != jobs.KindProvision || f.Context != m.jobsContext || f.Seq <= m.failuresSeen {
+			continue
+		}
+		if !found || f.Seq > latest.Seq {
+			latest, found = f, true
+		}
+	}
+	if !found {
+		return components.Status{}, false
+	}
+	return components.Status{Text: components.FailureEvent(jobs.KindProvision, latest.Display, latest.Detail), Level: components.LevelError}, true
 }
 
 // handleCreated is the bilan of a creation. The name is free again whatever the outcome. A creation of

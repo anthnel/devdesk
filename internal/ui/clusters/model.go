@@ -85,6 +85,13 @@ type Model struct {
 	// selectAfterList is the cluster whose creation succeeded: the cursor goes onto it when the next
 	// list arrives, once.
 	selectAfterList string
+	// dedicated is what the last list that succeeded found under the dedicated names in ~/.kube: the
+	// creation form refuses a name by it without any I/O of its own.
+	dedicated map[string]cluster.DedicatedFile
+	// failuresSeen is the highest failure number the user has had the chance to read, and jobsFed says
+	// the view has seen the registry once: the first broadcast is history (R18).
+	failuresSeen uint64
+	jobsFed      bool
 	// inFlight holds the names whose creation was started by this view and has no outcome yet: a name
 	// is decided in the same Update that starts it, before the registry's broadcast says so. Copied on
 	// write, since a Model is copied by value.
