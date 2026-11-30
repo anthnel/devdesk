@@ -115,7 +115,9 @@ func TestCreateIsGreyedByTheSameComputationInHeaderAndHandler(t *testing.T) {
 	}
 
 	for _, tc := range []createCase{
-		{"not known yet", func(t *testing.T) (Model, *clustertest.Fake) { return newModel(t), fakeBackend() }, notOffered},
+		// OC-63a1: until the router has answered the view has no backend and no capabilities, which the
+		// creation form (63a2) needs; the reason says so instead of "not available yet" (plan step 14).
+		{"not known yet", func(t *testing.T) (Model, *clustertest.Fake) { return newModel(t), fakeBackend() }, reasonDetecting},
 		{"macOS", withPrereq(prereqOn(cluster.PlatformDarwin)), "Clusters are supported on Linux and WSL2 for now"},
 		{"no tool", withPrereq(prereqWithDetectError(cluster.NewError(cluster.ClassToolNotFound, cluster.OpDetect, cluster.Name{}, "", nil))), cluster.MsgToolNotFound},
 		{"an unknown backend", withPrereq(cluster.Assess(cluster.Facts{Platform: cluster.PlatformLinux, OpenErr: cluster.ValidateBackend("k3d")})), unknownBackend.Error()},
