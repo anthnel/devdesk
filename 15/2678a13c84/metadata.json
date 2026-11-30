@@ -1,0 +1,46 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "152678a13c84",
+  "strategy": "manual-commit",
+  "branch": "docs/oc-58b-cluster-probe",
+  "checkpoints_count": 6,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/15/2678a13c84/0/metadata.json",
+      "transcript": "/15/2678a13c84/0/full.jsonl",
+      "compact_transcript": "/15/2678a13c84/0/transcript.jsonl",
+      "content_hash": "/15/2678a13c84/0/content_hash.txt",
+      "prompt": "/15/2678a13c84/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 68,
+    "cache_creation_tokens": 139683,
+    "cache_read_tokens": 10162759,
+    "output_tokens": 26056,
+    "api_call_count": 29,
+    "subagent_tokens": {
+      "input_tokens": 330,
+      "cache_creation_tokens": 2826695,
+      "cache_read_tokens": 26266417,
+      "output_tokens": 203898,
+      "api_call_count": 152
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 409,
+    "layers": {
+      "betterleaks": 137,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 160,
+      "credentialed_uri": 38,
+      "entropy": 68,
+      "key_context": 44,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
