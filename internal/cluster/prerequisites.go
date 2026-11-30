@@ -134,7 +134,11 @@ func (p Prerequisites) openFailed(err error) Prerequisites {
 	case errors.Is(err, ErrInvalidEngine), ClassOf(err) == ClassEngineNotSupported:
 		return p.blocked(ProblemEngineNotSupported, MsgEngineNotSupported)
 	}
-	p = p.blocked(ProblemNotLinked, UserMessage(err))
+	reason := UserMessage(err)
+	if reason == "" { // a bare cancellation has no sentence: a blocking problem always has one
+		reason = MsgFailed
+	}
+	p = p.blocked(ProblemNotLinked, reason)
 	p.logText = LogText(err)
 	return p
 }

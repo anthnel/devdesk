@@ -267,7 +267,7 @@ sentence that lies. Declaring `OpCreate` (OC-59b3) removes `ReasonCreateNotOffer
 
 **State and router.** `shared.State.Clusters *shared.ClusterState{Backend, Prerequisites}` is nil until a view asked and the answer landed.
 The router (`internal/app/cluster_prerequisites.go`) holds `clustersState{clusterGen, clusterDetecting}`; see `app-shell.md`, "The cluster
-prerequisites are detected on request". The detection costs one `LookPath`, one read of `/proc/sys/kernel/osrelease` and at most one
+prerequisites are detected on request". A detection in flight is not started a second time, except by a `Refresh`, which makes the older answer stale and lets its process end on its own. The detection costs one `LookPath`, one read of `/proc/sys/kernel/osrelease` and at most one
 `<tool> version`, in ONE `Cmd` with a 10 s deadline (`clusterDetectTimeout`, an assumption: `version` is near instant). It writes nothing,
 creates nothing and never calls `config.Save`.
 

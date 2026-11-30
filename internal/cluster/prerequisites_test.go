@@ -1,6 +1,7 @@
 package cluster_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -242,6 +243,28 @@ func TestAssess(t *testing.T) {
 			}
 			if p.Platform != tt.facts.Platform {
 				t.Errorf("Platform = %q, want the one judged: %q", p.Platform, tt.facts.Platform)
+			}
+		})
+	}
+}
+
+// An error of Open that is none of the known ones still blocks with a sentence, even when
+// UserMessage has none for it (a bare cancellation): a Blocks() without a reason would grey nothing.
+func TestAnUnknownOpenErrorBlocksWithTheGenericSentence(t *testing.T) {
+	for name, err := range map[string]error{
+		"a bare cancellation": context.Canceled,
+		"an unclassified one": errors.New("boom"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := cluster.Assess(cluster.Facts{Platform: cluster.PlatformLinux, OpenErr: err})
+			if !p.Blocks() || p.Reason() != cluster.MsgFailed {
+				t.Fatalf("Blocks() = %v, Reason() = %q, want a blocking problem with %q", p.Blocks(), p.Reason(), cluster.MsgFailed)
+			}
+			if a := cluster.CreateAvailability(&p, ""); a.Enabled() || a.Reason != cluster.MsgFailed {
+				t.Errorf("CreateAvailability = %+v, want N greyed with %q", a, cluster.MsgFailed)
+			}
+			if got := p.Notice(); got.Text != cluster.MsgFailed || got.Level != cluster.NoticeError {
+				t.Errorf("Notice() = %+v, want an Error with %q", got, cluster.MsgFailed)
 			}
 		})
 	}

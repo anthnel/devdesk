@@ -73,7 +73,8 @@ func TestMain(m *testing.M) {
 	}
 	// Never the machine's platform: a cluster-prerequisites request would read /proc to tell WSL
 	// from Linux, so the verdict, and the one Detect call, would depend on where the tests run
-	// (DEVDESK-877). The production value is kept in productionClusterPlatform.
+	// (DEVDESK-877). The production value is kept in productionClusterPlatform, declared in
+	// cluster_prerequisites_test.go.
 	clusterPlatform = func() cluster.Platform { return cluster.PlatformLinux }
 	// Never the host secret store: a test that forgets isolateHome meets this
 	// empty in-memory one instead of the keyring, git credential or session bus

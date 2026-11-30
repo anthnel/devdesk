@@ -1,5 +1,7 @@
 # Clusters
 
+The Clusters view that shows these messages arrives in a later release.
+
 DevDesk creates and lists local Kubernetes clusters through one external tool,
 [kind](https://kind.sigs.k8s.io/). This page says what the machine needs before a
 cluster can be created, and what each message about it means. DevDesk never
