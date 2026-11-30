@@ -2,14 +2,15 @@ package clusters
 
 import (
 	"context"
+	"errors"
 	"log"
 	"os"
+	"syscall"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/anthnel/devdesk/internal/cluster"
-	"github.com/anthnel/devdesk/internal/logredact"
 	"github.com/anthnel/devdesk/internal/shared"
 )
 
@@ -74,15 +75,26 @@ func listClustersCmd(seq int, b cluster.Backend) tea.Cmd {
 
 // dedicatedOrNil reads the dedicated kubeconfigs for a list that succeeded. A home directory that cannot
 // be found or a directory that cannot be read leaves the answer nil and is logged, never shown: the engine
-// decides at Create.
+// decides at Create. The log holds a fixed word for the operation and the errno, never the text of the
+// error: a *fs.PathError carries the path, so the home of the user and their name.
 func dedicatedOrNil(home string, homeErr error) map[string]cluster.DedicatedFile {
 	if homeErr != nil {
 		return nil
 	}
 	found, err := readDedicated(home)
 	if err != nil {
-		log.Printf("ERROR [ui/clusters] dedicated kubeconfigs: %s", logredact.Line(err.Error()))
+		log.Printf("ERROR [ui/clusters] dedicated kubeconfigs: %s", errnoText(err))
 		return nil
 	}
 	return found
+}
+
+// errnoText is the errno of an error of the file system (`permission denied`) and nothing else, or
+// `unreadable` for an error that carries none.
+func errnoText(err error) string {
+	var errno syscall.Errno
+	if errors.As(err, &errno) {
+		return errno.Error()
+	}
+	return "unreadable"
 }
