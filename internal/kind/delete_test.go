@@ -116,8 +116,7 @@ func TestDeleteRunsExactlyTheDedicatedArgv(t *testing.T) {
 // dedicated file named after it.
 func TestDeleteOfAReportedNameWithADot(t *testing.T) {
 	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
-		home := t.TempDir()
-		t.Setenv("HOME", home)
+		home := privateHome(t)
 		name, err := cluster.ParseName("my.cluster")
 		if err != nil {
 			t.Fatal(err)

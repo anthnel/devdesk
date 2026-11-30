@@ -179,6 +179,39 @@ func TestNativeConfigAPIAddress(t *testing.T) {
 	}
 }
 
+// OC-59b3a review (M4): an address is written in its canonical form. An IPv4 address held in an
+// IPv6 one (::ffff:127.0.0.1) is the IPv4 address: the tool reads the scalar as text and must find
+// the form every other tool and every engine message uses. An IPv6 address that is not a mapped one
+// stays as it is.
+func TestNativeConfigWritesAddressesInTheirCanonicalForm(t *testing.T) {
+	for _, tt := range []struct{ name, in, want string }{
+		{"a mapped loopback", "::ffff:127.0.0.1", "127.0.0.1"},
+		{"a mapped private address", "::ffff:10.0.0.5", "10.0.0.5"},
+		{"a mapped any address", "::ffff:0.0.0.0", "0.0.0.0"},
+		{"the IPv6 loopback", "::1", "::1"},
+		{"a plain IPv4 address", "127.0.0.2", "127.0.0.2"},
+		{"the IPv6 any address", "::", "::"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			addr := netip.MustParseAddr(tt.in)
+			d, text := configOf(t, cluster.Profile{
+				APIAddress: addr,
+				Ports:      []cluster.PortMapping{{HostPort: 8080, NodePort: 30080, ListenAddress: addr}},
+			})
+			if got := sub(t, d, "networking")["apiServerAddress"]; got != tt.want {
+				t.Errorf("apiServerAddress = %#v, want the string %q\n%s", got, tt.want, text)
+			}
+			ports := listAt(t, nodesOf(t, d)[0], "extraPortMappings")
+			if len(ports) != 1 || ports[0]["listenAddress"] != tt.want {
+				t.Errorf("listenAddress = %#v, want the string %q\n%s", ports[0]["listenAddress"], tt.want, text)
+			}
+			if tt.in != tt.want && strings.Contains(text, "ffff") {
+				t.Errorf("the document still holds the mapped form:\n%s", text)
+			}
+		})
+	}
+}
+
 func TestNativeConfigNodes(t *testing.T) {
 	const digest = "kindest/node:v1.37.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	d, _ := configOf(t, cluster.Profile{Nodes: []cluster.NodeSpec{

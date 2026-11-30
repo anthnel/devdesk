@@ -64,6 +64,7 @@ func nestedHome(t testing.TB, dirs ...sharedDir) (home, path string, made []stri
 	home = filepath.Join(parent, "home")
 	mkdirMode(t, home, 0o700)
 	t.Setenv("HOME", home)
+	isolateGroups(t)
 	path, err := cluster.KubeconfigPath(home, mustNewName(t, "dev"))
 	if err != nil {
 		t.Fatal(err)
@@ -79,6 +80,11 @@ func requireSoundTestRoot(t testing.TB) {
 	t.Helper()
 	_, path, _ := nestedHome(t)
 	if err := prepareKubeDir(path); err != nil {
+		// On CI a TMPDIR that does not pass the rule would turn every test below into a skip and the
+		// suite into a green that proves nothing: it fails there. On a developer machine it skips.
+		if os.Getenv("CI") != "" {
+			t.Fatalf("the parents of the temporary directory do not pass the rule on this CI runner (%v): the ancestor tests would all be skipped", err)
+		}
 		t.Skipf("the parents of the temporary directory do not pass the rule on this machine (%v): nothing to say about the code", err)
 	}
 }

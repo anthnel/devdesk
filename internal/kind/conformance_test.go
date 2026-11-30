@@ -34,9 +34,8 @@ func TestConformance(t *testing.T) {
 
 func validRequest(t testing.TB) (cluster.Request, string) {
 	t.Helper()
-	home := t.TempDir()
 	// Delete expects the dedicated path to be the one of the user's own home (review M2 of 59b2).
-	t.Setenv("HOME", home)
+	home := privateHome(t)
 	name := mustNewName(t, "dev")
 	path, err := cluster.KubeconfigPath(home, name)
 	if err != nil {

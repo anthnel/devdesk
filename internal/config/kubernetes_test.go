@@ -383,6 +383,29 @@ func TestKubernetes_FieldsAreValidated(t *testing.T) {
 	})
 }
 
+// OC-59b3a review (I1): a profile that lists nodes needs a control plane, reported on the list.
+func TestKubernetes_AProfileWithWorkersOnlyIsRefused(t *testing.T) {
+	workers := ClusterProfile{Name: "workers", Nodes: []ProfileNode{{Role: "worker"}, {Role: "worker"}}}
+	k := KubernetesConfig{Profiles: []ClusterProfile{profileNamed("first"), workers, {Name: "ok", Nodes: []ProfileNode{{Role: "worker"}, {Role: "control-plane"}}}}}
+
+	err := k.Validate()
+
+	var perr *cluster.ProfileError
+	if !errors.As(err, &perr) || perr.Field != "kubernetes.profiles[1].nodes" || perr.Reason != "At least one node must be a control-plane" {
+		t.Fatalf("Validate = %v, want kubernetes.profiles[1].nodes and the fixed reason", err)
+	}
+	if strings.Contains(err.Error(), "kubernetes.profiles[2]") || strings.Contains(err.Error(), "kubernetes.profiles[0]") {
+		t.Errorf("error %q names a profile that is valid (no node, or a control plane after a worker)", err)
+	}
+	if toolWord.MatchString(err.Error()) {
+		t.Errorf("error %q names the cluster tool", err)
+	}
+	profiles, nerr := k.Neutral()
+	if nerr == nil || len(profiles) != 2 || profiles[0].Name != "first" || profiles[1].Name != "ok" {
+		t.Errorf("Neutral = %+v, %v, want the two valid profiles and the error of the third", profiles, nerr)
+	}
+}
+
 // Criterion 5 (decided): a listen address that parses and is not loopback is no refusal; the
 // neutral profile carries it and the Warn of cluster.Profile.Warnings says the network can reach
 // the port. A loopback or an empty address warns about nothing.
