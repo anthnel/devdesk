@@ -205,7 +205,7 @@ func (p Profile) Warnings(c Checks) []Warning {
 	warn := func(field, format string, args ...any) {
 		out = append(out, Warning{Field: field, Text: fmt.Sprintf(format, args...)})
 	}
-	defRegistry, defRepo, haveDefault := splitReference(c.DefaultImage)
+	defRegistry, defRepo, haveDefault := ImageRepository(c.DefaultImage)
 	for i, n := range p.Nodes {
 		field := "nodes[" + strconv.Itoa(i) + "].image"
 		if n.Image == "" {
@@ -218,7 +218,7 @@ func (p Profile) Warnings(c Checks) []Warning {
 		if !pinnedByDigest(n.Image) {
 			warn(field, "Node image '%s' is not pinned by a digest", ref)
 		}
-		if registry, repo, ok := splitReference(n.Image); ok && haveDefault && (registry != defRegistry || repo != defRepo) {
+		if registry, repo, ok := ImageRepository(n.Image); ok && haveDefault && (registry != defRegistry || repo != defRepo) {
 			warn(field, "Node image comes from the registry '%s', outside the default node image repository", printable(registry))
 		}
 	}
@@ -245,11 +245,13 @@ var digestRef = regexp.MustCompile(`@(sha256:[0-9a-f]{64}|sha512:[0-9a-f]{128})$
 
 func pinnedByDigest(image string) bool { return digestRef.MatchString(image) }
 
-// splitReference reads an image reference the way the engines do: the first component is a
+// ImageRepository reads an image reference the way the engines do: the first component is a
 // registry when it holds a "." or a ":" or is "localhost", else the registry is docker.io; a
 // single-component name of docker.io lives under library/. The tag and the digest are dropped.
-// ok is false for an empty reference.
-func splitReference(ref string) (registry, repo string, ok bool) {
+// ok is false for an empty reference. A backend compares the repository of an image the tool
+// names with those a request asked for, since the form the tool prints for the same image
+// differs between engines (Podman adds docker.io/).
+func ImageRepository(ref string) (registry, repo string, ok bool) {
 	if ref == "" {
 		return "", "", false
 	}

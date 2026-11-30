@@ -11,10 +11,12 @@ import (
 	"github.com/anthnel/devdesk/internal/netproxy"
 )
 
-// run starts the tool for one operation and turns what goes wrong into a neutral error: the
-// end of the context first (a kill by the context is no failure of the tool), then a tool that
-// could not be started, then a non-zero exit. The words of the tool go to the log only.
-func (b *Backend) run(ctx context.Context, inv invocation, name cluster.Name) (outcome, error) {
+// start starts the tool for one operation and turns what goes wrong around it into a neutral
+// error: the end of the context first (a kill by the context is no failure of the tool), then a
+// tool that could not be started. The exit code is left to the caller: a creation reads it
+// against its own table (classifyCreate), the other operations through run. The words of the
+// tool go to the log only.
+func (b *Backend) start(ctx context.Context, inv invocation, name cluster.Name) (outcome, error) {
 	out, err := runner.Run(ctx, b.environ(), inv)
 	if ended := endedError(ctx, inv.Op, name); ended != nil {
 		return outcome{}, ended
@@ -24,39 +26,62 @@ func (b *Backend) run(ctx context.Context, inv invocation, name cluster.Name) (o
 		return outcome{}, cluster.NewError(cluster.ClassToolNotFound, inv.Op, name, err.Error(), err)
 	case err != nil:
 		return outcome{}, cluster.NewError(cluster.ClassUnknown, inv.Op, name, err.Error(), err)
-	case out.ExitCode != 0:
+	}
+	return out, nil
+}
+
+// run is start for an operation that has one class of failure: a non-zero exit is ClassUnknown
+// with the decisive line of stderr as its cause.
+func (b *Backend) run(ctx context.Context, inv invocation, name cluster.Name) (outcome, error) {
+	out, err := b.start(ctx, inv, name)
+	if err != nil {
+		return outcome{}, err
+	}
+	if out.ExitCode != 0 {
 		return outcome{}, cluster.NewError(cluster.ClassUnknown, inv.Op, name, decisiveLine(out), nil)
 	}
 	return out, nil
 }
 
-// decisiveLine is the line of stderr that explains a failure: the first line that starts with
-// "ERROR:", else the last non-empty line, the preamble Podman adds to every call left out. It
-// goes through the redaction of the proxy of the user (credentials) before NewError redacts it
-// again (URLs, control characters, length). With no stderr at all, the exit code.
-func decisiveLine(out outcome) string {
-	redact := netproxy.ContainerForward().Redactor()
-	var last string
-	for line := range strings.Lines(string(out.Stderr)) {
-		line = strings.TrimSpace(line)
-		switch {
-		case line == "" || isPreamble(line):
-		case strings.HasPrefix(line, "ERROR:"):
-			return redact(line)
-		default:
-			last = line
+// stderrLines are the lines of stderr that carry something: trimmed, the empty ones and the
+// preamble left out.
+func stderrLines(stderr []byte) []string {
+	var lines []string
+	for line := range strings.Lines(string(stderr)) {
+		if line = strings.TrimSpace(line); line != "" && !isPreamble(line) {
+			lines = append(lines, line)
 		}
 	}
-	if last == "" {
-		return "exit status " + strconv.Itoa(out.ExitCode)
-	}
-	return redact(last)
+	return lines
 }
 
-// isPreamble reports a line the tool writes first under Podman, on every call (OC-58, section
-// 1): `using podman due to KIND_EXPERIMENTAL_PROVIDER` and `enabling experimental podman
-// provider`. Any "using <x> due to <provider variable>" is one.
+// decisiveOf is the line of lines that explains a failure: the first that starts with "ERROR:",
+// else the last. With no line at all, the exit code. It is not redacted.
+func decisiveOf(lines []string, exitCode int) string {
+	for _, line := range lines {
+		if strings.HasPrefix(line, "ERROR:") {
+			return line
+		}
+	}
+	if len(lines) == 0 {
+		return "exit status " + strconv.Itoa(exitCode)
+	}
+	return lines[len(lines)-1]
+}
+
+// decisiveLine is the line of stderr that explains a failure (decisiveOf), the preamble Podman
+// adds to every call left out. It goes through the redaction of the proxy of the user
+// (credentials) before NewError redacts it again (URLs, control characters, length).
+func decisiveLine(out outcome) string {
+	return netproxy.ContainerForward().Redactor()(decisiveOf(stderrLines(out.Stderr), out.ExitCode))
+}
+
+// isPreamble reports a line the tool writes about its provider before the call proper (OC-58,
+// section 1 and probe section 8): `using podman due to KIND_EXPERIMENTAL_PROVIDER` and `enabling
+// experimental podman provider`, and `ignoring unknown value "x" for KIND_EXPERIMENTAL_PROVIDER`.
+// Any "using <x> due to <provider variable>" is one.
 func isPreamble(line string) bool {
 	return line == "enabling experimental podman provider" ||
-		(strings.HasPrefix(line, "using ") && strings.HasSuffix(line, " due to "+providerVariable))
+		(strings.HasPrefix(line, "using ") && strings.HasSuffix(line, " due to "+providerVariable)) ||
+		(strings.HasPrefix(line, "ignoring unknown value ") && strings.HasSuffix(line, " for "+providerVariable))
 }

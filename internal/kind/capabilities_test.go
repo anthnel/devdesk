@@ -12,7 +12,7 @@ import (
 )
 
 // OC-59b1 (DEVDESK-970), step 1.5: Capabilities (plan D37, D50, D52). The backend declares what it
-// does, nothing more: 59b1 detects and lists; 59b2 adds delete and 59b3 create (OC-61a greys `N`
+// does, nothing more: 59b1 detects and lists; 59b2 adds delete and 59b3b create (OC-61a greys `N`
 // and `D` by Supports). It is a pure function: no I/O.
 
 const versionsEnv = "../../tools/engine-vms/versions.env"
@@ -70,17 +70,19 @@ func TestCapabilities(t *testing.T) {
 			}
 		}
 
-		wantOps := []cluster.Operation{cluster.OpDetect, cluster.OpList, cluster.OpDelete}
+		wantOps := []cluster.Operation{cluster.OpDetect, cluster.OpList, cluster.OpCreate, cluster.OpDelete}
 		if got := slices.Sorted(slices.Values(caps.Operations)); !slices.Equal(got, slices.Sorted(slices.Values(wantOps))) {
-			t.Errorf("Operations = %q, want %q: 59b1 reads, 59b2 deletes, 59b3 creates", caps.Operations, wantOps)
+			t.Errorf("Operations = %q, want %q: 59b1 reads, 59b2 deletes, 59b3b creates", caps.Operations, wantOps)
 		}
-		for _, op := range []cluster.Operation{cluster.OpCreate, cluster.OpStop, cluster.OpStart} {
+		for _, op := range []cluster.Operation{cluster.OpStop, cluster.OpStart} {
 			if caps.Supports(op) {
 				t.Errorf("the backend claims to support %s, which it does not offer yet", op)
 			}
 		}
-		if !caps.Supports(cluster.OpDelete) {
-			t.Error("the backend does not declare the delete it offers since OC-59b2: a view would grey D")
+		for _, op := range []cluster.Operation{cluster.OpDelete, cluster.OpCreate} {
+			if !caps.Supports(op) {
+				t.Errorf("the backend does not declare %s, which it offers: a view would grey its key", op)
+			}
 		}
 
 		n, n1 := versionsOf(t)
@@ -129,5 +131,20 @@ func TestAVersionIsTestedWhenItIsOneOfTheTwoLines(t *testing.T) {
 		if got := (cluster.Tool{Path: "/x/kind", Version: version}).Tested(caps); got != want {
 			t.Errorf("Tested(%q) = %v, want %v", version, got, want)
 		}
+	}
+}
+
+// OC-59b3b: declaring the creation is what lights `N` for this backend (OC-61a, cluster.CreateAvailability
+// greys it while the backend does not support OpCreate): the very Capabilities of the backend, with the
+// prerequisites of a machine that blocks nothing, give an available `N`.
+func TestDeclaringTheCreationLightsTheKey(t *testing.T) {
+	caps := openDocker(t).Capabilities()
+	p := cluster.Prerequisites{Platform: cluster.PlatformLinux, Caps: caps}
+
+	if a := cluster.CreateAvailability(&p, ""); !a.Enabled() {
+		t.Errorf("CreateAvailability = %+v, want N offered (OC-61a: nothing blocks and the backend supports the creation)", a)
+	}
+	if a := cluster.CreateAvailability(&p, "the engine is down"); a.Enabled() || a.Reason != "the engine is down" {
+		t.Errorf("CreateAvailability with an engine that is down = %+v, want N greyed with its sentence", a)
 	}
 }

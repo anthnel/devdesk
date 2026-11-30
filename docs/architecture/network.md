@@ -997,7 +997,7 @@ information, and reports each site with file, line and enclosing function:
   `deleteArgv` (`internal/kind/argv.go`, the one function that spells `delete cluster`), exercised through `Backend.Delete`, whose own body
   therefore holds no literal with both words. `TestAnExemptHomeHasItsRunTimeInvariant` keeps failing, with a message that says what to add, for a home without it.
 - `destructiveMustSee` is a table **by home** since OC-59b2: `internal/docker` holds the verbs it builds (`stop`, `kill`, `rm`, `rmi`, `volume rm`,
-  `network rm`, `network prune`), `internal/kind` holds `delete cluster` (`create cluster` joins it with OC-59b3). The guard fails when a home no longer
+  `network rm`, `network prune`), `internal/kind` holds `delete cluster` (`create cluster` is not a destructive verb: G4 reads it, not this table). The guard fails when a home no longer
   shows one of its verbs, and a verb seen in the other home does not count (`TestDestructiveMustSeeHasOneEntryPerHome`: every home has an entry
   and every entry is a home). `judgeDestructive` takes the table as a parameter, so the self-tests run on in-memory sources.
 - Limits, listed in the test header: an argv assembled word by word, a verb read from a variable, field or
@@ -1015,7 +1015,7 @@ literal and every `exec.Command(Context)` call, **whole**, at any position of th
 side by side; it must hold exactly one `--kubeconfig` and exactly one `--name`, each followed by a word that is neither an option nor the empty
 string. Anywhere in `internal/kind`, invocation or not, `delete clusters`, `get kubeconfig`, `export kubeconfig`, a word `--all` or `--retain` and
 the glued forms `--kubeconfig=...` and `--name=...` are refused. The argv of the tool is built in one literal per function (`argv.go`), which is what
-makes the guard exact. `kindArgvMustSee` (`delete cluster` and, since OC-59b3a, `create cluster`: `createArgv` in `argv.go`, one literal `{"create","cluster","--name",n,"--kubeconfig",k,"--config","-","--wait",d}`, never `--retain` nor `--image`) fails the test when the detector goes blind;
+makes the guard exact. `kindArgvMustSee` (`delete cluster` and, since OC-59b3a, `create cluster`: `createArgv` in `argv.go`, one literal `{"create","cluster","--name",n,"--kubeconfig",k,"--config","-","--wait",d}`, never `--retain` nor `--image`; since OC-59b3b it has a caller, `Backend.Create`, which starts it with the configuration on stdin) fails the test when the detector goes blind;
 `TestKindArgvDetectorOnSources` pins positives and negatives on in-memory sources and the failure message cites file, line and function.
 `TestTheForceGuardReadsTheDeleteOfTheClusterTool` keeps guard F/P reading the delete of the tool. Limits: an argv assembled word by word
 (`append(args, "--all")`), a verb or an option read from a variable or a function result, a constant of another file and a flag value that is itself
@@ -1247,7 +1247,7 @@ file, and a concatenation with a variable operand (`x + "ki" + "nd"`: only a con
 configuration view, `:jobs`, whose column is titled `Kind`, and the MCP tools); non-Go text. See `docs/architecture/clusters.md`.
 
 **Guard G6, a process is stopped by its context and by nothing else (OC-59b1, DEVDESK-970, criterion 4).** The cluster tool runs for
-70 to 100 seconds and a cancel kills it (SIGKILL, the case measured by OC-58, section 3); the one mechanism is `exec.CommandContext`.
+70 to 100 seconds and a cancel kills it (SIGKILL, the case measured by OC-58, section 3); the one mechanism is `exec.CommandContext`. A creation (OC-59b3b) is the longest call: `Backend.Create` starts it with `start`, a cancel or a deadline kills it through the context, and nothing runs afterwards (no `delete`, no file call, no compensation); `TestCreateIsKilledWhenCancelledAndDoesNotCompensate` reads `WaitDelay` and the code address of `Cancel` on a helper process.
 `internal/engineguard/kill_guard_test.go` (`TestNoProcessIsKilledByHand`, reusing the helpers of G2, G3, G8 and G9) reads the non-test
 `.go` files of the packages of `killScopes` (today `internal/kind`, `Required`: the directory must exist, hold a non-test file and at
 least one `exec.CommandContext`; OC-76a will add `internal/docker` with its runner as a named exception once it streams stderr) and fails,

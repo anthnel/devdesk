@@ -12,12 +12,8 @@ import (
 	"github.com/anthnel/devdesk/internal/docker"
 )
 
-// List reads the clusters: the engine first (the nodes, by their label, ONE `ps` and ONE
-// grouped `inspect` through internal/docker), then the tool (`get clusters`, one process): the
-// cost does not depend on the number of clusters. The clusters are the union of the names the
-// tool lists and the values of the label, so a node the tool does not know and a cluster with
-// no node both show. An engine that cannot be asked is ClassEngineUnavailable with the
-// sentence of the engine layer, and the tool is not started.
+// List reads the clusters (readClusters) once the engine is the right one and the tool is on
+// PATH.
 func (b *Backend) List(ctx context.Context) ([]cluster.Cluster, error) {
 	const op = cluster.OpList
 	if err := endedError(ctx, op, cluster.Name{}); err != nil {
@@ -29,6 +25,17 @@ func (b *Backend) List(ctx context.Context) ([]cluster.Cluster, error) {
 	if _, err := findTool(op); err != nil {
 		return nil, err
 	}
+	return b.readClusters(ctx, op)
+}
+
+// readClusters reads the engine first (the nodes, by their label, ONE `ps` and ONE grouped
+// `inspect` through internal/docker), then the tool (`get clusters`, one process): the cost does
+// not depend on the number of clusters. The clusters are the union of the names the tool lists
+// and the values of the label, so a node the tool does not know and a cluster with no node both
+// show. An engine that cannot be asked is ClassEngineUnavailable with the sentence of the engine
+// layer, and the tool is not started. op is the operation the errors carry: a creation reads the
+// clusters to know whether its name is free. The caller has run preflight and findTool.
+func (b *Backend) readClusters(ctx context.Context, op cluster.Operation) ([]cluster.Cluster, error) {
 	nodes, err := docker.ListLabeledContainers(ctx, docker.LabelQuery{Filter: labelCluster, Keep: []string{labelCluster, labelRole}})
 	if err != nil {
 		return nil, engineReadError(ctx, op, err)
