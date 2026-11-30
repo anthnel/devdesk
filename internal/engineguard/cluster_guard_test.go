@@ -1026,3 +1026,256 @@ func TestTheBackendRegistriesAreWellFormed(t *testing.T) {
 		}
 	}
 }
+
+// ── The default profile is built only where a creation is asked (OC-60b) ─────
+
+// OC-60b (DEVDESK-876), criterion 3 and decision 8e: the default profile is generated in memory,
+// when a creation asks for it, and is never written anywhere. The code that makes it
+// (cluster.DefaultProfile) is called by internal/cluster itself and by the view that creates a
+// cluster (internal/ui/clusters, OC-63a), and by nothing else: not the router, not an Init, not
+// internal/config, not main.go, so nothing generates it at start-up, on a context switch or to
+// save it. Static, in the vein of G10, whose helpers it reuses.
+//
+// What counts as a site: a selector <name>.DefaultProfile in a non-test .go file, where <name>
+// is the local name the file gives the package internal/cluster (an aliased import is resolved;
+// a function value `f := cluster.DefaultProfile` is a selector too). Tests are not scanned: a
+// test builds the profile to check it.
+//
+// Limits: a dot import of internal/cluster (a bare DefaultProfile) is not seen, a call through
+// reflection is not seen, a local variable that shadows the package name is read as the package,
+// and a wrapper in an allowed package that the router then calls is not followed.
+
+const clusterPackagePath = clusterModulePath + "/internal/cluster"
+
+// defaultProfileCallers are the places that may call cluster.DefaultProfile, as slash paths from
+// the module root: a directory (trailing "/", matched on a path boundary) or one file.
+var defaultProfileCallers = []string{"internal/cluster/", "internal/ui/clusters/"}
+
+// defaultProfileSite is one use of cluster.DefaultProfile.
+type defaultProfileSite struct {
+	File string
+	Line int
+	Func string
+}
+
+func (s defaultProfileSite) String() string {
+	return fmt.Sprintf("%s:%d: cluster.DefaultProfile is used in %s", s.File, s.Line, s.Func)
+}
+
+func defaultProfileCallerAllowed(file string) bool {
+	return slices.ContainsFunc(defaultProfileCallers, func(a string) bool {
+		if strings.HasSuffix(a, "/") {
+			return strings.HasPrefix(file, a)
+		}
+		return file == a
+	})
+}
+
+// scanDefaultProfile returns every use of cluster.DefaultProfile in one non-test file; a test
+// file yields nothing.
+func scanDefaultProfile(name string, src []byte) ([]defaultProfileSite, error) {
+	if strings.HasSuffix(name, "_test.go") {
+		return nil, nil
+	}
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, name, src, parser.SkipObjectResolution)
+	if err != nil {
+		return nil, err
+	}
+	local := importName(f, clusterPackagePath, "cluster")
+	if local == "" || local == "_" || local == "." {
+		return nil, nil
+	}
+	var out []defaultProfileSite
+	for _, decl := range f.Decls {
+		label := funcLabel(decl)
+		ast.Inspect(decl, func(n ast.Node) bool {
+			sel, ok := n.(*ast.SelectorExpr)
+			if !ok || sel.Sel.Name != "DefaultProfile" {
+				return true
+			}
+			if id, ok := sel.X.(*ast.Ident); ok && id.Name == local {
+				out = append(out, defaultProfileSite{File: name, Line: fset.Position(sel.Pos()).Line, Func: label})
+			}
+			return true
+		})
+	}
+	return out, nil
+}
+
+// judgeDefaultProfile reports the sites outside the allowed callers.
+func judgeDefaultProfile(sites []defaultProfileSite) []string {
+	var problems []string
+	for _, s := range sites {
+		if defaultProfileCallerAllowed(s.File) {
+			continue
+		}
+		problems = append(problems, fmt.Sprintf(
+			"%s: the default profile is built only where a creation is asked, by internal/cluster and internal/ui/clusters, "+
+				"and never saved (OC-60b, criterion 3)", s))
+	}
+	return problems
+}
+
+// defaultProfileMustSee is the proof the detector sees: sources the scan must report, with the
+// file they are scanned as.
+var defaultProfileMustSee = []struct {
+	Name string
+	File string
+	Src  string
+	Want int
+}{
+	{"a call", "internal/app/x.go", `package app
+import "github.com/anthnel/devdesk/internal/cluster"
+func f(c cluster.Capabilities) cluster.Profile { return cluster.DefaultProfile(c, cluster.Tool{}) }
+`, 1},
+	{"an aliased import", "internal/app/x.go", `package app
+import c "github.com/anthnel/devdesk/internal/cluster"
+func f(caps c.Capabilities) c.Profile { return c.DefaultProfile(caps, c.Tool{}) }
+`, 1},
+	{"a function value", "internal/app/x.go", `package app
+import "github.com/anthnel/devdesk/internal/cluster"
+var build = cluster.DefaultProfile
+`, 1},
+	{"a call at the package level of the composition root", "main.go", `package main
+import "github.com/anthnel/devdesk/internal/cluster"
+var p = cluster.DefaultProfile(cluster.Capabilities{}, cluster.Tool{})
+`, 1},
+	{"two uses", "internal/config/x.go", `package config
+import "github.com/anthnel/devdesk/internal/cluster"
+func f() { _ = cluster.DefaultProfile(cluster.Capabilities{}, cluster.Tool{}); _ = cluster.DefaultProfile(cluster.Capabilities{}, cluster.Tool{}) }
+`, 2},
+}
+
+func TestTheDefaultProfileIsBuiltOnlyWhereACreationIsAsked(t *testing.T) {
+	root, err := launchModuleRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sites, files, err := scanDestructiveTree(root, scanDefaultProfile)
+	if err != nil {
+		t.Fatalf("scanning the module for the default profile: %v", err)
+	}
+	if files < launchGuardMinimum {
+		t.Fatalf("the default profile guard read %d files, want the whole module (at least %d)", files, launchGuardMinimum)
+	}
+	for _, p := range judgeDefaultProfile(sites) {
+		t.Error(p)
+	}
+}
+
+func TestDefaultProfileDetectorStillSeesWhatItMustSee(t *testing.T) {
+	for _, tt := range defaultProfileMustSee {
+		t.Run(tt.Name, func(t *testing.T) {
+			sites, err := scanDefaultProfile(tt.File, []byte(tt.Src))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(sites) != tt.Want {
+				t.Fatalf("sites = %v, want %d: the detector went blind", sites, tt.Want)
+			}
+			// Outside the allowed callers every site is a problem, with file and line.
+			problems := judgeDefaultProfile(sites)
+			if len(problems) != tt.Want {
+				t.Fatalf("problems = %q, want %d", problems, tt.Want)
+			}
+			for _, p := range problems {
+				if !strings.Contains(p, tt.File+":") || !strings.Contains(p, "OC-60b") {
+					t.Errorf("problem %q does not name the file and the story", p)
+				}
+			}
+		})
+	}
+}
+
+func TestDefaultProfileDetectorOnSources(t *testing.T) {
+	const imp = "import \"" + clusterPackagePath + "\"\n"
+	call := "func f() { _ = cluster.DefaultProfile(cluster.Capabilities{}, cluster.Tool{}) }\n"
+	tests := []struct {
+		name     string
+		file     string
+		src      string
+		wantSeen int
+		wantBad  int
+	}{
+		{"the view that creates", "internal/ui/clusters/model.go", "package clusters\n" + imp + call, 1, 0},
+		{"a file of that view in a deeper directory", "internal/ui/clusters/sub/x.go", "package sub\n" + imp + call, 1, 0},
+		{"the cluster package itself through its sub-package", "internal/cluster/clustertest/x.go", "package clustertest\n" + imp + call, 1, 0},
+		{"the router", "internal/app/x.go", "package app\n" + imp + call, 1, 1},
+		{"the configuration", "internal/config/x.go", "package config\n" + imp + call, 1, 1},
+		{"main.go", "main.go", "package main\n" + imp + call, 1, 1},
+		{"another view", "internal/ui/containers/x.go", "package containers\n" + imp + call, 1, 1},
+		{"a directory whose name starts like an allowed one", "internal/clustering/x.go", "package clustering\n" + imp + call, 1, 1},
+		{"a directory that only starts like the view", "internal/ui/clusters2/x.go", "package clusters2\n" + imp + call, 1, 1},
+		{"a test file is not scanned", "internal/app/x_test.go", "package app\n" + imp + call, 0, 0},
+		{"a comment", "internal/app/x.go", "package app\n" + imp + "// cluster.DefaultProfile(c, t) is built by the view\nvar _ cluster.Tool\n", 0, 0},
+		{"a string", "internal/app/x.go", "package app\n" + imp + "var s = \"cluster.DefaultProfile\"\nvar _ cluster.Tool\n", 0, 0},
+		{"another function of the package", "internal/app/x.go", "package app\n" + imp + "func f() { _, _ = cluster.Open(\"\", cluster.Env{}) }\n", 0, 0},
+		{"a method of another value with the same name", "internal/app/x.go", "package app\n" + imp + "type T struct{}\nfunc (T) DefaultProfile() {}\nfunc f(t T) { t.DefaultProfile() }\nvar _ cluster.Tool\n", 0, 0},
+		{"another package of the same last element", "internal/app/x.go", "package app\nimport \"example.com/other/internal/cluster\"\nfunc f() { _ = cluster.DefaultProfile() }\n", 0, 0},
+		{"a file that does not import the package", "internal/app/x.go", "package app\nfunc f() { _ = DefaultProfile() }\n", 0, 0},
+		{"a blank import", "internal/app/x.go", "package app\nimport _ \"" + clusterPackagePath + "\"\n", 0, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sites, err := scanDefaultProfile(tt.file, []byte(tt.src))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(sites) != tt.wantSeen {
+				t.Errorf("sites = %v, want %d", sites, tt.wantSeen)
+			}
+			if got := judgeDefaultProfile(sites); len(got) != tt.wantBad {
+				t.Errorf("problems = %q, want %d", got, tt.wantBad)
+			}
+		})
+	}
+}
+
+func TestDefaultProfileDetectorLabelsTheEnclosingFunctionAndTheLine(t *testing.T) {
+	src := "package app\n" + // 1
+		"import \"" + clusterPackagePath + "\"\n" + // 2
+		"type T struct{}\n" + // 3
+		"func (*T) build() {\n" + // 4
+		"\t_ = cluster.DefaultProfile(cluster.Capabilities{}, cluster.Tool{})\n" + // 5
+		"}\n" // 6
+	sites, err := scanDefaultProfile("internal/app/x.go", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sites) != 1 || sites[0].Line != 5 || sites[0].Func != "(*T).build" {
+		t.Fatalf("sites = %+v, want one at line 5 in (*T).build", sites)
+	}
+	problems := judgeDefaultProfile(sites)
+	if len(problems) != 1 || !strings.Contains(problems[0], "internal/app/x.go:5") || !strings.Contains(problems[0], "(*T).build") {
+		t.Errorf("problems = %q, want file, line and function", problems)
+	}
+}
+
+func TestDefaultProfileDetectorReportsASourceThatDoesNotParse(t *testing.T) {
+	if _, err := scanDefaultProfile("internal/app/x.go", []byte("package p\nimport (")); err == nil {
+		t.Fatal("a source that does not parse was accepted: the guard would skip a file in silence")
+	}
+}
+
+func TestTheDefaultProfileCallersAreWellFormed(t *testing.T) {
+	for _, a := range defaultProfileCallers {
+		if strings.Contains(a, `\`) || strings.HasPrefix(a, "/") || !strings.HasPrefix(a, "internal/") {
+			t.Errorf("default profile caller %q: want a slash path under internal/", a)
+		}
+		if !strings.HasSuffix(a, "/") && !strings.HasSuffix(a, ".go") {
+			t.Errorf("default profile caller %q: want a directory (trailing slash) or one .go file", a)
+		}
+	}
+	// The two places the story names, and nothing wider.
+	for _, want := range []string{"internal/cluster/x.go", "internal/ui/clusters/x.go"} {
+		if !defaultProfileCallerAllowed(want) {
+			t.Errorf("%s is not an allowed caller", want)
+		}
+	}
+	for _, not := range []string{"internal/app/x.go", "internal/ui/x.go", "internal/config/kubernetes.go", "main.go", "internal/clusterx/x.go"} {
+		if defaultProfileCallerAllowed(not) {
+			t.Errorf("%s is an allowed caller: the default profile would be built outside a creation", not)
+		}
+	}
+}
