@@ -139,7 +139,27 @@ only `clustertest.Install` and this package's tests call it. Global state: **no 
 - **For OC-63a (the confirmation).** The profile Warn (a port open to the network, a sensitive or unverified mount, an image not pinned by digest)
   are shown in the confirmation, before any command is run.
 - **Not done here:** the consumers (`N` and its confirmation, OC-63a; the greyed `N` with the validation error,
-  OC-61a), the default profile and its digest table (OC-60b), the native-file escape hatch (OC-60c).
+  OC-61a), the native-file escape hatch (OC-60c).
+
+### The default profile (OC-60b, DEVDESK-876)
+
+`cluster.DefaultProfile(caps Capabilities, tool Tool) Profile` (`internal/cluster/default_profile.go`) is the profile a creation uses
+when the user picked none. It is **pure** and returns a fresh value at each call (nothing is shared with `caps`): one `control-plane`
+node, `APIAddress` `DefaultAPIAddress` (`127.0.0.1`), no host port, no mount, `Name` `DefaultNameBase` (`dev`; the view numbers the
+cluster with `FirstFreeName`, so several default clusters get `dev`, `dev-2`... and never fight for a host port: the tool picks the API
+port). The node image is `caps.NodeImages[tool.Version]`, an **exact** match: a version that has no entry (an unknown patch, a prefix,
+`""`, even when the table has a `""` key) gets a node **with no image**, and the `Warnings` of OC-60a apply as they are ("A node has no
+image..."), because a digest belongs to one version of the tool and an image nobody tried is never presented as pinned.
+`DefaultProfileLabel` (`Default profile`) is the entry of `N` in OC-63a. The profile is **never saved**, in the context or anywhere
+(decision 8e): it is generated only when a creation asks for it, and the static guard
+`TestTheDefaultProfileIsBuiltOnlyWhereACreationIsAsked` (`internal/engineguard`) fails on a use of `cluster.DefaultProfile` outside
+`internal/cluster` and `internal/ui/clusters`, so neither the router, `Init` nor `internal/config` produces it.
+
+`Capabilities.NodeImages map[string]string` is the table, declared by the backend like the rest: key a `Tool.Version`, value a full
+reference pinned by digest (`repo:tag@sha256:<64 hex>`). `internal/kind` declares `0.33.0` and `0.32.0` (`nodeImages`,
+`internal/kind/capabilities.go`), the values of `KIND_N_NODE` and `KIND_N1_NODE` of `tools/engine-vms/versions.env` byte for byte, and
+`(*Backend).Capabilities` returns a `maps.Clone`. A test compares the table to that file, so a bump of the tool edits both together.
+`DefaultImage` and `DefaultImagePinned` are unchanged (they describe the image the tool picks when a profile gives none).
 
 ## `internal/cluster/clustertest`
 
@@ -157,7 +177,10 @@ A non-test package imported by `_test.go` files only (`TestOnlyTestsImportCluste
   `OwnsContainer` false for nil and empty labels; `Create` with a cancelled context returns an error that `Is` `context.Canceled` and is
   not a `*cluster.Error`; `Create` refuses an invalid `Request`; `Delete` refuses the zero `Name` and a kubeconfig that is not the dedicated one; `Detect`, `List`, `Create` and `Delete` answer a cancelled
   context with a bare `context.Canceled` and an expired deadline with a `*cluster.Error` of `ClassTimeout` that wraps both `ErrTimeout`
-  and `context.DeadlineExceeded`; any `*cluster.Error` returned has a fixed `Error()`. It takes a `testing.TB` and runs no `t.Run`, so a test proves it fails on a lying backend with a recording `TB`.
+  and `context.DeadlineExceeded`; any `*cluster.Error` returned has a fixed `Error()`; `checkNodeImages` (OC-60b): every tested version has an entry in `NodeImages` or
+`DefaultImagePinned` is true, no key is empty or outside `TestedVersions`, no value is empty, and `DefaultProfile` of each version
+is valid and has **no Warn** (so each image is valid, pinned by digest and of the repository of `DefaultImage`); a failure says
+`NodeImages` or `default profile`. It takes a `testing.TB` and runs no `t.Run`, so a test proves it fails on a lying backend with a recording `TB`.
 
 ## Guard G10 — no text names the tool
 
@@ -259,7 +282,8 @@ nothing and writes nothing: the backend declares only what it does, so the views
 - **Labels and capabilities.** `NodeLabelKeys()` is the two labels; `OwnsContainer` answers the value of the cluster label when it is
   not empty. `Capabilities`: Linux and WSL2; `Operations` `[detect list delete]` (`create` joins it with 59b3); `TestedVersions` `0.33.0` and `0.32.0` (a test holds them
   equal to `KIND_N_VERSION` and `KIND_N1_VERSION` of `tools/engine-vms/versions.env`); `DefaultImage` `docker.io/kindest/node`,
-  `DefaultImagePinned` false (that the tool pins it by digest is not measured: a Warn too many, never one too few); not a `Stopper`
+  `DefaultImagePinned` false (that the tool pins it by digest is not measured: a Warn too many, never one too few); `NodeImages` the two
+digests of `versions.env` (OC-60b, see "The default profile"); not a `Stopper`
   (OC-70).
 - **The measured texts** are a dated Go table, `internal/kind/measured_test.go`, not `.cli` fixtures: the format of a recorded fixture
   names a tool `docker` or `podman` and a recorder `synthetic` or `contract`, so a hand-written one for the cluster tool would break
@@ -349,5 +373,5 @@ view reads the list again, and a second `Delete` refuses upstream (the file is s
 ## Still to come
 
 OC-59b3 (`Create`: native configuration, the secured creation of the kubeconfig, classification on measured texts only, the
-step table), OC-60b and OC-60c (default profile, native file), OC-61 (prerequisites, greyed keys), OC-62 (the view), OC-63 to OC-67 (create,
+step table), OC-60c (native file), OC-61 (prerequisites, greyed keys), OC-62 (the view), OC-63 to OC-67 (create,
 cancel, delete, kubeconfig), OC-70 (`Stopper`), OC-86 (the container list tells which containers are nodes).

@@ -59,6 +59,10 @@ type Capabilities struct {
 	DefaultImage string
 	// DefaultImagePinned is true when the tool pins that default image by digest itself.
 	DefaultImagePinned bool
+	// NodeImages is the node image of each tested version of the tool (key: a Tool.Version), as a
+	// full reference pinned by digest ("repo:tag@sha256:<64 hex>"): data the default profile uses
+	// (OC-60b). A version that has no entry gets no image.
+	NodeImages map[string]string
 }
 
 // RunsOn reports whether the backend runs on p.

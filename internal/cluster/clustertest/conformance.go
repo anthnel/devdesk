@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -25,7 +26,10 @@ import (
 //   - Delete refuses the zero Name and a kubeconfig that is not the dedicated one
 //     (an error that matches ErrKubeconfigPath);
 //   - every error that is a *cluster.Error has a fixed Error() that holds no byte
-//     of its cause.
+//     of its cause;
+//   - NodeImages (OC-60b) holds an entry for each tested version, or the tool pins its own
+//     default image, and nothing else; each entry is a valid image pinned by digest, in the
+//     repository of DefaultImage; the default profile of a tested version warns of nothing.
 func CheckBackend(t testing.TB, open func(t testing.TB) cluster.Backend) {
 	t.Helper()
 	checkStopper(t, open(t))
@@ -34,6 +38,7 @@ func CheckBackend(t testing.TB, open func(t testing.TB) cluster.Backend) {
 	checkInvalidRequest(t, open(t))
 	checkZeroNameDelete(t, open(t))
 	checkNotDedicatedKubeconfig(t, open(t))
+	checkNodeImages(t, open(t))
 }
 
 func checkStopper(t testing.TB, b cluster.Backend) {
@@ -151,5 +156,48 @@ func checkNotDedicatedKubeconfig(t testing.TB, b cluster.Backend) {
 	err := b.Delete(context.Background(), req.Name, notDedicated)
 	if !errors.Is(err, cluster.ErrKubeconfigPath) {
 		t.Errorf("Delete with a kubeconfig that is not the dedicated one = %v, want an error that matches ErrKubeconfigPath", err)
+	}
+}
+
+// checkNodeImages judges the table of node images a backend declares and the default profile
+// built from it: no key that is empty or not tested, every tested version covered (or the tool
+// pins its own image), and for each version the default profile is valid and warns of nothing
+// (so each image is valid, pinned by digest and of the default repository).
+func checkNodeImages(t testing.TB, b cluster.Backend) {
+	t.Helper()
+	caps := b.Capabilities()
+	for version, image := range caps.NodeImages {
+		switch {
+		case version == "":
+			t.Errorf("NodeImages has an entry with an empty version")
+		case !slices.Contains(caps.TestedVersions, version):
+			t.Errorf("NodeImages has an entry for version %q, which is not in TestedVersions", version)
+		}
+		if image == "" {
+			t.Errorf("NodeImages[%q] is empty", version)
+		}
+	}
+	for _, version := range caps.TestedVersions {
+		if _, ok := caps.NodeImages[version]; !ok && !caps.DefaultImagePinned {
+			t.Errorf("tested version %q has no entry in NodeImages and the tool does not pin its own default image", version)
+		}
+	}
+	versions := slices.Clone(caps.TestedVersions)
+	for version := range caps.NodeImages {
+		if !slices.Contains(versions, version) {
+			versions = append(versions, version)
+		}
+	}
+	for _, version := range versions {
+		if version == "" {
+			continue
+		}
+		profile := cluster.DefaultProfile(caps, cluster.Tool{Version: version})
+		if err := profile.Validate(); err != nil {
+			t.Errorf("the default profile of version %q is invalid: %v", version, err)
+		}
+		for _, w := range profile.Warnings(caps.ProfileChecks(nil)) {
+			t.Errorf("the default profile of version %q warns: %s: %s (NodeImages must pin the image by digest in the default repository)", version, w.Field, w.Text)
+		}
 	}
 }
