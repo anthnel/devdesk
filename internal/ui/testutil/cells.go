@@ -134,7 +134,9 @@ const maxPaintedReports = 8
 // that is too short, a row too many or too few, and a cell on the terminal's own
 // background (bare) or on another one are all failures. bg comes from the
 // caller, so this package does not import the theme. A failure lists at most
-// eight positions, each with the stripped text of its row (DEVDESK-976).
+// eight positions, each with the stripped text of its row (DEVDESK-976). A
+// height of 0 can never pass: an empty frame decodes to one empty row, which is
+// a row too many.
 func AssertPainted(t testing.TB, frame string, width, height int, bg string) {
 	t.Helper()
 	rows := Cells(frame)

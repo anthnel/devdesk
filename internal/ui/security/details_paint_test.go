@@ -63,6 +63,19 @@ func TestTheFindingDetailPaintsEveryCellOfItsFrame(t *testing.T) {
 	}
 }
 
+// With no finding selected the detail says so, and the frame around that line
+// is painted like any other (the nil branch of buildDetailsContent).
+func TestTheNoFindingDetailIsPaintedToo(t *testing.T) {
+	for _, size := range paintSizes {
+		t.Run(fmt.Sprintf("%dx%d", size.width, size.height), func(t *testing.T) {
+			m := openDetail(t, minimalFinding(), size.width, paintViewHeight(size.height))
+			m.selectedFinding = nil
+			m.detailsViewport.SetContent(m.buildDetailsContent())
+			requirePainted(t, m)
+		})
+	}
+}
+
 // A finding that fits leaves rows under its text: they are painted by the view,
 // not left to whoever draws around it.
 func TestAShortFindingPaintsTheRowsUnderIt(t *testing.T) {
@@ -137,7 +150,9 @@ func TestTheTextKeepsItsColumnOf110Cells(t *testing.T) {
 // rawDetailLines is how many lines the text builders emit for the finding m has
 // open, sections joined by one blank line, and the one-cell padding above and
 // below. It is computed from the builders, never from the rendered block, so a
-// block that re-wraps its lines cannot hide behind itself.
+// block that re-wraps its lines cannot hide behind itself. The list of builders
+// mirrors buildDetailsContent, in the same order: a section added there is added
+// here too, or this count falls short.
 func rawDetailLines(m Model) int {
 	f := *m.selectedFinding
 	tx := newDetailsText(m.detailsTextWidth())
