@@ -93,7 +93,8 @@ func (a *App) containerProxyWarning(kind jobs.Kind) tea.Cmd {
 //
 // A message that reports on work nobody registered is still routed: the view
 // has its own reasons to see it, and Apply already returned false rather than
-// inventing a run for it.
+// inventing a run for it. A message that is also a jobs.Continuer has its next step run
+// here, whatever view is alive.
 func (a *App) routeWork(target command.ViewType, msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmds []tea.Cmd
 	if reporter, ok := msg.(jobs.Reporter); ok {
@@ -109,6 +110,11 @@ func (a *App) routeWork(target command.ViewType, msg tea.Msg) (tea.Model, tea.Cm
 		if a.jobs.Seal(sealer.Seal()) {
 			cmds = append(cmds, a.jobsChanged())
 		}
+	}
+	// A continuer goes on in a next command, run here whatever view is alive and even when no run
+	// matched: its step may hold a resource (the cluster lane) that nothing else would give back.
+	if continuer, ok := msg.(jobs.Continuer); ok {
+		cmds = append(cmds, continuer.Next())
 	}
 	_, cmd := a.routeToView(target, msg)
 	return a, tea.Batch(append(cmds, cmd)...)

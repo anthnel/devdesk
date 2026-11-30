@@ -121,7 +121,7 @@ func runColumns() []datatable.Column[runRow] {
 			return sharedcomponents.RunIndicator(r.Run.State())
 		}, nil, nil),
 		{
-			Title: "Type", Sizing: datatable.SizingFixed, MinWidth: 8,
+			Title: "Type", Sizing: datatable.SizingFixed, MinWidth: 9,
 			Cell: func(r runRow) string { return string(r.Run.Kind) },
 			Less: func(a, b runRow) bool { return a.Run.Kind < b.Run.Kind },
 			// The state is searchable here rather than through its own column,

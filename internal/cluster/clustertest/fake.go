@@ -29,12 +29,17 @@ type Fake struct {
 	CreateErr   error // returned after the request is validated and recorded
 	DeleteErr   error
 	BlockCreate bool // Create waits for its context to end: cancellation tests
+	// HoldCreate, when non-nil, makes Create wait after it recorded the request, for a receive on the
+	// channel or for its context to end: a test holds a creation to prove the cluster lane.
+	HoldCreate chan struct{}
 
 	mu       sync.Mutex
 	clusters []cluster.Cluster
 	calls    []Call
 	detects  int
 	lists    int
+	creates  int
+	requests []cluster.Request
 	started  chan cluster.Request
 }
 
@@ -146,11 +151,35 @@ func (f *Fake) List(ctx context.Context) ([]cluster.Cluster, error) {
 	return cloneClusters(f.clusters), nil
 }
 
+// CreateCalls returns how many times Create was called, cancelled and refused calls included,
+// counted on entry. It is outside the journal of Calls, like ListCalls.
+func (f *Fake) CreateCalls() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.creates
+}
+
+// Requests returns the requests Create recorded, in order, as a copy: a call that ended before
+// validation or was refused by it has none.
+func (f *Fake) Requests() []cluster.Request {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]cluster.Request, len(f.requests))
+	for i, r := range f.requests {
+		r.Profile = r.Profile.Clone()
+		out[i] = r
+	}
+	return out
+}
+
 // Create checks its context, validates the request, records it, then either waits
-// for the context (BlockCreate), fails (CreateErr) or adds a running one-node
-// cluster. A context that already ended answers before anything is validated,
+// for the context (BlockCreate) or for HoldCreate, fails (CreateErr) or adds a running
+// one-node cluster. A context that already ended answers before anything is validated,
 // journaled or announced (see ended).
 func (f *Fake) Create(ctx context.Context, req cluster.Request, progress func(cluster.Step)) error {
+	f.mu.Lock()
+	f.creates++
+	f.mu.Unlock()
 	if err := ended(ctx, cluster.OpCreate, req.Name); err != nil {
 		return err
 	}
@@ -159,10 +188,20 @@ func (f *Fake) Create(ctx context.Context, req cluster.Request, progress func(cl
 	}
 	f.mu.Lock()
 	f.calls = append(f.calls, Call{Op: cluster.OpCreate, Name: req.Name.String(), Kubeconfig: req.Kubeconfig})
+	kept := req
+	kept.Profile = req.Profile.Clone()
+	f.requests = append(f.requests, kept)
 	f.mu.Unlock()
 	select {
 	case f.started <- req:
 	default:
+	}
+
+	if f.HoldCreate != nil {
+		select {
+		case <-f.HoldCreate:
+		case <-ctx.Done():
+		}
 	}
 
 	if f.BlockCreate {

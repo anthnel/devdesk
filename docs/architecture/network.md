@@ -1246,6 +1246,19 @@ detector goes blind. Limits, still not seen: a word built at run time or read fr
 file, and a concatenation with a variable operand (`x + "ki" + "nd"`: only a concatenation of literals and constants of the file is folded); a word joined by `_` (`KIND_EXPERIMENTAL_PROVIDER`); data, which reaches the screen on purpose; a package outside the list (the
 configuration view, `:jobs`, whose column is titled `Kind`, and the MCP tools); non-Go text. See `docs/architecture/clusters.md`.
 
+**Guard G11a, a cluster is created from one place (OC-63a1, DEVDESK-880).** The barrier of a creation is the Create button of the form
+(OC-63a2), after the profile, the name, the image, the ports, the mounts, the kubeconfig, the tool and the Warn were shown; no other path may call
+`Backend.Create`, the MCP server included. `TestAClusterIsCreatedFromOneCallSite` (`internal/engineguard/cluster_create_guard_test.go`, reusing the
+helpers of G2, G3 and G8) reads every non-test `.go` file and fails, with file, line and function, on a call `X.Create(a, b, c)` with three arguments
+where `X` is not the name of an imported package (the shape of `Backend.Create(ctx, req, progress)`), unless its function is in
+`createCallExceptions` (key = file + function, exact `Sites`, a reason; an entry whose code is gone, whose count differs or without a reason fails;
+`TestCreateCallDetectorStillSeesWhatItMustSee` fails when the detector goes blind). Four permanent entries: `runCreationCmd`
+(`internal/ui/clusters/create_run.go`, the one call), `checkEndedContexts` and `checkInvalidRequest` (`clustertest/conformance.go`, imported by tests only) and
+`(*Forge).CreateRepository` (go-github, three arguments by coincidence). The other half is the type system: `confirmedCreation` is unexported with no
+exported field (guard G11b, 63a2, will allow one literal, in `(*createForm).confirm`). Limits: a call through a function value (`f := b.Create`), through
+an interface of another method name, a dot import or reflection is not seen; a `confirmedCreation` built by `var c confirmedCreation` and filled field
+by field is for the review. See `clusters.md`, "Creating a cluster: the machinery".
+
 **Guard G6, a process is stopped by its context and by nothing else (OC-59b1, DEVDESK-970, criterion 4).** The cluster tool runs for
 70 to 100 seconds and a cancel kills it (SIGKILL, the case measured by OC-58, section 3); the one mechanism is `exec.CommandContext`. A creation (OC-59b3b) is the longest call: `Backend.Create` starts it with `start`, a cancel or a deadline kills it through the context, and nothing runs afterwards (no `delete`, no file call, no compensation); `TestCreateIsKilledWhenCancelledAndDoesNotCompensate` reads `WaitDelay` and the code address of `Cancel` on a helper process.
 `internal/engineguard/kill_guard_test.go` (`TestNoProcessIsKilledByHand`, reusing the helpers of G2, G3, G8 and G9) reads the non-test
@@ -1506,7 +1519,7 @@ OC-39 for volumes, from the same usage snapshot (OC-25: one `ps -a -q --no-trunc
   that is not an unavailability into one constant (`volume inspect failed`), as the layers do (OC-41): no engine text in the footer or the log.
 - **The masking** (`maskVolumeOptions`, own file, own walker: it is not the container's `maskInspectEnv`). `volumeInspectSource` is `viewer.Maskable`, so `m`, `Y` and the search work as for a container inspect (OC-13).
   A volume's inspect is **not** free of secrets: `Options` is what `volume create --opt` was given, and a `local` volume mounted over CIFS carries `o: "username=u,password=hunter2"`. Replaced by `********`, in place (the
-  engine's layout is kept, only the rewritten string literal is encoded again), with the matcher of `containers.sensitive_env` (`secretenv`, defaults TOKEN, SECRET, PASSWORD, KEY, CREDENTIAL, case-insensitive, nil = defaults):
+  engine's layout is kept, only the rewritten string literal is encoded again), with the matcher of `containers.sensitive_env` (`secretenv`, defaults TOKEN, SECRET, PASSWORD, KEY, CREDENTIAL, PROXY, case-insensitive, nil = defaults):
   (1) the whole value of an `Options` key whose NAME is sensitive (`password`, `SECRET`), **whatever the type of the value** (a number, an array or an object is replaced by the mask too, `maskNonString`);
   (2) in the `o` option (mount options) the part after the first `=` of every `name=value` whose name is sensitive, read as `mount.cifs` reads the list: the matcher's names **plus** `pass`, `passwd`,
   `password2` and `pwd` (`mountOptionSecrets`); a **single** comma ends a value and a doubled one (`,,`) is a literal comma that belongs to it (`password=Zq,,Wx,x=1` hides `Zq,,Wx`); the part after `%` of

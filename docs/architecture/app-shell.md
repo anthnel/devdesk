@@ -1182,8 +1182,9 @@ which leave their row marked busy when the user walks away, and the usage snapsh
 carries the ID of the message; views are kept alive when the user leaves them, and the
 answers above set a line in Containers or OCI while another view is on screen (the line a
 success ends with, the bilan of a `P`). `App.update` has a case for it, `routeFooterClear`:
-the active view hears it exactly as before (`forwardToActiveView`), and Containers and OCI
-hear it through `routeToView` when they are not the active one. Every `FooterMessage.Handle`
+the active view hears it exactly as before (`forwardToActiveView`), and Containers, OCI and
+Clusters (OC-63a1: the bilan of a cluster creation can land while the user is elsewhere) hear it through
+`routeToView` when they are not the active one. Every `FooterMessage.Handle`
 drops an ID that is not its own, so no other line is touched. Before, the expiry fell into
 `default`, landed in the view on screen and cleared nothing: the line was still there when
 the user came back and nothing would ever clear it. The other views keep the old behaviour
@@ -1235,6 +1236,14 @@ context, so `K` in `:jobs` or `esc` in the view cuts the call in flight and the 
 `containers.ContainerBatchStepMsg`, both `jobs.Reporter`s with their own case in `App.Update` (`routeWork(command.ViewContainers, msg)`): the registry hears it before the view and the
 view hears it whatever screen is on display, so the next target starts while the user is elsewhere. The three places that throw the views away (`reinitializeViews`, `rebuildViews`, `handleLogoutComplete`) call `abandonBatches` first: it cancels the unfinished `lifecycle` runs of the containers
 view, whose batch dies with the view. See `network.md`, "Actions on several containers". Its `ProjectResolvedMsg` and `ProjectActionFailedMsg` (OC-53) are routed to the containers view with `routeAnswer`, on screen or not.
+
+`provision` (OC-63a1, DEVDESK-880) is a local cluster being created from `:clusters`: one run, one item (`cluster:<name>`, `Display` `cluster '<name>'`), verb
+`Creating`, **not** cancellable once started (`Kind.Cancellable` is false; the D7 table says "until OC-64"), but a run whose item still waits for the cluster lane is
+`Stoppable`, so `K` in `:jobs` cancels the queue and nothing starts. The type is spelled `provision` in the `Type` column (nine cells) and in the help, which now lists every
+type of `jobs.Kinds()`; the MCP field `kind` lists it too. `jobs.Item.RunningSince` is the registry's own stamp of the first time an item was `running` (`advance`, and `Start` for
+an item admitted running, by the registry clock; zero while queued and for an item that never ran, copied by `Snapshot`): it is what lets a footer say how long a creation has gone on
+without counting the wait. Its two messages, `clusters.ClusterCreateStartedMsg` and `clusters.ClusterCreatedMsg`, share one case of `App.update`
+(`routeWork(command.ViewClusters, msg)`). A creation is not abandoned by `abandonBatches` (J8). See `clusters.md`, "Creating a cluster: the machinery".
 
 `index` is the one kind no view starts: the router registers the forge walk
 itself when a session opens (above). It is cancellable — the walk only reads,
@@ -1428,6 +1437,13 @@ constructor argument (same value).
 was removed by DEVDESK-145 (A-08), and `:sec` reads `Failures` (scan kind only).
 OCI's `failedScans` was the other; DEVDESK-146 (A-09a) removed it, and the
 Images table reads `Failures` too (scan and pull kinds).
+
+### A message with a next step: `jobs.Continuer` (OC-63a1)
+
+`jobs.Continuer` (`Next() tea.Cmd`) is the third interface of this family, next to `Reporter` and `Sealer`. `routeWork` applies the `Reporter`'s transition, then **always**
+adds `Next()` to the commands it returns (even when `Apply` found no run), then routes the message to its view if that view exists. It exists for work that holds a resource
+no view may keep: the cluster lane is taken by one `Cmd`, and the `Cmd` that uses it and gives it back must run whether or not the view that started it survived a context
+switch or a saved configuration (`reinitializeViews` destroys every view but the current one). Only `clusters.ClusterCreateStartedMsg` is one today.
 
 ### A progress message needs a case in the router
 

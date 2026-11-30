@@ -42,13 +42,16 @@ const (
 	// several containers (OC-52, DEVDESK-867): one run, one target per container, in the
 	// order of the preview.
 	KindLifecycle Kind = "lifecycle"
+	// KindProvision is a local cluster created from :clusters (OC-63a, DEVDESK-880): one run, one
+	// target, `cluster:<name>`. A cluster deletion is a KindDelete run.
+	KindProvision Kind = "provision"
 )
 
 // Kinds returns every declared kind, in the order a view should offer them.
 // It exists to be walked by a test: a kind without an icon or without a verb
 // is a hole that only shows up on the screen that needed it.
 func Kinds() []Kind {
-	return []Kind{KindScan, KindSync, KindClone, KindPull, KindCreate, KindDelete, KindIndex, KindLifecycle}
+	return []Kind{KindScan, KindSync, KindClone, KindPull, KindCreate, KindDelete, KindIndex, KindLifecycle, KindProvision}
 }
 
 // Cancellable reports whether stopping a run of this kind leaves the machine in
@@ -68,6 +71,8 @@ func Kinds() []Kind {
 //	index   yes  the walk only reads; a cut one leaves the previous index
 //	lifecycle yes  the engine call carries the run's context; a cut call is reported as
 //	               not processed, and the daemon may still finish what it was asked (OC-52)
+//	provision  no  until OC-64: the tool is killed by its context, then the cluster is deleted by a
+//	               compensating delete; one still waiting for the cluster lane is stopped by the queue
 //
 // A run whose kind answers no still accepts Cancel: the queue stopping is worth
 // having on its own. What the answer gates is whether a view offers the key on
@@ -100,6 +105,8 @@ func (k Kind) Verb() string {
 		return "Indexing"
 	case KindLifecycle:
 		return "Applying"
+	case KindProvision:
+		return "Creating"
 	}
 	return "Working"
 }
@@ -154,6 +161,10 @@ type Item struct {
 	// Detail carries what the state alone cannot say: "already there", the
 	// reason a scan failed.
 	Detail string
+	// RunningSince is when the registry first saw the item running, by its own clock: zero while the
+	// item is queued and for one that never ran. It is what lets a footer say how long a creation
+	// has been going without counting the wait for the cluster lane (Run.StartedAt includes it).
+	RunningSince time.Time
 
 	// cancel is unexported and deliberately does not travel: Snapshot clears it
 	// on the copies it hands out, so a view holding a snapshot cannot stop a job

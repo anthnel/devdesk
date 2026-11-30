@@ -217,3 +217,10 @@ func (m ChangedMsg) Running() int {
 type FrameMsg struct {
 	Blink bool // true = the "on" half of the blink
 }
+
+// Continuer is implemented by a message whose work goes on in a next command. The router runs Next
+// from routeWork whatever view is alive, so work that holds a resource (the cluster lane) never
+// depends on a view that a context switch may have destroyed.
+type Continuer interface {
+	Next() tea.Cmd
+}

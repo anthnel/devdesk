@@ -20,6 +20,7 @@ import (
 	"github.com/anthnel/devdesk/internal/forward"
 	"github.com/anthnel/devdesk/internal/jobs"
 	"github.com/anthnel/devdesk/internal/shared"
+	"github.com/anthnel/devdesk/internal/ui/clusters"
 	"github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/configuration"
 	"github.com/anthnel/devdesk/internal/ui/containers"
@@ -746,6 +747,12 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case containers.ContainerBatchStepMsg, containers.ContainerBatchStartedMsg:
 		return a.routeWork(command.ViewContainers, msg)
 
+	// A cluster creation (OC-63a1): the start is a jobs.Reporter and a jobs.Continuer, and the router
+	// runs its next step whether the view exists or not, because that step holds the cluster lane.
+	// The outcome is routed the same way so the registry hears it on any screen.
+	case clusters.ClusterCreateStartedMsg, clusters.ClusterCreatedMsg:
+		return a.routeWork(command.ViewClusters, msg)
+
 	case ociresources.ImageScanStartingMsg:
 		return a.routeWork(command.ViewOCIResources, msg)
 
@@ -921,8 +928,9 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a.routeAnswer(command.ViewContainers, msg)
 
 	// The expiry of a footer message (Rule 128). Views are kept alive when the user leaves
-	// them, and Containers and OCI set messages off screen (a success line, the bilan of a
-	// P), so their expiry has to reach them wherever the user is.
+	// them, and Containers, OCI and Clusters set messages off screen (a success line, the
+	// bilan of a P or of a cluster creation), so their expiry has to reach them wherever
+	// the user is.
 	case components.ClearFooterMsg:
 		return a.routeFooterClear(msg)
 
@@ -932,13 +940,13 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 // routeFooterClear hands the expiry of a footer message to the active view, as every
-// message was, and to Containers and OCI when they are not on screen: each
+// message was, and to Containers, OCI and Clusters when they are not on screen: each
 // FooterMessage.Handle drops an ID that is not its own, so the others lose nothing. Without
 // it a line set off screen by routeAnswer would never leave its own timer's hands, and
 // would be there again on the way back (OC-34).
 func (a *App) routeFooterClear(msg components.ClearFooterMsg) (tea.Model, tea.Cmd) {
 	cmds := []tea.Cmd{a.forwardToActiveView(msg)}
-	for _, target := range []command.ViewType{command.ViewContainers, command.ViewOCIResources} {
+	for _, target := range []command.ViewType{command.ViewContainers, command.ViewOCIResources, command.ViewClusters} {
 		if target == a.currentView {
 			continue
 		}

@@ -61,6 +61,11 @@ func (r *Registry) Start(run Run) JobID {
 	if run.Finished() {
 		run.EndedAt = run.StartedAt
 	}
+	for i := range run.Items {
+		if run.Items[i].State == ItemRunning {
+			run.Items[i].RunningSince = run.StartedAt
+		}
+	}
 	r.runs = append(r.runs, &run)
 	// A new attempt is admitted: what it replaces is no longer the last word.
 	for _, item := range run.Items {
@@ -97,6 +102,9 @@ func (r *Registry) advance(id JobID, target string, state ItemState, detail stri
 		}
 		run.Items[i].State = state
 		run.Items[i].Detail = detail
+		if state == ItemRunning && run.Items[i].RunningSince.IsZero() {
+			run.Items[i].RunningSince = r.now()
+		}
 		r.record(run, run.Items[i])
 		switch {
 		case state.Terminal():

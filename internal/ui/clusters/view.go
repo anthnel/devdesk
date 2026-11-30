@@ -105,9 +105,9 @@ func (m Model) renderBreadcrumb(width int) string {
 }
 
 // status is the derived line of the footer, with no timer (Rule 128). In this order: the load of an
-// empty table, the engine that cannot be asked, a notice at level Error (what blocks, a tool that did
-// not answer), the selected cluster in words, a notice at level Info. A ctrl+r on a table with nothing in
-// it answers with the dot first, then with the state that comes back.
+// empty table, the engine that cannot be asked, a notice at level Error, what is being created, the
+// selected row in words, a notice at level Info. A ctrl+r on a table with nothing in it answers with the
+// dot first, then with the state that comes back.
 func (m Model) status() components.Status {
 	if len(m.table.Items()) == 0 && (m.listing || !m.settled) {
 		return components.Status{Text: "Loading clusters...", Activity: true}
@@ -122,8 +122,11 @@ func (m Model) status() components.Status {
 	if notice.Level == cluster.NoticeError {
 		return components.Status{Text: notice.Text, Level: components.LevelError}
 	}
-	if glyph, ok := m.selectedGlyph(); ok {
-		return components.Status{Detail: components.RowDetail{Glyph: glyph, Lead: m.rowLine()}}
+	if line, ok := m.creationLine(); ok {
+		return line
+	}
+	if detail, ok := m.selectedDetail(); ok {
+		return components.Status{Detail: detail}
 	}
 	if notice.Level == cluster.NoticeInfo {
 		return components.Status{Text: notice.Text}
@@ -131,28 +134,25 @@ func (m Model) status() components.Status {
 	return components.Status{}
 }
 
-// selectedGlyph is the activity mark of the selected row of the level on screen, and whether there is a
-// row: the footer carries it so a stopped one reads without its row in sight.
-func (m Model) selectedGlyph() (string, bool) {
+// selectedDetail is what the footer says of the selected row of the level on screen, and whether there
+// is a row. A cluster answers for its creation or its remembered failure first (components.DescribeRow),
+// then for itself; a node says its own state, with the mark so a stopped one reads without its row in
+// sight.
+func (m Model) selectedDetail() (components.RowDetail, bool) {
 	if m.level == levelNodes {
 		row, ok := m.nodeTable.Selected()
-		return indicator.Glyph(observedNode(row), true), ok
-	}
-	row, ok := m.table.Selected()
-	return indicator.Glyph(observedCluster(row), true), ok
-}
-
-// rowLine is what the footer says of the selected row: of a cluster, its name and how many of its nodes
-// run; of a node, its name, its role and whether it runs. The name is untrusted text and is cut, so a
-// long one leaves room for the rest.
-func (m Model) rowLine() string {
-	if m.level == levelNodes {
-		return m.nodeLine()
+		return components.RowDetail{Glyph: indicator.Glyph(observedNode(row), true), Lead: m.nodeLine()}, ok
 	}
 	row, ok := m.table.Selected()
 	if !ok {
-		return ""
+		return components.RowDetail{}, false
 	}
+	return components.DescribeRow(m.rowQuery(row)).Detail, true
+}
+
+// clusterLine is what the footer says of a cluster at rest: its name and how many of its nodes run. The
+// name is untrusted text and is cut, so a long one leaves room for the rest.
+func (m Model) clusterLine(row ClusterRow) string {
 	name := theme.TruncateWidth(nameOf(row), maxNameCells)
 	running, total := row.Cluster.RunningNodes()
 	switch total {
@@ -162,6 +162,19 @@ func (m Model) rowLine() string {
 		return name + " — " + strconv.Itoa(running) + " of 1 node running"
 	}
 	return name + " — " + strconv.Itoa(running) + " of " + strconv.Itoa(total) + " nodes running"
+}
+
+// rowLine is what the footer says of the selected row of the level on screen at rest: of a cluster, its
+// name and how many of its nodes run; of a node, its name, its role and whether it runs.
+func (m Model) rowLine() string {
+	if m.level == levelNodes {
+		return m.nodeLine()
+	}
+	row, ok := m.table.Selected()
+	if !ok {
+		return ""
+	}
+	return m.clusterLine(row)
 }
 
 // View is the Bubble Tea v2 face of Render: the content only.

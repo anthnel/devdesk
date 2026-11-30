@@ -33,6 +33,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case ClustersListedMsg:
 		return m.handleListed(msg)
 
+	case jobs.ChangedMsg:
+		return m.handleJobsChanged(msg)
+
+	case ClusterCreatedMsg:
+		return m.handleCreated(msg)
+
+	case clustersRelistMsg:
+		return m.handleRelist(msg)
+
 	case jobs.FrameMsg:
 		return m.handleFrameMsg(msg)
 
@@ -96,15 +105,23 @@ func (m Model) handleListed(msg ClustersListedMsg) (tea.Model, tea.Cmd) {
 	return m, m.footer.Error(cluster.UserMessage(msg.Err))
 }
 
-// setRows replaces the rows and keeps the cursor on the cluster it was on. A read the user asked for is
-// a moment to measure the columns again.
+// setRows replaces the rows, with the activity the registry copy gives them, and keeps the cursor on
+// the cluster it was on, or puts it on the one that was just created. A read the user asked for is a
+// moment to measure the columns again.
 func (m *Model) setRows(rows []ClusterRow) {
 	name := ""
 	if row, ok := m.table.Selected(); ok {
 		name = row.Cluster.Name
 	}
-	m.table.SetItems(rows)
+	withActivity := make([]ClusterRow, len(rows))
+	for i, row := range rows {
+		withActivity[i] = m.withActivity(row)
+	}
+	m.table.SetItems(withActivity)
 	m.table.Remeasure()
+	if m.selectAfterList != "" {
+		name, m.selectAfterList = m.selectAfterList, ""
+	}
 	followCursor(&m.table, name, func(r ClusterRow) string { return r.Cluster.Name })
 }
 
