@@ -3,10 +3,8 @@ package kind
 import (
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/anthnel/devdesk/internal/cluster"
@@ -15,9 +13,10 @@ import (
 )
 
 // OC-59b1 (DEVDESK-970), step 1.5: the backend runs the conformance suite every backend runs
-// (clustertest.CheckBackend), and, in this PR, Create and Delete are validated and then refused
-// (plan D52): a backend that declares only what it does, so OC-61a and OC-62 can bind to it
-// before 59b2 and 59b3 deliver.
+// (clustertest.CheckBackend): with a context that ended, an invalid request, the zero name and a
+// kubeconfig that is not the dedicated one, none of the four methods may start anything. Since
+// OC-59b3b the suite runs against a Create that does the work: it must answer the context and the
+// input BEFORE it looks at the machine (plan E1 (1) and (2)).
 
 // TestConformance runs the suite with fakecli installed and NO exchange: the suite calls every
 // method with a context that already ended, an invalid request, a zero name and a kubeconfig that
@@ -44,31 +43,13 @@ func validRequest(t testing.TB) (cluster.Request, string) {
 	return cluster.Request{Name: name, Kubeconfig: path}, home
 }
 
-// D52: a valid creation is refused, ClassUnknown, with nothing started and nothing written: not
-// the file, not even the ~/.kube that Delete prepares. (OC-59b2 changed this test: Delete is
-// offered since that PR and is tested in delete_test.go; 59b3 removes this one with Create.)
-func TestCreateIsNotOfferedYet(t *testing.T) {
+// OC-59b3b (DEVDESK-970): Create is offered. TestCreateIsNotOfferedYet (which pinned D52: a valid creation
+// refused with `not supported yet`, nothing started, nothing written) is replaced by the declaration
+// below and by create_test.go, which pins what Create does.
+func TestCreateIsOffered(t *testing.T) {
 	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
-		fake := install(t, shape, nil, toolBinary, shape.Name)
-		b := open(t, shape)
-		req, home := validRequest(t)
-
-		progress := func(step cluster.Step) { t.Errorf("progress(%v) was called by an operation that starts nothing", step) }
-		err := b.Create(context.Background(), req, progress)
-		classified := wantClass(t, err, cluster.ClassUnknown, cluster.OpCreate)
-		if classified.UserMessage() != cluster.MsgFailed || !strings.Contains(classified.LogText(), "not supported yet") {
-			t.Errorf("create: (%q, %q), want the generic sentence and a log that says not supported yet", classified.UserMessage(), classified.LogText())
-		}
-		assertNeutral(t, err)
-
-		if n := len(fake.Invocations()); n != 0 {
-			t.Errorf("%d process(es) started, want none", n)
-		}
-		if _, err := os.Stat(filepath.Join(home, ".kube")); !os.IsNotExist(err) {
-			t.Errorf("~/.kube exists or cannot be read (%v): an operation that is not offered writes nothing", err)
-		}
-		if b.Capabilities().Supports(cluster.OpCreate) {
-			t.Error("the backend declares an operation it refuses")
+		if !open(t, shape).Capabilities().Supports(cluster.OpCreate) {
+			t.Error("the backend does not declare the creation it offers since OC-59b3b: a view would grey N")
 		}
 	})
 }

@@ -59,7 +59,26 @@ func TestNoErrorOfTheBackendNamesTheTool(t *testing.T) {
 			}
 			return nil
 		}, nil, list, true},
-		{"create, not offered yet", nil, nil, func(b cluster.Backend) error { return b.Create(context.Background(), req, nil) }, true},
+		{"create, the tool fails", func(s engine.Shape) []fakecli.Exchange {
+			return append(engineReads(s, nil), getClusters(s, ""),
+				kindExchange(createArgv(req.Name, req.Kubeconfig, waitArg(0)), "", toolWords+"\n", 1))
+		}, nil, func(b cluster.Backend) error { return b.Create(context.Background(), req, nil) }, true},
+		{"create, no tool", func(s engine.Shape) []fakecli.Exchange { return engineReads(s, nil) },
+			func(s engine.Shape) []string { return []string{s.Name} },
+			func(b cluster.Backend) error { return b.Create(context.Background(), req, nil) }, true},
+		{"create, a name over the limit of its profile", nil, nil, func(b cluster.Backend) error {
+			long := strings.Repeat("a", 41)
+			name, err := cluster.ParseNewName(long)
+			if err != nil {
+				return err
+			}
+			path, err := cluster.KubeconfigPath(home, name)
+			if err != nil {
+				return err
+			}
+			twoPlanes := cluster.Profile{Nodes: []cluster.NodeSpec{{Role: cluster.RoleControlPlane}, {Role: cluster.RoleControlPlane}}}
+			return b.Create(context.Background(), cluster.Request{Name: name, Profile: twoPlanes, Kubeconfig: path}, nil)
+		}, true},
 		{"delete, the tool fails", func(s engine.Shape) []fakecli.Exchange {
 			return []fakecli.Exchange{kindExchange([]string{"delete", "cluster", "--name", "dev", "--kubeconfig", req.Kubeconfig}, "", toolWords+"\n", 1)}
 		}, nil, func(b cluster.Backend) error { return b.Delete(context.Background(), req.Name, req.Kubeconfig) }, true},
