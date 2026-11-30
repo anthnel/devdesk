@@ -48,14 +48,20 @@ type formBody struct {
 	header  int // the line of the header of the warnings
 }
 
-// contentWidth is the width the content may use.
-func (f *createForm) contentWidth() int { return min(max(f.width, 1), maxContentCells) }
+// frameBorders is what the router's viewport takes off the frame: one column of border on each side.
+const frameBorders = 2
 
-// paint draws a line on the whole width of the terminal (Rule 115).
-func (f *createForm) paint(line string) string { return theme.PadWithBg(line, max(f.width, 1)) }
+// usableWidth is the width the form may paint: the frame less the borders the router draws around it.
+func (f *createForm) usableWidth() int { return max(f.width-frameBorders, 1) }
+
+// contentWidth is the width the content may use.
+func (f *createForm) contentWidth() int { return min(f.usableWidth(), maxContentCells) }
+
+// paint draws a line on the whole usable width (Rule 115).
+func (f *createForm) paint(line string) string { return theme.PadWithBg(line, f.usableWidth()) }
 
 // blank is an empty painted line.
-func (f *createForm) blank() string { return theme.EmptyLineBg(max(f.width, 1)) }
+func (f *createForm) blank() string { return theme.EmptyLineBg(f.usableWidth()) }
 
 // body builds every line of the form for the current state.
 func (f *createForm) body() formBody {
