@@ -1,0 +1,31 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "577cd1c5608f",
+  "strategy": "manual-commit",
+  "branch": "feat/oci-60b-default-profile",
+  "checkpoints_count": 2,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/57/7cd1c5608f/0/metadata.json",
+      "transcript": "/57/7cd1c5608f/0/full.jsonl",
+      "compact_transcript": "/57/7cd1c5608f/0/transcript.jsonl",
+      "content_hash": "/57/7cd1c5608f/0/content_hash.txt",
+      "prompt": "/57/7cd1c5608f/0/prompt.txt"
+    }
+  ],
+  "redaction": {
+    "replacements": 409,
+    "layers": {
+      "betterleaks": 137,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 160,
+      "credentialed_uri": 38,
+      "entropy": 68,
+      "key_context": 44,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
