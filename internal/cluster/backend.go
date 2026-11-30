@@ -31,7 +31,11 @@ type Stopper interface {
 
 // Env is what a backend is opened with, per context.
 type Env struct {
+	// Engine is the engine in use, resolved: engine.Docker or engine.Podman.
 	Engine string
+	// Configured is app.container_engine as written: "", "auto", "docker", "podman"
+	// or a path. It is data: a backend that cannot use a path says so in Open.
+	Configured string
 }
 
 // Opener builds a backend.

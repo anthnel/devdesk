@@ -941,8 +941,9 @@ information, and reports each site with file, line and enclosing function:
   `engine.Current`, `ShapeFor` or `Resolve` in the same top-level declaration, or a parameter typed
   `engine.Shape` / `*engine.Shape`. `exec.LookPath("docker")` is not a site.
 - Runners (`launchRunners`): `internal/docker/exec.go`, `internal/scan/container_run.go`, both required to
-  still carry a site, and `internal/kind/runner.go`, optional until it exists (kind and kubectl are refused
-  elsewhere from now on). A runner is exempt as a whole.
+  still carry a site, and `internal/kind/runner.go`, required since OC-59b1 (DEVDESK-970: its one site is
+  `exec.CommandContext(ctx, toolBinary, ...)` in the `commandContext` seam, `toolBinary` a file-level constant
+  `"kind"`; kind and kubectl are refused elsewhere). A runner is exempt as a whole.
 - Exceptions (`launchExceptions`), keyed by file + function with an exact `Sites` count and a mandatory reason:
   `imageIsLocal` (`internal/scan/scanner.go`) and `Detect` (`internal/scan/toolbox.go`) are temporary, to move
   behind the docker runner; `(*App).resolveContainerEngine` (`internal/app/configuration.go`) is permanent
@@ -988,9 +989,12 @@ information, and reports each site with file, line and enclosing function:
   `DetectShell` and `ShellCmd` validate the container ID the same way (OC-18, DEVDESK-816). Known limit: a volume created by a third-party
   driver may carry a name outside that alphabet (`a/b`, `a:b`); `IsVolumeName` refuses it, so `RemoveVolume`
   cannot remove it from the TUI (the engine CLI still can).
-- `internal/kind` does not exist and is exempt in advance. `TestAnExemptHomeHasItsRunTimeInvariant` fails, with a
-  message that says what to add, as soon as it has a non-test file without a `TestEveryDestructiveFunctionIsCovered`
-  of its own (the counterpart of the one in `internal/docker`).
+- `internal/kind` is a home of destructive verbs and is exempt, with a counterpart since OC-59b1 (DEVDESK-970):
+  `TestEveryDestructiveFunctionIsCovered` in `internal/kind/destructive_test.go` reads the non-test sources with `go/parser`
+  and fails on a function whose string literals hold the word `delete` next to `cluster` or `clusters` and that is not in
+  `destructiveFunctions` (each entry must refuse the zero name and a kubeconfig that is not the dedicated one before any
+  process starts). The table is empty and true in 59b1 (`Delete` is validated, then refused; 59b2 adds it).
+  `TestAnExemptHomeHasItsRunTimeInvariant` keeps failing, with a message that says what to add, for a home without it.
 - Limits, listed in the test header: an argv assembled word by word, a verb read from a variable, field or
   function result, a constant from another file, a shell line or script, a function value; the check is on words,
   so a `[]string{"rm", path}` for `/bin/rm` is reported too; restart, pause and unpause are not verbs of this
@@ -1220,6 +1224,41 @@ permanent, in `vocabularyExceptions`: `internal/cluster/backend.go` `<package le
 detector goes blind. Limits, still not seen: a word built at run time or read from a variable, a field, a file or a constant of another
 file, and a concatenation with a variable operand (`x + "ki" + "nd"`: only a concatenation of literals and constants of the file is folded); a word joined by `_` (`KIND_EXPERIMENTAL_PROVIDER`); data, which reaches the screen on purpose; a package outside the list (the
 configuration view, `:jobs`, whose column is titled `Kind`, and the MCP tools); non-Go text. See `docs/architecture/clusters.md`.
+
+**Guard G6, a process is stopped by its context and by nothing else (OC-59b1, DEVDESK-970, criterion 4).** The cluster tool runs for
+70 to 100 seconds and a cancel kills it (SIGKILL, the case measured by OC-58, section 3); the one mechanism is `exec.CommandContext`.
+`internal/engineguard/kill_guard_test.go` (`TestNoProcessIsKilledByHand`, reusing the helpers of G2, G3, G8 and G9) reads the non-test
+`.go` files of the packages of `killScopes` (today `internal/kind`, `Required`: the directory must exist, hold a non-test file and at
+least one `exec.CommandContext`; OC-76a will add `internal/docker` with its runner as a named exception once it streams stderr) and fails,
+with file, line and function, on: a call to a method named `Kill` or `Signal`, whatever the receiver (the conversion `os.Signal(x)` is a
+type, not a call), `syscall.Kill`, `unix.Kill` and `os.FindProcess` under the name the file imports them by, an assignment to a field
+named `Cancel` (`cmd.Cancel = ...`) or a `Cancel` key in an `exec.Cmd` literal (the cancellation of `exec.CommandContext` is the default
+one: a `Cancel` that returns nil leaves the process running), and `exec.Command(...)` with no context. Allowed on purpose:
+`exec.CommandContext`, `cmd.WaitDelay` (it bounds the wait for the pipes after the kill and signals nothing), reading `cmd.Cancel`, the
+`cancel()` of a context, a `_test.go` file, a file outside the scopes. `killExceptions` (key = file + function, `Sites` exact, a reason; an
+entry whose code is gone fails) is empty. `TestKillDetectorOnSources` pins what the detector sees and does not see and `killMustSee` fails
+when it goes blind. Limits: a signal sent from another package, by an external binary (`kill`, `pkill`, `taskkill`), by `syscall.Exec`
+or through a function value (`kill := syscall.Kill`) is not seen; a method named `Kill` or `Signal` on a type of the scope is reported
+like the others (name it otherwise); an aliased dot import of `syscall` or `unix` is not followed; the scopes are directories, so a file
+moved out of them is out of the guard. Because `exec.CommandContext` sets a default `Cmd.Cancel`, a test of the runner cannot assert a nil
+`Cancel`: it compares the code address of `Cancel` before and after `Run`. See `docs/architecture/clusters.md`.
+
+### The nodes of a cluster, `docker.ListLabeledContainers` (OC-59b1, DEVDESK-970)
+
+`internal/kind` never starts the engine: the one engine read the cluster backend does is `docker.ListLabeledContainers(ctx, LabelQuery{Filter,
+Keep})` (`internal/docker/labeled.go`), which goes through the runner of `internal/docker`, so G1 and G2 apply and an engine that cannot be
+asked comes back as the `*UnavailableError` of OC-24. It is ONE `ps -a -q --no-trunc --filter label=<Filter>` and, when it lists something,
+ONE grouped `inspect --format {{json .}} <ids...>` (the template of OC-25, the same on both engines): two calls whatever the number of
+containers. The key is validated first (`ErrInvalidLabelKey`, nothing is run): 1 to 253 bytes, `^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(/[a-zA-Z0-9._-]+)?$`,
+so it holds no `=`, no space and never starts with `-`. The filter without a value is **not measured** (OC-58 passed `label=<key>=<value>`
+only), so it is an optimization: every inspected container is checked again and one whose `Config.Labels` has no value for the key is
+dropped. It joins by `Id`, never by position, fails closed (a line that is not a container ID, an error of either call, an output that is not
+JSON, a `Labels` that is not an object, a host port that is not a number, an inspect that does not answer exactly once for every ID asked, a
+context over before either call) and returns nothing with an error. A `LabeledContainer` has the ID, the name without docker's leading `/`,
+`State.Status`, only the `Keep` labels and `PortBindings []PublishedPort` read from `HostConfig.PortBindings` (a stopped node keeps them;
+`NetworkSettings.Ports` does not; a binding with no host port is left out). `PublishedPort` is not `PortBinding`, which is the merged column
+of the `ps` list. The shapes are the probed ones of OC-25 plus `Config.Labels` and `HostConfig.PortBindings` of OC-58 section 4, not
+versioned fixtures (an OC-09 scenario for the filter is still to add).
 
 ### Who uses an image, a volume or a network, and `StopAndRemoveContainer` (OC-25, DEVDESK-823)
 

@@ -433,7 +433,7 @@ hatch is OC-60c); the backend translates them.
 kubernetes:
   backend: kind            # absent: cluster.DefaultBackend; a data value, never a word of a sentence
   profiles:
-    - name: dev            # cluster.ParseNewName: 1 to 50 characters, a letter first, a-z 0-9 -
+    - name: dev            # cluster.ParseNewName: 1 to 49 characters, a letter first, a-z 0-9 -
       api_address: 127.0.0.1
       nodes:
         - role: control-plane      # control-plane or worker

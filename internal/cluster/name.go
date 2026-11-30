@@ -11,9 +11,10 @@ import (
 	"github.com/anthnel/devdesk/internal/logredact"
 )
 
-// MaxNameLength is the longest name ParseNewName accepts: the strictest of the
-// linked backends. Provisional until OC-58 measures the real limit.
-const MaxNameLength = 50
+// MaxNameLength is the longest name ParseNewName accepts: <name>-control-plane must
+// fit a 63-byte host name, so a name of 50 characters fails late and 49 succeeds
+// (measured by OC-58, docs/measurements/2026-11-30-cluster-kind.md, section 4).
+const MaxNameLength = 49
 
 // maxReportedNameLength is the longest name ParseName accepts (hypothesis, to be
 // confirmed by OC-59b).
@@ -112,7 +113,7 @@ const (
 	ReasonNameStart      = "Name must start with a lowercase letter"
 	ReasonNameCharacters = "Name may only hold lowercase letters, digits and -"
 	ReasonNameEnd        = "Name cannot end with -"
-	ReasonNameTooLong    = "Name is longer than 50 characters"
+	ReasonNameTooLong    = "Name is longer than 49 characters"
 	ReasonNameUnsafe     = "This cluster's name cannot be passed to the cluster tool safely"
 )
 

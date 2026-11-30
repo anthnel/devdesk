@@ -7,7 +7,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/anthnel/devdesk/internal/app"
+	"github.com/anthnel/devdesk/internal/cluster"
 	"github.com/anthnel/devdesk/internal/config"
+	"github.com/anthnel/devdesk/internal/kind"
 	"github.com/anthnel/devdesk/internal/termtitle"
 	"github.com/anthnel/devdesk/internal/ui/setup"
 	"github.com/anthnel/devdesk/internal/ui/theme"
@@ -98,7 +100,16 @@ func sessionConfig(cfg *config.Config, ensure func() bool, load func() (*config.
 	return reloadOnFirstLaunch(cfg, ensure(), load)
 }
 
+// provideClusterBackends links the cluster backends this binary carries. main.go and
+// internal/kind are the only files that import a backend: the views reach one through
+// cluster.Open, and a binary that skipped this call would answer cluster.ErrBackendNotLinked.
+func provideClusterBackends() {
+	cluster.Provide(cluster.DefaultBackend, kind.Open)
+}
+
 func runTUI() {
+	provideClusterBackends()
+
 	// Load the configuration
 	cfg, err := config.Load()
 	if err != nil {

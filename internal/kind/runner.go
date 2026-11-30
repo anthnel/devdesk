@@ -1,0 +1,180 @@
+package kind
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os/exec"
+	"strconv"
+	"time"
+
+	"github.com/anthnel/devdesk/internal/cluster"
+	"github.com/anthnel/devdesk/internal/engineguard"
+)
+
+// toolBinary is the name of the cluster tool, found on PATH: data, the one word of the tool
+// outside tests. This file is the only one that starts it (guard G2); a process it starts is
+// stopped by the context it was started with and by nothing else (guard G6).
+const toolBinary = "kind"
+
+const (
+	// waitDelay bounds how long Run waits for the pipes after the process was killed: the
+	// tool starts children (`docker exec ... kubeadm`) and a grandchild that keeps a pipe
+	// open would hold Wait otherwise. It signals nothing.
+	waitDelay = 5 * time.Second
+
+	// stdoutCap bounds what is kept of stdout; stderr keeps its head and its tail, because
+	// the cause of a failure of kubeadm is at the end of a long text.
+	stdoutCap  = 1 << 20
+	stderrHead = 64 << 10
+	stderrTail = 64 << 10
+)
+
+// invocation is one run of the tool.
+type invocation struct {
+	Op   cluster.Operation // for the log and the error
+	Args []string          // after the binary; built by argv.go only
+	// Stdin is what the tool reads on its standard input; nil gives it an empty one.
+	Stdin []byte
+}
+
+// outcome is what a run produced, bounded.
+type outcome struct {
+	Stdout    []byte // at most stdoutCap
+	Stderr    []byte // head and tail, joined by one marker line when cut
+	Truncated bool   // stdout or stderr was cut
+	StdoutCut bool   // stdout was cut: what it lists is incomplete
+	ExitCode  int
+}
+
+// toolRunner starts the tool.
+type toolRunner interface {
+	// LookPath finds the tool on PATH.
+	LookPath() (string, error)
+	// Run starts the tool with exactly env as its environment and waits for it. A tool that
+	// exits with a code other than 0 is not an error here: the code is in the outcome. An
+	// error is a tool that could not be started or waited for, or the end of ctx.
+	Run(ctx context.Context, env []string, inv invocation) (outcome, error)
+}
+
+type execRunner struct{}
+
+// runner is swapped by tests, never by production: tests that swap it do not run in parallel.
+var runner toolRunner = execRunner{}
+
+// commandContext is the seam of the cancellation test, which starts a helper process in
+// place of the tool. It builds the command with exec.CommandContext: a cancel kills the
+// process (the case measured by OC-58, section 3) and nothing else stops it.
+var commandContext = func(ctx context.Context, _ string, args ...string) *exec.Cmd {
+	return exec.CommandContext(ctx, toolBinary, args...) //nolint:gosec // toolBinary is a constant; the argv comes from argv.go
+}
+
+// LookPath finds the tool on PATH, as the guard of the real engine requires (G1).
+func (execRunner) LookPath() (string, error) {
+	engineguard.Check("LookPath", toolBinary)
+	return exec.LookPath(toolBinary)
+}
+
+// Run starts the tool. The child gets env and nothing of DevDesk's own environment.
+func (execRunner) Run(ctx context.Context, env []string, inv invocation) (outcome, error) {
+	engineguard.Check("Run", toolBinary)
+	if err := ctx.Err(); err != nil {
+		return outcome{}, err
+	}
+	if env == nil {
+		env = []string{} // a nil Env would hand the child the whole environment of DevDesk
+	}
+	cmd := commandContext(ctx, toolBinary, inv.Args...)
+	cmd.Env = env
+	cmd.WaitDelay = waitDelay
+	if inv.Stdin != nil {
+		cmd.Stdin = bytes.NewReader(inv.Stdin)
+	}
+	stdout := &capWriter{limit: stdoutCap}
+	stderr := &headTailWriter{}
+	cmd.Stdout, cmd.Stderr = stdout, stderr
+
+	runErr := cmd.Run()
+	out := outcome{
+		Stdout: stdout.buf, Stderr: stderr.bytes(),
+		StdoutCut: stdout.cut, Truncated: stdout.cut || stderr.cut(),
+	}
+	if err := ctx.Err(); err != nil {
+		return out, err
+	}
+	var exit *exec.ExitError
+	if errors.As(runErr, &exit) {
+		out.ExitCode = exit.ExitCode()
+		return out, nil
+	}
+	return out, runErr
+}
+
+// capWriter keeps the first limit bytes and drops the rest. It always reports the whole
+// write as done, so the tool never meets a broken pipe because of the cap.
+type capWriter struct {
+	buf   []byte
+	limit int
+	cut   bool
+}
+
+func (w *capWriter) Write(p []byte) (int, error) {
+	n := len(p)
+	if room := w.limit - len(w.buf); n > room {
+		w.cut = true
+		p = p[:room]
+	}
+	w.buf = append(w.buf, p...)
+	return n, nil
+}
+
+// headTailWriter keeps the first stderrHead bytes and the last stderrTail bytes.
+type headTailWriter struct {
+	head    []byte
+	tail    []byte
+	dropped int // bytes between the head and the tail that are not kept
+}
+
+func (w *headTailWriter) Write(p []byte) (int, error) {
+	written := len(p)
+	if room := stderrHead - len(w.head); room > 0 {
+		take := min(room, len(p))
+		w.head = append(w.head, p[:take]...)
+		p = p[take:]
+	}
+	if len(p) == 0 {
+		return written, nil
+	}
+	w.tail = append(w.tail, p...)
+	if len(w.tail) > 2*stderrTail { // trimmed in chunks, so the cost stays linear
+		w.trim(len(w.tail) - stderrTail)
+	}
+	return written, nil
+}
+
+// trim drops the first n bytes of the tail.
+func (w *headTailWriter) trim(n int) {
+	w.dropped += n
+	w.tail = append(w.tail[:0], w.tail[n:]...)
+}
+
+func (w *headTailWriter) cut() bool {
+	return w.dropped > 0 || len(w.tail) > stderrTail
+}
+
+// bytes is the head, then one line that says how much was left out, then the tail.
+func (w *headTailWriter) bytes() []byte {
+	if len(w.tail) > stderrTail {
+		w.trim(len(w.tail) - stderrTail)
+	}
+	out := make([]byte, 0, len(w.head)+len(w.tail)+64)
+	out = append(out, w.head...)
+	if w.dropped == 0 {
+		return append(out, w.tail...)
+	}
+	if len(out) > 0 && out[len(out)-1] != '\n' {
+		out = append(out, '\n')
+	}
+	out = append(out, "[output cut: "+strconv.Itoa(w.dropped)+" bytes omitted]\n"...)
+	return append(out, w.tail...)
+}
