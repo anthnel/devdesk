@@ -2408,7 +2408,7 @@ the three cases.
 - **Why not `notReachableMarkers`.** That list (`removal.go`) is wide on purpose: it keeps a doubtful removal failure from being read
   as `gone`, so doubt means "not removed". OC-24 has the opposite direction: a cause is announced only when it is certain, and a doubt
   shows the generic `... — check logs`. The two lists coexist; do not merge them.
-- **`docker.LogText` for an error with no engine text** (OC-45) is no longer the raw `err.Error()`: it reduces every URL to scheme and host with `redactURL` (a credential in a plain `errors.New` message does not reach the log). It does not cut or clean the rest of the text.
+- **`docker.LogText` for an error with no engine text** (OC-45) is no longer the raw `err.Error()`: it redacts every URL with `redactURL` (userinfo replaced by `***@`, query and fragment dropped, host and path kept) (a credential in a plain `errors.New` message does not reach the log). It does not cut or clean the rest of the text.
 - **The log.** The cause kept (`LogText()`, never `Error()`) is one line of the engine's text (the line that decided the class, for a
   classified failure; the first line otherwise). Every URL in it is reduced by `redactURL`: the userinfo up to the **last** `@` is
   replaced (`scheme://user:pass@` becomes `scheme://***@`, a password holding `/` or `@` goes too) and the query and fragment are cut

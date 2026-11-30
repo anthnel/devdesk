@@ -58,14 +58,21 @@ func engineReadError(ctx context.Context, op cluster.Operation, err error) error
 	return cluster.NewError(class, op, cluster.Name{}, docker.LogText(err), err)
 }
 
-// parseClusterNames reads the output of `get clusters`: one name per line, trimmed, empty
-// lines dropped, each name once.
+// parseClusterNames reads the output of `get clusters`: one name per line, trimmed, each name
+// once. A line that is not a name is dropped: an empty one, a line of the preamble Podman adds
+// to every call (isPreamble), and any line with a space or a tab in it, because a name never
+// has one (the tool refuses it): it is a sentence of the tool, such as the one it says when it has
+// no cluster. Which stream the preamble reaches for `get clusters` is not measured (OC-58), so
+// the parser is hardened whatever the stream, and a stdout with only prose is an empty list, no
+// error.
 func parseClusterNames(stdout []byte) []string {
 	var names []string
 	for line := range strings.Lines(string(stdout)) {
-		if name := strings.TrimSpace(line); name != "" && !slices.Contains(names, name) {
-			names = append(names, name)
+		name := strings.TrimSpace(line)
+		if name == "" || isPreamble(name) || strings.ContainsAny(name, " \t") || slices.Contains(names, name) {
+			continue
 		}
+		names = append(names, name)
 	}
 	return names
 }

@@ -119,7 +119,8 @@ const (
 
 // cut keeps what a user wrote as it was written, for a message that quotes it with
 // strconv.Quote (which escapes control and bidi characters, so nothing is dropped
-// silently and nothing trimmed): URLs reduced to scheme and host, then at most
+// silently and nothing trimmed): URLs with their userinfo replaced by ***@ and their query and fragment dropped
+// (host and path stay), then at most
 // limit bytes, cut on a rune boundary.
 func cut(s string, limit int) string {
 	s = logredact.URLs(s)

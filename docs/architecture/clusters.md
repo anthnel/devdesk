@@ -34,7 +34,7 @@ called from a `Cmd` (Rule 110).
   profiles and in `~/.kube/devdesk-<name>.yaml`. `ParseName` (a name a backend reported): safe as one argv word
   and in a file name, looser (`^[a-z0-9][a-z0-9.-]{0,127}$`, no `..`; the cap of 128 is a hypothesis OC-59b1 keeps: no node of a name over 49 characters can exist, the engine refuses it) so that a cluster
   created elsewhere can still be deleted (D17). A refusal is a `*NameError` (`errors.Is(err, ErrInvalidName)`) whose `Reason` is one of
-  the `ReasonName*` sentences (underlined by the form, Rule 140) and whose `Value` is the value as written (URLs reduced to scheme and host, cut at 64 bytes on a rune boundary, nothing trimmed or dropped) and whose `Error()` quotes it with `strconv.Quote`, so a control or bidi character shows as an escape.
+  the `ReasonName*` sentences (underlined by the form, Rule 140) and whose `Value` is the value as written (URLs with their userinfo replaced by `***@` and their query and fragment dropped (host and path stay), cut at 64 bytes on a rune boundary, nothing trimmed or dropped) and whose `Error()` quotes it with `strconv.Quote`, so a control or bidi character shows as an escape.
   `KubeconfigPath(home, name)` is the only source of `<home>/.kube/devdesk-<name>.yaml`; `CheckKubeconfig(name, path)` accepts only that
   shape (absolute, `filepath.Clean(p) == p`, parent exactly `.kube`, file exactly `devdesk-<name>.yaml`) and refuses everything else,
   the user's own `~/.kube/config` included, with an error that matches `ErrKubeconfigPath`; `Request.Validate` and every `Delete` call
@@ -50,7 +50,7 @@ called from a `Cmd` (Rule 110).
 A backend builds failures with `NewError(class, op, name, cause, err)`, where `cause` is the line of the tool's text that decided the
 class and `err` the error it wraps (an `*exec.ExitError` stays reachable through `errors.As`). `Error()` is fixed (`cluster create
 failed: name taken`) and holds no byte of the cause. `LogText()` is `Error()` plus the cause redacted by `logredact.Line` (first
-non-empty line, URLs reduced to scheme and host, control and bidi characters dropped, 200 bytes), and is the only place the tool's words
+non-empty line, URLs with their userinfo replaced by `***@` and their query and fragment dropped (host and path stay), control and bidi characters dropped, 200 bytes), and is the only place the tool's words
 go. The classes and their sentences (`UserMessage()`, US English, fixed):
 
 | Class | Sentence |
@@ -263,6 +263,22 @@ PRs along the operations `Capabilities().Operations` declares: **59b1** (this on
   anchors against the measurement), and `TestMeasuredTextsLeakNothing` runs the `internal/fixtureleak` detectors over it. What the
   measurement does not hold (the output of `version`, an empty `get clusters`, the filter `label=<key>` without a value, `--wait`) is
   written as a hypothesis where it is used.
+
+### Known limits, to settle in 59b2 and 59b3
+
+- **Inherited `KIND_*` variables** other than the provider and `KUBECONFIG` are not filtered from the environment of the tool: decide
+  before `create` and `delete` whether the child's environment becomes an allow list.
+- **A container that disappears between `ps` and `inspect`** makes the read fail (closed, `ClassUnknown`, nothing listed): the same
+  fail-closed rule as OC-25. A retry belongs to the callers that run during a creation or a deletion.
+- **`ps --filter label=<key>` without a value is not measured** (OC-58 passed `label=<key>=<value>` only). It is an optimization, every
+  inspected container is checked again; an engine contract scenario (OC-09 / OC-68) is to add.
+- **Proxy values in the argv of the engine.** The tool copies the proxy variables into the node and may pass them in the argv of its own
+  `run` of the engine, visible in the process table for the length of the call (DevDesk's own argv holds none, S9). To check on the test
+  VMs before `create`, with a warning when the proxy of the user carries credentials.
+- **The names `List` returns are untrusted text** (`Cluster.Name`, `Node.Name`): the view draws them through `components.Printable`; only
+  `Cluster.Ref` is a validated `Name`.
+- **The stream of the Podman preamble for `get clusters` is not measured**, so `parseClusterNames` drops its two lines and any line with a
+  space or a tab whatever the stream: a sentence of the tool is never a cluster.
 
 ## Still to come
 

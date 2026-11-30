@@ -34,16 +34,21 @@ const (
 type invocation struct {
 	Op   cluster.Operation // for the log and the error
 	Args []string          // after the binary; built by argv.go only
-	// Stdin is what the tool reads on its standard input; nil gives it an empty one.
+	// Stdin is what the tool reads on its standard input; nil gives it an empty one. Nothing in the
+	// read side sets it: it is reserved for the creation (59b3), which hands the native
+	// configuration to the tool this way, and is kept here so the runner is written and tested once.
 	Stdin []byte
 }
 
 // outcome is what a run produced, bounded.
 type outcome struct {
-	Stdout    []byte // at most stdoutCap
-	Stderr    []byte // head and tail, joined by one marker line when cut
-	Truncated bool   // stdout or stderr was cut
-	StdoutCut bool   // stdout was cut: what it lists is incomplete
+	Stdout []byte // at most stdoutCap
+	Stderr []byte // head and tail, joined by one marker line when cut
+	// Truncated is true when stdout or stderr was cut. The read side reads StdoutCut; Truncated is
+	// reserved for the classification of a creation (59b3), where a cut stderr may have lost the
+	// line that decides the class.
+	Truncated bool
+	StdoutCut bool // stdout was cut: what it lists is incomplete
 	ExitCode  int
 }
 

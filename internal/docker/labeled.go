@@ -126,8 +126,10 @@ func ListLabeledContainers(ctx context.Context, q LabelQuery) ([]LabeledContaine
 	return parseLabeledContainers(out, ids, q)
 }
 
-// parseLabeledContainers reads one JSON object per line and joins it to the IDs asked
-// by Id, never by position. An Id matches an asked ID when equal or when it extends it.
+// parseLabeledContainers reads one JSON object per line and joins it to the IDs asked by Id,
+// never by position. The Id must be exactly an ID that was asked (already validated by
+// parseContainerIDs): a longer one, a prefix or anything else fails the read, and the ID that is
+// returned is the asked one, never a value of the engine that nobody validated.
 func parseLabeledContainers(out []byte, asked []string, q LabelQuery) ([]LabeledContainer, error) {
 	answered := make([]bool, len(asked))
 	var found []LabeledContainer
@@ -136,9 +138,10 @@ func parseLabeledContainers(out []byte, asked []string, q LabelQuery) ([]Labeled
 		if err := json.Unmarshal([]byte(line), &in); err != nil {
 			return nil, fmt.Errorf("%s: unreadable output: %w", cmdLabel("inspect"), err)
 		}
-		i := slices.IndexFunc(asked, func(id string) bool { return in.ID == id || (in.ID != "" && strings.HasPrefix(in.ID, id)) })
+		i := slices.Index(asked, in.ID)
 		if i < 0 || answered[i] {
-			return nil, fmt.Errorf("%s: unexpected answer for container %q", cmdLabel("inspect"), in.ID)
+			// Never quote the Id: it is a value of the engine that was not validated.
+			return nil, fmt.Errorf("%s: unexpected answer for a container that was not asked, or asked twice", cmdLabel("inspect"))
 		}
 		answered[i] = true
 		if in.Config.Labels[q.Filter] == "" {
@@ -149,7 +152,7 @@ func parseLabeledContainers(out []byte, asked []string, q LabelQuery) ([]Labeled
 			return nil, err
 		}
 		c := LabeledContainer{
-			ID: in.ID, Name: strings.TrimPrefix(in.Name, "/"), State: in.State.Status,
+			ID: asked[i], Name: strings.TrimPrefix(in.Name, "/"), State: in.State.Status,
 			Labels: map[string]string{}, PortBindings: ports,
 		}
 		for _, key := range q.Keep {

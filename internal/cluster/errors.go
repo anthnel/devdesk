@@ -131,6 +131,9 @@ func firstLine(text string) string {
 
 // Error is fixed: the operation and the class words, nothing of the tool's text.
 func (e *Error) Error() string {
+	if e.Op == "" { // a failure that belongs to no operation (a backend that cannot be opened)
+		return "cluster failed: " + e.Class.String()
+	}
 	return "cluster " + string(e.Op) + " failed: " + e.Class.String()
 }
 
