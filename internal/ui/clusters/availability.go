@@ -78,10 +78,11 @@ func (m Model) closeAvailability() shortcut.Availability {
 	return shortcut.Availability{}
 }
 
-// createAvailability is the one computation of `N`: the reason the prerequisites, or the engine, give;
-// then, while the router has not answered with a backend, that the tool is still being detected; and,
-// when nothing stands in the way, that creating is not offered yet (63a2 replaces that line with the
-// opening of the creation form). The sentence of the engine is the view's own EngineDown.
+// createAvailability is the one computation of `N`, read by the header, by the key and by the Create
+// button of the form: the reason the prerequisites, or the engine, give (a backend that declares no
+// creation says so there); then, while the router has not answered with a backend, that the tool is still
+// being detected. Nothing else stands in the way: a tool that did not answer and a version that was not
+// tested do not block (OC-61a). The sentence of the engine is the view's own EngineDown.
 func (m Model) createAvailability() shortcut.Availability {
 	if a := cluster.CreateAvailability(m.prereq, m.engineDown.Text()); !a.Enabled() {
 		return shortcut.Unavailable(a.Reason)
@@ -89,7 +90,7 @@ func (m Model) createAvailability() shortcut.Availability {
 	if m.prereq == nil || m.backend == nil {
 		return shortcut.Unavailable(reasonDetecting)
 	}
-	return shortcut.Unavailable(cluster.ReasonCreateNotOffered)
+	return shortcut.Availability{}
 }
 
 // rowAvailability is the greying of a key that acts on the selected cluster: not inside one, then a row,
