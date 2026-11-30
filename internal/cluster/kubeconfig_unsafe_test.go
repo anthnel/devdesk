@@ -13,16 +13,8 @@ import (
 // dedicated kubeconfig file is not a private regular file of the user" (a link, a directory, a
 // file of another mode or another owner). It goes after ClassEngineNotSupported, so the values of
 // the existing classes do not move.
-//
-// Like engine_not_supported_test.go (59b1), the class is named by its VALUE
-// (ClassEngineNotSupported + 1) so that this file compiles before the production change and the
-// tests fail by assertion; the sentinel is read through the unexported class table in
-// kubeconfig_unsafe_internal_test.go, and the two new symbols (KubeconfigUnsafeMessage,
-// ErrKubeconfigUnsafe) are looked for in the sources there. Once they exist the coder may replace
-// the helpers by the symbols; the assertions stay.
-const classKubeconfigUnsafe = cluster.ClassEngineNotSupported + 1
 
-// msgKubeconfigUnsafeFor is the sentence of plan section 4.1 for cluster dev, written out so a
+// msgKubeconfigUnsafeDev is the sentence of plan section 4.1 for cluster dev, written out so a
 // change of the wording is a visible change of this test (Q4: the techwriter validates it).
 const msgKubeconfigUnsafeDev = "The kubeconfig file of cluster 'dev' is not a private file of yours — DevDesk left it untouched"
 
@@ -35,22 +27,22 @@ func TestTheClassesBeforeKubeconfigUnsafeKeepTheirValues(t *testing.T) {
 			t.Errorf("class %q has the value %d, want %d: values are stable, new classes go at the end", c, int(c), want)
 		}
 	}
-	if int(classKubeconfigUnsafe) != 9 {
-		t.Errorf("the class after ClassEngineNotSupported has the value %d, want 9", int(classKubeconfigUnsafe))
+	if int(cluster.ClassKubeconfigUnsafe) != 9 {
+		t.Errorf("the class after ClassEngineNotSupported has the value %d, want 9", int(cluster.ClassKubeconfigUnsafe))
 	}
 }
 
 func TestKubeconfigUnsafeHasItsLogWords(t *testing.T) {
-	if got := classKubeconfigUnsafe.String(); got != "kubeconfig unsafe" {
+	if got := cluster.ClassKubeconfigUnsafe.String(); got != "kubeconfig unsafe" {
 		t.Errorf("String() = %q, want %q", got, "kubeconfig unsafe")
 	}
-	e := cluster.NewError(classKubeconfigUnsafe, cluster.OpDelete, mustName(t, "dev"), "", nil)
+	e := cluster.NewError(cluster.ClassKubeconfigUnsafe, cluster.OpDelete, mustName(t, "dev"), "", nil)
 	if got, want := e.Error(), "cluster delete failed: kubeconfig unsafe"; got != want {
 		t.Errorf("Error() = %q, want %q", got, want)
 	}
 	// Distinct from the words of every other class (a view tells them apart in a log).
 	for _, c := range append(append([]cluster.Class{}, allClasses...), cluster.ClassEngineNotSupported) {
-		if c.String() == classKubeconfigUnsafe.String() {
+		if c.String() == cluster.ClassKubeconfigUnsafe.String() {
 			t.Errorf("class %d shares the log words %q", int(c), c.String())
 		}
 	}
@@ -58,18 +50,18 @@ func TestKubeconfigUnsafeHasItsLogWords(t *testing.T) {
 
 func TestKubeconfigUnsafeHasItsSentence(t *testing.T) {
 	dev := mustName(t, "dev")
-	e := cluster.NewError(classKubeconfigUnsafe, cluster.OpDelete, dev, "the file is a symbolic link", nil)
+	e := cluster.NewError(cluster.ClassKubeconfigUnsafe, cluster.OpDelete, dev, "the file is a symbolic link", nil)
 	if got := e.UserMessage(); got != msgKubeconfigUnsafeDev {
 		t.Errorf("UserMessage() = %q, want %q", got, msgKubeconfigUnsafeDev)
 	}
 	if got := cluster.UserMessage(fmt.Errorf("deleting: %w", e)); got != msgKubeconfigUnsafeDev {
 		t.Errorf("UserMessage(wrapped) = %q, want %q", got, msgKubeconfigUnsafeDev)
 	}
-	if got := cluster.ClassOf(e); got != classKubeconfigUnsafe {
-		t.Errorf("ClassOf = %d, want %d", int(got), int(classKubeconfigUnsafe))
+	if got := cluster.ClassOf(e); got != cluster.ClassKubeconfigUnsafe {
+		t.Errorf("ClassOf = %d, want %d", int(got), int(cluster.ClassKubeconfigUnsafe))
 	}
 	// The sentence carries the name of the cluster and nothing of the cause or the path.
-	other := cluster.NewError(classKubeconfigUnsafe, cluster.OpCreate, mustName(t, "staging"), "x", nil)
+	other := cluster.NewError(cluster.ClassKubeconfigUnsafe, cluster.OpCreate, mustName(t, "staging"), "x", nil)
 	if got, want := other.UserMessage(), strings.Replace(msgKubeconfigUnsafeDev, "'dev'", "'staging'", 1); got != want {
 		t.Errorf("UserMessage() for staging = %q, want %q", got, want)
 	}
@@ -82,7 +74,7 @@ func TestKubeconfigUnsafeHasItsSentence(t *testing.T) {
 
 // A failure that names no cluster (the zero name) still has a sentence: no empty quotes.
 func TestKubeconfigUnsafeWithNoNameHasASentence(t *testing.T) {
-	e := cluster.NewError(classKubeconfigUnsafe, cluster.OpDelete, cluster.Name{}, "", nil)
+	e := cluster.NewError(cluster.ClassKubeconfigUnsafe, cluster.OpDelete, cluster.Name{}, "", nil)
 	got := e.UserMessage()
 	if got == "" || strings.Contains(got, "''") {
 		t.Errorf("UserMessage() with no name = %q, want a sentence without empty quotes", got)
@@ -96,8 +88,8 @@ func TestKubeconfigUnsafeWithNoNameHasASentence(t *testing.T) {
 // and the cause (a path, a mode, an owner) stays in the log.
 func TestKubeconfigUnsafeNamesNoToolAndTheCauseStaysInTheLog(t *testing.T) {
 	dev := mustName(t, "dev")
-	e := cluster.NewError(classKubeconfigUnsafe, cluster.OpDelete, dev, "/home/u/.kube/devdesk-dev.yaml is a symbolic link", nil)
-	for name, text := range map[string]string{"Error()": e.Error(), "UserMessage()": e.UserMessage(), "String()": classKubeconfigUnsafe.String()} {
+	e := cluster.NewError(cluster.ClassKubeconfigUnsafe, cluster.OpDelete, dev, "/home/u/.kube/devdesk-dev.yaml is a symbolic link", nil)
+	for name, text := range map[string]string{"Error()": e.Error(), "UserMessage()": e.UserMessage(), "String()": cluster.ClassKubeconfigUnsafe.String()} {
 		if text == "" || toolWord.MatchString(text) {
 			t.Errorf("%s = %q is empty or names the tool", name, text)
 		}
@@ -113,7 +105,7 @@ func TestKubeconfigUnsafeNamesNoToolAndTheCauseStaysInTheLog(t *testing.T) {
 // ErrKubeconfigPath (the wrong path) and the new class (the wrong file) are two different
 // things: the first is a sentinel of CheckKubeconfig, not a class, and does not match the second.
 func TestKubeconfigUnsafeIsNotKubeconfigPath(t *testing.T) {
-	e := cluster.NewError(classKubeconfigUnsafe, cluster.OpDelete, mustName(t, "dev"), "", nil)
+	e := cluster.NewError(cluster.ClassKubeconfigUnsafe, cluster.OpDelete, mustName(t, "dev"), "", nil)
 	if errors.Is(e, cluster.ErrKubeconfigPath) {
 		t.Error("an error of the unsafe-file class matches ErrKubeconfigPath: the path was right, the file was not")
 	}

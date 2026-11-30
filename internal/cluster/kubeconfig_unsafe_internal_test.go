@@ -2,28 +2,19 @@ package cluster
 
 import (
 	"errors"
-	"go/ast"
-	"go/parser"
-	"go/token"
-	"os"
-	"path/filepath"
-	"strings"
 	"testing"
 )
 
-// OC-59b2, step 2.1 (plan decision D28): the sentinel of the class after ClassEngineNotSupported
-// (plan 4.1: ErrKubeconfigUnsafe), read through the unexported class table, and the two new
-// exported symbols looked for in the sources, so this file compiles before the production change
-// and fails by assertion.
+// OC-59b2, step 2.1 (plan decision D28): the sentinel of ClassKubeconfigUnsafe.
 
 func TestKubeconfigUnsafeIsMatchedByItsSentinelOnly(t *testing.T) {
-	class := ClassEngineNotSupported + 1
+	class := ClassKubeconfigUnsafe
 	sentinel := sentinels[class]
-	if sentinel == nil {
-		t.Fatal("ClassKubeconfigUnsafe (the class after ClassEngineNotSupported) has no sentinel: ErrKubeconfigUnsafe is missing")
+	if sentinel == nil || sentinel != ErrKubeconfigUnsafe {
+		t.Fatal("ClassKubeconfigUnsafe has no sentinel, or not ErrKubeconfigUnsafe")
 	}
 	e := NewError(class, OpDelete, Name{}, "", nil)
-	if !errors.Is(e, sentinel) {
+	if !errors.Is(e, ErrKubeconfigUnsafe) {
 		t.Errorf("errors.Is(error of the class, its sentinel) is false")
 	}
 	for c, other := range sentinels {
@@ -45,45 +36,12 @@ func TestKubeconfigUnsafeIsMatchedByItsSentinelOnly(t *testing.T) {
 	}
 }
 
-// The plan's two exported symbols exist with the shapes OC-65 and the views will call:
-// func KubeconfigUnsafeMessage(n Name) string and var ErrKubeconfigUnsafe error.
-func TestTheKubeconfigUnsafeSymbolsExist(t *testing.T) {
-	entries, err := os.ReadDir(".")
+func TestKubeconfigUnsafeMessageNamesTheCluster(t *testing.T) {
+	dev, err := ParseNewName("dev")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var message, sentinel bool
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") || strings.HasSuffix(e.Name(), "_test.go") {
-			continue
-		}
-		f, err := parser.ParseFile(token.NewFileSet(), filepath.Join(".", e.Name()), nil, parser.SkipObjectResolution)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, decl := range f.Decls {
-			switch d := decl.(type) {
-			case *ast.FuncDecl:
-				if d.Recv == nil && d.Name.Name == "KubeconfigUnsafeMessage" && d.Type.Params.NumFields() == 1 && d.Type.Results.NumFields() == 1 {
-					message = true
-				}
-			case *ast.GenDecl:
-				for _, spec := range d.Specs {
-					if vs, ok := spec.(*ast.ValueSpec); ok {
-						for _, n := range vs.Names {
-							if n.Name == "ErrKubeconfigUnsafe" {
-								sentinel = true
-							}
-						}
-					}
-				}
-			}
-		}
-	}
-	if !message {
-		t.Error("func KubeconfigUnsafeMessage(n Name) string is missing (plan 4.1)")
-	}
-	if !sentinel {
-		t.Error("var ErrKubeconfigUnsafe is missing (plan 4.1)")
+	if got, want := KubeconfigUnsafeMessage(dev), "The kubeconfig file of cluster 'dev' is not a private file of yours — DevDesk left it untouched"; got != want {
+		t.Errorf("KubeconfigUnsafeMessage = %q, want %q", got, want)
 	}
 }

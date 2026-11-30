@@ -117,6 +117,7 @@ func TestDeleteRunsExactlyTheDedicatedArgv(t *testing.T) {
 func TestDeleteOfAReportedNameWithADot(t *testing.T) {
 	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
 		home := t.TempDir()
+		t.Setenv("HOME", home)
 		name, err := cluster.ParseName("my.cluster")
 		if err != nil {
 			t.Fatal(err)
@@ -404,7 +405,7 @@ func TestDeleteRefusesAnUnsafeStateBeforeStartingAnything(t *testing.T) {
 
 				err := open(t, shape).Delete(context.Background(), w.name, w.path)
 
-				classified := wantClass(t, err, classKubeconfigUnsafe, cluster.OpDelete)
+				classified := wantClass(t, err, cluster.ClassKubeconfigUnsafe, cluster.OpDelete)
 				if classified.Name != w.name {
 					t.Errorf("Name = %q, want %q", classified.Name, w.name)
 				}
@@ -616,14 +617,16 @@ func TestDeleteWithNoToolOnPath(t *testing.T) {
 }
 
 // The tool replaces the file by a link while it runs (the window D29 accepts): the link is not
-// followed and not removed, and what it points at is intact.
+// followed and not removed, what it points at is intact, the tool ran once, and the failure is
+// the one of the class (review I2 of 59b2 froze the decision): the cluster is gone, the file is
+// not DevDesk's to remove, and the user is told so with the name.
 func TestDeleteDoesNotFollowALinkThatAppearsWhileTheToolRuns(t *testing.T) {
 	shape := useEngine(t, engine.Docker)
 	w := newWorld(t)
 	w.residue(t)
 	target := filepath.Join(w.home, "precious.yaml")
 	writeMode(t, target, "apiVersion: v1\nkind: Config\nusers: [me]\n", 0o600)
-	useRunner(t, &stubRunner{fn: func(context.Context, []string, invocation) (outcome, error) {
+	stub := &stubRunner{fn: func(context.Context, []string, invocation) (outcome, error) {
 		if err := os.Remove(w.path); err != nil {
 			t.Error(err)
 		}
@@ -631,16 +634,30 @@ func TestDeleteDoesNotFollowALinkThatAppearsWhileTheToolRuns(t *testing.T) {
 			t.Error(err)
 		}
 		return outcome{Stderr: []byte(measuredDeleteOneNode)}, nil
-	}})
+	}}
+	useRunner(t, stub)
 
 	err := open(t, shape).Delete(context.Background(), w.name, w.path)
 
+	classified := wantClass(t, err, cluster.ClassKubeconfigUnsafe, cluster.OpDelete)
+	if classified.Name != w.name {
+		t.Errorf("Name = %q, want %q", classified.Name, w.name)
+	}
+	if got, want := classified.UserMessage(), msgKubeconfigUnsafe("dev"); got != want {
+		t.Errorf("UserMessage = %q, want %q", got, want)
+	}
+	if got, want := classified.Error(), "cluster delete failed: kubeconfig unsafe"; got != want {
+		t.Errorf("Error() = %q, want %q", got, want)
+	}
 	assertNeutral(t, err)
 	if !isLink(t, w.path) {
 		t.Error("the link that appeared was removed or replaced: only a regular file is removed, and a link is never followed")
 	}
 	if got := readFile(t, target); got != "apiVersion: v1\nkind: Config\nusers: [me]\n" {
 		t.Errorf("the target of the link was modified: %q", got)
+	}
+	if len(stub.calls) != 1 {
+		t.Errorf("the tool ran %d times, want once: the failure comes after the delete, it never triggers another", len(stub.calls))
 	}
 }
 
