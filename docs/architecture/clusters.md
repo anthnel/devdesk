@@ -355,14 +355,14 @@ G10 (`Required`) and `TestTheViewsDoNotImportABackend` (the view imports no `int
 (12 characters), the last two `Optional`, so a narrow terminal keeps the three that identify a node. The nodes open sorted by Name; `.` walks Name,
 Role and State (Ports and ID have no `Less`); `/` filters by name, role and state. Each level has its own filter bar and sort; opening a cluster
 starts a fresh nodes table, so a filter on one cluster is never applied to another. Under the table a breadcrumb (`theme.RenderTrail`,
-`Clusters`, then the cluster, Rule 123) takes a line of `GetFooterHeight`, the title says `Clusters › <name>`, and the footer line of the selected
+`Clusters`, then the cluster, Rule 123) takes a line of `GetFooterHeight`, the title is `Clusters`, then `theme.IconChevronRight`, then the name cut to `maxNameCells` (40 cells, like the footer line, so an untrusted name never widens the frame's title line), and the footer line of the selected
 node is derived (`dev-control-plane — control-plane, running`, no timer). The header is the same at both levels. One `availability()` holds the
 drill (`Open`: `No cluster selected`, `This cluster has no node`, `Already inside a cluster`; `Close`: `Already at the top level`, which is greyed
 and says nothing when pressed, as in `:jobs`) and `D` and `Y` say `Go back to the list of clusters first` inside a cluster; `N` does not depend on
 a row and keeps its sentence at both levels. A new list follows the open cluster (`syncNodes`: the nodes are filled again from the new rows, the
 cursor staying on its node); a cluster the list no longer holds takes the view back to the clusters with the Info
 `Cluster '<name>' is no longer listed`; what empties the list (a verdict that blocks, an engine that cannot be asked, `clearRows`) closes the nodes silently, and a failure that
-keeps the rows keeps the nodes. The name of the cluster and of each node is untrusted text, drawn through `components.Printable` in the cells, the
+keeps the rows keeps the nodes. A cluster that stays listed but has no node any more while it is open keeps the view at the nodes level on purpose: the table is empty (Rule 139), `→` is greyed (`Already inside a cluster`), nothing is said, and `esc` goes back to the list. The name of the cluster and of each node is untrusted text, drawn through `components.Printable` in the cells, the
 search, the title, the breadcrumb and the footer. The nodes table is the activity guard's `clusters/nodes`, resized while closed
 (`TestTheNodesTableIsSizedBeforeItIsOpened`), and `filterBar()` has a pointer receiver because the bar lives in the model.
 

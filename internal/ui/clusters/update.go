@@ -157,7 +157,8 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case ".":
 		return m.cycleSort()
 	case "/":
-		return m, m.filterBar().ActivateSearch()
+		cmd := m.filterBar().ActivateSearch() // the bar lives in m: activate it before m is returned
+		return m, cmd
 	}
 	return m.forwardToTable(msg)
 }

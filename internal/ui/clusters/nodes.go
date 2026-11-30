@@ -164,7 +164,7 @@ func (m Model) openNodes() (tea.Model, tea.Cmd) {
 // closeNodes goes back to the clusters, the cursor on the cluster that was open. At the top level there
 // is nowhere to go and nothing worth saying: the key is greyed, which says it before it is pressed.
 func (m Model) closeNodes() (tea.Model, tea.Cmd) {
-	if m.level == levelClusters {
+	if !m.availability().Close.Enabled() {
 		return m, nil
 	}
 	m.leaveNodes()

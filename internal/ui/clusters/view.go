@@ -18,11 +18,12 @@ import (
 // maxNameCells cuts a cluster name in the footer line, so a long one leaves room for the count.
 const maxNameCells = 40
 
-// GetTitle names the view, and the cluster when its nodes are open.
+// GetTitle names the view, and the cluster when its nodes are open. The name is untrusted and is cut to
+// maxNameCells, so a long one never widens the title line of the frame (Rule 116).
 func (m Model) GetTitle() string {
 	title := theme.IconKubernetes + " Clusters"
 	if m.level == levelNodes {
-		title += " " + theme.IconChevronRight + " " + components.Printable(m.openName)
+		title += " " + theme.IconChevronRight + " " + theme.TruncateWidth(components.Printable(m.openName), maxNameCells)
 	}
 	return title
 }
