@@ -1,0 +1,46 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "eb25ce6d7dad",
+  "strategy": "manual-commit",
+  "branch": "docs/oc-58-cluster-measure",
+  "checkpoints_count": 3,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/eb/25ce6d7dad/0/metadata.json",
+      "transcript": "/eb/25ce6d7dad/0/full.jsonl",
+      "compact_transcript": "/eb/25ce6d7dad/0/transcript.jsonl",
+      "content_hash": "/eb/25ce6d7dad/0/content_hash.txt",
+      "prompt": "/eb/25ce6d7dad/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 28,
+    "cache_creation_tokens": 319669,
+    "cache_read_tokens": 1350802,
+    "output_tokens": 8889,
+    "api_call_count": 11,
+    "subagent_tokens": {
+      "input_tokens": 130,
+      "cache_creation_tokens": 5886100,
+      "cache_read_tokens": 8751067,
+      "output_tokens": 50047,
+      "api_call_count": 62
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 374,
+    "layers": {
+      "betterleaks": 107,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 160,
+      "credentialed_uri": 32,
+      "entropy": 68,
+      "key_context": 39,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
