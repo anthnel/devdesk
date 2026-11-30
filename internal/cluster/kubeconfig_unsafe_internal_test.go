@@ -41,7 +41,7 @@ func TestKubeconfigUnsafeMessageNamesTheCluster(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := KubeconfigUnsafeMessage(dev), "The kubeconfig file of cluster 'dev' is not a private file of yours — DevDesk left it untouched"; got != want {
+	if got, want := KubeconfigUnsafeMessage(dev), "The kubeconfig of cluster 'dev' is not private to you — DevDesk left it as it was"; got != want {
 		t.Errorf("KubeconfigUnsafeMessage = %q, want %q", got, want)
 	}
 }

@@ -3,9 +3,14 @@
 package kind
 
 import (
+	"errors"
 	"io/fs"
 	"os"
+	"os/user"
+	"strconv"
 	"syscall"
+
+	"github.com/anthnel/devdesk/internal/cluster"
 )
 
 // fileChecksSupported: the owner of a file can be read, so the file layer can judge.
@@ -29,6 +34,24 @@ var groupOf = func(info fs.FileInfo) (gid uint32, ok bool) {
 		return 0, false
 	}
 	return st.Gid, true
+}
+
+// groupIsPrivate says whether a group is the private group of the user: it is their primary
+// group AND it is named like them (the convention of Debian, Ubuntu and Fedora, one group per
+// user). A write bit for such a group is the user's own; a write bit for a shared primary group
+// (`users`, `domain users`) lets every other user of the machine in. A name that cannot be read is
+// not private. Limit: the convention does not see the members someone added to a private group. A
+// variable so a test can say what the groups of the machine are.
+var groupIsPrivate = func(gid uint32) bool {
+	if mine, ok := currentGroup(); !ok || gid != mine {
+		return false
+	}
+	u, err := user.Current()
+	if err != nil {
+		return false
+	}
+	g, err := user.LookupGroupId(strconv.FormatUint(uint64(gid), 10))
+	return err == nil && g.Name == u.Username
 }
 
 // linkCount is the number of names a file has; ok is false when the platform does not say.
@@ -71,4 +94,43 @@ func currentGroup() (uint32, bool) {
 // currentUser is the user DevDesk runs as.
 func currentUser() (uint32, bool) {
 	return uint32(os.Getuid()), true //nolint:gosec // a uid is never negative on unix
+}
+
+// secureCreated makes sure the dedicated kubeconfig the tool reported as written is a private
+// file of the user (the contract of cluster.Backend: after a nil error from Create, 0600). It is
+// opened without following a link and without waiting for a writer (O_NOFOLLOW, O_NONBLOCK: a
+// named pipe would block an open for reading), judged on the descriptor it holds (a regular file
+// of the user with one name) and, when its mode is not 0600, changed through that descriptor,
+// never through the path. A file that is absent is ClassUnknown (the tool said done and wrote
+// nothing: "not private to you" would be false); anything that is not a private regular file of
+// the user is ClassKubeconfigUnsafe and nothing is changed. The caller sets the operation and the
+// name.
+func secureCreated(kubeconfig string) error {
+	f, err := os.OpenFile(kubeconfig, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return cluster.NewError(cluster.ClassUnknown, "", cluster.Name{}, "no kubeconfig after a creation the tool reported as done", nil)
+	case errors.Is(err, syscall.ELOOP):
+		return unsafeFile("the dedicated kubeconfig is a link")
+	case err != nil:
+		return fileFailure(err)
+	}
+	defer f.Close() //nolint:errcheck // read-only descriptor
+	info, err := f.Stat()
+	if err != nil {
+		return fileFailure(err)
+	}
+	if !info.Mode().IsRegular() {
+		return unsafeFile("the dedicated kubeconfig is not a regular file")
+	}
+	if !ownedByUser(info) {
+		return unsafeFile("the dedicated kubeconfig does not belong to the user")
+	}
+	if links, known := linkCount(info); !known || links != 1 {
+		return unsafeFile("the dedicated kubeconfig has another name")
+	}
+	if info.Mode()&(fs.ModePerm|fs.ModeSetuid|fs.ModeSetgid|fs.ModeSticky) != 0o600 {
+		return fileFailure(f.Chmod(0o600))
+	}
+	return nil
 }

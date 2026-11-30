@@ -96,11 +96,12 @@ const (
 
 	// MsgEngineNotSupported names the engines on purpose (it tells the user what to
 	// write) and never the cluster tool.
-	MsgEngineNotSupported = "The configured container engine cannot be used for clusters — set app.container_engine to docker or podman"
+	MsgEngineNotSupported = "Clusters can only use the docker or podman found on PATH — set app.container_engine to docker or podman"
 
 	// MsgEngineUnavailable is the sentence of ClassEngineUnavailable when the chain holds
-	// no sentence of the engine layer to relay: no word of the tool, none of the engine.
-	MsgEngineUnavailable = "The container engine could not be reached — check logs"
+	// no sentence of the engine layer to relay: DevDesk read the engine, the tool could not
+	// (OC-59b3a). No word of the tool, none of the engine.
+	MsgEngineUnavailable = "The cluster tool could not reach the container engine — check logs"
 
 	// msgNameTakenAnonymous says the same as NameTakenMessage for an error that
 	// carries no name.
@@ -108,7 +109,7 @@ const (
 
 	// msgKubeconfigUnsafeAnonymous says the same as KubeconfigUnsafeMessage for an error
 	// that carries no name.
-	msgKubeconfigUnsafeAnonymous = "The kubeconfig file of the cluster is not a private file of yours — DevDesk left it untouched"
+	msgKubeconfigUnsafeAnonymous = "The kubeconfig of the cluster is not private to you — DevDesk left it as it was"
 )
 
 // NameTakenMessage is the sentence for a name already in use.
@@ -116,13 +117,14 @@ func NameTakenMessage(n Name) string {
 	return "A cluster named '" + n.String() + "' already exists"
 }
 
-// KubeconfigUnsafeMessage is the sentence for a dedicated kubeconfig that is not a private
-// file of the user. It names the cluster and never a path: the cause is in the log.
+// KubeconfigUnsafeMessage is the sentence for a dedicated kubeconfig that is not private to the
+// user, or whose directory or one of its parents is not (the class covers all three). It names
+// the cluster and never a path: the cause is in the log.
 func KubeconfigUnsafeMessage(n Name) string {
 	if n.IsZero() {
 		return msgKubeconfigUnsafeAnonymous
 	}
-	return "The kubeconfig file of cluster '" + n.String() + "' is not a private file of yours — DevDesk left it untouched"
+	return "The kubeconfig of cluster '" + n.String() + "' is not private to you — DevDesk left it as it was"
 }
 
 // Error is a classified failure of a backend. Error() is fixed ("cluster <op>
@@ -215,15 +217,24 @@ func (e *Error) Is(target error) bool {
 }
 
 // UserMessage is the sentence a view shows for err: the sentence of a *Error in the
-// chain; "" for a cancellation (the caller says "Cancelled"); the timeout sentence
-// for a deadline; MsgFailed for anything else.
+// chain; the fixed reason of a refused name or profile (never the written value); "" for a
+// cancellation (the caller says "Cancelled"); the timeout sentence for a deadline; MsgFailed
+// for anything else.
 func UserMessage(err error) string {
-	var classified *Error
+	var (
+		classified *Error
+		name       *NameError
+		profile    *ProfileError
+	)
 	switch {
 	case err == nil:
 		return ""
 	case errors.As(err, &classified):
 		return classified.UserMessage()
+	case errors.As(err, &name) && name.Reason != "":
+		return name.Reason
+	case errors.As(err, &profile) && profile.Reason != "":
+		return profile.Reason
 	case errors.Is(err, context.Canceled):
 		return ""
 	case ClassOf(err) == ClassTimeout:

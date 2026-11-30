@@ -40,7 +40,7 @@ func TestTheFixedSentencesAreTheDocumentedOnes(t *testing.T) {
 		{cluster.MsgImagePull, "The node image could not be pulled"},
 		{cluster.MsgTimeout, "The cluster did not become ready in time"},
 		{cluster.MsgFailed, "The cluster operation failed — check logs"},
-		{cluster.MsgEngineUnavailable, "The container engine could not be reached — check logs"},
+		{cluster.MsgEngineUnavailable, "The cluster tool could not reach the container engine — check logs"},
 	} {
 		if c.got != c.want {
 			t.Errorf("sentence %q, want %q", c.got, c.want)
@@ -48,6 +48,30 @@ func TestTheFixedSentencesAreTheDocumentedOnes(t *testing.T) {
 	}
 	if got, want := cluster.NameTakenMessage(mustName(t, "dev")), "A cluster named 'dev' already exists"; got != want {
 		t.Errorf("NameTakenMessage = %q, want %q", got, want)
+	}
+}
+
+// OC-59b3a (lot 5, point 2): the fallback sentence of an engine the TOOL could not reach. The
+// sentence of the engine layer, relayed when DevDesk itself could not reach the engine, is not
+// replaced (the "relayed" subtests of the engine-unavailable tests below, unchanged).
+func TestTheFallbackSentenceOfAnUnreachableEngineSaysItIsTheToolThatCouldNotReachIt(t *testing.T) {
+	const want = "The cluster tool could not reach the container engine — check logs"
+	if cluster.MsgEngineUnavailable != want {
+		t.Errorf("MsgEngineUnavailable = %q, want %q", cluster.MsgEngineUnavailable, want)
+	}
+	// An error the tool's own output produced wraps nothing: the sentence of the class.
+	e := cluster.NewError(cluster.ClassEngineUnavailable, cluster.OpCreate, mustName(t, "dev"), "Cannot connect to the daemon", nil)
+	if got := e.UserMessage(); got != want {
+		t.Errorf("UserMessage() with nothing to relay = %q, want %q", got, want)
+	}
+	if got := cluster.UserMessage(fmt.Errorf("creating: %w", e)); got != want {
+		t.Errorf("UserMessage(wrapped) = %q, want %q", got, want)
+	}
+	if got := e.Error(); got != "cluster create failed: engine unavailable" {
+		t.Errorf("Error() = %q: the fixed words of the class must not change", got)
+	}
+	if toolWord.MatchString(want) {
+		t.Errorf("%q names the tool", want)
 	}
 }
 
@@ -329,7 +353,9 @@ func TestNoFixedTextNamesTheTool(t *testing.T) {
 		"MsgToolNotFound": cluster.MsgToolNotFound, "MsgRootlessDelegation": cluster.MsgRootlessDelegation,
 		"MsgPortTaken": cluster.MsgPortTaken, "MsgImagePull": cluster.MsgImagePull, "MsgTimeout": cluster.MsgTimeout,
 		"MsgFailed": cluster.MsgFailed, "MsgEngineUnavailable": cluster.MsgEngineUnavailable, "NameTakenMessage": cluster.NameTakenMessage(dev),
-		"ReasonNameEmpty": cluster.ReasonNameEmpty, "ReasonNameStart": cluster.ReasonNameStart,
+		"MsgEngineNotSupported": cluster.MsgEngineNotSupported, "KubeconfigUnsafeMessage": cluster.KubeconfigUnsafeMessage(dev),
+		"KubeconfigUnsafeMessage(zero)": cluster.KubeconfigUnsafeMessage(cluster.Name{}),
+		"ReasonNameEmpty":               cluster.ReasonNameEmpty, "ReasonNameStart": cluster.ReasonNameStart,
 		"ReasonNameCharacters": cluster.ReasonNameCharacters, "ReasonNameEnd": cluster.ReasonNameEnd,
 		"ReasonNameTooLong": cluster.ReasonNameTooLong, "ReasonNameUnsafe": cluster.ReasonNameUnsafe,
 	}

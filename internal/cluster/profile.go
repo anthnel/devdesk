@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -24,15 +25,16 @@ var ErrInvalidProfile = errors.New("invalid cluster profile")
 
 // Reasons (UI text, US English, fixed: never built from what was written, Rule 140).
 const (
-	ReasonProfileNodeRole      = "Role must be control-plane or worker"
-	ReasonProfileImage         = "Image may only hold letters, digits and . _ - / : @, and cannot start with a dash"
-	ReasonProfilePort          = "Port must be between 1 and 65535"
-	ReasonProfileProtocol      = "Protocol must be TCP, UDP or SCTP"
-	ReasonProfileListenAddress = "Listen address must be an IP address"
-	ReasonProfileAPIAddress    = "API address must be a loopback address (127.0.0.0/8 or ::1)"
-	ReasonProfileHostPath      = "Host path must be an absolute path without control characters"
-	ReasonProfileNodePath      = "Node path must be an absolute path without control characters"
-	ReasonProfileNameUsed      = "Name is already used by another profile"
+	ReasonProfileNodeRole       = "Role must be control-plane or worker"
+	ReasonProfileImage          = "Image may only hold letters, digits and . _ - / : @, and cannot start with a dash"
+	ReasonProfilePort           = "Port must be between 1 and 65535"
+	ReasonProfileProtocol       = "Protocol must be TCP, UDP or SCTP"
+	ReasonProfileListenAddress  = "Listen address must be an IP address"
+	ReasonProfileAPIAddress     = "API address must be a loopback address (127.0.0.0/8 or ::1)"
+	ReasonProfileHostPath       = "Host path must be an absolute path without control characters"
+	ReasonProfileNodePath       = "Node path must be an absolute path without control characters"
+	ReasonProfileNameUsed       = "Name is already used by another profile"
+	ReasonProfileNoControlPlane = "At least one node must be a control-plane"
 )
 
 // maxImageBytes bounds a node image reference.
@@ -99,6 +101,12 @@ func (p Profile) validateContent(prefix string) error {
 		if !validImage(n.Image) {
 			return refuse(field+"image", ReasonProfileImage)
 		}
+	}
+	// A profile that lists nodes needs a control plane (an API server to create); one that lists
+	// none is valid, the backend then creates its default control plane. A role that is not one was
+	// reported above, in document order.
+	if len(p.Nodes) > 0 && !slices.ContainsFunc(p.Nodes, func(n NodeSpec) bool { return n.Role == RoleControlPlane }) {
+		return refuse("nodes", ReasonProfileNoControlPlane)
 	}
 	for i, port := range p.Ports {
 		field := "ports[" + strconv.Itoa(i) + "]."
@@ -171,7 +179,15 @@ type Checks struct {
 	DefaultImagePinned bool
 	// SensitiveMount says why a host path is sensitive (S4); nil checks no mount.
 	SensitiveMount func(hostPath string) (reason string, sensitive bool)
+	// ProxyCredentials is a fact of the host: the proxy handed to the tool carries credentials
+	// (netproxy.Forward.HasCredentials). Set by the caller, never by ProfileChecks.
+	ProxyCredentials bool
 }
+
+// WarnProxyCredentials is the warning of a proxy with credentials: the tool copies the proxy
+// variables of the user into the node, and the engine's own `run` shows them in its argv for the
+// length of the call (probe of OC-58, section 12, both engines).
+const WarnProxyCredentials = "The proxy credentials are copied into the cluster node — anyone who can inspect it, or list this machine's processes while it is created, can read them"
 
 // Warning is something worth saying before a creation that is not a refusal.
 type Warning struct {
@@ -182,7 +198,8 @@ type Warning struct {
 // Warnings lists what a creation should say next to the path and the version of the tool,
 // in document order: node images (not pinned by digest, a registry or repository other than
 // the default's, no image while the tool does not pin its own), a listen address that is not
-// loopback (the network can reach the port), sensitive mounts.
+// loopback (the network can reach the port), sensitive mounts; last, with no field (it is a
+// warning of the host, not of a field of the profile), the credentials of the proxy.
 func (p Profile) Warnings(c Checks) []Warning {
 	var out []Warning
 	warn := func(field, format string, args ...any) {
@@ -217,6 +234,9 @@ func (p Profile) Warnings(c Checks) []Warning {
 				warn("mounts["+strconv.Itoa(i)+"].host_path", "%s", reason)
 			}
 		}
+	}
+	if c.ProxyCredentials {
+		warn("", "%s", WarnProxyCredentials)
 	}
 	return out
 }

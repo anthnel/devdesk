@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/anthnel/devdesk/internal/cluster"
 )
 
 // OC-61a (DEVDESK-877), step 61a.6: the sentence of a missing tool sends the user to "the Clusters page
@@ -120,7 +122,9 @@ func TestTheClustersPageNamesTheToolAndTheTestedVersions(t *testing.T) {
 		}
 	}
 	// The sentences the view says point here (or concern what is here): the page says what each means.
-	for _, sentence := range []string{sentenceToolAbsent, sentencePlatform, sentenceUntested, sentenceUnanswered} {
+	// MsgEngineNotSupported (OC-59b3a) says what to write in app.container_engine; the page says what it
+	// means, and the part before the dash is what the page must quote.
+	for _, sentence := range []string{sentenceToolAbsent, sentencePlatform, sentenceUntested, sentenceUnanswered, cluster.MsgEngineNotSupported} {
 		head, _, _ := strings.Cut(sentence, " — ") // the part before the dash is the sentence; the rest points or reassures
 		if !strings.Contains(page, head) {
 			t.Errorf("the page does not explain the sentence %q", sentence)

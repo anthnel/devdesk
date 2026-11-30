@@ -75,10 +75,51 @@ func useOwner(t testing.TB, uid uint32, ok bool) {
 	t.Cleanup(func() { ownerOf = previous })
 }
 
+// useOwnerFor swaps the owner seam for the test with a reader that answers for the files it knows
+// (by info.Name(), the base name Lstat gives) and leaves every other file to the real reading.
+// handled is false for a file it does not know. Under OC-59b3a the ancestors of ~/.kube are judged
+// too: one of them has to look foreign, root or unreadable while the home and ~/.kube stay the
+// user's, which useOwner (every file at once) cannot do.
+func useOwnerFor(t testing.TB, answer func(info fs.FileInfo) (uid uint32, ok, handled bool)) {
+	t.Helper()
+	previous := ownerOf
+	ownerOf = func(info fs.FileInfo) (uint32, bool) {
+		if uid, ok, handled := answer(info); handled {
+			return uid, ok
+		}
+		return previous(info)
+	}
+	t.Cleanup(func() { ownerOf = previous })
+}
+
+// useGroupPrivacy swaps the seam that says whether a group is the private group of the user (the
+// convention of the private groups: its name is the name of the user), for the test.
+func useGroupPrivacy(t testing.TB, private func(gid uint32) bool) {
+	t.Helper()
+	previous := groupIsPrivate
+	groupIsPrivate = private
+	t.Cleanup(func() { groupIsPrivate = previous })
+}
+
+// isolateGroups makes the primary group of the user a private one for the test, whatever the machine
+// calls it (`users` or `domain users` are shared groups there and would turn every 0775 below into a
+// refusal). The tests of the rule itself set the seam to what they need after this.
+func isolateGroups(t testing.TB) {
+	t.Helper()
+	useGroupPrivacy(t, func(gid uint32) bool { return gid == uint32(os.Getgid()) }) //nolint:gosec // a gid is never negative
+}
+
 // kubeFixture is the home of a test and the dedicated path of cluster dev under it.
 func kubeFixture(t testing.TB) (home, dir, path string) {
 	t.Helper()
 	home = t.TempDir()
+	// The home is judged since OC-59b3a (it is an ancestor of ~/.kube): t.TempDir() makes it with
+	// the umask (0775 under a umask of 002, a group the tests below pretend is foreign), so it is
+	// made private here, as a real home is.
+	if err := os.Chmod(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	isolateGroups(t)
 	// Delete expects the dedicated path to be the one of the user's own home (review M2): the
 	// isolated home of the test is that home.
 	t.Setenv("HOME", home)

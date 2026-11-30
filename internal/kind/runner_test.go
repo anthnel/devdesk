@@ -76,7 +76,7 @@ func TestLookPathFindsTheToolOnPathOnly(t *testing.T) {
 
 func TestRunPassesArgvAndEnvironment(t *testing.T) {
 	shape := useEngine(t, engine.Docker)
-	fake := install(t, shape, []fakecli.Exchange{kindExchange([]string{"version"}, documentedVersion033, "", 0)}, toolBinary)
+	fake := install(t, shape, []fakecli.Exchange{kindExchange([]string{"version"}, measuredVersion033, "", 0)}, toolBinary)
 	process := canary.Environ("DevDesk process environment")
 
 	// The proxy of the user's machine, with a credential, in the environment of the child.
@@ -88,7 +88,7 @@ func TestRunPassesArgvAndEnvironment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(out.Stdout) != documentedVersion033 || out.ExitCode != 0 || out.Truncated {
+	if string(out.Stdout) != measuredVersion033 || out.ExitCode != 0 || out.Truncated {
 		t.Errorf("outcome = (%q, exit %d, truncated %v), want the stdout of the tool, exit 0", out.Stdout, out.ExitCode, out.Truncated)
 	}
 
@@ -114,7 +114,7 @@ func TestRunPassesArgvAndEnvironment(t *testing.T) {
 // The child gets exactly the environment it is handed: nothing of DevDesk's own leaks in.
 func TestRunHandsTheChildExactlyTheEnvironmentItIsGiven(t *testing.T) {
 	shape := useEngine(t, engine.Docker)
-	fake := install(t, shape, []fakecli.Exchange{kindExchange([]string{"version"}, documentedVersion033, "", 0)}, toolBinary)
+	fake := install(t, shape, []fakecli.Exchange{kindExchange([]string{"version"}, measuredVersion033, "", 0)}, toolBinary)
 	t.Setenv("DEVDESK_ONLY_IN_THE_PARENT", "1")
 
 	env := []string{"FAKECLI_STATE=" + os.Getenv("FAKECLI_STATE"), "FAKECLI_TOOLS=" + os.Getenv("FAKECLI_TOOLS"), "ONLY_IN_THE_CHILD=1"}

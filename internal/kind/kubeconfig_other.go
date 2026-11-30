@@ -22,8 +22,14 @@ var groupOf = func(fs.FileInfo) (gid uint32, ok bool) { return 0, false }
 // currentGroup is not known here.
 func currentGroup() (uint32, bool) { return 0, false }
 
+// groupIsPrivate is false here: no group is the user's own where groups cannot be read.
+var groupIsPrivate = func(uint32) bool { return false }
+
 // linkCount is not known here.
 func linkCount(fs.FileInfo) (n uint64, ok bool) { return 0, false }
 
 // createPrivateDir does nothing here: the file layer is not offered on this platform.
 func createPrivateDir(string) error { return errUnsupportedFiles }
+
+// secureCreated does nothing here: the file layer is not offered on this platform.
+func secureCreated(string) error { return fileFailure(errUnsupportedFiles) }

@@ -34,9 +34,8 @@ func TestConformance(t *testing.T) {
 
 func validRequest(t testing.TB) (cluster.Request, string) {
 	t.Helper()
-	home := t.TempDir()
 	// Delete expects the dedicated path to be the one of the user's own home (review M2 of 59b2).
-	t.Setenv("HOME", home)
+	home := privateHome(t)
 	name := mustNewName(t, "dev")
 	path, err := cluster.KubeconfigPath(home, name)
 	if err != nil {
@@ -116,7 +115,7 @@ func TestInvalidInputIsRefusedForItsOwnReason(t *testing.T) {
 func TestAnEngineConfiguredByAnotherPathIsRefusedByEveryCall(t *testing.T) {
 	shape := useEngine(t, engine.Podman)
 	fake := install(t, shape, append(engineReads(shape, nil), getClusters(shape, ""),
-		kindExchange([]string{"version"}, documentedVersion033, podmanPreamble(shape), 0)))
+		kindExchange([]string{"version"}, measuredVersion033, podmanPreamble(shape), 0)))
 
 	other := filepath.Join(t.TempDir(), "podman") // a file nobody put there: not the one on PATH
 	b, err := Open(cluster.Env{Engine: engine.Podman, Configured: other})

@@ -208,3 +208,27 @@ func podmanPreamble(shape engine.Shape) string {
 	}
 	return ""
 }
+
+// providerPreamble is what the tool writes first on every call when KIND_EXPERIMENTAL_PROVIDER is
+// set, and DevDesk always sets it (probe of OC-58, section 8): under Docker ONE line, under Podman
+// the two lines of podmanPreamble. The tests of Create (59b3b) put it before the text of the tool;
+// those of Delete keep their own, which is the Podman one only.
+func providerPreamble(shape engine.Shape) string {
+	if shape.Name == engine.Podman {
+		return measuredPodmanPreamble
+	}
+	return measuredDockerProviderLine
+}
+
+// privateHome is a home for a test that is judged like a real one (OC-59b3a: the home is an ancestor
+// of ~/.kube): made private, because t.TempDir() makes it with the umask (0775 under 002, a group
+// write bit the rule on a shared primary group refuses), and set as HOME.
+func privateHome(t testing.TB) string {
+	t.Helper()
+	home := t.TempDir()
+	if err := os.Chmod(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	return home
+}

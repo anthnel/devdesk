@@ -22,16 +22,16 @@ import (
 // unreadable version is "not tested", never a refusal: Tool{Path, Version: ""} and a nil error
 // (OC-61a: nothing greyed). It is called once, from a Cmd.
 //
-// What `kind version` prints is NOT MEASURED (plan D49, question Q1): the strings below are the
-// form the tool documents (measured_test.go: documentedVersion033), kept as a hypothesis until
-// the probe of Q1 replaces them.
+// What `kind version` prints is MEASURED since the probe of OC-58 (section 6, measured_test.go:
+// measuredVersion033 and measuredVersion032): one stdout line, nothing on stderr, exit 0, on any
+// engine and with the engine stopped.
 
 func TestParseVersion(t *testing.T) {
 	for in, want := range map[string]string{
-		documentedVersion033: "0.33.0",
-		documentedVersion032: "0.32.0",
-		"v0.33.0\n":          "0.33.0",
-		"0.33.0":             "0.33.0",
+		measuredVersion033: "0.33.0",
+		measuredVersion032: "0.32.0",
+		"v0.33.0\n":        "0.33.0",
+		"0.33.0":           "0.33.0",
 		"kind v0.34.0-rc.1 go1.25.1 linux/amd64\n": "0.34.0",
 		"kind v1.2.3": "1.2.3",
 		"  kind v0.33.0 go1.25.1 linux/amd64  \r\n": "0.33.0",
@@ -73,8 +73,8 @@ func TestDetect(t *testing.T) {
 		for _, tt := range []struct {
 			name, stdout, want string
 		}{
-			{"version 0.33.0", documentedVersion033, "0.33.0"},
-			{"version 0.32.0", documentedVersion032, "0.32.0"},
+			{"version 0.33.0", measuredVersion033, "0.33.0"},
+			{"version 0.32.0", measuredVersion032, "0.32.0"},
 			{"an output it cannot read", "weird\n", ""},
 			{"an empty output", "", ""},
 		} {

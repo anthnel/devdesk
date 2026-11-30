@@ -16,7 +16,7 @@ import (
 
 // msgKubeconfigUnsafeDev is the sentence of plan section 4.1 for cluster dev, written out so a
 // change of the wording is a visible change of this test (Q4: the techwriter validates it).
-const msgKubeconfigUnsafeDev = "The kubeconfig file of cluster 'dev' is not a private file of yours — DevDesk left it untouched"
+const msgKubeconfigUnsafeDev = "The kubeconfig of cluster 'dev' is not private to you — DevDesk left it as it was"
 
 func TestTheClassesBeforeKubeconfigUnsafeKeepTheirValues(t *testing.T) {
 	for want, c := range []cluster.Class{
@@ -81,6 +81,28 @@ func TestKubeconfigUnsafeWithNoNameHasASentence(t *testing.T) {
 	}
 	if got == cluster.MsgFailed {
 		t.Errorf("UserMessage() with no name is the generic failure sentence: the class has its own")
+	}
+}
+
+// OC-59b3a (lot 5, point 4): the class covers the directory and its ancestors too, so the sentence
+// no longer says "file", and the variant with no name is the same sentence without it.
+func TestKubeconfigUnsafeWithNoNameHasTheFinalAnonymousSentence(t *testing.T) {
+	const want = "The kubeconfig of the cluster is not private to you — DevDesk left it as it was"
+	e := cluster.NewError(cluster.ClassKubeconfigUnsafe, cluster.OpCreate, cluster.Name{}, "a parent is shared", nil)
+	if got := e.UserMessage(); got != want {
+		t.Errorf("UserMessage() with no name = %q, want %q", got, want)
+	}
+	if got := cluster.KubeconfigUnsafeMessage(cluster.Name{}); got != want {
+		t.Errorf("KubeconfigUnsafeMessage(zero) = %q, want %q", got, want)
+	}
+	if got := cluster.UserMessage(fmt.Errorf("creating: %w", e)); got != want {
+		t.Errorf("UserMessage(wrapped) = %q, want %q", got, want)
+	}
+	// No name, no empty quotes, no word of the old wording.
+	for _, old := range []string{"file", "untouched", "yours"} {
+		if strings.Contains(want, old) || strings.Contains(msgKubeconfigUnsafeDev, old) {
+			t.Errorf("a sentence still holds %q: the class covers directories too, and the wording is final", old)
+		}
 	}
 }
 
