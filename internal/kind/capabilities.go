@@ -7,10 +7,20 @@ import "github.com/anthnel/devdesk/internal/cluster"
 // TestedVersions are KIND_N_VERSION and KIND_N1_VERSION of tools/engine-vms/versions.env
 // (a test holds them equal). The default node image is the tool's: that it pins it by digest
 // is not measured, so it is not claimed (a Warn too many, never one too few).
+// nodeImages holds KIND_N_NODE and KIND_N1_NODE of the same file, byte for byte, which a test
+// compares: a bump of the tool edits both together (OC-60b).
 var capabilities = cluster.Capabilities{
 	Platforms:          []cluster.Platform{cluster.PlatformLinux, cluster.PlatformWSL2},
 	Operations:         []cluster.Operation{cluster.OpDetect, cluster.OpList, cluster.OpDelete},
 	TestedVersions:     []string{"0.33.0", "0.32.0"},
 	DefaultImage:       "docker.io/kindest/node",
 	DefaultImagePinned: false,
+	NodeImages:         nodeImages,
+}
+
+// nodeImages maps a tested version of the tool to the node image pinned by digest that the
+// default profile uses (cluster.DefaultProfile). Backend.Capabilities hands out a copy.
+var nodeImages = map[string]string{
+	"0.33.0": "kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5",
+	"0.32.0": "kindest/node:v1.36.1@sha256:3489c7674813ba5d8b1a9977baea8a6e553784dab7b84759d1014dbd78f7ebd5",
 }

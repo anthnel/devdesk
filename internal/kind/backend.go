@@ -2,6 +2,7 @@ package kind
 
 import (
 	"context"
+	"maps"
 	"slices"
 
 	"github.com/anthnel/devdesk/internal/cluster"
@@ -35,6 +36,7 @@ func (b *Backend) Capabilities() cluster.Capabilities {
 	caps.Platforms = slices.Clone(caps.Platforms)
 	caps.Operations = slices.Clone(caps.Operations)
 	caps.TestedVersions = slices.Clone(caps.TestedVersions)
+	caps.NodeImages = maps.Clone(caps.NodeImages)
 	return caps
 }
 
