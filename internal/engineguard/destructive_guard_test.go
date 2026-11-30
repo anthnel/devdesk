@@ -107,15 +107,17 @@ var destructiveGroupVerbs = []string{"kill", "rm", "remove", "stop", "prune", "r
 // They are internal/docker's own, so outside it a hit means a copy of them.
 var argvCallees = []string{"Build", "mutate", "mutateContext", "prune", "dockerOutput", "dockerCombined"}
 
-// destructiveMustSee are the verbs internal/docker builds today. The guard fails
-// when it stops seeing one in the package: it would be passing because the
-// detector went blind, not because nothing is built. `kill` is listed since OC-30
-// (DEVDESK-828, KillContainer); kind delete is not: nothing builds it yet. The container, image and volume prunes left
-// the list with OC-22 (DEVDESK-820): nothing builds them any more, and
-// destroy_previewed_guard_test.go fails on one that comes back.
-var destructiveMustSee = []string{
-	"stop", "kill", "rm", "rmi", "volume rm", "network rm",
-	"network prune",
+// destructiveMustSee are the verbs each home builds today, by home. The guard fails
+// when it stops seeing one in its home: it would be passing because the detector
+// went blind, not because nothing is built. A verb seen in the other home does not
+// count. internal/docker: `kill` is listed since OC-30 (DEVDESK-828, KillContainer);
+// the container, image and volume prunes left the list with OC-22 (DEVDESK-820):
+// nothing builds them any more, and destroy_previewed_guard_test.go fails on one
+// that comes back. internal/kind: `delete cluster` since OC-59b2 (DEVDESK-970,
+// deleteArgv); `create cluster` joins it with OC-59b3.
+var destructiveMustSee = map[string][]string{
+	"internal/docker": {"stop", "kill", "rm", "rmi", "volume rm", "network rm", "network prune"},
+	"internal/kind":   {"delete cluster"},
 }
 
 // destructiveException is a function outside the homes that builds a destructive
@@ -281,27 +283,36 @@ func inDestructiveHome(file string) bool { return contains(destructiveHomes, pat
 // judgeDestructive turns the sites found into the problems to report: a site
 // outside the homes and without an exception, an exception whose count is not the
 // number of sites, an exception whose code is gone or that is not well formed,
-// and a verb that internal/docker is known to build and that the detector no
-// longer sees there.
-func judgeDestructive(found []destructiveSite, exceptions []destructiveException, mustSee []string) []string {
+// and a verb that a home is known to build and that the detector no longer sees
+// there (mustSee is by home: a verb seen in the other home does not count).
+func judgeDestructive(found []destructiveSite, exceptions []destructiveException, mustSee map[string][]string) []string {
 	var problems []string
-	seenInHome := map[string]bool{}
+	seenInHome := map[string]map[string]bool{}
 	byFunc := map[string][]destructiveSite{}
 	for _, s := range found {
 		if inDestructiveHome(s.File) {
-			if path.Dir(s.File) == "internal/docker" {
-				seenInHome[s.Verb] = true
+			home := path.Dir(s.File)
+			if seenInHome[home] == nil {
+				seenInHome[home] = map[string]bool{}
 			}
+			seenInHome[home][s.Verb] = true
 			continue
 		}
 		byFunc[s.File+"\x00"+s.Func] = append(byFunc[s.File+"\x00"+s.Func], s)
 	}
 
-	for _, verb := range mustSee {
-		if !seenInHome[verb] {
-			problems = append(problems, fmt.Sprintf(
-				"internal/docker builds %q today but the guard no longer sees it there: the detector went blind "+
-					"or the verb moved; update destructiveMustSee (OC-06, DEVDESK-803)", verb))
+	homes := make([]string, 0, len(mustSee))
+	for home := range mustSee {
+		homes = append(homes, home)
+	}
+	sort.Strings(homes)
+	for _, home := range homes {
+		for _, verb := range mustSee[home] {
+			if !seenInHome[home][verb] {
+				problems = append(problems, fmt.Sprintf(
+					"%s builds %q today but the guard no longer sees it there: the detector went blind "+
+						"or the verb moved; update destructiveMustSee (OC-06, DEVDESK-803, OC-59b2)", home, verb))
+			}
 		}
 	}
 
@@ -890,7 +901,7 @@ func (*T) pointer() []string { return []string{"rmi", "a"} }
 // judgeDestructiveSources runs the detector and the judgement over a module given
 // as sources, the way TestDestructiveVerbsStayInTheirPackage does over the
 // repository.
-func judgeDestructiveSources(t *testing.T, files map[string]string, exceptions []destructiveException, mustSee []string) []string {
+func judgeDestructiveSources(t *testing.T, files map[string]string, exceptions []destructiveException, mustSee map[string][]string) []string {
 	t.Helper()
 	names := make([]string, 0, len(files))
 	for name := range files {
@@ -921,7 +932,7 @@ func TestDestructiveJudgement(t *testing.T) {
 		name       string
 		files      map[string]string
 		exceptions []destructiveException
-		mustSee    []string
+		mustSee    map[string][]string
 		// wantAll are the fragments each of which some problem must contain;
 		// wantNone, when set, requires there to be no problem at all.
 		wantAll  []string
@@ -1031,20 +1042,45 @@ func TestDestructiveJudgement(t *testing.T) {
 		{
 			name:    "a verb internal/docker is known to build but the guard no longer sees fails",
 			files:   map[string]string{"internal/docker/containers.go": noCall},
-			mustSee: []string{"stop"},
+			mustSee: map[string][]string{"internal/docker": {"stop"}},
 			wantAll: []string{`internal/docker builds "stop" today`},
 		},
 		{
 			name:     "a must-see verb seen in internal/docker passes",
 			files:    map[string]string{"internal/docker/containers.go": stopCall},
-			mustSee:  []string{"stop"},
+			mustSee:  map[string][]string{"internal/docker": {"stop"}},
 			wantNone: true,
 		},
 		{
 			name:    "a must-see verb seen only in internal/kind does not count for internal/docker",
 			files:   map[string]string{"internal/kind/cluster.go": "package p\nfunc run() []string { return []string{\"stop\", \"x\"} }\n"},
-			mustSee: []string{"stop"},
+			mustSee: map[string][]string{"internal/docker": {"stop"}},
 			wantAll: []string{`internal/docker builds "stop" today`},
+		},
+		// OC-59b2 (DEVDESK-970): the table is by home.
+		{
+			name:     "a must-see verb of internal/kind seen in internal/kind passes",
+			files:    map[string]string{"internal/kind/argv.go": kindDelete, "internal/docker/containers.go": stopCall},
+			mustSee:  map[string][]string{"internal/docker": {"stop"}, "internal/kind": {"delete cluster"}},
+			wantNone: true,
+		},
+		{
+			name:    "a must-see verb of internal/kind that internal/kind no longer builds fails and names the home",
+			files:   map[string]string{"internal/kind/argv.go": noCall, "internal/docker/containers.go": stopCall},
+			mustSee: map[string][]string{"internal/docker": {"stop"}, "internal/kind": {"delete cluster"}},
+			wantAll: []string{`internal/kind builds "delete cluster" today`},
+		},
+		{
+			name:    "a verb of internal/kind seen only in internal/docker does not count for internal/kind",
+			files:   map[string]string{"internal/docker/containers.go": "package p\nfunc run() []string { return []string{\"delete\", \"cluster\"} }\n"},
+			mustSee: map[string][]string{"internal/kind": {"delete cluster"}},
+			wantAll: []string{`internal/kind builds "delete cluster" today`},
+		},
+		{
+			name:    "a verb of internal/docker seen only in internal/kind does not count for internal/docker, whatever the other home holds",
+			files:   map[string]string{"internal/kind/argv.go": kindDelete},
+			mustSee: map[string][]string{"internal/docker": {"delete cluster"}, "internal/kind": {"delete cluster"}},
+			wantAll: []string{`internal/docker builds "delete cluster" today`},
 		},
 	}
 	for _, tt := range tests {
@@ -1121,6 +1157,31 @@ func TestDestructiveExceptionsAreWellFormed(t *testing.T) {
 	for _, home := range destructiveHomes {
 		if !strings.HasPrefix(home, "internal/") || strings.HasSuffix(home, "/") {
 			t.Errorf("home %q must be a slash path from the module root, without a trailing slash", home)
+		}
+	}
+}
+
+// ── OC-59b2: the table of must-see verbs is by home ──────────────────────────
+
+// Every home has an entry and every entry is a home: a home added to destructiveHomes without the
+// verbs it builds would pass blind, and an entry for a directory that is not a home is dead.
+func TestDestructiveMustSeeHasOneEntryPerHome(t *testing.T) {
+	for _, home := range destructiveHomes {
+		if len(destructiveMustSee[home]) == 0 {
+			t.Errorf("destructiveMustSee has no verb for %s: the guard would pass blind if its detector went blind", home)
+		}
+	}
+	for home := range destructiveMustSee {
+		if !contains(destructiveHomes, home) {
+			t.Errorf("destructiveMustSee names %s, which is not in destructiveHomes", home)
+		}
+	}
+	if !contains(destructiveMustSee["internal/kind"], "delete cluster") {
+		t.Errorf("destructiveMustSee[internal/kind] = %q, want it to hold `delete cluster` (deleteArgv, OC-59b2)", destructiveMustSee["internal/kind"])
+	}
+	for _, verb := range []string{"stop", "kill", "rm", "rmi", "volume rm", "network rm", "network prune"} {
+		if !contains(destructiveMustSee["internal/docker"], verb) {
+			t.Errorf("destructiveMustSee[internal/docker] lost %q: the table only grows", verb)
 		}
 	}
 }
