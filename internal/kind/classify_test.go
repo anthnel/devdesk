@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/anthnel/devdesk/internal/cluster"
+	"github.com/anthnel/devdesk/internal/engine"
 )
 
 // OC-59b3b (DEVDESK-970), step B2 (plan E34 to E43, table 5.1): the classification of a failed
@@ -40,6 +41,17 @@ import (
 //	K9 Podman network race                   : ClassUnknown, cause `shared network race: ...`
 //	K10 everything else                      : ClassUnknown, the decisive line
 //	NodesMayRemain                           : a failure with a `✗ Preparing nodes` line and no line `Deleted nodes:`
+
+func tableEntry(t testing.TB, id string) measuredText {
+	t.Helper()
+	for _, m := range measured {
+		if m.ID == id {
+			return m
+		}
+	}
+	t.Fatalf("no measured text called %q", id)
+	return measuredText{}
+}
 
 // classifyEntry is a measured text as an outcome.
 func classifyEntry(t testing.TB, id string) outcome {
@@ -464,5 +476,143 @@ func TestClassifyDoesNotModifyItsInput(t *testing.T) {
 	}
 	if len(req.Profile.Nodes) != 1 || req.Profile.Nodes[0].Image != "kindest/node:v1" || len(req.Profile.Ports) != 1 {
 		t.Errorf("classifyCreate modified the request: %+v", req.Profile)
+	}
+}
+
+// withoutWarning is a measured stderr of an expired wait with the `WARNING: Timed out waiting for Ready`
+// line taken out: what is left is the measured `• Waiting ≤ 5s ...` and `✗ Waiting ≤ 5s ...` lines (probe
+// section 5), which are the trace the review finding I1 wants read on their own.
+func withoutWarning(stderr string) string {
+	var kept []string
+	for _, line := range strings.SplitAfter(stderr, "\n") {
+		if !strings.Contains(line, "WARNING: Timed out waiting for Ready") {
+			kept = append(kept, line)
+		}
+	}
+	return strings.Join(kept, "")
+}
+
+// waitEndedWell is the wait step of a creation that was ready in time: the start line of the probe and
+// the same step ended with the success mark. ASSEMBLED, NOT MEASURED: the probe saw the wait expire, never
+// end well (the plan says so: "`--wait` de succès `✓` non mesuré"); the shape is the one of every other
+// step of the tool, the start line and the line with the success mark.
+const waitEndedWell = " " + bullet + " Waiting ≤ 5s for control-plane = Ready " + emojiWait + "  ...\n" +
+	" " + tick + " Waiting ≤ 5s for control-plane = Ready " + emojiWait + "\n"
+
+// Review finding I1: a `✗ Waiting` with an exit 0 is never a success, with or without the warning line.
+func TestClassifyAFailedWaitWithoutItsWarningIsATimeout(t *testing.T) {
+	for _, id := range []string{"wait expired, 0.33, docker", "wait expired, 0.32, docker", "wait expired, 0.33, podman"} {
+		t.Run(id, func(t *testing.T) {
+			out := classifyEntry(t, id)
+			out.Stderr = []byte(withoutWarning(string(out.Stderr)))
+			if !bytes.Contains(out.Stderr, []byte(cross+" Waiting ≤ 5s")) || bytes.Contains(out.Stderr, []byte("WARNING")) {
+				t.Fatalf("the fixture is wrong:\n%s", out.Stderr)
+			}
+			v := mustClassify(t, requestFor(t, "w5", nil), out)
+			if v.Class != cluster.ClassTimeout {
+				t.Errorf("Class = %v, want ClassTimeout", v.Class)
+			}
+			if v.NodesMayRemain {
+				t.Error("NodesMayRemain is set for a cluster that exists and is only slow")
+			}
+			if !strings.Contains(v.Cause, "Waiting") {
+				t.Errorf("Cause = %q, want the line of the wait", v.Cause)
+			}
+		})
+	}
+	t.Run("the failed wait and the warning together are still one timeout", func(t *testing.T) {
+		if v := mustClassify(t, requestFor(t, "w5", nil), classifyEntry(t, "wait expired, 0.33, docker")); v.Class != cluster.ClassTimeout {
+			t.Errorf("Class = %v, want ClassTimeout", v.Class)
+		}
+	})
+}
+
+func TestClassifyAWaitThatEndedWellIsASuccess(t *testing.T) {
+	for _, preamble := range []string{measuredDockerProviderLine, measuredPodmanPreamble} {
+		text := preamble + measuredCreating + measuredSteps033 + waitEndedWell + measuredFooter
+		if v, failed := classifyCreate(requestFor(t, "dev", nil), classifyDefault, outcome{Stderr: []byte(text)}); failed {
+			t.Errorf("classifyCreate = %+v, want a success: the wait step ended with its success mark", v)
+		}
+	}
+	t.Run("a started wait with no failure mark and no warning", func(t *testing.T) {
+		text := measuredCreating + measuredSteps033 + " " + bullet + " Waiting ≤ 5s for control-plane = Ready " + emojiWait + "  ...\n" + measuredFooter
+		if v, failed := classifyCreate(requestFor(t, "dev", nil), classifyDefault, outcome{Stderr: []byte(text)}); failed {
+			t.Errorf("classifyCreate = %+v, want a success: only a `✗ Waiting` makes an exit 0 a timeout", v)
+		}
+	})
+	t.Run("a failure mark on a step that is not the wait does not make a timeout of an exit 0", func(t *testing.T) {
+		// Not the finding: pinned so the rule stays `Waiting` and does not widen to every `✗`.
+		text := measuredCreating + " " + cross + " Installing CNI " + emojiCNI + "\n" + measuredFooter
+		if v, failed := classifyCreate(requestFor(t, "dev", nil), classifyDefault, outcome{Stderr: []byte(text)}); failed && v.Class == cluster.ClassTimeout {
+			t.Errorf("classifyCreate = %+v: a `✗` that is not the wait is not a timeout", v)
+		}
+	})
+}
+
+// Review finding F1 of the security review: the markers of a name taken and of a port taken are read on the
+// lines of the tool itself, up to and including the FIRST `Command Output:` line (the first line of what
+// the command the tool ran printed, which is where the measured engine words are). What comes after it is
+// the output of a node, a container, a script: text another party writes, and it must not choose the
+// class. A node that copies the tool's own sentences into its logs is hostile input, not a failure.
+//
+// The coordinator's wording was "the lines that PRECEDE the first `Command Output:` line"; the measured
+// port texts have the engine's words ON that line (`Command Output: docker: Error response ... Bind for
+// ...`, `Command Output: Error: rootlessport listen ...`), so the line itself has to count: this is the
+// reading the tests pin (hypothesis, to be confirmed by the coder or the coordinator).
+func TestClassifyReadsTheMarkersOnlyBeforeTheOutputOfANode(t *testing.T) {
+	const errPrefix = "ERROR: failed to create cluster: "
+	nameTaken := errPrefix + `node(s) already exist for a cluster with the name "pr"`
+	const nodeNoise = "Command Output: I1130 12:00:00.000000     123 first line of the output of a node, filler, not measured\n"
+	hostile := "filler, not measured: a node copies the sentences of the tool\n"
+
+	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
+		prefix := providerPreamble(shape) + measuredCreating + " " + cross + " Preparing nodes " + emojiNodes + "\n"
+		pr := requestFor(t, "pr", nil, 18081)
+
+		t.Run("a name taken only after the output of a node", func(t *testing.T) {
+			text := prefix + errPrefix + "something nobody measured\n\n" + nodeNoise + hostile + nameTaken + "\n"
+			if v := mustClassify(t, pr, outcome{Stderr: []byte(text), ExitCode: 1}); v.Class != cluster.ClassUnknown {
+				t.Errorf("Class = %v, want ClassUnknown: the sentence is in the output of a node", v.Class)
+			}
+		})
+		t.Run("the same sentence before the output is the tool's own", func(t *testing.T) {
+			text := prefix + nameTaken + "\n\n" + nodeNoise
+			if v := mustClassify(t, pr, outcome{Stderr: []byte(text), ExitCode: 1}); v.Class != cluster.ClassNameTaken {
+				t.Errorf("Class = %v, want ClassNameTaken", v.Class)
+			}
+		})
+		t.Run("the measured name taken is still a name taken", func(t *testing.T) {
+			m := tableEntry(t, "name taken, "+shape.Name)
+			if v := mustClassify(t, pr, outcome{Stderr: []byte(m.Stderr), ExitCode: m.Exit}); v.Class != cluster.ClassNameTaken {
+				t.Errorf("Class = %v, want ClassNameTaken", v.Class)
+			}
+		})
+	})
+
+	ports := []struct {
+		name  string
+		words string // what an engine prints, as the measurement gives it
+	}{
+		{"Docker", "docker: Error response from daemon: failed to set up container networking: driver failed programming external connectivity on endpoint r-control-plane (" + strings.Repeat("0123456789abcdef", 4) + "): Bind for 127.0.0.1:18081 failed: port is already allocated"},
+		{"Podman, tcp", "Error: rootlessport listen tcp 127.0.0.1:18081: bind: address already in use"},
+		{"Podman, tcp4", "Error: rootlessport listen tcp4 0.0.0.0:18081: bind: address already in use"},
+	}
+	for _, p := range ports {
+		t.Run("a port taken only after the output of a node, "+p.name, func(t *testing.T) {
+			text := " " + cross + " Preparing nodes " + emojiNodes + "\nDeleted nodes: [\"r-control-plane\"]\n" +
+				errPrefix + "command \"engine run --name r-control-plane ...\" failed with error: exit status 125\n\n" +
+				nodeNoise + hostile + p.words + "\n"
+			if v := mustClassify(t, requestFor(t, "r", nil, 18081), outcome{Stderr: []byte(text), ExitCode: 1}); v.Class != cluster.ClassUnknown {
+				t.Errorf("Class = %v, want ClassUnknown: the words are in the output of a node", v.Class)
+			}
+		})
+		t.Run("the words on the first line of the output are the engine's own, "+p.name, func(t *testing.T) {
+			text := " " + cross + " Preparing nodes " + emojiNodes + "\nDeleted nodes: [\"r-control-plane\"]\n" +
+				errPrefix + "command \"engine run --name r-control-plane ...\" failed with error: exit status 125\n\n" +
+				"Command Output: " + p.words + "\n"
+			if v := mustClassify(t, requestFor(t, "r", nil, 18081), outcome{Stderr: []byte(text), ExitCode: 1}); v.Class != cluster.ClassPortTaken {
+				t.Errorf("Class = %v, want ClassPortTaken", v.Class)
+			}
+		})
 	}
 }

@@ -79,17 +79,6 @@ func (w dedicatedWorld) kubeDirExists() bool {
 	return err == nil
 }
 
-func tableEntry(t testing.TB, id string) measuredText {
-	t.Helper()
-	for _, m := range measured {
-		if m.ID == id {
-			return m
-		}
-	}
-	t.Fatalf("no measured text called %q", id)
-	return measuredText{}
-}
-
 // kindPrinted is what the tool prints for a table entry under shape: the entry as it is when it
 // already starts with its provider lines (Podman's do), else the Docker provider line before it.
 func kindPrinted(shape engine.Shape, m measuredText) string {
@@ -375,14 +364,98 @@ func TestCreateSecureCreatedFailureWinsOverTheTimeout(t *testing.T) {
 	err := open(t, shape).Create(context.Background(), w.request(cluster.Profile{}, 5*time.Second), nil)
 
 	classified := wantClass(t, err, cluster.ClassKubeconfigUnsafe, cluster.OpCreate)
-	if !strings.Contains(strings.ToLower(classified.LogText()), "time") {
-		t.Errorf("LogText = %q, want it to say the wait expired as well (hypothesis on the words: `timeout` or `timed out`)", classified.LogText())
+	// Review finding I2: the log says BOTH, in fixed words and with the cause of the file failure.
+	log := classified.LogText()
+	if !strings.Contains(log, "the wait for the cluster timed out") {
+		t.Errorf("LogText = %q, want the exact words `the wait for the cluster timed out`", log)
+	}
+	if !strings.Contains(log, "link") {
+		t.Errorf("LogText = %q, want the cause of the file failure (a link) as well", log)
+	}
+	if classified.UserMessage() != msgKubeconfigUnsafe("dev") {
+		t.Errorf("UserMessage = %q: the file failure is the one the user must act on", classified.UserMessage())
 	}
 	if !isLink(t, w.path) {
 		t.Error("the link was replaced or removed")
 	}
 	wantFileIs(t, target, "apiVersion: v1\nkind: Config\nusers: [me]\n", 0o644)
 	assertNeutral(t, err)
+}
+
+// Review finding I2, second half: a failure to secure the file that carries NO cause must not leave a
+// separator hanging in the log (`...timed out;`). withTimeout (create.go) is what Create calls when the
+// wait expired AND securing the file failed; no real file failure has an empty cause, so it is called
+// with one built by hand. The symbol is the one of the first delivery of 59b3b: a rename is an edit of
+// this test.
+func TestTheTimeoutNoteLeavesNoDanglingSeparator(t *testing.T) {
+	name := mustNewName(t, "dev")
+	for _, cause := range []string{"", "   ", "the dedicated kubeconfig is a link"} {
+		t.Run(fmt.Sprintf("cause %q", cause), func(t *testing.T) {
+			secured := cluster.NewError(cluster.ClassKubeconfigUnsafe, "", cluster.Name{}, cause, nil)
+
+			err := withTimeout(secured, cluster.OpCreate, name)
+
+			classified := wantClass(t, err, cluster.ClassKubeconfigUnsafe, cluster.OpCreate)
+			log := classified.LogText()
+			if classified.Name != name {
+				t.Errorf("Name = %q, want %q", classified.Name, name)
+			}
+			if !strings.Contains(log, "the wait for the cluster timed out") {
+				t.Errorf("LogText = %q, want the note that the wait expired", log)
+			}
+			trimmed := strings.TrimSpace(log)
+			for _, dangling := range []string{";", ":", ","} {
+				if strings.HasSuffix(trimmed, dangling) {
+					t.Errorf("LogText = %q ends with a hanging %q", log, dangling)
+				}
+			}
+			if strings.Contains(log, "; ;") || strings.Contains(log, ";;") || strings.Contains(log, ": ;") {
+				t.Errorf("LogText = %q holds an empty part between separators", log)
+			}
+			if cause != "" && cause != "   " && !strings.Contains(log, "link") {
+				t.Errorf("LogText = %q lost the cause %q", log, cause)
+			}
+			assertNeutral(t, err)
+		})
+	}
+}
+
+// Review finding I1 (probe section 5): the warning line is not the only trace of a wait that ran out. A
+// creation whose stderr says `✗ Waiting ≤ <d> for control-plane = Ready` while the exit code is 0 is NOT
+// a success: ClassTimeout, the cluster left, its kubeconfig secured first. A wait that ends well (the
+// same step, ended with the success mark and no `✗`) is a success.
+func TestCreateWhenTheWaitFailedWithoutItsWarning(t *testing.T) {
+	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
+		failedWait := withoutWarning(kindPrinted(shape, tableEntry(t, "wait expired, 0.33, "+shape.Name)))
+		w := newWorld(t)
+		fake := engineOnly(t, shape)
+		stub := useCreateStub(t, "", toolWrites(w.path, 0o644, failedWait))
+
+		err := open(t, shape).Create(context.Background(), w.request(cluster.Profile{}, 5*time.Second), nil)
+
+		classified := wantClass(t, err, cluster.ClassTimeout, cluster.OpCreate)
+		if classified.Name != w.name || classified.UserMessage() != cluster.MsgTimeout {
+			t.Errorf("error = (name %q, user %q), want the timeout of dev", classified.Name, classified.UserMessage())
+		}
+		wantFileIs(t, w.path, kubeconfigContent, 0o600) // left, and secured before the failure is returned
+		if len(stub.creates()) != 1 || len(stub.calls) != 2 || len(fake.Invocations()) != 1 {
+			t.Errorf("calls = %d (%d creations), engine calls = %d, want `get clusters`, one creation, one engine read", len(stub.calls), len(stub.creates()), len(fake.Invocations()))
+		}
+		assertNeutral(t, err)
+	})
+}
+
+func TestCreateWhenTheWaitEndedWell(t *testing.T) {
+	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
+		w := newWorld(t)
+		engineOnly(t, shape)
+		useCreateStub(t, "", toolWrites(w.path, 0o644, providerPreamble(shape)+measuredCreating+measuredSteps033+waitEndedWell+measuredFooter))
+
+		if err := open(t, shape).Create(context.Background(), w.request(cluster.Profile{}, 5*time.Second), nil); err != nil {
+			t.Fatalf("Create = %v, want nil: the wait ended with its success mark", err)
+		}
+		wantFileIs(t, w.path, kubeconfigContent, 0o600)
+	})
 }
 
 // An exit 0 with no file written: ClassUnknown, with its own log line, and never the class of an
