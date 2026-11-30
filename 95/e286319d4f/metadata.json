@@ -1,0 +1,31 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "95e286319d4f",
+  "strategy": "manual-commit",
+  "branch": "feat/oci-63a2-create-gesture",
+  "checkpoints_count": 3,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/95/e286319d4f/0/metadata.json",
+      "transcript": "/95/e286319d4f/0/full.jsonl",
+      "compact_transcript": "/95/e286319d4f/0/transcript.jsonl",
+      "content_hash": "/95/e286319d4f/0/content_hash.txt",
+      "prompt": "/95/e286319d4f/0/prompt.txt"
+    }
+  ],
+  "redaction": {
+    "replacements": 422,
+    "layers": {
+      "betterleaks": 137,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 160,
+      "credentialed_uri": 38,
+      "entropy": 68,
+      "key_context": 57,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
