@@ -165,14 +165,14 @@ func (m Model) handlePaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 
 // handleKeyMsg routes a key. The creation form comes first, then the filter (Rule 136): while either has
 // the keyboard, every key is text. Any other key is a key of the user, so it reads the failure of a
-// creation (R18). `N` opens the creation form, or says why it cannot (Rule 130); `D` and `Y` are greyed
+// creation (R18) when status() showed it. `N` opens the creation form, or says why it cannot (Rule 130); `D` and `Y` are greyed
 // for now and say why; OC-65 and OC-66 give each its action. → and ← (or esc) go down into the nodes of a
 // cluster and back.
 func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.form != nil {
 		return m.handleFormKey(msg)
 	}
-	m.failuresSeen = jobs.LatestFailureSeq(m.failures)
+	m.acknowledgeShownFailure()
 	if m.InEditMode() {
 		return m.forwardToTable(msg)
 	}

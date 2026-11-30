@@ -144,11 +144,9 @@ func (m Model) creationLine() (components.Status, bool) {
 	return components.Status{Text: text + hint, Activity: true}, true
 }
 
-// failureLine says again the failure of a creation that the user has not had the chance to read: the
-// latest one of this context whose number is above the one acknowledged by a key (R18). It is derived on
-// every render and has no timer: a message shown for three seconds is gone when the user comes back from
-// another view.
-func (m Model) failureLine() (components.Status, bool) {
+// unreadFailure is the latest failure of a creation of this context whose number is above the one
+// acknowledged by a key, if any (R18).
+func (m Model) unreadFailure() (jobs.Failure, bool) {
 	var latest jobs.Failure
 	found := false
 	for _, f := range m.failures {
@@ -159,10 +157,32 @@ func (m Model) failureLine() (components.Status, bool) {
 			latest, found = f, true
 		}
 	}
+	return latest, found
+}
+
+// failureLine says again the failure of a creation that the user has not had the chance to read: the
+// latest one of this context whose number is above the one acknowledged by a key (R18). It is derived on
+// every render and has no timer: a message shown for three seconds is gone when the user comes back from
+// another view.
+func (m Model) failureLine() (components.Status, bool) {
+	latest, found := m.unreadFailure()
 	if !found {
 		return components.Status{}, false
 	}
 	return components.Status{Text: components.FailureEvent(jobs.KindProvision, latest.Display, latest.Detail), Level: components.LevelError}, true
+}
+
+// acknowledgeShownFailure marks the unread failure as read, but only when status() puts it on screen: one
+// the state of the engine, a notice at Error or the load of an empty table stands in front of was not
+// read, so a key must not take it away. Update only.
+func (m *Model) acknowledgeShownFailure() {
+	latest, found := m.unreadFailure()
+	if !found {
+		return
+	}
+	if line, _ := m.failureLine(); m.status().Text == line.Text {
+		m.failuresSeen = latest.Seq
+	}
 }
 
 // handleCreated is the bilan of a creation. The name is free again whatever the outcome. A creation of
