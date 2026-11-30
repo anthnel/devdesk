@@ -33,6 +33,7 @@ type Fake struct {
 	mu       sync.Mutex
 	clusters []cluster.Cluster
 	calls    []Call
+	detects  int
 	started  chan cluster.Request
 }
 
@@ -96,8 +97,20 @@ func ended(ctx context.Context, op cluster.Operation, name cluster.Name) error {
 // Capabilities returns the Caps field.
 func (f *Fake) Capabilities() cluster.Capabilities { return f.Caps }
 
+// DetectCalls returns how many times Detect was called, cancelled calls included. It is not in
+// the journal of Calls, which holds creations and deletions only: a test proves the router starts
+// the tool once by counting here.
+func (f *Fake) DetectCalls() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.detects
+}
+
 // Detect returns DetectErr, else ToolResult.
 func (f *Fake) Detect(ctx context.Context) (cluster.Tool, error) {
+	f.mu.Lock()
+	f.detects++
+	f.mu.Unlock()
 	if err := ended(ctx, cluster.OpDetect, cluster.Name{}); err != nil {
 		return cluster.Tool{}, err
 	}

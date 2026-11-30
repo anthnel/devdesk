@@ -946,6 +946,8 @@ it.
 - `WorkspaceCount` — the dashboard's workspace counter
 - `Tools *scan.Report` — the one detection of the scanners and the platform
   tools (§3.86), below
+- `Clusters *ClusterState` — the cluster prerequisites and the backend that was judged (OC-61a),
+  nil until a view asked, detected on request, below
 
 ### The scanners are detected once, by the router
 
@@ -991,6 +993,33 @@ the configuration at read time (`scan.Required`, `Report.Missing(categories)`,
 A scan runs on the same answer: each view sets `ScanOptions.Detected` where it
 assembles its options, so `NewScanner` does not probe the machine again. A tool
 that vanished in between fails at its stage, with the stage's own message.
+
+### The cluster prerequisites are detected on request (OC-61a, DEVDESK-877)
+
+`internal/app/cluster_prerequisites.go`, `shared.State.Clusters`. "Can this machine create a cluster?" (`docs/architecture/clusters.md`,
+"Prerequisites") is answered by the router once per context, **lazily**: `App.Init` starts nothing, so a user who never opens `:clusters`
+never runs the tool (`TestInitDoesNotDetectClusterPrerequisites`). Two `case`s of `Update`:
+
+| Message | What the router does |
+|---|---|
+| `shared.ClusterPrerequisitesRequestMsg{Refresh}` (a view's `Init`; `Refresh: true` on `ctrl+r`) | `Refresh`: detects. Else a known answer is sent again to every view (`broadcast`) and nothing runs; a detection in flight is not started a second time (its answer is broadcast when it lands); else detects |
+| `clusterPrerequisitesDetectedMsg{gen, state, ok}` | a `gen` that is not the latest is dropped; `!ok` (cancelled) keeps nothing and clears `clusterDetecting`; else keeps `&state` in `sharedState.Clusters`, logs `Cluster prerequisites for context <c>: <problem>` and, when `LogText()` is not empty, `ERROR [app] cluster prerequisites: <text>`, then broadcasts `shared.ClusterPrerequisitesMsg{State}` to every view, on screen or not |
+
+**Rule 110.** `detectClusterPrerequisites` runs in `Update`: it numbers the request (`clusterGen`), sets `clusterDetecting` and calls
+`cluster.Open(a.config.Kubernetes.Backend, cluster.Env{Engine: engine.Current().Name, Configured: a.config.App.ContainerEngine})`, which does
+no I/O. The returned `Cmd` reads copies (the generation, the opened backend, the error of `Open`, the platform function), takes the
+platform (`/proc` is read under Linux to tell WSL from Linux) and runs `cluster.CheckPrerequisites` under a 10 s deadline. The backend that
+was judged travels with the verdict (`ClusterState.Backend`), so a view lists with the backend whose tool was found.
+
+**Forgotten, and nothing else does:** `forgetClusterPrerequisites` (generation + 1, `clusterDetecting = false`, `Clusters = nil`) runs at a
+context switch (`kubernetes.backend` may differ) and on a saved configuration with `EngineChanged` (the backend was opened for the old engine).
+It must clear `clusterDetecting` too, or a detection in flight at a switch would make every later request wait for an answer that is dropped
+(`TestAfterAContextSwitchARequestDetectsAgain`). A theme or any other save keeps the answer. The views are rebuilt and ask again.
+
+**The platform is a seam in the tests.** `clusterPlatform` is a package variable, production value `machinePlatform`
+(`cluster.CurrentPlatform(runtime.GOOS, wslenv.DetectKind())`); the `TestMain` of `internal/app` sets it to Linux, so a verdict and its one
+`Detect` call do not depend on where the tests run, and `TestClusterPlatformIsTheMachinesInProduction` pins the production value. A test
+installs `clustertest.Install(t, fake)`; without it `Open` answers `ErrBackendNotLinked` and no tool can be reached.
 
 ### The forge index is built once per session, by the router
 

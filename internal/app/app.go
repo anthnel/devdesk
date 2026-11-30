@@ -160,6 +160,8 @@ type App struct {
 	failuresReadThrough map[string]uint64
 	// The one detection of the scanners — see scan_tools.go.
 	toolsState
+	// The cluster prerequisites, detected when a view asks — see cluster_prerequisites.go.
+	clustersState
 	forgeIndexState
 	anim animationState
 	// motionStatic pins the blink phase on (static motion). It is fed from
@@ -604,6 +606,13 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case shared.ScanToolsDetectRequestMsg:
 		return a, a.detectScanTools()
+
+	// ── The cluster prerequisites (OC-61a) — see cluster_prerequisites.go ─
+	case clusterPrerequisitesDetectedMsg:
+		return a.handleClusterPrerequisitesDetected(msg)
+
+	case shared.ClusterPrerequisitesRequestMsg:
+		return a.handleClusterPrerequisitesRequest(msg)
 
 	// ── The forge index — see forge_index.go ────────────────────────────
 	case forgeIndexLoadedMsg:

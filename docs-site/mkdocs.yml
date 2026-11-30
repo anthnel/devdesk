@@ -71,6 +71,7 @@ nav:
       - Keybindings: reference/keybindings.md
       - Configuration: reference/configuration.md
       - Activity indicator: reference/activity-indicator.md
+      - Clusters: reference/clusters.md
       - Project structure: reference/project-structure.md
   - Explanation:
       - Overview: explanation/index.md
