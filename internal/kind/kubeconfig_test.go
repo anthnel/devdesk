@@ -75,10 +75,33 @@ func useOwner(t testing.TB, uid uint32, ok bool) {
 	t.Cleanup(func() { ownerOf = previous })
 }
 
+// useOwnerFor swaps the owner seam for the test with a reader that answers for the files it knows
+// (by info.Name(), the base name Lstat gives) and leaves every other file to the real reading.
+// handled is false for a file it does not know. Under OC-59b3a the ancestors of ~/.kube are judged
+// too: one of them has to look foreign, root or unreadable while the home and ~/.kube stay the
+// user's, which useOwner (every file at once) cannot do.
+func useOwnerFor(t testing.TB, answer func(info fs.FileInfo) (uid uint32, ok, handled bool)) {
+	t.Helper()
+	previous := ownerOf
+	ownerOf = func(info fs.FileInfo) (uint32, bool) {
+		if uid, ok, handled := answer(info); handled {
+			return uid, ok
+		}
+		return previous(info)
+	}
+	t.Cleanup(func() { ownerOf = previous })
+}
+
 // kubeFixture is the home of a test and the dedicated path of cluster dev under it.
 func kubeFixture(t testing.TB) (home, dir, path string) {
 	t.Helper()
 	home = t.TempDir()
+	// The home is judged since OC-59b3a (it is an ancestor of ~/.kube): t.TempDir() makes it with
+	// the umask (0775 under a umask of 002, a group the tests below pretend is foreign), so it is
+	// made private here, as a real home is.
+	if err := os.Chmod(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	// Delete expects the dedicated path to be the one of the user's own home (review M2): the
 	// isolated home of the test is that home.
 	t.Setenv("HOME", home)
