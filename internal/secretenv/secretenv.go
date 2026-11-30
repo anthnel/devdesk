@@ -12,8 +12,9 @@ import (
 // defaultPatterns are case-insensitive substrings of a variable name. The list
 // is deliberately blunt: a false positive hides a harmless value, a false
 // negative shows a secret. KEYBOARD_LAYOUT and MONKEY_COUNT are masked by KEY,
-// and that is accepted.
-var defaultPatterns = []string{"TOKEN", "SECRET", "PASSWORD", "KEY", "CREDENTIAL"}
+// and that is accepted. PROXY is there since a node created behind an authenticated proxy carries
+// the credentials of the proxy URL in its environment; NO_PROXY is hidden too, on purpose.
+var defaultPatterns = []string{"TOKEN", "SECRET", "PASSWORD", "KEY", "CREDENTIAL", "PROXY"}
 
 // DefaultPatterns returns a copy of the built-in patterns.
 func DefaultPatterns() []string {

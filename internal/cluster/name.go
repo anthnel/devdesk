@@ -38,6 +38,23 @@ func (n Name) String() string { return n.s }
 // IsZero reports whether n is no name.
 func (n Name) IsZero() bool { return n.s == "" }
 
+// JobTarget is the identity a cluster has in the jobs registry and in the row activity of a view:
+// `cluster:<name>`. The zero name has none ("" would match no row, "cluster:" could match any).
+func (n Name) JobTarget() string {
+	if n.IsZero() {
+		return ""
+	}
+	return "cluster:" + n.s
+}
+
+// JobDisplay is what `:jobs` and the footers call the cluster: `cluster '<name>'`.
+func (n Name) JobDisplay() string {
+	if n.IsZero() {
+		return ""
+	}
+	return "cluster '" + n.s + "'"
+}
+
 // ParseNewName applies the rule for a cluster DevDesk creates: one to
 // MaxNameLength characters, a lowercase letter first, then lowercase letters,
 // digits and "-", not ending with "-".

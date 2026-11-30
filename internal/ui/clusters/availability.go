@@ -15,6 +15,11 @@ const (
 	reasonDeleteNotYet = "Deleting a cluster is not available yet"
 	reasonCopyNotYet   = "Copying the KUBECONFIG export is not available yet"
 
+	// reasonDetecting is what `N` says before the router has answered: creating needs the backend
+	// and the capabilities of that answer, so until it comes there is nothing to create with. It
+	// lasts at most the detection (10 s).
+	reasonDetecting = "The cluster tool is still being detected"
+
 	// The drill (OC-62b): → needs a cluster that has nodes, esc and ← need to be inside one, and D and Y
 	// act on a cluster, so inside one they say to go back first.
 	reasonNoNodes       = "This cluster has no node"
@@ -74,11 +79,15 @@ func (m Model) closeAvailability() shortcut.Availability {
 }
 
 // createAvailability is the one computation of `N`: the reason the prerequisites, or the engine, give;
-// and, when nothing stands in the way, that creating is not offered yet (OC-63a replaces that line
-// with the opening of the creation form). The sentence of the engine is the view's own EngineDown.
+// then, while the router has not answered with a backend, that the tool is still being detected; and,
+// when nothing stands in the way, that creating is not offered yet (63a2 replaces that line with the
+// opening of the creation form). The sentence of the engine is the view's own EngineDown.
 func (m Model) createAvailability() shortcut.Availability {
 	if a := cluster.CreateAvailability(m.prereq, m.engineDown.Text()); !a.Enabled() {
 		return shortcut.Unavailable(a.Reason)
+	}
+	if m.prereq == nil || m.backend == nil {
+		return shortcut.Unavailable(reasonDetecting)
 	}
 	return shortcut.Unavailable(cluster.ReasonCreateNotOffered)
 }

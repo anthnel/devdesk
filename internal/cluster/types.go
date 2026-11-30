@@ -113,6 +113,15 @@ type Profile struct {
 	APIAddress netip.Addr
 }
 
+// Clone returns a copy that shares no slice with p: what a Cmd or a recorder keeps while the
+// model it came from goes on (Rule 110). The element types hold values only.
+func (p Profile) Clone() Profile {
+	p.Nodes = slices.Clone(p.Nodes)
+	p.Ports = slices.Clone(p.Ports)
+	p.Mounts = slices.Clone(p.Mounts)
+	return p
+}
+
 // DefaultAPIAddress is where the API server listens unless a profile says otherwise.
 var DefaultAPIAddress = netip.MustParseAddr("127.0.0.1")
 

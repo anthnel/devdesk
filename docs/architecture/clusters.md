@@ -84,7 +84,7 @@ follow the same rules. Each class has a sentinel (`ErrNameTaken`...) matched by 
 - **Kubeconfig.** After a nil error from `Create`, `req.Kubeconfig` exists, mode 0600, with the cluster's credentials. After a `ClassTimeout` from the wait (an exit 0 of the tool with the warning of an expired wait) the cluster and its 0600 kubeconfig exist too: the cluster is left, the caller refreshes the list. `Delete` receives
   the dedicated file and never `~/.kube/config`.
 - **Concurrency.** The methods are safe from several `Cmd`s (`List` may run during a creation); serializing the mutations (one cluster
-  operation at a time) is the caller's job (`cluster.Lane`, OC-63a).
+  operation at a time) is the caller's job (`cluster.Lane`, OC-63a1).
 
 ### Binding a backend: `Provide` and `Open`
 
@@ -282,7 +282,7 @@ creates nothing and never calls `config.Save`.
 ## The Clusters view (OC-62, DEVDESK-879)
 
 `internal/ui/clusters`, opened by `:clusters` or `:k8s` (`command.ViewClusters`; no spelling is the name of the tool, `TestKindIsNotACommand`). OC-62a is
-the clusters level, OC-62b the nodes level (below), both read only; the export copy `Y` is OC-66, creation is OC-63a and deletion OC-65.
+the clusters level, OC-62b the nodes level (below), both read only; the export copy `Y` is OC-66, creation is OC-63a (the machinery is OC-63a1, below; the gesture is OC-63a2) and deletion OC-65.
 
 **The flow.** The view takes its backend ONLY from `shared.ClusterPrerequisitesMsg` (`State.Backend`), so it lists with the very backend
 whose tool was found, and it never calls `cluster.Open`. `Init` sends `shared.ClusterPrerequisitesRequestMsg{Refresh: false}` (the router
@@ -338,7 +338,7 @@ state), the log line being `ERROR [ui/clusters] list: <cluster.LogText(err)>`, n
 
 **The keys** (`availability`, one computation read by `GetShortcuts` and `handleKeyMsg`, Rule 130; the code spells `keymap.New`, `keymap.Delete`,
 `keymap.Copy`). `N`: `cluster.CreateAvailability(prereq, engineDown.Text())`, and while nothing blocks, greyed with
-`ReasonCreateNotOffered` (OC-63a1 replaces that last line with the opening of the form). `D` and `Y`: `No cluster selected` with no row, else
+`ReasonCreateNotOffered` (OC-63a2 replaces that last line with the opening of the form); before the router has answered with a backend, `N` says `reasonDetecting` (`The cluster tool is still being detected`), since the form will need the capabilities of that answer. `D` and `Y`: `No cluster selected` with no row, else
 `Deleting a cluster is not available yet` and `Copying the KUBECONFIG export is not available yet` (OC-65 and OC-66 replace them). A refusal is
 the reason at level Warn and starts nothing. `.` sorts, `/` filters, `ctrl+r` refreshes, `esc` says nothing at this level.
 
@@ -366,13 +366,95 @@ keeps the rows keeps the nodes. A cluster that stays listed but has no node any 
 search, the title, the breadcrumb and the footer. The nodes table is the activity guard's `clusters/nodes`, resized while closed
 (`TestTheNodesTableIsSizedBeforeItIsOpened`), and `filterBar()` has a pointer receiver because the bar lives in the model.
 
+## Creating a cluster: the machinery (OC-63a1, DEVDESK-880)
+
+OC-63a is split in two. **63a1 (this section) is the machinery**: the registry kind, the lane, the chain that creates, the bilan and the guard.
+**63a2 is the gesture**: the form `N` opens, its Warn, the name checks. Until 63a2, `N` stays greyed and nothing in the application builds the
+value a creation is made of, so no creation can be started by a user. What a user can see changes in three places: `PROXY` joins the masked
+environment patterns, so the inspect of a container, an image, a volume and the layers hides `HTTPS_PROXY`, `NO_PROXY` and the like; `N` says
+`The cluster tool is still being detected` before the router has answered; and the `Type` column and the help of `:jobs` know `provision`. Every
+other part is tested by tests that build the value themselves.
+
+**One call site (guard G11a).** `Backend.Create` is called in one place, `runCreationCmd` (`internal/ui/clusters/create_run.go`), on a
+`confirmedCreation{backend, name, profile}`: a type of the package with unexported fields, so no other package (the router, the MCP server, a
+second view) can make one. Its one constructor outside tests will be `(*createForm).confirm` of 63a2 (guard G11b). The static half is
+`TestAClusterIsCreatedFromOneCallSite` (`internal/engineguard/cluster_create_guard_test.go`): any non-test `X.Create(a, b, c)` with three
+arguments where `X` is not an imported package must be in `createCallExceptions` (key = file + function, exact `Sites`, a reason); the four
+permanent entries are `runCreationCmd`, the two functions of `clustertest/conformance.go` and `(*Forge).CreateRepository` of go-github. Its limits
+are in `network.md` ("Guard G11"). No MCP tool creates a cluster; `jobs_list` and `jobs_get` only report a run of type `provision`.
+
+**The chain.** One creation is four steps and only the first runs in `Update`:
+
+1. `Model.startCreation` (Update) copies the profile (`Profile.Clone`), creates the context of the queue and returns `jobs.StartCancellable` of a run
+   `jobs.NewRun(KindProvision, ViewClusters, "", name, name.JobTarget())` (`cluster:<name>`, display `cluster '<name>'`): the item is **queued**.
+2. `waitForLaneCmd` waits on `operations.Acquire(queue)`; a wait that ends first (the run cancelled from `:jobs`, which can stop a run that has a
+   queued item) answers `ClusterCreatedMsg{Err: context.Canceled}`, which is the registry's `skipped`, and nothing is launched. A grant that
+   races a cancellation is given back. The router's `Work(contextName)` hands the stamped context to this step, and every `ClusterCreatedMsg`
+   carries it (`Context`): a view of another context (the views are rebuilt on a switch, but one may be held) shows nothing, reads nothing and
+   arms no cursor for a creation that is not its own.
+3. `ClusterCreateStartedMsg{creation, context, release}` is a `jobs.Reporter` (the item is `running`), a `jobs.Continuer` **and a `jobs.Abandoner`**.
+   Decision J7, **as amended by the review**: `routeWork` runs `Next()` whatever view is alive, but **only when `Apply` found the run and moved it**; when it
+   did not (the run was cancelled from `:jobs` between the end of `Acquire` and the arrival of this message, so `FindItem` no longer sees it), it calls
+   `Abandon()`, which gives the lane back and starts nothing. A cancelled creation therefore never runs, and a view destroyed by a context switch or a
+   saved configuration (`reinitializeViews`) never keeps the lane. `Next()` of a zero value, or with no `release`, starts nothing; with no backend it
+   gives the lane back.
+4. `runCreationCmd` does `defer release()`, computes the dedicated path (`os.UserHomeDir`, `cluster.KubeconfigPath`: never taken from a list), and
+   calls `Create` under `createContext()` (`createTimeout` = 15 min, a hypothesis to revisit after OC-68; the context is **independent of the
+   queue's**, so cancelling a started run cuts nothing, decision J5) with `Wait: cluster.DefaultWait` and no progress callback (OC-63c stays
+   blocked on OC-76a). The lane is released in the same goroutine, whatever happens; a panic in the backend is recovered into a
+   `ClassUnknown` failure (logged with its stack, redacted) so the lane and the item are never left behind. The outcome is
+   `ClusterCreatedMsg{Name, Err}`, a `jobs.Reporter`: done, skipped for a cancellation, failed with `Detail = cluster.UserMessage(err)`.
+
+Both messages have one `case` in `App.update` (`routeWork(command.ViewClusters, msg)`; a test reads the router's sources for it, because the
+router cannot build a `ClusterCreateStartedMsg`). A creation is **not** abandoned by `abandonBatches` (it cancels `lifecycle` runs only): the cluster
+exists on the engine, not in a context, and the run stays attached to the context it was started in.
+
+**The lane (`cluster.Lane`).** A first-come-first-served lock for the operations that change clusters: `Acquire(ctx) (release, error)`, a
+`release` that acts once (a stale second call cannot hand away a lane someone else holds), a waiter that gives up leaves the queue and a grant
+that races the end of its context is given back. Listing never takes it. The one instance is the package variable `operations` of
+`internal/ui/clusters`, so it outlives the views (one per process). A deletion (OC-65) will go through the same lane; the second creation waits
+`queued` in `:jobs`. Quitting DevDesk does not stop a tool already started (it is a child process that may finish alone, OC-64 handles it).
+
+**What the view says.** The view keeps the copy of the registry of `jobs.ChangedMsg` (`runs`, `failures`, `jobsContext`) and derives everything
+from it, with no timer:
+
+- the first column (`ClusterRow.activity`, set by `refreshActivity` and by `setRows` through `components.RowState` on the target
+  `Cluster.Ref.JobTarget()`, the kind `provision`, observed state `observedCluster`): a row that appears after the creation started is lit too.
+  `stateStyle` keeps `observedCluster` (the word `State` is the cluster's state);
+- the status line (`creationLine`), after the Error notice and before the selected row: `Creating cluster 'dev' — 1m12s` (the time counts from
+  `jobs.Item.RunningSince`, the registry's stamp of the first `running`, so the wait for the lane is not counted; `theme.CompactDuration`, which
+  `agentusageview.formatDuration` now calls), or `Waiting to create cluster 'dev' — another cluster operation runs first`, then ` · N more waiting`.
+  Only the current context's creations are shown; the name is drawn through `components.Printable` and cut at 40 cells; the dot makes
+  `WantsBlink` true. **No row is invented** for a cluster that is not listed yet. The selected row's own line is `components.DescribeRow`
+  (so `… : last provision failed — <sentence>` after a failure);
+- `beingCreated(name)`: queued or running, in **any** context, because a name is taken on the engine (63a2's form will refuse it with this).
+
+**One creation per name.** `startCreation` refuses a name already queued or running, decided in the same `Update` (`Model.inFlight`, copied on write,
+freed by the outcome) and from the registry copy for every context (`beingCreated`): no `StartMsg`, a Warn `Cluster 'dev' is already being created`.
+
+**The bilan (`handleCreated`).** A cancellation says nothing. A success is an Info `Cluster 'dev' is ready` (the `Y` hint arrives with OC-66) and
+the cursor goes onto the cluster when the list comes back (`selectAfterList`, once, armed only when the read really goes out). A failure is the Error
+`components.FailureEvent(KindProvision, 'cluster 'dev'', cluster.UserMessage(err))` (`Failed to provision cluster 'dev' — A port the cluster
+needs is already in use`), the cause going to the log as `ERROR [ui/clusters] create <name>: <cluster.LogText(err)>`, never `%v`. Both read the list
+again (a failed creation may leave a cluster behind); when `cluster.NodesMayRemain(err)` or the error wraps `context.DeadlineExceeded`, a second
+read follows `relistAfter` (`NodesMayAppearWithin`, 30 s) later through `clustersRelistMsg`, a `Cmd` on a timer of its own (the activity guard
+forbids `tea.Tick` in this package; a message that arrives while another view is on screen is lost and the next entry reads).
+
+**Related changes.** `jobs.KindProvision` (last of `Kinds()`, verb `Creating`, `Cancellable()` false, the D7 line says "until OC-64"; a run with a queued
+item is still `Stoppable`); `jobs.Item.RunningSince`; `jobs.Continuer`; `Name.JobTarget`/`JobDisplay`; `clustertest.Fake.HoldCreate`, `CreateCalls`
+and `Requests` (copies); `secretenv` masks `PROXY` (a node created behind an authenticated proxy carries its credentials in `Config.Env`, shown by
+the inspect of OC-13; `NO_PROXY` is masked too, on purpose; see `configuration.md`); the `Type` column of `:jobs` is 9 cells wide (`provision`) and its
+help lists every type of `jobs.Kinds()`; the description of the MCP field `kind` does too. Tests: `internal/ui/clusters/create_*_test.go`
+(`confirmedFor` builds the value in a `_test.go`; `useLane`, `useCreateContext`, `useHome`, `useNow`, `useRelistAfter`), `internal/app/cluster_create_routing_test.go`,
+`internal/cluster/lane_test.go`.
+
 ## Decisions to remember
 
-- **`jobs.Kind`.** OC-63a adds a kind `provision` (verb `Creating`), non-cancellable at first; OC-64 makes it cancellable with the
+- **`jobs.Kind`.** OC-63a1 added a kind `provision` (verb `Creating`), non-cancellable at first; OC-64 makes it cancellable with the
   compensating delete and updates the D7 table. A cluster deletion keeps `KindDelete`. Not done in OC-59a. The `:jobs` column that was
   titled `Kind` is titled `Type` since OC-62b (a homonym of the tool's name once a cluster has jobs), and `internal/ui/jobsview` is in guard
   G10; the identifier `jobs.Kind`, the constant `runColumnKind` and the wire name `kind` of the MCP tools did not change.
-- **One cluster operation at a time** is not enforced by the jobs registry; OC-63a adds a process-wide lane (`cluster.Lane`).
+- **One cluster operation at a time** is not enforced by the jobs registry: it is the process-wide lane (`cluster.Lane`, OC-63a1), held by `operations` of the Clusters view.
 - **A second backend** is a package, one line in `main.go` and one name in `Backends()`. The strict name rule becomes the strictest of
   the linked backends: changing it can invalidate existing profiles.
 - **`logredact`.** The redaction of a tool's line (`logredact.Line`, `logredact.URLs`) was extracted from `internal/docker` so that
@@ -551,7 +633,7 @@ environment the stub receives and in no argv, stdin, `Error()`, `UserMessage()` 
 prepared, a node can appear 7 to 10 s after the tool returned, with no `Deleted nodes:` line (probe section 10, end). The backend does not wait,
 does not read again and does not delete (that would be the compensation of OC-64): when a failure carries a `✗ Preparing nodes` line and no line
 that starts with `Deleted nodes:`, it sets `Error.NodesMayRemain`, and `cluster.NodesMayRemain(err)` reads the flag through the chain.
-`cluster.NodesMayAppearWithin` (30 s) is data for the caller, which reads the list again after that delay (OC-63a2, OC-64). The flag changes
+`cluster.NodesMayAppearWithin` (30 s) is data for the caller, which reads the list again after that delay (the Clusters view does since OC-63a1: `clustersRelistMsg`). The flag changes
 nothing the user reads. The only measured trigger (a name of 41 to 49 with two control planes) is refused upstream by `CheckNameLimit`: the
 flag is a net.
 
@@ -612,7 +694,7 @@ so `List` needed no change (`TestListShowsTheLoadBalancerAndItsAPIPort`), and `O
   want an IP family; `time.ParseDuration(d.String())` is tested, the tool parses a Go duration, `5s` was measured). A failure would be
   `ClassUnknown` with the words in the log.
 - **A creation does not serialize itself.** Two creations at once on Podman race for the shared network (`shared network race`); the one-at-a-time
-  rule is the caller's (`cluster.Lane`, OC-63a2).
+  rule is the caller's (`cluster.Lane`, OC-63a1).
 - **The names `List` returns are untrusted text** (`Cluster.Name`, `Node.Name`): the view draws them through `components.Printable`; only
   `Cluster.Ref` is a validated `Name`.
 - **The stream of the Podman preamble for `get clusters` is not measured**, so `parseClusterNames` drops its two lines and any line with a
@@ -620,7 +702,7 @@ so `List` needed no change (`TestListShowsTheLoadBalancerAndItsAPIPort`), and `O
 
 ## Still to come
 
-OC-76a (streamed reading of stderr: the `progress` callback of `Create` is never called until then, `stepsIn` is ready), OC-63a2 and OC-64
-(the read of the list after `NodesMayAppearWithin` when `NodesMayRemain` is set, the serialization and the compensation of a cancelled creation),
+OC-76a (streamed reading of stderr: the `progress` callback of `Create` is never called until then, `stepsIn` is ready), OC-63a2 (the form, the
+name checks and the Warn, guard G11b) and OC-64 (the compensation of a cancelled creation; the lane and the delayed read are done in OC-63a1),
 OC-60c (native file), OC-61b (the rest of the prerequisites: rootless delegation, ports, memory, to add to the same `Cmd`), OC-63
 to OC-67 (create, cancel, delete, kubeconfig), OC-70 (`Stopper`), OC-86 (the container list tells which containers are nodes).

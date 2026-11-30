@@ -347,8 +347,8 @@ func (m Model) GetHelpContent() help.Content {
 				Body: "A container inspect opens with the values of its sensitive environment variables " +
 					"(Config.Env, and under Podman the -e and --env options of Config.CreateCommand, which repeat " +
 					"them) hidden behind ********, a mask of the same length whatever the secret's. A " +
-					"variable is sensitive when its name contains TOKEN, SECRET, PASSWORD, KEY or CREDENTIAL, or " +
-					"matches a pattern of containers.sensitive_env; KEYBOARD_LAYOUT is hidden too, on purpose. " +
+					"variable is sensitive when its name contains TOKEN, SECRET, PASSWORD, KEY, CREDENTIAL or PROXY, or " +
+					"matches a pattern of containers.sensitive_env; KEYBOARD_LAYOUT and NO_PROXY are hidden too, on purpose. " +
 					"The footer says how many were hidden for a few seconds, and the header keeps the state and the count. The rule is by name only, so masking can miss secrets: " +
 					"a secret under an ordinary name is shown, and so are the command and the labels. m reveals " +
 					"the values and the header says Env revealed; m again hides them and drops the search, which " +

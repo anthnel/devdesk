@@ -93,11 +93,14 @@ func (a *App) containerProxyWarning(kind jobs.Kind) tea.Cmd {
 //
 // A message that reports on work nobody registered is still routed: the view
 // has its own reasons to see it, and Apply already returned false rather than
-// inventing a run for it.
+// inventing a run for it. A message that is also a jobs.Continuer has its next step run
+// here, whatever view is alive, once the registry moved its run (see continueWork).
 func (a *App) routeWork(target command.ViewType, msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmds []tea.Cmd
+	advanced := true
 	if reporter, ok := msg.(jobs.Reporter); ok {
-		if a.jobs.Apply(reporter.Transition()) {
+		advanced = a.jobs.Apply(reporter.Transition())
+		if advanced {
 			cmds = append(cmds, a.jobsChanged())
 		}
 	}
@@ -110,8 +113,27 @@ func (a *App) routeWork(target command.ViewType, msg tea.Msg) (tea.Model, tea.Cm
 			cmds = append(cmds, a.jobsChanged())
 		}
 	}
+	cmds = append(cmds, a.continueWork(msg, advanced))
 	_, cmd := a.routeToView(target, msg)
 	return a, tea.Batch(append(cmds, cmd)...)
+}
+
+// continueWork goes on with a jobs.Continuer, whatever view is alive: its next step runs only when the
+// registry moved the run. For a run that no longer matches (cancelled from `:jobs` while the message was
+// on its way) nothing starts, and a message that can be abandoned gives back what it holds, such as the
+// cluster lane.
+func (a *App) continueWork(msg tea.Msg, advanced bool) tea.Cmd {
+	continuer, ok := msg.(jobs.Continuer)
+	if !ok {
+		return nil
+	}
+	if advanced {
+		return continuer.Next()
+	}
+	if abandoner, ok := msg.(jobs.Abandoner); ok {
+		abandoner.Abandon()
+	}
+	return nil
 }
 
 // abandonBatches cancels the runs of an action on several containers when the views are

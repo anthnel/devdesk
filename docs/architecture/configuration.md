@@ -397,11 +397,14 @@ containers:
     - _dsn$            # anchored at the end
 ```
 
-- **Built-in patterns.** `TOKEN`, `SECRET`, `PASSWORD`, `KEY`, `CREDENTIAL`
+- **Built-in patterns.** `TOKEN`, `SECRET`, `PASSWORD`, `KEY`, `CREDENTIAL`, `PROXY`
   (`secretenv.DefaultPatterns()`), case-insensitive, found anywhere in the name.
   The list is blunt on purpose: a false positive hides a harmless value, a false
   negative shows a secret. **Accepted false positives:** `KEYBOARD_LAYOUT` and
-  `MONKEY_COUNT` are masked because they contain `KEY`.
+  `MONKEY_COUNT` are masked because they contain `KEY`. `PROXY` (OC-63a1,
+  DEVDESK-880) is there because a cluster node created behind an authenticated proxy
+  carries the credentials of the proxy URL in its `Config.Env`; `NO_PROXY` holds none
+  and is masked too, by name.
 - **Each entry is a Go regular expression** (`regexp` syntax), matched
   case-insensitively and searched in the name with no implicit anchoring; use
   `^` and `$` to narrow it. A name with no special character is therefore a

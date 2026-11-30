@@ -17,9 +17,11 @@ import (
 
 	"github.com/anthnel/devdesk/internal/cluster"
 	"github.com/anthnel/devdesk/internal/config"
+	"github.com/anthnel/devdesk/internal/jobs"
 	"github.com/anthnel/devdesk/internal/shared"
 	"github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/datatable"
+	"github.com/anthnel/devdesk/internal/ui/indicator"
 	"github.com/anthnel/devdesk/internal/ui/theme"
 )
 
@@ -32,6 +34,10 @@ type ClusterRow struct {
 	// read from this machine at list time and carries no authority: `Y` (OC-66) and `D` (OC-65) must
 	// never take it as an argument; they compute the path again and check it again when they act.
 	Kubeconfig string
+
+	// activity is what the first column shows: a creation of this cluster that runs or waits, a
+	// remembered failure of one, else what the tool says of it. refreshActivity sets it (Rule 125).
+	activity indicator.State
 }
 
 // level is what the view shows: the clusters, or the nodes of one of them.
@@ -71,6 +77,19 @@ type Model struct {
 	nodeTable datatable.Model[nodeRow]
 	footer    components.FooterMessage
 
+	// runs, failures and jobsContext are the copy of the registry the router last broadcast
+	// (jobs.ChangedMsg) and the context it was taken for.
+	runs        []jobs.Run
+	failures    []jobs.Failure
+	jobsContext string
+	// selectAfterList is the cluster whose creation succeeded: the cursor goes onto it when the next
+	// list arrives, once.
+	selectAfterList string
+	// inFlight holds the names whose creation was started by this view and has no outcome yet: a name
+	// is decided in the same Update that starts it, before the registry's broadcast says so. Copied on
+	// write, since a Model is copied by value.
+	inFlight map[string]bool
+
 	width, height int
 }
 
@@ -93,7 +112,7 @@ func New(_ *config.Config) Model {
 // the engine in use.
 func columns() []datatable.Column[ClusterRow] {
 	return []datatable.Column[ClusterRow]{
-		datatable.IndicatorColumn(observedCluster, restIcon, restStyle),
+		datatable.IndicatorColumn(func(r ClusterRow) indicator.State { return r.activity }, restIcon, restStyle),
 		{
 			Title: "Name", Sizing: datatable.SizingContent, MinWidth: 12, MaxWidth: 48, Flex: 2,
 			Cell:   func(r ClusterRow) string { return nameOf(r) },
