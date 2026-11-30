@@ -43,10 +43,11 @@ func TestDefaultClassification(t *testing.T) {
 	}
 }
 
-// The five default patterns are part of the contract: each one alone must
-// classify a name that carries no other pattern.
+// The default patterns are part of the contract: each one alone must
+// classify a name that carries no other pattern. PROXY joined the five in OC-63a1 (DEVDESK-880):
+// a node created behind an authenticated proxy carries its credentials in Config.Env.
 func TestDefaultPatterns(t *testing.T) {
-	want := []string{"TOKEN", "SECRET", "PASSWORD", "KEY", "CREDENTIAL"}
+	want := []string{"TOKEN", "SECRET", "PASSWORD", "KEY", "CREDENTIAL", "PROXY"}
 	got := DefaultPatterns()
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("DefaultPatterns() = %v, want %v", got, want)
