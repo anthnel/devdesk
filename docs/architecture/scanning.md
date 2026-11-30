@@ -1070,11 +1070,23 @@ wide (`sizeDetails`, called from `enter` and from `WindowSizeMsg`, so a resize
 while the detail is open is right too); `Padding(1)` takes one cell and one row
 on each side:
 
-| Terminal | Viewport rows | Text rows visible (after the top padding) | Text width |
+| Terminal | Viewport rows | Text rows visible (after the top padding) | Text width (capped at `maxColumnWidth`, 110) |
 |---|---|---|---|
 | 80x24 | 12 | 11 | 76 |
-| 120x40 | 28 | 27 | 116 |
-| 175x50 | 38 | 37 | 171 |
+| 120x40 | 28 | 27 | 110 |
+| 175x50 | 38 | 37 | 110 |
+
+**Painting (DEVDESK-976).** The text is capped at 110 cells, but the whole frame is painted with
+`ColorBackground`, width and height: a terminal wider than 114 columns used to show the terminal's own
+background to the right of the text, and a short finding left bare rows under it. Three pieces, all in
+`details.go`: `detailsViewportWidth()` (`max(W-2, 1)`) is read by `sizeDetails` and by
+`buildDetailsContent`; the content block (the "No finding selected" one included) carries
+`.Width(m.detailsViewportWidth())`, which in Lip Gloss v2 counts the padding, so the text keeps its
+`min(W-4, 110)` column without being wrapped again and every line spans the viewport; and
+`sizeDetails` sets `detailsViewport.Style` to a `ColorBackground` style, because `bubbles/viewport` pads the
+rows under a short content with bare spaces and runs its `Style` over them. `theme.BgWrap` would skip those
+empty rows, and completing the frame after `View()` is too late (the viewport has already cut it).
+`testutil.AssertPainted` checks the whole frame cell by cell (`details_paint_test.go`).
 
 **Order (DEVDESK-751, DEVDESK-753).** What to do comes before why. The header (severity, ID), the
 title on one line, a blank line, then the Fix block, `Change`, `Why`, `Output` and `Refs`. A

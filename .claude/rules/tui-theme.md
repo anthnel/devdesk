@@ -43,6 +43,8 @@ With `app.theme: auto` the OSC 11 query comes before the theme's background: `Vi
 `lipgloss.Place` → always use `WithWhitespaceStyle(lipgloss.NewStyle().Background(theme.ColorBackground))`
 (Lip Gloss v2 removed `WithWhitespaceBackground`).
 
+**A `bubbles/viewport` pads the rows under a short content with bare spaces (DEVDESK-976).** A viewport therefore needs both: its lines completed to its width with the background (a block styled `.Width(w).Background(ColorBackground)`, not `BgWrap`, which skips empty lines) and `viewport.Style = lipgloss.NewStyle().Background(theme.ColorBackground)` for the rows it adds itself. `testutil.AssertPainted` checks it.
+
 **Safety net, not a replacement (DEVDESK-209).** The router asks the terminal to
 use `ColorBackground` as its default background (`tea.View.BackgroundColor`). The
 helpers above stay mandatory: the native background is absent in 16-colour

@@ -539,6 +539,8 @@ hand-built key, a `colorprofile` import outside `internal/app/profile_test.go` a
 a paste reaches the focused field, newlines become spaces in single-line fields,
 and no key action fires (Rule 111).
 
+**Painted frames (DEVDESK-976).** A test that says a view paints its whole frame calls `testutil.AssertPainted(t, frame, width, height, bg)` (`internal/ui/testutil/cells.go`): exactly `height` rows of `width` cells, each carrying the background `bg`, failing with the positions of the first bare cells (`details_paint_test.go` for the `:sec` detail).
+
 **Space and key API (DEVDESK-200).** Production code matches the space key as
 `keymap.Space`, never `" "`/`"space"`, and reads keys through `String()` only
 (no `.Runes`, `.Alt`, `.Paste`, `tea.KeyType` or `tea.Key<Name>`). Update

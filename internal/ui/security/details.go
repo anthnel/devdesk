@@ -75,13 +75,21 @@ func (m Model) handleDetailsOpenReference() (tea.Model, tea.Cmd) {
 	}
 }
 
-// sizeDetails gives the details viewport the room the router leaves it: the
-// view's width less the two border cells the viewport frame takes, so a line
-// never reaches under the right border. The padding takes one more cell on each
-// side, which is the text width (detailsTextWidth).
+// detailsViewportWidth is the width of the details viewport: the view's width
+// less the two border cells the viewport frame takes, so a line never reaches
+// under the right border. The content block is given the same width
+// (buildDetailsContent) so every line of it is painted to the border.
+func (m Model) detailsViewportWidth() int { return max(m.width-2, 1) }
+
+// sizeDetails gives the details viewport the room the router leaves it. The
+// padding takes one more cell on each side, which is the text width
+// (detailsTextWidth). The viewport's own style paints the rows a short detail
+// leaves empty under its content (DEVDESK-976): bubbles pads those with bare
+// spaces otherwise.
 func (m *Model) sizeDetails() {
-	m.detailsViewport.SetWidth(max(m.width-2, 1))
+	m.detailsViewport.SetWidth(m.detailsViewportWidth())
 	m.detailsViewport.SetHeight(m.height)
+	m.detailsViewport.Style = lipgloss.NewStyle().Background(theme.ColorBackground)
 }
 
 // detailsTextWidth is how many cells a line of the detail text may span: one
@@ -110,7 +118,11 @@ func (m Model) targetOnDisk() bool {
 // it has something to say, and sections are joined by exactly one blank line.
 func (m Model) buildDetailsContent() string {
 	if m.selectedFinding == nil {
-		return theme.Bg("No finding selected")
+		return lipgloss.NewStyle().
+			Padding(1).
+			Width(m.detailsViewportWidth()).
+			Background(theme.ColorBackground).
+			Render("No finding selected")
 	}
 
 	f := *m.selectedFinding
@@ -130,8 +142,12 @@ func (m Model) buildDetailsContent() string {
 		}
 	}
 
+	// Width counts the padding in Lip Gloss v2: the text keeps its column of
+	// detailsTextWidth and the block spans the viewport, painted to the border
+	// (DEVDESK-976).
 	return lipgloss.NewStyle().
 		Padding(1).
+		Width(m.detailsViewportWidth()).
 		Background(theme.ColorBackground).
 		Render(strings.Join(sections, "\n\n"))
 }

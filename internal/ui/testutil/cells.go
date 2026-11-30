@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image/color"
 	"strings"
+	"testing"
 	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
@@ -122,6 +123,64 @@ func BareCells(frame string) []Pos {
 		}
 	}
 	return out
+}
+
+// maxPaintedReports caps how many positions AssertPainted names in a failure.
+const maxPaintedReports = 8
+
+// AssertPainted fails the test unless frame is exactly height rows of width
+// cells, every one of them drawn on the background bg (a "#rrggbb" name, as
+// Cells reports it). It is the check of Rule 115 made on a whole frame: a row
+// that is too short, a row too many or too few, and a cell on the terminal's own
+// background (bare) or on another one are all failures. bg comes from the
+// caller, so this package does not import the theme. A failure lists at most
+// eight positions, each with the stripped text of its row (DEVDESK-976). A
+// height of 0 can never pass: an empty frame decodes to one empty row, which is
+// a row too many.
+func AssertPainted(t testing.TB, frame string, width, height int, bg string) {
+	t.Helper()
+	rows := Cells(frame)
+	// A frame that ends in a newline has one empty row after it: it is a row
+	// too many, and is reported as such.
+	if len(rows) != height {
+		t.Errorf("frame has %d rows, want %d", len(rows), height)
+	}
+	plain := strings.Split(ansi.Strip(frame), "\n")
+	text := func(r int) string {
+		if r < len(plain) {
+			return plain[r]
+		}
+		return ""
+	}
+	reported := 0
+	report := func(format string, args ...any) {
+		if reported < maxPaintedReports {
+			t.Errorf(format, args...)
+		}
+		reported++
+	}
+	for r, row := range rows {
+		if len(row) != width {
+			report("row %d is %d cells wide, want %d: %q", r, len(row), width, text(r))
+		}
+		for c, cell := range row {
+			if cell.BG != bg {
+				report("cell (row %d, col %d) has background %q, want %q: %q", r, c, bgName(cell.BG), bg, text(r))
+				break // one report per row: the rest of the row is the same defect
+			}
+		}
+	}
+	if reported > maxPaintedReports {
+		t.Errorf("... and %d more defects", reported-maxPaintedReports)
+	}
+}
+
+// bgName names a background for a failure: the terminal's default is "bare".
+func bgName(bg string) string {
+	if bg == DefaultColor {
+		return "bare"
+	}
+	return bg
 }
 
 // isSGR reports whether seq, just decoded into p, is a plain CSI ... m.
