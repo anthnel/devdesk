@@ -220,7 +220,16 @@ type FrameMsg struct {
 
 // Continuer is implemented by a message whose work goes on in a next command. The router runs Next
 // from routeWork whatever view is alive, so work that holds a resource (the cluster lane) never
-// depends on a view that a context switch may have destroyed.
+// depends on a view that a context switch may have destroyed. It runs it only when the registry
+// found the run and moved it: work for a run that was cancelled in the meantime must not go on.
 type Continuer interface {
 	Next() tea.Cmd
+}
+
+// Abandoner is the optional counterpart of Continuer: the router calls Abandon, instead of running
+// Next, when the registry did not advance the run (it was cancelled between the moment the message
+// was built and the moment it arrived). Abandon gives back what the step holds. It runs in Update, so
+// it must not block.
+type Abandoner interface {
+	Abandon()
 }

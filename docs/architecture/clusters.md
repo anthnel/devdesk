@@ -370,8 +370,10 @@ search, the title, the breadcrumb and the footer. The nodes table is the activit
 
 OC-63a is split in two. **63a1 (this section) is the machinery**: the registry kind, the lane, the chain that creates, the bilan and the guard.
 **63a2 is the gesture**: the form `N` opens, its Warn, the name checks. Until 63a2, `N` stays greyed and nothing in the application builds the
-value a creation is made of, so this PR changes nothing the user can see but the type `provision` in the help of `:jobs`; every part of it is
-tested by tests that build that value themselves.
+value a creation is made of, so no creation can be started by a user. What a user can see changes in three places: `PROXY` joins the masked
+environment patterns, so the inspect of a container, an image, a volume and the layers hides `HTTPS_PROXY`, `NO_PROXY` and the like; `N` says
+`The cluster tool is still being detected` before the router has answered; and the `Type` column and the help of `:jobs` know `provision`. Every
+other part is tested by tests that build the value themselves.
 
 **One call site (guard G11a).** `Backend.Create` is called in one place, `runCreationCmd` (`internal/ui/clusters/create_run.go`), on a
 `confirmedCreation{backend, name, profile}`: a type of the package with unexported fields, so no other package (the router, the MCP server, a
@@ -387,10 +389,15 @@ are in `network.md` ("Guard G11"). No MCP tool creates a cluster; `jobs_list` an
    `jobs.NewRun(KindProvision, ViewClusters, "", name, name.JobTarget())` (`cluster:<name>`, display `cluster '<name>'`): the item is **queued**.
 2. `waitForLaneCmd` waits on `operations.Acquire(queue)`; a wait that ends first (the run cancelled from `:jobs`, which can stop a run that has a
    queued item) answers `ClusterCreatedMsg{Err: context.Canceled}`, which is the registry's `skipped`, and nothing is launched. A grant that
-   races a cancellation is given back.
-3. `ClusterCreateStartedMsg{creation, release}` is a `jobs.Reporter` (the item is `running`) **and a `jobs.Continuer`**: the router's `routeWork`
-   runs `Next()` whatever view is alive and even when no run matched. A view destroyed by a context switch or a saved configuration
-   (`reinitializeViews`) therefore never keeps the lane.
+   races a cancellation is given back. The router's `Work(contextName)` hands the stamped context to this step, and every `ClusterCreatedMsg`
+   carries it (`Context`): a view of another context (the views are rebuilt on a switch, but one may be held) shows nothing, reads nothing and
+   arms no cursor for a creation that is not its own.
+3. `ClusterCreateStartedMsg{creation, context, release}` is a `jobs.Reporter` (the item is `running`), a `jobs.Continuer` **and a `jobs.Abandoner`**.
+   Decision J7, **as amended by the review**: `routeWork` runs `Next()` whatever view is alive, but **only when `Apply` found the run and moved it**; when it
+   did not (the run was cancelled from `:jobs` between the end of `Acquire` and the arrival of this message, so `FindItem` no longer sees it), it calls
+   `Abandon()`, which gives the lane back and starts nothing. A cancelled creation therefore never runs, and a view destroyed by a context switch or a
+   saved configuration (`reinitializeViews`) never keeps the lane. `Next()` of a zero value, or with no `release`, starts nothing; with no backend it
+   gives the lane back.
 4. `runCreationCmd` does `defer release()`, computes the dedicated path (`os.UserHomeDir`, `cluster.KubeconfigPath`: never taken from a list), and
    calls `Create` under `createContext()` (`createTimeout` = 15 min, a hypothesis to revisit after OC-68; the context is **independent of the
    queue's**, so cancelling a started run cuts nothing, decision J5) with `Wait: cluster.DefaultWait` and no progress callback (OC-63c stays
@@ -422,8 +429,11 @@ from it, with no timer:
   (so `… : last provision failed — <sentence>` after a failure);
 - `beingCreated(name)`: queued or running, in **any** context, because a name is taken on the engine (63a2's form will refuse it with this).
 
+**One creation per name.** `startCreation` refuses a name already queued or running, decided in the same `Update` (`Model.inFlight`, copied on write,
+freed by the outcome) and from the registry copy for every context (`beingCreated`): no `StartMsg`, a Warn `Cluster 'dev' is already being created`.
+
 **The bilan (`handleCreated`).** A cancellation says nothing. A success is an Info `Cluster 'dev' is ready` (the `Y` hint arrives with OC-66) and
-the cursor goes onto the cluster when the list comes back (`selectAfterList`, once). A failure is the Error
+the cursor goes onto the cluster when the list comes back (`selectAfterList`, once, armed only when the read really goes out). A failure is the Error
 `components.FailureEvent(KindProvision, 'cluster 'dev'', cluster.UserMessage(err))` (`Failed to provision cluster 'dev' — A port the cluster
 needs is already in use`), the cause going to the log as `ERROR [ui/clusters] create <name>: <cluster.LogText(err)>`, never `%v`. Both read the list
 again (a failed creation may leave a cluster behind); when `cluster.NodesMayRemain(err)` or the error wraps `context.DeadlineExceeded`, a second

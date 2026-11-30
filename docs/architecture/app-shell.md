@@ -1440,8 +1440,8 @@ Images table reads `Failures` too (scan and pull kinds).
 
 ### A message with a next step: `jobs.Continuer` (OC-63a1)
 
-`jobs.Continuer` (`Next() tea.Cmd`) is the third interface of this family, next to `Reporter` and `Sealer`. `routeWork` applies the `Reporter`'s transition, then **always**
-adds `Next()` to the commands it returns (even when `Apply` found no run), then routes the message to its view if that view exists. It exists for work that holds a resource
+`jobs.Continuer` (`Next() tea.Cmd`) is the third interface of this family, next to `Reporter` and `Sealer`; `jobs.Abandoner` is its optional counterpart. `routeWork` applies the `Reporter`'s transition, then
+adds `Next()` to the commands it returns **only when `Apply` found the run and moved it**; otherwise, when the message also implements the optional `jobs.Abandoner` (`Abandon()`, non-blocking), it calls `Abandon()` to give back what the step would have owned (a run cancelled from `:jobs` while the message was on its way must not create); then it routes the message to its view if that view exists. It exists for work that holds a resource
 no view may keep: the cluster lane is taken by one `Cmd`, and the `Cmd` that uses it and gives it back must run whether or not the view that started it survived a context
 switch or a saved configuration (`reinitializeViews` destroys every view but the current one). Only `clusters.ClusterCreateStartedMsg` is one today.
 

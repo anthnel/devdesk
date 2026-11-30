@@ -85,6 +85,10 @@ type Model struct {
 	// selectAfterList is the cluster whose creation succeeded: the cursor goes onto it when the next
 	// list arrives, once.
 	selectAfterList string
+	// inFlight holds the names whose creation was started by this view and has no outcome yet: a name
+	// is decided in the same Update that starts it, before the registry's broadcast says so. Copied on
+	// write, since a Model is copied by value.
+	inFlight map[string]bool
 
 	width, height int
 }

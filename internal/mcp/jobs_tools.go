@@ -22,8 +22,10 @@ import (
 // is in this process, and reading it from a tool handler's goroutine would be
 // the data race Rule 110 exists to forbid.
 //
-// There is no `jobs_cancel` yet. Cancelling is an action, and §3.61's action
-// tier comes with the rest of it; what is here is the reading half.
+// Cancelling is an action and lives in action_tools.go (`jobs_cancel`); what is
+// here is the reading half. A `provision` run that has already started is not
+// cut by the registry (D7, until OC-64), so `jobs_cancel` on it marks the run
+// cancelled while the creation goes on (J5; OC-64 compensates).
 
 type jobItemOut struct {
 	Target  string `json:"target" jsonschema:"the repository path, image reference or group path this item is about"`

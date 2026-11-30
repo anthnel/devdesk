@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"runtime/debug"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/anthnel/devdesk/internal/command"
 	"github.com/anthnel/devdesk/internal/jobs"
 	"github.com/anthnel/devdesk/internal/logredact"
+	"github.com/anthnel/devdesk/internal/ui/components"
 )
 
 // The creation chain (OC-63a1, DEVDESK-880). One creation is four steps, and only the first runs in
@@ -57,17 +59,39 @@ var (
 // startCreation registers a queued provision and hands its work to the router. It runs in Update, so
 // it creates the context of the queue and starts nothing: the lane is taken, and the tool started,
 // by the Cmds of the chain. The profile is copied, so nothing the Cmds hold is shared with the model.
+//
+// One creation per name: a name already queued or running, here or in the registry (every context: the
+// cluster lives on the engine), is refused at Warn and registers nothing. The decision is made in this
+// Update, so a second confirmation that comes before the registry's broadcast is refused too; the name
+// is freed by the outcome (handleCreated).
 func (m Model) startCreation(c confirmedCreation) (tea.Model, tea.Cmd) {
+	name := c.name.String()
+	if m.inFlight[name] || m.beingCreated(name) {
+		return m, m.footer.Warn("Cluster '" + components.Printable(name) + "' is already being created")
+	}
+	m.inFlight = maps.Clone(m.inFlight)
+	if m.inFlight == nil {
+		m.inFlight = map[string]bool{}
+	}
+	m.inFlight[name] = true
+
 	c.profile = c.profile.Clone()
 	queue, cancel := context.WithCancel(context.Background())
-	run := jobs.NewRun(jobs.KindProvision, command.ViewClusters, "", c.name.String(), c.name.JobTarget()).
+	run := jobs.NewRun(jobs.KindProvision, command.ViewClusters, "", name, c.name.JobTarget()).
 		WithDisplay(c.name.JobTarget(), c.name.JobDisplay())
-	return m, jobs.StartCancellable(run, waitForLaneCmd(queue, c), cancel)
+	start := jobs.StartMsg{
+		Run:    run,
+		Work:   func(contextName string) tea.Cmd { return waitForLaneCmd(queue, contextName, c) },
+		Cancel: cancel,
+	}
+	return m, func() tea.Msg { return start }
 }
 
 // waitForLaneCmd waits for the lane until ctx ends. A wait that ends first answers with the
-// cancellation and takes nothing. The lane is read here, before the Cmd runs.
-func waitForLaneCmd(ctx context.Context, c confirmedCreation) tea.Cmd {
+// cancellation and takes nothing. The lane is read here, before the Cmd runs. contextName is the
+// context the router stamped the run with: the outcome carries it, so a view of another context can
+// tell the creation is not its own.
+func waitForLaneCmd(ctx context.Context, contextName string, c confirmedCreation) tea.Cmd {
 	lane := operations
 	return func() tea.Msg {
 		release, err := lane.Acquire(ctx)
@@ -78,9 +102,9 @@ func waitForLaneCmd(ctx context.Context, c confirmedCreation) tea.Cmd {
 			}
 		}
 		if err != nil {
-			return ClusterCreatedMsg{Name: c.name, Err: err}
+			return ClusterCreatedMsg{Name: c.name, Context: contextName, Err: err}
 		}
-		return ClusterCreateStartedMsg{creation: c, release: release}
+		return ClusterCreateStartedMsg{creation: c, context: contextName, release: release}
 	}
 }
 
@@ -88,6 +112,7 @@ func waitForLaneCmd(ctx context.Context, c confirmedCreation) tea.Cmd {
 // item is running) and a jobs.Continuer: the router runs Next, which owns the lane from here on.
 type ClusterCreateStartedMsg struct {
 	creation confirmedCreation
+	context  string
 	release  func()
 }
 
@@ -96,14 +121,34 @@ func (m ClusterCreateStartedMsg) Transition() jobs.Transition {
 	return jobs.Transition{Kind: jobs.KindProvision, Target: m.creation.name.JobTarget(), State: jobs.ItemRunning}
 }
 
-// Next is the creation itself.
-func (m ClusterCreateStartedMsg) Next() tea.Cmd { return runCreationCmd(m.creation, m.release) }
+// Next is the creation itself. The router runs it only for a run it moved to running. A message with
+// no lane to give back starts nothing; one with no backend gives the lane back and starts nothing.
+func (m ClusterCreateStartedMsg) Next() tea.Cmd {
+	if m.release == nil {
+		return nil
+	}
+	if m.creation.backend == nil {
+		m.release()
+		return nil
+	}
+	return runCreationCmd(m.creation, m.context, m.release)
+}
+
+// Abandon gives the lane back without creating anything: the router calls it when the run was
+// cancelled from `:jobs` while this message was on its way. It never blocks and is safe on a zero value.
+func (m ClusterCreateStartedMsg) Abandon() {
+	if m.release != nil {
+		m.release()
+	}
+}
 
 // ClusterCreatedMsg is the outcome of one creation: Err is nil for a cluster that was created, a
-// cancellation for one that never started, anything else for a failure.
+// cancellation for one that never started, anything else for a failure. Context is the DevDesk
+// context the creation was started in: a view of another context shows and reads nothing for it.
 type ClusterCreatedMsg struct {
-	Name cluster.Name
-	Err  error
+	Name    cluster.Name
+	Context string
+	Err     error
 }
 
 // Transition is done, skipped (cancelled while it waited for the lane) or failed with the fixed
@@ -125,37 +170,37 @@ func (m ClusterCreatedMsg) Transition() jobs.Transition {
 // kubeconfig path is computed here from the home directory, never taken from a list. The Cmd reads
 // copies and touches no model (Rule 110). This is the one call of Backend.Create in the application
 // (guard G11a).
-func runCreationCmd(c confirmedCreation, release func()) tea.Cmd {
+func runCreationCmd(c confirmedCreation, contextName string, release func()) tea.Cmd {
 	home, newContext := userHomeDir, createContext
 	return func() (msg tea.Msg) {
 		defer release()
-		defer recoverCreation(c.name, &msg)
+		defer recoverCreation(c.name, contextName, &msg)
 		dir, err := home()
 		var kubeconfig string
 		if err == nil {
 			kubeconfig, err = cluster.KubeconfigPath(dir, c.name)
 		}
 		if err != nil {
-			return ClusterCreatedMsg{Name: c.name, Err: cluster.NewError(cluster.ClassUnknown, cluster.OpCreate, c.name,
-				"the home directory cannot be found", err)}
+			return ClusterCreatedMsg{Name: c.name, Context: contextName, Err: cluster.NewError(cluster.ClassUnknown,
+				cluster.OpCreate, c.name, "the home directory cannot be found", err)}
 		}
 		ctx, cancel := newContext()
 		defer cancel()
 		req := cluster.Request{Name: c.name, Profile: c.profile, Kubeconfig: kubeconfig, Wait: cluster.DefaultWait}
-		return ClusterCreatedMsg{Name: c.name, Err: c.backend.Create(ctx, req, nil)}
+		return ClusterCreatedMsg{Name: c.name, Context: contextName, Err: c.backend.Create(ctx, req, nil)}
 	}
 }
 
 // recoverCreation turns a panic of the backend into a failed creation, so the lane (released by the
 // caller's defer) and the item of the registry are never left behind by a bug.
-func recoverCreation(name cluster.Name, msg *tea.Msg) {
+func recoverCreation(name cluster.Name, contextName string, msg *tea.Msg) {
 	r := recover()
 	if r == nil {
 		return
 	}
 	log.Printf("ERROR [ui/clusters] create %s: panic: %s\n%s", name, logredact.Line(fmt.Sprint(r)), debug.Stack())
-	*msg = ClusterCreatedMsg{Name: name, Err: cluster.NewError(cluster.ClassUnknown, cluster.OpCreate, name,
-		"the creation stopped unexpectedly", nil)}
+	*msg = ClusterCreatedMsg{Name: name, Context: contextName, Err: cluster.NewError(cluster.ClassUnknown,
+		cluster.OpCreate, name, "the creation stopped unexpectedly", nil)}
 }
 
 // clustersRelistMsg is the delayed read that follows a failed creation (nodes may still appear).

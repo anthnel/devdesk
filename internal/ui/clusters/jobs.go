@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -130,19 +131,22 @@ func (m Model) creationLine() (components.Status, bool) {
 	return components.Status{Text: text, Activity: true}, true
 }
 
-// handleCreated is the bilan of a creation. A cancellation says nothing (the creation never started,
-// `:jobs` says so). A success says the cluster is ready and moves the cursor onto it once the list
-// comes back; a failure says the fixed sentence of its class and logs the cause. Either way the list is
-// read again, since a failed creation may leave a cluster behind, and again later when nodes may still
-// appear.
+// handleCreated is the bilan of a creation. The name is free again whatever the outcome. A creation of
+// another context says nothing here (its own context's view does) and reads nothing. A cancellation says
+// nothing (the creation never started, `:jobs` says so). A success says the cluster is ready and, when the
+// list is read again, moves the cursor onto it once the list comes back; a failure says the fixed
+// sentence of its class and logs the cause. Either way the list is read again, since a failed creation
+// may leave a cluster behind, and again later when nodes may still appear.
 func (m Model) handleCreated(msg ClusterCreatedMsg) (tea.Model, tea.Cmd) {
-	if isCancelled(msg.Err) {
+	if m.inFlight[msg.Name.String()] {
+		m.inFlight = maps.Clone(m.inFlight)
+		delete(m.inFlight, msg.Name.String())
+	}
+	if isCancelled(msg.Err) || msg.Context != m.jobsContext {
 		return m, nil
 	}
-	var notice tea.Cmd
-	var later tea.Cmd
+	var notice, later tea.Cmd
 	if msg.Err == nil {
-		m.selectAfterList = msg.Name.String()
 		notice = m.footer.Info("Cluster '" + msg.Name.String() + "' is ready")
 	} else {
 		log.Printf("ERROR [ui/clusters] create %s: %s", msg.Name, cluster.LogText(msg.Err))
@@ -152,6 +156,9 @@ func (m Model) handleCreated(msg ClusterCreatedMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 	read := m.startList()
+	if read != nil && msg.Err == nil {
+		m.selectAfterList = msg.Name.String()
+	}
 	return m, tea.Batch(notice, read, later)
 }
 

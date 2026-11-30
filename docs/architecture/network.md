@@ -1256,7 +1256,9 @@ where `X` is not the name of an imported package (the shape of `Backend.Create(c
 (`internal/ui/clusters/create_run.go`, the one call), `checkEndedContexts` and `checkInvalidRequest` (`clustertest/conformance.go`, imported by tests only) and
 `(*Forge).CreateRepository` (go-github, three arguments by coincidence). The other half is the type system: `confirmedCreation` is unexported with no
 exported field (guard G11b, 63a2, will allow one literal, in `(*createForm).confirm`). Limits: a call through a function value (`f := b.Create`), through
-an interface of another method name, a dot import or reflection is not seen; a `confirmedCreation` built by `var c confirmedCreation` and filled field
+an interface of another method name, a dot import or reflection is not seen; a local variable or a parameter named like an import of the same file
+(`fsbrowse := b; fsbrowse.Create(a, b, c)`) is taken for a package; a method expression (`Backend.Create(b, ctx, req, nil)`, four arguments) is not seen; the `Create(ctx, a, b)`
+of another interface with three arguments is reported (add it to `createCallExceptions`); a `confirmedCreation` built by `var c confirmedCreation` and filled field
 by field is for the review. See `clusters.md`, "Creating a cluster: the machinery".
 
 **Guard G6, a process is stopped by its context and by nothing else (OC-59b1, DEVDESK-970, criterion 4).** The cluster tool runs for
