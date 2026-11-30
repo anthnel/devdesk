@@ -3,6 +3,7 @@ package kind
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/anthnel/devdesk/internal/cluster"
@@ -267,5 +268,78 @@ func TestCheckSameEngineKeepsItsReasonInTheLog(t *testing.T) {
 	}
 	if toolWord.MatchString(classified.Error()) || toolWord.MatchString(classified.UserMessage()) {
 		t.Errorf("Error() %q or the sentence names the tool", classified.Error())
+	}
+}
+
+// ── OC-59b2: every inherited KIND_* variable is dropped (finding of the security review of 59b1) ──
+//
+// The tool reads more than the provider from its environment: KIND_CLUSTER_NAME names the cluster
+// a command without --name acts on, KIND_EXPERIMENTAL_DOCKER_NETWORK and
+// KIND_EXPERIMENTAL_PODMAN_NETWORK pick the network a node joins. A variable of the user's shell
+// must not change what DevDesk's own argv means, so childEnviron drops EVERY name that starts
+// with `KIND_` (exact case: variables are case-sensitive on Linux) except
+// KIND_EXPERIMENTAL_PROVIDER, which it writes itself from the engine in use.
+
+func TestChildEnvironDropsEveryInheritedKindVariable(t *testing.T) {
+	base := []string{
+		"KIND_CLUSTER_NAME=other",
+		"KIND_EXPERIMENTAL_DOCKER_NETWORK=somewhere",
+		"KIND_EXPERIMENTAL_PODMAN_NETWORK=elsewhere",
+		"KIND_EXPERIMENTAL_PROVIDER=nerdctl",
+		"KIND_ANYTHING_ELSE=1",
+		"KIND_=empty-suffix",
+		"KIND_NO_VALUE", // an entry with no "=": still a KIND_ name
+		"PATH=/p",
+		"HOME=/h",
+		"KIND=exact-word-is-not-a-prefix",
+		"KINDLE=a-longer-word",
+		"kind_lower=lower-case-is-another-name",
+		"XKIND_THING=prefixed",
+		"MY_KIND_VAR=inside",
+	}
+	for _, eng := range engine.Names() {
+		t.Run(eng, func(t *testing.T) {
+			env := childEnviron(slices.Clone(base), eng, netproxy.Forward{})
+
+			for _, kv := range env {
+				name, _, _ := strings.Cut(kv, "=")
+				if strings.HasPrefix(name, "KIND_") && name != providerVariable {
+					t.Errorf("%q is in the environment of the tool: an inherited KIND_ variable must be dropped", kv)
+				}
+			}
+			if n := envCount(env, providerVariable); n != 1 {
+				t.Errorf("%d entries named %s, want exactly one", n, providerVariable)
+			}
+			if v, _ := envValue(env, providerVariable); v != eng {
+				t.Errorf("%s = %q, want %q (the engine in use, never the inherited value)", providerVariable, v, eng)
+			}
+			for _, kept := range []string{
+				"PATH=/p", "HOME=/h", "KIND=exact-word-is-not-a-prefix", "KINDLE=a-longer-word",
+				"kind_lower=lower-case-is-another-name", "XKIND_THING=prefixed", "MY_KIND_VAR=inside",
+			} {
+				if !slices.Contains(env, kept) {
+					t.Errorf("%q was dropped: only names that start with the exact prefix KIND_ go", kept)
+				}
+			}
+		})
+	}
+}
+
+// The provider is still written once, last, when the base holds none or several.
+func TestChildEnvironWritesTheProviderOnceWhateverTheBaseHolds(t *testing.T) {
+	for name, base := range map[string][]string{
+		"none":    {"PATH=/p"},
+		"one":     {"KIND_EXPERIMENTAL_PROVIDER=podman", "PATH=/p"},
+		"several": {"KIND_EXPERIMENTAL_PROVIDER=a", "PATH=/p", "KIND_EXPERIMENTAL_PROVIDER=b"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := childEnviron(base, engine.Docker, netproxy.Forward{})
+			if n := envCount(env, providerVariable); n != 1 {
+				t.Fatalf("%d entries named %s, want exactly one", n, providerVariable)
+			}
+			if v, _ := envValue(env, providerVariable); v != engine.Docker {
+				t.Errorf("%s = %q, want docker", providerVariable, v)
+			}
+		})
 	}
 }

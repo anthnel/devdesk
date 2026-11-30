@@ -70,14 +70,17 @@ func TestCapabilities(t *testing.T) {
 			}
 		}
 
-		wantOps := []cluster.Operation{cluster.OpDetect, cluster.OpList}
+		wantOps := []cluster.Operation{cluster.OpDetect, cluster.OpList, cluster.OpDelete}
 		if got := slices.Sorted(slices.Values(caps.Operations)); !slices.Equal(got, slices.Sorted(slices.Values(wantOps))) {
-			t.Errorf("Operations = %q, want %q: this PR reads, 59b2 deletes, 59b3 creates", caps.Operations, wantOps)
+			t.Errorf("Operations = %q, want %q: 59b1 reads, 59b2 deletes, 59b3 creates", caps.Operations, wantOps)
 		}
-		for _, op := range []cluster.Operation{cluster.OpCreate, cluster.OpDelete, cluster.OpStop, cluster.OpStart} {
+		for _, op := range []cluster.Operation{cluster.OpCreate, cluster.OpStop, cluster.OpStart} {
 			if caps.Supports(op) {
 				t.Errorf("the backend claims to support %s, which it does not offer yet", op)
 			}
+		}
+		if !caps.Supports(cluster.OpDelete) {
+			t.Error("the backend does not declare the delete it offers since OC-59b2: a view would grey D")
 		}
 
 		n, n1 := versionsOf(t)

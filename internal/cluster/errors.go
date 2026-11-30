@@ -24,6 +24,11 @@ const (
 	// ClassEngineNotSupported: the configured engine is a path the tool cannot be
 	// pointed at (OC-59b1). New classes go after ClassTimeout: values are stable.
 	ClassEngineNotSupported
+
+	// ClassKubeconfigUnsafe: the dedicated kubeconfig of a cluster, or the directory it lives
+	// in, is not a private file of the user (a link, a directory, another mode or owner), so
+	// the backend left it untouched (OC-59b2).
+	ClassKubeconfigUnsafe
 )
 
 // String is the log words of the class, never the tool's name.
@@ -45,6 +50,8 @@ func (c Class) String() string {
 		return "timeout"
 	case ClassEngineNotSupported:
 		return "engine not supported"
+	case ClassKubeconfigUnsafe:
+		return "kubeconfig unsafe"
 	}
 	return "unknown"
 }
@@ -60,6 +67,7 @@ var (
 	ErrTimeout            = errors.New("cluster not ready in time")
 
 	ErrEngineNotSupported = errors.New("cluster engine not supported")
+	ErrKubeconfigUnsafe   = errors.New("cluster kubeconfig is not a private file")
 )
 
 // sentinels maps a class to its errors.Is target.
@@ -72,6 +80,7 @@ var sentinels = map[Class]error{
 	ClassImagePull:          ErrImagePull,
 	ClassTimeout:            ErrTimeout,
 	ClassEngineNotSupported: ErrEngineNotSupported,
+	ClassKubeconfigUnsafe:   ErrKubeconfigUnsafe,
 }
 
 // UI sentences, US English, fixed.
@@ -94,11 +103,24 @@ const (
 	// msgNameTakenAnonymous says the same as NameTakenMessage for an error that
 	// carries no name.
 	msgNameTakenAnonymous = "A cluster with this name already exists"
+
+	// msgKubeconfigUnsafeAnonymous says the same as KubeconfigUnsafeMessage for an error
+	// that carries no name.
+	msgKubeconfigUnsafeAnonymous = "The kubeconfig file of the cluster is not a private file of yours — DevDesk left it untouched"
 )
 
 // NameTakenMessage is the sentence for a name already in use.
 func NameTakenMessage(n Name) string {
 	return "A cluster named '" + n.String() + "' already exists"
+}
+
+// KubeconfigUnsafeMessage is the sentence for a dedicated kubeconfig that is not a private
+// file of the user. It names the cluster and never a path: the cause is in the log.
+func KubeconfigUnsafeMessage(n Name) string {
+	if n.IsZero() {
+		return msgKubeconfigUnsafeAnonymous
+	}
+	return "The kubeconfig file of cluster '" + n.String() + "' is not a private file of yours — DevDesk left it untouched"
 }
 
 // Error is a classified failure of a backend. Error() is fixed ("cluster <op>
@@ -167,6 +189,8 @@ func (e *Error) UserMessage() string {
 		return MsgTimeout
 	case ClassEngineNotSupported:
 		return MsgEngineNotSupported
+	case ClassKubeconfigUnsafe:
+		return KubeconfigUnsafeMessage(e.Name)
 	case ClassEngineUnavailable:
 		var relay interface{ UserMessage() string }
 		if errors.As(e.err, &relay) {

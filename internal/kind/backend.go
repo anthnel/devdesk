@@ -50,8 +50,17 @@ func (b *Backend) Create(ctx context.Context, req cluster.Request, _ func(cluste
 	return notOffered(cluster.OpCreate, req.Name)
 }
 
-// Delete validates its arguments and refuses them, like Create. Only the dedicated kubeconfig
-// of the cluster is accepted, the zero name never.
+// Delete removes a cluster and its dedicated kubeconfig. In this order: a context that ended is
+// answered first; the input is validated (the zero name, a kubeconfig that is not the dedicated
+// one of the cluster), and ~/.kube is not even created for input that is refused; the engine is
+// checked; ~/.kube is prepared (created 0700, or an existing directory of the user accepted) and
+// the dedicated file judged, so the tool is never handed a link or a file that is not private;
+// the tool runs; the file it keeps behind is removed. A cluster the tool does not know is a
+// success (it exits 0), and so is a second delete. After a failure, a cancel or a deadline the
+// file is not touched: the tool may not have run to its end. The path must be the one recomputed
+// from the home of the user. An error from the last step (a link that appeared while the tool
+// ran) comes AFTER the cluster is deleted: the caller reads the list again, and a second Delete
+// refuses upstream while the link is there, until the user removes it.
 func (b *Backend) Delete(ctx context.Context, name cluster.Name, kubeconfig string) error {
 	if err := endedError(ctx, cluster.OpDelete, name); err != nil {
 		return err
@@ -59,10 +68,39 @@ func (b *Backend) Delete(ctx context.Context, name cluster.Name, kubeconfig stri
 	if err := cluster.CheckKubeconfig(name, kubeconfig); err != nil {
 		return err
 	}
-	return notOffered(cluster.OpDelete, name)
+	if err := checkDedicatedPath(name, kubeconfig); err != nil {
+		return err
+	}
+	if err := b.preflight(cluster.OpDelete, name); err != nil {
+		return err
+	}
+	if err := prepareDedicated(kubeconfig, name); err != nil {
+		return err
+	}
+	if _, err := b.run(ctx, invocation{Op: cluster.OpDelete, Args: deleteArgv(name, kubeconfig)}, name); err != nil {
+		return err
+	}
+	return withOperation(removeDedicated(kubeconfig), cluster.OpDelete, name)
 }
 
-// notOffered is the refusal of an operation this backend does not declare.
+// prepareDedicated is what Delete does to the machine before it starts the tool: the directory,
+// then the judgement of the file. Both refusals are ClassKubeconfigUnsafe, the tool is not
+// started, and the file is not touched.
+func prepareDedicated(kubeconfig string, name cluster.Name) error {
+	if err := prepareKubeDir(kubeconfig); err != nil {
+		return withOperation(err, cluster.OpDelete, name)
+	}
+	state, err := inspectDedicated(kubeconfig)
+	if err != nil {
+		return withOperation(err, cluster.OpDelete, name)
+	}
+	if state == fileUnsafe {
+		return cluster.NewError(cluster.ClassKubeconfigUnsafe, cluster.OpDelete, name, "the dedicated kubeconfig is not a private regular file of the user", nil)
+	}
+	return nil
+}
+
+// notOffered is the refusal of an operation this backend does not declare (Create, until 59b3).
 func notOffered(op cluster.Operation, name cluster.Name) error {
 	return cluster.NewError(cluster.ClassUnknown, op, name, "not supported yet", nil)
 }

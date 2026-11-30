@@ -35,6 +35,8 @@ func TestConformance(t *testing.T) {
 func validRequest(t testing.TB) (cluster.Request, string) {
 	t.Helper()
 	home := t.TempDir()
+	// Delete expects the dedicated path to be the one of the user's own home (review M2 of 59b2).
+	t.Setenv("HOME", home)
 	name := mustNewName(t, "dev")
 	path, err := cluster.KubeconfigPath(home, name)
 	if err != nil {
@@ -43,9 +45,10 @@ func validRequest(t testing.TB) (cluster.Request, string) {
 	return cluster.Request{Name: name, Kubeconfig: path}, home
 }
 
-// D52: a valid request is refused, ClassUnknown, with nothing started and nothing written: not
-// the file, not even the ~/.kube that 59b2 will prepare.
-func TestCreateAndDeleteAreNotOfferedYet(t *testing.T) {
+// D52: a valid creation is refused, ClassUnknown, with nothing started and nothing written: not
+// the file, not even the ~/.kube that Delete prepares. (OC-59b2 changed this test: Delete is
+// offered since that PR and is tested in delete_test.go; 59b3 removes this one with Create.)
+func TestCreateIsNotOfferedYet(t *testing.T) {
 	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
 		fake := install(t, shape, nil, toolBinary, shape.Name)
 		b := open(t, shape)
@@ -59,21 +62,13 @@ func TestCreateAndDeleteAreNotOfferedYet(t *testing.T) {
 		}
 		assertNeutral(t, err)
 
-		err = b.Delete(context.Background(), req.Name, req.Kubeconfig)
-		classified = wantClass(t, err, cluster.ClassUnknown, cluster.OpDelete)
-		if classified.UserMessage() != cluster.MsgFailed || !strings.Contains(classified.LogText(), "not supported yet") {
-			t.Errorf("delete: (%q, %q), want the generic sentence and a log that says not supported yet", classified.UserMessage(), classified.LogText())
-		}
-		assertNeutral(t, err)
-
 		if n := len(fake.Invocations()); n != 0 {
 			t.Errorf("%d process(es) started, want none", n)
 		}
 		if _, err := os.Stat(filepath.Join(home, ".kube")); !os.IsNotExist(err) {
 			t.Errorf("~/.kube exists or cannot be read (%v): an operation that is not offered writes nothing", err)
 		}
-		caps := b.Capabilities()
-		if caps.Supports(cluster.OpCreate) || caps.Supports(cluster.OpDelete) {
+		if b.Capabilities().Supports(cluster.OpCreate) {
 			t.Error("the backend declares an operation it refuses")
 		}
 	})

@@ -1,0 +1,74 @@
+//go:build unix
+
+package kind
+
+import (
+	"io/fs"
+	"os"
+	"syscall"
+)
+
+// fileChecksSupported: the owner of a file can be read, so the file layer can judge.
+const fileChecksSupported = true
+
+// ownerOf reads the owner out of a file's information. It is a variable only so a test can
+// stand in for a file of another user, which cannot be made without root.
+var ownerOf = func(info fs.FileInfo) (uid uint32, ok bool) {
+	st, isStat := info.Sys().(*syscall.Stat_t)
+	if !isStat {
+		return 0, false
+	}
+	return st.Uid, true
+}
+
+// groupOf reads the group out of a file's information, like ownerOf (and a variable for the same
+// reason: a test stands in for a directory of another group).
+var groupOf = func(info fs.FileInfo) (gid uint32, ok bool) {
+	st, isStat := info.Sys().(*syscall.Stat_t)
+	if !isStat {
+		return 0, false
+	}
+	return st.Gid, true
+}
+
+// linkCount is the number of names a file has; ok is false when the platform does not say.
+func linkCount(info fs.FileInfo) (n uint64, ok bool) {
+	st, isStat := info.Sys().(*syscall.Stat_t)
+	if !isStat {
+		return 0, false
+	}
+	return uint64(st.Nlink), true //nolint:gosec // a link count is never negative; the width differs by platform
+}
+
+// createPrivateDir makes dir with the mode 0700, whatever the umask. The mode is set through a
+// descriptor of the directory just made, opened without following a link, never through the
+// path: a path that became a link between the two calls would send a chmod elsewhere. The
+// directory opened must be a directory of the user, so a swap for another one is refused.
+func createPrivateDir(dir string) error {
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(dir, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close() //nolint:errcheck // read-only descriptor
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() || !ownedByUser(info) {
+		return unsafeFile("the directory of the kubeconfig was replaced while it was made")
+	}
+	return f.Chmod(0o700)
+}
+
+// currentGroup is the primary group of the user DevDesk runs as.
+func currentGroup() (uint32, bool) {
+	return uint32(os.Getgid()), true //nolint:gosec // a gid is never negative on unix
+}
+
+// currentUser is the user DevDesk runs as.
+func currentUser() (uint32, bool) {
+	return uint32(os.Getuid()), true //nolint:gosec // a uid is never negative on unix
+}
