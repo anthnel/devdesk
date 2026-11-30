@@ -636,16 +636,18 @@ func TestTheTitleCarriesTheKubernetesIcon(t *testing.T) {
 
 // ── The activity tables the router's guard reads ─────────────────────────────
 
-func TestTheViewReportsItsTableToTheActivityGuard(t *testing.T) {
+func TestTheViewReportsItsTablesToTheActivityGuard(t *testing.T) {
 	tables := newModel(t).ActivityTables()
-	if len(tables) != 1 {
-		t.Fatalf("ActivityTables() has %d tables, want the one: %v", len(tables), tables)
+	if len(tables) != 2 {
+		t.Fatalf("ActivityTables() has %d tables, want the two (clusters and clusters/nodes): %v", len(tables), tables)
 	}
-	table, ok := tables["clusters"]
-	if !ok {
-		t.Fatalf("ActivityTables() has no \"clusters\" table")
-	}
-	if shapes := table.Shapes(); len(shapes) == 0 || !shapes[0].Indicator {
-		t.Error("the \"clusters\" table does not start with the activity column")
+	for _, name := range []string{"clusters", "clusters/nodes"} {
+		table, ok := tables[name]
+		if !ok {
+			t.Fatalf("ActivityTables() has no %q table", name)
+		}
+		if shapes := table.Shapes(); len(shapes) == 0 || !shapes[0].Indicator {
+			t.Errorf("the %q table does not start with the activity column", name)
+		}
 	}
 }
