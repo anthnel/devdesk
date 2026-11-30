@@ -1,0 +1,46 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "65378fda7470",
+  "strategy": "manual-commit",
+  "branch": "feat/oci-63a1-create-machinery",
+  "checkpoints_count": 5,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/65/378fda7470/0/metadata.json",
+      "transcript": "/65/378fda7470/0/full.jsonl",
+      "compact_transcript": "/65/378fda7470/0/transcript.jsonl",
+      "content_hash": "/65/378fda7470/0/content_hash.txt",
+      "prompt": "/65/378fda7470/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 0,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 0,
+    "output_tokens": 0,
+    "api_call_count": 0,
+    "subagent_tokens": {
+      "input_tokens": 8,
+      "cache_creation_tokens": 10212,
+      "cache_read_tokens": 1289689,
+      "output_tokens": 7805,
+      "api_call_count": 4
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 422,
+    "layers": {
+      "betterleaks": 137,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 160,
+      "credentialed_uri": 38,
+      "entropy": 68,
+      "key_context": 57,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
