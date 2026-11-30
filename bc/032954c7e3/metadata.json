@@ -1,0 +1,46 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "bc032954c7e3",
+  "strategy": "manual-commit",
+  "branch": "feat/oci-59b1-cluster-read",
+  "checkpoints_count": 3,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/bc/032954c7e3/0/metadata.json",
+      "transcript": "/bc/032954c7e3/0/full.jsonl",
+      "compact_transcript": "/bc/032954c7e3/0/transcript.jsonl",
+      "content_hash": "/bc/032954c7e3/0/content_hash.txt",
+      "prompt": "/bc/032954c7e3/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 30,
+    "cache_creation_tokens": 26333,
+    "cache_read_tokens": 2112425,
+    "output_tokens": 7594,
+    "api_call_count": 12,
+    "subagent_tokens": {
+      "input_tokens": 112,
+      "cache_creation_tokens": 868860,
+      "cache_read_tokens": 9959248,
+      "output_tokens": 99490,
+      "api_call_count": 52
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 381,
+    "layers": {
+      "betterleaks": 113,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 160,
+      "credentialed_uri": 34,
+      "entropy": 68,
+      "key_context": 40,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
