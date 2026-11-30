@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01EyM8KbzzivrJD235B7bZYB",
+  "agent_id": "afb2297a8e7f22c93",
+  "subagent_type": "project-tester",
+  "task_description": "Tests rouges OC-62a vue clusters",
+  "token_usage": {
+    "input_tokens": 290,
+    "cache_creation_tokens": 547735,
+    "cache_read_tokens": 53985846,
+    "output_tokens": 194464,
+    "api_call_count": 145
+  },
+  "started_at": "2026-11-30T19:26:34.525319874+01:00",
+  "completed_at": "2026-11-30T20:03:21.039385547+01:00"
+}
