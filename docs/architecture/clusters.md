@@ -283,8 +283,9 @@ G3 and G4, see `network.md`); (6) after an exit 0, `removeDedicated`. A cluster 
 `Delete` too, and no file is created. After a failure of the tool, a cancel or a deadline the file is not touched (the tool may not have
 run to its end); a cancel kills the process through the context only (G6) and `Delete` does not compensate.
 
-The files (`kubeconfig.go`, `kubeconfig_unix.go`, `kubeconfig_other.go`) judge with **`Lstat` only, never `Stat`**: a link is a state,
-not a door to another file.
+The files (`kubeconfig.go`, `kubeconfig_unix.go`, `kubeconfig_other.go`) judge with **`Lstat`**: a link is a state,
+not a door to another file. The one exception is deliberate: when `~/.kube` itself is a link, `os.Stat` reads its target, which is judged as a
+directory (a link to a file or to nothing is refused); the dedicated file is never read through `Stat`.
 
 - `prepareKubeDir`: a missing `~/.kube` is created `0700` whatever the umask (`createPrivateDir`: `Mkdir`, then the directory is opened
   `O_DIRECTORY|O_NOFOLLOW`, checked to be a directory of the user and given `0700` by `Fchmod` on the descriptor: **no mode is ever
@@ -322,6 +323,14 @@ view reads the list again, and a second `Delete` refuses upstream (the file is s
 
 ### Known limits, to settle in 59b3
 
+- **The parents of the target of a `~/.kube` link are not judged.** With `~/.kube -> /shared/x`, `x` is judged (owner, `othersCanWrite`) but
+  `/shared` is not: if another uid can write in `/shared` with no sticky bit, it can swap `x` between the check and the tool. Weak for
+  `Delete` (the tool removes entries and the file is judged again after), but **a prerequisite of 59b3, before the creation**, because the
+  kubeconfig then holds the admin certificates: resolve the path (`filepath.EvalSymlinks`), walk up to `/` and refuse a parent that another
+  uid can write in without the sticky bit.
+- **A shared primary group or a named POSIX ACL can leave a `0775` directory writable by another uid.** The group rule trusts `os.Getgid()`:
+  on a distribution with no private groups (a primary group `users` shared by everyone) the group of the directory is the user's and the
+  directory is accepted, and a named-user ACL shows in the mode only as the group bits. Neither is detected.
 - **`delete cluster --name` removes every cluster of that name in the engine, DevDesk's or not**: the tool knows no owner. The confirmation of
   OC-62 and OC-65 must show where the cluster comes from (a dedicated kubeconfig exists or not) before it is deleted.
 - **`LogText()` of an I/O error holds a path** (the text of the file system error): a local log, accepted. `Error()` and `UserMessage()` never do.
