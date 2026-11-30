@@ -328,6 +328,7 @@ Press `ctrl+p` to enter command mode, then type:
 - `configuration`, `config` or `cfg` - Switch to the configuration view
 - `jobs` or `j` - Switch to the jobs view: what is running, and what ran this session
 - `agent-usage` or `au` - Switch to the agent usage view: Claude Code sessions found on disk, by project and date
+- `clusters` or `k8s` - Switch to the Clusters view: the local Kubernetes clusters and the state of their nodes (see [clusters.md](clusters.md), "The Clusters view"); the alias is not an analysis of manifests (that is the security view), and no spelling names the cluster tool
 - `templates` or `tpl` - Switch to the repository template catalog (see [templates.md](templates.md))
 - `files` or `fs` - Browse the whole filesystem: create and delete files and directories; also the picker a form's path field opens with enter (see [filebrowser.md](filebrowser.md))
 - `about` or `version` - Which build is running: version, commit, build date, and where the config, cache and log live
@@ -1016,6 +1017,8 @@ context switch (`kubernetes.backend` may differ) and on a saved configuration wi
 It must clear `clusterDetecting` too, or a detection in flight at a switch would make every later request wait for an answer that is dropped
 (`TestAfterAContextSwitchARequestDetectsAgain`). A theme or any other save keeps the answer. The views are rebuilt and ask again.
 
+**The one view that asks is `:clusters`** (`internal/ui/clusters`, OC-62a): the router adds no message and no state for it. `createView` builds `clusters.New(a.config)`, its `Init` sends the request on every entry, and the broadcast answer carries the backend it lists with (`clusters.md`, "The Clusters view"). `TestOpeningClustersListsTheBackendsClusters` and `TestReturningToClustersDoesNotDetectAgain` pin one detection and one read per entry.
+
 **The platform is a seam in the tests.** `clusterPlatform` is a package variable, production value `machinePlatform`
 (`cluster.CurrentPlatform(runtime.GOOS, wslenv.DetectKind())`); the `TestMain` of `internal/app` sets it to Linux, so a verdict and its one
 `Detect` call do not depend on where the tests run, and `TestClusterPlatformIsTheMachinesInProduction` pins the production value. A test
@@ -1627,7 +1630,7 @@ Two things move on screen, and they answer different questions. The footer's bra
 | activity dot (`●`/`○`) in a row | an operation is running **on this row's target** | column 0 of a table (Rule 125) | the registry (`jobs`), or a `MarkBusy` key, read at render; blink phase from the shared tick |
 | activity dot in the footer | **work the router tracks is running**, or the view is loading data it asked the router to animate (`WantsBlink()`) | the footer, `components.Status{Activity: true}` (Rules 128, 139) | the same shared tick: the view calls `footer.SetBlinkPhase(msg.Blink)` from its `jobs.FrameMsg` handler |
 
-Every loading state uses the shared dot: `:status` (DEVDESK-369), the viewer (DEVDESK-370), `:oci` (DEVDESK-374: a tab's load, the tag search, the network inspection), `:containers` and `:agent-usage` (DEVDESK-371), `:sec` (DEVDESK-372), `:net` diagnostics, ports and interfaces (DEVDESK-373), and the forge sign-in (DEVDESK-375: `Authenticating...` in the footer, the form stays visible). Two details:
+Every loading state uses the shared dot: `:status` (DEVDESK-369), the viewer (DEVDESK-370), `:oci` (DEVDESK-374: a tab's load, the tag search, the network inspection), `:containers` and `:agent-usage` (DEVDESK-371), `:clusters` (DEVDESK-878: `Loading clusters...` while its table is empty and nothing has answered), `:sec` (DEVDESK-372), `:net` diagnostics, ports and interfaces (DEVDESK-373), and the forge sign-in (DEVDESK-375: `Authenticating...` in the footer, the form stays visible). Two details:
 
 - `:containers` stays silent during `ctrl+r` while rows are on screen: the dot shows only when the table is empty and loading. `:agent-usage` keeps its own loading condition.
 - The `dk setup` wizard is its own program, with no router and no `FrameMsg`. It shows a fixed `●` before the pending text (`Checking whether it's running...`), with no animation (DEVDESK-376).
@@ -1651,12 +1654,12 @@ is steady.
 - `TestActivityGuardFooterHasNoBraille`: each view seeded in
   `footerActivitySeeds` (dashboard, `:jobs`, workspaces, templates, `:sec`, OCI,
   explorer) and in `footerLoadingSeeds` (`:status`, viewer, `:containers`,
-  `:agent-usage`, `:sec`, `:net`, forge sign-in, `:oci` loads) renders a footer
+  `:agent-usage`, `:clusters`, `:sec`, `:net`, forge sign-in, `:oci` loads) renders a footer
   with no braille character and exactly one `●`.
 - `TestActivityGuardFrameConsumersAreClassified`: every package under
   `internal/ui` with a `case jobs.FrameMsg` is in `footerFrameConsumers`, either
   with its seeded view (the footer shows the dot) or with an `Exempt` reason.
-  No consumer is exempt now: all thirteen packages name a view. The `Exempt`
+  No consumer is exempt now: all fourteen packages name a view. The `Exempt`
   field stays for a future case. A new consumer fails until it is classified.
 - `TestNoViewImportsTheBubblesSpinner`: no non-test file under `internal/`
   imports `charm.land/bubbles/v2/spinner`, `dk setup` included (DEVDESK-376,
@@ -1815,7 +1818,7 @@ closed it) and no exception to shrink:
 
 | List | Meaning |
 |---|---|
-| `migratedTables` | the view's tables are on the activity column (`:jobs`: `jobs/runs`, `jobs/targets`; ws: `ws`; `:sec`: `sec/inventory`; OCI: `oci/images`, `oci/networks`, `oci/volumes`, `oci/registries`, `oci/registry-browser`, `oci/registry-search` (6 tables for `:oci`; the guard also scans `browser_flow.go` and `browser_images.go`); explorer: `explorer/tree`, `explorer/clone-list`; templates: `templates`; netdiag: `netdiag/ports`; `:agent-usage`: `agent-usage/agents`; containers: `containers`) |
+| `migratedTables` | the view's tables are on the activity column (`:jobs`: `jobs/runs`, `jobs/targets`; ws: `ws`; `:sec`: `sec/inventory`; OCI: `oci/images`, `oci/networks`, `oci/volumes`, `oci/registries`, `oci/registry-browser`, `oci/registry-search` (6 tables for `:oci`; the guard also scans `browser_flow.go` and `browser_images.go`); explorer: `explorer/tree`, `explorer/clone-list`; templates: `templates`; netdiag: `netdiag/ports`; `:agent-usage`: `agent-usage/agents`; containers: `containers`; `:clusters`: `clusters`) |
 | `exemptViews` | views with no activity to show (dashboard, status, git-auth, configuration, about, files, viewer), each with its reason |
 
 A view in neither list, or an exempt view that is also migrated, fails by name (`classificationProblems`, unit-tested on fictitious classifications). A migrated view
@@ -1825,6 +1828,8 @@ exposes `ActivityTables() map[string]datatable.ActivityTable` (a read-only face:
 The netdiag view's `migratedSources` are two files only, `ports_model.go` and `ports_activity.go` (DEVDESK-150): netdiag migrates its Ports tab alone, and the guard scans the files that belong to it. `ports_commands.go` is left out: its `portsTickCmd` is the data refresh tick, not a row animation (same reasoning as OCI's `commands.go`). The other tabs (`forward_model.go`, checks, interfaces) are not migrated. It reports `netdiag/ports` from `ActivityTables()`, and its footer seed (`seedNetdiagFooter`) opens the Ports tab with one socket whose kill is in flight, driving the view's `Update` directly (no `Cmd` is run: no socket table read, no signal sent).
 
 The `:agent-usage` view's `migratedSources` is the whole `ui/agentusageview/` package (no `tea.Tick` in it: `pollTickCmd` sleeps inside a `Cmd`), it reports `agent-usage/agents` from `ActivityTables()` and implements `WantsBlink()`; its footer seed (`seedAgentUsageFooter`) puts a transcript with a fresh line on disk and expects `indicator.Running`, without running the 2 s poll `Cmd`.
+
+The `:clusters` view's `migratedSources` is the whole `ui/clusters/` package (no `tea.Tick` in it: the list is read on entry and on `ctrl+r`, never on a timer); it reports `clusters` from `ActivityTables()` and implements `WantsBlink()`; its footer seed (`seedClustersFooter`) opens the view on a `clustertest.Fake` with one stopped cluster selected and expects `indicator.Skipped`, its loading seed (`seedClustersLoading`) the view before the router answered.
 
 The templates view's `migratedSources` is the whole `ui/templates/` package; it reports `templates` from `ActivityTables()` and has a footer seed (a sync running on the selected row).
 

@@ -26,7 +26,10 @@ const (
 	ViewNetdiag      ViewType = "netdiag"
 	// ViewAgentUsage lists the coding-agent sessions found on disk. A view, not
 	// a key, for the reason ViewJobs is.
-	ViewAgentUsage    ViewType = "agent-usage"
+	ViewAgentUsage ViewType = "agent-usage"
+	// ViewClusters lists the local Kubernetes clusters and their nodes (OC-62). `k8s` is an alias of
+	// this view, not an analysis of manifests, which `security` does. No spelling names the cluster tool.
+	ViewClusters      ViewType = "clusters"
 	ViewConfiguration ViewType = "configuration"
 
 	// ViewJobs lists what is running and what has run this session. It is

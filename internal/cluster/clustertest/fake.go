@@ -34,6 +34,7 @@ type Fake struct {
 	clusters []cluster.Cluster
 	calls    []Call
 	detects  int
+	lists    int
 	started  chan cluster.Request
 }
 
@@ -120,8 +121,20 @@ func (f *Fake) Detect(ctx context.Context) (cluster.Tool, error) {
 	return f.ToolResult, nil
 }
 
+// ListCalls returns how many times List was called, cancelled calls included. Like DetectCalls it
+// is outside the journal of Calls: a view test proves a read happens in a Cmd and not in Update by
+// counting here.
+func (f *Fake) ListCalls() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.lists
+}
+
 // List returns ListErr, else a copy of the clusters.
 func (f *Fake) List(ctx context.Context) ([]cluster.Cluster, error) {
+	f.mu.Lock()
+	f.lists++
+	f.mu.Unlock()
 	if err := ended(ctx, cluster.OpList, cluster.Name{}); err != nil {
 		return nil, err
 	}

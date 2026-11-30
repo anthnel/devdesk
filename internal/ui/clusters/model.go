@@ -1,0 +1,154 @@
+// Package clusters is the `:clusters` screen: the local Kubernetes clusters on the machine and the
+// state of their nodes (OC-62, DEVDESK-878).
+//
+// It lists and starts nothing. The backend and the verdict on the prerequisites come from the router
+// (shared.ClusterPrerequisitesMsg), the list is read in a Cmd with that backend, once per entry into
+// the view and once per ctrl+r, and the rows carry what the read learned about this machine. Every
+// name the tool or the engine reports is untrusted text, drawn through components.Printable. No
+// sentence of this package names the cluster tool (guard G10).
+package clusters
+
+import (
+	"strconv"
+	"strings"
+
+	"charm.land/lipgloss/v2"
+
+	"github.com/anthnel/devdesk/internal/cluster"
+	"github.com/anthnel/devdesk/internal/config"
+	"github.com/anthnel/devdesk/internal/ui/components"
+	"github.com/anthnel/devdesk/internal/ui/datatable"
+	"github.com/anthnel/devdesk/internal/ui/theme"
+)
+
+// ClusterRow is one listed cluster with what the read learned about it from this machine.
+type ClusterRow struct {
+	Cluster cluster.Cluster
+	// Origin is a display, never a proof (cluster.ReadOrigin).
+	Origin cluster.Origin
+	// Kubeconfig is the dedicated path, "" when it cannot be computed. It is never read.
+	Kubeconfig string
+}
+
+// Model is the Clusters view.
+type Model struct {
+	// backend and prereq are the last answer of the router; prereq is nil until the first one, and
+	// not knowing is not knowing it is a no.
+	backend cluster.Backend
+	prereq  *cluster.Prerequisites
+
+	// engineDown is the derived state of an engine that could not be asked at all (OC-24).
+	engineDown components.EngineDown
+
+	// listSeq numbers the reads: an answer carrying another number is dropped. listing is true while
+	// the read of the current number is in flight; settled turns true once something has answered,
+	// so a new view says it is loading until then.
+	listSeq int
+	listing bool
+	settled bool
+
+	table  datatable.Model[ClusterRow]
+	footer components.FooterMessage
+
+	width, height int
+}
+
+// Column indexes of the table: only the one the table opens sorted by is named.
+const columnName = 1
+
+// New builds the view.
+func New(_ *config.Config) Model {
+	return Model{
+		table: datatable.New(datatable.Config[ClusterRow]{
+			Columns:    columns(),
+			SortColumn: columnName,
+		}),
+	}
+}
+
+// columns describes the table: the activity column, then Name, Origin, Nodes and State. There is no
+// API, engine or version column: the tool's version is in the header and every cluster listed is on
+// the engine in use.
+func columns() []datatable.Column[ClusterRow] {
+	return []datatable.Column[ClusterRow]{
+		datatable.IndicatorColumn(observedCluster, restIcon, restStyle),
+		{
+			Title: "Name", Sizing: datatable.SizingContent, MinWidth: 12, MaxWidth: 48, Flex: 2,
+			Cell:   func(r ClusterRow) string { return nameOf(r) },
+			Less:   func(a, b ClusterRow) bool { return strings.ToLower(nameOf(a)) < strings.ToLower(nameOf(b)) },
+			Search: func(r ClusterRow) string { return nameOf(r) },
+		},
+		{
+			Title: "Origin", Sizing: datatable.SizingFixed, MinWidth: 8,
+			Cell:   originCell,
+			Style:  func(r ClusterRow) lipgloss.Style { return dimIf(originCell(r) == placeholder) },
+			Less:   func(a, b ClusterRow) bool { return originRank(a.Origin) < originRank(b.Origin) },
+			Search: func(r ClusterRow) string { return r.Origin.String() },
+		},
+		{
+			Title: "Nodes", Sizing: datatable.SizingContent, MinWidth: 11,
+			Cell:   nodesCell,
+			Style:  func(r ClusterRow) lipgloss.Style { return dimIf(nodesCell(r) == placeholder) },
+			Less:   lessNodes,
+			Search: func(r ClusterRow) string { return nodesCell(r) },
+		},
+		{
+			Title: "State", Sizing: datatable.SizingFixed, MinWidth: 8,
+			Cell:   stateCell,
+			Style:  func(r ClusterRow) lipgloss.Style { return stateStyle(r) },
+			Less:   func(a, b ClusterRow) bool { return stateCell(a) < stateCell(b) },
+			Search: stateCell,
+		},
+	}
+}
+
+// placeholder is the cell of a value there is nothing to say about: a dash, dimmed (Rule 122).
+const placeholder = "-"
+
+// nameOf is the name a row is drawn, searched and sorted by: untrusted text made printable.
+func nameOf(r ClusterRow) string { return components.Printable(r.Cluster.Name) }
+
+func originCell(r ClusterRow) string {
+	if s := r.Origin.String(); s != "" {
+		return s
+	}
+	return placeholder
+}
+
+// originRank puts the clusters DevDesk created first and the unknown ones last.
+func originRank(o cluster.Origin) int {
+	switch o {
+	case cluster.OriginDevDesk:
+		return 0
+	case cluster.OriginOther:
+		return 1
+	}
+	return 2
+}
+
+func nodesCell(r ClusterRow) string {
+	running, total := r.Cluster.RunningNodes()
+	if total == 0 {
+		return placeholder
+	}
+	return strconv.Itoa(running) + "/" + strconv.Itoa(total) + " running"
+}
+
+// lessNodes orders by the nodes that run, then by the nodes there are.
+func lessNodes(a, b ClusterRow) bool {
+	ar, at := a.Cluster.RunningNodes()
+	br, bt := b.Cluster.RunningNodes()
+	if ar != br {
+		return ar < br
+	}
+	return at < bt
+}
+
+func stateCell(r ClusterRow) string { return string(r.Cluster.State()) }
+
+func dimIf(dim bool) lipgloss.Style {
+	if dim {
+		return theme.DimStyle
+	}
+	return lipgloss.NewStyle()
+}
