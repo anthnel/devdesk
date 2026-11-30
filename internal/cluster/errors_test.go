@@ -39,6 +39,7 @@ func TestTheFixedSentencesAreTheDocumentedOnes(t *testing.T) {
 		{cluster.MsgPortTaken, "A port the cluster needs is already in use"},
 		{cluster.MsgImagePull, "The node image could not be pulled"},
 		{cluster.MsgTimeout, "The cluster did not become ready in time"},
+		{cluster.MsgTimeoutLeft, "The cluster did not become ready in time; it was left in place"},
 		{cluster.MsgFailed, "The cluster operation failed — check logs"},
 		{cluster.MsgEngineUnavailable, "The cluster tool could not reach the container engine — check logs"},
 	} {
@@ -351,7 +352,7 @@ func TestNoFixedTextNamesTheTool(t *testing.T) {
 	dev := mustName(t, "dev")
 	texts := map[string]string{
 		"MsgToolNotFound": cluster.MsgToolNotFound, "MsgRootlessDelegation": cluster.MsgRootlessDelegation,
-		"MsgPortTaken": cluster.MsgPortTaken, "MsgImagePull": cluster.MsgImagePull, "MsgTimeout": cluster.MsgTimeout,
+		"MsgPortTaken": cluster.MsgPortTaken, "MsgImagePull": cluster.MsgImagePull, "MsgTimeout": cluster.MsgTimeout, "MsgTimeoutLeft": cluster.MsgTimeoutLeft,
 		"MsgFailed": cluster.MsgFailed, "MsgEngineUnavailable": cluster.MsgEngineUnavailable, "NameTakenMessage": cluster.NameTakenMessage(dev),
 		"MsgEngineNotSupported": cluster.MsgEngineNotSupported, "KubeconfigUnsafeMessage": cluster.KubeconfigUnsafeMessage(dev),
 		"KubeconfigUnsafeMessage(zero)": cluster.KubeconfigUnsafeMessage(cluster.Name{}),

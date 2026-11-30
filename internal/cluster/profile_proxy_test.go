@@ -23,9 +23,11 @@ import (
 // confirmation of OC-63a already shows Warnings, so nothing else is wired. Capabilities.ProfileChecks
 // keeps its signature and never sets the field.
 
-const wantProxyWarning = "The proxy credentials are copied into the cluster node — anyone who can inspect it, or list this machine's processes while it is created, can read them"
+// OC-63a2 (UX review R13, C8): the sentence is said BEFORE the action, so it says "will be", and "the
+// node" instead of an ambiguous "it". The view shows it first (R12); Profile.Warnings still adds it last.
+const wantProxyWarning = "Your proxy credentials will be copied into the cluster node — anyone who can inspect the node, or list this machine's processes while it is created, can read them"
 
-func TestWarnProxyCredentialsText(t *testing.T) {
+func TestTheProxyWarningSpeaksBeforeTheCreation(t *testing.T) {
 	if cluster.WarnProxyCredentials != wantProxyWarning {
 		t.Errorf("WarnProxyCredentials = %q, want %q", cluster.WarnProxyCredentials, wantProxyWarning)
 	}
