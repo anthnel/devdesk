@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01XTpyWCNgm6tij5EXEPXfJN",
+  "agent_id": "a0f466ffee5d25342",
+  "subagent_type": "project-tester",
+  "task_description": "Tests rouges OC-62b niveau des nœuds",
+  "token_usage": {
+    "input_tokens": 170,
+    "cache_creation_tokens": 449903,
+    "cache_read_tokens": 29089602,
+    "output_tokens": 98047,
+    "api_call_count": 83
+  },
+  "started_at": "2026-11-30T20:57:39.113478827+01:00",
+  "completed_at": "2026-11-30T21:14:59.072711554+01:00"
+}
