@@ -43,8 +43,8 @@ import (
 // because the exactly-one rule counts separate words.
 //
 // kindArgvMustSee are the invocations the module builds today; the guard fails when it stops
-// seeing one, because it would pass blind. `delete cluster` since OC-59b2, `create cluster` joins
-// it with OC-59b3.
+// seeing one, because it would pass blind. `delete cluster` since OC-59b2, `create cluster` since
+// OC-59b3a (createArgv, internal/kind/argv.go).
 //
 // Limits, stated here and not hidden:
 //
@@ -61,7 +61,7 @@ import (
 const kindArgvDir = "internal/kind/"
 
 // kindArgvMustSee are the invocations internal/kind builds today.
-var kindArgvMustSee = []string{"delete cluster"}
+var kindArgvMustSee = []string{"delete cluster", "create cluster"}
 
 // kindRefusedPairs are two constant words next to each other that the tool is never given.
 var kindRefusedPairs = [][2]string{{"delete", "clusters"}, {"get", "kubeconfig"}, {"export", "kubeconfig"}}
@@ -484,11 +484,52 @@ func deleteArgv(n, k string) []string { return []string{"delete", "cluster", "--
 }
 
 func TestKindArgvMustSeeIsWhatTheModuleBuilds(t *testing.T) {
-	if !slices.Contains(kindArgvMustSee, "delete cluster") {
-		t.Errorf("kindArgvMustSee = %q, want it to hold `delete cluster` (OC-59b2)", kindArgvMustSee)
+	// OC-59b3a inverts what OC-59b2 pinned: createArgv now exists, so the guard must see it and
+	// fail when it stops seeing it, exactly as it does for `delete cluster`.
+	for _, verb := range []string{"delete cluster", "create cluster"} {
+		if !slices.Contains(kindArgvMustSee, verb) {
+			t.Errorf("kindArgvMustSee = %q, want it to hold `%s` (OC-59b2, OC-59b3a)", kindArgvMustSee, verb)
+		}
 	}
-	if slices.Contains(kindArgvMustSee, "create cluster") {
-		t.Errorf("kindArgvMustSee = %q holds `create cluster`: it joins with OC-59b3, when createArgv exists", kindArgvMustSee)
+	if len(kindArgvMustSee) != 2 {
+		t.Errorf("kindArgvMustSee = %q, want exactly the two invocations the module builds", kindArgvMustSee)
+	}
+}
+
+// createArgv's literal is the one G4 reads for `create cluster`: it carries its name and its
+// kubeconfig once each, as separate words, and nothing G4 refuses.
+func TestKindArgvSeesAWellFormedCreate(t *testing.T) {
+	sites, err := scanKindArgv(kindFile, []byte(`package kind
+func createArgv(n, k, w string) []string {
+	return []string{"create", "cluster", "--name", n, "--kubeconfig", k, "--config", "-", "--wait", w}
+}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := judgeKindArgv(sites, []string{"create cluster"}); len(got) != 0 {
+		t.Errorf("problems = %q, want none for the create argv of the plan", got)
+	}
+	// And the options it must not carry are refused (a --retain would keep the nodes of a failure).
+	bad, err := scanKindArgv(kindFile, []byte(`package kind
+func createArgv(n, k, w string) []string {
+	return []string{"create", "cluster", "--retain", "--name", n, "--kubeconfig", k}
+}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := judgeKindArgv(bad, nil); len(got) != 1 || !strings.Contains(got[0], "--retain") {
+		t.Errorf("problems = %q, want the refusal of --retain", got)
+	}
+	noName, err := scanKindArgv(kindFile, []byte(`package kind
+func createArgv(k, w string) []string { return []string{"create", "cluster", "--kubeconfig", k} }
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := judgeKindArgv(noName, nil); len(got) != 1 || !strings.Contains(got[0], "--name") {
+		t.Errorf("problems = %q, want the missing --name reported", got)
 	}
 }
 
