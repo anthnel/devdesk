@@ -49,6 +49,24 @@ const (
 	// program that prints names does, and the parser trims whatever is around them.
 	measuredGetClusters = "p\nq\n"
 
+	// measuredDeleteOneNode: section 1, "stderr of a delete" (exact, Docker): the two lines the
+	// tool writes when it deletes a cluster of one node. Under Podman the preamble comes first.
+	// <name> is dev. Exit 0.
+	measuredDeleteOneNode = "Deleting cluster \"dev\" ...\n" +
+		"Deleted nodes: [\"dev-control-plane\"]\n"
+
+	// measuredDeleteUnknown: section 1 ("For a cluster that does not exist (every engine and
+	// line)") and section 5 (last rows): one line, exit 0, nothing created but, when the
+	// directory of --kubeconfig is missing, that directory.
+	measuredDeleteUnknown = "Deleting cluster \"dev\" ...\n"
+
+	// measuredEmptiedKubeconfig: section 5, row "Delete the only cluster of a file made by kind":
+	// the file is kept, "now 28 bytes, `apiVersion: v1` and `kind: Config`, mode still `600`".
+	// The measurement gives the two lines and the size, not the bytes: two lines each ending in a
+	// line feed are 15 + 13 = 28 bytes, which is the only reading that fits (a test holds the
+	// sum).
+	measuredEmptiedKubeconfig = "apiVersion: v1\nkind: Config\n"
+
 	// documentedVersion is the form of `kind version` the tool documents (plan D49, question Q1):
 	// NOT MEASURED. The probe of Q1 replaces it by the real text; until then no class and no
 	// decision rests on more than "a v<major>.<minor>.<patch> somewhere in stdout".
@@ -76,6 +94,36 @@ var measured = []measuredText{
 		ID: "get clusters", Source: "section 6, row kind get clusters",
 		Anchors: []string{"| `kind get clusters` | one name per line (`p`, `q`) |"},
 		Stdout:  measuredGetClusters,
+	},
+	{
+		ID: "delete, one node", Source: "section 1, stderr of a delete", Engine: engine.Docker,
+		Anchors: []string{"Deleting cluster \"<name>\" ...\nDeleted nodes: [\"<name>-control-plane\"]\n"},
+		Stderr:  measuredDeleteOneNode,
+	},
+	{
+		ID: "delete, one node, podman", Source: "section 1, stderr of a delete, and the Podman preamble of every call", Engine: engine.Podman,
+		Anchors: []string{
+			"Deleting cluster \"<name>\" ...\nDeleted nodes: [\"<name>-control-plane\"]\n",
+			"`using podman due to KIND_EXPERIMENTAL_PROVIDER` and `enabling experimental podman provider`",
+		},
+		Stderr: measuredPodmanPreamble + measuredDeleteOneNode,
+	},
+	{
+		ID: "delete, unknown cluster", Source: "section 1 (a cluster that does not exist) and section 5",
+		Anchors: []string{"For a cluster that does not exist (every engine and line): `Deleting cluster \"<name>\" ...` only, **exit 0**."},
+		Stderr:  measuredDeleteUnknown,
+	},
+	{
+		ID: "delete, unknown cluster, podman", Source: "section 1 (a cluster that does not exist) and the Podman preamble", Engine: engine.Podman,
+		Anchors: []string{"For a cluster that does not exist (every engine and line): `Deleting cluster \"<name>\" ...` only, **exit 0**."},
+		Stderr:  measuredPodmanPreamble + measuredDeleteUnknown,
+	},
+	{
+		// A file the tool leaves behind, not a stream: it sits in the table for the anchor and the
+		// leak check (Stdout holds the content of the file).
+		ID: "the file kept by a delete", Source: "section 5, row 'Delete the only cluster of a file made by kind'",
+		Anchors: []string{"the file is **kept**, now 28 bytes, `apiVersion: v1` and `kind: Config`, mode still `600`"},
+		Stdout:  measuredEmptiedKubeconfig,
 	},
 }
 
@@ -129,6 +177,29 @@ func TestMeasuredTextsAreInTheMeasurement(t *testing.T) {
 			if !strings.Contains(engineDoc, a) {
 				t.Errorf("engine probe %s: %q is not in the measurement of OC-24", p.ID, a)
 			}
+		}
+	}
+}
+
+// The file the tool keeps is 28 bytes, as measured: the two lines and their line feeds.
+func TestTheEmptiedKubeconfigIsTwentyEightBytes(t *testing.T) {
+	if got := len(measuredEmptiedKubeconfig); got != 28 {
+		t.Errorf("len(measuredEmptiedKubeconfig) = %d, want 28 (measurement OC-58, section 5)", got)
+	}
+}
+
+// The measured delete texts are the ones of the measurement, and Podman's are the Docker ones
+// behind the two preamble lines (section 1: the preamble is on every call).
+func TestTheMeasuredDeleteTextsAreWhatTheMeasurementSays(t *testing.T) {
+	if measuredDeleteOneNode != "Deleting cluster \"dev\" ...\nDeleted nodes: [\"dev-control-plane\"]\n" {
+		t.Errorf("measuredDeleteOneNode = %q", measuredDeleteOneNode)
+	}
+	if measuredDeleteUnknown != "Deleting cluster \"dev\" ...\n" {
+		t.Errorf("measuredDeleteUnknown = %q", measuredDeleteUnknown)
+	}
+	for _, m := range measured {
+		if m.Engine == engine.Podman && strings.HasPrefix(m.ID, "delete") && !strings.HasPrefix(m.Stderr, measuredPodmanPreamble) {
+			t.Errorf("%s: the Podman text does not start with the preamble", m.ID)
 		}
 	}
 }

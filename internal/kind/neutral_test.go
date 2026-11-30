@@ -60,7 +60,11 @@ func TestNoErrorOfTheBackendNamesTheTool(t *testing.T) {
 			return nil
 		}, nil, list, true},
 		{"create, not offered yet", nil, nil, func(b cluster.Backend) error { return b.Create(context.Background(), req, nil) }, true},
-		{"delete, not offered yet", nil, nil, func(b cluster.Backend) error { return b.Delete(context.Background(), req.Name, req.Kubeconfig) }, true},
+		{"delete, the tool fails", func(s engine.Shape) []fakecli.Exchange {
+			return []fakecli.Exchange{kindExchange([]string{"delete", "cluster", "--name", "dev", "--kubeconfig", req.Kubeconfig}, "", toolWords+"\n", 1)}
+		}, nil, func(b cluster.Backend) error { return b.Delete(context.Background(), req.Name, req.Kubeconfig) }, true},
+		{"delete, no tool", nil, func(s engine.Shape) []string { return []string{s.Name} },
+			func(b cluster.Backend) error { return b.Delete(context.Background(), req.Name, req.Kubeconfig) }, true},
 		{"create, the zero request", nil, nil, func(b cluster.Backend) error { return b.Create(context.Background(), cluster.Request{}, nil) }, true},
 		{"delete, the zero name", nil, nil, func(b cluster.Backend) error { return b.Delete(context.Background(), cluster.Name{}, "") }, true},
 		{"delete, a file that is not the dedicated one", nil, nil, func(b cluster.Backend) error { return b.Delete(context.Background(), req.Name, ssh) }, true},

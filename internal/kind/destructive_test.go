@@ -30,13 +30,20 @@ import (
 // Each declared function is a method of the backend that must refuse, BEFORE any process is
 // started, the zero name and a kubeconfig that is not the dedicated one.
 //
-// In 59b1 the table is empty and true: nothing builds the verb (Delete is validated, then
-// refused, D52). 59b2 adds Delete here (and its argv function) and the G4 guard; the detector
-// below is proved on sources, so an empty table is not a blind one.
+// In 59b1 the table was empty and true: nothing built the verb. 59b2 adds deleteArgv (argv.go,
+// the ONE function that spells `delete cluster`, read by guard G4) and the run-time check of
+// Backend.Delete through it; Backend.Delete itself must not spell both words in a literal of its
+// body (a log line "delete cluster ..." would put it in this table's way). The detector below is
+// proved on sources, so a table is never read by a blind one.
 
 // destructiveFunctions are the functions of the package allowed to spell `delete cluster`, with
-// how to call each for the run-time check. Empty in 59b1.
-var destructiveFunctions = map[string]func(ctx context.Context, b cluster.Backend, name cluster.Name, kubeconfig string) error{}
+// how to call each for the run-time check. deleteArgv is the argv of the only destructive method
+// of the backend: the check goes through Backend.Delete, the one caller.
+var destructiveFunctions = map[string]func(ctx context.Context, b cluster.Backend, name cluster.Name, kubeconfig string) error{
+	"deleteArgv": func(ctx context.Context, b cluster.Backend, name cluster.Name, kubeconfig string) error {
+		return b.Delete(ctx, name, kubeconfig)
+	},
+}
 
 // destructiveSite is a function that spells the verb.
 type destructiveSite struct {
@@ -138,7 +145,7 @@ func TestEveryDestructiveFunctionIsCovered(t *testing.T) {
 	}
 
 	// Each declared function refuses a zero name and a kubeconfig that is not the dedicated one
-	// before any process is started (nothing is declared in 59b1).
+	// before any process is started and before anything is written.
 	names := make([]string, 0, len(destructiveFunctions))
 	for name := range destructiveFunctions {
 		names = append(names, name)
@@ -158,6 +165,9 @@ func TestEveryDestructiveFunctionIsCovered(t *testing.T) {
 			}
 			if n := len(fake.Invocations()); n != 0 {
 				t.Errorf("%s started %d process(es) for input it had to refuse", name, n)
+			}
+			if _, err := os.Lstat(filepath.Join(home, ".kube")); !os.IsNotExist(err) {
+				t.Errorf("%s left ~/.kube behind (%v): input it refuses is refused before anything is prepared", name, err)
 			}
 		})
 	}
