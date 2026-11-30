@@ -18,7 +18,7 @@ import (
 	"github.com/anthnel/devdesk/internal/ui/theme"
 )
 
-// OC-62 (DEVDESK-878), step 62a.2: the table, the header and the footer of the clusters level. The rows
+// OC-62 (DEVDESK-879), step 62a.2: the table, the header and the footer of the clusters level. The rows
 // are built by hand here; the read that fills them is in read_test.go.
 
 // ── Criterion 2: the columns and the cells ───────────────────────────────────

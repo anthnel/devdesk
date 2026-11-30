@@ -10,7 +10,7 @@ import (
 	"unicode/utf8"
 )
 
-// OC-62 (DEVDESK-878), step 62a.4, criterion 1: `:clusters` and `:k8s` open the Clusters view; `:kind` is
+// OC-62 (DEVDESK-879), step 62a.4, criterion 1: `:clusters` and `:k8s` open the Clusters view; `:kind` is
 // an unknown command (no alias `kind`, in the parser, the registry and the palette): the tool is never
 // named by DevDesk (guard G10 reads this package).
 //

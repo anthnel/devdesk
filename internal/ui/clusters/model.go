@@ -1,5 +1,5 @@
 // Package clusters is the `:clusters` screen: the local Kubernetes clusters on the machine and the
-// state of their nodes (OC-62, DEVDESK-878).
+// state of their nodes (OC-62, DEVDESK-879).
 //
 // It lists and starts nothing. The backend and the verdict on the prerequisites come from the router
 // (shared.ClusterPrerequisitesMsg), the list is read in a Cmd with that backend, once per entry into

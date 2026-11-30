@@ -12,7 +12,7 @@ import (
 	"github.com/anthnel/devdesk/internal/cluster"
 )
 
-// OC-62 (DEVDESK-878), step 62a.1, the half that needs a link, a FIFO or a mode: DevDesk judges the
+// OC-62 (DEVDESK-879), step 62a.1, the half that needs a link, a FIFO or a mode: DevDesk judges the
 // dedicated kubeconfig by os.Lstat and never opens it, so it neither follows a link nor blocks on a
 // FIFO nor needs the right to read the file.
 

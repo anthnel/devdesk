@@ -8,7 +8,7 @@ import (
 	"github.com/anthnel/devdesk/internal/cluster"
 )
 
-// OC-62 (DEVDESK-878), step 62a.1: where a listed cluster comes from, as far as the dedicated
+// OC-62 (DEVDESK-879), step 62a.1: where a listed cluster comes from, as far as the dedicated
 // kubeconfig tells. cluster.ReadOrigin looks at <home>/.kube/devdesk-<name>.yaml with os.Lstat and
 // never opens it (OC-66 criterion 4: DevDesk never reads a kubeconfig). The answer is a display,
 // never a proof: anyone can create a file of that name.

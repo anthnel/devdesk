@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// OC-62 (DEVDESK-878), step 62a.5: the Clusters view exists, so the user page stops promising it and
+// OC-62 (DEVDESK-879), step 62a.5: the Clusters view exists, so the user page stops promising it and
 // says how to open it and what its columns mean; the architecture notes hold the section the next
 // stories extend.
 

@@ -279,7 +279,7 @@ prerequisites are detected on request". A detection in flight is not started a s
 `<tool> version`, in ONE `Cmd` with a 10 s deadline (`clusterDetectTimeout`, an assumption: `version` is near instant). It writes nothing,
 creates nothing and never calls `config.Save`.
 
-## The Clusters view (OC-62a, DEVDESK-878)
+## The Clusters view (OC-62a, DEVDESK-879)
 
 `internal/ui/clusters`, opened by `:clusters` or `:k8s` (`command.ViewClusters`; no spelling is the name of the tool, `TestKindIsNotACommand`). This
 change is the clusters level, read only; the nodes level is OC-62b, the export copy `Y` is OC-66, creation is OC-63a and deletion OC-65.

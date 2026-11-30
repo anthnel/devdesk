@@ -105,7 +105,7 @@ var footerLoadingSeeds = map[command.ViewType][]loadingSeed{
 	},
 	command.ViewGitAuth: {{"login", seedGitAuthLoading,
 		func() tea.Msg { return auth.AuthResultMsg{Error: errors.New("401 Unauthorized")} }, nil}},
-	// OC-62 (DEVDESK-878): the Clusters view says Loading clusters... while its table is empty and the router
+	// OC-62 (DEVDESK-879): the Clusters view says Loading clusters... while its table is empty and the router
 	// has not answered; a verdict that blocks ends it.
 	command.ViewClusters: {{"first answer", seedClustersLoading, clustersLoadEnd, nil}},
 	command.ViewOCIResources: {
