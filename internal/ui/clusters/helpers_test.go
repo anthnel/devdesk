@@ -2,6 +2,7 @@ package clusters
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"log"
 	"os"
@@ -310,3 +311,12 @@ func dockerUnreachable() error {
 func podmanUnreachable() error {
 	return &docker.UnavailableError{Reason: docker.EngineUnreachable, Engine: engine.Podman, Label: "podman ps"}
 }
+
+// ── What the OC-63a2 tests share ─────────────────────────────────────────────
+
+// errToolSilent is what Detect returns when the tool is there and does not answer.
+var errToolSilent = errors.New("the tool did not answer")
+
+func stripped(s string) string { return ansi.Strip(s) }
+
+func lineWidth(s string) int { return ansi.StringWidth(s) }
