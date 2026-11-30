@@ -37,11 +37,20 @@ import (
 // B1): the generic message below proves the mechanism, and the real chain, key by key, is 63a2's test
 // (TestACreationOutlivesAContextSwitch).
 
-// stepMsg is a message that reports on a provision and carries a next step.
+// stepMsg is a message that reports on a provision, carries a next step and can be abandoned: what
+// ClusterCreateStartedMsg is, with counters. Next() is only called for a message whose run the router
+// found (Apply); otherwise Abandon() gives back what the step would have owned (review of 63a1, A).
 type stepMsg struct {
-	target string
-	state  jobs.ItemState
-	ran    *atomic.Int32
+	target    string
+	state     jobs.ItemState
+	ran       *atomic.Int32
+	abandoned *atomic.Int32
+}
+
+func (m stepMsg) Abandon() {
+	if m.abandoned != nil {
+		m.abandoned.Add(1)
+	}
 }
 
 func (m stepMsg) Transition() jobs.Transition {
@@ -57,9 +66,31 @@ func (m stepMsg) Next() tea.Cmd {
 	}
 }
 
+// plainStep is a Reporter and a Continuer that cannot be abandoned.
+type plainStep struct {
+	target string
+	ran    *atomic.Int32
+}
+
+func (m plainStep) Transition() jobs.Transition {
+	return jobs.Transition{Kind: jobs.KindProvision, Target: m.target, State: jobs.ItemRunning}
+}
+
+func (m plainStep) Next() tea.Cmd {
+	return func() tea.Msg { m.ran.Add(1); return nextRan{} }
+}
+
 var (
 	_ jobs.Reporter  = stepMsg{}
 	_ jobs.Continuer = stepMsg{}
+	_ jobs.Abandoner = stepMsg{}
+	_ jobs.Reporter  = plainStep{}
+	_ jobs.Continuer = plainStep{}
+
+	// The real message of a creation is all three: the router runs it, or gives its lane back.
+	_ jobs.Reporter  = clusters.ClusterCreateStartedMsg{}
+	_ jobs.Continuer = clusters.ClusterCreateStartedMsg{}
+	_ jobs.Abandoner = clusters.ClusterCreateStartedMsg{}
 )
 
 // provisionApp is a router that holds one queued provision of dev, as the router admits it.
@@ -104,15 +135,64 @@ func TestRouteWorkRunsTheNextStepOfAContinuer(t *testing.T) {
 	}
 }
 
-func TestRouteWorkRunsNextEvenWhenNoRunMatches(t *testing.T) {
+// Review of 63a1, A (decision J7 changed, validated): Next() runs ONLY when Apply found the run and moved
+// it. A run that no longer matches was cancelled from `:jobs` between the end of Acquire and the arrival of
+// the start message: running Create then would start a cluster the user cancelled. The lane the step
+// holds is given back by Abandon() instead.
+func TestRouteWorkDoesNotRunNextWhenNoRunMatchesButAbandonsIt(t *testing.T) {
 	a := routerAt(t, &bareView{}, 180, 40) // the registry holds nothing
-	var ran atomic.Int32
+	var ran, abandoned atomic.Int32
 
-	_, cmd := a.routeWork(command.ViewClusters, stepMsg{target: "cluster:ghost", state: jobs.ItemRunning, ran: &ran})
+	_, cmd := a.routeWork(command.ViewClusters, stepMsg{target: "cluster:ghost", state: jobs.ItemRunning, ran: &ran, abandoned: &abandoned})
 	testutil.Msgs(cmd)
 
-	if ran.Load() != 1 {
-		t.Errorf("the next step ran %d times when Apply found no run, want once: the step holds a resource, it must go on", ran.Load())
+	if ran.Load() != 0 {
+		t.Errorf("the next step ran %d times for a run the registry does not hold, want 0: Create would start a cluster nobody asked for", ran.Load())
+	}
+	if abandoned.Load() != 1 {
+		t.Errorf("Abandon ran %d times, want once: the lane the step holds would stay taken for ever", abandoned.Load())
+	}
+}
+
+func TestARunCancelledFromJobsNeitherRunsNorKeepsTheLane(t *testing.T) {
+	a, _ := provisionApp(t)
+	a.jobs.Cancel(a.jobs.Snapshot()[0].ID) // `K` in :jobs, while the start message was on its way
+	var ran, abandoned atomic.Int32
+
+	_, cmd := a.routeWork(command.ViewClusters, stepMsg{target: "cluster:dev", state: jobs.ItemRunning, ran: &ran, abandoned: &abandoned})
+	testutil.Msgs(cmd)
+
+	if ran.Load() != 0 || abandoned.Load() != 1 {
+		t.Errorf("next ran %d times and Abandon %d times for a cancelled run, want 0 and 1", ran.Load(), abandoned.Load())
+	}
+	if got := itemOfDev(t, a).State; got != jobs.ItemSkipped {
+		t.Errorf("item = %q, want it left skipped: the late start message does not resurrect it", got)
+	}
+}
+
+// A run the router did advance runs its step and abandons nothing.
+func TestAMatchingRunRunsNextAndDoesNotAbandon(t *testing.T) {
+	a, _ := provisionApp(t)
+	var ran, abandoned atomic.Int32
+
+	_, cmd := a.routeWork(command.ViewClusters, stepMsg{target: "cluster:dev", state: jobs.ItemRunning, ran: &ran, abandoned: &abandoned})
+	testutil.Msgs(cmd)
+
+	if ran.Load() != 1 || abandoned.Load() != 0 {
+		t.Errorf("next ran %d times and Abandon %d times, want 1 and 0", ran.Load(), abandoned.Load())
+	}
+}
+
+// A Continuer that cannot be abandoned and has no run is left alone: nothing runs, nothing panics.
+func TestAContinuerWithNoRunAndNoAbandonIsDropped(t *testing.T) {
+	a := routerAt(t, &bareView{}, 180, 40)
+	var ran atomic.Int32
+
+	_, cmd := a.routeWork(command.ViewClusters, plainStep{target: "cluster:ghost", ran: &ran})
+	testutil.Msgs(cmd)
+
+	if ran.Load() != 0 {
+		t.Errorf("the next step ran %d times with no run to apply to, want 0", ran.Load())
 	}
 }
 
