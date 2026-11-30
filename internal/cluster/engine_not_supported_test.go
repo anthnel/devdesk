@@ -21,7 +21,7 @@ const classEngineNotSupported = cluster.ClassTimeout + 1
 
 // msgEngineNotSupported is the sentence of plan section 4.1, written out so a change of the
 // constant is a visible change of this test (Q4: the techwriter validates the wording).
-const msgEngineNotSupported = "The configured container engine cannot be used for clusters — set app.container_engine to docker or podman"
+const msgEngineNotSupported = "Clusters can only use the docker or podman found on PATH — set app.container_engine to docker or podman"
 
 func TestTheExistingClassesKeepTheirValues(t *testing.T) {
 	for want, c := range []cluster.Class{
