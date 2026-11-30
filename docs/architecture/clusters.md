@@ -81,7 +81,7 @@ follow the same rules. Each class has a sentinel (`ErrNameTaken`...) matched by 
   `Request.Wait` is the readiness wait handed to the tool.
 - **Progress.** `progress` may be nil; it is called in order, never concurrently, never after `Create` returned, from the goroutine
   that runs `Create`, and it never touches a model. The real backend does not call it until OC-76a.
-- **Kubeconfig.** After a nil error from `Create`, `req.Kubeconfig` exists, mode 0600, with the cluster's credentials. `Delete` receives
+- **Kubeconfig.** After a nil error from `Create`, `req.Kubeconfig` exists, mode 0600, with the cluster's credentials. After a `ClassTimeout` from the wait (an exit 0 of the tool with the warning of an expired wait) the cluster and its 0600 kubeconfig exist too: the cluster is left, the caller refreshes the list. `Delete` receives
   the dedicated file and never `~/.kube/config`.
 - **Concurrency.** The methods are safe from several `Cmd`s (`List` may run during a creation); serializing the mutations (one cluster
   operation at a time) is the caller's job (`cluster.Lane`, OC-63a).
@@ -136,7 +136,7 @@ only `clustertest.Install` and this package's tests call it. Global state: **no 
 
 ### Name limit per profile (OC-59b3a)
 
-`MaxNameLength` (49) is the budget of a cluster with one control plane. A backend that has a shorter budget for some profiles implements `cluster.NameLimiter` (`NameLimit(Profile) int`) and the number is **its data**: the package holds no constant that supposes the tool. `cluster.CheckNameLimit(backend, name, profile)` is nil for a backend that is no limiter, for a limit that is zero, negative or not tighter than `MaxNameLength`, and for the zero name; else a `*NameError` with `ReasonNameTooLongForProfile(limit)` (`Name is longer than 40 characters, the limit for this profile`), so `errors.Is(err, ErrInvalidName)` holds. `Request.Validate` does not call it (it has no backend); `Create` will call it right after `Validate` (59b3b) and the form of OC-63a1 will call it at each keystroke: one function, one sentence. `internal/kind` answers 40 from two control planes (the tool adds a `<name>-external-load-balancer` node, 23 characters, probe section 10) and 49 otherwise; workers do not count and there is no tier of 48. The name of a cluster that exists is never judged again, so the figure can be raised without a migration.
+`MaxNameLength` (49) is the budget of a cluster with one control plane. A backend that has a shorter budget for some profiles implements `cluster.NameLimiter` (`NameLimit(Profile) int`) and the number is **its data**: the package holds no constant that supposes the tool. `cluster.CheckNameLimit(backend, name, profile)` is nil for a backend that is no limiter, for a limit that is zero, negative or not tighter than `MaxNameLength`, and for the zero name; else a `*NameError` with `ReasonNameTooLongForProfile(limit)` (`Name is longer than 40 characters, the limit for this profile`), so `errors.Is(err, ErrInvalidName)` holds. `Request.Validate` does not call it (it has no backend); `Create` calls it right after `Validate` (59b3b) and the form of OC-63a1 will call it at each keystroke: one function, one sentence. `internal/kind` answers 40 from two control planes (the tool adds a `<name>-external-load-balancer` node, 23 characters, probe section 10) and 49 otherwise; workers do not count and there is no tier of 48. The name of a cluster that exists is never judged again, so the figure can be raised without a migration.
 - **For OC-59b (the backend).** An empty `listen_address` means the backend's loopback default: write `127.0.0.1` explicitly in the
   native file (a test on the generated file), never leave the tool's own default. Generate the native file with a yaml.v3 marshaler,
   never from a template or by concatenation: a value is data. The backend receives only a `cluster.Request` (validated by
@@ -268,7 +268,7 @@ that could not be opened): the router logs it, never `%v`.
 
 `ReasonPlatform` is a constant because the story fixes the text; `TestThePlatformSentenceNamesThePlatformsOfTheBackend`
 (`internal/kind/platform_sentence_test.go`) ties it to the platforms the backend declares, so a change of platforms is a red test and not a
-sentence that lies. Declaring `OpCreate` (OC-59b3) removes `ReasonCreateNotOffered` with no other change.
+sentence that lies. Since OC-59b3b the backend declares `OpCreate` (`Capabilities.Operations` is `[detect list create delete]`), which removes `ReasonCreateNotOffered` and lights `N` with no other change (`TestDeclaringTheCreationLightsTheKey`).
 
 **State and router.** `shared.State.Clusters *shared.ClusterState{Backend, Prerequisites}` is nil until a view asked and the answer landed.
 The router (`internal/app/cluster_prerequisites.go`) holds `clustersState{clusterGen, clusterDetecting}`; see `app-shell.md`, "The cluster
@@ -293,9 +293,8 @@ creates nothing and never calls `config.Save`.
 name, the `io.x-k8s.kind.*` labels, the provider variable). Nothing it returns names the tool: every error is a `*cluster.Error`, a
 `*cluster.NameError`, a `*cluster.ProfileError`, `cluster.ErrKubeconfigPath`, `cluster.ErrInvalidEngine` or a bare `context.Canceled`
 (`assertNeutral` in its tests is the run-time net), and the tool's words reach a log through `LogText()` only. OC-59b is delivered in three
-PRs along the operations `Capabilities().Operations` declares: **59b1** `detect` and `list`, **59b2** (this one) `delete`, **59b3**
-`create`. `Create` validates its input (`Request.Validate`) and then refuses with `ClassUnknown` (`not supported yet` in the log), starts
-nothing and writes nothing: the backend declares only what it does, so the views can bind to it. 59b3 is split in two: **59b3a** (OC-59b3a) delivers the pieces a creation needs and tests them alone (the ancestors of `~/.kube`, the fourth state of the dedicated file, `secureCreated`, the name limit, the native configuration, the argv, the proxy Warn, the final sentences); **59b3b** assembles `Create` and declares `create`.
+PRs along the operations `Capabilities().Operations` declares: **59b1** `detect` and `list`, **59b2** `delete`, **59b3** `create`, itself split in two:
+**59b3a** (OC-59b3a) delivered the pieces a creation needs and tests them alone (the ancestors of `~/.kube`, the fourth state of the dedicated file, `secureCreated`, the name limit, the native configuration, the argv, the proxy Warn, the final sentences) and **59b3b** (OC-59b3b, "`Create`" below) assembles `Create` and declares `create`.
 
 - **The runner** (`runner.go`) is the one file that starts the tool (guard G2: `exec.CommandContext(ctx, toolBinary, ...)` with
   `toolBinary = "kind"`, found on PATH: no download, no checksum). `LookPath` and `Run` begin with `engineguard.Check` (G1), so a test
@@ -408,6 +407,77 @@ worst. An `Unlinkat` on a held directory descriptor would close the window; it w
 a link appears between the tool and `removeDedicated`, the cluster is **already deleted** when the `ClassKubeconfigUnsafe` error comes out: the
 view reads the list again, and a second `Delete` refuses upstream (the file is still a link) until the user removes the link.
 
+### `Create` (OC-59b3b)
+
+`Backend.Create` (`create.go`) runs, in this order and nothing else: (1) the ended context (`endedError`); (2) `req.Validate()`; (3)
+`cluster.CheckNameLimit(b, name, profile)`; (4) `checkDedicatedPath` (the path of THIS home); (5) `preflight`; (6) `findTool`; (7)
+`readClusters(ctx, OpCreate)`: the engine, then `get clusters`, the same read as `List` (`List` calls it too, with `OpList`, so a failure
+carries the operation asked for); (8) a name that is listed, by the tool or by the labels of the engine, is `ClassNameTaken`, the tool is **not**
+started, the file is **not** touched and `~/.kube` is not even created: **the name is read before the file is judged**, because a cluster
+of that name that is alive has a 0600 kubeconfig that can look like a residue, and removing it would lose its credentials; (9) the native
+configuration is built (`nativeConfig`, a refusal of the profile comes back as it is); (10) `prepareDedicated` (the directory and its parents,
+then the judgement of the file): absent, nothing; `fileResidue` (at most 64 bytes, what the tool keeps after a deletion), removed so the tool
+writes a new file; `fileCredentials` (larger, never read), **never removed**, `ClassNameTaken` with the log `a dedicated kubeconfig with credentials
+exists while no cluster of this name is listed` (the kubeconfig of a cluster of that name on the other engine, or deleted outside DevDesk);
+`fileUnsafe`, `ClassKubeconfigUnsafe`; (11) `start` with `createArgv` (`create cluster --name <n> --kubeconfig <path> --config - --wait <d>`,
+never `--retain`, never `--image`: the image of each node is in the configuration) and the configuration on **stdin** (nothing on disk, nothing
+of the profile in the argv; the proxy is in the environment only, S9); (12) an exit code other than 0 is classified by `classifyCreate` and
+**nothing is touched afterwards**; (13) an exit 0, with or without the warning of an expired wait, runs `secureCreated` (0600 through the
+descriptor). A wait that expired (exit 0 and a line that holds `WARNING: Timed out waiting for Ready`, probe section 5) is `ClassTimeout`
+**after** `secureCreated`, the cluster and its private kubeconfig stay (the caller refreshes the list and the user deletes it from there); an
+error of `secureCreated` wins over that timeout and its log says both (`withTimeout`); an exit 0 with no file is `ClassUnknown` (`no kubeconfig
+after a creation the tool reported as done`), never `ClassKubeconfigUnsafe`. A cancel or a deadline during the tool is the bare `context.Canceled`
+or a `ClassTimeout` wrapping `DeadlineExceeded`: no file call after it, no compensation. `progress` is **never** called: stderr is read at the end
+(`stepsIn` exists and is tested, the streamed reading is OC-76a).
+
+`start` and `run` (`failure.go`): `start` is the context, the tool that is absent and a failure to launch; the exit code is left to the caller.
+`run` is `start` plus "a non-zero exit is `ClassUnknown` with the decisive line" (every other operation). `stderrLines` (trimmed, no empty line,
+no preamble: `isPreamble` also reads `ignoring unknown value "x" for KIND_EXPERIMENTAL_PROVIDER`, probe section 8) feeds `decisiveOf`.
+
+**Classification** (`classify.go`, `classifyCreate(req, defaultImage, out) (verdict, bool)`): a pure function of the request and of stderr.
+Every marker is a piece of a measured text; what no marker matches is `ClassUnknown` with the decisive line; a class that needs the value
+asked for confirms it. First that applies wins:
+
+| Condition | Confirmation | Class |
+|---|---|---|
+| exit 0 and a line holds `WARNING: Timed out waiting for Ready` | none | `ClassTimeout` (after `secureCreated`) |
+| exit 0 otherwise | none | success |
+| the line is exactly `ERROR: failed to create cluster: node(s) already exist for a cluster with the name "<n>"` | `<n>` is the name asked for | `ClassNameTaken` |
+| a line (after `Command Output: `) starts `Cannot connect to the Docker daemon at ` or `Cannot connect to Podman.`, or an `ERROR:` line holds `executable file not found in $PATH` with `exec: "docker"` or `exec: "podman"` | none | `ClassEngineUnavailable`, nothing wrapped, so `MsgEngineUnavailable`; the cause is the engine's line, never the very long JSON line of the engine information |
+| a line starts `ERROR: failed to create cluster: failed to pull image "<ref>"` | the **repository** of `<ref>` (`cluster.ImageRepository`) is one a node asked for, or the default image for a node with none (or no node) | `ClassImagePull`; the image of the balancer is the tool's own and stays `ClassUnknown` |
+| Docker `Bind for <a>:<p> failed: port is already allocated`; Podman `rootlessport listen tcp\|tcp4 <a>:<p>: bind: address already in use` | `<p>` is one of the `HostPort` asked for | `ClassPortTaken` |
+| a line starts `ERROR: failed to create cluster: failed to init node with kubeadm` **and** a line holds `error execution phase wait-control-plane` | none | `ClassTimeout`, cause the second line |
+| the first of those alone and a cut stderr | none | `ClassUnknown`, cause `stderr truncated: ...` |
+| a line holds `failed to ensure podman network` and a line `network already exists` (two creations racing for the shared network) | none | `ClassUnknown`, cause `shared network race: ...`, no new try: DevDesk cannot say who the other creator is |
+| anything else (rootless delegation, which was not reproduced, a refused configuration, a refused name, the image of the balancer...) | none | `ClassUnknown`, cause `decisiveOf` |
+
+The cause goes through `netproxy.ContainerForward().Redactor()` and then `NewError` (`logredact`); a credential of the proxy is in the
+environment the stub receives and in no argv, stdin, `Error()`, `UserMessage()` or `LogText()` (`TestCreateNeverLeaksACredential`).
+
+**`NodesMayRemain` and `NodesMayAppearWithin`** (`internal/cluster/errors.go`). On Docker, after a creation that failed while the nodes were
+prepared, a node can appear 7 to 10 s after the tool returned, with no `Deleted nodes:` line (probe section 10, end). The backend does not wait,
+does not read again and does not delete (that would be the compensation of OC-64): when a failure carries a `✗ Preparing nodes` line and no line
+that starts with `Deleted nodes:`, it sets `Error.NodesMayRemain`, and `cluster.NodesMayRemain(err)` reads the flag through the chain.
+`cluster.NodesMayAppearWithin` (30 s) is data for the caller, which reads the list again after that delay (OC-63a2, OC-64). The flag changes
+nothing the user reads. The only measured trigger (a name of 41 to 49 with two control planes) is refused upstream by `CheckNameLimit`: the
+flag is a net.
+
+**`ImageRepository`** (`cluster.ImageRepository(ref) (registry, repo string, ok bool)`, the exported `splitReference`): the registry and the
+repository of an image reference, without tag or digest, `docker.io` and `library/` supplied the way the engines do, `ok` false for an empty
+reference. `index.docker.io/...` stays its own registry. It is what makes the same image compare equal whether Docker prints `kindest/node` or
+Podman `docker.io/kindest/node`.
+
+**The steps** (`steps.go`): `parseStepLine` reads ` • `, ` ✓ ` or ` ✗ ` followed by a text, cut at the first ` (` or the first non-ASCII rune (the
+emoji, which changes between the two versions, and the `≤` of the wait: the emoji is never read); `stepOf` is an exact table
+(`Ensuring node image`, `Preparing nodes`, `Configuring the external load balancer` and `Writing configuration` are `StepPreparingImage`,
+`Starting control-plane` `StepStartingControlPlane`, `Installing CNI` and `Installing StorageClass` `StepInstallingNetwork`, `Waiting`
+`StepWaiting`); a text the table does not know is ignored, the step of the workers (never measured) and the warning of the wait included;
+`stepsIn` folds a step that repeats at once.
+
+**`List` with a third node.** A cluster of two control planes has a third container, `<name>-external-load-balancer`, with the cluster label and
+the role `external-load-balancer` (`RoleLoadBalancer`); it is the balancer that publishes the API port. `nodeOf` reads the bindings of every node,
+so `List` needed no change (`TestListShowsTheLoadBalancerAndItsAPIPort`), and `OwnsContainer` recognises the balancer by its label.
+
 ### Known limits
 
 - **A private primary group is a convention of names, and a named POSIX ACL is not seen.** A group write bit is accepted only for the
@@ -431,6 +501,13 @@ view reads the list again, and a second `Delete` refuses upstream (the file is s
 - **The proxy reaches the process table.** The tool copies the proxy variables into the environment of the node and the engine's own `run`
   carries them in its argv, for the length of the call (probe section 12, both engines); DevDesk's own argv holds none (S9). A proxy with
   credentials gets the Warn of "Profiles" (`WarnProxyCredentials`), not a refusal.
+- **The text of an expired wait is the tool's own.** A version that changes `WARNING: Timed out waiting for Ready` would make an expired wait
+  a silent success (the line becomes `running` when it is ready); the dated table and `TestedVersions` are the net (OC-68).
+- **`::1` as the API address and the wait written as `5m0s` have not been run against the tool** (`ValidateContent` accepts `::1`, the tool may
+  want an IP family; `time.ParseDuration(d.String())` is tested, the tool parses a Go duration, `5s` was measured). A failure would be
+  `ClassUnknown` with the words in the log.
+- **A creation does not serialize itself.** Two creations at once on Podman race for the shared network (`shared network race`); the one-at-a-time
+  rule is the caller's (`cluster.Lane`, OC-63a2).
 - **The names `List` returns are untrusted text** (`Cluster.Name`, `Node.Name`): the view draws them through `components.Printable`; only
   `Cluster.Ref` is a validated `Name`.
 - **The stream of the Podman preamble for `get clusters` is not measured**, so `parseClusterNames` drops its two lines and any line with a
@@ -438,6 +515,7 @@ view reads the list again, and a second `Delete` refuses upstream (the file is s
 
 ## Still to come
 
-OC-59b3 (`Create`: native configuration, the secured creation of the kubeconfig, classification on measured texts only, the
-step table), OC-60c (native file), OC-61b (the rest of the prerequisites: rootless delegation, ports, memory, to add to the same `Cmd`), OC-62 (the view), OC-63 to OC-67 (create,
-cancel, delete, kubeconfig), OC-70 (`Stopper`), OC-86 (the container list tells which containers are nodes).
+OC-76a (streamed reading of stderr: the `progress` callback of `Create` is never called until then, `stepsIn` is ready), OC-63a2 and OC-64
+(the read of the list after `NodesMayAppearWithin` when `NodesMayRemain` is set, the serialization and the compensation of a cancelled creation),
+OC-60c (native file), OC-61b (the rest of the prerequisites: rootless delegation, ports, memory, to add to the same `Cmd`), OC-62 (the view), OC-63
+to OC-67 (create, cancel, delete, kubeconfig), OC-70 (`Stopper`), OC-86 (the container list tells which containers are nodes).

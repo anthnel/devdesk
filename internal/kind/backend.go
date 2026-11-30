@@ -40,18 +40,6 @@ func (b *Backend) Capabilities() cluster.Capabilities {
 	return caps
 }
 
-// Create validates the request and refuses it: the operation is not offered yet and
-// Capabilities does not declare it. Nothing is started and nothing is written.
-func (b *Backend) Create(ctx context.Context, req cluster.Request, _ func(cluster.Step)) error {
-	if err := endedError(ctx, cluster.OpCreate, req.Name); err != nil {
-		return err
-	}
-	if err := req.Validate(); err != nil {
-		return err
-	}
-	return notOffered(cluster.OpCreate, req.Name)
-}
-
 // Delete removes a cluster and its dedicated kubeconfig. In this order: a context that ended is
 // answered first; the input is validated (the zero name, a kubeconfig that is not the dedicated
 // one of the cluster), and ~/.kube is not even created for input that is refused; the engine is
@@ -76,7 +64,7 @@ func (b *Backend) Delete(ctx context.Context, name cluster.Name, kubeconfig stri
 	if err := b.preflight(cluster.OpDelete, name); err != nil {
 		return err
 	}
-	if err := prepareDedicated(kubeconfig, name); err != nil {
+	if _, err := prepareDedicated(kubeconfig, cluster.OpDelete, name); err != nil {
 		return err
 	}
 	if _, err := b.run(ctx, invocation{Op: cluster.OpDelete, Args: deleteArgv(name, kubeconfig)}, name); err != nil {
@@ -85,26 +73,22 @@ func (b *Backend) Delete(ctx context.Context, name cluster.Name, kubeconfig stri
 	return withOperation(removeDedicated(kubeconfig), cluster.OpDelete, name)
 }
 
-// prepareDedicated is what Delete does to the machine before it starts the tool: the directory,
-// then the judgement of the file. Both refusals are ClassKubeconfigUnsafe, the tool is not
-// started, and the file is not touched.
-func prepareDedicated(kubeconfig string, name cluster.Name) error {
+// prepareDedicated is what Delete and Create do to the machine before they start the tool: the
+// directory, then the judgement of the file, which is returned (a residue and a file with
+// credentials are for the caller to treat). A file that is not safe to hand to the tool is
+// ClassKubeconfigUnsafe, the tool is not started and the file is not touched.
+func prepareDedicated(kubeconfig string, op cluster.Operation, name cluster.Name) (fileState, error) {
 	if err := prepareKubeDir(kubeconfig); err != nil {
-		return withOperation(err, cluster.OpDelete, name)
+		return fileUnsafe, withOperation(err, op, name)
 	}
 	state, err := inspectDedicated(kubeconfig)
 	if err != nil {
-		return withOperation(err, cluster.OpDelete, name)
+		return fileUnsafe, withOperation(err, op, name)
 	}
 	if state == fileUnsafe {
-		return cluster.NewError(cluster.ClassKubeconfigUnsafe, cluster.OpDelete, name, "the dedicated kubeconfig is not a private regular file of the user", nil)
+		return state, cluster.NewError(cluster.ClassKubeconfigUnsafe, op, name, "the dedicated kubeconfig is not a private regular file of the user", nil)
 	}
-	return nil
-}
-
-// notOffered is the refusal of an operation this backend does not declare (Create, until 59b3).
-func notOffered(op cluster.Operation, name cluster.Name) error {
-	return cluster.NewError(cluster.ClassUnknown, op, name, "not supported yet", nil)
+	return state, nil
 }
 
 // NodeLabelKeys are the labels that tell a container is a node of a cluster, and which one.

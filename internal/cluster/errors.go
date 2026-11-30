@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/anthnel/devdesk/internal/logredact"
 )
@@ -133,8 +134,25 @@ type Error struct {
 	Class Class
 	Op    Operation
 	Name  Name // zero when the operation names no cluster (detect, list)
-	cause string
-	err   error
+	// NodesMayRemain is set by a backend when a failed creation may leave nodes that the engine
+	// is still creating after the tool returned (measured on Docker, probe of OC-58 section 10):
+	// the caller reads the list again after NodesMayAppearWithin. It is a fact for the caller,
+	// never a compensation, and it changes nothing of what the user reads.
+	NodesMayRemain bool
+	cause          string
+	err            error
+}
+
+// NodesMayAppearWithin is how long after a failed creation the engine may still bring nodes up
+// (measured: nothing at 3 s, created at 10 s, running at 30 s): the delay after which a caller
+// reads the list again when NodesMayRemain says so.
+const NodesMayAppearWithin = 30 * time.Second
+
+// NodesMayRemain reports whether err holds a *Error flagged by its backend as possibly leaving
+// nodes behind.
+func NodesMayRemain(err error) bool {
+	var classified *Error
+	return errors.As(err, &classified) && classified.NodesMayRemain
 }
 
 // NewError is how a backend builds one: cause is the text of the tool that decided
