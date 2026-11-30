@@ -18,15 +18,15 @@ func TestTheNameReasonsAreTheDocumentedSentences(t *testing.T) {
 		{cluster.ReasonNameStart, "Name must start with a lowercase letter"},
 		{cluster.ReasonNameCharacters, "Name may only hold lowercase letters, digits and -"},
 		{cluster.ReasonNameEnd, "Name cannot end with -"},
-		{cluster.ReasonNameTooLong, "Name is longer than 50 characters"},
+		{cluster.ReasonNameTooLong, "Name is longer than 49 characters"},
 		{cluster.ReasonNameUnsafe, "This cluster's name cannot be passed to the cluster tool safely"},
 	} {
 		if c.got != c.want {
 			t.Errorf("reason %q, want %q", c.got, c.want)
 		}
 	}
-	if cluster.MaxNameLength != 50 {
-		t.Errorf("MaxNameLength = %d, want 50 (provisional until OC-58)", cluster.MaxNameLength)
+	if cluster.MaxNameLength != 49 {
+		t.Errorf("MaxNameLength = %d, want 49 (<name>-control-plane must fit a 63-byte hostname, measured by OC-58)", cluster.MaxNameLength)
 	}
 	if cluster.DefaultNameBase != "dev" {
 		t.Errorf("DefaultNameBase = %q, want dev", cluster.DefaultNameBase)
@@ -36,8 +36,8 @@ func TestTheNameReasonsAreTheDocumentedSentences(t *testing.T) {
 func TestParseNewNameAccepts(t *testing.T) {
 	for _, s := range []string{
 		"dev", "a", "dev-2", "a-b-c", "a0", "a1b2", "k8s-1",
-		strings.Repeat("a", 50),
-		"a" + strings.Repeat("b", 48) + "9",
+		strings.Repeat("a", 49),
+		"a" + strings.Repeat("b", 47) + "9",
 	} {
 		t.Run(s, func(t *testing.T) {
 			n, err := cluster.ParseNewName(s)
@@ -58,6 +58,7 @@ func TestParseNewNameRefuses(t *testing.T) {
 		reason string
 	}{
 		{"empty", "", cluster.ReasonNameEmpty},
+		{"50 characters", strings.Repeat("a", 50), cluster.ReasonNameTooLong},
 		{"51 characters", strings.Repeat("a", 51), cluster.ReasonNameTooLong},
 		{"an upper case letter first", "Dev", cluster.ReasonNameStart},
 		{"a digit first", "2dev", cluster.ReasonNameStart},
@@ -234,7 +235,7 @@ func TestTheZeroNameIsNoName(t *testing.T) {
 // alphabet, and the property that a name DevDesk creates is one the tool accepts and ParseName
 // reads back.
 func TestTheTwoRulesAgreeWithTheirDefinition(t *testing.T) {
-	strict := regexp.MustCompile(`^[a-z]([a-z0-9-]{0,48}[a-z0-9])?$`)
+	strict := regexp.MustCompile(`^[a-z]([a-z0-9-]{0,47}[a-z0-9])?$`)
 	reported := regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{0,127}$`)
 	tool := regexp.MustCompile(`^[a-z0-9.-]+$`)
 
@@ -251,7 +252,7 @@ func TestTheTwoRulesAgreeWithTheirDefinition(t *testing.T) {
 		}
 	}
 	gen("", 4)
-	for _, n := range []int{48, 49, 50, 51, 52, 127, 128, 129} {
+	for _, n := range []int{47, 48, 49, 50, 51, 127, 128, 129} {
 		inputs = append(inputs, strings.Repeat("a", n), "a"+strings.Repeat("-", n-2)+"a", strings.Repeat("a", n-1)+"-")
 	}
 
@@ -328,8 +329,8 @@ func takenSet(names ...string) func(string) bool {
 }
 
 func TestFirstFreeName(t *testing.T) {
-	long := strings.Repeat("a", 50)
-	dashed := strings.Repeat("a", 47) + "-bb" // 50 characters; cut to 48 it would end with "-"
+	long := strings.Repeat("a", 49)
+	dashed := strings.Repeat("a", 46) + "-bb" // 49 characters; cut to 47 it would end with "-"
 	tests := []struct {
 		name  string
 		base  string
@@ -345,8 +346,8 @@ func TestFirstFreeName(t *testing.T) {
 			return n == "dev" || (strings.HasPrefix(n, "dev-") && len(n) == len("dev-2"))
 		}, "dev-10"},
 		{"another base", "prod", takenSet("prod"), "prod-2"},
-		{"a base of 50 characters", long, takenSet(long), strings.Repeat("a", 48) + "-2"},
-		{"a cut that would leave a dash", dashed, takenSet(dashed), strings.Repeat("a", 47) + "-2"},
+		{"a base of 49 characters", long, takenSet(long), strings.Repeat("a", 47) + "-2"},
+		{"a cut that would leave a dash", dashed, takenSet(dashed), strings.Repeat("a", 46) + "-2"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -431,7 +432,7 @@ func TestCheckKubeconfig(t *testing.T) {
 	}{
 		{"the dedicated path of dev", dev, dedicated(dev)},
 		{"the dedicated path of another cluster", other, dedicated(other)},
-		{"the dedicated path of a long name", mustName(t, strings.Repeat("a", 50)), dedicated(mustName(t, strings.Repeat("a", 50)))},
+		{"the dedicated path of a long name", mustName(t, strings.Repeat("a", 49)), dedicated(mustName(t, strings.Repeat("a", 49)))},
 	}
 	for _, tt := range accepted {
 		t.Run("accepts "+tt.name, func(t *testing.T) {
@@ -484,7 +485,7 @@ func TestCheckKubeconfig(t *testing.T) {
 
 // KubeconfigPath and CheckKubeconfig agree: the path one builds is the one the other accepts.
 func TestKubeconfigPathPassesCheckKubeconfig(t *testing.T) {
-	for _, s := range []string{"dev", "a", "dev-2", "k8s-1", strings.Repeat("a", 50)} {
+	for _, s := range []string{"dev", "a", "dev-2", "k8s-1", strings.Repeat("a", 49)} {
 		n := mustName(t, s)
 		p, err := cluster.KubeconfigPath(t.TempDir(), n)
 		if err != nil {

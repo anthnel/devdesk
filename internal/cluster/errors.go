@@ -20,6 +20,10 @@ const (
 	ClassPortTaken
 	ClassImagePull
 	ClassTimeout // the cluster did not become ready, or the caller's deadline passed
+
+	// ClassEngineNotSupported: the configured engine is a path the tool cannot be
+	// pointed at (OC-59b1). New classes go after ClassTimeout: values are stable.
+	ClassEngineNotSupported
 )
 
 // String is the log words of the class, never the tool's name.
@@ -39,6 +43,8 @@ func (c Class) String() string {
 		return "image pull"
 	case ClassTimeout:
 		return "timeout"
+	case ClassEngineNotSupported:
+		return "engine not supported"
 	}
 	return "unknown"
 }
@@ -52,6 +58,8 @@ var (
 	ErrPortTaken          = errors.New("cluster port taken")
 	ErrImagePull          = errors.New("cluster node image pull failed")
 	ErrTimeout            = errors.New("cluster not ready in time")
+
+	ErrEngineNotSupported = errors.New("cluster engine not supported")
 )
 
 // sentinels maps a class to its errors.Is target.
@@ -63,6 +71,7 @@ var sentinels = map[Class]error{
 	ClassPortTaken:          ErrPortTaken,
 	ClassImagePull:          ErrImagePull,
 	ClassTimeout:            ErrTimeout,
+	ClassEngineNotSupported: ErrEngineNotSupported,
 }
 
 // UI sentences, US English, fixed.
@@ -73,6 +82,10 @@ const (
 	MsgImagePull          = "The node image could not be pulled"
 	MsgTimeout            = "The cluster did not become ready in time"
 	MsgFailed             = "The cluster operation failed — check logs"
+
+	// MsgEngineNotSupported names the engines on purpose (it tells the user what to
+	// write) and never the cluster tool.
+	MsgEngineNotSupported = "The configured container engine cannot be used for clusters — set app.container_engine to docker or podman"
 
 	// MsgEngineUnavailable is the sentence of ClassEngineUnavailable when the chain holds
 	// no sentence of the engine layer to relay: no word of the tool, none of the engine.
@@ -118,6 +131,9 @@ func firstLine(text string) string {
 
 // Error is fixed: the operation and the class words, nothing of the tool's text.
 func (e *Error) Error() string {
+	if e.Op == "" { // a failure that belongs to no operation (a backend that cannot be opened)
+		return "cluster failed: " + e.Class.String()
+	}
 	return "cluster " + string(e.Op) + " failed: " + e.Class.String()
 }
 
@@ -149,6 +165,8 @@ func (e *Error) UserMessage() string {
 		return MsgImagePull
 	case ClassTimeout:
 		return MsgTimeout
+	case ClassEngineNotSupported:
+		return MsgEngineNotSupported
 	case ClassEngineUnavailable:
 		var relay interface{ UserMessage() string }
 		if errors.As(e.err, &relay) {

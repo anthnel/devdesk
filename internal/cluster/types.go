@@ -51,6 +51,8 @@ type HostPort struct {
 
 // Node is one container of a cluster, as the engine reports it.
 type Node struct {
+	// Name is the name of the container as the engine printed it: untrusted text, never DevDesk's
+	// own. A view draws it through components.Printable (control and bidirectional characters, length).
 	Name        string
 	ContainerID string
 	Role        Role
@@ -60,6 +62,9 @@ type Node struct {
 
 // Cluster is what a backend lists.
 type Cluster struct {
+	// Name is the name as the tool or the engine reported it: untrusted text, never DevDesk's own
+	// (Ref is the validated one, when there is one). A view draws it through components.Printable
+	// (control and bidirectional characters, length).
 	Name  string
 	Ref   Name
 	Nodes []Node

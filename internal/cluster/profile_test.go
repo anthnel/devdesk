@@ -66,7 +66,7 @@ func TestProfileValidateAccepts(t *testing.T) {
 		modify func(*cluster.Profile)
 	}{
 		{"a full profile", func(*cluster.Profile) {}},
-		{"a name of 50 characters", func(p *cluster.Profile) { p.Name = "a" + strings.Repeat("b", 49) }},
+		{"a name of 49 characters", func(p *cluster.Profile) { p.Name = "a" + strings.Repeat("b", 48) }},
 		{"a name with a digit and dashes", func(p *cluster.Profile) { p.Name = "dev-2-x" }},
 		{"no address anywhere (the backend's loopback default)", func(p *cluster.Profile) {
 			p.Ports[0].ListenAddress = netip.Addr{}
@@ -121,7 +121,7 @@ func TestProfileValidateRefuses(t *testing.T) {
 		{"a name with an underscore", func(p *cluster.Profile) { p.Name = "dev_x" }, "name", ""},
 		{"a name that starts with a dash", func(p *cluster.Profile) { p.Name = "-dev" }, "name", ""},
 		{"a name that ends with a dash", func(p *cluster.Profile) { p.Name = "dev-" }, "name", ""},
-		{"a name of 51 characters", func(p *cluster.Profile) { p.Name = "a" + strings.Repeat("b", 50) }, "name", ""},
+		{"a name of 50 characters", func(p *cluster.Profile) { p.Name = "a" + strings.Repeat("b", 49) }, "name", ""},
 		{"a name with a newline and a key", func(p *cluster.Profile) { p.Name = "dev\nextraMounts: x" }, "name", "extraMounts"},
 		{"a name that is a YAML flow", func(p *cluster.Profile) { p.Name = "dev: {x: y}" }, "name", ""},
 		{"a name that climbs", func(p *cluster.Profile) { p.Name = "../x" }, "name", ""},

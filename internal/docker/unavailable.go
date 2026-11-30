@@ -334,7 +334,7 @@ func (e *readError) LogText() string { return e.Error() + " (" + e.cause + ")" }
 
 // LogText is the text of err for the log: the redacted line of the engine's words
 // when the error holds one (an *UnavailableError, or an unknown read failure that
-// came with stderr), err.Error() with its URLs reduced to scheme and host otherwise.
+// came with stderr), err.Error() with its URLs redacted otherwise (userinfo, query and fragment dropped).
 func LogText(err error) string {
 	if err == nil {
 		return ""

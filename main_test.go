@@ -3,6 +3,9 @@ package main
 import (
 	"bytes"
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"log"
 	"os"
 	"path/filepath"
@@ -14,7 +17,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/anthnel/devdesk/internal/cluster"
 	"github.com/anthnel/devdesk/internal/config"
+	"github.com/anthnel/devdesk/internal/engine"
 	"github.com/anthnel/devdesk/internal/testutil/contextfiles"
 )
 
@@ -400,5 +405,79 @@ func TestLoadFallbackOfRunTUIHasNoRegistryAndTouchesNothing(t *testing.T) {
 	}
 	if data, _ := os.ReadFile(path); string(data) != broken {
 		t.Errorf("the unreadable file was rewritten:\n%s", data)
+	}
+}
+
+// OC-59b1 (DEVDESK-970), step 1.7, plan D51: main.go links the cluster backend. A binary whose
+// main forgot it would answer cluster.ErrBackendNotLinked to every view (risk R2 of OC-59a).
+// main.go is, with internal/kind itself, the only file that imports a backend
+// (TestTheViewsDoNotImportABackend, tests included), so this test never imports it: it calls the
+// function main.go declares and asks the registry what it holds.
+//
+//	func provideClusterBackends() { cluster.Provide(cluster.DefaultBackend, kind.Open) }
+func TestTheClusterBackendIsLinked(t *testing.T) {
+	previous := cluster.SwapOpenersForTest(nil) // an empty registry: only what main.go provides
+	t.Cleanup(func() { cluster.SwapOpenersForTest(previous) })
+
+	if _, err := cluster.Open("", cluster.Env{Engine: engine.Docker}); !errors.Is(err, cluster.ErrBackendNotLinked) {
+		t.Fatalf("Open on an empty registry = %v, want ErrBackendNotLinked (the control of this test)", err)
+	}
+
+	provideClusterBackends()
+
+	for _, eng := range engine.Names() {
+		for _, value := range []string{"", cluster.DefaultBackend} {
+			b, err := cluster.Open(value, cluster.Env{Engine: eng})
+			if err != nil || b == nil {
+				t.Fatalf("Open(%q, %s) after provideClusterBackends = (%v, %v), want a backend", value, eng, b, err)
+			}
+			caps := b.Capabilities()
+			if !caps.Supports(cluster.OpDetect) || !caps.Supports(cluster.OpList) {
+				t.Errorf("the linked backend supports %v, want at least detect and list (a real one, not a stub)", caps.Operations)
+			}
+		}
+	}
+	// The configured engine reaches the backend: a path it cannot use is refused with a reason.
+	if _, err := cluster.Open("", cluster.Env{Engine: engine.Docker, Configured: "/opt/bin/nerdctl"}); !errors.Is(err, cluster.ErrEngineNotSupported) {
+		t.Errorf("Open with an engine it cannot use = %v, want ErrEngineNotSupported", err)
+	}
+}
+
+// main.go calls provideClusterBackends exactly once, from main or from runTUI (the plan says
+// main(); the setup subcommand does not need a backend, so runTUI is as good): a function that
+// nobody calls would pass the test above and link nothing.
+func TestMainCallsProvideClusterBackendsOnce(t *testing.T) {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "main.go", nil, parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls, declared := 0, false
+	for _, decl := range f.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok {
+			continue
+		}
+		if fn.Name.Name == "provideClusterBackends" && fn.Recv == nil {
+			declared = true
+			continue
+		}
+		if fn.Body == nil || (fn.Name.Name != "main" && fn.Name.Name != "runTUI") {
+			continue
+		}
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			if call, ok := n.(*ast.CallExpr); ok {
+				if id, ok := call.Fun.(*ast.Ident); ok && id.Name == "provideClusterBackends" {
+					calls++
+				}
+			}
+			return true
+		})
+	}
+	if !declared {
+		t.Error("main.go does not declare provideClusterBackends")
+	}
+	if calls != 1 {
+		t.Errorf("main.go calls provideClusterBackends %d times from main or runTUI, want exactly once (Provide panics on a second registration)", calls)
 	}
 }

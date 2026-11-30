@@ -1,5 +1,6 @@
-// Package logredact makes one line of a tool's text fit for a log: URLs reduced to
-// scheme and host, control and bidi characters dropped, a bounded length. It is the
+// Package logredact makes one line of a tool's text fit for a log: the userinfo of a URL
+// replaced by ***@ and its query and fragment dropped (the host and the path stay), control
+// and bidi characters dropped, a bounded length. It is the
 // one redaction shared by internal/docker and internal/cluster.
 package logredact
 
@@ -17,7 +18,7 @@ const MaxBytes = 200
 // space, a quote or a bracket.
 var urlPattern = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.\-]*://[^\s"'<>()\[\]{}]*`)
 
-// redactURL keeps the scheme and the host of an URL and drops what may carry a
+// redactURL keeps the scheme, the host and the path of an URL and drops what may carry a
 // secret: the whole userinfo (up to the LAST "@", so a password holding "/" or "@"
 // goes too; the name is replaced as well) and the query and fragment. It cuts by
 // hand rather than through url.Parse because a log line is not always a valid URL
@@ -44,12 +45,13 @@ func isInvisible(r rune) bool {
 		(r >= 0x202A && r <= 0x202E) || (r >= 0x2066 && r <= 0x2069)
 }
 
-// URLs reduces every URL of s to its scheme and host, nothing else changed.
+// URLs redacts every URL of s with redactURL (userinfo replaced by ***@, query and fragment
+// dropped, host and path kept), nothing else changed.
 func URLs(s string) string {
 	return urlPattern.ReplaceAllStringFunc(s, redactURL)
 }
 
-// Line makes one line of a tool's text fit for the log: URLs reduced by URLs,
+// Line makes one line of a tool's text fit for the log: URLs redacted by URLs,
 // invisible characters dropped, at most MaxBytes cut on a rune boundary. The
 // redaction comes before the cut so that a cut never leaves half a secret.
 func Line(s string) string {

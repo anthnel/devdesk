@@ -2,8 +2,8 @@
 
 This note covers the neutral package that describes a local Kubernetes cluster and the tool that runs it, the guards that keep the
 tool's name out of every text DevDesk writes (G10) and out of the views (backend import guard), and the fake backend every view test
-uses. The first backend, `internal/kind`, arrives with OC-59b; nothing in it exists yet. This file names the tool because it is a
-contributor document: no text of the interface does.
+uses. The first backend, `internal/kind` (OC-59b), reads since OC-59b1 (DEVDESK-970: detect and list; delete and create come with the next
+two PRs); see "The cluster tool backend". This file names the tool because it is a contributor document: no text of the interface does.
 
 ## Vocabulary
 
@@ -28,12 +28,13 @@ called from a `Cmd` (Rule 110).
   `Request.Validate` is checked by every backend before it starts anything: the strict name rule, the dedicated kubeconfig path
   (`CheckKubeconfig`), an API address that is zero or loopback.
 - **Names** (`name.go`): `Name` has an unexported field, so an unvalidated name does not compile as an argument. Two doors.
-  `ParseNewName` (a cluster DevDesk creates): `^[a-z]([a-z0-9-]{0,48}[a-z0-9])?$`, at most `MaxNameLength` = 50 characters. It is
-  **provisional until OC-58** measures the real limit under Docker and Podman rootless, and it is **hard to tighten later**: names
-  already created live in profiles and in `~/.kube/devdesk-<name>.yaml`. `ParseName` (a name a backend reported): safe as one argv word
-  and in a file name, looser (`^[a-z0-9][a-z0-9.-]{0,127}$`, no `..`; the cap of 128 is a hypothesis for OC-59b) so that a cluster
+  `ParseNewName` (a cluster DevDesk creates): `^[a-z]([a-z0-9-]{0,47}[a-z0-9])?$`, at most `MaxNameLength` = 49 characters. OC-58
+  measured it (`docs/measurements/2026-11-30-cluster-kind.md`, section 4): `<name>-control-plane` must fit a 63-byte host name, a name of 50
+  characters fails late and 51 or more is refused by the engine, and it is **hard to tighten later**: names already created live in
+  profiles and in `~/.kube/devdesk-<name>.yaml`. `ParseName` (a name a backend reported): safe as one argv word
+  and in a file name, looser (`^[a-z0-9][a-z0-9.-]{0,127}$`, no `..`; the cap of 128 is a hypothesis OC-59b1 keeps: no node of a name over 49 characters can exist, the engine refuses it) so that a cluster
   created elsewhere can still be deleted (D17). A refusal is a `*NameError` (`errors.Is(err, ErrInvalidName)`) whose `Reason` is one of
-  the `ReasonName*` sentences (underlined by the form, Rule 140) and whose `Value` is the value as written (URLs reduced to scheme and host, cut at 64 bytes on a rune boundary, nothing trimmed or dropped) and whose `Error()` quotes it with `strconv.Quote`, so a control or bidi character shows as an escape.
+  the `ReasonName*` sentences (underlined by the form, Rule 140) and whose `Value` is the value as written (URLs with their userinfo replaced by `***@` and their query and fragment dropped (host and path stay), cut at 64 bytes on a rune boundary, nothing trimmed or dropped) and whose `Error()` quotes it with `strconv.Quote`, so a control or bidi character shows as an escape.
   `KubeconfigPath(home, name)` is the only source of `<home>/.kube/devdesk-<name>.yaml`; `CheckKubeconfig(name, path)` accepts only that
   shape (absolute, `filepath.Clean(p) == p`, parent exactly `.kube`, file exactly `devdesk-<name>.yaml`) and refuses everything else,
   the user's own `~/.kube/config` included, with an error that matches `ErrKubeconfigPath`; `Request.Validate` and every `Delete` call
@@ -49,7 +50,7 @@ called from a `Cmd` (Rule 110).
 A backend builds failures with `NewError(class, op, name, cause, err)`, where `cause` is the line of the tool's text that decided the
 class and `err` the error it wraps (an `*exec.ExitError` stays reachable through `errors.As`). `Error()` is fixed (`cluster create
 failed: name taken`) and holds no byte of the cause. `LogText()` is `Error()` plus the cause redacted by `logredact.Line` (first
-non-empty line, URLs reduced to scheme and host, control and bidi characters dropped, 200 bytes), and is the only place the tool's words
+non-empty line, URLs with their userinfo replaced by `***@` and their query and fragment dropped (host and path stay), control and bidi characters dropped, 200 bytes), and is the only place the tool's words
 go. The classes and their sentences (`UserMessage()`, US English, fixed):
 
 | Class | Sentence |
@@ -61,6 +62,7 @@ go. The classes and their sentences (`UserMessage()`, US English, fixed):
 | `ClassPortTaken` | `A port the cluster needs is already in use` |
 | `ClassImagePull` | `The node image could not be pulled` |
 | `ClassTimeout` | `The cluster did not become ready in time` |
+| `ClassEngineNotSupported` (OC-59b1, after `ClassTimeout`: class values are stable) | `The configured container engine cannot be used for clusters — set app.container_engine to docker or podman` (names the engines on purpose, it tells the user what to write, never the tool) |
 | `ClassUnknown` | `The cluster operation failed — check logs` |
 
 `cluster.UserMessage(err)` reads a `*Error` in the chain, answers `""` for a cancellation (the caller says `Cancelled`), the timeout
@@ -69,7 +71,7 @@ follow the same rules. Each class has a sentinel (`ErrNameTaken`...) matched by 
 
 ### The contract of a backend
 
-- **Cancellation.** Every method honors its `context.Context` (the process is killed by `exec.CommandContext` in OC-59b, G6). A
+- **Cancellation.** Every method honors its `context.Context` (the process is killed by `exec.CommandContext` alone, G6). A
   cancelled call returns an error that satisfies `errors.Is(err, context.Canceled)` and is **not** a `*cluster.Error` (it is not a
   failure). A backend never compensates: the compensation of a cancelled creation (OC-64) is a `Delete` run by the orchestration with a
   fresh context. A deadline set by the caller becomes `*Error{Class: ClassTimeout}` wrapping `context.DeadlineExceeded` (so it matches
@@ -86,7 +88,11 @@ follow the same rules. Each class has a sentinel (`ErrNameTaken`...) matched by 
 ### Binding a backend: `Provide` and `Open`
 
 The router must not import a backend (criterion 6), yet a real `Backend` has to reach the views. `main.go` calls
-`cluster.Provide(cluster.DefaultBackend, kind.Open)` (OC-59b); the router calls `cluster.Open(cfg.Kubernetes.Backend, cluster.Env{Engine})`.
+`cluster.Provide(cluster.DefaultBackend, kind.Open)` once, from `provideClusterBackends()` in `runTUI` (OC-59b1; `TestTheClusterBackendIsLinked`
+and `TestMainCallsProvideClusterBackendsOnce` hold it); the router calls `cluster.Open(cfg.Kubernetes.Backend, cluster.Env{Engine, Configured})`
+(OC-61a). `Env.Configured` is `app.container_engine` as written (`""`, `auto`, `docker`, `podman` or a path), passed as it is and never
+`engine.Shape.Binary` (a G2 site): `Engine` alone cannot tell a path the backend cannot use, since `engine.Resolve` takes a name it does not
+recognize for docker.
 `Open` answers, in this order: `*BackendError` (`errors.Is(err, ErrUnknownBackend)`, message `kubernetes.backend: unknown value "k3d"
 (accepted: kind)`, the value quoted as written, URLs reduced, cut at 64 bytes: a value full of escapes can exceed 200 bytes once quoted) for a value outside `Backends()`; `ErrInvalidEngine` for an engine other than
 exactly `docker` or `podman` (the configured engine, never detected here; empty is refused); `ErrBackendNotLinked` for a known name
@@ -121,8 +127,8 @@ only `clustertest.Install` and this package's tests call it. Global state: **no 
   the text names the registry; nothing is compared when `DefaultImage` is empty), a node with no image unless
   `DefaultImagePinned`, a listen address that is valid and not loopback ("... other machines on the network can
   reach it"), and a mount for which `Checks.SensitiveMount` says why (the reason is the checker's fixed sentence).
-  `Capabilities.DefaultImage` and `DefaultImagePinned` are data a backend declares (OC-59b fills them from the
-  measurement of OC-58); `Capabilities.ProfileChecks(sensitive)` builds the `Checks`. The package imports no
+  `Capabilities.DefaultImage` and `DefaultImagePinned` are data a backend declares (`internal/kind` declares them since OC-59b1:
+  `docker.io/kindest/node`, not pinned, by hypothesis); `Capabilities.ProfileChecks(sensitive)` builds the `Checks`. The package imports no
   `internal/docker`, so the router passes `docker.HostPathSensitivity` (`internal/docker/launch_mounts.go`): the S4
   classification of `SensitiveMounts` for one path, same categories and same sentences, nothing started; on Windows every path answers one fixed Warn, "could not be verified on this platform" (seam `hostGOOS`). No sentence names the tool (the tests match the word at the word, as G10 does).
 - **For OC-59b (the backend).** An empty `listen_address` means the backend's loopback default: write `127.0.0.1` explicitly in the
@@ -195,8 +201,87 @@ backend in `main.go` with `cluster.Provide`. A view and the router use `cluster.
 - **`logredact`.** The redaction of a tool's line (`logredact.Line`, `logredact.URLs`) was extracted from `internal/docker` so that
   `docker.UnavailableError` and `cluster.Error` redact the same way; `docker` keeps its unexported `redactCause` as a thin wrapper.
 
+## The cluster tool backend (`internal/kind`, OC-59b, DEVDESK-970)
+
+`internal/kind` is the only package that names the tool, and it is outside the perimeter of G10 on purpose: it holds data (the binary
+name, the `io.x-k8s.kind.*` labels, the provider variable). Nothing it returns names the tool: every error is a `*cluster.Error`, a
+`*cluster.NameError`, a `*cluster.ProfileError`, `cluster.ErrKubeconfigPath`, `cluster.ErrInvalidEngine` or a bare `context.Canceled`
+(`assertNeutral` in its tests is the run-time net), and the tool's words reach a log through `LogText()` only. OC-59b is delivered in three
+PRs along the operations `Capabilities().Operations` declares: **59b1** (this one) `detect` and `list`, **59b2** `delete`, **59b3**
+`create`. `Create` and `Delete` of 59b1 validate their input (`Request.Validate`; `CheckKubeconfig`) and then refuse with `ClassUnknown`
+(`not supported yet` in the log), start nothing and write nothing: the backend declares only what it does, so the views can bind to it.
+
+- **The runner** (`runner.go`) is the one file that starts the tool (guard G2: `exec.CommandContext(ctx, toolBinary, ...)` with
+  `toolBinary = "kind"`, found on PATH: no download, no checksum). `LookPath` and `Run` begin with `engineguard.Check` (G1), so a test
+  reaches them through `fakecli.Install(t, ..., "kind")`. A cancel kills the process through `exec.CommandContext` and nothing else
+  (guard G6, see `network.md`): `Cmd.Cancel` is never assigned and `WaitDelay` is 5 s, so a grandchild that keeps a pipe does not hold
+  `Run` after the kill. The child gets exactly the environment it is handed (a nil one becomes empty, never the whole environment of
+  DevDesk). Memory is bounded: stdout 1 MiB, stderr its first 64 KiB and its last 64 KiB joined by one line that says how much was left
+  out (the cause of a kubeadm failure is at the end). A non-zero exit is not an error of `Run`: the code is in the `outcome`.
+  The seam `commandContext` is `func(ctx, _ string, args ...string) *exec.Cmd` that still spells the `exec.CommandContext` site G2 and
+  G6 read; a test replaces it to start a helper process in place of the tool.
+- **The environment of the tool** (`env.go`, `childEnviron`): the provider variable `KIND_EXPERIMENTAL_PROVIDER` is **always** set to the
+  engine DevDesk resolved, Docker included (what the tool picks alone with both engines installed is not measured), whatever the user's
+  environment held; `KUBECONFIG` is dropped, so no file but `--kubeconfig` can be read or written; the proxy of the user goes through
+  `netproxy.ContainerForward().Environ` (both casings, `NO_PROXY` as written: the tool completes it for the node itself, OC-58 section 4).
+  A value never enters argv (S9). Known limit: the tool copies the proxy values into the environment of the node it creates, and if it
+  passes them in the argv of its own `docker run`, they are visible in the process table of the host for the length of the call; DevDesk
+  does not control that argv.
+- **`Open`** does no I/O (it is called from `Update`): `Engine` must be `docker` or `podman` (`ErrInvalidEngine`), and `Configured` must
+  be empty, `auto`, the name of the engine, or a path whose file name is exactly that engine (any case, with or without `.exe`);
+  anything else (`nerdctl`, a wrapper, the other engine) is `ClassEngineNotSupported`. **Before every call**, in the `Cmd`,
+  `preflight` checks that `engine.Current()` is still the engine the backend was opened for (else `ClassUnknown`, log `engine changed
+  since the backend was opened`, nothing started) and that an engine configured by a path is **the very file** the tool finds on PATH under
+  the engine's name (`checkSameEngine`, `os.SameFile`): the tool starts the engine by name, so otherwise DevDesk and the tool would talk
+  to two engines (`ClassEngineNotSupported`, the reason in the log; a tool that cannot find the engine at all is the same refusal).
+- **`Detect`** looks the tool up on PATH (absolute path; `ClassToolNotFound` otherwise), runs `version` once and reads the first
+  `v?MAJOR.MINOR.PATCH` of stdout not preceded by a letter or a digit (`go1.25.1` is not a version), normalized `0.33.0`. A version it
+  cannot read is `Tool{Path, ""}` and no error: a tool that is not tested, never a refusal. The output of `version` is **not measured**.
+- **`List`** costs one process of the tool and two engine calls whatever the number of clusters, the engine first: the nodes through
+  `docker.ListLabeledContainers` (see `network.md`), then `get clusters`. The clusters are the **union** of the names the tool lists and the
+  values of the label `io.x-k8s.kind.cluster`, nodes grouped by the exact value of the label (so `p` and `p-2` never mix), clusters and
+  nodes sorted by name, a name with no node `Nodes == nil` (`partial`), `Ref` the `ParseName` of the name or the zero `Name` for a name
+  the rules refuse (the cluster is listed, its actions are greyed). A node runs only when `State.Status` is `running` (a paused node
+  reads `Running` true under Podman), its role is read from `io.x-k8s.kind.role` (only `control-plane` is measured, `worker` and
+  `external-load-balancer` are the tool's own words), and its host ports are those of `HostConfig.PortBindings`, which a stopped node
+  keeps. An engine that cannot be asked is `ClassEngineUnavailable` carrying the sentence of the engine layer (OC-24), and the tool is
+  not started; a cut `get clusters` is `ClassUnknown`, never a half-read list.
+- **A failure of the tool** is `ClassUnknown`; the cause is the line that decided: the first `ERROR:` line of stderr, else its last
+  non-empty line, the two-line Podman preamble left out, passed through the redaction of the proxy credentials and then `logredact.Line`
+  (which replaces the identifier of a URL by `***@` and keeps its host and path: it does not reduce a URL to scheme and host). The class
+  of a failure is **never** read from a text nobody measured; the classification of `create` (port taken, kubeadm timeout) arrives
+  with 59b3, on measured texts only.
+- **Labels and capabilities.** `NodeLabelKeys()` is the two labels; `OwnsContainer` answers the value of the cluster label when it is
+  not empty. `Capabilities`: Linux and WSL2; `Operations` `[detect list]`; `TestedVersions` `0.33.0` and `0.32.0` (a test holds them
+  equal to `KIND_N_VERSION` and `KIND_N1_VERSION` of `tools/engine-vms/versions.env`); `DefaultImage` `docker.io/kindest/node`,
+  `DefaultImagePinned` false (that the tool pins it by digest is not measured: a Warn too many, never one too few); not a `Stopper`
+  (OC-70).
+- **The measured texts** are a dated Go table, `internal/kind/measured_test.go`, not `.cli` fixtures: the format of a recorded fixture
+  names a tool `docker` or `podman` and a recorder `synthetic` or `contract`, so a hand-written one for the cluster tool would break
+  `recorded-by` and count towards `minVersionedFixtures`; OC-68 extends the format and records real ones. A text is added to the table
+  **only if it was measured**, with the section of `docs/measurements/2026-11-30-cluster-kind.md` that holds it (a test checks the
+  anchors against the measurement), and `TestMeasuredTextsLeakNothing` runs the `internal/fixtureleak` detectors over it. What the
+  measurement does not hold (the output of `version`, an empty `get clusters`, the filter `label=<key>` without a value, `--wait`) is
+  written as a hypothesis where it is used.
+
+### Known limits, to settle in 59b2 and 59b3
+
+- **Inherited `KIND_*` variables** other than the provider and `KUBECONFIG` are not filtered from the environment of the tool: decide
+  before `create` and `delete` whether the child's environment becomes an allow list.
+- **A container that disappears between `ps` and `inspect`** makes the read fail (closed, `ClassUnknown`, nothing listed): the same
+  fail-closed rule as OC-25. A retry belongs to the callers that run during a creation or a deletion.
+- **`ps --filter label=<key>` without a value is not measured** (OC-58 passed `label=<key>=<value>` only). It is an optimization, every
+  inspected container is checked again; an engine contract scenario (OC-09 / OC-68) is to add.
+- **Proxy values in the argv of the engine.** The tool copies the proxy variables into the node and may pass them in the argv of its own
+  `run` of the engine, visible in the process table for the length of the call (DevDesk's own argv holds none, S9). To check on the test
+  VMs before `create`, with a warning when the proxy of the user carries credentials.
+- **The names `List` returns are untrusted text** (`Cluster.Name`, `Node.Name`): the view draws them through `components.Printable`; only
+  `Cluster.Ref` is a validated `Name`.
+- **The stream of the Podman preamble for `get clusters` is not measured**, so `parseClusterNames` drops its two lines and any line with a
+  space or a tab whatever the stream: a sentence of the tool is never a cluster.
+
 ## Still to come
 
-OC-59b (`internal/kind`: runner, classification on recorded fixtures, `List` by label, version, G4, G6, closes the name-length
-criterion after OC-58), OC-60b and OC-60c (default profile, native file), OC-61 (prerequisites, greyed keys), OC-62 (the view), OC-63 to OC-67 (create,
+OC-59b2 and OC-59b3 (`Delete`, then `Create`: kubeconfig handling, native configuration, classification on measured texts only, the
+step table, guard G4), OC-60b and OC-60c (default profile, native file), OC-61 (prerequisites, greyed keys), OC-62 (the view), OC-63 to OC-67 (create,
 cancel, delete, kubeconfig), OC-70 (`Stopper`), OC-86 (the container list tells which containers are nodes).

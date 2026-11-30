@@ -274,7 +274,7 @@ func profileNamed(name string) ClusterProfile { return ClusterProfile{Name: name
 
 // Criterion 3: the name rule of cluster.ParseNewName; the error names the field of the profile.
 func TestKubernetes_ProfileName(t *testing.T) {
-	invalid := []string{"", "Dev", "1dev", "dev_x", "-dev", "dev-", "a" + strings.Repeat("b", 50), "dev\nextraMounts: x", "../x", "dev x"}
+	invalid := []string{"", "Dev", "1dev", "dev_x", "-dev", "dev-", "a" + strings.Repeat("b", 49), "dev\nextraMounts: x", "../x", "dev x"}
 	for _, name := range invalid {
 		t.Run("invalid/"+strings.ReplaceAll(name, "\n", `\n`), func(t *testing.T) {
 			k := KubernetesConfig{Profiles: []ClusterProfile{profileNamed("ok"), profileNamed(name)}}
@@ -293,7 +293,7 @@ func TestKubernetes_ProfileName(t *testing.T) {
 			}
 		})
 	}
-	for _, name := range []string{"dev", "dev-2", "a" + strings.Repeat("b", 49)} {
+	for _, name := range []string{"dev", "dev-2", "a" + strings.Repeat("b", 48)} {
 		if err := (KubernetesConfig{Profiles: []ClusterProfile{profileNamed(name)}}).Validate(); err != nil {
 			t.Errorf("Validate refused the name %q: %v", name, err)
 		}
