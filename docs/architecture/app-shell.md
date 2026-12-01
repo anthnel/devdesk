@@ -1253,6 +1253,14 @@ an item admitted running, by the registry clock; zero while queued and for an it
 without counting the wait. Its two messages, `clusters.ClusterCreateStartedMsg` and `clusters.ClusterCreatedMsg`, share one case of `App.update`
 (`routeWork(command.ViewClusters, msg)`). A creation is not abandoned by `abandonBatches` (J8). See `clusters.md`, "Creating a cluster: the machinery".
 
+A cluster deletion (OC-65a, DEVDESK-883) is a `delete` run on the same `cluster:<name>` target (`Display` `cluster '<name>'`, verb `Deleting`, `Cancellable()` false, and
+`Stoppable` only while its item still waits for the lane). `delete` is also what `:ws`, the file browser and the forge explorer start, with absolute or forge paths as
+targets: the `cluster:` prefix is what tells them apart, in the Clusters view (`isClusterTarget`) as in the failure memory (a successful `delete` of `cluster:<name>` forgets
+that target in that context, an exact match, so the earlier creation failure of the same cluster is not said again). Its two messages, `clusters.ClusterDeleteStartedMsg` and
+`clusters.ClusterDeletedMsg`, share one case of `App.update` (`routeWork(command.ViewClusters, msg)`), next to the creation's, for the same reason: the start holds the one cluster
+lane, so `routeWork` runs its `Next()` whatever view is alive (or calls `Abandon()` when the run was cancelled from `:jobs` on the way), and the outcome reaches the registry and the
+failure memory on any screen. A deletion is not abandoned by `abandonBatches` either. See `clusters.md`, "Deleting a cluster: the machinery".
+
 `index` is the one kind no view starts: the router registers the forge walk
 itself when a session opens (above). It is cancellable — the walk only reads,
 and stopping it leaves the previous index in place.
@@ -1451,7 +1459,7 @@ Images table reads `Failures` too (scan and pull kinds).
 `jobs.Continuer` (`Next() tea.Cmd`) is the third interface of this family, next to `Reporter` and `Sealer`; `jobs.Abandoner` is its optional counterpart. `routeWork` applies the `Reporter`'s transition, then
 adds `Next()` to the commands it returns **only when `Apply` found the run and moved it**; otherwise, when the message also implements the optional `jobs.Abandoner` (`Abandon()`, non-blocking), it calls `Abandon()` to give back what the step would have owned (a run cancelled from `:jobs` while the message was on its way must not create); then it routes the message to its view if that view exists. It exists for work that holds a resource
 no view may keep: the cluster lane is taken by one `Cmd`, and the `Cmd` that uses it and gives it back must run whether or not the view that started it survived a context
-switch or a saved configuration (`reinitializeViews` destroys every view but the current one). Only `clusters.ClusterCreateStartedMsg` is one today.
+switch or a saved configuration (`reinitializeViews` destroys every view but the current one). Only `clusters.ClusterCreateStartedMsg` and `clusters.ClusterDeleteStartedMsg` (OC-65a) are one today.
 
 ### A progress message needs a case in the router
 
