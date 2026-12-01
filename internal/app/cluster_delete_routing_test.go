@@ -8,8 +8,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -17,6 +19,7 @@ import (
 	"github.com/anthnel/devdesk/internal/command"
 	"github.com/anthnel/devdesk/internal/jobs"
 	"github.com/anthnel/devdesk/internal/ui/clusters"
+	"github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/testutil"
 )
 
@@ -319,10 +322,79 @@ func TestAFailedDeletionBilanOffScreenAlsoLeavesWithItsOwnTimer(t *testing.T) {
 	dev := mustName(t, "dev")
 	err := cluster.NewError(cluster.ClassTimeout, cluster.OpDelete, dev, "", nil)
 
-	expiry := answeredOffScreen(t, a, clusters.ClusterDeletedMsg{Name: dev, Err: err})
+	expiry := answeredOffScreenBesidesTheRelist(t, a, clusters.ClusterDeletedMsg{Name: dev, Err: err})
 
 	wantLineLeaves(t, a, func() string { return clustersFooterOf(a) },
 		"Failed to delete cluster 'dev' — "+cluster.MsgDeleteTimeout, expiry)
+}
+
+// answeredOffScreenBesidesTheRelist is answeredOffScreen for an answer that also schedules the delayed read of
+// a deletion that timed out (cluster.NodesMayAppearWithin, 30 s, a seam this package cannot reach): running
+// that Cmd to its end, as testutil.Msgs does, made this one test wait 30 s for real. The Cmds run side by side
+// and the ones still running after unansweredWithin are counted rather than awaited: exactly one may be, the
+// relist, so a second Cmd that does not answer (a footer expiry on a real timer included) still fails.
+func answeredOffScreenBesidesTheRelist(t *testing.T, a *App, msg tea.Msg) components.ClearFooterMsg {
+	t.Helper()
+	testutil.FastTimers(t, &components.FooterMsgDuration)
+	_, cmd := a.update(msg)
+	got, pending := boundedMsgs(cmd, unansweredWithin)
+	var clears []components.ClearFooterMsg
+	for _, m := range got {
+		if c, ok := m.(components.ClearFooterMsg); ok {
+			clears = append(clears, c)
+		}
+	}
+	if len(clears) != 1 {
+		t.Fatalf("the answer armed %d footer expiries (%v), want exactly one", len(clears), clears)
+	}
+	if pending != 1 {
+		t.Fatalf("%d Cmds of the answer were still running after %v, want exactly one (the delayed read of a deletion that timed out)", pending, unansweredWithin)
+	}
+	return clears[0]
+}
+
+// unansweredWithin bounds the wait of boundedMsgs: far above a FastTimers expiry, far below the relist.
+const unansweredWithin = 2 * time.Second
+
+// boundedMsgs runs cmd, a batch's Cmds side by side, and returns the messages that came back within d and the
+// number of Cmds that had not answered by then (their goroutines end on their own).
+func boundedMsgs(cmd tea.Cmd, d time.Duration) ([]tea.Msg, int) {
+	if cmd == nil {
+		return nil, 0
+	}
+	answer := make(chan tea.Msg, 1)
+	go func() { answer <- cmd() }()
+	var msg tea.Msg
+	select {
+	case msg = <-answer:
+	case <-time.After(d):
+		return nil, 1
+	}
+	batch, ok := msg.(tea.BatchMsg)
+	if !ok {
+		if msg == nil {
+			return nil, 0
+		}
+		return []tea.Msg{msg}, 0
+	}
+	type result struct {
+		msgs    []tea.Msg
+		pending int
+	}
+	results := make([]result, len(batch))
+	var wg sync.WaitGroup
+	for i, c := range batch {
+		wg.Add(1)
+		go func() { defer wg.Done(); r, p := boundedMsgs(c, d); results[i] = result{r, p} }()
+	}
+	wg.Wait()
+	var out []tea.Msg
+	pending := 0
+	for _, r := range results {
+		out = append(out, r.msgs...)
+		pending += r.pending
+	}
+	return out, pending
 }
 
 // A deletion that ends while the user is in the dashboard does not move them anywhere.
