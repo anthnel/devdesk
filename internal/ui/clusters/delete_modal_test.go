@@ -282,19 +282,25 @@ func TestTheModalAlwaysSaysStoppingIsNotAvailable(t *testing.T) {
 
 // ── The target is frozen ─────────────────────────────────────────────────────
 
-// Criterion 2: a refresh, a cursor that moves or a row that disappears change nothing of what the
-// confirmation will delete.
+// Criterion 2: a refresh that leaves dev as it was, and a cursor that moves, change nothing of what the
+// confirmation will delete. A refresh that changes dev itself, or removes it, is the other half: the
+// confirmation then refuses (delete_homonym_test.go), because the name alone no longer proves it is the same
+// cluster.
 func TestTheTargetIsFrozen(t *testing.T) {
 	m, fake := deleteBase(t, deleteRows()...)
 	m = openDelete(t, m, "dev")
 
-	rows := []ClusterRow{rowWith("zz", 1, 0, cluster.OriginDevDesk), rowWith("ci", 0, 2, cluster.OriginOther), rowWith("prod", 3, 0, cluster.OriginDevDesk)}
+	// The cursor leaves dev (the modal holds the keyboard, so the table is moved directly) and a new list
+	// arrives: other rows are new or changed, dev is as it was.
+	m.table.Update(testutil.Key("down"))
+	rows := []ClusterRow{rowWith("zz", 1, 0, cluster.OriginDevDesk), rowWith("ci", 0, 4, cluster.OriginOther),
+		rowOf(clusterOf("dev", 3, 0), cluster.OriginDevDesk), rowWith("prod", 3, 0, cluster.OriginDevDesk)}
 	m = feed(t, m, ClustersListedMsg{Seq: m.listSeq, Rows: rows}, jobs.ChangedMsg{Context: ctxName})
 	if m.deleteModal == nil || m.deleteTarget == nil {
 		t.Fatal("a list that arrived closed the confirmation")
 	}
 	if row, ok := m.table.Selected(); ok && row.Cluster.Name == "dev" {
-		t.Fatal("setup: dev is still listed")
+		t.Fatal("setup: the cursor is still on dev")
 	}
 
 	m, start := confirmDeletion(t, m, "dev")
