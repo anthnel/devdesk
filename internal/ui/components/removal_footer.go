@@ -19,6 +19,8 @@ const (
 	ItemImage
 	ItemVolume
 	ItemNetwork
+	// ItemCluster is a local Kubernetes cluster (OC-65a): "Deleted cluster 'dev'".
+	ItemCluster
 )
 
 // NothingToPrune is the Info of a P that found nothing to remove (OC-27 c2, OC-28 c3).
@@ -34,6 +36,8 @@ func (k ItemKind) noun(n int) string {
 		name = "volume"
 	case ItemNetwork:
 		name = "network"
+	case ItemCluster:
+		name = "cluster"
 	}
 	if n != 1 {
 		name += "s"

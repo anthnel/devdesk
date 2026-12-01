@@ -37,7 +37,7 @@ import (
 //	  type ClusterCreatedMsg struct{ Name cluster.Name; Err error }   (Transition(): jobs.Reporter)
 //	  type clustersRelistMsg struct{ name cluster.Name }
 //	  Model fields: runs []jobs.Run, failures []jobs.Failure, jobsContext string, selectAfterList string
-//	  Model methods: handleJobsChanged, handleCreated, refreshActivity, creationLine() (components.Status, bool),
+//	  Model methods: handleJobsChanged, handleCreated, refreshActivity, operationLine() (components.Status, bool),
 //	                 beingCreated(name string) bool
 //	  ClusterRow: an unexported field `activity indicator.State`, read by the activity column
 

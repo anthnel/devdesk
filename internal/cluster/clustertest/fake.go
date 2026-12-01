@@ -32,6 +32,9 @@ type Fake struct {
 	// HoldCreate, when non-nil, makes Create wait after it recorded the request, for a receive on the
 	// channel or for its context to end: a test holds a creation to prove the cluster lane.
 	HoldCreate chan struct{}
+	// HoldDelete, when non-nil, makes Delete wait after it recorded the call, for a receive on the
+	// channel or for its context to end: a test holds a deletion to prove the cluster lane (OC-65a).
+	HoldDelete chan struct{}
 
 	mu       sync.Mutex
 	clusters []cluster.Cluster
@@ -39,8 +42,11 @@ type Fake struct {
 	detects  int
 	lists    int
 	creates  int
+	deletes  int
 	requests []cluster.Request
 	started  chan cluster.Request
+	// deleteStarted is the counterpart of started for deletions.
+	deleteStarted chan cluster.Name
 }
 
 // Call is one entry of the journal: a creation or a deletion, in order.
@@ -57,7 +63,8 @@ func New(clusters ...cluster.Cluster) *Fake {
 			Platforms:  []cluster.Platform{cluster.PlatformLinux, cluster.PlatformWSL2},
 			Operations: []cluster.Operation{cluster.OpDetect, cluster.OpList, cluster.OpCreate, cluster.OpDelete},
 		},
-		started: make(chan cluster.Request, startedBuffer),
+		started:       make(chan cluster.Request, startedBuffer),
+		deleteStarted: make(chan cluster.Name, startedBuffer),
 	}
 	f.SetClusters(clusters...)
 	return f
@@ -238,9 +245,14 @@ func (f *Fake) add(n cluster.Name) {
 }
 
 // Delete checks its context, refuses the zero Name and a kubeconfig that is not
-// the dedicated one (cluster.CheckKubeconfig), records the call, then returns
-// DeleteErr or removes the cluster.
+// the dedicated one (cluster.CheckKubeconfig), records the call, announces it on
+// DeleteStarted, waits for HoldDelete or its context, then returns DeleteErr or
+// removes the cluster. A call that ended during the wait answers like a call that
+// ended before it (see ended).
 func (f *Fake) Delete(ctx context.Context, name cluster.Name, kubeconfig string) error {
+	f.mu.Lock()
+	f.deletes++
+	f.mu.Unlock()
 	if err := ended(ctx, cluster.OpDelete, name); err != nil {
 		return err
 	}
@@ -251,14 +263,42 @@ func (f *Fake) Delete(ctx context.Context, name cluster.Name, kubeconfig string)
 		return err
 	}
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	f.calls = append(f.calls, Call{Op: cluster.OpDelete, Name: name.String(), Kubeconfig: kubeconfig})
+	f.mu.Unlock()
+	select {
+	case f.deleteStarted <- name:
+	default:
+	}
+
+	if f.HoldDelete != nil {
+		select {
+		case <-f.HoldDelete:
+		case <-ctx.Done():
+		}
+		if err := ended(ctx, cluster.OpDelete, name); err != nil {
+			return err
+		}
+	}
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.DeleteErr != nil {
 		return f.DeleteErr
 	}
 	f.clusters = slices.DeleteFunc(f.clusters, func(c cluster.Cluster) bool { return c.Name == name.String() })
 	return nil
 }
+
+// DeleteCalls returns how many times Delete was called, refused and cancelled calls included, counted on
+// entry. It is outside the journal of Calls, like CreateCalls.
+func (f *Fake) DeleteCalls() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.deletes
+}
+
+// DeleteStarted receives the name of each deletion when Delete starts, after the call is recorded.
+func (f *Fake) DeleteStarted() <-chan cluster.Name { return f.deleteStarted }
 
 // NodeLabelKeys returns the one label key the fake reads.
 func (f *Fake) NodeLabelKeys() []string { return []string{NodeLabel} }

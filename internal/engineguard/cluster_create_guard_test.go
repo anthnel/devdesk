@@ -1,13 +1,6 @@
 package engineguard_test
 
 import (
-	"fmt"
-	"go/ast"
-	"go/parser"
-	"go/token"
-	"path"
-	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -42,12 +35,7 @@ import (
 // G11b's and the review's: the type has no exported field).
 
 // createCallException is a function that may call Create with three arguments, and why.
-type createCallException struct {
-	File   string
-	Func   string
-	Sites  int
-	Reason string
-}
+type createCallException = methodCallException
 
 var createCallExceptions = []createCallException{
 	{
@@ -68,133 +56,20 @@ var createCallExceptions = []createCallException{
 	},
 }
 
-// createCall is one call of X.Create with three arguments.
-type createCall struct {
-	File string
-	Line int
-	Func string
-	Recv string
-}
-
-func (c createCall) String() string {
-	return fmt.Sprintf("%s:%d: %s.Create(a, b, c) with three arguments (in %s)", c.File, c.Line, c.Recv, c.Func)
-}
-
-// importedNames returns the local names the file gives its imports.
-func importedNames(f *ast.File) map[string]bool {
-	names := map[string]bool{}
-	for _, imp := range f.Imports {
-		p, err := strconv.Unquote(imp.Path.Value)
-		if err != nil {
-			continue
-		}
-		switch {
-		case imp.Name != nil:
-			names[imp.Name.Name] = true
-		default:
-			base := path.Base(p)
-			if len(base) > 1 && base[0] == 'v' && strings.Trim(base[1:], "0123456789") == "" {
-				base = path.Base(path.Dir(p)) // .../client-go/v2 is client-go
-			}
-			names[strings.ReplaceAll(base, "-", "")] = true
-			names[base] = true
-		}
-	}
-	return names
-}
-
-// recvText renders the receiver of a call for the report.
-func recvText(e ast.Expr) string {
-	switch e := e.(type) {
-	case *ast.Ident:
-		return e.Name
-	case *ast.SelectorExpr:
-		return recvText(e.X) + "." + e.Sel.Name
-	case *ast.CallExpr:
-		return recvText(e.Fun) + "(...)"
-	case *ast.IndexExpr:
-		return recvText(e.X) + "[...]"
-	case *ast.ParenExpr:
-		return recvText(e.X)
-	case *ast.StarExpr:
-		return "*" + recvText(e.X)
-	}
-	return "<expr>"
-}
+// createCall is one call of X.Create with three arguments (the shared shape of cluster_call_helpers_test.go).
+type createCall = methodCall
 
 // scanCreateCalls parses src as the file name (a slash path from the module root) and returns its
 // sites, ordered by line. A _test.go file is not read.
 func scanCreateCalls(name string, src []byte) ([]createCall, error) {
-	if strings.HasSuffix(name, "_test.go") {
-		return nil, nil
-	}
-	fset := token.NewFileSet()
-	f, err := parser.ParseFile(fset, name, src, parser.SkipObjectResolution)
-	if err != nil {
-		return nil, err
-	}
-	imported := importedNames(f)
-	var sites []createCall
-	for _, decl := range f.Decls {
-		label := funcLabel(decl)
-		ast.Inspect(decl, func(n ast.Node) bool {
-			call, ok := n.(*ast.CallExpr)
-			if !ok || len(call.Args) != 3 {
-				return true
-			}
-			sel, ok := call.Fun.(*ast.SelectorExpr)
-			if !ok || sel.Sel.Name != "Create" {
-				return true
-			}
-			if id, ok := sel.X.(*ast.Ident); ok && imported[id.Name] {
-				return true // pkg.Create(a, b, c): a function of another package
-			}
-			sites = append(sites, createCall{File: name, Line: fset.Position(call.Pos()).Line, Func: label, Recv: recvText(sel.X)})
-			return true
-		})
-	}
-	sort.SliceStable(sites, func(i, j int) bool { return sites[i].Line < sites[j].Line })
-	return sites, nil
+	return scanMethodCalls(name, src, "Create")
 }
 
 // judgeCreateCalls turns the sites found into the problems to report.
 func judgeCreateCalls(found []createCall, exceptions []createCallException) []string {
-	var problems []string
-	byFunc := map[string][]createCall{}
-	for _, s := range found {
-		key := s.File + "\x00" + s.Func
-		byFunc[key] = append(byFunc[key], s)
-	}
-	covered := map[string]bool{}
-	for _, e := range exceptions {
-		key := e.File + "\x00" + e.Func
-		covered[key] = true
-		sites := byFunc[key]
-		switch {
-		case strings.TrimSpace(e.Reason) == "":
-			problems = append(problems, fmt.Sprintf("exception %s %s has no reason: say why it may call Create", e.File, e.Func))
-		case len(sites) == 0:
-			problems = append(problems, fmt.Sprintf(
-				"the exception still exists but its code is gone: %s %s has no call left; delete it from createCallExceptions", e.File, e.Func))
-		case len(sites) != e.Sites:
-			problems = append(problems, fmt.Sprintf("exception %s %s covers %d site(s) but the function has %d", e.File, e.Func, e.Sites, len(sites)))
-		}
-	}
-	var keys []string
-	for k := range byFunc {
-		if !covered[k] {
-			keys = append(keys, k)
-		}
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		for _, s := range byFunc[k] {
-			problems = append(problems, fmt.Sprintf(
-				"%s: a cluster is created from runCreationCmd (internal/ui/clusters/create_run.go) and nowhere else, after the Create button "+
-					"of the form showed what will be created (OC-63a, DEVDESK-880, G11a)", s))
-		}
-	}
-	return problems
+	return judgeMethodCalls(found, exceptions, "Create", "createCallExceptions",
+		"a cluster is created from runCreationCmd (internal/ui/clusters/create_run.go) and nowhere else, after the Create button "+
+			"of the form showed what will be created (OC-63a, DEVDESK-880, G11a)")
 }
 
 // ── The module ───────────────────────────────────────────────────────────────

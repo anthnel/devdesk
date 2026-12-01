@@ -107,6 +107,10 @@ const (
 	MsgTimeoutLeft = "The cluster did not become ready in time; it was left in place"
 	MsgFailed      = "The cluster operation failed — check logs"
 
+	// MsgDeleteTimeout is the sentence of a ClassTimeout whose operation is a deletion (OC-65a): the tool
+	// was stopped at the deadline, the cluster may be half deleted, and deleting it again finishes it.
+	MsgDeleteTimeout = "The cluster was not fully deleted in time — some of its nodes may remain"
+
 	// MsgEngineNotSupported names the engines on purpose (it tells the user what to
 	// write) and never the cluster tool.
 	MsgEngineNotSupported = "Clusters can only use the docker or podman found on PATH — set app.container_engine to docker or podman"
@@ -254,6 +258,9 @@ func (e *Error) UserMessage() string {
 	case ClassImagePull:
 		return MsgImagePull
 	case ClassTimeout:
+		if e.Op == OpDelete {
+			return MsgDeleteTimeout
+		}
 		if e.ClusterLeft {
 			return MsgTimeoutLeft
 		}

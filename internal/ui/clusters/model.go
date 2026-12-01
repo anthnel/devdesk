@@ -102,6 +102,13 @@ type Model struct {
 	// is decided in the same Update that starts it, before the registry's broadcast says so. Copied on
 	// write, since a Model is copied by value.
 	inFlight map[string]bool
+	// deleting holds the names whose deletion was started by this view and has no outcome yet, as inFlight
+	// does for the creations (OC-65a). Copied on write.
+	deleting map[string]bool
+	// shown holds the held names (inFlight, deleting) the registry has shown as queued or running: a name
+	// whose run vanished from the registry after that, with no outcome message, was abandoned and is freed
+	// (releaseVanishedNames). Copied on write.
+	shown map[heldName]bool
 
 	width, height int
 }

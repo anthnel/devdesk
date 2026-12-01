@@ -433,6 +433,13 @@ from it, with no timer:
 **One creation per name.** `startCreation` refuses a name already queued or running, decided in the same `Update` (`Model.inFlight`, copied on write,
 freed by the outcome) and from the registry copy for every context (`beingCreated`): no `StartMsg`, a Warn `Cluster 'dev' is already being created`.
 
+**An abandoned run frees its name (`releaseVanishedNames`).** A run cancelled from `:jobs` after the lane was granted and before the router handled
+its start message is abandoned (`Abandon()`): nothing is created and no `ClusterCreatedMsg` or `ClusterDeletedMsg` exists to free the name. Each
+`jobs.ChangedMsg` therefore records, in `Model.shown` (copied on write, set in `Update` only), the held names (`inFlight`, `deleting`) the registry has
+shown queued or running; a held name that was shown and is no longer held by the registry is freed, for creations and deletions alike. A name the
+registry has not shown yet is never freed (the confirmation holds it one message before the registry hears of the run, and an earlier run of the same
+name that ended is not this one); the outcome message still frees it and clears its `shown` entry.
+
 **The bilan (`handleCreated`).** A cancellation says nothing. A success is an Info `Cluster 'dev' is ready — Y copies the KUBECONFIG export` (the hint is true: the list read after the creation finds the file the tool wrote) and
 the cursor goes onto the cluster when the list comes back (`selectAfterList`, once, armed only when the read really goes out). A failure is the Error
 `components.FailureEvent(KindProvision, 'cluster 'dev'', cluster.UserMessage(err))` (`Failed to provision cluster 'dev' — A port the cluster
@@ -586,6 +593,95 @@ Helpers: `useSensitivity` (the mount reader), `useProxy` (the proxy forward, `ne
 
 **Still to come in this area.** OC-63b (a Warn for a proxy on a loopback address), OC-63c (progress while it runs, after OC-76a), OC-64 (compensation of a
 cancelled creation: stopping a started creation is not offered).
+
+## Deleting a cluster: the machinery (OC-65a, DEVDESK-883)
+
+OC-65 is split in two, like OC-63. **65a (this section) is the machinery**: the chain that deletes, the shared lane, the registry reading that
+now covers deletions, the bilan and the guard. **65b is the gesture** (the modal that asks for the name again, `D`, the guard on the one place that
+builds the confirmed value): it is not delivered. `D` stays greyed (`Deleting a cluster is not available yet`) and nothing in the application builds
+the value a deletion is made of; the chain is tested by tests that build it themselves. A user sees nothing new from 65a alone.
+
+**One call site (guard G12a).** `Backend.Delete` is called in one place, `runDeletionCmd` (`internal/ui/clusters/delete_run.go`), on a
+`confirmedDeletion{backend, name}`: a type of the package with unexported fields, so no other package (the router, the MCP server, a second view) can
+make one. The static half is `TestAClusterIsDeletedFromOneCallSite` (`internal/engineguard/cluster_delete_guard_test.go`): any non-test
+`X.Delete(a, b, c)` with three arguments where `X` is not an imported package must be in `deleteCallExceptions` (key = file + function, exact `Sites`,
+a reason). The five permanent entries are `runDeletionCmd`, three functions of `clustertest/conformance.go` and `(*Forge).DeleteRepository` of
+go-github. Its limits are in `network.md` ("Guard G12a"). No MCP tool deletes a cluster.
+
+**The chain.** One deletion is four steps and only the first runs in `Update`:
+
+1. `Model.startDeletion` (Update) refuses the zero name, a missing backend, a name being created (`inFlight` or `beingCreated`) and a name already
+   being deleted (`deleting` or `beingDeleted`), each with a Warn and nothing registered. Otherwise it marks the name in `deleting`, creates the
+   context of the queue and returns a `jobs.StartMsg` of a run `jobs.NewRun(KindDelete, ViewClusters, "", name, name.JobTarget())`
+   (`cluster:<name>`, display `cluster '<name>'`): the item is **queued**. It does no I/O.
+2. `waitForLaneToDeleteCmd` waits for the lane with `acquireLane(queue, operations)`. A wait that ends first (the run cancelled from `:jobs`, which can
+   stop a run that has a queued item) answers `ClusterDeletedMsg{Err: context.Canceled}`, the registry's `skipped`, and nothing is launched.
+3. `ClusterDeleteStartedMsg{deletion, context, release}` is a `jobs.Reporter` (the item is `running`, with no `Cancel`), a `jobs.Continuer` and a
+   `jobs.Abandoner`, as for a creation: `routeWork` runs `Next()` whatever view is alive but only when `Apply` moved the run, else it calls `Abandon()`,
+   which gives the lane back and deletes nothing. A view destroyed by a context switch never keeps the lane, and a deletion cancelled from `:jobs`
+   while the message was on its way never runs. A zero value or a message with no `release` starts nothing; with no backend it gives the lane back.
+4. `runDeletionCmd` calls `Backend.Delete(ctx, name, kubeconfig)` and gives the lane back in the same goroutine (`defer release()`), and a panic of
+   the backend is recovered into a `ClassUnknown` failure (`recoverOperation`, `the deletion stopped unexpectedly`). The kubeconfig path is computed in
+   the `Cmd` (`userHomeDir` + `cluster.KubeconfigPath`), never taken from a row or a modal; a home that cannot be found is a `ClassUnknown` failure.
+   It reads copies and touches no model (Rule 110). The outcome is `ClusterDeletedMsg{Name, Context, Err}`.
+
+**Not cancellable once started.** `deleteContext()` is independent of the context of the queue, so a `K` of `:jobs` on a `running` deletion cuts nothing
+(`:jobs` greys it: `A delete cannot be stopped once it has started`, `jobs.KindDelete.Cancellable()` is false). It is bounded by `deleteTimeout`,
+2 minutes: a hypothesis (the measured deletions took 0.9 to 12.7 s, 18.8 s while a creation ran), to revisit with OC-68. At the deadline the tool is
+killed by its context (guard G6) and the error is a `ClassTimeout` whose operation is `OpDelete`: `(*Error).UserMessage` says `MsgDeleteTimeout`
+(`The cluster was not fully deleted in time — some of its nodes may remain`) instead of the sentence of a creation. The tool is idempotent, so deleting
+the cluster again finishes the job.
+
+**The lane is shared with the creation.** `internal/ui/clusters/lane.go` holds what both chains need: `acquireLane` (waits on the process-wide
+`cluster.Lane` `operations`; a grant that raced the end of the context is given back and reported as the cancellation, with no release function) and
+`recoverOperation` (the panic to a failed outcome, one cause per operation). A creation and a deletion therefore queue in arrival order, one cluster
+operation at a time (`List` never takes the lane). `create_run.go` calls the same two helpers; its behaviour is unchanged.
+
+**What the view reads from the registry.** The copy of `jobs.ChangedMsg` now serves both kinds (`jobs.go`):
+
+- `clusterKinds` is `provision` and `delete`. A `delete` run is also what `:ws`, the file browser and the forge explorer start, so the kind is not
+  enough: only a target that starts with `cluster:` (`isClusterTarget`) is about a cluster; the others have absolute or forge paths as targets.
+- `pendingOperations` lists the unfinished creations and deletions of a cluster whatever the context (the cluster lives on the engine);
+  `beingCreated(name)` and `beingDeleted(name)` ask it. `refreshActivity` and `rowQuery` give a row the activity of either kind.
+- `operationLine` replaces `creationLine` (`Creating cluster 'dev' — 1m12s`, `Deleting cluster 'dev' — 4s`, `Waiting to create cluster 'dev' — another
+  cluster operation runs first`, `Waiting to delete cluster 'dev' — …`): the operation of the current context that runs, else the first that waits,
+  then ` · N more waiting` counting both kinds. The elapsed time counts from `Item.RunningSince`, so it follows the router's animation frame and the view
+  holds no timer. A name goes through `components.Printable` and is cut at `maxNameCells`.
+- `unreadFailure` and `failureLine` say again the latest unread failure of either kind, of this context, on a cluster target.
+- `status()` order is unchanged: the load of an empty table, the engine, a notice at Error, `failureLine`, `operationLine`, the selected row, a notice
+  at Info. The sections above that still say `creationLine` describe 63a1 and 63a2 as delivered.
+
+**The bilan (`handleDeleted`).** The name leaves `deleting` whatever the outcome. A cancellation says nothing (`:jobs` shows it `skipped`). A
+deletion of another context says nothing and reads nothing (`msg.Context != jobsContext`). Otherwise:
+
+- success: Info `Deleted cluster 'dev'`, through `FooterMessage.Succeeded("Deleted cluster", components.ItemCluster, name)`; `ItemCluster` is the noun
+  `cluster` / `clusters`, and the line keeps the protection of a success line against the list refresh and a Warn or an Error already shown;
+- failure: Error `Failed to delete cluster 'dev' — <fixed sentence of the class>` (`components.FailureEvent(KindDelete, JobDisplay, cluster.UserMessage(err))`),
+  and the cause in the log, `ERROR [ui/clusters] delete <name>: <cluster.LogText(err)>`, never on screen.
+
+In both cases the list is read **again at once** (`startList()`): a failed deletion may leave a half-deleted cluster, and the list shows it as it is.
+There is no delayed read: nodes that appear later are a fact of a creation. **A cluster the tool does not know is a success**: the backend returns
+nil (the tool exits 0) and the view says `Deleted cluster 'dev'`, because the final state is the one asked for and the view cannot tell "deleted" from
+"already gone"; the list read confirms it. A successful `KindDelete` on `cluster:<name>` also forgets the failure memory of that target in that context
+(`Registry.Forget`, exact match: `cluster:dev-2` is untouched), so an old creation failure of `dev` is not said again after `dev` is deleted.
+
+**Availability.** `cluster.DeleteAvailability(p *Prerequisites, engineDown string) Availability` (`internal/cluster/prerequisites.go`) is the part of
+`D` that does not depend on the row, with the order and the contract of `CreateAvailability`: what blocks (`p.Reason()`), the engine sentence passed in
+word for word, then `ReasonDeleteNotOffered` (`Deleting a cluster is not available yet`) when the backend does not declare `OpDelete`; `nil` means
+available. 65a only delivers the function and its tests; `availability.go` still greys `D` with `reasonDeleteNotYet` until 65b reads it.
+
+**The fake.** `clustertest.Fake` gained `HoldDelete chan struct{}` (`Delete` records the call, then waits for a receive or for its context, like
+`HoldCreate`), `DeleteCalls()` (every call, refused and cancelled ones included) and `DeleteStarted()` (a buffered channel of the names, filled after the
+call is recorded). `Delete` still refuses the zero name and a kubeconfig that is not the dedicated one, and removes the cluster from its list on success.
+
+**Out of scope here.** The modal that asks for the name again, the `D` key and its availability on a row, the frozen target, the guard on the one
+constructor of `confirmedDeletion` (65b); stopping a started creation and the compensating delete it will need (OC-64, which adds its own entry to
+`deleteCallExceptions`); a deletion of several clusters (never offered); the outcome of `~/.kube/config` (never read or changed by DevDesk).
+
+Tests: `internal/ui/clusters/delete_run_test.go` (the chain; `confirmedDeletionFor` builds the value in a `_test.go`, `useDeleteContext`, `useLane`,
+`HoldDelete`), `delete_jobs_test.go` (the lines, the activity, the bilan, the failure memory), `lane_test.go`, `internal/app/cluster_delete_routing_test.go`,
+`internal/jobs/cluster_delete_forget_test.go`, `internal/ui/jobsview/cluster_delete_test.go`, `internal/cluster/delete_availability_test.go`,
+`errors_delete_test.go`, `clustertest/fake_delete_test.go`, `internal/engineguard/cluster_delete_guard_test.go`.
 
 ## Decisions to remember
 

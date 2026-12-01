@@ -117,8 +117,8 @@ func (m Model) renderBreadcrumb(width int) string {
 }
 
 // status is the derived line of the footer, with no timer (Rule 128). In this order: the load of an
-// empty table, the engine that cannot be asked, a notice at level Error, the failure of a creation that
-// was not read yet, what is being created, the selected row in words, a notice at level Info. A ctrl+r on a table with nothing in it answers with the
+// empty table, the engine that cannot be asked, a notice at level Error, the failure of an operation that
+// was not read yet, what is being created or deleted, the selected row in words, a notice at level Info. A ctrl+r on a table with nothing in it answers with the
 // dot first, then with the state that comes back.
 func (m Model) status() components.Status {
 	if len(m.table.Items()) == 0 && (m.listing || !m.settled) {
@@ -137,7 +137,7 @@ func (m Model) status() components.Status {
 	if line, ok := m.failureLine(); ok {
 		return line
 	}
-	if line, ok := m.creationLine(); ok {
+	if line, ok := m.operationLine(); ok {
 		return line
 	}
 	if detail, ok := m.selectedDetail(); ok {

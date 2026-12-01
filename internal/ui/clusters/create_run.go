@@ -2,11 +2,8 @@ package clusters
 
 import (
 	"context"
-	"fmt"
-	"log"
 	"maps"
 	"os"
-	"runtime/debug"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -14,7 +11,6 @@ import (
 	"github.com/anthnel/devdesk/internal/cluster"
 	"github.com/anthnel/devdesk/internal/command"
 	"github.com/anthnel/devdesk/internal/jobs"
-	"github.com/anthnel/devdesk/internal/logredact"
 	"github.com/anthnel/devdesk/internal/ui/components"
 )
 
@@ -94,13 +90,7 @@ func (m Model) startCreation(c confirmedCreation) (tea.Model, tea.Cmd) {
 func waitForLaneCmd(ctx context.Context, contextName string, c confirmedCreation) tea.Cmd {
 	lane := operations
 	return func() tea.Msg {
-		release, err := lane.Acquire(ctx)
-		if err == nil {
-			// Cancelled from :jobs just as the lane was granted: give it back, start nothing.
-			if err = ctx.Err(); err != nil {
-				release()
-			}
-		}
+		release, err := acquireLane(ctx, lane)
 		if err != nil {
 			return ClusterCreatedMsg{Name: c.name, Context: contextName, Err: err}
 		}
@@ -174,7 +164,9 @@ func runCreationCmd(c confirmedCreation, contextName string, release func()) tea
 	home, newContext := userHomeDir, createContext
 	return func() (msg tea.Msg) {
 		defer release()
-		defer recoverCreation(c.name, contextName, &msg)
+		defer recoverOperation(cluster.OpCreate, c.name, &msg, func(err error) tea.Msg {
+			return ClusterCreatedMsg{Name: c.name, Context: contextName, Err: err}
+		})
 		dir, err := home()
 		var kubeconfig string
 		if err == nil {
@@ -189,18 +181,6 @@ func runCreationCmd(c confirmedCreation, contextName string, release func()) tea
 		req := cluster.Request{Name: c.name, Profile: c.profile, Kubeconfig: kubeconfig, Wait: cluster.DefaultWait}
 		return ClusterCreatedMsg{Name: c.name, Context: contextName, Err: c.backend.Create(ctx, req, nil)}
 	}
-}
-
-// recoverCreation turns a panic of the backend into a failed creation, so the lane (released by the
-// caller's defer) and the item of the registry are never left behind by a bug.
-func recoverCreation(name cluster.Name, contextName string, msg *tea.Msg) {
-	r := recover()
-	if r == nil {
-		return
-	}
-	log.Printf("ERROR [ui/clusters] create %s: panic: %s\n%s", name, logredact.Line(fmt.Sprint(r)), debug.Stack())
-	*msg = ClusterCreatedMsg{Name: name, Context: contextName, Err: cluster.NewError(cluster.ClassUnknown,
-		cluster.OpCreate, name, "the creation stopped unexpectedly", nil)}
 }
 
 // clustersRelistMsg is the delayed read that follows a failed creation (nodes may still appear).

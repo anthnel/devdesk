@@ -13,6 +13,8 @@ import (
 const (
 	reasonNoCluster    = "No cluster selected"
 	reasonDeleteNotYet = "Deleting a cluster is not available yet"
+	// reasonUnsafeName is what a deletion of a cluster whose name does not pass the rule says.
+	reasonUnsafeName   = "DevDesk cannot delete a cluster with this name"
 	reasonNoKubeconfig = "DevDesk has no kubeconfig for this cluster"
 
 	// reasonDetecting is what `N` says before the router has answered: creating needs the backend
