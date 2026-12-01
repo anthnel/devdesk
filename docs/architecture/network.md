@@ -1273,6 +1273,20 @@ struct copied from one built elsewhere are not seen; the guard names the type by
 same way. A later story that creates a cluster from another place (the compensation of OC-64, a deletion of OC-65) deserves the same scrutiny, not an exception for
 convenience. See `clusters.md`, "Creating a cluster: the form".
 
+**Guard G12a, a cluster is deleted from one place (OC-65a, DEVDESK-883).** The barrier of a deletion is the confirmation that asks for the name of the cluster again (OC-65b, not
+delivered yet); no other path may call `Backend.Delete`, the MCP server included. `TestAClusterIsDeletedFromOneCallSite` (`internal/engineguard/cluster_delete_guard_test.go`, sharing
+`scanMethodCalls`, `judgeMethodCalls` and `methodCallException` of `cluster_call_helpers_test.go` with G11a) reads every non-test `.go` file and fails, with file, line and function, on a
+call `X.Delete(a, b, c)` with three arguments where `X` is not the name of an imported package (the shape of `Backend.Delete(ctx, name, kubeconfig)`), unless its function is in
+`deleteCallExceptions` (key = file + function, exact `Sites`, a reason; an entry whose code is gone, whose count differs or without a reason fails;
+`TestDeleteCallDetectorStillSeesWhatItMustSee` fails when the detector goes blind or the module holds a site no entry names). Five permanent entries: `runDeletionCmd`
+(`internal/ui/clusters/delete_run.go`, the one call), `checkEndedContexts`, `checkZeroNameDelete` and `checkNotDedicatedKubeconfig` (`clustertest/conformance.go`, imported by tests only) and
+`(*Forge).DeleteRepository` (go-github, three arguments by coincidence). `TestAClusterIsDeletedByTheRunnerOfTheViewAndNobodyElse` also fails on a site in another view, in `internal/app`, in
+`internal/mcp` or in `create_run.go`: OC-64's compensating delete, inside the lane a creation holds, will add its own entry. The other half is the type system: `confirmedDeletion` is
+unexported with no exported field. Limits: a call through a function value (`f := b.Delete`), through an interface of another method name, a dot import or reflection is not seen; a local
+variable or a parameter named like an import of the same file is taken for a package; a method expression (`Backend.Delete(b, ctx, name, path)`, four arguments) is not seen; the
+`Delete(ctx, a, b)` of another interface with three arguments is reported (add it to `deleteCallExceptions`); a `confirmedDeletion` built by `var c confirmedDeletion` and filled field by field
+is for the review until 65b adds its own guard. See `clusters.md`, "Deleting a cluster: the machinery".
+
 **Guard G6, a process is stopped by its context and by nothing else (OC-59b1, DEVDESK-970, criterion 4).** The cluster tool runs for
 70 to 100 seconds and a cancel kills it (SIGKILL, the case measured by OC-58, section 3); the one mechanism is `exec.CommandContext`. A creation (OC-59b3b) is the longest call: `Backend.Create` starts it with `start`, a cancel or a deadline kills it through the context, and nothing runs afterwards (no `delete`, no file call, no compensation); `TestCreateIsKilledWhenCancelledAndDoesNotCompensate` reads `WaitDelay` and the code address of `Cancel` on a helper process.
 `internal/engineguard/kill_guard_test.go` (`TestNoProcessIsKilledByHand`, reusing the helpers of G2, G3, G8 and G9) reads the non-test
