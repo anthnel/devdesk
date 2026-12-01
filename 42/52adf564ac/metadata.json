@@ -1,0 +1,31 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "4252adf564ac",
+  "strategy": "manual-commit",
+  "branch": "feat/oci-66-copy-kubeconfig-export",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/42/52adf564ac/0/metadata.json",
+      "transcript": "/42/52adf564ac/0/full.jsonl",
+      "compact_transcript": "/42/52adf564ac/0/transcript.jsonl",
+      "content_hash": "/42/52adf564ac/0/content_hash.txt",
+      "prompt": "/42/52adf564ac/0/prompt.txt"
+    }
+  ],
+  "redaction": {
+    "replacements": 423,
+    "layers": {
+      "betterleaks": 137,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 160,
+      "credentialed_uri": 38,
+      "entropy": 68,
+      "key_context": 58,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
