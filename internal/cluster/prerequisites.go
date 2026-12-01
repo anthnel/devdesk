@@ -261,7 +261,14 @@ func CreateAvailability(p *Prerequisites, engineDown string) Availability {
 
 // DeleteAvailability is the part of `D` that does not depend on the row: what blocks, the engine, then a
 // backend that does not declare deletion. Same order and contract as CreateAvailability (OC-65a).
-// Compile stub of the test-first step: the implementation follows.
 func DeleteAvailability(p *Prerequisites, engineDown string) Availability {
+	switch {
+	case p != nil && p.Blocks():
+		return Availability{Reason: p.Reason()}
+	case engineDown != "":
+		return Availability{Reason: engineDown}
+	case p != nil && !p.Caps.Supports(OpDelete):
+		return Availability{Reason: ReasonDeleteNotOffered}
+	}
 	return Availability{}
 }

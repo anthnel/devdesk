@@ -258,6 +258,9 @@ func (e *Error) UserMessage() string {
 	case ClassImagePull:
 		return MsgImagePull
 	case ClassTimeout:
+		if e.Op == OpDelete {
+			return MsgDeleteTimeout
+		}
 		if e.ClusterLeft {
 			return MsgTimeoutLeft
 		}
