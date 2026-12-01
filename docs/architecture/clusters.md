@@ -715,6 +715,8 @@ The two first have a short form (`Its kubeconfig is deleted too. ...`) the reduc
 for display only (R8): `runDeletionCmd` computes its own again. The field is `Cluster name`, the buttons `Delete` and `Cancel`, the notes `Press enter to delete the cluster — this cannot be undone` and `Nothing will be deleted`.
 No text names the cluster tool (G10, plus the run-time `TestNoTextOfTheDeletionNamesTheTool`).
 
+**Entering the view again closes it.** The palette works from a focused field, so a confirmation can be open when the user goes elsewhere; the router keeps the view and calls its `Init` again on the way back. `Init` cannot change the model, so it returns, with the request for the prerequisites, a private message (`viewEnteredMsg`) that the router hands to the view on screen like any message, and `handleViewEntered` closes the confirmation and its frozen target: the view is entered afresh and `D` opens a new one, empty. No footer message, nothing started.
+
 **Height at 80x24.** The router gives the view 78 x 12 (24 less the header, the title line, the bottom border and a two-line footer); the modal gives up height in the five steps of `ui-components.md` and the
 six reference cases (DevDesk, `-` and `other` with a name of 3 or 49 characters) fit at step 2, so the criterion 1 sentence is always whole there and the buttons are in the frame. Below 80x24, or for an `other` cluster
 whose name is longer than 54 characters (DevDesk creates 49 at most), step 5 can hide the last paragraphs behind `N lines hidden — enlarge the terminal to read them`; the title, the field, the state line and the buttons are never hidden.

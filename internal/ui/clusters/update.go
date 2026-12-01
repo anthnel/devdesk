@@ -17,8 +17,23 @@ import (
 // Init asks the router for the prerequisites. The router calls it on every entry into the view, so
 // each entry reads the list again; nothing reads it while the view stays open (no polling). An answer
 // that lands while another view is on screen is lost on purpose: nothing reads for a view nobody
-// sees, and the next entry reads.
-func (m Model) Init() tea.Cmd { return requestPrerequisites(false) }
+// sees, and the next entry reads. Init cannot change the model (it is a value receiver whose result the
+// router drops), so the entry is also a message to the view: viewEnteredMsg closes a confirmation of a
+// deletion the user left open when the palette took them elsewhere, whose frozen cluster may be long out of
+// date.
+func (m Model) Init() tea.Cmd { return tea.Batch(requestPrerequisites(false), viewEntered) }
+
+// viewEnteredMsg is the view's own signal that it was entered (again): Init returns it as a Cmd and the
+// router hands it to the view on screen.
+type viewEnteredMsg struct{}
+
+// viewEntered is the Cmd that delivers viewEnteredMsg.
+func viewEntered() tea.Msg { return viewEnteredMsg{} }
+
+// handleViewEntered closes the confirmation of a deletion: a view entered afresh starts from its list.
+func (m Model) handleViewEntered() (tea.Model, tea.Cmd) {
+	return m.handleDeleteCancelled()
+}
 
 // Update handles messages.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -26,6 +41,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.resize(msg.Width, msg.Height)
 		return m, nil
+
+	case viewEnteredMsg:
+		return m.handleViewEntered()
 
 	case ProfileChecksMsg:
 		return m.handleChecks(msg)
