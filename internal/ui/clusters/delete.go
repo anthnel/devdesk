@@ -31,6 +31,9 @@ const (
 	// msgStopNotAvailable is criterion 1, word for word.
 	msgStopNotAvailable = "Stopping a cluster is not available yet: deleting it is the only way to free its resources."
 	msgNotCreatedHere   = "This cluster was not created by DevDesk — check that it is yours."
+	// msgOriginUnknown is said when the list could not read who created the cluster (the dash of the Origin
+	// column): the confirmation must not read like the one of a cluster DevDesk made.
+	msgOriginUnknown    = "DevDesk could not tell who created this cluster — check that it is yours."
 	msgConfigUntouched  = "~/.kube/config is not changed."
 	msgConfigKeepsEntry = "~/.kube/config is not changed: any entry of this cluster in it stays."
 )
@@ -98,12 +101,15 @@ func displayedKubeconfig(ref cluster.Name) string {
 // deleteConfirm is what the confirmation says for a target: pure, so the text is a function of what was
 // frozen. The title is the one carrier of the name and the field compares what is typed with the same
 // string. The paragraphs are, in order: what is destroyed, who made it (only for a cluster DevDesk did not
-// create), that stopping is not offered, and what happens to the kubeconfigs.
+// create, or whose origin could not be read), that stopping is not offered, and what happens to the kubeconfigs.
 func deleteConfirm(t deleteTarget) components.TypedConfirm {
 	name := t.ref.String()
 	body := []components.TypedParagraph{{Text: destroyedLine(t.nodes)}}
-	if t.origin == cluster.OriginOther {
+	switch t.origin {
+	case cluster.OriginOther:
 		body = append(body, components.TypedParagraph{Text: msgNotCreatedHere})
+	case cluster.OriginUnknown:
+		body = append(body, components.TypedParagraph{Text: msgOriginUnknown})
 	}
 	body = append(body, components.TypedParagraph{Text: msgStopNotAvailable}, kubeconfigParagraph(t))
 	return components.TypedConfirm{

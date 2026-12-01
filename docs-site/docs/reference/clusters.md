@@ -235,6 +235,8 @@ Delete  Cancel
 A cluster that DevDesk did not create, whose Origin column says `other`, can be deleted too: the confirmation says `This cluster was not created by DevDesk — check that it is yours.` Check the name before you type it.
 On a container engine several people share, the tool lists the clusters of all of them, and DevDesk cannot tell whose it is.
 
+When the Origin column shows a dash, DevDesk could not read who created the cluster, and the confirmation says `DevDesk could not tell who created this cluster — check that it is yours.` The same care applies.
+
 ### While it runs
 
 The deletion goes to the background, in the same queue as the creations: only one cluster operation runs at a time, and the footer says `Waiting to delete cluster 'dev' — another cluster operation runs first`
