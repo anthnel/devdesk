@@ -1,0 +1,46 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "41a5929136e7",
+  "strategy": "manual-commit",
+  "branch": "feat/oci-65-delete-cluster",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/41/a5929136e7/0/metadata.json",
+      "transcript": "/41/a5929136e7/0/full.jsonl",
+      "compact_transcript": "/41/a5929136e7/0/transcript.jsonl",
+      "content_hash": "/41/a5929136e7/0/content_hash.txt",
+      "prompt": "/41/a5929136e7/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 4,
+    "cache_creation_tokens": 8700,
+    "cache_read_tokens": 359962,
+    "output_tokens": 1582,
+    "api_call_count": 1,
+    "subagent_tokens": {
+      "input_tokens": 218,
+      "cache_creation_tokens": 575330,
+      "cache_read_tokens": 48635087,
+      "output_tokens": 168856,
+      "api_call_count": 108
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 425,
+    "layers": {
+      "betterleaks": 137,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 160,
+      "credentialed_uri": 38,
+      "entropy": 68,
+      "key_context": 60,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
