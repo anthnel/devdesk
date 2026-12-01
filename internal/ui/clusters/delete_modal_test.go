@@ -40,6 +40,7 @@ const (
 	destroyed1      = "Its node, the workloads it runs and their data are destroyed."
 	destroyed0      = "The workloads it runs and their data are destroyed."
 	notOurs         = "This cluster was not created by DevDesk — check that it is yours."
+	unknownOrigin   = "DevDesk could not tell who created this cluster — check that it is yours."
 	filesDevDesk    = "~/.kube/devdesk-dev.yaml is deleted too. ~/.kube/config is not changed."
 	filesUnknown    = "~/.kube/devdesk-dev.yaml, if any, is deleted too. ~/.kube/config is not changed."
 	filesOther      = "~/.kube/config is not changed: any entry of this cluster in it stays."
@@ -217,12 +218,12 @@ func TestTheModalFollowsTheOrigin(t *testing.T) {
 		want   []string // in reading order
 		not    []string
 	}{
-		{"DevDesk", cluster.OriginDevDesk, true, []string{destroyed3, stopSentence, filesDevDesk}, []string{"not created by DevDesk", "any entry", "if any"}},
-		{"unknown origin", cluster.OriginUnknown, true, []string{destroyed3, stopSentence, filesUnknown}, []string{"not created by DevDesk", "any entry"}},
-		{"another origin", cluster.OriginOther, true, []string{destroyed3, notOurs, stopSentence, filesOther}, []string{"is deleted too"}},
-		{"DevDesk, home unreadable", cluster.OriginDevDesk, false, []string{destroyed3, stopSentence, filesNoHome}, []string{"not created by DevDesk", "devdesk-dev.yaml"}},
-		{"unknown, home unreadable", cluster.OriginUnknown, false, []string{destroyed3, stopSentence, filesNoHome}, []string{"not created by DevDesk", "devdesk-dev.yaml"}},
-		{"another origin, home unreadable", cluster.OriginOther, false, []string{destroyed3, notOurs, stopSentence, filesOther}, nil},
+		{"DevDesk", cluster.OriginDevDesk, true, []string{destroyed3, stopSentence, filesDevDesk}, []string{"not created by DevDesk", "could not tell who created", "any entry", "if any"}},
+		{"unknown origin", cluster.OriginUnknown, true, []string{destroyed3, unknownOrigin, stopSentence, filesUnknown}, []string{"not created by DevDesk", "any entry"}},
+		{"another origin", cluster.OriginOther, true, []string{destroyed3, notOurs, stopSentence, filesOther}, []string{"is deleted too", "could not tell who created"}},
+		{"DevDesk, home unreadable", cluster.OriginDevDesk, false, []string{destroyed3, stopSentence, filesNoHome}, []string{"not created by DevDesk", "could not tell who created", "devdesk-dev.yaml"}},
+		{"unknown, home unreadable", cluster.OriginUnknown, false, []string{destroyed3, unknownOrigin, stopSentence, filesNoHome}, []string{"not created by DevDesk", "devdesk-dev.yaml"}},
+		{"another origin, home unreadable", cluster.OriginOther, false, []string{destroyed3, notOurs, stopSentence, filesOther}, []string{"could not tell who created"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if !tc.home {
