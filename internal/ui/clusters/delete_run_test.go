@@ -438,6 +438,13 @@ func TestAbandonGivesTheLaneBackWithoutDeleting(t *testing.T) {
 		t.Error("Abandon deleted the cluster")
 	}
 	ClusterDeleteStartedMsg{}.Abandon() // the zero value is safe
+
+	// It gives the lane back once: a second call would hand away a lane that someone else holds by then.
+	given := 0
+	ClusterDeleteStartedMsg{release: func() { given++ }}.Abandon()
+	if given != 1 {
+		t.Errorf("Abandon gave the lane back %d times, want once", given)
+	}
 }
 
 func TestNoHomeDeletesNothing(t *testing.T) {

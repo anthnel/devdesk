@@ -668,3 +668,52 @@ func TestNoTextOfADeletionNamesTheTool(t *testing.T) {
 		}
 	}
 }
+
+// Inside an unfinished run, an item that ended holds nothing: the registry may one day hold a run of several
+// clusters, and a name is taken only while its own item is queued or running.
+func TestAnItemThatEndedInAnUnfinishedRunDoesNotHoldItsName(t *testing.T) {
+	m := feed(t, loaded(t), jobs.ChangedMsg{Context: ctxName, Runs: []jobs.Run{{
+		ID: 1, Kind: jobs.KindDelete, Context: ctxName, Label: "two", Items: []jobs.Item{
+			{Target: "cluster:done-one", Display: "cluster 'done-one'", State: jobs.ItemDone},
+			{Target: "cluster:failed-one", Display: "cluster 'failed-one'", State: jobs.ItemFailed},
+			{Target: "cluster:live-one", Display: "cluster 'live-one'", State: jobs.ItemRunning, RunningSince: startAt},
+			{Target: "cluster:waiting-one", Display: "cluster 'waiting-one'", State: jobs.ItemQueued},
+		}},
+	}})
+
+	for name, want := range map[string]bool{"done-one": false, "failed-one": false, "live-one": true, "waiting-one": true} {
+		if got := m.beingDeleted(name); got != want {
+			t.Errorf("beingDeleted(%q) = %v, want %v", name, got, want)
+		}
+	}
+	useNow(t, startAt.Add(time.Second))
+	line, ok := m.operationLine()
+	if !ok || line.Text != "Deleting cluster 'live-one' — 1s · 1 more waiting"+waitingHint {
+		t.Errorf("operationLine = %q (%v), want the running item and the one that waits, not the ones that ended", line.Text, ok)
+	}
+}
+
+// A Model is copied by value, so the names in flight are copied on write: the model an Update returned does
+// not change what the model it was given says, and the outcome that frees a name frees it in its own copy.
+func TestTheNamesInFlightAreCopiedOnWrite(t *testing.T) {
+	useLane(t)
+	fake := fakeBackend(clusterOf("dev", 1, 0), clusterOf("prod", 1, 0))
+	before := settled(t, fake, rowOf(clusterOf("dev", 1, 0), cluster.OriginDevDesk), rowOf(clusterOf("prod", 1, 0), cluster.OriginDevDesk))
+
+	one, _ := startDeletionOf(t, before, confirmedDeletionFor(t, fake, "dev"))
+	two, _ := startDeletionOf(t, one, confirmedDeletionFor(t, fake, "prod"))
+	freed, _ := step(t, two, ClusterDeletedMsg{Name: dev, Context: ctxName})
+
+	if len(before.deleting) != 0 {
+		t.Errorf("the model that started the first deletion holds %v, want nothing", before.deleting)
+	}
+	if one.deleting["prod"] || !one.deleting["dev"] {
+		t.Errorf("the model after the first deletion holds %v, want only dev: the second start changed it", one.deleting)
+	}
+	if !two.deleting["dev"] || !two.deleting["prod"] {
+		t.Errorf("the model after the second deletion holds %v, want dev and prod: the outcome changed it", two.deleting)
+	}
+	if freed.deleting["dev"] || !freed.deleting["prod"] {
+		t.Errorf("the model after the outcome of dev holds %v, want only prod", freed.deleting)
+	}
+}
