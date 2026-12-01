@@ -50,6 +50,8 @@ const (
 	ReasonPlatform         = "Clusters are supported on Linux and WSL2 for now"
 	ReasonNotLinked        = "This build of DevDesk has no cluster backend"
 	ReasonCreateNotOffered = "Creating a cluster is not available yet"
+	// ReasonDeleteNotOffered greys `D` for a backend that does not declare OpDelete (OC-65a).
+	ReasonDeleteNotOffered = "Deleting a cluster is not available yet"
 	NoticeVersionUntested  = "The cluster tool version is not among the tested versions — everything stays available"
 	NoticeToolUnanswered   = "The cluster tool did not answer when asked for its version — check logs"
 
@@ -254,5 +256,12 @@ func CreateAvailability(p *Prerequisites, engineDown string) Availability {
 	case p != nil && !p.Caps.Supports(OpCreate):
 		return Availability{Reason: ReasonCreateNotOffered}
 	}
+	return Availability{}
+}
+
+// DeleteAvailability is the part of `D` that does not depend on the row: what blocks, the engine, then a
+// backend that does not declare deletion. Same order and contract as CreateAvailability (OC-65a).
+// Compile stub of the test-first step: the implementation follows.
+func DeleteAvailability(p *Prerequisites, engineDown string) Availability {
 	return Availability{}
 }
