@@ -44,6 +44,11 @@ import (
 
 func TestMain(m *testing.M) {
 	log.SetOutput(io.Discard)
+	// Not the machine's clipboard, through `Y` (DEVDESK-884, OC-66). A test that copies installs its own
+	// recorder with useClipboard; reaching this one means a key wrote to the real clipboard.
+	writeClipboard = func(text string) error {
+		panic("DEVDESK-884: a test wrote to the real clipboard: " + text)
+	}
 	os.Exit(m.Run())
 }
 

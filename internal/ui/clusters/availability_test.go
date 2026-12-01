@@ -190,13 +190,13 @@ func TestWhatBlocksIsSaidBeforeTheEngine(t *testing.T) {
 // ── `D` and `Y`: a row first, then their story ───────────────────────────────
 
 func TestDeleteAndCopyNeedARow(t *testing.T) {
+	// Y has its own table since OC-66 (export_test.go, TestYAvailability): with a row it acts or says why.
 	for _, tc := range []struct {
 		key        string
 		withARow   string
 		withoutRow string
 	}{
 		{"D", "Deleting a cluster is not available yet", "No cluster selected"},
-		{"Y", "Copying the KUBECONFIG export is not available yet", "No cluster selected"},
 	} {
 		t.Run(tc.key+" without a row", func(t *testing.T) {
 			m := loadedWith(t, newModel(t), prereqOK()) // an empty table
