@@ -16,6 +16,10 @@ const (
 	// reasonUnsafeName is what a deletion of a cluster whose name does not pass the rule says.
 	reasonUnsafeName   = "DevDesk cannot delete a cluster with this name"
 	reasonNoKubeconfig = "DevDesk has no kubeconfig for this cluster"
+	// The two operations that hold a name: `D` is refused for a cluster that is still being created and for
+	// one that is already being deleted, whatever the context (the cluster lives on the engine).
+	reasonBeingCreated = "This cluster is still being created — wait for the creation to end"
+	reasonBeingDeleted = "This cluster is already being deleted"
 
 	// reasonDetecting is what `N` says before the router has answered: creating needs the backend
 	// and the capabilities of that answer, so until it comes there is nothing to create with. It
@@ -48,7 +52,7 @@ type availability struct {
 func (m Model) availability() availability {
 	return availability{
 		Create: m.createAvailability(),
-		Delete: m.rowAvailability(reasonDeleteNotYet),
+		Delete: m.deleteAvailability(),
 		Copy:   m.copyAvailability(),
 		Open:   m.openAvailability(),
 		Close:  m.closeAvailability(),
@@ -127,4 +131,17 @@ func (m Model) copyAvailability() shortcut.Availability {
 // refuse says why a key does nothing, at level Warn, and starts nothing: a refusal is never silent.
 func (m Model) refuse(a shortcut.Availability) (tea.Model, tea.Cmd) {
 	return m, m.footer.Warn(a.Reason)
+}
+
+// TODO(OC-65b, B2): compile stubs. They keep the behavior of 65a (`D` greyed with a row) until the real
+// computation replaces them; the tests of delete_availability_test.go are red against them.
+
+// deleteAvailability is the one computation of `D`, read by the header, by the key and, on the frozen
+// target, by the confirmation.
+func (m Model) deleteAvailability() shortcut.Availability { return m.rowAvailability(reasonDeleteNotYet) }
+
+// deleteAvailabilityFor is what `D` would say for the cluster ref, read again when the confirmation arrives.
+func (m Model) deleteAvailabilityFor(ref cluster.Name) shortcut.Availability {
+	_ = ref
+	return shortcut.Unavailable(reasonDeleteNotYet)
 }
