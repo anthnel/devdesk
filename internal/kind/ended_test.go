@@ -58,8 +58,13 @@ func TestEndedErrorOfAPassedDeadlineIsATimeout(t *testing.T) {
 		if !errors.Is(err, cluster.ErrTimeout) || !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("%s: %v must match ErrTimeout and wrap context.DeadlineExceeded", op, err)
 		}
-		if got := cluster.UserMessage(err); got != cluster.MsgTimeout {
-			t.Errorf("%s: UserMessage = %q, want %q", op, got, cluster.MsgTimeout)
+		// A deletion that ran out of time may have left nodes behind, so it has its own sentence.
+		want := cluster.MsgTimeout
+		if op == cluster.OpDelete {
+			want = cluster.MsgDeleteTimeout
+		}
+		if got := cluster.UserMessage(err); got != want {
+			t.Errorf("%s: UserMessage = %q, want %q", op, got, want)
 		}
 		assertNeutral(t, err)
 	}
