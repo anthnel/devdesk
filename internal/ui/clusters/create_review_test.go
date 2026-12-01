@@ -287,7 +287,7 @@ func TestTheViewOfTheSameContextSaysItAsBefore(t *testing.T) {
 	fake := fakeBackend()
 	m := feed(t, loadedOn(t, fake), jobs.ChangedMsg{Context: "context-a"})
 	m, cmd := step(t, m, ClusterCreatedMsg{Name: mustParse("dev"), Context: "context-a"})
-	if got := m.footer.Text(); got != "Cluster 'dev' is ready" {
+	if got := m.footer.Text(); got != "Cluster 'dev' is ready — Y copies the KUBECONFIG export" {
 		t.Errorf("footer = %q, want the bilan in the context that started the creation", got)
 	}
 	before := fake.ListCalls()
