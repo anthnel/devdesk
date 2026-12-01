@@ -560,6 +560,9 @@ func TestTheHeaderFollowsTheFocus(t *testing.T) {
 		{"field, right name", nil, "dev", want{"Continue", false, true}},
 		{"the action", []string{"enter"}, "dev", want{"Delete", false, false}},
 		{"Cancel", []string{"down", "down"}, "dev", want{"Cancel", false, false}},
+		// Review finding (Rule 130): from Cancel with a name that does not match, ← and → do nothing (the action
+		// is not a stop), so the header greys them.
+		{"Cancel, wrong name", []string{"down"}, "de", want{"Cancel", false, true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := openDelete(t, base, "dev")
