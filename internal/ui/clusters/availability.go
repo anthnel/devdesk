@@ -11,8 +11,7 @@ import (
 // reads them to refuse, and the tests read them to check the two agree (Rule 130). The sentences of
 // `N` come from the cluster package and the engine layer.
 const (
-	reasonNoCluster    = "No cluster selected"
-	reasonDeleteNotYet = "Deleting a cluster is not available yet"
+	reasonNoCluster = "No cluster selected"
 	// reasonUnsafeName is what a deletion of a cluster whose name does not pass the rule says.
 	reasonUnsafeName   = "DevDesk cannot delete a cluster with this name"
 	reasonNoKubeconfig = "DevDesk has no kubeconfig for this cluster"
@@ -99,18 +98,6 @@ func (m Model) createAvailability() shortcut.Availability {
 	return shortcut.Availability{}
 }
 
-// rowAvailability is the greying of a key that acts on the selected cluster: not inside one, then a row,
-// then the reason the action is not there yet (OC-65 replaces it for `D`).
-func (m Model) rowAvailability(notYet string) shortcut.Availability {
-	if m.level == levelNodes {
-		return shortcut.Unavailable(reasonGoBack)
-	}
-	if _, ok := m.table.Selected(); !ok {
-		return shortcut.Unavailable(reasonNoCluster)
-	}
-	return shortcut.Unavailable(notYet)
-}
-
 // copyAvailability is the one computation of `Y`, read by the header and by the handler: not inside a
 // cluster, then a row, then a dedicated kubeconfig. The last reads the Origin the list found; it does no
 // file I/O of its own. An origin that could not be read (a dash) is not a no, so `Y` acts there.
@@ -133,17 +120,40 @@ func (m Model) refuse(a shortcut.Availability) (tea.Model, tea.Cmd) {
 	return m, m.footer.Warn(a.Reason)
 }
 
-// TODO(OC-65b, B2): compile stubs. They keep the behavior of 65a (`D` greyed with a row) until the real
-// computation replaces them; the tests of delete_availability_test.go are red against them.
-
-// deleteAvailability is the one computation of `D`, read by the header, by the key and, on the frozen
-// target, by the confirmation.
+// deleteAvailability is the one computation of `D`, read by the header, by the key and, through
+// deleteAvailabilityFor on the frozen target, by the confirmation (Rule 130). The order is the order of the
+// reasons: inside a cluster, a row, a name the rule refuses, then what the name allows.
 func (m Model) deleteAvailability() shortcut.Availability {
-	return m.rowAvailability(reasonDeleteNotYet)
+	if m.level == levelNodes {
+		return shortcut.Unavailable(reasonGoBack)
+	}
+	row, ok := m.table.Selected()
+	if !ok {
+		return shortcut.Unavailable(reasonNoCluster)
+	}
+	return m.deleteAvailabilityFor(row.Cluster.Ref)
 }
 
-// deleteAvailabilityFor is what `D` would say for the cluster ref, read again when the confirmation arrives.
+// deleteAvailabilityFor is what `D` says for the cluster ref: a name that does not pass the rule, what
+// blocks the prerequisites or the engine, a backend that declares no deletion, no answer of the router yet,
+// a creation of the same name, then its deletion (every context: the cluster lives on the engine). Another
+// cluster being created or deleted does not grey it, the lane makes its deletion wait. The confirmation reads
+// it again on the target it froze, so a cursor that moved cannot change the answer.
 func (m Model) deleteAvailabilityFor(ref cluster.Name) shortcut.Availability {
-	_ = ref
-	return shortcut.Unavailable(reasonDeleteNotYet)
+	name := ref.String()
+	if ref.IsZero() {
+		return shortcut.Unavailable(reasonUnsafeName)
+	}
+	if a := cluster.DeleteAvailability(m.prereq, m.engineDown.Text()); !a.Enabled() {
+		return shortcut.Unavailable(a.Reason)
+	}
+	switch {
+	case m.prereq == nil || m.backend == nil:
+		return shortcut.Unavailable(reasonDetecting)
+	case m.inFlight[name] || m.beingCreated(name):
+		return shortcut.Unavailable(reasonBeingCreated)
+	case m.deleting[name] || m.beingDeleted(name):
+		return shortcut.Unavailable(reasonBeingDeleted)
+	}
+	return shortcut.Availability{}
 }
