@@ -105,6 +105,10 @@ type Model struct {
 	// deleting holds the names whose deletion was started by this view and has no outcome yet, as inFlight
 	// does for the creations (OC-65a). Copied on write.
 	deleting map[string]bool
+	// deleteModal is the confirmation that asks for the name of the cluster again, nil while it is closed;
+	// deleteTarget is what it froze when it opened (OC-65b).
+	deleteModal  *components.TypedConfirmModal
+	deleteTarget *deleteTarget
 	// shown holds the held names (inFlight, deleting) the registry has shown as queued or running: a name
 	// whose run vanished from the registry after that, with no outcome message, was abandoned and is freed
 	// (releaseVanishedNames). Copied on write.

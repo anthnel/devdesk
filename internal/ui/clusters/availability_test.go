@@ -190,21 +190,13 @@ func TestWhatBlocksIsSaidBeforeTheEngine(t *testing.T) {
 // ── `D` and `Y`: a row first, then their story ───────────────────────────────
 
 func TestDeleteAndCopyNeedARow(t *testing.T) {
-	// Y has its own table since OC-66 (export_test.go, TestYAvailability): with a row it acts or says why.
-	for _, tc := range []struct {
-		key        string
-		withARow   string
-		withoutRow string
-	}{
-		{"D", "Deleting a cluster is not available yet", "No cluster selected"},
-	} {
-		t.Run(tc.key+" without a row", func(t *testing.T) {
+	// Y has its own table since OC-66 (export_test.go, TestYAvailability). D has its own since OC-65b
+	// (delete_availability_test.go): with a row it acts or says why. What is left here is the greying of
+	// both keys when there is nothing to act on.
+	for _, key := range []string{"D", "Y"} {
+		t.Run(key+" without a row", func(t *testing.T) {
 			m := loadedWith(t, newModel(t), prereqOK()) // an empty table
-			checkRefusal(t, m, tc.key, tc.withoutRow)
-		})
-		t.Run(tc.key+" on a row", func(t *testing.T) {
-			m := loaded(t, rowOf(clusterOf("dev", 3, 0), cluster.OriginDevDesk))
-			checkRefusal(t, m, tc.key, tc.withARow)
+			checkRefusal(t, m, key, "No cluster selected")
 		})
 	}
 }
@@ -263,7 +255,8 @@ func TestARefusedKeyStartsNothing(t *testing.T) {
 	m := listedBy(t, newModel(t), fake, prereqOK())
 	before := fake.ListCalls()
 
-	for _, key := range []string{"N", "D", "Y"} {
+	// D is not here since OC-65b: on a row it opens the confirmation, which is not a refusal.
+	for _, key := range []string{"N", "Y"} {
 		_, cmd := press(t, m, key)
 		for _, msg := range testutil.Msgs(cmd) {
 			switch msg.(type) {
@@ -283,7 +276,7 @@ func TestARefusedKeyStartsNothing(t *testing.T) {
 // ── The refusal outlives nothing: it is a footer message with its timer ─────
 
 func TestARefusalExpires(t *testing.T) {
-	m := loaded(t, threeClusters()...)
+	m := loaded(t) // no row: D refuses (with a row it opens the confirmation, OC-65b)
 	next, _ := press(t, m, "D")
 	if !next.footer.IsSet() {
 		t.Fatal("no message after the refusal")

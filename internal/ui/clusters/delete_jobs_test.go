@@ -368,21 +368,26 @@ func TestADeletionFailsWithItsFixedSentenceAndLogsItsCause(t *testing.T) {
 	useRelistAfter(t, time.Millisecond) // a mutation that schedules a later read would otherwise sleep 30 s
 	remain := cluster.NewError(cluster.ClassUnknown, cluster.OpDelete, dev, "nodes may remain", nil)
 	remain.NodesMayRemain = true
+	// later is the delayed read of OC-65b (B0, U18): a deletion that stopped at its deadline may leave nodes
+	// that the engine is still stopping, so the list is read again 30 s later. The class decides, whatever
+	// the error wraps; nothing else schedules a second read (NodesMayRemain is a fact of a creation).
 	for _, tc := range []struct {
-		name string
-		err  error
-		want string
+		name  string
+		err   error
+		want  string
+		later bool
 	}{
-		{"unknown", cluster.NewError(cluster.ClassUnknown, cluster.OpDelete, dev, "marker-xyz", nil), "The cluster operation failed — check logs"},
+		{"unknown", cluster.NewError(cluster.ClassUnknown, cluster.OpDelete, dev, "marker-xyz", nil), "The cluster operation failed — check logs", false},
 		{"kubeconfig unsafe", cluster.NewError(cluster.ClassKubeconfigUnsafe, cluster.OpDelete, dev, "mode 0644", nil),
-			"The kubeconfig of cluster 'dev' is not private to you — DevDesk left it as it was"},
+			"The kubeconfig of cluster 'dev' is not private to you — DevDesk left it as it was", false},
 		{"the Docker engine is down", cluster.NewError(cluster.ClassEngineUnavailable, cluster.OpDelete, dev, "the daemon is down", dockerUnreachable()),
-			"Cannot reach the Docker daemon — is it running?"},
-		{"timeout of a deletion", cluster.NewError(cluster.ClassTimeout, cluster.OpDelete, dev, "marker-xyz", context.DeadlineExceeded), cluster.MsgDeleteTimeout},
-		{"tool not found", cluster.NewError(cluster.ClassToolNotFound, cluster.OpDelete, dev, "", nil), cluster.MsgToolNotFound},
-		{"engine not supported", cluster.NewError(cluster.ClassEngineNotSupported, cluster.OpDelete, dev, "", nil), cluster.MsgEngineNotSupported},
-		{"nodes may remain changes nothing here", remain, cluster.MsgFailed},
-		{"an error of no class", errors.New("marker-xyz"), cluster.MsgFailed},
+			"Cannot reach the Docker daemon — is it running?", false},
+		{"timeout of a deletion", cluster.NewError(cluster.ClassTimeout, cluster.OpDelete, dev, "marker-xyz", context.DeadlineExceeded), cluster.MsgDeleteTimeout, true},
+		{"timeout of a deletion that wraps no deadline", cluster.NewError(cluster.ClassTimeout, cluster.OpDelete, dev, "marker-xyz", nil), cluster.MsgDeleteTimeout, true},
+		{"tool not found", cluster.NewError(cluster.ClassToolNotFound, cluster.OpDelete, dev, "", nil), cluster.MsgToolNotFound, false},
+		{"engine not supported", cluster.NewError(cluster.ClassEngineNotSupported, cluster.OpDelete, dev, "", nil), cluster.MsgEngineNotSupported, false},
+		{"nodes may remain changes nothing here", remain, cluster.MsgFailed, false},
+		{"an error of no class", errors.New("marker-xyz"), cluster.MsgFailed, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			logged := capturedLog(t)
@@ -411,13 +416,73 @@ func TestADeletionFailsWithItsFixedSentenceAndLogsItsCause(t *testing.T) {
 			if got := fake.ListCalls(); got != before+1 {
 				t.Errorf("the list was read %d times after the failure, want 1: a half-deleted cluster must show as it is", got-before)
 			}
+			var relists int
 			for _, msg := range msgs {
-				if _, later := msg.(clustersRelistMsg); later {
-					t.Error("a delayed read was scheduled after a failed deletion: that is a fact of the creation")
+				if _, ok := msg.(clustersRelistMsg); ok {
+					relists++
 				}
+			}
+			switch {
+			case tc.later && relists != 1:
+				t.Errorf("%d delayed reads were scheduled, want exactly 1: the engine may still be stopping nodes", relists)
+			case !tc.later && relists != 0:
+				t.Errorf("%d delayed reads were scheduled after a failure that is not a timeout", relists)
 			}
 			if !m.deletionNameIsFree(t) {
 				t.Error("the name is still held after the failure: the user could not try again")
+			}
+		})
+	}
+}
+
+// OC-65b (B0, U18): a deletion that timed out reads the list now and once more later. The footer says the
+// fixed sentence of OC-65b, the cause stays in the log, and the delayed message, given back to the view,
+// starts one more read, which is the same read as any other.
+func TestATimedOutDeletionReadsTheListAgainLater(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{
+		{"it wraps the deadline", cluster.NewError(cluster.ClassTimeout, cluster.OpDelete, dev, "marker-xyz", context.DeadlineExceeded)},
+		{"it wraps nothing: the class decides, not the envelope", cluster.NewError(cluster.ClassTimeout, cluster.OpDelete, dev, "marker-xyz", nil)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			useLane(t)
+			useRelistAfter(t, time.Millisecond)
+			fake := fakeBackend(clusterOf("dev", 1, 0))
+			m := settled(t, fake, rowOf(clusterOf("dev", 1, 0), cluster.OriginDevDesk))
+			m, _ = startDeletionOf(t, m, confirmedDeletionFor(t, fake, "dev"))
+			before := fake.ListCalls()
+
+			m, cmd := step(t, m, ClusterDeletedMsg{Name: dev, Context: ctxName, Err: tc.err})
+
+			const want = "Failed to delete cluster 'dev' — Not fully deleted in time; delete it again"
+			if got := m.footer.Text(); got != want {
+				t.Errorf("footer = %q, want %q", got, want)
+			}
+			if m.footer.Level() != components.LevelError {
+				t.Errorf("level = %v, want Error", m.footer.Level())
+			}
+			m, msgs := run(t, m, cmd)
+			if got := fake.ListCalls(); got != before+1 {
+				t.Errorf("the list was read %d times at once, want exactly 1", got-before)
+			}
+			var relist []clustersRelistMsg
+			for _, msg := range msgs {
+				if r, ok := msg.(clustersRelistMsg); ok {
+					relist = append(relist, r)
+				}
+			}
+			if len(relist) != 1 {
+				t.Fatalf("%d delayed reads were scheduled, want exactly 1 (messages %v)", len(relist), msgs)
+			}
+			m, again := step(t, m, relist[0])
+			if got := fake.ListCalls(); got != before+1 {
+				t.Errorf("the delayed message read the list inside Update (%d reads): the read is a Cmd (Rule 110)", got-before)
+			}
+			m, _ = run(t, m, again)
+			if got := fake.ListCalls(); got != before+2 {
+				t.Errorf("the list was read %d times in all, want 2: now and later", got-before)
 			}
 		})
 	}
@@ -427,6 +492,7 @@ func TestADeletionFailsWithItsFixedSentenceAndLogsItsCause(t *testing.T) {
 // not, and nothing is read.
 func TestACancelledDeletionSaysNothing(t *testing.T) {
 	useLane(t)
+	useRelistAfter(t, time.Millisecond)
 	fake := fakeBackend(clusterOf("dev", 1, 0))
 	m := settled(t, fake, rowOf(clusterOf("dev", 1, 0), cluster.OriginDevDesk))
 	m, _ = startDeletionOf(t, m, confirmedDeletionFor(t, fake, "dev"))
@@ -437,9 +503,14 @@ func TestACancelledDeletionSaysNothing(t *testing.T) {
 	if m.footer.IsSet() {
 		t.Errorf("the footer says %q: a deletion that never started is :jobs' business, nothing failed", m.footer.Text())
 	}
-	run(t, m, cmd)
+	_, msgs := run(t, m, cmd)
 	if fake.ListCalls() != before {
 		t.Error("the list was read after a cancelled deletion: nothing was deleted")
+	}
+	for _, msg := range msgs {
+		if _, ok := msg.(clustersRelistMsg); ok {
+			t.Error("a delayed read was scheduled for a deletion that never started")
+		}
 	}
 	if !m.deletionNameIsFree(t) {
 		t.Error("the name of a cancelled deletion is still held")
@@ -450,7 +521,9 @@ func TestACancelledDeletionSaysNothing(t *testing.T) {
 // of another context says nothing and reads nothing. The name is free in every view.
 func TestADeletionOfAnotherContextSaysNothing(t *testing.T) {
 	useLane(t)
-	for _, err := range []error{nil, errors.New("x"), context.Canceled} {
+	useRelistAfter(t, time.Millisecond)
+	timedOut := cluster.NewError(cluster.ClassTimeout, cluster.OpDelete, dev, "", context.DeadlineExceeded)
+	for _, err := range []error{nil, errors.New("x"), context.Canceled, timedOut} {
 		t.Run(fmt.Sprint(err), func(t *testing.T) {
 			fake := fakeBackend(clusterOf("dev", 1, 0))
 			m := settled(t, fake, rowOf(clusterOf("dev", 1, 0), cluster.OriginDevDesk))
@@ -462,9 +535,14 @@ func TestADeletionOfAnotherContextSaysNothing(t *testing.T) {
 			if m.footer.IsSet() {
 				t.Errorf("the footer says %q for a deletion of another context", m.footer.Text())
 			}
-			run(t, m, cmd)
+			_, msgs := run(t, m, cmd)
 			if fake.ListCalls() != before {
 				t.Error("the list was read for a deletion of another context")
+			}
+			for _, msg := range msgs {
+				if _, ok := msg.(clustersRelistMsg); ok {
+					t.Error("a delayed read was scheduled for the deletion of another context")
+				}
 			}
 			if !m.deletionNameIsFree(t) {
 				t.Error("the name is still held")

@@ -61,19 +61,26 @@ type confirmedSite struct {
 	Line int
 	Func string
 	Form string // literal, new, var
+	Type string // the guarded type: confirmedCreation (G11b) or confirmedDeletion (G12b)
 }
 
 func (s confirmedSite) String() string {
-	return fmt.Sprintf("%s:%d: %s of %s (in %s)", s.File, s.Line, s.Form, confirmedTypeName, s.Func)
+	return fmt.Sprintf("%s:%d: %s of %s (in %s)", s.File, s.Line, s.Form, s.Type, s.Func)
 }
 
-func isConfirmedType(e ast.Expr) bool {
+func isTypeNamed(e ast.Expr, typeName string) bool {
 	id, ok := e.(*ast.Ident)
-	return ok && id.Name == confirmedTypeName
+	return ok && id.Name == typeName
 }
 
 // scanConfirmedSites parses src as the file name and returns the sites that make a confirmedCreation.
 func scanConfirmedSites(name string, src []byte) ([]confirmedSite, error) {
+	return scanTypeSites(confirmedTypeName, name, src)
+}
+
+// scanTypeSites is the detector shared by G11b and G12b (OC-65b): the sites of src, read as the file name,
+// that make a value of the type named typeName, by the identifier alone (a selector such as other.T is not it).
+func scanTypeSites(typeName, name string, src []byte) ([]confirmedSite, error) {
 	if strings.HasSuffix(name, "_test.go") {
 		return nil, nil
 	}
@@ -86,23 +93,23 @@ func scanConfirmedSites(name string, src []byte) ([]confirmedSite, error) {
 	for _, decl := range f.Decls {
 		label := funcLabel(decl)
 		add := func(n ast.Node, form string) {
-			sites = append(sites, confirmedSite{File: name, Line: fset.Position(n.Pos()).Line, Func: label, Form: form})
+			sites = append(sites, confirmedSite{File: name, Line: fset.Position(n.Pos()).Line, Func: label, Form: form, Type: typeName})
 		}
 		_, inFunc := decl.(*ast.FuncDecl)
 		ast.Inspect(decl, func(n ast.Node) bool {
 			switch n := n.(type) {
 			case *ast.CompositeLit:
-				if isConfirmedType(n.Type) {
+				if isTypeNamed(n.Type, typeName) {
 					add(n, "literal")
 				}
 			case *ast.CallExpr:
-				if fn, ok := n.Fun.(*ast.Ident); ok && fn.Name == "new" && len(n.Args) == 1 && isConfirmedType(n.Args[0]) {
+				if fn, ok := n.Fun.(*ast.Ident); ok && fn.Name == "new" && len(n.Args) == 1 && isTypeNamed(n.Args[0], typeName) {
 					add(n, "new")
 				}
 			case *ast.ValueSpec:
 				// var c confirmedCreation, in a function body: a package-level var of the type would be a
 				// shared value and is read the same way.
-				if n.Type != nil && isConfirmedType(n.Type) && (inFunc || len(n.Values) == 0) {
+				if n.Type != nil && isTypeNamed(n.Type, typeName) && (inFunc || len(n.Values) == 0) {
 					add(n, "var")
 				}
 			}
@@ -113,10 +120,24 @@ func scanConfirmedSites(name string, src []byte) ([]confirmedSite, error) {
 	return sites, nil
 }
 
+// createButtonOwner is the sentence G11b ends its refusals with.
+const createButtonOwner = "only the Create button of the form, (*createForm).confirm in internal/ui/clusters/create_form.go, makes a %s, after it showed what " +
+	"will be created (OC-63a, DEVDESK-880, G11b)"
+
 func judgeConfirmedSites(found []confirmedSite, exceptions []confirmedException) []string {
+	return judgeTypeSites(confirmedTypeName, createButtonOwner, found, exceptions)
+}
+
+// judgeTypeSites is the judgement shared by G11b and G12b: every site is covered by an exception whose count
+// is exact, every exception has code and a reason. owner is the format of the sentence that says who may
+// build the type (one %s: the type).
+func judgeTypeSites(typeName, owner string, found []confirmedSite, exceptions []confirmedException) []string {
 	var problems []string
 	byFunc := map[string][]confirmedSite{}
 	for _, s := range found {
+		if s.Type != "" && s.Type != typeName { // a site of the other guarded type is that guard's
+			continue
+		}
 		key := s.File + "\x00" + s.Func
 		byFunc[key] = append(byFunc[key], s)
 	}
@@ -127,10 +148,10 @@ func judgeConfirmedSites(found []confirmedSite, exceptions []confirmedException)
 		sites := byFunc[key]
 		switch {
 		case strings.TrimSpace(e.Reason) == "":
-			problems = append(problems, fmt.Sprintf("exception %s %s has no reason: say why it may build a %s", e.File, e.Func, confirmedTypeName))
+			problems = append(problems, fmt.Sprintf("exception %s %s has no reason: say why it may build a %s", e.File, e.Func, typeName))
 		case len(sites) == 0:
 			problems = append(problems, fmt.Sprintf(
-				"the exception still exists but its code is gone: %s %s builds no %s; delete it from confirmedExceptions", e.File, e.Func, confirmedTypeName))
+				"the exception still exists but its code is gone: %s %s builds no %s; delete it from the exceptions", e.File, e.Func, typeName))
 		case len(sites) != e.Sites:
 			problems = append(problems, fmt.Sprintf("exception %s %s covers %d site(s) but the function has %d", e.File, e.Func, e.Sites, len(sites)))
 		}
@@ -144,9 +165,7 @@ func judgeConfirmedSites(found []confirmedSite, exceptions []confirmedException)
 	sort.Strings(keys)
 	for _, k := range keys {
 		for _, s := range byFunc[k] {
-			problems = append(problems, fmt.Sprintf(
-				"%s: only the Create button of the form, (*createForm).confirm in internal/ui/clusters/create_form.go, makes a %s, after it showed what "+
-					"will be created (OC-63a, DEVDESK-880, G11b)", s, confirmedTypeName))
+			problems = append(problems, fmt.Sprintf("%s: "+owner, s, typeName))
 		}
 	}
 	return problems

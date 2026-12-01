@@ -283,7 +283,7 @@ creates nothing and never calls `config.Save`.
 ## The Clusters view (OC-62, DEVDESK-879)
 
 `internal/ui/clusters`, opened by `:clusters` or `:k8s` (`command.ViewClusters`; no spelling is the name of the tool, `TestKindIsNotACommand`). OC-62a is
-the clusters level, OC-62b the nodes level (below), both read only; the export copy `Y` is OC-66 ("The export copy", below), creation is OC-63a (the machinery is OC-63a1, below; the gesture is OC-63a2) and deletion OC-65.
+the clusters level, OC-62b the nodes level (below), both read only; the export copy `Y` is OC-66 ("The export copy", below), creation is OC-63a (the machinery is OC-63a1, below; the gesture is OC-63a2) and deletion OC-65 (the machinery is OC-65a, the gesture OC-65b, "Deleting a cluster: the gesture", below).
 
 **The flow.** The view takes its backend ONLY from `shared.ClusterPrerequisitesMsg` (`State.Backend`), so it lists with the very backend
 whose tool was found, and it never calls `cluster.Open`. `Init` sends `shared.ClusterPrerequisitesRequestMsg{Refresh: false}` (the router
@@ -339,8 +339,7 @@ state), the log line being `ERROR [ui/clusters] list: <cluster.LogText(err)>`, n
 
 **The keys** (`availability`, one computation read by `GetShortcuts` and `handleKeyMsg`, Rule 130; the code spells `keymap.New`, `keymap.Delete`,
 `keymap.Copy`). `N`: `cluster.CreateAvailability(prereq, engineDown.Text())`, and while nothing blocks, greyed with
-`ReasonCreateNotOffered` (since OC-63a2 `N` opens the creation form instead, see "Creating a cluster: the form"; `ReasonCreateNotOffered` stays for a backend that does not offer `create`); before the router has answered with a backend, `N` says `reasonDetecting` (`The cluster tool is still being detected`), since the form will need the capabilities of that answer. `D`: `No cluster selected` with no row, else
-`Deleting a cluster is not available yet` (OC-65 replaces it). `Y` has its own computation, `copyAvailability` (OC-66, below). A refusal is
+`ReasonCreateNotOffered` (since OC-63a2 `N` opens the creation form instead, see "Creating a cluster: the form"; `ReasonCreateNotOffered` stays for a backend that does not offer `create`); before the router has answered with a backend, `N` says `reasonDetecting` (`The cluster tool is still being detected`), since the form will need the capabilities of that answer. `D` has its own computation since OC-65b, `deleteAvailability` ("Deleting a cluster: the gesture", below). `Y` has its own computation, `copyAvailability` (OC-66, below). A refusal is
 the reason at level Warn and starts nothing. `.` sorts, `/` filters, `ctrl+r` refreshes, `esc` says nothing at this level.
 
 **Tests.** `internal/ui/clusters` (the view on hand-made rows and on a `clustertest.Fake`), `internal/app/clusters_view_test.go` (through the router, with
@@ -598,8 +597,8 @@ cancelled creation: stopping a started creation is not offered).
 
 OC-65 is split in two, like OC-63. **65a (this section) is the machinery**: the chain that deletes, the shared lane, the registry reading that
 now covers deletions, the bilan and the guard. **65b is the gesture** (the modal that asks for the name again, `D`, the guard on the one place that
-builds the confirmed value): it is not delivered. `D` stays greyed (`Deleting a cluster is not available yet`) and nothing in the application builds
-the value a deletion is made of; the chain is tested by tests that build it themselves. A user sees nothing new from 65a alone.
+builds the confirmed value) is delivered by 65b, in the next section. With 65a alone `D` stayed greyed and nothing in the application built the
+value a deletion is made of; the chain was tested by tests that build it themselves.
 
 **One call site (guard G12a).** `Backend.Delete` is called in one place, `runDeletionCmd` (`internal/ui/clusters/delete_run.go`), on a
 `confirmedDeletion{backend, name}`: a type of the package with unexported fields, so no other package (the router, the MCP server, a second view) can
@@ -629,7 +628,7 @@ go-github. Its limits are in `network.md` ("Guard G12a"). No MCP tool deletes a 
 (`:jobs` greys it: `A delete cannot be stopped once it has started`, `jobs.KindDelete.Cancellable()` is false). It is bounded by `deleteTimeout`,
 2 minutes: a hypothesis (the measured deletions took 0.9 to 12.7 s, 18.8 s while a creation ran), to revisit with OC-68. At the deadline the tool is
 killed by its context (guard G6) and the error is a `ClassTimeout` whose operation is `OpDelete`: `(*Error).UserMessage` says `MsgDeleteTimeout`
-(`The cluster was not fully deleted in time — some of its nodes may remain`) instead of the sentence of a creation. The tool is idempotent, so deleting
+(`Not fully deleted in time; delete it again`, which names no key because `:jobs` and the log read it too) instead of the sentence of a creation. The tool is idempotent, so deleting
 the cluster again finishes the job.
 
 **The lane is shared with the creation.** `internal/ui/clusters/lane.go` holds what both chains need: `acquireLane` (waits on the process-wide
@@ -660,7 +659,7 @@ deletion of another context says nothing and reads nothing (`msg.Context != jobs
   and the cause in the log, `ERROR [ui/clusters] delete <name>: <cluster.LogText(err)>`, never on screen.
 
 In both cases the list is read **again at once** (`startList()`): a failed deletion may leave a half-deleted cluster, and the list shows it as it is.
-There is no delayed read: nodes that appear later are a fact of a creation. **A cluster the tool does not know is a success**: the backend returns
+A deletion that timed out (`cluster.ClassOf(err) == ClassTimeout`, the class decides, not the wrapped error) is read again 30 s later too (`relistLaterCmd`, `relistAfter`): the engine may still be removing nodes when the tool was stopped; no other failure schedules a delayed read. **A cluster the tool does not know is a success**: the backend returns
 nil (the tool exits 0) and the view says `Deleted cluster 'dev'`, because the final state is the one asked for and the view cannot tell "deleted" from
 "already gone"; the list read confirms it. A successful `KindDelete` on `cluster:<name>` also forgets the failure memory of that target in that context
 (`Registry.Forget`, exact match: `cluster:dev-2` is untouched), so an old creation failure of `dev` is not said again after `dev` is deleted.
@@ -668,20 +667,71 @@ nil (the tool exits 0) and the view says `Deleted cluster 'dev'`, because the fi
 **Availability.** `cluster.DeleteAvailability(p *Prerequisites, engineDown string) Availability` (`internal/cluster/prerequisites.go`) is the part of
 `D` that does not depend on the row, with the order and the contract of `CreateAvailability`: what blocks (`p.Reason()`), the engine sentence passed in
 word for word, then `ReasonDeleteNotOffered` (`Deleting a cluster is not available yet`) when the backend does not declare `OpDelete`; `nil` means
-available. 65a only delivers the function and its tests; `availability.go` still greys `D` with `reasonDeleteNotYet` until 65b reads it.
+available. The view reads it through `deleteAvailability` since 65b.
 
 **The fake.** `clustertest.Fake` gained `HoldDelete chan struct{}` (`Delete` records the call, then waits for a receive or for its context, like
 `HoldCreate`), `DeleteCalls()` (every call, refused and cancelled ones included) and `DeleteStarted()` (a buffered channel of the names, filled after the
 call is recorded). `Delete` still refuses the zero name and a kubeconfig that is not the dedicated one, and removes the cluster from its list on success.
 
 **Out of scope here.** The modal that asks for the name again, the `D` key and its availability on a row, the frozen target, the guard on the one
-constructor of `confirmedDeletion` (65b); stopping a started creation and the compensating delete it will need (OC-64, which adds its own entry to
+constructor of `confirmedDeletion` (65b, done: next section); stopping a started creation and the compensating delete it will need (OC-64, which adds its own entry to
 `deleteCallExceptions`); a deletion of several clusters (never offered); the outcome of `~/.kube/config` (never read or changed by DevDesk).
 
 Tests: `internal/ui/clusters/delete_run_test.go` (the chain; `confirmedDeletionFor` builds the value in a `_test.go`, `useDeleteContext`, `useLane`,
 `HoldDelete`), `delete_jobs_test.go` (the lines, the activity, the bilan, the failure memory), `lane_test.go`, `internal/app/cluster_delete_routing_test.go`,
 `internal/jobs/cluster_delete_forget_test.go`, `internal/ui/jobsview/cluster_delete_test.go`, `internal/cluster/delete_availability_test.go`,
 `errors_delete_test.go`, `clustertest/fake_delete_test.go`, `internal/engineguard/cluster_delete_guard_test.go`.
+
+## Deleting a cluster: the gesture (OC-65b, DEVDESK-883)
+
+65b is what makes `D` delete. The only way into the chain of 65a is now the answer of a confirmation that asks for the name again; there is no other
+constructor of `confirmedDeletion` outside the tests (guard G12b, `network.md`), no MCP tool and no multiple deletion.
+
+**`D` (`availability.go`, Rule 130).** ONE computation, `deleteAvailability`, read by the header (`GetShortcuts`), by the key (`openDeleteModal`) and, through
+`deleteAvailabilityFor(ref)`, by the confirmation on the target it froze. The reasons, in order: inside a cluster (`Go back to the list of clusters first`), no row
+(`No cluster selected`), a name that does not pass the rule (`DevDesk cannot delete a cluster with this name`), `cluster.DeleteAvailability(prereq, engine sentence)`
+(what blocks, the engine, `ReasonDeleteNotOffered`), no answer of the router with a backend (`The cluster tool is still being detected`), a creation of the same name queued or running in any
+context (`This cluster is still being created — wait for the creation to end`), then its deletion (`This cluster is already being deleted`). It does **not** grey for an
+origin `other` or unknown (a cluster DevDesk did not create may be deleted after the confirmation; not knowing is not a no), a stopped or `partial` cluster (it is offered like a
+complete one), another cluster's operation (the lane makes the deletion wait), a read in flight or an unread failure. A refusal says its reason at Warn and opens nothing.
+
+**The target is frozen** when the modal opens (`deleteTarget{ref, origin, nodes, kubeconfig, generation}`): a list that arrives, a cursor that moves or a row that disappears change nothing of what
+is deleted. The name typed is compared with `ref.String()` byte for byte (no trim, no case fold) and the answer is taken only while the confirmation is open: `handleDeleteConfirmed`
+drops a `TypedConfirmModalYesMsg` with no confirmation open, from another opening, with an empty `Typed` or with another name than the frozen one (the confirmation stays open in the last two cases). Each opening takes a number from `deleteGeneration`, a counter of the **package** (never 0, moved only in Update by `nextDeleteGeneration`, like `checksSeq`: a view the router builds again restarts nothing), the modal carries it (`SetGeneration`) and its Yes repeats it, so a Yes in flight from a confirmation that was cancelled cannot answer one opened afterwards on a cluster of the same name; it then
+closes the modal, **reads the availability again on the frozen target** (R7: a creation of the same name that started meanwhile, prerequisites that now block, a backend that went away,
+a deletion queued by another view say their reason at Warn, close the modal and start nothing: this is judged **first**, since prerequisites that block empty the rows and the reason must be theirs), then **compares the frozen target with the row of the same name in the last list in memory** (`stillListedAs`): a row that is gone, an origin that is not the frozen one or another number of nodes means the name no longer proves it is the same cluster (one deleted and created again, or another created under the name by someone else), and the view says `Cluster 'dev' changed — open the deletion again` at Warn (name through `components.Printable`), closes the modal and builds no `confirmedDeletion`; `D` then opens a new confirmation that says what the cluster is now. Only an unchanged row goes on to `startDeletion(confirmedDeletion{backend, ref})`. It posts no timed message: the footer
+says `Deleting cluster 'dev' — 4s ...` (derived, `operationLine`) as soon as the router admitted the run. The Yes and No messages are not routed by `routeAnswer`: a Yes that reaches another view
+deletes nothing, and it is `Model.Update`, with the modal open, that handles them.
+
+**The confirmation** is `components.TypedConfirmModal` (`ui-components.md`), placed by `renderDeleteModal` in the zone the router gives the view (`usableWidth` x `m.height`, `SetSize` at the opening
+and at every `tea.WindowSizeMsg`; `lipgloss.Place` with the background style). While it is open it has the keyboard (`InEditMode()` is true, every letter is text, `ctrl+r` reads nothing, a paste goes to the
+field), the footer is two lines (`GetFooterHeight` 2, `RenderFooter` the blank line and the message, no breadcrumb and no filter bar; the router lays the view out again when the footer height changes) and the header is
+`enter` (Continue, greyed until the name matches / Delete / Cancel by the focus), `esc` Cancel, `←→` Choose (greyed in the field): the same three keys at every stop, `↑↓` not listed (Rule 138). Its text, in
+reading order (`deleteConfirm`, a pure function of the target): the title `Delete cluster 'dev'?` (the one carrier of the name, folded, never cut), what is destroyed (`Its 3 nodes, the workloads they run and their data are
+destroyed.`, `Its node, ...`, `The workloads it runs and their data are destroyed.` for 0), for an origin `other` `This cluster was not created by DevDesk — check that it is yours.`, for an origin the list could not read (the dash) `DevDesk could not tell who created this cluster — check that it is yours.` (a paragraph of its own, in the same position, `msgOriginUnknown`; a cluster DevDesk created says nothing more), criterion 1 word for word
+(`Stopping a cluster is not available yet: deleting it is the only way to free its resources.`), then the kubeconfigs: `~/.kube/devdesk-dev.yaml is deleted too. ~/.kube/config is not changed.` for DevDesk,
+`~/.kube/devdesk-dev.yaml, if any, is deleted too. ...` when the origin is unknown, `Its kubeconfig, if any, is deleted too. ...` when the home cannot be read, and for `other` `~/.kube/config is not changed: any entry of this cluster in it stays.`
+The two first have a short form (`Its kubeconfig is deleted too. ...`) the reduction uses at step 3. The path shown is computed when the modal opens from `userHomeDir()` and `cluster.KubeconfigPath`, folded under `~` with `theme.FoldHomeAt(home, path)` against **that same home** (not `theme.FoldHome`, which reads the environment's: with a seam or a home that differs the path would stay whole or fold to something else),
+for display only (R8): `runDeletionCmd` computes its own again. The field is `Cluster name`, the buttons `Delete` and `Cancel`, the notes `Press enter to delete the cluster — this cannot be undone` and `Nothing will be deleted`.
+No text names the cluster tool (G10, plus the run-time `TestNoTextOfTheDeletionNamesTheTool`).
+
+**Entering the view again closes it.** The palette works from a focused field, so a confirmation can be open when the user goes elsewhere; the router keeps the view and calls its `Init` again on the way back. `Init` cannot change the model, so it returns, with the request for the prerequisites, a private message (`viewEnteredMsg`) that the router hands to the view on screen like any message, and `handleViewEntered` closes the confirmation and its frozen target: the view is entered afresh and `D` opens a new one, empty. No footer message, nothing started.
+
+**Height at 80x24.** The router gives the view 78 x 12 (24 less the header, the title line, the bottom border and a two-line footer); the modal gives up height in the five steps of `ui-components.md` and the
+six reference cases (DevDesk, `-` and `other` with a name of 3 or 49 characters) fit without hiding a paragraph (at step 2, except `-` with a name of 49 characters, whose extra origin paragraph takes the `Short` texts and drops the blank line before the field, step 4), so the origin sentence and the criterion 1 sentence are always whole there and the buttons are in the frame. Below 80x24, or for an `other` cluster
+whose name is longer than 54 characters (DevDesk creates 49 at most), step 5 can hide the last paragraphs behind `N lines hidden — enlarge the terminal to read them`; the title, the field, the state line and the buttons are never hidden.
+
+**Timeout.** A deletion that hit its 2-minute deadline says `cluster.MsgDeleteTimeout` (`Not fully deleted in time; delete it again`: no key named, since `:jobs` and the log read it too) and is read again at once and 30 s
+later (`relistLaterCmd`): `D` stays available on the `partial` row that is left, and the tool is idempotent, so deleting again finishes it.
+
+**Known limits.** A cluster of the same name, the same origin and the same number of nodes as the one the confirmation described cannot be told apart from it by what the list holds (`stillListedAs`): it is deleted under that confirmation. The read 30 s after a deletion that timed out (`relistLaterCmd`) is lost when another view is on screen when it fires, as the one after a creation is: the next entry reads. `msgDeleteActionNote` (`Press enter to delete the cluster — this cannot be undone`, 55 cells plus the mark) is cut at the width of the line under about 65 columns (the state line is `ansi.Truncate`d, never wrapped); the title, the field and the buttons are never cut. A cluster the tool does not know (deleted meanwhile) is a success (R12); deleting an `other` cluster creates `~/.kube` (0700) when it is missing, because `Delete` always passes the dedicated path (R17);
+on a rootful engine shared by several users the tool lists the clusters of all of them, and an `other` cluster may belong to someone else: DevDesk cannot know (`Origin` is a display, never a proof), the modal says it was not
+created by DevDesk and asks for the name; the confirmation does not read `~/.kube/config`, so it cannot say whether an entry of the cluster is in it. Between the story and what is delivered (for the product owner): the focus starts in the
+field, not on a Cancel button (criterion 1, "default Cancel": nothing deletes without the exact name, `esc` cancels from every stop and the first `down` of a wrong name lands on Cancel); criterion 6 reads
+`... — check that it is yours.` after the sentence of the story; criterion 7's full sentence is said for `other` only (OC-67 does not exist, DevDesk merges nothing).
+
+Tests: `internal/ui/clusters/delete_availability_test.go`, `delete_modal_test.go`, `delete_flow_test.go`, `canary_delete_test.go`, `delete_help_test.go`, `internal/app/cluster_delete_modal_test.go`,
+`internal/ui/components/typed_confirm_modal_test.go`, `internal/engineguard/cluster_delete_confirm_guard_test.go`.
 
 ## Decisions to remember
 
@@ -900,10 +950,10 @@ so `List` needed no change (`TestListShowsTheLoadBalancerAndItsAPIPort`), and `O
   and nothing is started; no setting turns the check off.
 - **`Delete` of a name the tool does not know removes the dedicated file when it is a `fileCredentials`** (the kubeconfig of a cluster of
   the same name alive on the OTHER engine, which `delete cluster` does not see): its access is lost, nothing leaks. The confirmation of
-  OC-65 must say where the cluster comes from.
+  OC-65b says where the cluster comes from (`Origin`).
 - **`delete cluster --name` removes every cluster of that name in the engine, DevDesk's or not**: the tool knows no owner. The `Origin` column
-  of the view (OC-62a) shows where the cluster comes from (a dedicated kubeconfig exists or not) and the confirmation of OC-65 must show it
-  again before the deletion; it is a display, not a proof (see "The Clusters view").
+  of the view (OC-62a) shows where the cluster comes from (a dedicated kubeconfig exists or not) and the confirmation of OC-65b says it
+  again before the deletion (`This cluster was not created by DevDesk — check that it is yours.`); it is a display, not a proof (see "The Clusters view").
 - **`LogText()` of an I/O error holds a path** (the text of the file system error): a local log, accepted. `Error()` and `UserMessage()` never do.
 - **A container that disappears between `ps` and `inspect`** makes the read fail (closed, `ClassUnknown`, nothing listed): the same
   fail-closed rule as OC-25. A retry belongs to the callers that run during a creation or a deletion.

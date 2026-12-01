@@ -40,7 +40,7 @@ func TestTheHelpSaysWhatYCopiesAndThatItIsNeverTheContent(t *testing.T) {
 				}
 			}
 			if !strings.Contains(strings.ToLower(content.Description), "deleting") {
-				t.Errorf("the description lost the sentence about deleting, which is still not available: %q", content.Description)
+				t.Errorf("the description lost the sentence about deleting: %q", content.Description)
 			}
 		})
 	}

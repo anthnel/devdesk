@@ -108,8 +108,10 @@ const (
 	MsgFailed      = "The cluster operation failed — check logs"
 
 	// MsgDeleteTimeout is the sentence of a ClassTimeout whose operation is a deletion (OC-65a): the tool
-	// was stopped at the deadline, the cluster may be half deleted, and deleting it again finishes it.
-	MsgDeleteTimeout = "The cluster was not fully deleted in time — some of its nodes may remain"
+	// was stopped at the deadline, the cluster may be half deleted, and deleting it again finishes it. It
+	// names no key: it is read in :jobs and in the log too, where D is not the deletion of a cluster. It
+	// fits an 80-column footer behind "Failed to delete cluster 'dev' — ".
+	MsgDeleteTimeout = "Not fully deleted in time; delete it again"
 
 	// MsgEngineNotSupported names the engines on purpose (it tells the user what to
 	// write) and never the cluster tool.

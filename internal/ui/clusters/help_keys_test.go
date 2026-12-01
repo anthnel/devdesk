@@ -32,13 +32,14 @@ func clustersHelpCheck(t *testing.T) testutil.HelpCheck {
 		}
 	}
 	return testutil.HelpCheck{
-		States: []testutil.HelpState{
+		States: append(deleteConfirmationHelpStates(), []testutil.HelpState{
 			// The cursor is on the second row: up and down both move it.
 			state("the clusters, cursor on the second row", func(t *testing.T) Model {
 				m, _ := press(t, loaded(t, threeClusters()...), "down")
 				return m
 			}),
 			state("an empty list", func(t *testing.T) Model { return loadedWith(t, newModel(t), prereqOK()) }),
+			// OC-65b: the confirmation of a deletion holds the keyboard too (deleteConfirmationHelpStates).
 			// OC-63a2: the creation form holds the keyboard (a letter and ? are text there, the help is opened
 			// from the list), so only the keys its section names are tried in it.
 			{
@@ -51,9 +52,37 @@ func clustersHelpCheck(t *testing.T) testutil.HelpCheck {
 				Render:    func(m tea.Model) string { return screenOf(m.(Model)) },
 				Shortcuts: func(m tea.Model) shortcut.Shortcuts { return m.(Model).GetShortcuts() },
 			},
+		}...),
+		SectionScopes: map[string][]string{
+			"Creating a cluster": {"New cluster", "Clusters"},
+			"Deleting a cluster": {"Deleting a cluster", "Clusters"},
 		},
-		SectionScopes: map[string][]string{"Creating a cluster": {"New cluster", "Clusters"}},
-		Exempt:        map[string]string{keymap.CommandMode: "the router opens the command palette from every view"},
+		Exempt: map[string]string{keymap.CommandMode: "the router opens the command palette from every view"},
+	}
+}
+
+// deleteConfirmationHelpStates are the two states of the confirmation of a deletion the help check tries the
+// keys of the section "Deleting a cluster" in (OC-65b). In the field a letter is text, and ↓ goes to the action
+// once the name matches; on the action the arrows move between the buttons.
+func deleteConfirmationHelpStates() []testutil.HelpState {
+	state := func(name string, fresh func(t *testing.T) Model) testutil.HelpState {
+		return testutil.HelpState{
+			Name: name, Scopes: []string{"Deleting a cluster"}, Typing: true, ExplicitOnly: true,
+			Fresh:     func(t *testing.T) tea.Model { return fresh(t) },
+			Render:    func(m tea.Model) string { return screenOf(m.(Model)) },
+			Shortcuts: func(m tea.Model) shortcut.Shortcuts { return m.(Model).GetShortcuts() },
+		}
+	}
+	return []testutil.HelpState{
+		state("the confirmation of a deletion, in the field", func(t *testing.T) Model {
+			m, _ := deleteBase(t, deleteRows()...)
+			return typeText(t, openDelete(t, m, "dev"), "dev")
+		}),
+		state("the confirmation of a deletion, on the action", func(t *testing.T) Model {
+			m, _ := deleteBase(t, deleteRows()...)
+			m, _ = answering(t, typeText(t, openDelete(t, m, "dev"), "dev"), "enter")
+			return m
+		}),
 	}
 }
 
@@ -79,7 +108,7 @@ func TestHelpSaysK8sIsAnAliasOfThisView(t *testing.T) {
 	}
 }
 
-func TestTheHelpListsTheKeysAndSaysWhatIsNotAvailableYet(t *testing.T) {
+func TestTheHelpListsTheKeys(t *testing.T) {
 	content := loaded(t, threeClusters()...).GetHelpContent()
 	if content.Title != "Clusters" {
 		t.Errorf("Title = %q, want Clusters", content.Title)
@@ -95,8 +124,9 @@ func TestTheHelpListsTheKeysAndSaysWhatIsNotAvailableYet(t *testing.T) {
 	}
 	// OC-63a2: N creates, so its binding says what it opens (the form, in create_form_help_test.go).
 	// OC-66: Y acts, so its binding no longer says it is not available yet (export_test.go holds what it says).
-	if !strings.Contains(strings.ToLower(bindings["D"]), "not available yet") {
-		t.Errorf("the binding of D is %q: it must say it is not available yet (criterion 6)", bindings["D"])
+	// OC-65b: D acts too (delete_help_test.go holds what its binding says).
+	if strings.Contains(strings.ToLower(bindings["D"]), "not available yet") {
+		t.Errorf("the binding of D is %q: it still says it is not available yet", bindings["D"])
 	}
 	if d := strings.ToLower(bindings["ctrl+r"]); !strings.Contains(d, "detect") || !strings.Contains(d, "list") {
 		t.Errorf("ctrl+r is %q, want it to say it detects the cluster tool again and reads the list", bindings["ctrl+r"])

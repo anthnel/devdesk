@@ -1273,8 +1273,7 @@ struct copied from one built elsewhere are not seen; the guard names the type by
 same way. A later story that creates a cluster from another place (the compensation of OC-64, a deletion of OC-65) deserves the same scrutiny, not an exception for
 convenience. See `clusters.md`, "Creating a cluster: the form".
 
-**Guard G12a, a cluster is deleted from one place (OC-65a, DEVDESK-883).** The barrier of a deletion is the confirmation that asks for the name of the cluster again (OC-65b, not
-delivered yet); no other path may call `Backend.Delete`, the MCP server included. `TestAClusterIsDeletedFromOneCallSite` (`internal/engineguard/cluster_delete_guard_test.go`, sharing
+**Guard G12a, a cluster is deleted from one place (OC-65a, DEVDESK-883).** The barrier of a deletion is the confirmation that asks for the name of the cluster again (OC-65b, guard G12b below); no other path may call `Backend.Delete`, the MCP server included. `TestAClusterIsDeletedFromOneCallSite` (`internal/engineguard/cluster_delete_guard_test.go`, sharing
 `scanMethodCalls`, `judgeMethodCalls` and `methodCallException` of `cluster_call_helpers_test.go` with G11a) reads every non-test `.go` file and fails, with file, line and function, on a
 call `X.Delete(a, b, c)` with three arguments where `X` is not the name of an imported package (the shape of `Backend.Delete(ctx, name, kubeconfig)`), unless its function is in
 `deleteCallExceptions` (key = file + function, exact `Sites`, a reason; an entry whose code is gone, whose count differs or without a reason fails;
@@ -1286,6 +1285,17 @@ unexported with no exported field. Limits: a call through a function value (`f :
 variable or a parameter named like an import of the same file is taken for a package; a method expression (`Backend.Delete(b, ctx, name, path)`, four arguments) is not seen; the
 `Delete(ctx, a, b)` of another interface with three arguments is reported (add it to `deleteCallExceptions`); a `confirmedDeletion` built by `var c confirmedDeletion` and filled field by field
 is for the review until 65b adds its own guard. See `clusters.md`, "Deleting a cluster: the machinery".
+
+**Guard G12b, one place builds a confirmed deletion (OC-65b, DEVDESK-883).** `confirmedDeletion` is unexported with no exported field, so no other package can make one; G12b keeps the
+package honest, the way G11b does for a creation. `TestAConfirmedDeletionIsBuiltOnlyByTheTypedConfirmation` (`internal/engineguard/cluster_delete_confirm_guard_test.go`) reads every non-test `.go`
+file with the detector and the judgement of G11b, generalised by type (`scanTypeSites`, `judgeTypeSites`; the two guards each read only their own type) and fails, with file, line and function, on a
+composite literal `confirmedDeletion{...}` (with or without fields), `new(confirmedDeletion)` or a `var c confirmedDeletion` inside a function. One permanent exception in `deletionExceptions`:
+`(Model).handleDeleteConfirmed` of `internal/ui/clusters/delete.go`, `Sites: 1`, the answer of the confirmation that froze the cluster, said what is destroyed and what stays and asked for the name again; it runs
+only while the modal is open and what was typed equals the frozen name, and it reads the availability again on that name before it builds the value. An entry whose code is gone, whose count differs or without a
+reason fails; `TestConfirmedDeletionDetectorStillSeesTheConfirmation` fails when the detector goes blind (the module must hold exactly that one site). Tests are not scanned (they build the value with
+`confirmedDeletionFor`). Limits: a type alias, a generic instantiation, reflection and a struct copied from one built elsewhere are not seen; the guard names the type by its identifier. OC-64's compensation
+calls `Backend.Delete` from the chain of the creation under its own entry of G12a, never through this value. Together with G12a, the whole path is: the typed name, then the one constructor, then the one call
+site. See `clusters.md`, "Deleting a cluster: the gesture".
 
 **Guard G6, a process is stopped by its context and by nothing else (OC-59b1, DEVDESK-970, criterion 4).** The cluster tool runs for
 70 to 100 seconds and a cancel kills it (SIGKILL, the case measured by OC-58, section 3); the one mechanism is `exec.CommandContext`. A creation (OC-59b3b) is the longest call: `Backend.Create` starts it with `start`, a cancel or a deadline kills it through the context, and nothing runs afterwards (no `delete`, no file call, no compensation); `TestCreateIsKilledWhenCancelledAndDoesNotCompensate` reads `WaitDelay` and the code address of `Cancel` on a helper process.
