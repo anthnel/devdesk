@@ -3,6 +3,7 @@ package clusters
 import (
 	"errors"
 	"fmt"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -38,8 +39,7 @@ func TestExportLineQuotesThePathForAPOSIXShell(t *testing.T) {
 		{"a command substitution", "/home/$(touch pwned)/x", `export KUBECONFIG='/home/$(touch pwned)/x'`},
 		{"a backtick", "/home/`touch pwned`/x", "export KUBECONFIG='/home/`touch pwned`/x'"},
 		{"a double quote", `/home/"x"/y`, `export KUBECONFIG='/home/"x"/y'`},
-		{"a backslash", `/home/a\b/y`, `export KUBECONFIG='/home/a\b/y'`},
-		{"shell operators", "/home/a;b&c|d>e<f/y", `export KUBECONFIG='/home/a;b&c|d>e<f/y'`},
+		{"shell operators", "/home/a&b|c>d<e/y", `export KUBECONFIG='/home/a&b|c>d<e/y'`},
 		{"globs, a tilde and a bang", "/home/*?[a]~!/y", `export KUBECONFIG='/home/*?[a]~!/y'`},
 		{"letters that are not ASCII", "/home/josé/日本/y", `export KUBECONFIG='/home/josé/日本/y'`},
 	} {
@@ -57,7 +57,8 @@ func TestExportLineQuotesThePathForAPOSIXShell(t *testing.T) {
 
 // A line that is pasted into a terminal must be one line that says what it says: a control or format
 // character (a new line that would run the next command, an escape sequence, a bidirectional mark that
-// reorders what the user reads) makes the path one DevDesk refuses to copy.
+// reorders what the user reads), the separator of the KUBECONFIG list (the path would split in two) and a
+// backslash (fish reads it between apostrophes) make the path one DevDesk refuses to copy.
 func TestExportLineRefusesAPathThatCannotBePastedSafely(t *testing.T) {
 	for _, tc := range []struct{ name, path string }{
 		{"a new line", "/home/a\nb/.kube/x"},
@@ -68,6 +69,13 @@ func TestExportLineRefusesAPathThatCannotBePastedSafely(t *testing.T) {
 		{"a C1 control", "/home/a\u0085b/.kube/x"},
 		{"a bidirectional override", "/home/\u202eb/.kube/x"},
 		{"a zero width space", "/home/a\u200bb/.kube/x"},
+		// KUBECONFIG is a list: kubectl would read "/home/a" and then the relative path "b/.kube/x".
+		{"the path list separator", "/home/a" + string(os.PathListSeparator) + "b/.kube/devdesk-dev.yaml"},
+		// Fish reads \' and \\ between apostrophes, so the POSIX quoting no longer protects the path.
+		{"a backslash before an apostrophe", `/home/x\'; echo PWNED; #/.kube/x`},
+		{"a backslash", `/home/a\b/.kube/x`},
+		{"a trailing backslash", `/home/a\`},
+		{"two backslashes", `/home/a\\b/.kube/x`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, ok := exportLine(tc.path)

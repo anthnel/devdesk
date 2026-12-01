@@ -133,6 +133,33 @@ func TestYRefusesAHomeWithANewLine(t *testing.T) {
 	}
 }
 
+// A home that the line cannot carry safely makes Y refuse, at Warn, and write nothing: a colon splits the
+// KUBECONFIG list (kubectl would read the home up to the colon, then a relative path), a backslash is read
+// between apostrophes by fish.
+func TestYRefusesAHomeThePathOfWhichSplitsOrEscapes(t *testing.T) {
+	const reason = "The kubeconfig path cannot be copied safely"
+	for _, tc := range []struct{ name, dir string }{
+		{"a colon", "a:b"},
+		{"a backslash", `a\b`},
+		{"a backslash before an apostrophe", `x\'; echo PWNED; #`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := useClipboard(t, nil)
+			_, home := weirdHome(t, tc.dir)
+			m := listedAtThisHome(t, home)
+
+			m = pressRefused(t, m)
+
+			if got := rec.Items(); len(got) != 0 {
+				t.Errorf("the clipboard received %q", got)
+			}
+			if m.footer.Text() != reason || m.footer.Level() != components.LevelWarning {
+				t.Errorf("footer = %q at %v, want %q at Warn", m.footer.Text(), m.footer.Level(), reason)
+			}
+		})
+	}
+}
+
 // The line is read back by a real shell for every path that is accepted: the strongest proof the quoting
 // is a quoting, and not a look-alike.
 func TestExportLineIsReadBackByAShell(t *testing.T) {
@@ -145,7 +172,6 @@ func TestExportLineIsReadBackByAShell(t *testing.T) {
 		"/home/$(touch pwned)/x",
 		"/home/`touch pwned`/x",
 		`/home/"x"/y`,
-		`/home/a\b/y`,
 		"/home/a;b&c|d>e<f/y",
 		"/home/*?[a]~!/y",
 		"/home/josé/日本/y",
