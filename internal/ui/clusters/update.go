@@ -42,6 +42,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case ClusterCreatedMsg:
 		return m.handleCreated(msg)
 
+	case ClusterDeletedMsg:
+		return m.handleDeleted(msg)
+
 	case clustersRelistMsg:
 		return m.handleRelist(msg)
 

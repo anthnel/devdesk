@@ -227,3 +227,13 @@ func (m Model) handleRelist(clustersRelistMsg) (tea.Model, tea.Cmd) {
 // isCancelled reports an error that is a cancellation: the work never started or was stopped by its
 // owner, which is no failure.
 func isCancelled(err error) bool { return err != nil && errors.Is(err, context.Canceled) }
+
+// operationLine says what is being created or deleted in the current context (OC-65a). Compile stub of
+// the test-first step: it still says the creations only.
+func (m Model) operationLine() (components.Status, bool) { return m.creationLine() }
+
+// beingDeleted reports whether a deletion of that name is queued or running, in any context.
+func (m Model) beingDeleted(name string) bool { return false }
+
+// handleDeleted is the bilan of a deletion.
+func (m Model) handleDeleted(msg ClusterDeletedMsg) (tea.Model, tea.Cmd) { return m, nil }
