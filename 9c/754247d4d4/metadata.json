@@ -1,0 +1,46 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "9c754247d4d4",
+  "strategy": "manual-commit",
+  "branch": "feat/oci-66-copy-kubeconfig-export",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/9c/754247d4d4/0/metadata.json",
+      "transcript": "/9c/754247d4d4/0/full.jsonl",
+      "compact_transcript": "/9c/754247d4d4/0/transcript.jsonl",
+      "content_hash": "/9c/754247d4d4/0/content_hash.txt",
+      "prompt": "/9c/754247d4d4/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 4,
+    "cache_creation_tokens": 13036,
+    "cache_read_tokens": 261833,
+    "output_tokens": 1386,
+    "api_call_count": 1,
+    "subagent_tokens": {
+      "input_tokens": 78,
+      "cache_creation_tokens": 501799,
+      "cache_read_tokens": 4570804,
+      "output_tokens": 38575,
+      "api_call_count": 37
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 423,
+    "layers": {
+      "betterleaks": 137,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 160,
+      "credentialed_uri": 38,
+      "entropy": 68,
+      "key_context": 58,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
