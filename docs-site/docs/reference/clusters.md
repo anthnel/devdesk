@@ -139,13 +139,16 @@ Its node image is the one DevDesk is tested with, pinned by digest. DevDesk gene
 Your own profiles live in the configuration, under `kubernetes.profiles`, and come after it. A profile that is not valid is not offered, and the form says how
 many were left out; the configuration view tells why. With a single profile, a line reminds you where to write your own.
 
+The number of nodes comes from the profile, never from the form, which has no field for it: a profile lists its nodes under
+`kubernetes.profiles[].nodes[]`, each with a role, `control-plane` or `worker`, and needs at least one control plane.
+
 ### The name
 
 The name starts as the first free one for the profile: `dev`, `dev-2`, and so on. Once you type, it stays as you wrote it. A name is refused, in the footer
 and underlined, when:
 
 - it does not follow the rule for new names: 1 to 49 characters, a lowercase letter first, then lowercase letters, digits and `-`, not ending with `-`;
-- it is too long for the profile (the limit is lower with several control planes);
+- it is too long for the profile: the limit is 49 characters with one control plane and 40 from two control planes (workers are not counted);
 - a cluster of that name is listed or is being created;
 - a kubeconfig of that name is still in `~/.kube` and DevDesk did not leave it empty: it may hold credentials, so DevDesk does not touch it. Choose another name.
 
