@@ -1201,6 +1201,35 @@ the buttons back through it (`internal/ui/containers/lifecycle_choice_test.go`).
 `primary` instead of `danger` and the frame is `ColorSecondary` instead of the red `ColorError`. It is for a question such as `N` on an image (Run container or Add tag); every destructive modal
 keeps its Cancel default (Rule 104) and does not call it.
 
+## `components.TypedConfirmModal` — a confirmation that asks for the name again (OC-65b, DEVDESK-883)
+
+`internal/ui/components/typed_confirm_modal.go` is the centered confirmation of an action that cannot be undone and that names its target: the user types the name again, and the action
+stays off until what is typed equals the expected word **byte for byte** (no case folding, no trim; `Expected == ""` never matches). It knows no domain: the caller gives `TypedConfirm{Title,
+Body []TypedParagraph{Text, Short}, FieldLabel, Expected, Action, ActionNote, CancelNote}` and writes every sentence (a test reads the source and fails on a literal that names a cluster, a
+kubeconfig or a deletion, `TestTheTypedConfirmModalNamesNoDomain`). Use it instead of `ConfirmModal` when the target is a named thing the user could confuse with another (the Clusters
+view is the first caller, `docs/architecture/clusters.md`, "Deleting a cluster: the gesture").
+
+**Stops and keys.** Three stops in reading order: the field (initial focus), the action (a stop only while `Matches()`), `Cancel`. `down` goes to the next active stop (field to action when the
+name matches, else to Cancel), `up` back, `left` and `right` move the text cursor in the field and walk between the buttons elsewhere (Cancel stays the end of the run), `tab` and
+`shift+tab` do nothing (Rule 135). `enter` in the field never answers: with a matching name it moves the focus to the action, otherwise it does nothing and says nothing (the state line
+already says why); `enter` on the action sends `TypedConfirmModalYesMsg{Typed}` (only if it still matches), on Cancel `TypedConfirmModalNoMsg`; `esc` sends No from every stop. No letter answers (`y`, `n`,
+`q`, `?`, `D` are text in the field and nothing on a button). A paste goes to the field only, trimmed at its edges (a copied name brings its line break), an empty one is dropped, inner
+line breaks become spaces (the input's own sanitizer), and the field takes at most 128 characters. "Cancel by default" is held by the gesture (the field is first, and the first `down`
+of a wrong name lands on Cancel), not by a button focus. The messages are not routed by `routeAnswer`: a Yes that reaches another view is lost, which deletes nothing.
+
+**The state line** is derived at every render, never timed, and is inside the modal just above the buttons. Text and mark carry the state, the colour only repeats it (the disabled and the
+live action have the same text, so the line is what says why the action is off): (1) focus on the action: `IconWarning` + `ActionNote`, warning style; (2) focus on Cancel: `CancelNote`, help
+style; (3) empty or a prefix of the word: `Type the <label> exactly to enable <Action>`, help style; (4) equal: `IconOK` + `The <label> matches — press enter to go to <Action>`, **plain text
+colour, never green** (Rules 122 and 128); (5) equal ignoring case: `IconWarning` + `... does not match — check the case`; (6) equal once trimmed: `... — remove the spaces around it`; (7)
+anything else: `... does not match`. `<label>` is the lower-cased `FieldLabel`. `StateText()` is the same line without styling. The pure rule is `typedState`.
+
+**Height.** The caller gives the zone with `SetSize(width, height)` (the router's viewport, the caller subtracts the frame); the modal is `min(width, 78)` wide (content = width - 6, at least
+20) and `View()` gives up height in five cumulative steps until it fits: (1) the vertical margins, (2) the blank lines after the title, between the paragraphs and before the buttons, (3)
+`Short` instead of `Text` where a paragraph has one, (4) the blank line before the field, (5) paragraphs from the last one behind `N lines hidden — enlarge the terminal to read them` (`1 line
+hidden — ... read it`). The border, the whole title (folded by `ansi.Wrap`, never cut), the field, the state line and the buttons are never given up; under that minimum the modal is drawn
+at its minimum and the router cuts the bottom (a written limit). Every line is painted on `ColorBackground` (Rule 115) and the styles are the closed list `TitleStyle`, `ColorText`, `HelpStyle`,
+the warning level style, `KeyStyle` (the focus mark), the button styles and the `ColorError` border. Tests: `typed_confirm_modal_test.go`.
+
 ## `components.EngineDown` — an engine that could not be asked (OC-24, DEVDESK-822)
 
 A **derived state**, not a footer message: `Status{Text: sentence, Level: LevelError}`, no timer, no `Activity`
