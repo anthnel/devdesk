@@ -18,16 +18,22 @@ import (
 	"github.com/anthnel/devdesk/internal/ui/theme"
 )
 
-// What the view knows about the creations is the copy of the registry a jobs.ChangedMsg carries (D1):
-// it never reads the registry, and derives the footer line and the activity column from the copy, with
-// no timer. A creation belongs to the context it was started in, but the cluster lives on the engine,
-// so a name is taken whatever the context (beingCreated).
+// What the view knows about the creations and the deletions is the copy of the registry a jobs.ChangedMsg
+// carries (D1): it never reads the registry, and derives the footer line and the activity column from the
+// copy, with no timer. An operation belongs to the context it was started in, but the cluster lives on the
+// engine, so a name is taken whatever the context (beingCreated, beingDeleted).
 
-// provisionKinds is the one kind whose activity or failure a cluster row shows.
-var provisionKinds = []jobs.Kind{jobs.KindProvision}
+// clusterKinds are the kinds whose activity or failure a cluster row shows. A deletion is also what `:ws`,
+// the file browser and the forge explorer do, so the kind alone is not enough: only the targets that start
+// with clusterPrefix are about a cluster (isClusterTarget).
+var clusterKinds = []jobs.Kind{jobs.KindProvision, jobs.KindDelete}
 
-// provisionPrefix is the beginning of the registry identity of a cluster (cluster.Name.JobTarget).
-const provisionPrefix = "cluster:"
+// clusterPrefix is the beginning of the registry identity of a cluster (cluster.Name.JobTarget); the other
+// deletions have absolute paths or forge paths as targets.
+const clusterPrefix = "cluster:"
+
+// isClusterTarget reports whether a registry target names a cluster.
+func isClusterTarget(target string) bool { return strings.HasPrefix(target, clusterPrefix) }
 
 // handleJobsChanged keeps the copy of the registry and the context it was taken for, gives the rows the
 // activity it implies, and, while the creation form is open, judges its name again: a creation that
@@ -72,86 +78,101 @@ func (m Model) withActivity(row ClusterRow) ClusterRow {
 func (m Model) rowQuery(row ClusterRow) components.RowQuery {
 	return components.RowQuery{
 		Runs: m.runs, Failures: m.failures, Context: m.jobsContext,
-		Target: row.Cluster.Ref.JobTarget(), Kinds: provisionKinds,
+		Target: row.Cluster.Ref.JobTarget(), Kinds: clusterKinds,
 		Observed: observedCluster(row), ObservedText: m.clusterLine(row),
 	}
 }
 
-// pendingCreations lists the creations that are queued or running, in the registry's order, whatever
-// the context.
-func (m Model) pendingCreations() []creation {
-	var out []creation
+// operation is one unfinished creation or deletion of a cluster and the context it was started in.
+type operation struct {
+	kind    jobs.Kind
+	context string
+	item    jobs.Item
+}
+
+// pendingOperations lists the creations and deletions of a cluster that are queued or running, in the
+// registry's order, whatever the context.
+func (m Model) pendingOperations() []operation {
+	var out []operation
 	for _, run := range jobs.Unfinished(m.runs) {
-		if run.Kind != jobs.KindProvision {
+		if !slices.Contains(clusterKinds, run.Kind) {
 			continue
 		}
 		for _, item := range run.Items {
-			if !item.State.Terminal() {
-				out = append(out, creation{context: run.Context, item: item})
+			if !item.State.Terminal() && isClusterTarget(item.Target) {
+				out = append(out, operation{kind: run.Kind, context: run.Context, item: item})
 			}
 		}
 	}
 	return out
 }
 
-// creation is one unfinished provision item and the context it was started in.
-type creation struct {
-	context string
-	item    jobs.Item
-}
-
-// beingCreated reports whether a creation of that name is queued or running, in any context.
-func (m Model) beingCreated(name string) bool {
+// holds reports whether an operation of that kind is queued or running for that name, in any context.
+func (m Model) holds(kind jobs.Kind, name string) bool {
 	if name == "" {
 		return false
 	}
-	return slices.ContainsFunc(m.pendingCreations(), func(c creation) bool {
-		return c.item.Target == provisionPrefix+name
+	return slices.ContainsFunc(m.pendingOperations(), func(o operation) bool {
+		return o.kind == kind && o.item.Target == clusterPrefix+name
 	})
 }
 
-// creationLine says what is being created in the current context: the one that runs, else the first
-// that waits, and how many others wait. It is the derived state of the footer, with no timer; the
-// elapsed time counts from the moment the creation started running, not from its queueing, and it moves
-// with the animation frame of the router, which keeps its chain while a creation is unfinished (R16).
+// beingCreated reports whether a creation of that name is queued or running, in any context.
+func (m Model) beingCreated(name string) bool { return m.holds(jobs.KindProvision, name) }
+
+// beingDeleted reports whether a deletion of that name is queued or running, in any context. A deletion of
+// a directory that happens to have the name is not one (isClusterTarget).
+func (m Model) beingDeleted(name string) bool { return m.holds(jobs.KindDelete, name) }
+
+// operationWords are the words of the line of an operation, by kind: running, then waiting.
+var operationWords = map[jobs.Kind]struct{ running, waiting string }{
+	jobs.KindProvision: {"Creating", "Waiting to create"},
+	jobs.KindDelete:    {"Deleting", "Waiting to delete"},
+}
+
+// operationLine says what is being created or deleted in the current context: the one that runs, else the
+// first that waits, and how many others wait. It is the derived state of the footer, with no timer; the
+// elapsed time counts from the moment the operation started running, not from its queueing, and it moves
+// with the animation frame of the router, which keeps its chain while an operation is unfinished (R16).
 // The name is untrusted text: it is drawn printable and cut. The duration always comes before the hint to
 // :jobs, so a cut at the end of a narrow footer removes the hint and never the name or the time (R15).
-func (m Model) creationLine() (components.Status, bool) {
-	var here []creation
-	for _, c := range m.pendingCreations() {
-		if c.context == m.jobsContext {
-			here = append(here, c)
+func (m Model) operationLine() (components.Status, bool) {
+	var here []operation
+	for _, o := range m.pendingOperations() {
+		if o.context == m.jobsContext {
+			here = append(here, o)
 		}
 	}
 	if len(here) == 0 {
 		return components.Status{}, false
 	}
 	shown := 0
-	if i := slices.IndexFunc(here, func(c creation) bool { return c.item.State == jobs.ItemRunning }); i >= 0 {
+	if i := slices.IndexFunc(here, func(o operation) bool { return o.item.State == jobs.ItemRunning }); i >= 0 {
 		shown = i
 	}
-	item := here[shown].item
-	name := theme.TruncateWidth(components.Printable(strings.TrimPrefix(item.Target, provisionPrefix)), maxNameCells)
-	text := "Waiting to create cluster '" + name + "' — another cluster operation runs first"
-	if item.State == jobs.ItemRunning {
-		text = "Creating cluster '" + name + "' — " + theme.CompactDuration(now().Sub(item.RunningSince))
+	op := here[shown]
+	name := theme.TruncateWidth(components.Printable(strings.TrimPrefix(op.item.Target, clusterPrefix)), maxNameCells)
+	words := operationWords[op.kind]
+	text := words.waiting + " cluster '" + name + "' — another cluster operation runs first"
+	if op.item.State == jobs.ItemRunning {
+		text = words.running + " cluster '" + name + "' — " + theme.CompactDuration(now().Sub(op.item.RunningSince))
 	}
 	hint := " · see :jobs"
 	if others := len(here) - 1; others > 0 {
 		text += " · " + strconv.Itoa(others) + " more waiting"
-	} else if item.State == jobs.ItemRunning {
+	} else if op.item.State == jobs.ItemRunning {
 		hint = " · runs in the background, see :jobs"
 	}
 	return components.Status{Text: text + hint, Activity: true}, true
 }
 
-// unreadFailure is the latest failure of a creation of this context whose number is above the one
-// acknowledged by a key, if any (R18).
+// unreadFailure is the latest failure of a creation or a deletion of a cluster of this context whose
+// number is above the one acknowledged by a key, if any (R18).
 func (m Model) unreadFailure() (jobs.Failure, bool) {
 	var latest jobs.Failure
 	found := false
 	for _, f := range m.failures {
-		if f.Kind != jobs.KindProvision || f.Context != m.jobsContext || f.Seq <= m.failuresSeen {
+		if !slices.Contains(clusterKinds, f.Kind) || !isClusterTarget(f.Target) || f.Context != m.jobsContext || f.Seq <= m.failuresSeen {
 			continue
 		}
 		if !found || f.Seq > latest.Seq {
@@ -161,7 +182,7 @@ func (m Model) unreadFailure() (jobs.Failure, bool) {
 	return latest, found
 }
 
-// failureLine says again the failure of a creation that the user has not had the chance to read: the
+// failureLine says again the failure of an operation that the user has not had the chance to read: the
 // latest one of this context whose number is above the one acknowledged by a key (R18). It is derived on
 // every render and has no timer: a message shown for three seconds is gone when the user comes back from
 // another view.
@@ -170,7 +191,7 @@ func (m Model) failureLine() (components.Status, bool) {
 	if !found {
 		return components.Status{}, false
 	}
-	return components.Status{Text: components.FailureEvent(jobs.KindProvision, latest.Display, latest.Detail), Level: components.LevelError}, true
+	return components.Status{Text: components.FailureEvent(latest.Kind, latest.Display, latest.Detail), Level: components.LevelError}, true
 }
 
 // acknowledgeShownFailure marks the unread failure as read, but only when status() puts it on screen: one
@@ -228,12 +249,27 @@ func (m Model) handleRelist(clustersRelistMsg) (tea.Model, tea.Cmd) {
 // owner, which is no failure.
 func isCancelled(err error) bool { return err != nil && errors.Is(err, context.Canceled) }
 
-// operationLine says what is being created or deleted in the current context (OC-65a). Compile stub of
-// the test-first step: it still says the creations only.
-func (m Model) operationLine() (components.Status, bool) { return m.creationLine() }
-
-// beingDeleted reports whether a deletion of that name is queued or running, in any context.
-func (m Model) beingDeleted(name string) bool { return false }
-
-// handleDeleted is the bilan of a deletion.
-func (m Model) handleDeleted(msg ClusterDeletedMsg) (tea.Model, tea.Cmd) { return m, nil }
+// handleDeleted is the bilan of a deletion. The name is free again whatever the outcome. A deletion of
+// another context says nothing here (its own context's view does) and reads nothing. A cancellation says
+// nothing (the deletion never started, `:jobs` says so). A success says the cluster was deleted, a failure
+// says the fixed sentence of its class and logs the cause. Either way the list is read again at once: a
+// failed deletion may leave a half-deleted cluster, and the list shows it as it is. There is no delayed
+// read: nodes that appear later are a fact of a creation.
+func (m Model) handleDeleted(msg ClusterDeletedMsg) (tea.Model, tea.Cmd) {
+	name := msg.Name.String()
+	if m.deleting[name] {
+		m.deleting = maps.Clone(m.deleting)
+		delete(m.deleting, name)
+	}
+	if isCancelled(msg.Err) || msg.Context != m.jobsContext {
+		return m, nil
+	}
+	var notice tea.Cmd
+	if msg.Err == nil {
+		notice = m.footer.Succeeded("Deleted cluster", components.ItemCluster, name)
+	} else {
+		log.Printf("ERROR [ui/clusters] delete %s: %s", msg.Name, cluster.LogText(msg.Err))
+		notice = m.footer.Error(components.FailureEvent(jobs.KindDelete, msg.Name.JobDisplay(), cluster.UserMessage(msg.Err)))
+	}
+	return m, tea.Batch(notice, m.startList())
+}

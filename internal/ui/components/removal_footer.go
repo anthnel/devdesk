@@ -36,6 +36,8 @@ func (k ItemKind) noun(n int) string {
 		name = "volume"
 	case ItemNetwork:
 		name = "network"
+	case ItemCluster:
+		name = "cluster"
 	}
 	if n != 1 {
 		name += "s"
