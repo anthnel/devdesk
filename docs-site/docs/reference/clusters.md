@@ -213,7 +213,8 @@ Delete  Cancel
 ```
 
 - **Type the name.** The cursor starts in the field. The `Delete` button stays off until what you typed is the name, letter for letter: the same case and no space around it.
-  A pasted name is trimmed at its edges.
+  A pasted name is trimmed at its edges: the paste is the one your terminal delivers (`ctrl+shift+v` in most terminals), and it is cut at its edges
+  before it reaches the field. `ctrl+v` does nothing in the confirmation, because DevDesk never reads the clipboard of the machine for it.
 - **The line above the buttons** tells you where you are: `Type the cluster name exactly to enable Delete` while the name is empty or still incomplete,
   `The cluster name does not match` when it is wrong, `The cluster name does not match — check the case` when only the case differs,
   `The cluster name does not match — remove the spaces around it` when the name is right but spaces surround it, and `The cluster name matches — press enter to go to Delete`

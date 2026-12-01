@@ -72,10 +72,35 @@ func NewTypedConfirmModal(c TypedConfirm) *TypedConfirmModal {
 	ti := textinput.New()
 	theme.StyleTextInput(&ti)
 	ti.CharLimit = typedCharLimit
+	ti.KeyMap = withoutClipboard(textinput.DefaultKeyMap())
 	ti.Focus()
 	m := &TypedConfirmModal{c: c, input: ti}
 	m.input.SetWidth(m.fieldWidth())
 	return m
+}
+
+// withoutClipboard is the key map of the field with no key that reads the clipboard: ctrl+v would make the
+// input fetch the clipboard of the machine itself and insert it as it is, around the trim the bracketed paste
+// gets (handlePaste), which is the one way a paste reaches the field. The map is rebuilt field by field with
+// the paste binding left out, so ctrl+v matches nothing.
+func withoutClipboard(d textinput.KeyMap) textinput.KeyMap {
+	return textinput.KeyMap{
+		CharacterForward:        d.CharacterForward,
+		CharacterBackward:       d.CharacterBackward,
+		WordForward:             d.WordForward,
+		WordBackward:            d.WordBackward,
+		DeleteWordBackward:      d.DeleteWordBackward,
+		DeleteWordForward:       d.DeleteWordForward,
+		DeleteAfterCursor:       d.DeleteAfterCursor,
+		DeleteBeforeCursor:      d.DeleteBeforeCursor,
+		DeleteCharacterBackward: d.DeleteCharacterBackward,
+		DeleteCharacterForward:  d.DeleteCharacterForward,
+		LineStart:               d.LineStart,
+		LineEnd:                 d.LineEnd,
+		AcceptSuggestion:        d.AcceptSuggestion,
+		NextSuggestion:          d.NextSuggestion,
+		PrevSuggestion:          d.PrevSuggestion,
+	}
 }
 
 // SetSize gives the zone the modal is placed in: its width is at most 78, its height is what the reduction
