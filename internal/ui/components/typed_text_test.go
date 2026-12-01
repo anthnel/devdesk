@@ -40,6 +40,13 @@ func TestTypedTextReachesTheFieldUnchanged(t *testing.T) {
 			f, _ = f.Update(testutil.Key("down")) // name field
 			return func(m tea.Msg) { f, _ = f.Update(m) }, func() string { return f.nameInput.Value() }
 		}},
+		{"TypedConfirmModal", func() (func(tea.Msg), func() string) {
+			// OC-65b, B1: the field of the confirmation that asks for a word typed again takes accents,
+			// dashes and spaces as they come; only a paste is trimmed at its edges, and nothing here has one.
+			m := NewTypedConfirmModal(TypedConfirm{Title: "T", FieldLabel: "Name", Expected: "x", Action: "Go"})
+			m.SetSize(78, 30)
+			return func(msg tea.Msg) { m, _ = m.Update(msg) }, func() string { return m.Typed() }
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
