@@ -1,6 +1,7 @@
 package clusters
 
 import (
+	"github.com/anthnel/devdesk/internal/cluster"
 	"github.com/anthnel/devdesk/internal/ui/help"
 	"github.com/anthnel/devdesk/internal/ui/indicator"
 	"github.com/anthnel/devdesk/internal/ui/keymap"
@@ -29,10 +30,10 @@ func (m Model) GetHelpContent() help.Content {
 		Title: "Clusters",
 		Description: "The local Kubernetes clusters the cluster tool knows on the container engine in use, whether DevDesk created them or not, with the state of their nodes. " +
 			":k8s is an alias of this view. It is not an analysis of Kubernetes manifests: that is in :sec. " +
-			"A cluster is created from this view with a form (N). Deleting a cluster is not available yet.",
+			"A cluster is created from this view with a form (N). Deleting a cluster asks for its name to be typed again first.",
 		KeyBindings: []help.KeyBinding{
 			{Key: keymap.New, Description: "Create a cluster: a form to pick a profile and a name, with what will be created and the warnings; Create starts it in the background. Greyed with the reason when this machine cannot create one"},
-			{Key: keymap.Delete, Description: "Delete the selected cluster. Not available yet: greyed with a row, and with no row it says no cluster is selected"},
+			{Key: keymap.Delete, Description: "Delete the selected cluster. A confirmation names it, says what is destroyed and asks you to type its name: Delete stays off until the name matches, and esc cancels from anywhere. Its nodes, workloads and data are destroyed and its DevDesk kubeconfig is removed; ~/.kube/config is not changed. A deletion waits for any other cluster operation, then cannot be stopped. Greyed with the reason when no cluster is selected, inside a cluster, or while the cluster is being created or deleted"},
 			{Key: keymap.Copy, Description: "Copy the KUBECONFIG export line of the selected cluster, export KUBECONFIG='<path>' quoted for a POSIX shell. Only the path is copied, never the content of the kubeconfig, and the file is not opened. Greyed when no cluster is selected or DevDesk has no kubeconfig for it, and inside a cluster"},
 			{Key: "→", Description: "Open the nodes of the selected cluster. Greyed when no cluster is selected or the cluster has no node; the nodes come from the list already read, nothing is read again"},
 			{Key: "esc", Description: "Go back from the nodes to the list of clusters, the cursor on that cluster. Greyed at the list"},
@@ -76,6 +77,15 @@ func (m Model) GetHelpContent() help.Content {
 					"A creation that started cannot be stopped, and quitting DevDesk does not stop it. " +
 					"If the cluster did not become ready in time it is left in place, and the footer says so. A failure is said again in the footer until the next key.\n" +
 					"In the form, every letter and ? are text: open this help from the list.",
+			},
+			{
+				Title: "Deleting a cluster",
+				Body: "D opens a confirmation that names the cluster, says what is destroyed and that ~/.kube/config is not changed, and asks you to type the name again. " +
+					"The name is compared exactly: the line above the buttons says when it matches, when only the case differs and when there are spaces around it. " +
+					"Delete stays off until the name matches. In the confirmation, ↓ goes to the next button that is on, enter in the field moves to Delete once the name matches, enter on Delete deletes and esc cancels from anywhere; every letter is text there.\n" +
+					"A cluster DevDesk did not create is said so, and can be deleted all the same after that confirmation. A partial cluster is deleted like a complete one.\n" +
+					"A deletion waits for any other cluster operation, then cannot be stopped: follow it in :jobs. The list is read again when it ends. " +
+					"If the footer says \"" + cluster.MsgDeleteTimeout + "\", the cluster may be half deleted: press D on the row that is left and confirm again, which finishes it.",
 			},
 			indicator.Legend(legend...),
 			{
