@@ -11,6 +11,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/anthnel/devdesk/internal/cluster"
+	"github.com/anthnel/devdesk/internal/cluster/clustertest"
+	"github.com/anthnel/devdesk/internal/ui/testutil"
 )
 
 // OC-65a (DEVDESK-883), step A3: the two things a creation and a deletion share, extracted from
@@ -192,5 +194,78 @@ func TestThePanicValueIsRedactedInTheLog(t *testing.T) {
 	}
 	if strings.Contains(log, "hunter2") {
 		t.Errorf("a credential in the panic value reached the log: %q", log)
+	}
+}
+
+// ── The creation uses the same two helpers, and behaves as it did ────────────
+
+// What the extraction must not change: the wait of a creation gives the lane back when the grant raced the
+// cancellation, and a panic of Create ends the item with a failure. The tests of create_run_test.go predate
+// the extraction and did not pin these two (they accept either outcome of a panic).
+
+func TestACreationGrantThatRacesTheCancellationIsGivenBack(t *testing.T) {
+	useLane(t)
+	cmd := waitForLaneCmd(&raceContext{Context: context.Background()}, ctxName, confirmedFor(t, fakeBackend(), "dev", profileFor("dev")))
+
+	msg := testutil.Msg(cmd)
+
+	created, ok := msg.(ClusterCreatedMsg)
+	if !ok || !errors.Is(created.Err, context.Canceled) {
+		t.Fatalf("the wait answered %+v, want the cancellation of the creation", msg)
+	}
+	if !laneIsFree(t) {
+		t.Error("the lane stayed held by a creation whose wait failed")
+	}
+}
+
+func TestADeletionGrantThatRacesTheCancellationIsGivenBack(t *testing.T) {
+	useLane(t)
+	cmd := waitForLaneToDeleteCmd(&raceContext{Context: context.Background()}, ctxName, confirmedDeletionFor(t, fakeBackend(), "dev"))
+
+	msg := testutil.Msg(cmd)
+
+	deleted, ok := msg.(ClusterDeletedMsg)
+	if !ok || !errors.Is(deleted.Err, context.Canceled) {
+		t.Fatalf("the wait answered %+v, want the cancellation of the deletion", msg)
+	}
+	if !laneIsFree(t) {
+		t.Error("the lane stayed held by a deletion whose wait failed")
+	}
+}
+
+// creationPanicker is a backend whose Create panics.
+type creationPanicker struct{ *clustertest.Fake }
+
+func (creationPanicker) Create(context.Context, cluster.Request, func(cluster.Step)) error {
+	panic("boom\x1b[31mred")
+}
+
+func TestAPanicOfTheBackendEndsTheCreation(t *testing.T) {
+	useLane(t)
+	isolateHome(t)
+	logged := capturedLog(t)
+	b := creationPanicker{fakeBackend()}
+	_, start := startOf(t, newModel(t), confirmedFor(t, b, "dev", profileFor("dev")))
+
+	created := createdBy(t, startedBy(t, start))
+
+	var classified *cluster.Error
+	if !errors.As(created.Err, &classified) || classified.Class != cluster.ClassUnknown || classified.Op != cluster.OpCreate {
+		t.Fatalf("Err = %v, want a failure of class unknown on a creation", created.Err)
+	}
+	if created.Name != mustParse("dev") || created.Context != ctxName {
+		t.Errorf("outcome = %q in %q, want dev in %s: the item must be settled", created.Name, created.Context, ctxName)
+	}
+	if got := cluster.LogText(created.Err); !strings.Contains(got, "the creation stopped unexpectedly") {
+		t.Errorf("LogText = %q, want the cause named for the log", got)
+	}
+	if got := cluster.UserMessage(created.Err); got != cluster.MsgFailed {
+		t.Errorf("UserMessage = %q, want %q", got, cluster.MsgFailed)
+	}
+	if !laneIsFree(t) {
+		t.Error("a panic in Create left the lane held")
+	}
+	if log := logged.String(); !strings.Contains(log, "ERROR [ui/clusters] create dev: panic: boom") || !strings.Contains(log, "goroutine") || strings.ContainsRune(log, 0x1b) {
+		t.Errorf("log = %q, want the panic, its stack and no raw escape", log)
 	}
 }
