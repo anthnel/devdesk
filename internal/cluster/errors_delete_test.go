@@ -78,11 +78,32 @@ func TestUserMessageOfAWrappedDeletionTimeout(t *testing.T) {
 // The words are fixed (OC-65 criterion 4, plan 6.3): they are the ones the user reads and the docs quote.
 func TestTheDeletionSentencesAreTheDocumentedOnes(t *testing.T) {
 	for _, c := range []struct{ name, got, want string }{
-		{"MsgDeleteTimeout", cluster.MsgDeleteTimeout, "The cluster was not fully deleted in time — some of its nodes may remain"},
+		{"MsgDeleteTimeout", cluster.MsgDeleteTimeout, "Not fully deleted in time; delete it again"},
 		{"ReasonDeleteNotOffered", cluster.ReasonDeleteNotOffered, "Deleting a cluster is not available yet"},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s = %q, want %q", c.name, c.got, c.want)
+		}
+	}
+}
+
+// OC-65b (B0, U17 of the UX review): the failure line of a deletion is `Failed to delete cluster '<name>' — <this>`
+// and the footer cuts the END of a line wider than the terminal, so the action the sentence gives must come
+// before the cut. With the 33 cells of the prefix for a three-letter name, the sentence has 47 cells left at
+// 80 columns. It names no key: it is read in :jobs and in the log too, where `D` is not the deletion of a
+// cluster.
+func TestTheDeletionTimeoutSentenceFitsTheFooterAndNamesNoKey(t *testing.T) {
+	const prefix = "Failed to delete cluster 'dev' — "
+	sentence := cluster.MsgDeleteTimeout
+	if w := len([]rune(prefix + sentence)); w > 80 {
+		t.Errorf("%q is %d cells wide: it does not fit an 80-column footer", prefix+sentence, w)
+	}
+	if !strings.Contains(sentence, "delete it again") {
+		t.Errorf("%q does not say what to do", sentence)
+	}
+	for _, key := range []string{"press ", "Press ", " D ", " D."} {
+		if strings.Contains(sentence, key) {
+			t.Errorf("%q names a key (%q)", sentence, key)
 		}
 	}
 }
