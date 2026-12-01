@@ -96,6 +96,29 @@ func (m *TypedConfirmModal) Typed() string { return m.input.Value() }
 // Focus is the stop that has the focus.
 func (m *TypedConfirmModal) Focus() TypedConfirmFocus { return m.focus }
 
+// Chooses reports whether ← or → moves the focus from the stop it is on: the one table of the two keys, read
+// by moveAside to move and by a header to light or grey its `←→` entry, so the two cannot disagree. In the
+// field the arrows move the cursor of the text, never the focus; the action reaches Cancel; Cancel reaches the
+// action only while the name matches (the action is a stop only then).
+func (m *TypedConfirmModal) Chooses() bool {
+	_, ok := m.aside("left")
+	if !ok {
+		_, ok = m.aside("right")
+	}
+	return ok
+}
+
+// aside is the table of transitions of ← and →: the stop a key leads to, and whether it leads anywhere.
+func (m *TypedConfirmModal) aside(key string) (TypedConfirmFocus, bool) {
+	switch {
+	case key == "right" && m.focus == TypedFocusAction:
+		return TypedFocusCancel, true
+	case key == "left" && m.focus == TypedFocusCancel && m.Matches():
+		return TypedFocusAction, true
+	}
+	return m.focus, false
+}
+
 // StateText is the state line without styling: the same text the modal draws above the buttons.
 func (m *TypedConfirmModal) StateText() string {
 	text, _ := m.state()
@@ -190,11 +213,8 @@ func (m *TypedConfirmModal) moveUp() (*TypedConfirmModal, tea.Cmd) {
 // moveAside moves between the two buttons; Cancel stays the end of the run, and the action is reached only
 // while it is active.
 func (m *TypedConfirmModal) moveAside(key string) (*TypedConfirmModal, tea.Cmd) {
-	switch {
-	case key == "right" && m.focus == TypedFocusAction:
-		m.setFocus(TypedFocusCancel)
-	case key == "left" && m.focus == TypedFocusCancel && m.Matches():
-		m.setFocus(TypedFocusAction)
+	if to, ok := m.aside(key); ok {
+		m.setFocus(to)
 	}
 	return m, nil
 }

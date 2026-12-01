@@ -171,7 +171,8 @@ func (m Model) handleDeleteCancelled() (tea.Model, tea.Cmd) {
 }
 
 // deleteModalShortcuts is the header while the confirmation is open: the same three keys at every stop, the
-// description of enter following the focus (Rule 130). ↑↓ is not listed (Rule 138).
+// description of enter following the focus (Rule 130). `←→ Choose` is lit only where the modal's own table of
+// transitions says the keys move the focus (Chooses). ↑↓ is not listed (Rule 138).
 func (m Model) deleteModalShortcuts() shortcut.Shortcuts {
 	enter := shortcut.Shortcut{Key: "enter", Description: "Continue", Disabled: !m.deleteModal.Matches()}
 	switch m.deleteModal.Focus() {
@@ -183,7 +184,7 @@ func (m Model) deleteModalShortcuts() shortcut.Shortcuts {
 	return []shortcut.Shortcut{
 		enter,
 		{Key: "esc", Description: "Cancel"},
-		{Key: "←→", Description: "Choose", Disabled: m.deleteModal.Focus() == components.TypedFocusField},
+		{Key: "←→", Description: "Choose", Disabled: !m.deleteModal.Chooses()},
 	}
 }
 

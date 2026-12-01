@@ -1210,8 +1210,8 @@ kubeconfig or a deletion, `TestTheTypedConfirmModalNamesNoDomain`). Use it inste
 view is the first caller, `docs/architecture/clusters.md`, "Deleting a cluster: the gesture").
 
 **Stops and keys.** Three stops in reading order: the field (initial focus), the action (a stop only while `Matches()`), `Cancel`. `down` goes to the next active stop (field to action when the
-name matches, else to Cancel), `up` back, `left` and `right` move the text cursor in the field and walk between the buttons elsewhere (Cancel stays the end of the run), `tab` and
-`shift+tab` do nothing (Rule 135). `enter` in the field never answers: with a matching name it moves the focus to the action, otherwise it does nothing and says nothing (the state line
+name matches, else to Cancel), `up` back, `left` and `right` move the text cursor in the field and walk between the buttons elsewhere (Cancel stays the end of the run; the action reaches Cancel, and Cancel reaches the action only while the name matches), `tab` and
+`shift+tab` do nothing (Rule 135). That table of transitions is one function (`aside`) read by the key and by `Chooses()`, which a header reads to grey its `←→` entry where the keys do nothing (Rule 130). `enter` in the field never answers: with a matching name it moves the focus to the action, otherwise it does nothing and says nothing (the state line
 already says why); `enter` on the action sends `TypedConfirmModalYesMsg{Typed}` (only if it still matches), on Cancel `TypedConfirmModalNoMsg`; `esc` sends No from every stop. No letter answers (`y`, `n`,
 `q`, `?`, `D` are text in the field and nothing on a button). A paste goes to the field only, trimmed at its edges (a copied name brings its line break), an empty one is dropped, inner
 line breaks become spaces (the input's own sanitizer), and the field takes at most 128 characters. "Cancel by default" is held by the gesture (the field is first, and the first `down`
