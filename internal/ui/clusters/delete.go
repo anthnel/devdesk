@@ -168,20 +168,42 @@ func (m Model) toDeleteModal(msg tea.Msg) (tea.Model, tea.Cmd) {
 // outside the tests (guard G12b). It takes the answer only when the confirmation is open, the Yes carries the
 // number of this opening and what was typed is the frozen name, byte for byte; a Yes that arrives with no
 // confirmation, from another opening or for another name, does nothing. It then reads the availability again
-// on the frozen target (R7): whatever stands in the way now is said at Warn and nothing starts. The target is never read again from the list or the cursor.
+// on the frozen target (R7): whatever stands in the way now is said at Warn and nothing starts. That is judged
+// first: prerequisites that block empty the rows, and the reason must be theirs, not "changed". Then it
+// compares the frozen target with the row of the same name in the last list (stillListedAs) and refuses a
+// cluster that is no longer the one described. The target is never read again from the list or the cursor.
 func (m Model) handleDeleteConfirmed(msg components.TypedConfirmModalYesMsg) (tea.Model, tea.Cmd) {
 	if m.deleteModal == nil || m.deleteTarget == nil {
 		return m, nil
 	}
-	ref := m.deleteTarget.ref
-	if msg.Generation != m.deleteTarget.generation || msg.Typed == "" || msg.Typed != ref.String() {
+	target := *m.deleteTarget
+	ref := target.ref
+	if msg.Generation != target.generation || msg.Typed == "" || msg.Typed != ref.String() {
 		return m, nil
 	}
 	m.deleteModal, m.deleteTarget = nil, nil
 	if a := m.deleteAvailabilityFor(ref); !a.Enabled() {
 		return m.refuse(a)
 	}
+	if !m.stillListedAs(target) {
+		return m, m.footer.Warn("Cluster '" + components.Printable(ref.String()) + "' changed — open the deletion again")
+	}
 	return m.startDeletion(confirmedDeletion{backend: m.backend, name: ref})
+}
+
+// stillListedAs reports whether the last list in memory holds a cluster of the target's name with the origin
+// and the number of nodes the confirmation described. The name typed is the only thing the user confirms, and
+// a cluster of the same name is not necessarily the same cluster (one deleted and created again, or another
+// created under the name by someone else), so a row that is gone, or that is not what was read about, is not
+// deleted under that confirmation. A homonym with the same origin and the same number of nodes cannot be told
+// apart by what the list holds: a written limit.
+func (m Model) stillListedAs(t deleteTarget) bool {
+	for _, row := range m.table.Items() {
+		if row.Cluster.Ref == t.ref {
+			return row.Origin == t.origin && len(row.Cluster.Nodes) == t.nodes
+		}
+	}
+	return false
 }
 
 // handleDeleteCancelled closes the confirmation and does nothing else.
