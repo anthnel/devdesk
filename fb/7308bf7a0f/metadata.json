@@ -1,0 +1,31 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "fb7308bf7a0f",
+  "strategy": "manual-commit",
+  "branch": "feat/oci-65b-delete-gesture",
+  "checkpoints_count": 2,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/fb/7308bf7a0f/0/metadata.json",
+      "transcript": "/fb/7308bf7a0f/0/full.jsonl",
+      "compact_transcript": "/fb/7308bf7a0f/0/transcript.jsonl",
+      "content_hash": "/fb/7308bf7a0f/0/content_hash.txt",
+      "prompt": "/fb/7308bf7a0f/0/prompt.txt"
+    }
+  ],
+  "redaction": {
+    "replacements": 436,
+    "layers": {
+      "betterleaks": 137,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 160,
+      "credentialed_uri": 38,
+      "entropy": 76,
+      "key_context": 63,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
