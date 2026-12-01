@@ -61,3 +61,21 @@ func TestShortPathGivesWayInOrder(t *testing.T) {
 		})
 	}
 }
+
+func TestFoldHomeAtFoldsAgainstTheHomeItIsGiven(t *testing.T) {
+	sep := string(filepath.Separator)
+	home := sep + "elsewhere" + sep + "me"
+	for in, want := range map[string]string{
+		home:                                    "~",
+		home + sep + ".kube" + sep + "dev.yaml": "~" + sep + ".kube" + sep + "dev.yaml",
+		sep + "elsewhere" + sep + "other" + sep + "x": sep + "elsewhere" + sep + "other" + sep + "x",
+		"": "",
+	} {
+		if got := FoldHomeAt(home, in); got != want {
+			t.Errorf("FoldHomeAt(%q, %q) = %q, want %q", home, in, got, want)
+		}
+	}
+	if got := FoldHomeAt("", sep+"x"); got != sep+"x" {
+		t.Errorf("an empty home folded %q to %q", sep+"x", got)
+	}
+}

@@ -80,8 +80,9 @@ func (m Model) openDeleteModal() (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// displayedKubeconfig is the dedicated path of a cluster as the confirmation shows it, folded under ~, or ""
-// when the home cannot be read: the modal then says "its kubeconfig" with no path.
+// displayedKubeconfig is the dedicated path of a cluster as the confirmation shows it, folded under ~ against
+// the home it was built from (the seam userHomeDir, not the environment's), or "" when the home cannot be
+// read: the modal then says "its kubeconfig" with no path.
 func displayedKubeconfig(ref cluster.Name) string {
 	home, err := userHomeDir()
 	if err != nil {
@@ -91,7 +92,7 @@ func displayedKubeconfig(ref cluster.Name) string {
 	if err != nil {
 		return ""
 	}
-	return theme.FoldHome(path)
+	return theme.FoldHomeAt(home, path)
 }
 
 // deleteConfirm is what the confirmation says for a target: pure, so the text is a function of what was

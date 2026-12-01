@@ -12,7 +12,17 @@ import (
 // returned unchanged.
 func FoldHome(path string) string {
 	home, err := os.UserHomeDir()
-	if err != nil || home == "" || path == "" {
+	if err != nil {
+		return path
+	}
+	return FoldHomeAt(home, path)
+}
+
+// FoldHomeAt is FoldHome against a home the caller names, for a path that was built from that home and not
+// from the environment's (a seam, a test): folding it against another home would leave it whole or fold it
+// to something that is not the path.
+func FoldHomeAt(home, path string) string {
+	if home == "" || path == "" {
 		return path
 	}
 	rel, err := filepath.Rel(home, path)

@@ -711,7 +711,7 @@ reading order (`deleteConfirm`, a pure function of the target): the title `Delet
 destroyed.`, `Its node, ...`, `The workloads it runs and their data are destroyed.` for 0), for an origin `other` only `This cluster was not created by DevDesk — check that it is yours.`, criterion 1 word for word
 (`Stopping a cluster is not available yet: deleting it is the only way to free its resources.`), then the kubeconfigs: `~/.kube/devdesk-dev.yaml is deleted too. ~/.kube/config is not changed.` for DevDesk,
 `~/.kube/devdesk-dev.yaml, if any, is deleted too. ...` when the origin is unknown, `Its kubeconfig, if any, is deleted too. ...` when the home cannot be read, and for `other` `~/.kube/config is not changed: any entry of this cluster in it stays.`
-The two first have a short form (`Its kubeconfig is deleted too. ...`) the reduction uses at step 3. The path shown is computed when the modal opens from `userHomeDir()` and `cluster.KubeconfigPath`, folded under `~`,
+The two first have a short form (`Its kubeconfig is deleted too. ...`) the reduction uses at step 3. The path shown is computed when the modal opens from `userHomeDir()` and `cluster.KubeconfigPath`, folded under `~` with `theme.FoldHomeAt(home, path)` against **that same home** (not `theme.FoldHome`, which reads the environment's: with a seam or a home that differs the path would stay whole or fold to something else),
 for display only (R8): `runDeletionCmd` computes its own again. The field is `Cluster name`, the buttons `Delete` and `Cancel`, the notes `Press enter to delete the cluster — this cannot be undone` and `Nothing will be deleted`.
 No text names the cluster tool (G10, plus the run-time `TestNoTextOfTheDeletionNamesTheTool`).
 
