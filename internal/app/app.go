@@ -368,8 +368,10 @@ func (a *App) Init() tea.Cmd {
 // changes what the window holds returns one, because the viewport height is
 // budgeted against the header and the active view's footer.
 func (a *App) requestResize() tea.Cmd {
+	// Read the size here, in Update's goroutine: a Cmd must not touch the model (Rule 110).
+	width, height := a.width, a.height
 	return func() tea.Msg {
-		return tea.WindowSizeMsg{Width: a.width, Height: a.height}
+		return tea.WindowSizeMsg{Width: width, Height: height}
 	}
 }
 
