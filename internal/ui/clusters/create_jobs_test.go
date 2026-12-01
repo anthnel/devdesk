@@ -239,6 +239,14 @@ func TestTheDelayedReadWaitsForTheMeasuredDelay(t *testing.T) {
 
 // ── What is being created, in the footer ─────────────────────────────────────
 
+// OC-63a2 (UX review R15): the line says the user may leave, and the duration always comes BEFORE the hint,
+// so a cut at 80 columns removes the hint and never the name or the time. `:jobs` is a command name and
+// not a key (Rule 134 does not apply).
+const (
+	inBackground = " · runs in the background, see :jobs"
+	seeJobs      = " · see :jobs"
+)
+
 func TestTheFooterSaysWhatIsBeingCreated(t *testing.T) {
 	type creation struct {
 		name  string
@@ -252,20 +260,20 @@ func TestTheFooterSaysWhatIsBeingCreated(t *testing.T) {
 		want  string
 		shown bool
 	}{
-		{"running", []creation{{"dev", 0, ctxName}}, 72 * time.Second, "Creating cluster 'dev' — 1m12s", true},
-		{"just started", []creation{{"dev", 0, ctxName}}, 0, "Creating cluster 'dev' — 0s", true},
-		{"seconds", []creation{{"dev", 0, ctxName}}, 12 * time.Second, "Creating cluster 'dev' — 12s", true},
-		{"a clock that went back", []creation{{"dev", 0, ctxName}}, -time.Minute, "Creating cluster 'dev' — 0s", true},
-		{"queued alone", []creation{{"dev", -1, ctxName}}, time.Minute, "Waiting to create cluster 'dev' — another cluster operation runs first", true},
+		{"running", []creation{{"dev", 0, ctxName}}, 72 * time.Second, "Creating cluster 'dev' — 1m12s" + inBackground, true},
+		{"just started", []creation{{"dev", 0, ctxName}}, 0, "Creating cluster 'dev' — 0s" + inBackground, true},
+		{"seconds", []creation{{"dev", 0, ctxName}}, 12 * time.Second, "Creating cluster 'dev' — 12s" + inBackground, true},
+		{"a clock that went back", []creation{{"dev", 0, ctxName}}, -time.Minute, "Creating cluster 'dev' — 0s" + inBackground, true},
+		{"queued alone", []creation{{"dev", -1, ctxName}}, time.Minute, "Waiting to create cluster 'dev' — another cluster operation runs first" + seeJobs, true},
 		{"running with two waiting", []creation{{"dev", 0, ctxName}, {"dev-2", -1, ctxName}, {"dev-3", -1, ctxName}}, 72 * time.Second,
-			"Creating cluster 'dev' — 1m12s · 2 more waiting", true},
+			"Creating cluster 'dev' — 1m12s · 2 more waiting" + seeJobs, true},
 		{"running with one waiting", []creation{{"dev", 0, ctxName}, {"dev-2", -1, ctxName}}, 72 * time.Second,
-			"Creating cluster 'dev' — 1m12s · 1 more waiting", true},
+			"Creating cluster 'dev' — 1m12s · 1 more waiting" + seeJobs, true},
 		{"two queued and none running", []creation{{"dev", -1, ctxName}, {"dev-2", -1, ctxName}}, 0,
-			"Waiting to create cluster 'dev' — another cluster operation runs first · 1 more waiting", true},
+			"Waiting to create cluster 'dev' — another cluster operation runs first · 1 more waiting" + seeJobs, true},
 		{"a creation of another context is not shown", []creation{{"dev", 0, "other"}}, time.Minute, "", false},
 		{"only the creations of this context are counted", []creation{{"dev", 0, ctxName}, {"dev-2", -1, "other"}}, 72 * time.Second,
-			"Creating cluster 'dev' — 1m12s", true},
+			"Creating cluster 'dev' — 1m12s" + inBackground, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			reg := newRegistryAt(startAt)
@@ -311,7 +319,7 @@ func TestTheElapsedTimeStartsWhenTheCreationRuns(t *testing.T) {
 	useNow(t, startAt.Add(10*time.Minute+5*time.Second))
 
 	line, ok := feed(t, loaded(t), reg.changed(ctxName)).creationLine()
-	if !ok || line.Text != "Creating cluster 'dev' — 5s" {
+	if !ok || line.Text != "Creating cluster 'dev' — 5s"+inBackground {
 		t.Errorf("creationLine = %q, want 5s: the time in the queue is not counted", line.Text)
 	}
 }
@@ -323,7 +331,7 @@ func TestALongNameIsCutInTheFooterLine(t *testing.T) {
 	useNow(t, startAt.Add(time.Second))
 
 	line, _ := feed(t, loaded(t), reg.changed(ctxName)).creationLine()
-	want := "Creating cluster '" + theme.TruncateWidth(long, maxNameCells) + "' — 1s"
+	want := "Creating cluster '" + theme.TruncateWidth(long, maxNameCells) + "' — 1s" + inBackground
 	if line.Text != want {
 		t.Errorf("creationLine = %q, want %q (the name is cut at %d cells)", line.Text, want, maxNameCells)
 	}
@@ -358,7 +366,7 @@ func TestTheCreationLineComesBeforeTheSelectedRow(t *testing.T) {
 	}
 	m = feed(t, m, reg.changed(ctxName))
 
-	if st := m.status(); st.Text != "Creating cluster 'ci2' — 1s" || st.Detail.Lead != "" {
+	if st := m.status(); st.Text != "Creating cluster 'ci2' — 1s"+inBackground || st.Detail.Lead != "" {
 		t.Errorf("status() = %+v, want the creation line and nothing of the selected row", st)
 	}
 

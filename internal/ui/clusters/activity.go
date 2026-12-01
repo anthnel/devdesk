@@ -40,5 +40,6 @@ func (m Model) ActivityTables() map[string]datatable.ActivityTable {
 	return map[string]datatable.ActivityTable{"clusters": &m.table, "clusters/nodes": &m.nodeTable}
 }
 
-// WantsBlink is the router's BlinkingView hook: true while the footer shows the loading dot.
-func (m Model) WantsBlink() bool { return m.status().Activity }
+// WantsBlink is the router's BlinkingView hook: true while the footer shows the loading dot, whichever
+// footer is on screen (the form's or the list's).
+func (m Model) WantsBlink() bool { return m.footerStatus().Activity }

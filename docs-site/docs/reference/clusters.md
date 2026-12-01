@@ -69,7 +69,7 @@ change the container engine in the configuration.
 
 Open it with `:clusters` or `:k8s` (there is no `:kind` command: it is an unknown command). It lists the local
 Kubernetes clusters the tool knows on the container engine in use, whether DevDesk created them or not. For now the
-view only lists: creating and deleting a cluster arrive in later releases. Press `→` on a cluster to see its nodes (below), `esc` or `←` to go back.
+view lists and creates; deleting a cluster is not available yet. Press `→` on a cluster to see its nodes (below), `esc` or `←` to go back.
 
 | Column | Meaning |
 |---|---|
@@ -102,6 +102,94 @@ to go back to the list first: they act on a cluster. If a new read finds that th
 back to the list and says so.
 
 The list is read when the view opens and on `ctrl+r` (ignored while a read is under way), which also detects the tool again: it is never read on a timer, so a
-cluster stopped from another view still shows as running until the next read. The keys `N` (create), `D` (delete) and `Y`
+cluster stopped from another view still shows as running until the next read. `N` creates a cluster (next section). The keys `D` (delete) and `Y`
 (copy the `export KUBECONFIG` line) are shown greyed; pressing one says why in the footer. When the container engine is
 missing, stopped or refusing access, the table is empty and the footer shows the same sentence as the Containers view.
+
+## Creating a cluster
+
+Press `N` in the Clusters view to open the creation form. The form is the confirmation: it shows everything that will happen,
+and only its `Create` button starts a creation. There is no second question after it.
+
+`N` is greyed, with its reason in the footer, when this machine cannot create a cluster: see [What each message means](#what-each-message-means).
+It also says `The cluster tool is still being detected` until the detection has answered.
+
+### What the form shows
+
+| Line | Meaning |
+|---|---|
+| Profile | What the cluster is made of. Cycle with `←` and `→` when there are several, `(2 of 3)` says where you are |
+| Name | The name of the cluster. It is text: every letter, `?` and `D` included, goes into it |
+| What will be created | Nodes, node image, API server, ports and mounts, kubeconfig, cluster tool and time |
+| Warnings | What to know before you accept. `No warnings` when there is none |
+| Button | `Create`, or `Create anyway` when there is at least one warning. It reads `Checking the profile...` and does nothing until the checks are back |
+
+Move between the three stops (Profile, Name, button) with `↑` and `↓`. `enter` moves to the next stop and, on the button, creates.
+`esc` closes the form from any stop and creates nothing. `pgup` and `pgdown` scroll a form taller than the terminal; a line at the top or the bottom
+says what is hidden, for example `2 warnings and Create below`. The form works with the keyboard only: it has no mouse support, by choice.
+
+The content is at most 100 cells wide. A long value, a path for example, wraps onto the next line and is never shortened, so what you read is the real value.
+
+### The default profile
+
+The first profile is always `Default profile`: one control-plane node, an API server on a free port of the loopback address, no port, no mount.
+Its node image is the one DevDesk is tested with, pinned by digest. DevDesk generates it when the form opens and never saves it.
+
+Your own profiles live in the configuration, under `kubernetes.profiles`, and come after it. A profile that is not valid is not offered, and the form says how
+many were left out; the configuration view tells why. With a single profile, a line reminds you where to write your own.
+
+### The name
+
+The name starts as the first free one for the profile: `dev`, `dev-2`, and so on. Once you type, it stays as you wrote it. A name is refused, in the footer
+and underlined, when:
+
+- it does not follow the rule for new names: 1 to 49 characters, a lowercase letter first, then lowercase letters, digits and `-`, not ending with `-`;
+- it is too long for the profile (the limit is lower with several control planes);
+- a cluster of that name is listed or is being created;
+- a kubeconfig of that name is still in `~/.kube` and DevDesk did not leave it empty: it may hold credentials, so DevDesk does not touch it. Choose another name.
+
+The kubeconfig of the cluster is `~/.kube/devdesk-<name>.yaml`. The form shows it, in full, as you type the name.
+
+### Warnings
+
+Warnings do not block anything: they are what you accept with `Create anyway`. Examples: a node image that is not pinned by digest, a port open to the network,
+a mount of a sensitive directory of this machine.
+
+If a proxy variable carries credentials, they are copied into the cluster node, where anyone who can inspect the node or list this machine's processes can read
+them. This warning comes first. To avoid it, create the cluster from a shell where the proxy variables carry no credentials.
+
+### The cluster tool line
+
+The `Cluster tool` line shows the path and the version of the tool found on this machine. It is data, read from your machine, so it may contain the name
+of the tool. It is not a label of DevDesk.
+
+### While it runs
+
+`Create` closes the form and the creation goes to the background: you can leave the Clusters view. It usually takes 1 to 2 minutes. The time
+covers the node image when it has to be pulled, up to 15 minutes in all; the tool waits up to 5 minutes for the cluster to be ready.
+
+- Only one cluster operation runs at a time. A second creation waits, and the footer says `Waiting to create cluster 'dev' — another cluster operation runs first`.
+- While one runs, the footer says `Creating cluster 'dev' — 1m12s · runs in the background, see :jobs`. The time moves by itself. `:jobs` lists the creation as `provision`.
+- A creation that is still waiting can be stopped from `:jobs` with `K`. A creation that has started cannot be stopped, and quitting DevDesk does not stop it.
+- Two creations of the same name at once are refused: the form underlines the name with `A cluster named 'dev' is already being created`.
+
+### The result
+
+- **Success**: `Cluster 'dev' is ready`, and the cursor goes onto the new cluster once the list has been read again.
+- **Failure**: `Failed to provision cluster 'dev' — <reason>`. The reason is one fixed sentence, for example `A port the cluster needs is already in use`.
+  The footer message lasts a few seconds, then DevDesk says it again in the footer until you press a key, so you do not miss it when you were in another view.
+  The details are in the log.
+- **Timeout**: `The cluster did not become ready in time; it was left in place`. The cluster exists but is not ready. Look at it in the list, or choose another name to try again.
+
+After a failure the list is read again, since a failed creation can leave nodes behind. When nodes may still appear, it is read once more 30 seconds later.
+
+### Troubleshooting
+
+| You see | What to do |
+|---|---|
+| `N` is greyed | Read the reason in the footer: see [What each message means](#what-each-message-means) |
+| `The profile is still being checked` | Wait for the button to read `Create` or `Create anyway` |
+| The name is underlined | The footer says why: rule, length, a cluster or a creation of that name, or a kubeconfig left in `~/.kube` |
+| `Cluster 'dev' is not listed, but a kubeconfig of that name is still on this machine — DevDesk left it as it was; choose another name` | A file `~/.kube/devdesk-<name>.yaml` holds more than an emptied kubeconfig. Move it yourself or use another name |
+| `A port the cluster needs is already in use` | Another process holds a port the profile publishes. Change the port in the profile, or stop the process |
+| `The cluster did not become ready in time; it was left in place` | Wait and press `ctrl+r`, or choose another name |

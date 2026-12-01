@@ -326,7 +326,6 @@ func TestClustersViewGreysCreateWithTheReasonOfTheRoutersAnswer(t *testing.T) {
 		{"no tool", func(b *clustersBench, _ *testing.T) {
 			b.fake.DetectErr = cluster.NewError(cluster.ClassToolNotFound, cluster.OpDetect, cluster.Name{}, "", nil)
 		}, cluster.MsgToolNotFound},
-		{"everything fine, creation not wired yet", func(*clustersBench, *testing.T) {}, cluster.ReasonCreateNotOffered},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b := newClustersBench(t)

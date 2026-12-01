@@ -21,6 +21,9 @@ const maxNameCells = 40
 // GetTitle names the view, and the cluster when its nodes are open. The name is untrusted and is cut to
 // maxNameCells, so a long one never widens the title line of the frame (Rule 116).
 func (m Model) GetTitle() string {
+	if m.form != nil {
+		return formTitle()
+	}
 	title := theme.IconKubernetes + " Clusters"
 	if m.level == levelNodes {
 		title += " " + theme.IconChevronRight + " " + theme.TruncateWidth(components.Printable(m.openName), maxNameCells)
@@ -60,6 +63,9 @@ func (m Model) GetHeaderInfo(_ string) []shortcut.HeaderInfo {
 // GetShortcuts returns the header's shortcut column (Rules 130, 137, 138). The list is the same in
 // every state and at both levels; only the greying changes.
 func (m Model) GetShortcuts() shortcut.Shortcuts {
+	if m.form != nil {
+		return m.formShortcuts()
+	}
 	a := m.availability()
 	return []shortcut.Shortcut{
 		{Key: keymap.New, Description: "Create", Disabled: !a.Create.Enabled()},
@@ -77,6 +83,9 @@ func (m Model) GetShortcuts() shortcut.Shortcuts {
 // GetFooterHeight budgets the footer (Rules 124, 136): the blank line, the message line, the filter bar
 // of the level when it is visible, and the breadcrumb inside a cluster (Rule 123).
 func (m Model) GetFooterHeight() int {
+	if m.form != nil {
+		return 2 // the blank line and the message: the form is the whole viewport
+	}
 	height := 2 + m.filterBar().ExtraHeight()
 	if m.level == levelNodes {
 		height++
@@ -87,6 +96,9 @@ func (m Model) GetFooterHeight() int {
 // RenderFooter renders the lines below the viewport (Rule 124): the breadcrumb under the table, the
 // filter bar, the blank line and the message.
 func (m Model) RenderFooter(width int) string {
+	if m.form != nil {
+		return theme.EmptyLineBg(width) + "\n" + m.footer.View(width, m.formStatus())
+	}
 	var parts []string
 	if m.level == levelNodes {
 		parts = append(parts, m.renderBreadcrumb(width))
@@ -105,8 +117,8 @@ func (m Model) renderBreadcrumb(width int) string {
 }
 
 // status is the derived line of the footer, with no timer (Rule 128). In this order: the load of an
-// empty table, the engine that cannot be asked, a notice at level Error, what is being created, the
-// selected row in words, a notice at level Info. A ctrl+r on a table with nothing in it answers with the
+// empty table, the engine that cannot be asked, a notice at level Error, the failure of a creation that
+// was not read yet, what is being created, the selected row in words, a notice at level Info. A ctrl+r on a table with nothing in it answers with the
 // dot first, then with the state that comes back.
 func (m Model) status() components.Status {
 	if len(m.table.Items()) == 0 && (m.listing || !m.settled) {
@@ -121,6 +133,9 @@ func (m Model) status() components.Status {
 	}
 	if notice.Level == cluster.NoticeError {
 		return components.Status{Text: notice.Text, Level: components.LevelError}
+	}
+	if line, ok := m.failureLine(); ok {
+		return line
 	}
 	if line, ok := m.creationLine(); ok {
 		return line
@@ -183,6 +198,9 @@ func (m Model) View() tea.View { return tea.NewView(m.Render()) }
 // Render renders the table of the level, always (Rule 139): loading, a verdict that blocks, an engine
 // that is down and a filter with no match are the footer's and the header's to say, never the body's.
 func (m Model) Render() string {
+	if m.form != nil {
+		return m.form.view()
+	}
 	if m.level == levelNodes {
 		return m.nodeTable.View()
 	}

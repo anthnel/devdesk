@@ -1024,6 +1024,14 @@ It must clear `clusterDetecting` too, or a detection in flight at a switch would
 `Detect` call do not depend on where the tests run, and `TestClusterPlatformIsTheMachinesInProduction` pins the production value. A test
 installs `clustertest.Install(t, fake)`; without it `Open` answers `ErrBackendNotLinked` and no tool can be reached.
 
+**`clusters.ProfileChecksMsg` (OC-63a2) is routed with `routeAnswer(ViewClusters)`.** The creation form (`internal/ui/clusters`) checks its profiles in ONE `Cmd`
+and the answer is a message of the view, numbered by the opening of the form (`Seq`). Like the answers of a `P` or of an `Abandoned` batch, it must reach the view on
+screen or not: an answer lost while the user was on another view would leave the button on `Checking the profile...`. The view drops an answer whose `Seq` is not
+the open form's. The creation itself keeps `routeWork` (`ClusterCreateStartedMsg`, `ClusterCreatedMsg`). While a creation is queued or running the router keeps the
+500 ms animation chain even under `app.motion: static` (`wantedCadence`: `jobs.Running() > 0`), so `:clusters` re-reads the clock of `creationLine` on every
+`jobs.FrameMsg` and its `Creating cluster 'dev' — 1m12s` moves with no timer of its own (the activity guard forbids `tea.Tick` in the view); a terminal without
+focus under `app.when_unfocused: pause` is the one exception. See `clusters.md`, "Creating a cluster: the form".
+
 ### The forge index is built once per session, by the router
 
 `internal/app/forge_index.go`, `internal/forgeindex`. The explorer's `g` needs

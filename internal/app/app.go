@@ -753,6 +753,12 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case clusters.ClusterCreateStartedMsg, clusters.ClusterCreatedMsg:
 		return a.routeWork(command.ViewClusters, msg)
 
+	// The checks of the creation form (OC-63a2) answer to the form that asked, on screen or not: an
+	// answer lost while the user was on another view would leave its button saying "Checking the
+	// profile..." for good.
+	case clusters.ProfileChecksMsg:
+		return a.routeAnswer(command.ViewClusters, msg)
+
 	case ociresources.ImageScanStartingMsg:
 		return a.routeWork(command.ViewOCIResources, msg)
 

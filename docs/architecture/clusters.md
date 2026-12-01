@@ -61,9 +61,10 @@ go. The classes and their sentences (`UserMessage()`, US English, fixed):
 | `ClassNameTaken` | `A cluster named 'dev' already exists` |
 | `ClassPortTaken` | `A port the cluster needs is already in use` |
 | `ClassImagePull` | `The node image could not be pulled` |
-| `ClassTimeout` | `The cluster did not become ready in time` |
+| `ClassTimeout` | `The cluster did not become ready in time` (`MsgTimeout`), and, when `Error.ClusterLeft` is set, `The cluster did not become ready in time; it was left in place` (`MsgTimeoutLeft`, OC-63a2). Only `internal/kind` sets the flag, only for a wait that expired with exit 0 (`WARNING: Timed out waiting for Ready` or a `✗ Waiting` step): the cluster stands, not ready. The other timeouts keep `MsgTimeout`: a kubeadm failure (the tool removed its nodes) and a deadline of DevDesk (the tool was killed, nodes may remain) do not leave the same thing. `cluster.ClusterLeft(err)` reads the flag through the chain |
 | `ClassEngineNotSupported` (OC-59b1, after `ClassTimeout`: class values are stable) | `Clusters can only use the docker or podman found on PATH — set app.container_engine to docker or podman` (OC-59b3a: names the engines on purpose, it tells the user what to write, never the tool) |
 | `ClassKubeconfigUnsafe` (OC-59b2, value 9, log words `kubeconfig unsafe`, sentinel `ErrKubeconfigUnsafe`) | `KubeconfigUnsafeMessage(name)`: `The kubeconfig of cluster 'dev' is not private to you — DevDesk left it as it was` (the name, never a path; with no name: `The kubeconfig of the cluster is not private to you — DevDesk left it as it was`; OC-59b3a: the class covers the file, its directory and every parent of it, so the sentence no longer says "file"). It is not `ErrKubeconfigPath` (the wrong path): here the path was right and the file or its surroundings were not |
+| `ClassKubeconfigLeft` (OC-63a2, after `ClassKubeconfigUnsafe`, log words `kubeconfig left`, sentinel `ErrKubeconfigLeft`) | `KubeconfigLeftMessage(name)`: `Cluster 'dev' is not listed, but a kubeconfig of that name is still on this machine — DevDesk left it as it was; choose another name` (with no name: `A kubeconfig of this cluster name is still on this machine — ...`). A name taken that says what is really there: a dedicated kubeconfig larger than `cluster.ResidueMaxBytes` (64) with no listed cluster. `errors.Is(err, ErrNameTaken)` is true too. `Create` returns it with the tool not started and the file intact |
 | `ClassUnknown` | `The cluster operation failed — check logs` |
 
 `cluster.UserMessage(err)` reads a `*Error` in the chain, then the fixed `Reason` of a `*NameError` or a `*ProfileError` (OC-59b3a: a creation returns them, never the written value; `MsgFailed` before), answers `""` for a cancellation (the caller says `Cancelled`), the timeout
@@ -132,7 +133,7 @@ only `clustertest.Install` and this package's tests call it. Global state: **no 
   `docker.io/kindest/node`, not pinned, by hypothesis); `Capabilities.ProfileChecks(sensitive)` builds the `Checks`. The package imports no
   `internal/docker`, so the router passes `docker.HostPathSensitivity` (`internal/docker/launch_mounts.go`): the S4
   classification of `SensitiveMounts` for one path, same categories and same sentences, nothing started; on Windows every path answers one fixed Warn, "could not be verified on this platform" (seam `hostGOOS`). No sentence names the tool (the tests match the word at the word, as G10 does).
-- **The proxy Warn (OC-59b3a).** `Checks.ProxyCredentials` is a fact of the host, set by the caller (`netproxy.ContainerForward().HasCredentials()`, the one reading of credentials of the module: the same as `Redactor`, `NO_PROXY` aside, never the value) and **never** by `ProfileChecks` (its signature is unchanged). When it is true `Warnings` adds **last** `Warning{Field: "", Text: WarnProxyCredentials}`: an empty `Field` is a warning of the host, not of a field of the profile, and the confirmation of OC-63a already shows `Warnings`. The text (`The proxy credentials are copied into the cluster node — anyone who can inspect it, or list this machine's processes while it is created, can read them`) is the "argv" variant: the probe of OC-58 (section 12) saw the proxy in the argv of the engine's `run` and in `Config.Env` of the node, on both engines. DevDesk hands the proxy over as it is (without it the node pulls nothing behind a company proxy) and warns instead. The Warn belongs to this backend (another tool might not copy the proxy): a second backend will add a capability; not before.
+- **The proxy Warn (OC-59b3a).** `Checks.ProxyCredentials` is a fact of the host, set by the caller (`netproxy.ContainerForward().HasCredentials()`, the one reading of credentials of the module: the same as `Redactor`, `NO_PROXY` aside, never the value) and **never** by `ProfileChecks` (its signature is unchanged). When it is true `Warnings` adds **last** `Warning{Field: "", Text: WarnProxyCredentials}`: an empty `Field` is a warning of the host, not of a field of the profile, and the confirmation of OC-63a already shows `Warnings`. The text (`Your proxy credentials will be copied into the cluster node — anyone who can inspect the node, or list this machine's processes while it is created, can read them`, said before the action, hence "will be") is the "argv" variant: the probe of OC-58 (section 12) saw the proxy in the argv of the engine's `run` and in `Config.Env` of the node, on both engines. DevDesk hands the proxy over as it is (without it the node pulls nothing behind a company proxy) and warns instead. The Warn belongs to this backend (another tool might not copy the proxy): a second backend will add a capability; not before.
 
 ### Name limit per profile (OC-59b3a)
 
@@ -338,7 +339,7 @@ state), the log line being `ERROR [ui/clusters] list: <cluster.LogText(err)>`, n
 
 **The keys** (`availability`, one computation read by `GetShortcuts` and `handleKeyMsg`, Rule 130; the code spells `keymap.New`, `keymap.Delete`,
 `keymap.Copy`). `N`: `cluster.CreateAvailability(prereq, engineDown.Text())`, and while nothing blocks, greyed with
-`ReasonCreateNotOffered` (OC-63a2 replaces that last line with the opening of the form); before the router has answered with a backend, `N` says `reasonDetecting` (`The cluster tool is still being detected`), since the form will need the capabilities of that answer. `D` and `Y`: `No cluster selected` with no row, else
+`ReasonCreateNotOffered` (since OC-63a2 `N` opens the creation form instead, see "Creating a cluster: the form"; `ReasonCreateNotOffered` stays for a backend that does not offer `create`); before the router has answered with a backend, `N` says `reasonDetecting` (`The cluster tool is still being detected`), since the form will need the capabilities of that answer. `D` and `Y`: `No cluster selected` with no row, else
 `Deleting a cluster is not available yet` and `Copying the KUBECONFIG export is not available yet` (OC-65 and OC-66 replace them). A refusal is
 the reason at level Warn and starts nothing. `.` sorts, `/` filters, `ctrl+r` refreshes, `esc` says nothing at this level.
 
@@ -369,15 +370,15 @@ search, the title, the breadcrumb and the footer. The nodes table is the activit
 ## Creating a cluster: the machinery (OC-63a1, DEVDESK-880)
 
 OC-63a is split in two. **63a1 (this section) is the machinery**: the registry kind, the lane, the chain that creates, the bilan and the guard.
-**63a2 is the gesture**: the form `N` opens, its Warn, the name checks. Until 63a2, `N` stays greyed and nothing in the application builds the
-value a creation is made of, so no creation can be started by a user. What a user can see changes in three places: `PROXY` joins the masked
+**63a2 is the gesture** (next section): the form `N` opens, its Warn, the name checks. Before 63a2 `N` stayed greyed and nothing in the application built the
+value a creation is made of. What a user could see of 63a1 alone was: `PROXY` joins the masked
 environment patterns, so the inspect of a container, an image, a volume and the layers hides `HTTPS_PROXY`, `NO_PROXY` and the like; `N` says
 `The cluster tool is still being detected` before the router has answered; and the `Type` column and the help of `:jobs` know `provision`. Every
 other part is tested by tests that build the value themselves.
 
 **One call site (guard G11a).** `Backend.Create` is called in one place, `runCreationCmd` (`internal/ui/clusters/create_run.go`), on a
 `confirmedCreation{backend, name, profile}`: a type of the package with unexported fields, so no other package (the router, the MCP server, a
-second view) can make one. Its one constructor outside tests will be `(*createForm).confirm` of 63a2 (guard G11b). The static half is
+second view) can make one. Its one constructor outside tests is `(*createForm).confirm` (OC-63a2, guard G11b). The static half is
 `TestAClusterIsCreatedFromOneCallSite` (`internal/engineguard/cluster_create_guard_test.go`): any non-test `X.Create(a, b, c)` with three
 arguments where `X` is not an imported package must be in `createCallExceptions` (key = file + function, exact `Sites`, a reason); the four
 permanent entries are `runCreationCmd`, the two functions of `clustertest/conformance.go` and `(*Forge).CreateRepository` of go-github. Its limits
@@ -427,7 +428,7 @@ from it, with no timer:
   Only the current context's creations are shown; the name is drawn through `components.Printable` and cut at 40 cells; the dot makes
   `WantsBlink` true. **No row is invented** for a cluster that is not listed yet. The selected row's own line is `components.DescribeRow`
   (so `… : last provision failed — <sentence>` after a failure);
-- `beingCreated(name)`: queued or running, in **any** context, because a name is taken on the engine (63a2's form will refuse it with this).
+- `beingCreated(name)`: queued or running, in **any** context, because a name is taken on the engine (the form of 63a2 refuses the name with this).
 
 **One creation per name.** `startCreation` refuses a name already queued or running, decided in the same `Update` (`Model.inFlight`, copied on write,
 freed by the outcome) and from the registry copy for every context (`beingCreated`): no `StartMsg`, a Warn `Cluster 'dev' is already being created`.
@@ -447,6 +448,121 @@ the inspect of OC-13; `NO_PROXY` is masked too, on purpose; see `configuration.m
 help lists every type of `jobs.Kinds()`; the description of the MCP field `kind` does too. Tests: `internal/ui/clusters/create_*_test.go`
 (`confirmedFor` builds the value in a `_test.go`; `useLane`, `useCreateContext`, `useHome`, `useNow`, `useRelistAfter`), `internal/app/cluster_create_routing_test.go`,
 `internal/cluster/lane_test.go`.
+
+## Creating a cluster: the form (OC-63a2, DEVDESK-880)
+
+`N` opens the creation form in the viewport of `:clusters`. It **is** the confirmation (decision G1): it shows what the creation will do, and only its
+button starts it. No modal follows. The machinery it starts is the one above; user-facing words are in `docs-site/docs/reference/clusters.md`.
+Files: `internal/ui/clusters/create_form.go` (the model, the keys, the name), `create_form_render.go` (the body, the window), `create_checks.go`
+(the checks), `internal/cluster/dedicated.go` (`ReadDedicatedFiles`).
+
+**Opening (`openCreateForm`, Update, no I/O).** `N` is `m.createAvailability()`, the one computation of the header and of the handler (Rule 130). The
+form lists `DefaultProfile(caps, tool)` first (generated, never saved, label `Default profile`), then the valid profiles of the context in file
+order (`config.KubernetesConfig.Neutral()` is read once by `New(cfg)`; the number of invalid ones is `dropped`, said by a note under `Profile`). With
+one profile the focus starts on `Name`, else on `Profile`. Opening acknowledges the failures (`failuresSeen`, below), clears the footer, numbers the
+checks (`nextChecksSeq`, below) and returns the checks and the cursor blink in one `tea.Batch`.
+
+**The checks run in a `Cmd` (Rule 110; G12).** `Profile.Warnings` reads the file system through the mount reader, so Update never calls it.
+`profileChecksCmd(seq, profiles, caps, proxyCredentials)` copies every profile (`Clone`), builds `caps.ProfileChecks(hostPathSensitivity)`, sets
+`Checks.ProxyCredentials` and answers ONE `ProfileChecksMsg{Seq, Warnings}`, one entry per choice, in the form's order. `proxyForward().HasCredentials()`
+(the seam on `netproxy.ContainerForward`) is read in Update, as a boolean: the value of a proxy is never passed. `handleChecks` drops an answer whose `Seq`
+is not the open form's and one whose `Warnings` do not hold exactly one entry per choice (an empty answer would show `No warnings` for profiles nobody
+checked). `Seq` comes from a **package** counter (`checksSeq`, `nextChecksSeq`, atomic, moved only in Update), not from the model: the router builds the
+view again at a context switch, a saved configuration or a theme, and a counter that restarts at 0 in every `Model` would hand a late answer of the old
+view the number of the new form's opening. **The router** carries `clusters.ProfileChecksMsg` with `routeAnswer(command.ViewClusters, msg)` (`internal/app/app.go`), on screen or
+not, so an answer that arrives while the user is on another view reaches the view and the button does not stay on `Checking the profile...` for good.
+Until the answer is in, the button is `disabled` and reads `Checking the profile...`, the body says so where the warnings go, and `enter` on it says
+`reasonChecking` (`The profile is still being checked`) at level Warn.
+
+**Three stops.** `fieldProfile`, `fieldName`, `fieldCreate`; `↑` and `↓` move with no wrap, `enter` moves on and creates from the button, `esc` closes
+from any stop and creates nothing, `←` and `→` cycle the profile (Rule 132, `profileStep()` is the one availability read by the header and the handler:
+greyed with one profile, and outside `Profile`, where the keys belong to the input). `InEditMode()` is true while the form is open, so a letter, `?`,
+`D`, `q` or `:` typed in `Name` is text and the router does not take it (Rule 135); the help is opened from the list, and says so. A paste goes to
+`Name` only (Rule 111; newlines become spaces).
+
+**The name.** `proposeName` takes the first free name of the profile on screen (`cluster.FirstFreeName(profile.Name, m.nameTaken)`) while the user has not
+edited it (`pristine`); it follows the profile, a list that arrives and a registry change. `nameTaken` is a listed cluster, a creation in flight in any
+context (`nameInFlight` = `inFlight` + `beingCreated`) or a dedicated kubeconfig that is not a residue. `nameErrors` judges the value, one sentence in
+this order and with no I/O: `cluster.ParseNewName`, `cluster.CheckNameLimit(backend, name, profile)`, a listed cluster (`NameTakenMessage`), a creation
+under way (`NameBeingCreatedMessage`), then the file read at the last list: `DedicatedHeld` is `KubeconfigLeftMessage`, `DedicatedOther` is
+`KubeconfigUnsafeMessage`. Rule 140: nothing is invalid before the first refused `Create`; after it `revalidate` runs after every change, the input
+is underlined through `components.InvalidMarks` (only when the state changes: restyling an input resets the blink of its cursor) and the footer
+says the error, derived.
+
+**`ReadDedicatedFiles(home)`** (`internal/cluster/dedicated.go`) is what the list read adds (`listClustersCmd` calls it after a successful `List`, in
+the `Cmd`; the seam is `readDedicated`): the entries of `<home>/.kube` named `devdesk-<name>.yaml` for a name `ParseName` accepts, judged by the `lstat` of
+their directory entry, **never opened** (a FIFO does not block, an unreadable file is still judged; OC-66 criterion 4): `DedicatedResidue` (a regular
+file of at most `ResidueMaxBytes` = 64, a creation replaces it), `DedicatedHeld` (a larger regular file, which may hold credentials), `DedicatedOther`
+(anything that is not a regular file). At most 1 000 entries; a missing `~/.kube` is an empty map; a directory that cannot be read, or a relative home,
+is an error. `~/.kube` itself is judged by its `Lstat` before anything opens it: only a directory, or a link that resolves to one, is opened; anything
+else (a FIFO, a regular file) is an error at once and never an `Open`, which on a FIFO with no writer would block the one read of the list for ever.
+The result is `ClustersListedMsg.Dedicated`; an error is logged (no footer, and **no path**: the line holds the fixed words `dedicated kubeconfigs` and the
+errno alone, `errnoText`, since the text of a `*fs.PathError` holds the home of the user and their name) and leaves nil, and a failed list keeps the files of the last
+good one. `ResidueMaxBytes` is shared with `internal/kind` (`residueMaxBytes = cluster.ResidueMaxBytes`).
+
+**The body (`create_form_render.go`).** One list of painted lines: a blank line (Rule 131), `Profile` (`IconSelect`, `›`, the value, `(2 of 3)` in dim
+with two or more), an optional note (invalid profiles, else where to write one's own), `Name`, a blank line, `What will be created` (`SubTitleStyle`), the
+entries (`Nodes`, `Node image`, `API server`, `Ports and mounts` on one line when both are empty or `Ports` and `Mounts`, `Kubeconfig`, `Cluster tool`,
+`Time`), a blank line, `Warnings (n)` (or `No warnings`, or `Checking the profile...`) with one entry per warning, a blank line and the button.
+`Create anyway` when there is at least one warning, `Create` otherwise. The usable width is the frame less the two columns of border the router's viewport takes off (`usableWidth` = `max(width-2, 1)`): every line is painted on
+it (Rule 115) and the content is at most `maxContentCells` = 100 wide within it (`contentWidth` = `min(usableWidth, 100)`). A value is **never shortened**: sentences wrap at word boundaries with `ansi.Wrap`, data (image, ports, mounts, kubeconfig,
+tool line) are cut at the column with `ansi.Hardwrap`, both on the plain text before it is styled, so no escape sequence is cut and no character is lost.
+There is no `theme.ShortPath` on the kubeconfig (it reduces middle segments, `~/.kube` would read `~/.k`). The warning about proxy credentials is shown
+first (a stable partition on `cluster.WarnProxyCredentials`), then `Profile.Warnings` in its order. Everything the form says is drawn through `components.Printable`
+(the profile name, the image, the host paths, the tool line, which `theme.FoldHome` folds). **The `Cluster tool` row shows the path the user's machine
+reported: it is data and may contain the name of the tool; G10 covers the labels and sentences of DevDesk, not data.**
+
+**The window (R4).** When the body is taller than the viewport, `windowAt(n, h, top)` shows `h` lines exactly: a hint **replaces** the first or last line
+of the window, never adds one (`↑ Profile and Name above` / `↑ More above`; `↓ 2 warnings and Create below` / `1 warning and Create below` /
+`No warnings; Create below` / `More below`, with `theme.IconArrowUp` and `theme.IconArrowDown`). Under three lines there is no hint. `followFocus` runs in
+Update (after a key, a checks answer, a list, a resize), never in a render: the button puts the window at the bottom (the last line is the button),
+`Profile` and `Name` bring the window to the top when they fit. `pgup` and `pgdown` scroll by one window without moving the focus. `enter` on a button that
+is out of the window only brings it back (`focusVisible`): a barrier is not crossed blind.
+
+**The footer of the form (`formStatus`, derived, no timer).** After a timed message when there is one (`FooterMessage.View` always draws it first):
+the error of the field (Rule 140), then `Checking the profile...` with the activity dot while the checks are out, then, with the focus on the button, an Info
+`Create anyway — 2 warnings above`, `Create anyway — 1 warning above` or `Create — no warnings`, else empty. `footerStatus()` is `formStatus()` while the
+form is open and `status()` otherwise; `WantsBlink` and the footer render read that one function. The title is `Clusters › New cluster`, the shortcuts are
+`←→ Change profile` (greyed by `profileStep`), `enter Confirm`, `esc Cancel`.
+
+**The barrier (guard G11b).** `(*createForm).confirm(backend)` is the one non-test place that writes a `confirmedCreation`: `ParseNewName` of the typed
+name, the backend the model was judged with, `profile.Clone()` of the profile on screen. `submitCreate` runs, in this order: `createAvailability()` again
+(Rule 130), the checks are in, `validation.Submit(nameErrors)`, `confirm`, then `m.form = nil` and `startCreation` (the machinery above, no change). The
+guard is `TestAConfirmedCreationIsBuiltOnlyByTheCreateButton` (`internal/engineguard/cluster_create_form_guard_test.go`, helpers of G11a): a composite literal,
+`new(confirmedCreation)` or a `var c confirmedCreation` in a function of non-test code fails with file, line and function, outside the one permanent
+exception `(*createForm).confirm`. See `network.md`, "Guard G11b".
+
+**After the creation: what the footer says (`jobs.go`).**
+
+- `creationLine`: `Creating cluster 'dev' — 1m12s · runs in the background, see :jobs`; with others waiting, `Creating cluster 'dev' — 1m12s · 2 more waiting ·
+  see :jobs`; nothing running, `Waiting to create cluster 'dev' — another cluster operation runs first · see :jobs` (with ` · 1 more waiting` before the hint). The
+  duration always comes before the hint, so the cut of a narrow footer removes `see :jobs` and never the name or the time. The duration is read from the clock at
+  each render (`now()`, a seam), and it **advances without a key**: while a run is unfinished the router keeps the 500 ms animation chain, even under
+  `app.motion: static` (`cadence`: `running` wins), and each tick sends `jobs.FrameMsg` to the view on screen, which makes Bubble Tea render again. No timer
+  in the view (the activity guard forbids `tea.Tick`). One exception: a terminal without focus under `app.when_unfocused: pause` has no chain, and the time
+  catches up on return.
+- `failureLine` (R18): the failure of `jobs.KindProvision` with the highest `Seq` that is of this context (`jobsContext`) and above `failuresSeen`, as
+  `components.FailureEvent(...)` at Error, **derived, with no timer**. `failuresSeen` is the read acknowledgement: set in Update only, by the first
+  `jobs.ChangedMsg` the view receives (`jobsFed`: a view born after a failure, for example rebuilt by `reinitializeViews`, does not repeat it), by opening the
+  form and by a key outside the form **only when `status()` showed the failure** (`acknowledgeShownFailure`): one that the state of the engine, a notice at
+  Error or the load of an empty table stood in front of was not read, so the key leaves it and it is said once nothing hides it. A failure is therefore said at the end of the creation (`handleCreated` still posts the timed Error), and again,
+  when the timed one has expired or the user was on another view, until the next key. A success of the same name clears the failure in the registry
+  (`record`: a `done` clears the key) and the line disappears. `status()` order: the load of an empty table, the engine, a notice at Error, **`failureLine`**,
+  `creationLine`, the selected row, a notice at Info (Rule 128: an unread failure comes before a progress). Limit, accepted: a failure that happened in a context
+  that was left is said again only if the view was not rebuilt in between (`:jobs` and the tab progress bar say it otherwise).
+- A timeout that left the cluster says `MsgTimeoutLeft` (see "Error classes"): the sentence is born in `cluster.UserMessage`, so `Item.Detail` of `:jobs` and the
+  footer say the same.
+
+**`ClassKubeconfigLeft` and `Create`.** `prepareDedicated` refuses a dedicated kubeconfig larger than `ResidueMaxBytes` with `ClassKubeconfigLeft` (it was
+`ClassNameTaken` in 59b3b), the tool not started and the file intact; a listed cluster of that name is still `ClassNameTaken`, read before the file is judged.
+
+**Tests.** `internal/ui/clusters/create_form_*_test.go` (open, availability, submit, render, footer, window, help), `create_checks_test.go`, `create_failure_test.go`,
+`create_jobs_test.go`, `dedicated_read_test.go`, `canary_create_test.go` (a proxy credential is announced and never reaches a surface: log, footer, files,
+`Invocation.Args`), `internal/app/cluster_create_test.go` (the gesture through the router), `internal/cluster/dedicated_test.go`.
+Helpers: `useSensitivity` (the mount reader), `useProxy` (the proxy forward, `newModel` sets an empty one), `useReadDedicated`, `confirmedFor`. No `t.Parallel`.
+
+**Still to come in this area.** OC-63b (a Warn for a proxy on a loopback address), OC-63c (progress while it runs, after OC-76a), OC-64 (compensation of a
+cancelled creation: stopping a started creation is not offered).
 
 ## Decisions to remember
 
@@ -590,7 +706,7 @@ started, the file is **not** touched and `~/.kube` is not even created: **the na
 of that name that is alive has a 0600 kubeconfig that can look like a residue, and removing it would lose its credentials; (9) the native
 configuration is built (`nativeConfig`, a refusal of the profile comes back as it is, before anything on disk changes); (10) `prepareDedicated` (the directory and its parents,
 then the judgement of the file): absent, nothing; `fileResidue` (at most 64 bytes, what the tool keeps after a deletion), removed so the tool
-writes a new file; `fileCredentials` (larger, never read), **never removed**, `ClassNameTaken` with the log `a dedicated kubeconfig with credentials
+writes a new file; `fileCredentials` (larger, never read), **never removed**, `ClassKubeconfigLeft` with the log `a dedicated kubeconfig with credentials
 exists while no cluster of this name is listed` (the kubeconfig of a cluster of that name on the other engine, or deleted outside DevDesk);
 `fileUnsafe`, `ClassKubeconfigUnsafe`; (11) `start` with `createArgv` (`create cluster --name <n> --kubeconfig <path> --config - --wait <d>`,
 never `--retain`, never `--image`: the image of each node is in the configuration) and the configuration on **stdin** (nothing on disk, nothing
@@ -702,7 +818,6 @@ so `List` needed no change (`TestListShowsTheLoadBalancerAndItsAPIPort`), and `O
 
 ## Still to come
 
-OC-76a (streamed reading of stderr: the `progress` callback of `Create` is never called until then, `stepsIn` is ready), OC-63a2 (the form, the
-name checks and the Warn, guard G11b) and OC-64 (the compensation of a cancelled creation; the lane and the delayed read are done in OC-63a1),
+OC-76a (streamed reading of stderr: the `progress` callback of `Create` is never called until then, `stepsIn` is ready) and OC-64 (the compensation of a cancelled creation; the lane and the delayed read are done in OC-63a1),
 OC-60c (native file), OC-61b (the rest of the prerequisites: rootless delegation, ports, memory, to add to the same `Cmd`), OC-63
 to OC-67 (create, cancel, delete, kubeconfig), OC-70 (`Stopper`), OC-86 (the container list tells which containers are nodes).

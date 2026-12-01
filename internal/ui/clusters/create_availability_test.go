@@ -4,44 +4,14 @@ import (
 	"testing"
 
 	"github.com/anthnel/devdesk/internal/cluster"
-	"github.com/anthnel/devdesk/internal/jobs"
 	"github.com/anthnel/devdesk/internal/shared"
 	"github.com/anthnel/devdesk/internal/ui/components"
-	"github.com/anthnel/devdesk/internal/ui/testutil"
 )
 
-// OC-63a1 (DEVDESK-880): the machinery lands without the gesture. `N` stays greyed with its sentence
-// until 63a2 opens the form, so a PR that fills the table with creations nobody can start is not a
-// trap, and a PR that lights `N` before its confirmation starts anything is not either (plan section 2).
-// One bounded exception to Rule 130 is decided by the plan (step 14): before the router has answered
-// at all, `N` is greyed with reasonDetecting, since the form needs the capabilities and the backend
-// of that answer and "not knowing" is here the absence of its data, for at most the 10 s of a detection.
-
-func TestNIsStillNotOffered(t *testing.T) {
-	fake := fakeBackend()
-	m, _ := step(t, newModel(t), answerOf(fake, prereqOK()))
-	m = feed(t, m, ClustersListedMsg{Seq: m.listSeq})
-
-	if got := m.createAvailability().Reason; got != cluster.ReasonCreateNotOffered {
-		t.Fatalf("createAvailability().Reason = %q, want %q until OC-63a2", got, cluster.ReasonCreateNotOffered)
-	}
-	if !testutil.ShortcutDisabled(m.GetShortcuts(), "N") {
-		t.Error("N is lit: its action does not exist yet")
-	}
-	next, cmd := press(t, m, "N")
-	if got := next.footer.Text(); got != "Creating a cluster is not available yet" || next.footer.Level() != components.LevelWarning {
-		t.Errorf("N says %q at %v, want the sentence at Warn", got, next.footer.Level())
-	}
-	if _, started := testutil.MsgOf[jobs.StartMsg](cmd); started {
-		t.Error("N started a run")
-	}
-	if got := fake.CreateCalls(); got != 0 {
-		t.Errorf("N called Create %d times", got)
-	}
-	if next.InEditMode() {
-		t.Error("N opened something that holds the keyboard")
-	}
-}
+// OC-63a1 (DEVDESK-880): one bounded exception to Rule 130 is decided by the plan (step 14): before the
+// router has answered at all, `N` is greyed with reasonDetecting, since the form needs the capabilities
+// and the backend of that answer and "not knowing" is here the absence of its data, for at most the 10 s
+// of a detection. OC-63a2 lights `N` once nothing blocks (create_form_availability_test.go).
 
 // A creation in progress does not change what N says: an operation in progress is not a reason to
 // grey a key (Rule 130), and N targets no name.

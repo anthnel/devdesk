@@ -24,7 +24,7 @@ import (
 //  3. ~/.kube is prepared (created 0700, its parents judged) and the dedicated file judged:
 //     absent, nothing; the residue the tool keeps after a deletion (at most residueMaxBytes),
 //     removed so the tool writes a new file; larger, a kubeconfig that may hold credentials, never
-//     removed (ClassNameTaken); anything else ClassKubeconfigUnsafe;
+//     removed (ClassKubeconfigLeft); anything else ClassKubeconfigUnsafe;
 //  4. the tool is started with the configuration on its standard input, the name, the dedicated
 //     path and the wait on the command line;
 //  5. an exit code other than 0 is classified (classifyCreate) and nothing is touched afterwards;
@@ -71,7 +71,10 @@ func (b *Backend) Create(ctx context.Context, req cluster.Request, _ func(cluste
 	case secured != nil:
 		return secured
 	case failed:
-		return cluster.NewError(failure.Class, op, name, failure.Cause, nil)
+		classified := cluster.NewError(failure.Class, op, name, failure.Cause, nil)
+		// The tool exited 0: its wait expired and the cluster stands, only not ready.
+		classified.ClusterLeft = failure.Class == cluster.ClassTimeout
+		return classified
 	}
 	return nil
 }
@@ -114,7 +117,7 @@ func (b *Backend) checkCreatable(ctx context.Context, req cluster.Request) error
 
 // clearDedicated prepares ~/.kube and judges the dedicated file for a creation (steps 9 and 10
 // of Create): the residue of an earlier deletion is removed, a file that may hold credentials
-// means the name is taken (a cluster of that name lives on the other engine, or was deleted
+// means the name is held (ClassKubeconfigLeft: a cluster of that name lives on the other engine, or was deleted
 // outside DevDesk), and the file is never read.
 func clearDedicated(kubeconfig string, name cluster.Name) error {
 	state, err := prepareDedicated(kubeconfig, cluster.OpCreate, name)
@@ -125,7 +128,7 @@ func clearDedicated(kubeconfig string, name cluster.Name) error {
 	case fileResidue:
 		return withOperation(removeDedicated(kubeconfig), cluster.OpCreate, name)
 	case fileCredentials:
-		return cluster.NewError(cluster.ClassNameTaken, cluster.OpCreate, name,
+		return cluster.NewError(cluster.ClassKubeconfigLeft, cluster.OpCreate, name,
 			"a dedicated kubeconfig with credentials exists while no cluster of this name is listed", nil)
 	}
 	return nil

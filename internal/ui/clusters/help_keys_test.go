@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/anthnel/devdesk/internal/config"
 	"github.com/anthnel/devdesk/internal/ui/help"
 	"github.com/anthnel/devdesk/internal/ui/indicator"
 	"github.com/anthnel/devdesk/internal/ui/keymap"
@@ -38,8 +39,21 @@ func clustersHelpCheck(t *testing.T) testutil.HelpCheck {
 				return m
 			}),
 			state("an empty list", func(t *testing.T) Model { return loadedWith(t, newModel(t), prereqOK()) }),
+			// OC-63a2: the creation form holds the keyboard (a letter and ? are text there, the help is opened
+			// from the list), so only the keys its section names are tried in it.
+			{
+				Name: "the creation form", Scopes: []string{"New cluster"}, Typing: true, ExplicitOnly: true,
+				Fresh: func(t *testing.T) tea.Model {
+					m, _ := ready(t, config.Default())
+					m, _ = formOpened(t, m)
+					return m
+				},
+				Render:    func(m tea.Model) string { return screenOf(m.(Model)) },
+				Shortcuts: func(m tea.Model) shortcut.Shortcuts { return m.(Model).GetShortcuts() },
+			},
 		},
-		Exempt: map[string]string{keymap.CommandMode: "the router opens the command palette from every view"},
+		SectionScopes: map[string][]string{"Creating a cluster": {"New cluster", "Clusters"}},
+		Exempt:        map[string]string{keymap.CommandMode: "the router opens the command palette from every view"},
 	}
 }
 
@@ -79,7 +93,8 @@ func TestTheHelpListsTheKeysAndSaysWhatIsNotAvailableYet(t *testing.T) {
 			t.Errorf("the help has no binding for %q: %v", key, bindings)
 		}
 	}
-	for _, key := range []string{"N", "D", "Y"} {
+	// OC-63a2: N creates, so its binding says what it opens (the form, in create_form_help_test.go).
+	for _, key := range []string{"D", "Y"} {
 		if !strings.Contains(strings.ToLower(bindings[key]), "not available yet") {
 			t.Errorf("the binding of %s is %q: it must say it is not available yet (criterion 6)", key, bindings[key])
 		}

@@ -186,8 +186,9 @@ type Checks struct {
 
 // WarnProxyCredentials is the warning of a proxy with credentials: the tool copies the proxy
 // variables of the user into the node, and the engine's own `run` shows them in its argv for the
-// length of the call (probe of OC-58, section 12, both engines).
-const WarnProxyCredentials = "The proxy credentials are copied into the cluster node — anyone who can inspect it, or list this machine's processes while it is created, can read them"
+// length of the call (probe of OC-58, section 12, both engines). It is said before the action,
+// hence "will be".
+const WarnProxyCredentials = "Your proxy credentials will be copied into the cluster node — anyone who can inspect the node, or list this machine's processes while it is created, can read them"
 
 // Warning is something worth saying before a creation that is not a refusal.
 type Warning struct {

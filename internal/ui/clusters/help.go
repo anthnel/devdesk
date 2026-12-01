@@ -29,9 +29,9 @@ func (m Model) GetHelpContent() help.Content {
 		Title: "Clusters",
 		Description: "The local Kubernetes clusters the cluster tool knows on the container engine in use, whether DevDesk created them or not, with the state of their nodes. " +
 			":k8s is an alias of this view. It is not an analysis of Kubernetes manifests: that is in :sec. " +
-			"This view lists only; creating and deleting a cluster are not available yet.",
+			"A cluster is created from this view with a form (N). Deleting a cluster and copying its KUBECONFIG export are not available yet.",
 		KeyBindings: []help.KeyBinding{
-			{Key: keymap.New, Description: "Create a cluster. Not available yet: the key is greyed and the footer says why"},
+			{Key: keymap.New, Description: "Create a cluster: a form to pick a profile and a name, with what will be created and the warnings; Create starts it in the background. Greyed with the reason when this machine cannot create one"},
 			{Key: keymap.Delete, Description: "Delete the selected cluster. Not available yet: greyed with a row, and with no row it says no cluster is selected"},
 			{Key: keymap.Copy, Description: "Copy the export line of the selected cluster's kubeconfig. Not available yet, with the same greying as delete"},
 			{Key: "→", Description: "Open the nodes of the selected cluster. Greyed when no cluster is selected or the cluster has no node; the nodes come from the list already read, nothing is read again"},
@@ -62,6 +62,20 @@ func (m Model) GetHelpContent() help.Content {
 					"Ports: the ports the node publishes on this machine, address, port and protocol; a dash when it publishes none. Dropped first when the terminal is narrow.\n" +
 					"ID: the first 12 characters of the container's identifier. Dropped first when the terminal is narrow.\n" +
 					"The order of the nodes follows the sort column, Name by default. If a read finds that the cluster is gone, the view goes back to the list and says so.",
+			},
+			{
+				Title: "Creating a cluster",
+				Body: "N opens a form that is also the confirmation: the profile, the name, what will be created (nodes, image, API server, ports, mounts, kubeconfig, cluster tool, time) and the warnings. " +
+					"Only its Create button starts a creation, and it says Create anyway when there are warnings to accept.\n" +
+					"The default profile is one control-plane node on a free port, with the node image the cluster tool is tested with; it is generated when you open the form and never saved. " +
+					"Your own profiles go under kubernetes.profiles in the configuration and are offered after it, with ← and →; a profile that is not valid is not offered, and the form says how many were left out.\n" +
+					"The name starts as the first free one for the profile (dev, dev-2, and so on). A name is refused when a cluster of that name is listed or being created, or when a kubeconfig of that name is still in ~/.kube.\n" +
+					"The warnings are read before Create. If a proxy variable carries credentials, they are copied into the cluster node and the first warning says so. To avoid it, create the cluster from a shell where the proxy variables carry no credentials.\n" +
+					"Only one cluster operation runs at a time: the others wait, and show in :jobs, where one that is still waiting can be stopped. " +
+					"A creation usually takes one to two minutes and runs in the background: you can leave this view. " +
+					"A creation that started cannot be stopped, and quitting DevDesk does not stop it. " +
+					"If the cluster did not become ready in time it is left in place, and the footer says so. A failure is said again in the footer until the next key.\n" +
+					"In the form, every letter and ? are text: open this help from the list.",
 			},
 			indicator.Legend(legend...),
 			{

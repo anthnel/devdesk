@@ -2,6 +2,7 @@ package clusters
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"log"
 	"os"
@@ -127,8 +128,7 @@ func newModel(t *testing.T) Model {
 // modelAtHome is newModel for a test that has set HOME itself (internal/testutil/canary.Home).
 func modelAtHome(t *testing.T) Model {
 	t.Helper()
-	testutil.FastTimers(t, &components.FooterMsgDuration)
-	return feed(t, New(config.Default()), testutil.Resize(120, 30))
+	return modelWithConfig(t, config.Default())
 }
 
 // newModelAt is newModel at a given size.
@@ -310,3 +310,12 @@ func dockerUnreachable() error {
 func podmanUnreachable() error {
 	return &docker.UnavailableError{Reason: docker.EngineUnreachable, Engine: engine.Podman, Label: "podman ps"}
 }
+
+// ── What the OC-63a2 tests share ─────────────────────────────────────────────
+
+// errToolSilent is what Detect returns when the tool is there and does not answer.
+var errToolSilent = errors.New("the tool did not answer")
+
+func stripped(s string) string { return ansi.Strip(s) }
+
+func lineWidth(s string) int { return ansi.StringWidth(s) }

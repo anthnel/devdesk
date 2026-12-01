@@ -1255,11 +1255,23 @@ where `X` is not the name of an imported package (the shape of `Backend.Create(c
 `TestCreateCallDetectorStillSeesWhatItMustSee` fails when the detector goes blind). Four permanent entries: `runCreationCmd`
 (`internal/ui/clusters/create_run.go`, the one call), `checkEndedContexts` and `checkInvalidRequest` (`clustertest/conformance.go`, imported by tests only) and
 `(*Forge).CreateRepository` (go-github, three arguments by coincidence). The other half is the type system: `confirmedCreation` is unexported with no
-exported field (guard G11b, 63a2, will allow one literal, in `(*createForm).confirm`). Limits: a call through a function value (`f := b.Create`), through
+exported field (guard G11b, OC-63a2, allows one literal, in `(*createForm).confirm`). Limits: a call through a function value (`f := b.Create`), through
 an interface of another method name, a dot import or reflection is not seen; a local variable or a parameter named like an import of the same file
 (`fsbrowse := b; fsbrowse.Create(a, b, c)`) is taken for a package; a method expression (`Backend.Create(b, ctx, req, nil)`, four arguments) is not seen; the `Create(ctx, a, b)`
 of another interface with three arguments is reported (add it to `createCallExceptions`); a `confirmedCreation` built by `var c confirmedCreation` and filled field
 by field is for the review. See `clusters.md`, "Creating a cluster: the machinery".
+
+**Guard G11b, one place builds a confirmed creation (OC-63a2, DEVDESK-880).** `confirmedCreation` is unexported with no exported field, so no other package can
+make one; G11b keeps the package honest. `TestAConfirmedCreationIsBuiltOnlyByTheCreateButton` (`internal/engineguard/cluster_create_form_guard_test.go`, reusing
+`funcLabel`, `scanDestructiveTree` and the helpers of G11a) reads every non-test `.go` file and fails, with file, line and function, on a composite literal
+`confirmedCreation{...}` (with or without fields), `new(confirmedCreation)` or a `var c confirmedCreation` inside a function. One permanent exception in
+`confirmedExceptions`: `(*createForm).confirm` of `internal/ui/clusters/create_form.go`, `Sites: 1`, the Create button, which runs after the form showed the
+profile, the name, the image, the ports, the mounts, the kubeconfig, the tool and the warnings. To add one: key = file + function, exact `Sites`, a reason; an
+entry whose code is gone, whose count differs or without a reason fails (`TestConfirmedCreationExceptionsAreWellFormed`); `TestConfirmedCreationDetectorStillSeesTheCreateButton`
+fails when the detector goes blind. Tests are not scanned (they build the value with `confirmedFor`). Limits: a type alias, a generic instantiation, reflection and a
+struct copied from one built elsewhere are not seen; the guard names the type by its identifier, so another `confirmedCreation` in another package would be read the
+same way. A later story that creates a cluster from another place (the compensation of OC-64, a deletion of OC-65) deserves the same scrutiny, not an exception for
+convenience. See `clusters.md`, "Creating a cluster: the form".
 
 **Guard G6, a process is stopped by its context and by nothing else (OC-59b1, DEVDESK-970, criterion 4).** The cluster tool runs for
 70 to 100 seconds and a cancel kills it (SIGKILL, the case measured by OC-58, section 3); the one mechanism is `exec.CommandContext`. A creation (OC-59b3b) is the longest call: `Backend.Create` starts it with `start`, a cancel or a deadline kills it through the context, and nothing runs afterwards (no `delete`, no file call, no compensation); `TestCreateIsKilledWhenCancelledAndDoesNotCompensate` reads `WaitDelay` and the code address of `Cancel` on a helper process.
@@ -6086,4 +6098,3 @@ or Ports, where neither has room. One consequence has a test: the table has a
 search box where the old tab had no input at all, so `InEditMode()` had to stop
 returning a hardcoded `false` — otherwise a `:` typed into the query opens the
 command line (Rule 111).
-

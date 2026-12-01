@@ -2,7 +2,10 @@ package clusters
 
 import (
 	"context"
+	"errors"
+	"log"
 	"os"
+	"syscall"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -33,11 +36,12 @@ func (m *Model) startList() tea.Cmd {
 	return listClustersCmd(m.listSeq, m.backend)
 }
 
-// readOrigin and listContext are seams for the tests: the one call to cluster.ReadOrigin and the
-// context of one read.
+// readOrigin, readDedicated and listContext are seams for the tests: the one call to cluster.ReadOrigin,
+// the one to cluster.ReadDedicatedFiles and the context of one read.
 var (
-	readOrigin  = cluster.ReadOrigin
-	listContext = func() (context.Context, context.CancelFunc) {
+	readOrigin    = cluster.ReadOrigin
+	readDedicated = cluster.ReadDedicatedFiles
+	listContext   = func() (context.Context, context.CancelFunc) {
 		return context.WithTimeout(context.Background(), listTimeout)
 	}
 )
@@ -56,7 +60,7 @@ func listClustersCmd(seq int, b cluster.Backend) tea.Cmd {
 		if err != nil {
 			return ClustersListedMsg{Seq: seq, Err: err}
 		}
-		home, _ := os.UserHomeDir()
+		home, homeErr := os.UserHomeDir()
 		rows := make([]ClusterRow, len(found))
 		for i, c := range found {
 			if err := ctx.Err(); err != nil {
@@ -65,6 +69,32 @@ func listClustersCmd(seq int, b cluster.Backend) tea.Cmd {
 			origin, path := readOrigin(home, c.Ref)
 			rows[i] = ClusterRow{Cluster: c, Origin: origin, Kubeconfig: path}
 		}
-		return ClustersListedMsg{Seq: seq, Rows: rows}
+		return ClustersListedMsg{Seq: seq, Rows: rows, Dedicated: dedicatedOrNil(home, homeErr)}
 	}
+}
+
+// dedicatedOrNil reads the dedicated kubeconfigs for a list that succeeded. A home directory that cannot
+// be found or a directory that cannot be read leaves the answer nil and is logged, never shown: the engine
+// decides at Create. The log holds a fixed word for the operation and the errno, never the text of the
+// error: a *fs.PathError carries the path, so the home of the user and their name.
+func dedicatedOrNil(home string, homeErr error) map[string]cluster.DedicatedFile {
+	if homeErr != nil {
+		return nil
+	}
+	found, err := readDedicated(home)
+	if err != nil {
+		log.Printf("ERROR [ui/clusters] dedicated kubeconfigs: %s", errnoText(err))
+		return nil
+	}
+	return found
+}
+
+// errnoText is the errno of an error of the file system (`permission denied`) and nothing else, or
+// `unreadable` for an error that carries none.
+func errnoText(err error) string {
+	var errno syscall.Errno
+	if errors.As(err, &errno) {
+		return errno.Error()
+	}
+	return "unreadable"
 }
