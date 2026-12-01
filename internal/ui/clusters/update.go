@@ -51,6 +51,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case components.TypedConfirmModalYesMsg:
 		return m.handleDeleteConfirmed(msg)
 
+	case components.TypedConfirmModalNoMsg:
+		return m.handleDeleteCancelled()
+
 	case KubeconfigExportCopiedMsg:
 		return m.handleExportCopied(msg)
 
@@ -65,6 +68,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	m.footer.Handle(msg)
+	if m.deleteModal != nil { // the blink of the cursor of the field of the confirmation
+		return m.toDeleteModal(msg)
+	}
 	if m.form != nil { // the blink of the cursor of the Name input
 		var cmd tea.Cmd
 		m.form.name, cmd = m.form.name.Update(msg)
@@ -160,9 +166,13 @@ func (m Model) handleFrameMsg(msg jobs.FrameMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// handlePaste hands pasted text to the filter while it has the keyboard; with no field focused a paste
+// handlePaste hands pasted text to the confirmation of a deletion, the creation form or the filter while
+// one has the keyboard; with no field focused a paste
 // is dropped, never read as keys (Rule 111).
 func (m Model) handlePaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
+	if m.deleteModal != nil {
+		return m.toDeleteModal(msg)
+	}
 	if m.form != nil {
 		return m.handleFormPaste(msg)
 	}
@@ -172,12 +182,15 @@ func (m Model) handlePaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// handleKeyMsg routes a key. The creation form comes first, then the filter (Rule 136): while either has
-// the keyboard, every key is text. Any other key is a key of the user, so it reads the failure of a
-// creation (R18) when status() showed it. `N` opens the creation form, or says why it cannot (Rule 130); `D` is greyed
-// for now and says why (OC-65 gives it its action); `Y` copies the KUBECONFIG export (OC-66). → and ← (or esc) go down into the nodes of a
-// cluster and back.
+// handleKeyMsg routes a key. The confirmation of a deletion comes first, then the creation form, then the
+// filter (Rule 136): while one of them has the keyboard, every key is text. Any other key is a key of the
+// user, so it reads the failure of an operation (R18) when status() showed it. `N` opens the creation form,
+// or says why it cannot (Rule 130); `D` opens the confirmation of a deletion, or says why it cannot; `Y`
+// copies the KUBECONFIG export (OC-66). → and ← (or esc) go down into the nodes of a cluster and back.
 func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	if m.deleteModal != nil {
+		return m.toDeleteModal(msg)
+	}
 	if m.form != nil {
 		return m.handleFormKey(msg)
 	}
@@ -193,7 +206,7 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m.openCreateForm()
 	case keymap.Delete:
-		return m.refuse(a.Delete)
+		return m.openDeleteModal()
 	case keymap.Copy:
 		return m.copyExport()
 	case "right":
@@ -251,9 +264,11 @@ func (m *Model) filterBar() *components.FilterBar {
 	return m.table.FilterBar()
 }
 
-// InEditMode tells the router the creation form or the filter has the keyboard (app.FormView): a letter
+// InEditMode tells the router the confirmation of a deletion, the creation form or the filter has the keyboard (app.FormView): a letter
 // is text there, and ? and q are not keys of the router.
-func (m Model) InEditMode() bool { return m.form != nil || m.filterBar().InEditMode() }
+func (m Model) InEditMode() bool {
+	return m.deleteModal != nil || m.form != nil || m.filterBar().InEditMode()
+}
 
 // resize lays both tables out, the nodes' too while they are closed, so opening a cluster never shows
 // a table sized for another window. The footer's lines are asked of the router by GetFooterHeight, so
@@ -262,6 +277,9 @@ func (m *Model) resize(width, height int) {
 	m.width, m.height = width, height
 	m.table.Resize(width, max(height-1, 1))
 	m.nodeTable.Resize(width, max(height-1, 1))
+	if m.deleteModal != nil {
+		m.deleteModal.SetSize(m.usableWidth(), height)
+	}
 	if m.form != nil {
 		m.form.resize(width, height)
 	}

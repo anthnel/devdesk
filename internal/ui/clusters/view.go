@@ -63,6 +63,9 @@ func (m Model) GetHeaderInfo(_ string) []shortcut.HeaderInfo {
 // GetShortcuts returns the header's shortcut column (Rules 130, 137, 138). The list is the same in
 // every state and at both levels; only the greying changes.
 func (m Model) GetShortcuts() shortcut.Shortcuts {
+	if m.deleteModal != nil {
+		return m.deleteModalShortcuts()
+	}
 	if m.form != nil {
 		return m.formShortcuts()
 	}
@@ -83,8 +86,8 @@ func (m Model) GetShortcuts() shortcut.Shortcuts {
 // GetFooterHeight budgets the footer (Rules 124, 136): the blank line, the message line, the filter bar
 // of the level when it is visible, and the breadcrumb inside a cluster (Rule 123).
 func (m Model) GetFooterHeight() int {
-	if m.form != nil {
-		return 2 // the blank line and the message: the form is the whole viewport
+	if m.form != nil || m.deleteModal != nil {
+		return 2 // the blank line and the message: the form is the whole viewport, the modal sits over the table
 	}
 	height := 2 + m.filterBar().ExtraHeight()
 	if m.level == levelNodes {
@@ -98,6 +101,9 @@ func (m Model) GetFooterHeight() int {
 func (m Model) RenderFooter(width int) string {
 	if m.form != nil {
 		return theme.EmptyLineBg(width) + "\n" + m.footer.View(width, m.formStatus())
+	}
+	if m.deleteModal != nil { // no breadcrumb and no filter bar under the confirmation: the footer is two lines
+		return theme.EmptyLineBg(width) + "\n" + m.footer.View(width, m.status())
 	}
 	var parts []string
 	if m.level == levelNodes {
@@ -195,9 +201,12 @@ func (m Model) rowLine() string {
 // View is the Bubble Tea v2 face of Render: the content only.
 func (m Model) View() tea.View { return tea.NewView(m.Render()) }
 
-// Render renders the table of the level, always (Rule 139): loading, a verdict that blocks, an engine
+// Render renders the table of the level, always (Rule 139), or the confirmation of a deletion in its place: loading, a verdict that blocks, an engine
 // that is down and a filter with no match are the footer's and the header's to say, never the body's.
 func (m Model) Render() string {
+	if m.deleteModal != nil {
+		return m.renderDeleteModal()
+	}
 	if m.form != nil {
 		return m.form.view()
 	}

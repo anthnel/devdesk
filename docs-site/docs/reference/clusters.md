@@ -69,7 +69,7 @@ change the container engine in the configuration.
 
 Open it with `:clusters` or `:k8s` (there is no `:kind` command: it is an unknown command). It lists the local
 Kubernetes clusters the tool knows on the container engine in use, whether DevDesk created them or not. For now the
-view lists and creates, and `Y` copies the `export KUBECONFIG` line of a cluster; deleting a cluster is not available yet. Press `→` on a cluster to see its nodes (below), `esc` or `←` to go back.
+view lists, creates and deletes clusters, and `Y` copies the `export KUBECONFIG` line of a cluster. Press `→` on a cluster to see its nodes (below), `esc` or `←` to go back.
 
 | Column | Meaning |
 |---|---|
@@ -104,7 +104,7 @@ back to the list and says so.
 The list is read when the view opens and on `ctrl+r` (ignored while a read is under way), which also detects the tool again: it is never read on a timer, so a
 cluster stopped from another view still shows as running until the next read. `N` creates a cluster (next section). `Y` copies `export KUBECONFIG='<path>'`, the path of the kubeconfig DevDesk wrote for the selected cluster, quoted for a POSIX shell: only that line, never the
 content of the file, which DevDesk does not open. It is greyed when no cluster is selected or when DevDesk has no kubeconfig for it, and a path that
-could not be pasted safely (a new line, a control character) is refused. `D` (delete) is shown greyed; pressing a greyed key says why in the footer. When the container engine is
+could not be pasted safely (a new line, a control character) is refused. `D` deletes the selected cluster (see [Deleting a cluster](#deleting-a-cluster)); a greyed key says why in the footer when it is pressed. When the container engine is
 missing, stopped or refusing access, the table is empty and the footer shows the same sentence as the Containers view.
 
 ## Creating a cluster
@@ -194,3 +194,58 @@ After a failure the list is read again, since a failed creation can leave nodes 
 | `Cluster 'dev' is not listed, but a kubeconfig of that name is still on this machine — DevDesk left it as it was; choose another name` | A file `~/.kube/devdesk-<name>.yaml` holds more than an emptied kubeconfig. Move it yourself or use another name |
 | `A port the cluster needs is already in use` | Another process holds a port the profile publishes. Change the port in the profile, or stop the process |
 | `The cluster did not become ready in time; it was left in place` | Wait and press `ctrl+r`, or choose another name |
+
+## Deleting a cluster
+
+Select a cluster in the Clusters view and press `D`. A confirmation opens over the table. It names the cluster, says what is destroyed and asks you to type the
+name of the cluster again. Nothing is deleted until you have typed the name exactly and pressed `enter` twice: no single key deletes a cluster.
+
+```
+Delete cluster 'dev'?
+
+Its 3 nodes, the workloads they run and their data are destroyed.
+Stopping a cluster is not available yet: deleting it is the only way to free its resources.
+~/.kube/devdesk-dev.yaml is deleted too. ~/.kube/config is not changed.
+
+● Cluster name › dev
+󰗠 The cluster name matches — press enter to go to Delete
+Delete  Cancel
+```
+
+- **Type the name.** The cursor starts in the field. The `Delete` button stays off until what you typed is the name, letter for letter: the same case and no space around it.
+  A pasted name is trimmed at its edges.
+- **The line above the buttons** tells you where you are: `Type the cluster name exactly to enable Delete` while the name is empty or still incomplete,
+  `The cluster name does not match` when it is wrong, `The cluster name does not match — check the case` when only the case differs,
+  `The cluster name does not match — remove the spaces around it` when the name is right but spaces surround it, and `The cluster name matches — press enter to go to Delete`
+  when it is right. These messages are in words, so you do not depend on the colour.
+- **The keys.** `enter` in the field moves to `Delete` when the name matches (it does nothing otherwise); `enter` on `Delete` deletes. `down` goes to the next button that is on,
+  and from a wrong name it goes to `Cancel`. `left` and `right` move between the buttons. `esc` cancels from anywhere, and so does `enter` on `Cancel`. Every letter is text while the confirmation
+  is open, so `q`, `?` and `D` type into the field.
+- **Default.** Nothing is deleted by default: you have to type the name, move to `Delete` and press `enter`. Cancelling creates nothing and changes nothing.
+
+### What is destroyed, and what stays
+
+- The nodes of the cluster, the workloads they run and their data are destroyed. A partial cluster, one with only some nodes running, is deleted like a complete one; so is a stopped one.
+- The kubeconfig DevDesk keeps for the cluster, `~/.kube/devdesk-<name>.yaml`, is deleted with it.
+- `~/.kube/config` is not changed. DevDesk never reads it: an entry of the cluster that you added to it yourself stays, and you remove it yourself.
+- The network the cluster tool shares between its clusters and the node image stay on the container engine.
+- DevDesk cannot stop a cluster and keep it yet: deleting it is the way to free its resources.
+
+A cluster that DevDesk did not create, whose Origin column says `other`, can be deleted too: the confirmation says `This cluster was not created by DevDesk — check that it is yours.` Check the name before you type it.
+On a container engine several people share, the tool lists the clusters of all of them, and DevDesk cannot tell whose it is.
+
+### While it runs
+
+The deletion goes to the background, in the same queue as the creations: only one cluster operation runs at a time, and the footer says `Waiting to delete cluster 'dev' — another cluster operation runs first`
+while it waits, then `Deleting cluster 'dev' — 4s · runs in the background, see :jobs`. `:jobs` lists it as `delete`. A deletion that is still waiting can be stopped from `:jobs` with `K`;
+a deletion that has started cannot be stopped. While a cluster is being created or deleted, `D` on it is greyed and says why; another cluster's operation does not stop you from asking.
+When it ends the footer says `Deleted cluster 'dev'` and the list is read again: the row is gone and the cursor stays next to it.
+
+### Troubleshooting
+
+| You see | What to do |
+|---|---|
+| `D` is greyed | Read the reason in the footer when you press it: no cluster selected, inside a cluster (press `esc` first), the cluster is being created or deleted, or the tool cannot be used on this machine |
+| `Failed to delete cluster 'dev' — Not fully deleted in time; delete it again` | The deletion took more than 2 minutes and was stopped; nodes may be left, and the list is read again 30 seconds later. Press `D` on the row that is left and confirm again: the cluster tool finishes what is left, and deleting again is safe |
+| `Failed to delete cluster 'dev' — The kubeconfig of cluster 'dev' is not private to you — DevDesk left it as it was` | The kubeconfig or the folder it is in can be changed by someone else, so DevDesk did not touch it and did not start the tool. Fix the permissions of `~/.kube` and of the file, then delete again |
+| `Failed to delete cluster 'dev' — The cluster operation failed — check logs` | The cause is in the log. Press `ctrl+r`, and delete again if the cluster is still listed |
