@@ -13,7 +13,7 @@ import (
 const (
 	reasonNoCluster    = "No cluster selected"
 	reasonDeleteNotYet = "Deleting a cluster is not available yet"
-	reasonCopyNotYet   = "Copying the KUBECONFIG export is not available yet"
+	reasonNoKubeconfig = "DevDesk has no kubeconfig for this cluster"
 
 	// reasonDetecting is what `N` says before the router has answered: creating needs the backend
 	// and the capabilities of that answer, so until it comes there is nothing to create with. It
@@ -47,7 +47,7 @@ func (m Model) availability() availability {
 	return availability{
 		Create: m.createAvailability(),
 		Delete: m.rowAvailability(reasonDeleteNotYet),
-		Copy:   m.rowAvailability(reasonCopyNotYet),
+		Copy:   m.copyAvailability(),
 		Open:   m.openAvailability(),
 		Close:  m.closeAvailability(),
 	}
@@ -94,7 +94,7 @@ func (m Model) createAvailability() shortcut.Availability {
 }
 
 // rowAvailability is the greying of a key that acts on the selected cluster: not inside one, then a row,
-// then the reason the action is not there yet (OC-65 and OC-66 replace it).
+// then the reason the action is not there yet (OC-65 replaces it for `D`).
 func (m Model) rowAvailability(notYet string) shortcut.Availability {
 	if m.level == levelNodes {
 		return shortcut.Unavailable(reasonGoBack)
@@ -103,6 +103,23 @@ func (m Model) rowAvailability(notYet string) shortcut.Availability {
 		return shortcut.Unavailable(reasonNoCluster)
 	}
 	return shortcut.Unavailable(notYet)
+}
+
+// copyAvailability is the one computation of `Y`, read by the header and by the handler: not inside a
+// cluster, then a row, then a dedicated kubeconfig. The last reads the Origin the list found; it does no
+// file I/O of its own. An origin that could not be read (a dash) is not a no, so `Y` acts there.
+func (m Model) copyAvailability() shortcut.Availability {
+	if m.level == levelNodes {
+		return shortcut.Unavailable(reasonGoBack)
+	}
+	row, ok := m.table.Selected()
+	switch {
+	case !ok:
+		return shortcut.Unavailable(reasonNoCluster)
+	case row.Origin == cluster.OriginOther:
+		return shortcut.Unavailable(reasonNoKubeconfig)
+	}
+	return shortcut.Availability{}
 }
 
 // refuse says why a key does nothing, at level Warn, and starts nothing: a refusal is never silent.

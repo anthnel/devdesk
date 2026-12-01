@@ -45,6 +45,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case clustersRelistMsg:
 		return m.handleRelist(msg)
 
+	case KubeconfigExportCopiedMsg:
+		return m.handleExportCopied(msg)
+
 	case jobs.FrameMsg:
 		return m.handleFrameMsg(msg)
 
@@ -165,8 +168,8 @@ func (m Model) handlePaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 
 // handleKeyMsg routes a key. The creation form comes first, then the filter (Rule 136): while either has
 // the keyboard, every key is text. Any other key is a key of the user, so it reads the failure of a
-// creation (R18) when status() showed it. `N` opens the creation form, or says why it cannot (Rule 130); `D` and `Y` are greyed
-// for now and say why; OC-65 and OC-66 give each its action. → and ← (or esc) go down into the nodes of a
+// creation (R18) when status() showed it. `N` opens the creation form, or says why it cannot (Rule 130); `D` is greyed
+// for now and says why (OC-65 gives it its action); `Y` copies the KUBECONFIG export (OC-66). → and ← (or esc) go down into the nodes of a
 // cluster and back.
 func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.form != nil {
@@ -186,7 +189,7 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case keymap.Delete:
 		return m.refuse(a.Delete)
 	case keymap.Copy:
-		return m.refuse(a.Copy)
+		return m.copyExport()
 	case "right":
 		return m.openNodes()
 	case "left", "esc":

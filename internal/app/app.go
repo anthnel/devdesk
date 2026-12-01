@@ -759,6 +759,11 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case clusters.ProfileChecksMsg:
 		return a.routeAnswer(command.ViewClusters, msg)
 
+	// The write of `Y` to the clipboard (OC-66) happens in a Cmd, so its answer can land after the user
+	// left: the view says it whether it is on screen or not, as a success line is set off screen.
+	case clusters.KubeconfigExportCopiedMsg:
+		return a.routeAnswer(command.ViewClusters, msg)
+
 	case ociresources.ImageScanStartingMsg:
 		return a.routeWork(command.ViewOCIResources, msg)
 
