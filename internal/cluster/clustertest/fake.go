@@ -32,6 +32,9 @@ type Fake struct {
 	// HoldCreate, when non-nil, makes Create wait after it recorded the request, for a receive on the
 	// channel or for its context to end: a test holds a creation to prove the cluster lane.
 	HoldCreate chan struct{}
+	// HoldDelete, when non-nil, makes Delete wait after it recorded the call, for a receive on the
+	// channel or for its context to end: a test holds a deletion to prove the cluster lane (OC-65a).
+	HoldDelete chan struct{}
 
 	mu       sync.Mutex
 	clusters []cluster.Cluster
@@ -259,6 +262,14 @@ func (f *Fake) Delete(ctx context.Context, name cluster.Name, kubeconfig string)
 	f.clusters = slices.DeleteFunc(f.clusters, func(c cluster.Cluster) bool { return c.Name == name.String() })
 	return nil
 }
+
+// DeleteCalls returns how many times Delete was called, refused and cancelled calls included, counted on
+// entry. It is outside the journal of Calls, like CreateCalls. Compile stub of the test-first step.
+func (f *Fake) DeleteCalls() int { return 0 }
+
+// DeleteStarted receives the name of each deletion when Delete starts, after the call is recorded.
+// Compile stub of the test-first step.
+func (f *Fake) DeleteStarted() <-chan cluster.Name { return make(chan cluster.Name) }
 
 // NodeLabelKeys returns the one label key the fake reads.
 func (f *Fake) NodeLabelKeys() []string { return []string{NodeLabel} }
