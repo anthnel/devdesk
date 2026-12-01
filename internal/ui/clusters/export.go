@@ -2,6 +2,7 @@ package clusters
 
 import (
 	"log"
+	"os"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -36,11 +37,18 @@ type KubeconfigExportCopiedMsg struct {
 }
 
 // exportLine is the line `Y` copies for a dedicated kubeconfig path, quoted for a POSIX shell; false when
-// the path holds a character that must never be pasted into a terminal: a control character (a new line
-// would run the next command on paste), a format or line-separator character (a bidirectional mark
-// reorders what the user reads), or bytes that are not UTF-8.
+// the path cannot be pasted into a terminal as one plain line:
+//   - a control character (a new line would run the next command on paste), a format or line-separator
+//     character (a bidirectional mark reorders what the user reads), or bytes that are not UTF-8;
+//   - os.PathListSeparator: KUBECONFIG is a list, kubectl splits it on that separator, so the path would
+//     become two entries and the second one would be read relative to the working directory;
+//   - a backslash: fish reads \' and \\ between apostrophes, so the POSIX quoting no longer protects the
+//     path there (an apostrophe closed with a backslash would end the string early).
 func exportLine(path string) (string, bool) {
 	if path == "" || !utf8.ValidString(path) {
+		return "", false
+	}
+	if strings.ContainsRune(path, os.PathListSeparator) || strings.ContainsRune(path, '\\') {
 		return "", false
 	}
 	for _, r := range path {
