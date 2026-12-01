@@ -95,12 +95,15 @@ func (b *deletionBench) ask(name string) {
 	}
 }
 
-// typeName types the name, one key at a time.
+// typeName types the name, one key at a time, each key delivered to the router in order, and lets the traffic
+// settle once at the end: a letter typed in the confirmation starts nothing but the cursor blink, which
+// settle drops, so a settle per letter only waited its quiet time (120 ms) once per letter.
 func (b *deletionBench) typeName(name string) {
 	b.t().Helper()
 	for _, r := range name {
-		b.p.key(string(r))
+		b.p.run(feedKey(b.t(), b.a, testutil.Key(string(r))))
 	}
+	b.p.settle()
 }
 
 // confirm types the name again and answers with enter twice.
