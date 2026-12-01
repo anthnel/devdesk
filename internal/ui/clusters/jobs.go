@@ -48,9 +48,59 @@ func (m Model) handleJobsChanged(msg jobs.ChangedMsg) (tea.Model, tea.Cmd) {
 		m.failuresSeen = jobs.LatestFailureSeq(msg.Failures)
 		m.jobsFed = true
 	}
+	m.releaseVanishedNames()
 	m.refreshActivity()
 	m.refreshForm()
 	return m, nil
+}
+
+// heldName is a name held for one kind of operation of this view.
+type heldName struct {
+	kind jobs.Kind
+	name string
+}
+
+// releaseVanishedNames frees the name of an operation this view started that the registry showed (queued or
+// running) and no longer holds, when no outcome message came. That is a run the router abandoned: the lane was
+// granted, then the run was cancelled from `:jobs` before the router handled its start, so nothing was created
+// or deleted and no ClusterCreatedMsg or ClusterDeletedMsg exists to free the name. A name the registry has not
+// shown yet is never freed: the confirmation holds it one message before the registry hears of the run, and an
+// earlier run of the same name that ended is not this one. Update only.
+func (m *Model) releaseVanishedNames() {
+	m.inFlight = m.sweepNames(m.inFlight, jobs.KindProvision)
+	m.deleting = m.sweepNames(m.deleting, jobs.KindDelete)
+}
+
+// sweepNames returns held without the names of kind that the registry showed and no longer holds, and
+// records the ones it shows now. The maps are copied on write, as a Model is copied by value.
+func (m *Model) sweepNames(held map[string]bool, kind jobs.Kind) map[string]bool {
+	for name := range held {
+		key := heldName{kind: kind, name: name}
+		switch {
+		case m.holds(kind, name):
+			if !m.shown[key] {
+				m.shown = withKey(m.shown, key, true)
+			}
+		case m.shown[key]:
+			held = withKey(held, name, false)
+			m.shown = withKey(m.shown, key, false)
+		}
+	}
+	return held
+}
+
+// withKey returns a copy of set with key present or absent.
+func withKey[K comparable](set map[K]bool, key K, present bool) map[K]bool {
+	out := maps.Clone(set)
+	if out == nil {
+		out = map[K]bool{}
+	}
+	if present {
+		out[key] = true
+	} else {
+		delete(out, key)
+	}
+	return out
 }
 
 // refreshActivity gives each row the state the first column shows (Rule 125): a creation of its
@@ -215,9 +265,9 @@ func (m *Model) acknowledgeShownFailure() {
 // may leave a cluster behind, and again later when nodes may still appear.
 func (m Model) handleCreated(msg ClusterCreatedMsg) (tea.Model, tea.Cmd) {
 	if m.inFlight[msg.Name.String()] {
-		m.inFlight = maps.Clone(m.inFlight)
-		delete(m.inFlight, msg.Name.String())
+		m.inFlight = withKey(m.inFlight, msg.Name.String(), false)
 	}
+	m.shown = withKey(m.shown, heldName{kind: jobs.KindProvision, name: msg.Name.String()}, false)
 	if isCancelled(msg.Err) || msg.Context != m.jobsContext {
 		return m, nil
 	}
@@ -258,9 +308,9 @@ func isCancelled(err error) bool { return err != nil && errors.Is(err, context.C
 func (m Model) handleDeleted(msg ClusterDeletedMsg) (tea.Model, tea.Cmd) {
 	name := msg.Name.String()
 	if m.deleting[name] {
-		m.deleting = maps.Clone(m.deleting)
-		delete(m.deleting, name)
+		m.deleting = withKey(m.deleting, name, false)
 	}
+	m.shown = withKey(m.shown, heldName{kind: jobs.KindDelete, name: name}, false)
 	if isCancelled(msg.Err) || msg.Context != m.jobsContext {
 		return m, nil
 	}
@@ -271,5 +321,6 @@ func (m Model) handleDeleted(msg ClusterDeletedMsg) (tea.Model, tea.Cmd) {
 		log.Printf("ERROR [ui/clusters] delete %s: %s", msg.Name, cluster.LogText(msg.Err))
 		notice = m.footer.Error(components.FailureEvent(jobs.KindDelete, msg.Name.JobDisplay(), cluster.UserMessage(msg.Err)))
 	}
-	return m, tea.Batch(notice, m.startList())
+	read := m.startList()
+	return m, tea.Batch(notice, read)
 }

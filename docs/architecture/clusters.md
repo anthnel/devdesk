@@ -433,6 +433,13 @@ from it, with no timer:
 **One creation per name.** `startCreation` refuses a name already queued or running, decided in the same `Update` (`Model.inFlight`, copied on write,
 freed by the outcome) and from the registry copy for every context (`beingCreated`): no `StartMsg`, a Warn `Cluster 'dev' is already being created`.
 
+**An abandoned run frees its name (`releaseVanishedNames`).** A run cancelled from `:jobs` after the lane was granted and before the router handled
+its start message is abandoned (`Abandon()`): nothing is created and no `ClusterCreatedMsg` or `ClusterDeletedMsg` exists to free the name. Each
+`jobs.ChangedMsg` therefore records, in `Model.shown` (copied on write, set in `Update` only), the held names (`inFlight`, `deleting`) the registry has
+shown queued or running; a held name that was shown and is no longer held by the registry is freed, for creations and deletions alike. A name the
+registry has not shown yet is never freed (the confirmation holds it one message before the registry hears of the run, and an earlier run of the same
+name that ended is not this one); the outcome message still frees it and clears its `shown` entry.
+
 **The bilan (`handleCreated`).** A cancellation says nothing. A success is an Info `Cluster 'dev' is ready — Y copies the KUBECONFIG export` (the hint is true: the list read after the creation finds the file the tool wrote) and
 the cursor goes onto the cluster when the list comes back (`selectAfterList`, once, armed only when the read really goes out). A failure is the Error
 `components.FailureEvent(KindProvision, 'cluster 'dev'', cluster.UserMessage(err))` (`Failed to provision cluster 'dev' — A port the cluster
