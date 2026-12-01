@@ -1,0 +1,46 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "611d16eb5c7a",
+  "strategy": "manual-commit",
+  "branch": "feat/oci-65b-delete-gesture",
+  "checkpoints_count": 2,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/61/1d16eb5c7a/0/metadata.json",
+      "transcript": "/61/1d16eb5c7a/0/full.jsonl",
+      "compact_transcript": "/61/1d16eb5c7a/0/transcript.jsonl",
+      "content_hash": "/61/1d16eb5c7a/0/content_hash.txt",
+      "prompt": "/61/1d16eb5c7a/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 2,
+    "cache_creation_tokens": 6224,
+    "cache_read_tokens": 441580,
+    "output_tokens": 1575,
+    "api_call_count": 1,
+    "subagent_tokens": {
+      "input_tokens": 120,
+      "cache_creation_tokens": 314083,
+      "cache_read_tokens": 15123497,
+      "output_tokens": 66558,
+      "api_call_count": 59
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 434,
+    "layers": {
+      "betterleaks": 137,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 160,
+      "credentialed_uri": 38,
+      "entropy": 76,
+      "key_context": 61,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
