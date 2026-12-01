@@ -69,7 +69,7 @@ change the container engine in the configuration.
 
 Open it with `:clusters` or `:k8s` (there is no `:kind` command: it is an unknown command). It lists the local
 Kubernetes clusters the tool knows on the container engine in use, whether DevDesk created them or not. For now the
-view lists and creates; deleting a cluster is not available yet. Press `→` on a cluster to see its nodes (below), `esc` or `←` to go back.
+view lists and creates, and `Y` copies the `export KUBECONFIG` line of a cluster; deleting a cluster is not available yet. Press `→` on a cluster to see its nodes (below), `esc` or `←` to go back.
 
 | Column | Meaning |
 |---|---|
@@ -102,8 +102,9 @@ to go back to the list first: they act on a cluster. If a new read finds that th
 back to the list and says so.
 
 The list is read when the view opens and on `ctrl+r` (ignored while a read is under way), which also detects the tool again: it is never read on a timer, so a
-cluster stopped from another view still shows as running until the next read. `N` creates a cluster (next section). The keys `D` (delete) and `Y`
-(copy the `export KUBECONFIG` line) are shown greyed; pressing one says why in the footer. When the container engine is
+cluster stopped from another view still shows as running until the next read. `N` creates a cluster (next section). `Y` copies `export KUBECONFIG='<path>'`, the path of the kubeconfig DevDesk wrote for the selected cluster, quoted for a POSIX shell: only that line, never the
+content of the file, which DevDesk does not open. It is greyed when no cluster is selected or when DevDesk has no kubeconfig for it, and a path that
+could not be pasted safely (a new line, a control character) is refused. `D` (delete) is shown greyed; pressing a greyed key says why in the footer. When the container engine is
 missing, stopped or refusing access, the table is empty and the footer shows the same sentence as the Containers view.
 
 ## Creating a cluster
@@ -175,7 +176,7 @@ covers the node image when it has to be pulled, up to 15 minutes in all; the too
 
 ### The result
 
-- **Success**: `Cluster 'dev' is ready`, and the cursor goes onto the new cluster once the list has been read again.
+- **Success**: `Cluster 'dev' is ready — Y copies the KUBECONFIG export`, and the cursor goes onto the new cluster once the list has been read again.
 - **Failure**: `Failed to provision cluster 'dev' — <reason>`. The reason is one fixed sentence, for example `A port the cluster needs is already in use`.
   The footer message lasts a few seconds, then DevDesk says it again in the footer until you press a key, so you do not miss it when you were in another view.
   The details are in the log.

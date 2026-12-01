@@ -40,8 +40,8 @@ func TestASuccessSaysTheClusterIsReadyAndReadsTheList(t *testing.T) {
 
 	m, cmd := step(t, m, ClusterCreatedMsg{Name: mustParse("dev")})
 
-	// OC-66 (Y copies the export) is not merged: the sentence does not promise a key that is greyed.
-	if got, want := m.footer.Text(), "Cluster 'dev' is ready"; got != want {
+	// OC-66: Y copies the export of the kubeconfig the tool wrote, and the sentence names the key.
+	if got, want := m.footer.Text(), "Cluster 'dev' is ready — Y copies the KUBECONFIG export"; got != want {
 		t.Errorf("footer = %q, want %q", got, want)
 	}
 	if m.footer.Level() != components.LevelInfo {

@@ -98,6 +98,33 @@ decided together and fixed in one pass; see [§1.2](#12-the-five-parked-defects)
 
 ### 1.1 Fixed
 
+**D194 — Lot 5 (OC-58 to OC-86): local Kubernetes clusters are run by a hidden backend behind a neutral interface, one operation at a time, each with its own kubeconfig; the dedicated kubeconfig is the declared exception to "no secret in a file DevDesk owns" (DEVDESK-884, OC-66 criterion 7). Proposed (architect, 2026-11-30); to be accepted by the user.**
+
+- Status: Proposed. Deciders: user (vocabulary), architect, orchestrator.
+- Related: OC-58 (`docs/measurements/2026-11-30-cluster-kind.md`), OC-59a, OC-60a, OC-59b1, OC-59b2, OC-59b3, OC-62, OC-63a, OC-66 (DEVDESK-884); D25 (the tool is never named), D17 (any cluster can be deleted), D14, D39.
+
+**Context.** DevDesk creates, lists and deletes local Kubernetes clusters, several named ones at a time, on Docker or rootless Podman. One tool runs them today; the user decided that no text DevDesk writes names the tool. Measured facts that constrain the design (OC-58): a node is named `<name>-control-plane` and a host name is at most 63 bytes, so the name limit is 49 (40 with several control planes); two first creations at once on rootless Podman lose a race on the shared network, so creations are serialized; the tool writes a new kubeconfig `0600` but keeps the mode of an existing file, and its `delete` leaves a 28-byte file; a killed creation leaves a running node and no kubeconfig.
+
+**Decision.**
+1. **Configuration**: a `kubernetes:` section (`backend:`, `profiles:`) with neutral fields only; no migration; loading never fails on it, and `Validate()` reports each fault with its field.
+2. **Interface**: `internal/cluster.Backend` and neutral types; one package per backend (`internal/kind`), bound by `cluster.Provide` and opened by the router with `cluster.Open`. Views and the router never import a backend.
+3. **Vocabulary**: the tool's name is data only (binary path, version, image reference, the written `backend:` value, logs). Guard G10 fails on the word in user-facing string literals. A backend's errors are `*cluster.Error` with a fixed `Error()` and a fixed `UserMessage()` per class; the tool's words reach `LogText()` only.
+4. **Names**: a created cluster's name is at most 49 characters and matches a strict pattern; a backend may lower the limit per profile (`NameLimiter`).
+5. **One cluster operation at a time**: creations and deletions go through a process-wide FIFO lane (`cluster.Lane`), shown as queued in `:jobs`. Listing is never serialized.
+6. **Dedicated kubeconfig, and its declared exception.** Each cluster has `~/.kube/devdesk-<name>.yaml`, the only path a backend accepts (`cluster.CheckKubeconfig`); `~/.kube/config` is never passed to the tool. The tool writes the file into a directory DevDesk created `0700` when missing, after checking that the directory and its ancestors cannot be changed by another user (StrictModes rule); the file is then made `0600` through its descriptor. This is an exception to the rule "no secret DevDesk holds is written to a file DevDesk owns": DevDesk does not own the file, never opens, reads, logs, caches, displays or copies its content (existence is judged by `Lstat`; `Y` copies only `export KUBECONFIG='<path>'`), and removes it with the cluster (a residue of at most 64 bytes is replaced by a creation; a larger file is refused as a taken name). The exception is written in `docs/architecture/configuration.md` ("The dedicated kubeconfig") and `.claude/CLAUDE.md`.
+7. **Merging into `~/.kube/config`** is a separate, confirmed action (OC-67, not built), under a context named after the cluster. Nothing is merged implicitly, and a deletion never cleans merged entries.
+8. **Cancellation** kills the tool through its context only (guard G6); the backend never compensates on its own, the orchestration does (OC-64).
+
+**Alternatives considered.**
+- A section and views named after the tool: binds the configuration, the commands and every text to one tool. Rejected by the user's vocabulary decision.
+- Tool-native profiles as the main format: DevDesk could no longer check addresses, mounts and images before a run. Kept as an escape hatch only (OC-60c, Could).
+- Writing every cluster into `~/.kube/config`, or keeping kubeconfigs under `~/.devdesk/`: the first changes the user's default context and makes deletion edit a shared file; the second puts a secret in a DevDesk-owned file and hides it from the user's tools.
+
+**Consequences.**
+- Positive: a second backend is one package and one line in `main.go`; every view and test runs against `clustertest.Fake`; the user's own kubeconfig is safe by construction.
+- Negative, accepted: the strictest name rule of all linked backends applies to all; the tool's shared network and the node image remain after the last deletion; a cluster whose kubeconfig check fails after creation is left for deletion from the view; a same-user process can replace the dedicated file in the window between a check and the tool.
+- To watch: a tool version whose step or error texts change (the measured texts go stale); a third-party tool using the same dedicated file names.
+
 **D193 — DEVDESK-833 (OC-35): the health of a container is read from the `ps` Status text by a narrow rule, shown in an optional `Health` column and filtered by `u`; the footer ends its existing sentence with the state. Decided (orchestrator, 2026-11-29; the user can overrule).**
 
 1. **What is read** (`docker.ParseHealth`, `internal/docker/health.go`): after `TrimSpace`, a status starting with `Up ` whose last parenthesized group (opened after a space) is, in that exact case, `healthy`, `unhealthy`, `starting` or `health: starting` (Docker writes `(health: starting)`, Podman `(starting)`). Every other wording is `HealthNone` (`-`), without error. No `inspect`, no second call, `ps` template unchanged.

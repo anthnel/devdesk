@@ -94,10 +94,9 @@ func TestTheHelpListsTheKeysAndSaysWhatIsNotAvailableYet(t *testing.T) {
 		}
 	}
 	// OC-63a2: N creates, so its binding says what it opens (the form, in create_form_help_test.go).
-	for _, key := range []string{"D", "Y"} {
-		if !strings.Contains(strings.ToLower(bindings[key]), "not available yet") {
-			t.Errorf("the binding of %s is %q: it must say it is not available yet (criterion 6)", key, bindings[key])
-		}
+	// OC-66: Y acts, so its binding no longer says it is not available yet (export_test.go holds what it says).
+	if !strings.Contains(strings.ToLower(bindings["D"]), "not available yet") {
+		t.Errorf("the binding of D is %q: it must say it is not available yet (criterion 6)", bindings["D"])
 	}
 	if d := strings.ToLower(bindings["ctrl+r"]); !strings.Contains(d, "detect") || !strings.Contains(d, "list") {
 		t.Errorf("ctrl+r is %q, want it to say it detects the cluster tool again and reads the list", bindings["ctrl+r"])

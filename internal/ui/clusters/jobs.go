@@ -14,6 +14,7 @@ import (
 	"github.com/anthnel/devdesk/internal/cluster"
 	"github.com/anthnel/devdesk/internal/jobs"
 	"github.com/anthnel/devdesk/internal/ui/components"
+	"github.com/anthnel/devdesk/internal/ui/keymap"
 	"github.com/anthnel/devdesk/internal/ui/theme"
 )
 
@@ -201,7 +202,7 @@ func (m Model) handleCreated(msg ClusterCreatedMsg) (tea.Model, tea.Cmd) {
 	}
 	var notice, later tea.Cmd
 	if msg.Err == nil {
-		notice = m.footer.Info("Cluster '" + msg.Name.String() + "' is ready")
+		notice = m.footer.Info("Cluster '" + msg.Name.String() + "' is ready — " + keymap.Copy + " copies the KUBECONFIG export")
 	} else {
 		log.Printf("ERROR [ui/clusters] create %s: %s", msg.Name, cluster.LogText(msg.Err))
 		notice = m.footer.Error(components.FailureEvent(jobs.KindProvision, msg.Name.JobDisplay(), cluster.UserMessage(msg.Err)))

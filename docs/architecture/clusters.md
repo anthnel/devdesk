@@ -283,7 +283,7 @@ creates nothing and never calls `config.Save`.
 ## The Clusters view (OC-62, DEVDESK-879)
 
 `internal/ui/clusters`, opened by `:clusters` or `:k8s` (`command.ViewClusters`; no spelling is the name of the tool, `TestKindIsNotACommand`). OC-62a is
-the clusters level, OC-62b the nodes level (below), both read only; the export copy `Y` is OC-66, creation is OC-63a (the machinery is OC-63a1, below; the gesture is OC-63a2) and deletion OC-65.
+the clusters level, OC-62b the nodes level (below), both read only; the export copy `Y` is OC-66 ("The export copy", below), creation is OC-63a (the machinery is OC-63a1, below; the gesture is OC-63a2) and deletion OC-65.
 
 **The flow.** The view takes its backend ONLY from `shared.ClusterPrerequisitesMsg` (`State.Backend`), so it lists with the very backend
 whose tool was found, and it never calls `cluster.Open`. `Init` sends `shared.ClusterPrerequisitesRequestMsg{Refresh: false}` (the router
@@ -339,8 +339,8 @@ state), the log line being `ERROR [ui/clusters] list: <cluster.LogText(err)>`, n
 
 **The keys** (`availability`, one computation read by `GetShortcuts` and `handleKeyMsg`, Rule 130; the code spells `keymap.New`, `keymap.Delete`,
 `keymap.Copy`). `N`: `cluster.CreateAvailability(prereq, engineDown.Text())`, and while nothing blocks, greyed with
-`ReasonCreateNotOffered` (since OC-63a2 `N` opens the creation form instead, see "Creating a cluster: the form"; `ReasonCreateNotOffered` stays for a backend that does not offer `create`); before the router has answered with a backend, `N` says `reasonDetecting` (`The cluster tool is still being detected`), since the form will need the capabilities of that answer. `D` and `Y`: `No cluster selected` with no row, else
-`Deleting a cluster is not available yet` and `Copying the KUBECONFIG export is not available yet` (OC-65 and OC-66 replace them). A refusal is
+`ReasonCreateNotOffered` (since OC-63a2 `N` opens the creation form instead, see "Creating a cluster: the form"; `ReasonCreateNotOffered` stays for a backend that does not offer `create`); before the router has answered with a backend, `N` says `reasonDetecting` (`The cluster tool is still being detected`), since the form will need the capabilities of that answer. `D`: `No cluster selected` with no row, else
+`Deleting a cluster is not available yet` (OC-65 replaces it). `Y` has its own computation, `copyAvailability` (OC-66, below). A refusal is
 the reason at level Warn and starts nothing. `.` sorts, `/` filters, `ctrl+r` refreshes, `esc` says nothing at this level.
 
 **Tests.** `internal/ui/clusters` (the view on hand-made rows and on a `clustertest.Fake`), `internal/app/clusters_view_test.go` (through the router, with
@@ -433,13 +433,36 @@ from it, with no timer:
 **One creation per name.** `startCreation` refuses a name already queued or running, decided in the same `Update` (`Model.inFlight`, copied on write,
 freed by the outcome) and from the registry copy for every context (`beingCreated`): no `StartMsg`, a Warn `Cluster 'dev' is already being created`.
 
-**The bilan (`handleCreated`).** A cancellation says nothing. A success is an Info `Cluster 'dev' is ready` (the `Y` hint arrives with OC-66) and
+**The bilan (`handleCreated`).** A cancellation says nothing. A success is an Info `Cluster 'dev' is ready — Y copies the KUBECONFIG export` (the hint is true: the list read after the creation finds the file the tool wrote) and
 the cursor goes onto the cluster when the list comes back (`selectAfterList`, once, armed only when the read really goes out). A failure is the Error
 `components.FailureEvent(KindProvision, 'cluster 'dev'', cluster.UserMessage(err))` (`Failed to provision cluster 'dev' — A port the cluster
 needs is already in use`), the cause going to the log as `ERROR [ui/clusters] create <name>: <cluster.LogText(err)>`, never `%v`. Both read the list
 again (a failed creation may leave a cluster behind); when `cluster.NodesMayRemain(err)` or the error wraps `context.DeadlineExceeded`, a second
 read follows `relistAfter` (`NodesMayAppearWithin`, 30 s) later through `clustersRelistMsg`, a `Cmd` on a timer of its own (the activity guard
 forbids `tea.Tick` in this package; a message that arrives while another view is on screen is lost and the next entry reads).
+
+**The export copy (`Y`, OC-66, DEVDESK-884).** `Y` on a cluster copies `export KUBECONFIG='<dedicated path>'`, never the content of the file
+(`internal/ui/clusters/export.go`). The file is not opened, not looked at, not stat'ed by `Y`: the `Origin` the list read is what greys it
+(`copyAvailability`, read by the header and by the handler, Rule 130): `No cluster selected` with no row, `Go back to the list of clusters first` inside
+a cluster, `DevDesk has no kubeconfig for this cluster` for `OriginOther`; `OriginDevDesk` and `OriginUnknown` act (not knowing is not knowing it
+is a no). The path is computed again when `Y` is pressed, from `userHomeDir()` (the environment: no I/O in `Update`, Rule 110) and the validated
+`Ref` of the row through `cluster.KubeconfigPath`, never `ClusterRow.Kubeconfig`. `exportLine(path)` quotes it for a POSIX shell (single quotes,
+an apostrophe becomes `'\''`) and refuses, returning no text, a path with a control, format (bidi, zero width), line or paragraph separator character
+or bytes that are not UTF-8, and a path that holds `os.PathListSeparator` (`KUBECONFIG` is a list, kubectl splits it on that separator, so the path would
+become two entries) or a backslash (fish reads `\'` and `\\` between apostrophes, so the POSIX quoting no longer protects the path); a relative or empty
+home, a zero `Ref` or such a path is the Warn `The kubeconfig path cannot be copied safely`, no write.
+Otherwise a `Cmd` writes the line through the seam `writeClipboard` (`clipboard.WriteAll`; the `TestMain` of the package replaces it with a
+panic, `useClipboard` installs a recorder) and answers `KubeconfigExportCopiedMsg{Cluster, Err}`, which carries the name and never the line.
+The answer is the Info `Copied the KUBECONFIG export of '<name>'` (name through `components.Printable`) or the Error
+`Could not reach the clipboard — check logs`, the log line `ERROR [ui/clusters] copy kubeconfig export: <cause>` holding the cause alone, never the line
+or the home. The router sends the message with `routeAnswer(command.ViewClusters, ...)` (`TestTheAnswerOfYReachesTheClustersViewOffScreen`). The
+canary test `canary_kubeconfig_test.go` walks the view with a kubeconfig whose client key holds the canary and asserts it is nowhere. The line is
+Windows-unfriendly (a POSIX `export`); the quoting is the only one offered, and a native Windows path (a backslash, a drive colon or a `;`) is refused
+by `exportLine`, out of scope since the backend does not exist on native Windows.
+
+Known limit: `Y` acts on the `Origin` the list read and does no `stat` (nor `open`) of its own. A file removed since the last read, or a residue
+`devdesk-<name>.yaml` left by another cluster of the same name, gives a path that does not point at this cluster: `Origin` is a display, never a proof.
+`ctrl+r` reads the list again. A home whose path holds `:` or `\` makes `Y` refuse with the Warn above.
 
 **Related changes.** `jobs.KindProvision` (last of `Kinds()`, verb `Creating`, `Cancellable()` false, the D7 line says "until OC-64"; a run with a queued
 item is still `Stoppable`); `jobs.Item.RunningSince`; `jobs.Continuer`; `Name.JobTarget`/`JobDisplay`; `clustertest.Fake.HoldCreate`, `CreateCalls`

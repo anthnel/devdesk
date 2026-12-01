@@ -399,7 +399,7 @@ func TestAFooterClearReachesTheClustersViewOffScreen(t *testing.T) {
 
 	expiry := answeredOffScreen(t, a, clusters.ClusterCreatedMsg{Name: mustName(t, "dev")})
 
-	wantLineLeaves(t, a, func() string { return clustersFooterOf(a) }, "Cluster 'dev' is ready", expiry)
+	wantLineLeaves(t, a, func() string { return clustersFooterOf(a) }, "Cluster 'dev' is ready — Y copies the KUBECONFIG export", expiry)
 }
 
 func TestAFailureBilanOffScreenAlsoLeavesWithItsOwnTimer(t *testing.T) {

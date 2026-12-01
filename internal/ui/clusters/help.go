@@ -29,11 +29,11 @@ func (m Model) GetHelpContent() help.Content {
 		Title: "Clusters",
 		Description: "The local Kubernetes clusters the cluster tool knows on the container engine in use, whether DevDesk created them or not, with the state of their nodes. " +
 			":k8s is an alias of this view. It is not an analysis of Kubernetes manifests: that is in :sec. " +
-			"A cluster is created from this view with a form (N). Deleting a cluster and copying its KUBECONFIG export are not available yet.",
+			"A cluster is created from this view with a form (N). Deleting a cluster is not available yet.",
 		KeyBindings: []help.KeyBinding{
 			{Key: keymap.New, Description: "Create a cluster: a form to pick a profile and a name, with what will be created and the warnings; Create starts it in the background. Greyed with the reason when this machine cannot create one"},
 			{Key: keymap.Delete, Description: "Delete the selected cluster. Not available yet: greyed with a row, and with no row it says no cluster is selected"},
-			{Key: keymap.Copy, Description: "Copy the export line of the selected cluster's kubeconfig. Not available yet, with the same greying as delete"},
+			{Key: keymap.Copy, Description: "Copy the KUBECONFIG export line of the selected cluster, export KUBECONFIG='<path>' quoted for a POSIX shell. Only the path is copied, never the content of the kubeconfig, and the file is not opened. Greyed when no cluster is selected or DevDesk has no kubeconfig for it, and inside a cluster"},
 			{Key: "→", Description: "Open the nodes of the selected cluster. Greyed when no cluster is selected or the cluster has no node; the nodes come from the list already read, nothing is read again"},
 			{Key: "esc", Description: "Go back from the nodes to the list of clusters, the cursor on that cluster. Greyed at the list"},
 			{Key: ".", Description: "Cycle the sort column. Each press toggles asc/desc, then moves to the next column"},
