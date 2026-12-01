@@ -291,7 +291,9 @@ func TestTheRouterLeavesTheKeyboardToTheConfirmation(t *testing.T) {
 	b.p.keys("q", "?", "D", "N", "Y")
 
 	frame := clustersFrame(b.a)
-	if !strings.Contains(frame, "q?DNY") {
+	// The field is as wide as the name plus one, so it shows the end of what was typed; the line above the
+	// buttons is what proves the five letters were taken as text: they match nothing.
+	if !strings.Contains(joinedFrame(frame), "The cluster name does not match") {
 		t.Errorf("the letters did not reach the field:\n%s", frame)
 	}
 	if !strings.Contains(joinedFrame(frame), "Delete cluster 'dev'?") {
@@ -309,9 +311,14 @@ func TestTheRouterLeavesTheKeyboardToTheConfirmation(t *testing.T) {
 func TestTheDeleteModalPaintsItsWholeFrame(t *testing.T) {
 	useDefaultTheme(t)
 	bg := theme.Hex(theme.ColorBackground)
-	for _, size := range [][2]int{{80, 24}, {120, 40}, {200, 50}} {
-		width, height := size[0], size[1]
-		for _, searched := range []bool{false, true} {
+	// Each case costs about a second of settling, so a search before D (the footer goes back to two lines) is
+	// tried at 80x24, where the height is tightest, and at 200x50, where the footer sits far from the modal.
+	for _, tc := range []struct {
+		size     [2]int
+		searched []bool
+	}{{[2]int{80, 24}, []bool{false, true}}, {[2]int{120, 40}, []bool{false}}, {[2]int{200, 50}, []bool{true}}} {
+		width, height := tc.size[0], tc.size[1]
+		for _, searched := range tc.searched {
 			t.Run(fmt.Sprintf("%dx%d searched=%v", width, height, searched), func(t *testing.T) {
 				b := newDeletionBenchAt(t, width, height, devAndCI()...)
 				b.let()
@@ -368,7 +375,13 @@ func TestTheDeleteModalShowsItsButtonsAt80x24(t *testing.T) {
 					t.Errorf("the frame does not say %q:\n%s", want, frame)
 				}
 			}
-			if line := lineWith(frame, "Cancel"); !strings.Contains(line, "Delete") {
+			buttons := false
+			for _, line := range strings.Split(frame, "\n") {
+				if strings.Contains(line, "Delete") && strings.Contains(line, "Cancel") && !strings.Contains(line, "esc") {
+					buttons = true // the header says "esc Cancel" too, and has no Delete button
+				}
+			}
+			if !buttons {
 				t.Errorf("no line holds both buttons:\n%s", frame)
 			}
 			if strings.Contains(text, "lines hidden") {

@@ -101,12 +101,12 @@ func TestTheContentOfAKubeconfigIsNeverShownLoggedOrCachedByADeletion(t *testing
 		calls = append(calls, fmt.Sprintf("%+v", c))
 	}
 	m, cmd = step(t, m, deleted)
+	if got := m.footer.Text(); got != "Deleted cluster 'dev'" { // read before the expiry the Cmds bring back
+		t.Fatalf("the bilan is %q", got)
+	}
 	m = feedRecorded(t, m, cmd, &seen)
 	cur = m
 	check("the bilan of a deletion that worked")
-	if got := m.footer.Text(); got != "Deleted cluster 'dev'" {
-		t.Fatalf("the bilan is %q", got)
-	}
 
 	// A deletion that fails, with a cause that only the log may hold.
 	failing := fakeBackend(clusterOf("dev", 3, 0), clusterOf("prod", 1, 0))
@@ -119,12 +119,14 @@ func TestTheContentOfAKubeconfigIsNeverShownLoggedOrCachedByADeletion(t *testing
 	n, start = confirmDeletion(t, n, "dev")
 	deleted = runDeletion(t, start)
 	n, cmd = step(t, n, deleted)
-	n = feedRecorded(t, n, cmd, &seen)
-	cur = n
-	check("the bilan of a deletion that failed")
 	if got := n.footer.Text(); !strings.HasPrefix(got, "Failed to delete cluster 'dev' — ") || strings.Contains(got, causeMark) {
 		t.Fatalf("the failure says %q: the cause belongs to the log", got)
 	}
+	cur = n
+	check("the failure was posted")
+	n = feedRecorded(t, n, cmd, &seen)
+	cur = n
+	check("the bilan of a deletion that failed")
 	if !strings.Contains(logs.String(), causeMark) {
 		t.Error("the cause of the failure is not in the log: it is the one place for it")
 	}

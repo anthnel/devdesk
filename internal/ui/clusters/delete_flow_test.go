@@ -80,6 +80,9 @@ func TestACancelledConfirmationStartsNoDeletionEvenWhenTheFlowWouldHaveSucceeded
 	if _, ok := firstOf[jobs.StartMsg](after); ok {
 		t.Error("esc on the action registered a deletion")
 	}
+	if m.deleteModal != nil {
+		t.Error("the confirmation is still open")
+	}
 	noDeletionReached(t, fake)
 }
 
@@ -153,7 +156,7 @@ func TestTheFlowReadsNothingInUpdate(t *testing.T) {
 	m, fake := flowModel(t, "dev", "prod")
 	reads := fake.ListCalls()
 	m = openDelete(t, m, "dev")
-	m, _ = confirmDeletion(t, m, "dev")
+	_, _ = confirmDeletion(t, m, "dev")
 	if fake.ListCalls() != reads || fake.DeleteCalls() != 0 || len(fake.Calls()) != 0 {
 		t.Errorf("the flow reached the backend inside Update: %d reads, %d deletes", fake.ListCalls()-reads, fake.DeleteCalls())
 	}

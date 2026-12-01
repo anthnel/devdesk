@@ -172,6 +172,11 @@ func TestDOpensTheNamedConfirmation(t *testing.T) {
 	if m.deleteTarget.ref != mustExisting("dev") || m.deleteTarget.origin != cluster.OriginDevDesk || m.deleteTarget.nodes != 3 {
 		t.Errorf("the frozen target is %+v, want dev, DevDesk, 3 nodes", *m.deleteTarget)
 	}
+	// R8: the path the modal shows is computed when it opens from the home of the environment, folded: a
+	// display, never what the deletion is given (runDeletionCmd computes its own again).
+	if got, want := m.deleteTarget.kubeconfig, "~/.kube/devdesk-dev.yaml"; got != want {
+		t.Errorf("the frozen path to show is %q, want %q", got, want)
+	}
 	noDeletionReached(t, fake)
 	if fake.ListCalls() != before {
 		t.Error("opening the confirmation read the list")
@@ -461,9 +466,11 @@ func TestAStaleOrMismatchedYesIsDropped(t *testing.T) {
 	useLane(t)
 	t.Run("no modal", func(t *testing.T) {
 		m, fake := deleteBase(t, deleteRows()...)
-		next, cmd := step(t, m, components.TypedConfirmModalYesMsg{Typed: "dev"})
-		if _, ok := firstOf[jobs.StartMsg](quickMsgs(cmd)); ok || next.footer.IsSet() || len(next.deleting) != 0 {
-			t.Errorf("a Yes with no confirmation open started something (footer %q)", next.footer.Text())
+		for _, typed := range []string{"dev", ""} { // an empty one must not become the zero name of a deletion
+			next, cmd := step(t, m, components.TypedConfirmModalYesMsg{Typed: typed})
+			if _, ok := firstOf[jobs.StartMsg](quickMsgs(cmd)); ok || next.footer.IsSet() || len(next.deleting) != 0 {
+				t.Errorf("a Yes carrying %q with no confirmation open started something (footer %q)", typed, next.footer.Text())
+			}
 		}
 		noDeletionReached(t, fake)
 	})
@@ -799,7 +806,7 @@ func TestTheReadingOrderIsTheFocusOrder(t *testing.T) {
 		prev = i
 	}
 	buttons := lines[at("Cancel")]
-	if strings.Index(buttons, "Delete") < 0 || strings.Index(buttons, "Delete") > strings.Index(buttons, "Cancel") {
+	if !strings.Contains(buttons, "Delete") || strings.Index(buttons, "Delete") > strings.Index(buttons, "Cancel") {
 		t.Errorf("Delete does not come before Cancel on the line of the buttons: %q", buttons)
 	}
 }

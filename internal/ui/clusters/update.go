@@ -48,6 +48,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case clustersRelistMsg:
 		return m.handleRelist(msg)
 
+	case components.TypedConfirmModalYesMsg:
+		return m.handleDeleteConfirmed(msg)
+
 	case KubeconfigExportCopiedMsg:
 		return m.handleExportCopied(msg)
 

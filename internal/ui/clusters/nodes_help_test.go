@@ -72,7 +72,7 @@ func nodesHelpCheck(t *testing.T) testutil.HelpCheck {
 		}
 	}
 	return testutil.HelpCheck{
-		States: []testutil.HelpState{
+		States: append(deleteConfirmationHelpStates(), []testutil.HelpState{
 			state("the nodes, cursor on the second node", func(t *testing.T) Model {
 				m, _ := press(t, openedDev(t), "down")
 				return m
@@ -80,8 +80,9 @@ func nodesHelpCheck(t *testing.T) testutil.HelpCheck {
 			state("the clusters, cursor on a cluster with nodes", func(t *testing.T) Model {
 				return selectName(t, loaded(t, richClusters()...), "dev")
 			}),
-		},
-		Exempt: map[string]string{keymap.CommandMode: "the router opens the command palette from every view"},
+		}...),
+		SectionScopes: map[string][]string{"Deleting a cluster": {"Deleting a cluster", "Clusters"}},
+		Exempt:        map[string]string{keymap.CommandMode: "the router opens the command palette from every view"},
 	}
 }
 

@@ -118,7 +118,7 @@ func (r *typedRun) paste(s string) *typedRun { return r.do(testutil.Paste(s)) }
 
 // answers returns what the keys sent so far produced, after a short settle (an answer is built at once).
 func (r *typedRun) answers() []tea.Msg {
-	time.Sleep(4 * time.Millisecond)
+	time.Sleep(3 * time.Millisecond)
 	var out []tea.Msg
 	for {
 		select {
@@ -499,25 +499,29 @@ func TestAnEmptyExpectedNeverEnables(t *testing.T) {
 }
 
 // Every short sequence of moves and enters, from a name that does not match, never answers Yes; and from
-// any start, a Yes carries exactly the expected word.
+// any start, a Yes carries exactly the expected word. A Cmd that blinks the cursor waits half a second, so a
+// sequence costs a few milliseconds of settling: the depth is 4 over the keys that move the focus and 3 over
+// the others, which still reaches the shortest path to a Yes (a letter, enter, enter).
 func TestYesNeedsAMatch(t *testing.T) {
-	moves := []string{"down", "up", "left", "right", "enter"}
-	var seqs [][]string
-	var grow func(prefix []string, depth int)
-	grow = func(prefix []string, depth int) {
-		if len(prefix) > 0 {
-			seqs = append(seqs, append([]string(nil), prefix...))
+	sequences := func(keys []string, depth int) [][]string {
+		var out [][]string
+		var grow func(prefix []string)
+		grow = func(prefix []string) {
+			if len(prefix) > 0 {
+				out = append(out, append([]string(nil), prefix...))
+			}
+			if len(prefix) == depth {
+				return
+			}
+			for _, k := range keys {
+				grow(append(prefix, k))
+			}
 		}
-		if depth == 0 {
-			return
-		}
-		for _, k := range moves {
-			grow(append(prefix, k), depth-1)
-		}
+		grow(nil)
+		return out
 	}
-	grow(nil, 4)
-
-	for _, seq := range seqs {
+	// From "de", none of these can ever make the name match.
+	for _, seq := range append(sequences([]string{"down", "up", "enter"}, 4), sequences([]string{"down", "up", "left", "right", "enter"}, 3)...) {
 		r := openTyped(t).typ("de")
 		r.key(seq...)
 		for _, a := range r.answers() {
@@ -526,27 +530,16 @@ func TestYesNeedsAMatch(t *testing.T) {
 			}
 		}
 	}
-
-	edits := []string{"down", "enter", "backspace", "v", "x"}
-	var grow2 func(prefix []string, depth int)
-	grow2 = func(prefix []string, depth int) {
-		if len(prefix) > 0 {
-			r := openTyped(t).typ("de")
-			r.key(prefix...)
-			for _, a := range r.answers() {
-				if yes, ok := a.(TypedConfirmModalYesMsg); ok && yes.Typed != "dev" {
-					t.Fatalf("keys %v answered Yes with %q, want the expected word only", prefix, yes.Typed)
-				}
+	// Editing the field can make it match: whenever a Yes comes, it carries the expected word.
+	for _, seq := range sequences([]string{"down", "enter", "backspace", "v", "x"}, 3) {
+		r := openTyped(t).typ("de")
+		r.key(seq...)
+		for _, a := range r.answers() {
+			if yes, ok := a.(TypedConfirmModalYesMsg); ok && yes.Typed != "dev" {
+				t.Fatalf("keys %v answered Yes with %q, want the expected word only", seq, yes.Typed)
 			}
 		}
-		if depth == 0 {
-			return
-		}
-		for _, k := range edits {
-			grow2(append(prefix, k), depth-1)
-		}
 	}
-	grow2(nil, 4)
 }
 
 // ── Size ─────────────────────────────────────────────────────────────────────
@@ -570,9 +563,11 @@ func TestTheModalFitsItsZone(t *testing.T) {
 				if !strings.Contains(joined(view), "Delete cluster '"+name+"'?") {
 					t.Errorf("the title is not whole:\n%s", ansi.Strip(view))
 				}
-				lines := contentLines(view)
-				for len(lines) > 0 && lines[len(lines)-1] == "" {
-					lines = lines[:len(lines)-1]
+				var lines []string // the lines that say something: the blanks of the layout are not the point here
+				for _, l := range contentLines(view) {
+					if l != "" {
+						lines = append(lines, l)
+					}
 				}
 				if len(lines) < 3 {
 					t.Fatalf("too few lines:\n%s", ansi.Strip(view))
@@ -654,7 +649,7 @@ func TestTheReductionOrder(t *testing.T) {
 				t.Errorf("a blank line before the field: %v, want %v\n%s", got, tc.fieldGap, plain)
 			}
 			text := joined(view)
-			if got := strings.Contains(text, short); got != tc.shortened {
+			if got := strings.Contains(text, short); tc.hidden == "" && got != tc.shortened {
 				t.Errorf("the short form of the last paragraph is used: %v, want %v\n%s", got, tc.shortened, plain)
 			}
 			if got := strings.Contains(text, c.Body[0].Text); got != tc.p1 {

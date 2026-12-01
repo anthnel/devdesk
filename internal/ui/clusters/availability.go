@@ -138,7 +138,9 @@ func (m Model) refuse(a shortcut.Availability) (tea.Model, tea.Cmd) {
 
 // deleteAvailability is the one computation of `D`, read by the header, by the key and, on the frozen
 // target, by the confirmation.
-func (m Model) deleteAvailability() shortcut.Availability { return m.rowAvailability(reasonDeleteNotYet) }
+func (m Model) deleteAvailability() shortcut.Availability {
+	return m.rowAvailability(reasonDeleteNotYet)
+}
 
 // deleteAvailabilityFor is what `D` would say for the cluster ref, read again when the confirmation arrives.
 func (m Model) deleteAvailabilityFor(ref cluster.Name) shortcut.Availability {
