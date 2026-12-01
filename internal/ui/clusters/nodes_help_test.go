@@ -31,11 +31,9 @@ func TestTheHelpListsTheKeysThatGoInAndOut(t *testing.T) {
 	if d := strings.ToLower(bindings["esc"]); !strings.Contains(d, "back") && !strings.Contains(d, "list of clusters") {
 		t.Errorf("esc is %q, want it to say it goes back to the list of clusters", bindings["esc"])
 	}
-	// D and Y are still said not to be available yet: this change opens the nodes and nothing else.
-	for _, key := range []string{"D", "Y"} {
-		if !strings.Contains(strings.ToLower(bindings[key]), "not available yet") {
-			t.Errorf("the binding of %s is %q: it is still not available yet", key, bindings[key])
-		}
+	// D is still said not to be available yet (OC-65); Y copies the export since OC-66.
+	if !strings.Contains(strings.ToLower(bindings["D"]), "not available yet") {
+		t.Errorf("the binding of D is %q: it is still not available yet", bindings["D"])
 	}
 }
 
