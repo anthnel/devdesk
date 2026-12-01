@@ -2,6 +2,7 @@ package clusters
 
 import (
 	"strconv"
+	"sync/atomic"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -42,7 +43,17 @@ type deleteTarget struct {
 	origin     cluster.Origin
 	nodes      int
 	kubeconfig string // display only, folded; "" when the home cannot be read
+	generation uint64 // the number of this opening; the Yes of the modal repeats it
 }
+
+// deleteGeneration numbers the openings of the confirmation for the whole package, so a Yes in flight from a
+// confirmation that was closed (cancelled, or closed by the view) cannot be taken for the answer of one opened
+// afterwards on a cluster of the same name, in this view or in one the router built again. It moves only in
+// Update, through nextDeleteGeneration, and is never 0, which a modal nobody numbered answers with.
+var deleteGeneration atomic.Uint64
+
+// nextDeleteGeneration returns the number of a new opening. Update only (Rule 110).
+func nextDeleteGeneration() uint64 { return deleteGeneration.Add(1) }
 
 // usableWidth is the width the router's viewport leaves a view: the frame less its two columns of border.
 func (m Model) usableWidth() int { return max(m.width-frameBorders, 1) }
@@ -60,8 +71,10 @@ func (m Model) openDeleteModal() (tea.Model, tea.Cmd) {
 		origin:     row.Origin,
 		nodes:      len(row.Cluster.Nodes),
 		kubeconfig: displayedKubeconfig(row.Cluster.Ref),
+		generation: nextDeleteGeneration(),
 	}
 	m.deleteModal = components.NewTypedConfirmModal(deleteConfirm(target))
+	m.deleteModal.SetGeneration(target.generation)
 	m.deleteModal.SetSize(m.usableWidth(), m.height)
 	m.deleteTarget = &target
 	return m, nil
@@ -145,16 +158,16 @@ func (m Model) toDeleteModal(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 // handleDeleteConfirmed is the answer of the confirmation: the one place that builds a confirmedDeletion
-// outside the tests (guard G12b). It takes the answer only when the confirmation is open and what was typed
-// is the frozen name, byte for byte; a Yes that arrives with no confirmation, or for another name, does
-// nothing. It then reads the availability again on the frozen target (R7): whatever stands in the way now is
-// said at Warn and nothing starts. The target is never read again from the list or the cursor.
+// outside the tests (guard G12b). It takes the answer only when the confirmation is open, the Yes carries the
+// number of this opening and what was typed is the frozen name, byte for byte; a Yes that arrives with no
+// confirmation, from another opening or for another name, does nothing. It then reads the availability again
+// on the frozen target (R7): whatever stands in the way now is said at Warn and nothing starts. The target is never read again from the list or the cursor.
 func (m Model) handleDeleteConfirmed(msg components.TypedConfirmModalYesMsg) (tea.Model, tea.Cmd) {
 	if m.deleteModal == nil || m.deleteTarget == nil {
 		return m, nil
 	}
 	ref := m.deleteTarget.ref
-	if msg.Typed == "" || msg.Typed != ref.String() {
+	if msg.Generation != m.deleteTarget.generation || msg.Typed == "" || msg.Typed != ref.String() {
 		return m, nil
 	}
 	m.deleteModal, m.deleteTarget = nil, nil

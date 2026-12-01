@@ -59,10 +59,18 @@ type TypedConfirmModal struct {
 	focus  TypedConfirmFocus
 	width  int
 	height int
+
+	generation uint64 // the number the caller gave this opening; the Yes repeats it
 }
 
-// TypedConfirmModalYesMsg is sent by enter on the action button, only when the typed text matches.
-type TypedConfirmModalYesMsg struct{ Typed string }
+// TypedConfirmModalYesMsg is sent by enter on the action button, only when the typed text matches. Generation
+// is the number the caller gave the modal that answered (0 when nobody numbered it): an answer is a message,
+// so one can be in flight while its modal is closed and another opened for the same word, and the caller
+// tells the two apart by it.
+type TypedConfirmModalYesMsg struct {
+	Typed      string
+	Generation uint64
+}
 
 // TypedConfirmModalNoMsg is sent by esc from any stop and by enter on Cancel.
 type TypedConfirmModalNoMsg struct{}
@@ -102,6 +110,10 @@ func withoutClipboard(d textinput.KeyMap) textinput.KeyMap {
 		PrevSuggestion:          d.PrevSuggestion,
 	}
 }
+
+// SetGeneration gives the modal the number of its opening. The component does not count: it knows nothing of
+// openings, and a modal nobody numbered answers with 0.
+func (m *TypedConfirmModal) SetGeneration(generation uint64) { m.generation = generation }
 
 // SetSize gives the zone the modal is placed in: its width is at most 78, its height is what the reduction
 // fits into. A zero height means no limit.
@@ -194,8 +206,8 @@ func (m *TypedConfirmModal) handleEnter() (*TypedConfirmModal, tea.Cmd) {
 		if !m.Matches() {
 			return m, nil
 		}
-		typed := m.input.Value()
-		return m, func() tea.Msg { return TypedConfirmModalYesMsg{Typed: typed} }
+		typed, generation := m.input.Value(), m.generation
+		return m, func() tea.Msg { return TypedConfirmModalYesMsg{Typed: typed, Generation: generation} }
 	case TypedFocusCancel:
 		return m, answerNo
 	}

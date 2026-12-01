@@ -695,9 +695,9 @@ context (`This cluster is still being created — wait for the creation to end`)
 origin `other` or unknown (a cluster DevDesk did not create may be deleted after the confirmation; not knowing is not a no), a stopped or `partial` cluster (it is offered like a
 complete one), another cluster's operation (the lane makes the deletion wait), a read in flight or an unread failure. A refusal says its reason at Warn and opens nothing.
 
-**The target is frozen** when the modal opens (`deleteTarget{ref, origin, nodes, kubeconfig}`): a list that arrives, a cursor that moves or a row that disappears change nothing of what
+**The target is frozen** when the modal opens (`deleteTarget{ref, origin, nodes, kubeconfig, generation}`): a list that arrives, a cursor that moves or a row that disappears change nothing of what
 is deleted. The name typed is compared with `ref.String()` byte for byte (no trim, no case fold) and the answer is taken only while the confirmation is open: `handleDeleteConfirmed`
-drops a `TypedConfirmModalYesMsg` with no confirmation open, with an empty `Typed` or with another name than the frozen one (the confirmation stays open in that last case); it then
+drops a `TypedConfirmModalYesMsg` with no confirmation open, from another opening, with an empty `Typed` or with another name than the frozen one (the confirmation stays open in the last two cases). Each opening takes a number from `deleteGeneration`, a counter of the **package** (never 0, moved only in Update by `nextDeleteGeneration`, like `checksSeq`: a view the router builds again restarts nothing), the modal carries it (`SetGeneration`) and its Yes repeats it, so a Yes in flight from a confirmation that was cancelled cannot answer one opened afterwards on a cluster of the same name; it then
 closes the modal, **reads the availability again on the frozen target** (R7: a creation of the same name that started meanwhile, prerequisites that now block, a backend that went away,
 a deletion queued by another view say their reason at Warn, close the modal and start nothing) and calls `startDeletion(confirmedDeletion{backend, ref})`. It posts no timed message: the footer
 says `Deleting cluster 'dev' — 4s ...` (derived, `operationLine`) as soon as the router admitted the run. The Yes and No messages are not routed by `routeAnswer`: a Yes that reaches another view
