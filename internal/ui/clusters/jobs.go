@@ -303,8 +303,8 @@ func isCancelled(err error) bool { return err != nil && errors.Is(err, context.C
 // another context says nothing here (its own context's view does) and reads nothing. A cancellation says
 // nothing (the deletion never started, `:jobs` says so). A success says the cluster was deleted, a failure
 // says the fixed sentence of its class and logs the cause. Either way the list is read again at once: a
-// failed deletion may leave a half-deleted cluster, and the list shows it as it is. There is no delayed
-// read: nodes that appear later are a fact of a creation.
+// failed deletion may leave a half-deleted cluster, and the list shows it as it is. A deletion that timed
+// out is read again later too: the engine may still be removing nodes when the tool was stopped.
 func (m Model) handleDeleted(msg ClusterDeletedMsg) (tea.Model, tea.Cmd) {
 	name := msg.Name.String()
 	if m.deleting[name] {
@@ -314,13 +314,16 @@ func (m Model) handleDeleted(msg ClusterDeletedMsg) (tea.Model, tea.Cmd) {
 	if isCancelled(msg.Err) || msg.Context != m.jobsContext {
 		return m, nil
 	}
-	var notice tea.Cmd
+	var notice, later tea.Cmd
 	if msg.Err == nil {
 		notice = m.footer.Succeeded("Deleted cluster", components.ItemCluster, name)
 	} else {
 		log.Printf("ERROR [ui/clusters] delete %s: %s", msg.Name, cluster.LogText(msg.Err))
 		notice = m.footer.Error(components.FailureEvent(jobs.KindDelete, msg.Name.JobDisplay(), cluster.UserMessage(msg.Err)))
+		if cluster.ClassOf(msg.Err) == cluster.ClassTimeout {
+			later = relistLaterCmd(relistAfter, msg.Name)
+		}
 	}
 	read := m.startList()
-	return m, tea.Batch(notice, read)
+	return m, tea.Batch(notice, read, later)
 }

@@ -629,7 +629,7 @@ go-github. Its limits are in `network.md` ("Guard G12a"). No MCP tool deletes a 
 (`:jobs` greys it: `A delete cannot be stopped once it has started`, `jobs.KindDelete.Cancellable()` is false). It is bounded by `deleteTimeout`,
 2 minutes: a hypothesis (the measured deletions took 0.9 to 12.7 s, 18.8 s while a creation ran), to revisit with OC-68. At the deadline the tool is
 killed by its context (guard G6) and the error is a `ClassTimeout` whose operation is `OpDelete`: `(*Error).UserMessage` says `MsgDeleteTimeout`
-(`The cluster was not fully deleted in time — some of its nodes may remain`) instead of the sentence of a creation. The tool is idempotent, so deleting
+(`Not fully deleted in time; delete it again`, which names no key because `:jobs` and the log read it too) instead of the sentence of a creation. The tool is idempotent, so deleting
 the cluster again finishes the job.
 
 **The lane is shared with the creation.** `internal/ui/clusters/lane.go` holds what both chains need: `acquireLane` (waits on the process-wide
@@ -660,7 +660,7 @@ deletion of another context says nothing and reads nothing (`msg.Context != jobs
   and the cause in the log, `ERROR [ui/clusters] delete <name>: <cluster.LogText(err)>`, never on screen.
 
 In both cases the list is read **again at once** (`startList()`): a failed deletion may leave a half-deleted cluster, and the list shows it as it is.
-There is no delayed read: nodes that appear later are a fact of a creation. **A cluster the tool does not know is a success**: the backend returns
+A deletion that timed out (`cluster.ClassOf(err) == ClassTimeout`, the class decides, not the wrapped error) is read again 30 s later too (`relistLaterCmd`, `relistAfter`): the engine may still be removing nodes when the tool was stopped; no other failure schedules a delayed read. **A cluster the tool does not know is a success**: the backend returns
 nil (the tool exits 0) and the view says `Deleted cluster 'dev'`, because the final state is the one asked for and the view cannot tell "deleted" from
 "already gone"; the list read confirms it. A successful `KindDelete` on `cluster:<name>` also forgets the failure memory of that target in that context
 (`Registry.Forget`, exact match: `cluster:dev-2` is untouched), so an old creation failure of `dev` is not said again after `dev` is deleted.
