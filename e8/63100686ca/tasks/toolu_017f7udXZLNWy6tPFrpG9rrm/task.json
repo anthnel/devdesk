@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_017f7udXZLNWy6tPFrpG9rrm",
+  "agent_id": "a6a1327c9dc9e0935",
+  "subagent_type": "dev-team:reviewer",
+  "task_description": "Revue de code OC-65b",
+  "token_usage": {
+    "input_tokens": 66,
+    "cache_creation_tokens": 198081,
+    "cache_read_tokens": 4813262,
+    "output_tokens": 34883,
+    "api_call_count": 33
+  },
+  "started_at": "2026-12-01T06:11:53.011624637+01:00",
+  "completed_at": "2026-12-01T06:14:57.489724908+01:00"
+}
