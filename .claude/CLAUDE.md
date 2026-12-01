@@ -159,6 +159,14 @@ the auth view. It takes the `Selection` and moves nothing when it does not
 persist (memory), and removes a secret from the YAML only once it reads back
 from the store; otherwise it stays and the note says so (DEVDESK-745).
 
+**The one declared exception (DEVDESK-884, D194):** the dedicated kubeconfig of a local cluster,
+`~/.kube/devdesk-<name>.yaml`, holds the cluster administrator's client key and is written by the cluster
+tool, not by DevDesk. DevDesk never opens, reads, logs, caches, displays or copies its content: existence is
+judged by `Lstat`, `Y` copies only `export KUBECONFIG='<path>'`. The file is `0600` exactly, owned by the user,
+one name, in a `~/.kube` created `0700` whose ancestors pass the StrictModes rule; it is removed with its
+cluster and never merged into `~/.kube/config` without a confirmed action. See `docs/architecture/configuration.md`
+("The dedicated kubeconfig").
+
 ## Testing
 
 Test files follow Go conventions (`*_test.go`):

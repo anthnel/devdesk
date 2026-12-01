@@ -329,6 +329,42 @@ own plaintext file, `GIT_ASKPASS`, which only answers prompts and is disabled by
 `GIT_TERMINAL_PROMPT=0`). The read-back of the migration (below) protects the YAML copy
 in those cases; it does not stop a helper from also keeping a plaintext copy.
 
+### The dedicated kubeconfig: the one declared exception (DEVDESK-884, D194)
+
+The rule "no secret DevDesk holds is written to a file DevDesk owns" has one declared exception: the
+dedicated kubeconfig of a local cluster, `~/.kube/devdesk-<name>.yaml`. It holds the client key of the
+cluster administrator, and the cluster tool writes it, not DevDesk. DevDesk does not own it and does not
+read it. The rules are in code, not in this text:
+
+- **Path.** Only `<home>/.kube/devdesk-<name>.yaml` for a validated name (`cluster.CheckKubeconfig`,
+  `cluster.KubeconfigPath`). `~/.kube/config` is never passed to the tool, never read, never written.
+- **Directory.** Created `0700` when missing, through a descriptor of the new directory (`createPrivateDir`,
+  `internal/kind/kubeconfig_unix.go`). An existing one is used only when it and every parent up to the root
+  pass the ownership and write-bit rules (`checkAncestors`, the rule of OpenSSH's `StrictModes`, on the
+  resolved path).
+- **File.** After the tool reports success, `secureCreated` opens the file without following a link and
+  without waiting for a writer, requires a regular file of the user with one name, and sets `0600` through
+  the descriptor. Any other state is `cluster.ClassKubeconfigUnsafe`, and nothing is changed.
+- **Residue.** The tool keeps a 28-byte file after a deletion (OC-58). A regular file of the user, mode
+  exactly `0600`, one name, at most 64 bytes (`cluster.ResidueMaxBytes`) is removed with the cluster and
+  replaced by a creation. A larger file is never replaced: the creation refuses it as a name taken
+  (`ClassKubeconfigLeft`). Its size alone decides; it is not read.
+- **Never read, logged, cached or copied by DevDesk.** The file is opened by nothing in DevDesk. Its
+  existence is judged by an `Lstat` (`cluster.ReadOrigin`, `cluster.ReadDedicatedFiles`, which never open
+  a file). The `Y` key of `:clusters` copies `export KUBECONFIG='<path>'` built from the path, never the
+  content (`internal/ui/clusters/export.go`); a path holding a control or format character is refused.
+  Error text about the file holds the errno, never the path (`errnoOf`).
+- **Deletion.** `Backend.Delete` removes the file after a successful tool run (`removeDedicated`), a link is
+  neither followed nor removed. The deletion from the view (OC-65) is not built yet.
+- **Not merged.** Nothing is written into `~/.kube/config`. Merging is a separate, confirmed action (OC-67,
+  not built), and deleting a cluster never cleans merged entries.
+- **Accepted window.** A process running as the same user may replace the file between the judgement and
+  the tool, or between the tool and the removal. A removal then leaves a residue; no secret leaks to
+  another user, because the directory is never writable by another user.
+
+Measurement and code: `docs/measurements/2026-11-30-cluster-kind.md` (section 5), `internal/kind/kubeconfig*.go`,
+`docs/architecture/clusters.md` ("`Delete` and the dedicated kubeconfig", "Creating a cluster").
+
 ### Testing code that reaches the secret store
 
 DEVDESK-610. `KeyringStorage` and `KeyringAvailable` call the host store through
