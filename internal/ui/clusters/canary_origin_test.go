@@ -14,7 +14,7 @@ import (
 // OC-62 (DEVDESK-879), step 62a.3, OC-66 criterion 4 (seen from this view): the view lists the clusters of
 // the machine and judges each dedicated kubeconfig by its presence. A kubeconfig is a secret: the view
 // never reads it, so nothing of it can be on any surface. The full canary of OC-66 (the node level, `Y`,
-// the clipboard) is PR 66's; this is the part the clusters level owes.
+// the clipboard) is canary_kubeconfig_test.go; this is the part the clusters level owes.
 
 func TestAKubeconfigThatHoldsASecretIsNeverReadByTheView(t *testing.T) {
 	home, _ := canary.Home(t)
@@ -46,7 +46,7 @@ func TestAKubeconfigThatHoldsASecretIsNeverReadByTheView(t *testing.T) {
 
 	m := listedBy(t, modelAtHome(t), fakeBackend(clusterOf("dev", 3, 0), clusterOf("ci", 0, 2)), prereqOK())
 	m = feed(t, m, testutil.Key("down"))
-	m, _ = press(t, m, "Y") // the copy is not there yet: a refusal, never a read
+	m, _ = press(t, m, "Y") // Y on this row copies a line, and the Cmd is not run here: the read is what is under test
 
 	surfaces.Add(
 		logs, canary.Environ("DevDesk process environment"),
