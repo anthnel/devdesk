@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/anthnel/devdesk/internal/ui/components"
+	"github.com/anthnel/devdesk/internal/ui/keymap"
 )
 
 // OC-65b (DEVDESK-883), review finding on Rule 130: the header lit `←→ Choose` at a stop where the key does
@@ -26,10 +27,15 @@ func chooseDisabled(t *testing.T, m Model) bool {
 }
 
 // reached builds the state a typed name and a sequence of keys lead to, on a fresh confirmation of dev. It
-// reports false when the sequence closed the confirmation (an answer was given).
+// reports false when the sequence closed the confirmation (an answer was given). base already has dev
+// selected: pressing D on it is openDelete without the walk to the row, which redraws the table at
+// every step and was nine tenths of the cost of the search below (2,400 openings).
 func reached(t *testing.T, base Model, typed string, keys []string) (Model, bool) {
 	t.Helper()
-	m := openDelete(t, base, "dev")
+	m, _ := press(t, base, keymap.Delete)
+	if m.deleteModal == nil || m.deleteTarget == nil || m.deleteTarget.ref.String() != "dev" {
+		t.Fatalf("D on dev opened no confirmation of dev (footer %q)", m.footer.Text())
+	}
 	m = typeText(t, m, typed)
 	for _, k := range keys {
 		next, cmd := press(t, m, k)
@@ -52,6 +58,7 @@ func reached(t *testing.T, base Model, typed string, keys []string) (Model, bool
 func TestTheKeyAndTheHeaderReadTheSameTransitions(t *testing.T) {
 	useLane(t)
 	base, _ := deleteBase(t, deleteRows()...)
+	base = selectName(t, base, "dev")
 	keys := []string{"down", "up", "left", "right", "enter", "x", "backspace"}
 
 	var sequences [][]string
