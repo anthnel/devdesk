@@ -21,7 +21,7 @@ import (
 //	handleKeyMsg: every key outside the form, filter included, and the opening of the form: failuresSeen = LatestFailureSeq(m.failures)
 //	failureLine() (components.Status, bool): the failure of m.failures with the highest Seq such that Kind == KindProvision,
 //	  Context == m.jobsContext and Seq > failuresSeen -> {Text: components.FailureEvent(KindProvision, Display, Detail), Level: LevelError}
-//	status() order: load of an empty table, engine, notice at Error, failureLine, creationLine, selected row, notice at Info
+//	status() order: load of an empty table, engine, notice at Error, failureLine, operationLine, selected row, notice at Info
 
 const dedicatedDetail = cluster.MsgPortTaken
 

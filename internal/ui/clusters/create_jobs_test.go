@@ -287,9 +287,9 @@ func TestTheFooterSaysWhatIsBeingCreated(t *testing.T) {
 			useNow(t, startAt.Add(tc.now))
 			m := feed(t, loaded(t), reg.changed(ctxName))
 
-			line, ok := m.creationLine()
+			line, ok := m.operationLine()
 			if ok != tc.shown {
-				t.Fatalf("creationLine shown = %v, want %v (%q)", ok, tc.shown, line.Text)
+				t.Fatalf("operationLine shown = %v, want %v (%q)", ok, tc.shown, line.Text)
 			}
 			if !tc.shown {
 				if strings.Contains(m.status().Text, "cluster '") {
@@ -298,7 +298,7 @@ func TestTheFooterSaysWhatIsBeingCreated(t *testing.T) {
 				return
 			}
 			if line.Text != tc.want || !line.Activity || line.Level != components.LevelInfo {
-				t.Errorf("creationLine = %+v, want %q with the activity dot at level Info", line, tc.want)
+				t.Errorf("operationLine = %+v, want %q with the activity dot at level Info", line, tc.want)
 			}
 			if st := m.status(); st.Text != tc.want || !st.Activity {
 				t.Errorf("status() = %+v, want the creation line", st)
@@ -318,9 +318,9 @@ func TestTheElapsedTimeStartsWhenTheCreationRuns(t *testing.T) {
 	reg.start(id, "dev")
 	useNow(t, startAt.Add(10*time.Minute+5*time.Second))
 
-	line, ok := feed(t, loaded(t), reg.changed(ctxName)).creationLine()
+	line, ok := feed(t, loaded(t), reg.changed(ctxName)).operationLine()
 	if !ok || line.Text != "Creating cluster 'dev' — 5s"+inBackground {
-		t.Errorf("creationLine = %q, want 5s: the time in the queue is not counted", line.Text)
+		t.Errorf("operationLine = %q, want 5s: the time in the queue is not counted", line.Text)
 	}
 }
 
@@ -330,10 +330,10 @@ func TestALongNameIsCutInTheFooterLine(t *testing.T) {
 	reg.start(reg.provision(ctxName, long), long)
 	useNow(t, startAt.Add(time.Second))
 
-	line, _ := feed(t, loaded(t), reg.changed(ctxName)).creationLine()
+	line, _ := feed(t, loaded(t), reg.changed(ctxName)).operationLine()
 	want := "Creating cluster '" + theme.TruncateWidth(long, maxNameCells) + "' — 1s" + inBackground
 	if line.Text != want {
-		t.Errorf("creationLine = %q, want %q (the name is cut at %d cells)", line.Text, want, maxNameCells)
+		t.Errorf("operationLine = %q, want %q (the name is cut at %d cells)", line.Text, want, maxNameCells)
 	}
 	if strings.Contains(line.Text, long) {
 		t.Error("the whole name of 49 characters is in the line")
@@ -346,7 +346,7 @@ func TestTheNameInTheFooterIsPrintable(t *testing.T) {
 		ID: 1, Kind: jobs.KindProvision, Context: ctxName, Label: "x",
 		Items: []jobs.Item{{Target: "cluster:dev", Display: "cluster 'de\x1b[2Jv'", State: jobs.ItemRunning, RunningSince: startAt}},
 	}}})
-	line, ok := m.creationLine()
+	line, ok := m.operationLine()
 	if ok && strings.ContainsRune(line.Text, 0x1b) {
 		t.Errorf("an escape sequence reached the footer line: %q", line.Text)
 	}
