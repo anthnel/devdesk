@@ -98,9 +98,9 @@ decided together and fixed in one pass; see [§1.2](#12-the-five-parked-defects)
 
 ### 1.1 Fixed
 
-**D194 — Lot 5 (OC-58 to OC-86): local Kubernetes clusters are run by a hidden backend behind a neutral interface, one operation at a time, each with its own kubeconfig; the dedicated kubeconfig is the declared exception to "no secret in a file DevDesk owns" (DEVDESK-884, OC-66 criterion 7). Proposed (architect, 2026-11-30); to be accepted by the user.**
+**D194 — Lot 5 (OC-58 to OC-86): local Kubernetes clusters are run by a hidden backend behind a neutral interface, one operation at a time, each with its own kubeconfig; the dedicated kubeconfig is the declared exception to "no secret in a file DevDesk owns" (DEVDESK-884, OC-66 criterion 7). Decided (user, 2026-12-01).**
 
-- Status: Proposed. Deciders: user (vocabulary), architect, orchestrator.
+- Status: Accepted (user, 2026-12-01). Deciders: user (vocabulary), architect, orchestrator.
 - Related: OC-58 (`docs/measurements/2026-11-30-cluster-kind.md`), OC-59a, OC-60a, OC-59b1, OC-59b2, OC-59b3, OC-62, OC-63a, OC-66 (DEVDESK-884); D25 (the tool is never named), D17 (any cluster can be deleted), D14, D39.
 
 **Context.** DevDesk creates, lists and deletes local Kubernetes clusters, several named ones at a time, on Docker or rootless Podman. One tool runs them today; the user decided that no text DevDesk writes names the tool. Measured facts that constrain the design (OC-58): a node is named `<name>-control-plane` and a host name is at most 63 bytes, so the name limit is 49 (40 with several control planes); two first creations at once on rootless Podman lose a race on the shared network, so creations are serialized; the tool writes a new kubeconfig `0600` but keeps the mode of an existing file, and its `delete` leaves a 28-byte file; a killed creation leaves a running node and no kubeconfig.

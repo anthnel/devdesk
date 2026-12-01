@@ -71,7 +71,10 @@ run = "go test -v ./..."
 [tasks.test-race]
 description = "Run tests with race detector (requires a C toolchain: gcc/clang)"
 env = { CGO_ENABLED = "1" }
-run = "go test -race ./..."
+# -timeout 15m: the default is 10 min per test binary and internal/ui/containers takes
+# 450-590 s under -race (DEVDESK-958). Widened as a stopgap until internal/ui/containers
+# is lightened or split; the CI `Test` job keeps its own 20 min limit.
+run = "go test -race -timeout 15m ./..."
 
 [tasks.test-slow]
 description = "Rank the 10 slowest packages and tests of the suite under -race (DEVDESK-958): runs go test -race -json ./... and reads it with .github/scripts/slowest-tests.sh; needs jq and a C compiler; heavy (the whole suite) and manual, outside ci, check and test"
