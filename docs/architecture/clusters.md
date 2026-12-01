@@ -448,14 +448,21 @@ a cluster, `DevDesk has no kubeconfig for this cluster` for `OriginOther`; `Orig
 is a no). The path is computed again when `Y` is pressed, from `userHomeDir()` (the environment: no I/O in `Update`, Rule 110) and the validated
 `Ref` of the row through `cluster.KubeconfigPath`, never `ClusterRow.Kubeconfig`. `exportLine(path)` quotes it for a POSIX shell (single quotes,
 an apostrophe becomes `'\''`) and refuses, returning no text, a path with a control, format (bidi, zero width), line or paragraph separator character
-or bytes that are not UTF-8; a relative or empty home, a zero `Ref` or such a path is the Warn `The kubeconfig path cannot be copied safely`, no write.
+or bytes that are not UTF-8, and a path that holds `os.PathListSeparator` (`KUBECONFIG` is a list, kubectl splits it on that separator, so the path would
+become two entries) or a backslash (fish reads `\'` and `\\` between apostrophes, so the POSIX quoting no longer protects the path); a relative or empty
+home, a zero `Ref` or such a path is the Warn `The kubeconfig path cannot be copied safely`, no write.
 Otherwise a `Cmd` writes the line through the seam `writeClipboard` (`clipboard.WriteAll`; the `TestMain` of the package replaces it with a
 panic, `useClipboard` installs a recorder) and answers `KubeconfigExportCopiedMsg{Cluster, Err}`, which carries the name and never the line.
 The answer is the Info `Copied the KUBECONFIG export of '<name>'` (name through `components.Printable`) or the Error
 `Could not reach the clipboard — check logs`, the log line `ERROR [ui/clusters] copy kubeconfig export: <cause>` holding the cause alone, never the line
 or the home. The router sends the message with `routeAnswer(command.ViewClusters, ...)` (`TestTheAnswerOfYReachesTheClustersViewOffScreen`). The
 canary test `canary_kubeconfig_test.go` walks the view with a kubeconfig whose client key holds the canary and asserts it is nowhere. The line is
-Windows-unfriendly (a POSIX `export`); the quoting is the only one offered.
+Windows-unfriendly (a POSIX `export`); the quoting is the only one offered, and a native Windows path (a backslash, a drive colon or a `;`) is refused
+by `exportLine`, out of scope since the backend does not exist on native Windows.
+
+Known limit: `Y` acts on the `Origin` the list read and does no `stat` (nor `open`) of its own. A file removed since the last read, or a residue
+`devdesk-<name>.yaml` left by another cluster of the same name, gives a path that does not point at this cluster: `Origin` is a display, never a proof.
+`ctrl+r` reads the list again. A home whose path holds `:` or `\` makes `Y` refuse with the Warn above.
 
 **Related changes.** `jobs.KindProvision` (last of `Kinds()`, verb `Creating`, `Cancellable()` false, the D7 line says "until OC-64"; a run with a queued
 item is still `Stoppable`); `jobs.Item.RunningSince`; `jobs.Continuer`; `Name.JobTarget`/`JobDisplay`; `clustertest.Fake.HoldCreate`, `CreateCalls`
