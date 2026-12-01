@@ -755,6 +755,11 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case clusters.ClusterCreateStartedMsg, clusters.ClusterCreatedMsg:
 		return a.routeWork(command.ViewClusters, msg)
 
+	// A cluster deletion (OC-65a) is routed the same way, for the same reason: its start holds the one
+	// cluster lane, and its outcome must reach the registry and the failure memory on any screen.
+	case clusters.ClusterDeleteStartedMsg, clusters.ClusterDeletedMsg:
+		return a.routeWork(command.ViewClusters, msg)
+
 	// The checks of the creation form (OC-63a2) answer to the form that asked, on screen or not: an
 	// answer lost while the user was on another view would leave its button saying "Checking the
 	// profile..." for good.
