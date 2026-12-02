@@ -697,7 +697,7 @@ One line per point; "Feeds" names the story.
 - The tool accepts `--kubeconfig` with backslashes. A path with a space, passed as one argument, was tried only with a `delete` of an unknown
   cluster (exit 0, section 2); a `create` with such a path was not run. It prints the path in single quotes in its footer. Nothing was measured in
   a real shell. Criterion 5 of OC-87a (host paths of the mounts and reachability on 127.0.0.1) is measured for a drive letter, forward slashes, a
-  space, `\?\` and UNC; reachability is a TCP connection on 127.0.0.1 only, with no HTTP request to the API server.
+  space, `\\?\` and UNC; reachability is a TCP connection on 127.0.0.1 only, with no HTTP request to the API server.
 
 **OC-87f (child environment and stopping children).**
 - **A child of the tool outlived it** (section 3, pass 2): `TerminateProcess` of the tool left its `docker run` alive at least 0.7 s.
