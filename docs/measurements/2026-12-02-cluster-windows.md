@@ -1,8 +1,7 @@
 # kind with Docker Desktop on native Windows: what the local cluster tool does, measured (OC-87a)
 
 Measurement note of 2026-12-02 (story OC-87a, DEVDESK-980, spike), two passes on the same day: a full pass, then a targeted second pass for the
-points the first one left open (kill survivors, case of the provider variable, the engine stopped, the integrity level). **Draft**: not yet reviewed,
-not in the repository. No DevDesk code was touched.
+points the first one left open (kill survivors, case of the provider variable, the engine stopped, the integrity level). No DevDesk code was touched.
 The first sections give texts, durations and observed states; "What this means for the design" draws what they mean for OC-87c to OC-87h;
 "Not measured, and limits" lists what the two passes do not cover. A result that contradicts an assumption of `docs/architecture/clusters.md` is
 noted in the **last section**, not corrected anywhere else.
@@ -30,7 +29,7 @@ are in French for the same reason and are reproduced as they are.
 | Podman | **not measured** (section 8) |
 | Date and order | 2026-12-02. **Pass 1**, from 13:45:58 to about 13:59 UTC, with `-WithN1 -WithDockerStopped` and the default `-Repeats 3`: phases p0 to p11 in order, then the cleanup. **Pass 2**, from 14:27:11 to about 14:32 UTC, with `-Targeted -WithDockerStopped`: p0, p1 (kind N only), p2b (case of the provider variable), p12 (kill survivors), p11b (engine stopped), then the cleanup. p0 gives the same versions in both passes (`docker version`, `docker context ls` and the facts of `~\.kube` identical; `docker info` differs only by the order of the `Runtimes:` line) |
 | State at the start (both passes) | no kind cluster, no network `kind`, neither node image present, one container of the user running; `KUBECONFIG` was set in the user's environment (only its name was logged) and was removed from the script's process; no proxy variable and no `KIND_*` variable was set |
-| Cleanup | both passes: `VERDICT ddmeasure clusters left: 0; ddmeasure files left: 0; .kube\config unchanged: True; your clusters unchanged: True`; the network `kind` and both node images, absent at the start, were removed by the cleanup |
+| Cleanup | both passes: `VERDICT ddmeasure clusters left: 0; ddmeasure files left: 0; .kube\config unchanged: True; your clusters unchanged: True`; the network `kind` and both node images (N and N-1, in pass 1; pass 2 used the N image only), absent at the start, were removed by the cleanup |
 
 Method. One PowerShell 5.1 script (`.claude/plans/ddmeasure.ps1`, protocol `.claude/plans/2026-12-01-oc-87a-windows-measurement-protocol.md`, both
 untracked) ran every call through `Start-Process` with stdin, stdout and stderr redirected to files: **no terminal**, exact bytes, which is what a child
@@ -52,7 +51,7 @@ content of a kubeconfig was read only for a residue of 64 bytes at most (as hex)
 - **The process tree, pass 2 (p12)**, is a lighter snapshot (`Get-CimInstance Win32_Process` limited to five properties) followed by a 50 ms sleep,
   and the kill is issued **in the same check** that sees the target command line, with no delay. Cost of a snapshot, recorded by the script:
   `n=564 min=67 ms avg=85 ms max=238 ms` (k1) and `n=25 min=88 ms avg=107 ms max=127 ms` (k2), so about one snapshot every 120 to 160 ms. A
-  process that lives less than that can still be missed entirely, and five descendants of k2 were seen with an empty command line. After the kill,
+  process that lives less than that can still be missed entirely, and seven of the sixteen descendants of k2 were seen with an empty command line (five `docker.exe`, two `docker-scout.exe`, counted as the entries with nothing after `::` in the tree of section 3; why the command line was empty is not established by the file). After the kill,
   each survivor check also looked for descendants created between the start of the tool and 1 s after the kill that the sampling had missed: it found
   none (no `found after the kill` line in either tree). "Alive" means a process with the same PID **and** the same creation date (within 2 s).
 - **Two runs of pass 1's p2 wrote the same files.** The labels `get-clusters-KIND_EXPERIMENTAL_PROVIDER-docker` and
@@ -304,7 +303,7 @@ Two creations, image absent for the first one, killed **in the check that first 
 |---|---|---|
 | Kill (notes) | `tool killed at t+86,8s, on the first command line holding 'docker run' and 'ddmeasure-k1-control-plane'` (the `docker run` of the node, pid 17576) | `tool killed at t+3,5s, on the first command line holding 'kubeadm init'` (pid 52036: `docker exec --privileged ddmeasure-k2-control-plane kubeadm init --config=/kind/kubeadm.conf --skip-token-print --v=6`) |
 | Last line of the tool's stderr | ` • Preparing nodes 📦   ...` | ` • Starting control-plane 🕹️  ...` |
-| Descendants recorded | 61 (`docker.exe` and the CLI plugins of six `docker info`) | 16 (5 of them seen with an empty command line) |
+| Descendants recorded | 61 (`docker.exe` and the CLI plugins of six `docker info`) | 16 (7 of them seen with an empty command line: 5 `docker.exe` and 2 `docker-scout.exe`, counted as the entries with nothing after `::` in the tree below) |
 | Alive at +0.5 s (measured 0.7 s / 0.6 s after the kill) | **1 of 61: the `docker run` of the node** (line below) | 0 of 16; the `docker exec ... kubeadm init` client (pid 52036) and the `docker logs -f ddmeasure-k2-control-plane` client (pid 10580) are dead |
 | Alive at +2 s (2.2 s after) | 0 of 61 | 0 of 16 |
 | Alive at +5 s, +15 s, after the `delete` | 0 | 0 |
@@ -386,7 +385,10 @@ At +15 s the same command lists, by their `CMD` column (abridged here to the pro
 What this establishes, as observations:
 
 - **A `docker.exe` child of the tool did outlive the tool**: the `docker run` of k1 was alive 0.7 s after `TerminateProcess` of the tool and gone
-  2.2 s after. The node it was creating exists afterwards and runs (`Up 14 seconds`): the client finished its work after the tool was gone.
+  2.2 s after. The node it was creating exists afterwards and runs (`Up 14 seconds`). Hypothèse: the client created the node after the tool was gone. The
+  figures behind it: the tool was started at 14:27:32 (the time logged for the call) and killed at t+86,8 s, so about 14:28:59; `Up 14 seconds` was
+  read between the `docker top` of +15 s (14:29:14,0) and the `get clusters` of 14:29:14,6, so the node started about 14:29:00, 1 to 2 s after the
+  kill. The read time is bounded, not logged, and `Up N seconds` is rounded down.
 - The `docker exec ... kubeadm init` client of k2 and its `docker logs -f` client were **dead within 0.6 s** of the kill. Their end did not stop the
   work in the node: `kubeadm init` was still running inside the node 2 s after the kill, and 15 s after it the control plane was running and
   `kubeadm init` was no longer listed. Hypothèse: `kubeadm init` ran to its end (the listing of +15 s does not say whether it ended in success or in
@@ -441,10 +443,10 @@ using docker due to KIND_EXPERIMENTAL_PROVIDER
 No kind clusters found.
 ```
 
-So: Windows **stores the name as it was written** (`kind_experimental_provider` stays in lower case and a child sees it so), and the tool **reads the
-provider variable whatever the case of its name**: with only `kind_experimental_provider=docker` in its environment it printed `using docker due to
+So: Windows **stores the name as it was written** (`kind_experimental_provider` stays in lower case and a child sees it so), and the tool **read the
+provider variable under both spellings tried** (all upper case, all lower case): with only `kind_experimental_provider=docker` in its environment it printed `using docker due to
 KIND_EXPERIMENTAL_PROVIDER`. Hypothèse: the tool reads it through the Windows environment lookup, which ignores case. Two names differing only by case
-in one environment block were not built (PowerShell cannot).
+in one environment block were not built (PowerShell cannot): only the two spellings above were tried, one at a time, and two names of different case in the same environment were not measured.
 
 `podman` as the provider, no `podman` on the `PATH` of the script's process (exit 1):
 
@@ -491,14 +493,14 @@ deleted the cluster.
 | drive letter, backslashes | `C:\ddmeasure\ddmeasure-out\work\mnt` | accepted | `"C:\\ddmeasure\\ddmeasure-out\\work\\mnt"` (JSON), i.e. the path as given | `ddmeasure` |
 | drive letter, slashes | `C:/ddmeasure/ddmeasure-out/work/mnt` | accepted | `"C:/ddmeasure/ddmeasure-out/work/mnt"`, as given | `ddmeasure` |
 | a space | `C:\ddmeasure\ddmeasure-out\work\with space` | accepted | `"C:\\ddmeasure\\ddmeasure-out\\work\\with space"`, as given | `ddmeasure` |
-| `\\?\` prefix | `\\?\C:\ddmeasure\ddmeasure-out\work\mnt` | **refused by the engine's client**, exit 1, 1.5 s | | |
+| `\\?\` prefix | `\\?\C:\ddmeasure\ddmeasure-out\work\mnt` | **refused with `docker: invalid spec`**, exit 1, 1.5 s | | |
 | UNC | `\\localhost\C$\ddmeasure\ddmeasure-out\work\mnt` | **refused by the engine (daemon)**, exit 1, 1.5 s | | |
 
 In the three accepted cases the mount is `"Mode":"ro","RW":false,"Propagation":"rprivate"`. The argv the tool gave the engine was recorded only for
 the two refused forms (the tree was off in p8): `'--volume=<hostPath>:/ddm:ro'` (the quotes are the tool's, in its error message). Hypothèse: the
 accepted forms were passed the same way.
 
-`\\?\` (the engine's client splits on the colons):
+`\\?\` (the `invalid spec` text points at the colons):
 
 ```
 using docker due to KIND_EXPERIMENTAL_PROVIDER
@@ -640,7 +642,13 @@ exit 1:
 | The part in French | `Le fichier spécifié est introuvable.`, the message of Windows for "file not found" (the pipe does not exist while Docker Desktop is stopped). Everything before `open //./pipe/dockerDesktopLinuxEngine: ` is in English |
 | Stable markers in the text | the start `failed to connect to the docker API at ` (it is the DK-B prefix of OC-24, `internal/docker/unavailable.go`, read lower-cased, which matches it), the endpoint `npipe:////./pipe/dockerDesktopLinuxEngine` (the current context's) and `check if the path is correct and if the daemon is running` |
 | The tool's own words | `ERROR: failed to list clusters: ...`, `ERROR: failed to delete cluster "ddmeasure-s": error listing nodes: failed to list nodes: ...`, `ERROR: failed to create cluster: failed to get docker info: ...`, each `... failed with error: exit status 1`, as on Linux |
-| `delete` with the engine stopped | **fails** (exit 1) after printing `Deleting cluster "ddmeasure-s" ...`, as on Linux (probe section 4): it is not the "exit 0, nothing happened" of an unknown cluster |
+| `delete` with the engine stopped | pass 1: exit 0, no error, but see the note below the table; pass 2: **fails** (exit 1) after printing `Deleting cluster "ddmeasure-s" ...`, as on Linux (probe section 4): it is not the "exit 0, nothing happened" of an unknown cluster |
+
+Pass 1 and pass 2 differ on `delete`. In pass 1 the `delete-s` call (13:54:00,8, exit 0, 0,5 s, stderr `using docker due to KIND_EXPERIMENTAL_PROVIDER` and
+`Deleting cluster "ddmeasure-s" ...`, no error) came 23,6 s after the `create-engine-stopped` call (13:53:37,2), and the engine state at that moment is not
+logged. Hypothèse: Docker Desktop had been started again before it (as the script does after the stopped-engine calls; the script is not in the
+repository, so this was not re-read), so that call did not run against a stopped engine. In pass 2 the `delete` ran with the engine stopped and gave
+exit 1 (above). Only the pass 2 text is a measure of `delete` with the engine stopped.
 
 Not measured: `kind version` with the engine stopped.
 
@@ -680,28 +688,34 @@ One line per point; "Feeds" names the story.
 - Open: the ancestors of the profile up to the root, a redirected or OneDrive profile, FAT, a standard account, a real antivirus.
 
 **OC-87d (making the file private).**
-- The tool sets no DACL of its own: if DevDesk wants a protected DACL, it has to set it itself after `create` (by handle), as OC-87d plans. The
-  tool keeps rewriting the same file in place (the residue after `delete` keeps the inherited DACL).
+- The tool sets no DACL of its own: if DevDesk wants a protected DACL, it has to set it itself after `create` (by handle), as OC-87d plans. Hypothèse:
+  the tool rewrites the same file in place (the residue after `delete` has the same DACL and the hex content given in section 2; no file identifier was read).
 - The DACL a `~\.kube` gets when the **tool** creates it during `create` was not measured (it existed); the directory created during `delete`
   inherited from the profile.
 
 **OC-87e (`Y` for PowerShell and cmd).**
-- The tool accepts `--kubeconfig` with backslashes, and a path with a space as one argument (`delete` exit 0). It prints the path in single quotes in its
-  footer. Nothing was measured in a real shell: criterion 5 is whole.
+- The tool accepts `--kubeconfig` with backslashes. A path with a space, passed as one argument, was tried only with a `delete` of an unknown
+  cluster (exit 0, section 2); a `create` with such a path was not run. It prints the path in single quotes in its footer. Nothing was measured in
+  a real shell: criterion 5 is measured with those limits (no real shell, no `create` with a space in the path).
 
 **OC-87f (child environment and stopping children).**
-- **A child of the tool outlived it** (section 3, pass 2): `TerminateProcess` of the tool left its `docker run` alive at least 0.7 s, and
-  that client created the node after the tool was gone. Other clients (`docker exec ... kubeadm init`, `docker logs -f`) ended within 0.6 s, and no
+- **A child of the tool outlived it** (section 3, pass 2): `TerminateProcess` of the tool left its `docker run` alive at least 0.7 s.
+  Hypothèse: that client created the node after the tool was gone (the arithmetic is in section 3). Other clients (`docker exec ... kubeadm init`, `docker logs -f`) ended within 0.6 s, and no
   descendant was alive 2.2 s after either kill. These are the observations the job object question of OC-87f needs; the decision is OC-87f's.
 - Whatever the clients do, **the work already handed to the engine goes on**: the node created by the surviving `docker run` runs, and in k2
-  `kubeadm init` kept running inside the node after its client died, until the control plane was up. Ending the client processes (by the tool's end,
-  or by a job object) does not stop that work; only a `delete` does (it did, in 1 s, in every case).
+  `kubeadm init` was still listed in the node 2 s after its client died, and no longer at +15 s (its outcome is not known). Ending the client
+  processes (by the tool's end, or by a job object) did not stop that work in these two runs. Of the ways to stop it only `delete` was tried: it
+  removed the node in 1 s, in both runs.
 - The tree has at least two levels below the tool (`docker.exe`, then the CLI plugins each `docker info` starts) and a long-lived child during a
   creation (`docker logs -f`).
 - After a kill the node keeps running and no kubeconfig is written, as on Linux: OC-64's cleanup (a `delete` with the dedicated path) works here.
-  A node can appear after the tool is gone (k1): a list read right at the end of the tool may not show it yet.
+  Hypothèse (section 3): a node can appear after the tool is gone (k1), so a list read right at the end of the tool may not show it yet.
+- Observation on the runner. `clusters.md` ("The runner") says: "A cancel kills the process through `exec.CommandContext` and nothing else", with
+  `WaitDelay` 5 s "so a grandchild that keeps a pipe does not hold `Run` after the kill". On Windows the end of the tool did not end the operation: a
+  `docker run` outlived the tool by at least 0.7 s, and what the clients had started in the engine went on (section 3). No child was alive 2.2 s after
+  the kill, inside `WaitDelay`. The text promises nothing about the children, so this is not listed as a contradiction.
 - The provider line is printed on every call with the variable set; an unknown value is ignored with a line; the name `Path` is stored as `Path`.
-  **The tool reads the provider variable whatever the case of its name** (`kind_experimental_provider=docker` alone gives `using docker due to
+  **The tool read the provider variable under both spellings tried, all upper case and all lower case** (`kind_experimental_provider=docker` alone gives `using docker due to
   KIND_EXPERIMENTAL_PROVIDER`), and Windows passes a name to a child in the case it was stored with (section 4).
 - S9: on Windows too, the tool writes the proxy values into the argv of the engine's `run` and into `Config.Env` of the node; the argv is readable by
   the same account through `Win32_Process`. DevDesk's own argv is not involved (the known limit of `clusters.md` holds as written).
@@ -710,7 +724,7 @@ One line per point; "Feeds" names the story.
 
 **OC-87g (mounts).**
 - `C:\...`, `C:/...` and a path with a space are accepted and readable in the node; the engine reports the path exactly as given (no conversion).
-- `\\?\C:\...` is refused by the engine's client before anything is created (`invalid spec: ... too many colons`), UNC by the daemon (`... is not a
+- `\\?\C:\...` is refused with `docker: invalid spec: ... too many colons` before anything is created (the data do not show which program issues it), UNC by the daemon (`... is not a
   valid Windows path`), each in 1.5 s, nothing left; neither has a `Deleted nodes:` line. DevDesk can pass the drive-letter forms and refuse the two
   others before the tool, or let the engine refuse them (the texts are now measured).
 - Open: links, junctions, 8.3 names, mapped network drives, `/c/...` forms.
@@ -785,11 +799,6 @@ One line per point; "Feeds" names the story.
   `kind_x`. On Windows the tool read `kind_experimental_provider` as its provider variable (section 4, pass 2), and Windows hands that name to the child
   in lower case: a lower-case `kind_*` variable kept by that rule reaches a tool that reads it. Only the provider variable was measured; the other
   `KIND_*` variables are Hypothèse: read the same way.
-- **A cancel "kills the process and nothing else".** `clusters.md` ("The runner") stops a cancelled run by killing the tool through
-  `exec.CommandContext`, with `WaitDelay` 5 s "so a grandchild that keeps a pipe does not hold `Run` after the kill". On Windows the end of the tool
-  did not end its children: a `docker run` outlived it and created the node (section 3). No child was alive 2.2 s after the kill here, inside
-  `WaitDelay`; but what the clients had started in the engine went on. Not a contradiction of the text as written, which promises nothing about the
-  children; noted because the runner's description reads as if the kill stopped the operation.
 - **`removeDedicated` after an exit 0.** `clusters.md` removes any regular file at the dedicated path after the tool exits 0; on Windows a holder that does
   not share deletion makes that removal fail with a sharing violation **after** the cluster was deleted and the tool exited 0 (section 7), a state the
   Linux model does not have.
@@ -799,35 +808,3 @@ One line per point; "Feeds" names the story.
   assumption did not name.
 - **`kind version` "not measured".** `clusters.md` ("`Detect`") says the output of `version` is not measured; the probe measured it on Linux and this run
   on Windows (`kind v0.33.0 go1.26.7 windows/amd64`).
-
----
-
-<!-- Outside the body of the measurement: a working list for OC-87h, to be removed or moved before the file enters the repository. -->
-
-### Candidate texts for `internal/kind/measured_windows_test.go`
-
-Each is in the body above, byte for byte; in a test `<home>` becomes `C:\Users\fixture-user` (protocol, section 4), the IDs become test values.
-
-| ID | Text (exact, abridged only where marked) | Anchor |
-|---|---|---|
-| version 0.33 windows | `kind v0.33.0 go1.26.7 windows/amd64` | Machine, versions, method |
-| version 0.32 windows | `kind v0.32.0 go1.26.3 windows/amd64` | Machine, versions, method |
-| provider line | `using docker due to KIND_EXPERIMENTAL_PROVIDER` | section 1 (first line), section 4 |
-| unknown provider | `ignoring unknown value "bogus" for KIND_EXPERIMENTAL_PROVIDER` | section 4 |
-| wait 5m0s, ready | ` • Waiting ≤ 5m0s for control-plane = Ready ⏳  ...`, ` ✓ Waiting ≤ 5m0s for control-plane = Ready ⏳`, ` • Ready after 15s 💚` | section 1, stderr of a successful creation |
-| footer with a Windows path | `kubectl cluster-info --context kind-ddmeasure-a --kubeconfig '<home>\.kube\devdesk-ddmeasure-a.yaml'` | section 1 |
-| port taken by a cluster | the whole block, `Command Output: <64 hex>` then `docker: Error response from daemon: ... Bind for 127.0.0.1:18082 failed: port is already allocated` | section 1, stderr of a failed creation |
-| port held by a Windows process | the whole block, `docker: Error response from daemon: ports are not available: exposing port TCP 127.0.0.1:18081 -> 127.0.0.1:0: listen tcp4 127.0.0.1:18081: bind: ...` | section 1 |
-| invalid name | ``ERROR: failed to create cluster: 'ddmeasure_Bad' is not a valid cluster name, cluster names must match `^[a-z0-9.-]+$` `` | section 1 |
-| docker client absent, list | `ERROR: failed to list clusters: command "docker ps -a ..." failed with error: exec: "docker": executable file not found in %PATH%` + `Command Output: ` | section 6 |
-| docker client absent, create | `ERROR: failed to create cluster: failed to get docker info: command "docker info --format '{{json .}}'" failed with error: exec: "docker": executable file not found in %PATH%` + `Command Output: ` | section 6 |
-| podman absent | `ERROR: failed to check podman version: command "podman --version" failed with error: exec: "podman": executable file not found in %PATH%` | section 4 |
-| engine stopped, list | the `get clusters` block, `Command Output: failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine; ...` | section 6 |
-| engine stopped, create | the `create` block (JSON line, then the engine's line) | section 6 |
-| engine stopped, delete | `Deleting cluster "ddmeasure-s" ...`, then `ERROR: failed to delete cluster "ddmeasure-s": error listing nodes: failed to list nodes: command "docker ps -a --filter label=io.x-k8s.kind.cluster=ddmeasure-s --format '{{.Names}}'" failed with error: exit status 1`, blank line, `Command Output: failed to connect to the docker API at npipe:...` (whole block in section 6), exit 1 | section 6 |
-| provider in lower case | the same two lines as the upper-case one (`using docker due to KIND_EXPERIMENTAL_PROVIDER`, `No kind clusters found.`) with only `kind_experimental_provider=docker` set | section 4 |
-| engine stopped, docker CLI | `failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine; check if the path is correct and if the daemon is running: open //./pipe/dockerDesktopLinuxEngine: Le fichier spécifié est introuvable.` | section 6 |
-| `\\?\` mount refused | `Command Output: docker: invalid spec: \\?\C:\ddmeasure\ddmeasure-out\work\mnt:/ddm:ro: too many colons` | section 5 |
-| UNC mount refused | `Command Output: docker: Error response from daemon: \\localhost\C$\ddmeasure\ddmeasure-out\work\mnt%!(EXTRA string=is not a valid Windows path)` | section 5 |
-| residue | `apiVersion: v1\nkind: Config\n` (28 bytes, hex in section 2) | section 2 |
-| delete, one node / unknown | `Deleting cluster "<n>" ...` (+ `Deleted nodes: ["<n>-control-plane"]`) after the provider line | section 1, stderr of a delete |
