@@ -387,8 +387,9 @@ What this establishes, as observations:
 - **A `docker.exe` child of the tool did outlive the tool**: the `docker run` of k1 was alive 0.7 s after `TerminateProcess` of the tool and gone
   2.2 s after. The node it was creating exists afterwards and runs (`Up 14 seconds`). Hypothèse: the client created the node after the tool was gone. The
   figures behind it: the tool was started at 14:27:32 (the time logged for the call) and killed at t+86,8 s, so about 14:28:59; `Up 14 seconds` was
-  read between the `docker top` of +15 s (14:29:14,0) and the `get clusters` of 14:29:14,6, so the node started about 14:29:00, 1 to 2 s after the
-  kill. The read time is bounded, not logged, and `Up N seconds` is rounded down.
+  read between the `docker top` of +15 s (14:29:14,0) and the `get clusters` of 14:29:14,6, so the node started about 14:29:00, 0.6 to 1.7 s after the
+  kill (read between about 14:29:14.5 and 14:29:14.6, node started between 14:28:59.5 and 14:29:00.6, kill at 14:28:58.9). The read time is
+  bounded, not logged, and `Up N seconds` is rounded down.
 - The `docker exec ... kubeadm init` client of k2 and its `docker logs -f` client were **dead within 0.6 s** of the kill. Their end did not stop the
   work in the node: `kubeadm init` was still running inside the node 2 s after the kill, and 15 s after it the control plane was running and
   `kubeadm init` was no longer listed. Hypothèse: `kubeadm init` ran to its end (the listing of +15 s does not say whether it ended in success or in
@@ -646,8 +647,7 @@ exit 1:
 
 Pass 1 and pass 2 differ on `delete`. In pass 1 the `delete-s` call (13:54:00,8, exit 0, 0,5 s, stderr `using docker due to KIND_EXPERIMENTAL_PROVIDER` and
 `Deleting cluster "ddmeasure-s" ...`, no error) came 23,6 s after the `create-engine-stopped` call (13:53:37,2), and the engine state at that moment is not
-logged. Hypothèse: Docker Desktop had been started again before it (as the script does after the stopped-engine calls; the script is not in the
-repository, so this was not re-read), so that call did not run against a stopped engine. In pass 2 the `delete` ran with the engine stopped and gave
+logged. The script waits for the engine (`docker info`, 60 tries of 5 s at most) before it. In pass 2 the `delete` ran with the engine stopped and gave
 exit 1 (above). Only the pass 2 text is a measure of `delete` with the engine stopped.
 
 Not measured: `kind version` with the engine stopped.
@@ -696,7 +696,8 @@ One line per point; "Feeds" names the story.
 **OC-87e (`Y` for PowerShell and cmd).**
 - The tool accepts `--kubeconfig` with backslashes. A path with a space, passed as one argument, was tried only with a `delete` of an unknown
   cluster (exit 0, section 2); a `create` with such a path was not run. It prints the path in single quotes in its footer. Nothing was measured in
-  a real shell: criterion 5 is measured with those limits (no real shell, no `create` with a space in the path).
+  a real shell. Criterion 5 of OC-87a (host paths of the mounts and reachability on 127.0.0.1) is measured for a drive letter, forward slashes, a
+  space, `\?\` and UNC; reachability is a TCP connection on 127.0.0.1 only, with no HTTP request to the API server.
 
 **OC-87f (child environment and stopping children).**
 - **A child of the tool outlived it** (section 3, pass 2): `TerminateProcess` of the tool left its `docker run` alive at least 0.7 s.
