@@ -1,0 +1,97 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "9e3b26215d40",
+  "session_id": "739b845f-1a97-471a-9b9a-e2cadbb23dea",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-02T14:40:29.9514915Z",
+  "branch": "docs/devdesk-980-cluster-windows-measurement",
+  "checkpoints_count": 19,
+  "files_touched": [
+    "docs/measurements/2026-12-02-cluster-windows.md"
+  ],
+  "agent": "Claude Code",
+  "model": "claude-sonnet-5-5",
+  "turn_id": "96785fc56303",
+  "compact_transcript_start": 0,
+  "token_usage": {
+    "input_tokens": 104,
+    "cache_creation_tokens": 260189,
+    "cache_read_tokens": 10086334,
+    "output_tokens": 64068,
+    "api_call_count": 47,
+    "subagent_tokens": {
+      "input_tokens": 201,
+      "cache_creation_tokens": 1178628,
+      "cache_read_tokens": 21847542,
+      "output_tokens": 148215,
+      "api_call_count": 102
+    },
+    "subagent_tokens_complete": true
+  },
+  "session_token_usage": {
+    "input_tokens": 104,
+    "cache_creation_tokens": 260189,
+    "cache_read_tokens": 10086334,
+    "output_tokens": 64068,
+    "api_call_count": 47,
+    "subagent_tokens": {
+      "input_tokens": 201,
+      "cache_creation_tokens": 1178628,
+      "cache_read_tokens": 21847542,
+      "output_tokens": 148215,
+      "api_call_count": 102
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 6,
+    "layers": {
+      "betterleaks": 6,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 4,
+      "entropy": 0,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "skill_events_version": 1,
+  "skill_events": [
+    {
+      "id": "claude-skill-toolu_01Fv7ZUR1SEjk1WqTeRzmKc7",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "plane-integration:plane-conventions"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "96785fc56303",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 67,
+        "end": 68,
+        "entry_ids": [
+          "d7da081e-a632-4622-ae28-7917f4fc4af9"
+        ],
+        "tool_use_id": "toolu_01Fv7ZUR1SEjk1WqTeRzmKc7"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_01Fv7ZUR1SEjk1WqTeRzmKc7"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: plane-integration:plane-conventions",
+        "default_collapsed": true
+      }
+    }
+  ],
+  "session_metrics": {
+    "turn_count": 19
+  }
+}
