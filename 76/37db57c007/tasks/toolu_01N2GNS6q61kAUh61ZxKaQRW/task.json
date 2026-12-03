@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01N2GNS6q61kAUh61ZxKaQRW",
+  "agent_id": "a8d5c50042f81dbce",
+  "subagent_type": "dev-team:devops",
+  "task_description": "Create worktree for OC-64a2",
+  "token_usage": {
+    "input_tokens": 6,
+    "cache_creation_tokens": 81417,
+    "cache_read_tokens": 172358,
+    "output_tokens": 531,
+    "api_call_count": 3
+  },
+  "started_at": "2026-12-03T21:32:37.528801634+01:00",
+  "completed_at": "2026-12-03T21:32:54.079593785+01:00"
+}
