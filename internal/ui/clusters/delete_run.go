@@ -57,6 +57,8 @@ func (m Model) startDeletion(c confirmedDeletion) (tea.Model, tea.Cmd) {
 		return m, m.footer.Warn(reasonUnsafeName)
 	case c.backend == nil:
 		return m, m.footer.Warn(reasonDetecting)
+	case m.beingCancelled(name):
+		return m, m.footer.Warn(reasonBeingCancelled)
 	case m.inFlight[name] || m.beingCreated(name):
 		return m, m.footer.Warn("Cluster '" + components.Printable(name) + "' is still being created — wait for the creation to end")
 	case m.deleting[name] || m.beingDeleted(name):

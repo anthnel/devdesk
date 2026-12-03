@@ -594,8 +594,8 @@ exception `(*createForm).confirm`. See `network.md`, "Guard G11b".
 `Invocation.Args`), `internal/app/cluster_create_test.go` (the gesture through the router), `internal/cluster/dedicated_test.go`.
 Helpers: `useSensitivity` (the mount reader), `useProxy` (the proxy forward, `newModel` sets an empty one), `useReadDedicated`, `confirmedFor`. No `t.Parallel`.
 
-**Still to come in this area.** OC-63b (a Warn for a proxy on a loopback address), OC-63c (progress while it runs, after OC-76a), OC-64a2 and OC-64b (what `:clusters` says about a
-cancelled creation, then the measured robustness of the compensation: see "Cancelling a creation").
+**Still to come in this area.** OC-63b (a Warn for a proxy on a loopback address), OC-63c (progress while it runs, after OC-76a), OC-64b (the measured robustness of the
+compensation: see "Cancelling a creation").
 
 ## Deleting a cluster: the machinery (OC-65a, DEVDESK-883)
 
@@ -737,11 +737,11 @@ field, not on a Cancel button (criterion 1, "default Cancel": nothing deletes wi
 Tests: `internal/ui/clusters/delete_availability_test.go`, `delete_modal_test.go`, `delete_flow_test.go`, `canary_delete_test.go`, `delete_help_test.go`, `internal/app/cluster_delete_modal_test.go`,
 `internal/ui/components/typed_confirm_modal_test.go`, `internal/engineguard/cluster_delete_confirm_guard_test.go`.
 
-## Cancelling a creation (OC-64a1, DEVDESK-882)
+## Cancelling a creation (OC-64a1 and OC-64a2, DEVDESK-882)
 
-`K` in `:jobs` on a running `provision` kills the tool and deletes what it made. The story is cut in three pull requests: **64a1** (this one:
-cancel and compensate, seen from `:jobs`), 64a2 (what `:clusters` says: the status line while it stops, the sentences about what is left, a cluster
-that came back) and 64b (a measured probe of what the engine leaves, and a verification under the lane).
+`K` in `:jobs` on a running `provision` kills the tool and deletes what it made. The story is cut in three pull requests: **64a1** (cancel and
+compensate, seen from `:jobs`), **64a2** (what `:clusters` says: the status line while it stops, the bilans, the sentences about what is left, a cluster
+that came back; section "What `:clusters` says" below) and 64b (a measured probe of what the engine leaves, and a verification under the lane).
 
 **The flow.** `K` is pressed in `:jobs`; there is **no confirmation**, so the effect is said at that instant: Info `Cancelling — removing anything it made: cluster 'dev'` (`jobsview.stopNotice`; only for a kind that `Compensates()` whose item is `running`; the fact
 comes first and the name last, because the footer cuts the END of a line wider than the screen: the name goes through `components.Printable` and is cut
@@ -767,8 +767,7 @@ never a path.
 ended). `Transition()`: a compensation that failed is `ItemFailed` with `Detail = cluster.MsgCancelLeftover` (`May be partially deleted; delete it from
 :clusters`, which names no key because `:jobs` and the log read it too); any other cancellation is `ItemSkipped` (`CancelledDetail`); the rest is as before.
 `handleCreated` of a view of the same context reads the list at once and again after `cluster.NodesMayAppearWithin` (`relistLaterCmd`) as soon as `Undone`,
-and posts nothing: the sentences about what is left are 64a2's; until then the failure memory says it (`Failed to provision cluster 'dev' — May be
-partially deleted; delete it from :clusters`).
+and says what 64a2 describes below (`handleCompensated`, `leftover.go`).
 
 **What `:jobs` says (`internal/jobs`, `internal/ui/jobsview`, `components.DescribeRun`).**
 - `Kind.Cancellable()` is true for `provision` (D7: the line says `provision  yes ... compensating delete ... (OC-64)`), `Kind.Compensates()` is true for
@@ -786,6 +785,47 @@ partially deleted; delete it from :clusters`).
   it from :clusters` (`DescribeRun`; `DescribeRunItem` says the same for the failed target of such a run). They read the run's label, like the other sentences
   of `DescribeRun`.
 - The help of `:jobs` says a creation can be stopped, what follows, and what `cancelled, partial` means.
+
+**What `:clusters` says (OC-64a2, `internal/ui/clusters/{jobs,leftover,availability}.go`).** There is no gesture to cancel in this view: it says what is happening and
+what is left, every sentence derived (no timer) from the registry copy, the list in memory and the one availability of `D` (Rule 130). The user is in
+`:jobs` when they press `K`, so each sentence puts the name and the main fact first: the footer cuts the END of a line at 80 columns.
+- **While it stops.** `operationLine` reads the run's `Cancelled()` and `CancelledAt()`: `Cancelling the creation of cluster 'dev' — 6s · removing anything
+  it made`, with the activity dot, the time counted from the key (not from the start of the creation), then ` · N more waiting` when other operations wait, and
+  no `see :jobs` hint (nothing is left to do there). Only a creation that RUNS says it: a queued one that was stopped never ran. `D` on that name is greyed
+  with `reasonBeingCancelled` (`This cluster's creation is being cancelled — wait for it to end`), tested before `reasonBeingCreated` in
+  `deleteAvailabilityFor`, so the header, the key, the confirmation's re-check (R7) and `startDeletion` all say it, whatever the context.
+- **When it ended clean.** `handleCreated`: a stop that began (`Started`) and left nothing says Info `Cancelled the creation of cluster 'dev'` (E3, E4, E5, E6);
+  E1 (it never ran) says nothing. A compensation that worked also arms `awaitingReturn[name]` (see below). A creation that finished before the key was
+  processed (E7) says Info `Cluster 'dev' was created before the cancellation arrived — D deletes it` instead of `is ready`, when the LATEST creation run of that
+  name in the context was asked to stop (`latestRunCancelled`: an older cancelled run of the same name does not count); `… — delete it once D is available`
+  when `D` is greyed for that cluster. The outcome can reach the view BEFORE the registry's broadcast that ends the run, so the availability is read on a copy
+  of the model whose registry copy holds no creation of that name (`withoutCreationsOf`): the answer is the one `D` will have once the registry has caught up,
+  whatever the order of the two messages. These two bilans are ordinary Info messages (3 s), unlike the derived lines below.
+- **When the clean-up failed (criterion 3).** No timed message. `failureLine` replaces the generic failure (`Failed to provision … — May be partially deleted;
+  …`) with `leftoverSentence(name)`, derived at every render for the failure the registry remembers (`Kind == provision`, `Detail == cluster.MsgCancelLeftover`),
+  in this order: V2 the kubeconfig is not safe (`leftoverClass[name]` kept from the outcome, or the file the list read is `DedicatedOther`) →
+  `cluster.KubeconfigUnsafeMessage(name)`; V4 `D` is greyed for that cluster (`deleteAvailabilityFor`) → `Cluster 'dev' may be partially deleted — delete it
+  once D is available`; V1 a row of that name is listed → `Cluster 'dev' may be partially deleted — press D to finish` (the sentence of the criterion,
+  said only when `D` is lit, so it never promises a greyed key); V3 no row yet → `… — press ctrl+r, then D on it` (the key is `keymap.Refresh`). The engine's
+  state is in front of it in `status()` and a key does not read what was not shown (`acknowledgeShownFailure`), so it comes back when the engine answers. The
+  cursor goes onto the row once the list comes back (`selectAfterList`). A successful `D` forgets the failure (`Registry.Forget`) and `leftoverClass[name]`.
+  The variant can change once while a read is in flight (V3, then V1): the sentence is true of the list on screen.
+- **When it came back.** After a clean compensation `handleRelist` gives the delayed read (30 s) its number (`awaitingReturn[name] = listSeq`; 0 until that read starts) and the first read that WORKED
+  from that one on looks (`noteReturns`, before `setRows`: `seq != 0 && msg.Seq >= seq`, so a delayed read that another read replaced before it answered, or one that
+  failed, loses nothing: the return is said at the first successful read after it): a name it lists is `cameBack[name]`, the cursor goes onto it, and `cameBackLine` (in `status()`
+  after `failureLine`, before `operationLine`) says Warn `Cluster 'dev' came back after the cancellation — press D to delete it`, or `… — delete it once D is
+  available` when `D` is greyed, or V2. A name that read does not list is forgotten, and so is the entry of any read that listed it (said once). A read that failed
+  purges nothing; a verdict that blocks (`handlePrerequisites`) empties `awaitingReturn`. The immediate read, a `ctrl+r` before the delayed read starts, the delayed
+  read of a failed creation and a view rebuilt in between look for nothing. One key reads each line only if it was the one on screen (`handleKeyMsg` takes ONE
+  `status()` before anything changes and passes its text to `acknowledgeShownFailure` and `acknowledgeShownReturn`): a failure in front of a return takes the first key,
+  the return the next. The line goes with its row and with a successful `D`.
+  This is the minimal part of B2; 64b's verification under the lane makes it rarer.
+- **Limits.** `leftoverClass`, `awaitingReturn` and `cameBack` live in the view: a context switch rebuilds it and the memory is lost (E11, nothing is said). `Origin`
+  and homonyms: `D` acts on the name, whoever made the cluster (the confirmation of 65b says so). `leftoverClass[name]` is also dropped when a read that worked no longer lists a cluster
+  the previous list held (`forgetGoneLeftovers`); a name never listed keeps it. Names in the new sentences go through `components.Printable` and are cut (`shownName`).
+- **Help.** `Creating a cluster` says `A creation in progress is stopped from :jobs. What it had made is deleted; this view says how it ended and, if something
+  is left, how to finish.` and cites no `K` (not bound here, Rule 114, `help_keys_test.go`).
+Tests: `internal/ui/clusters/cancel_{status,bilan,leftover,cameback,help}_test.go` with `cancel_view_helpers_test.go` (`cancelledRegistry`, `cancelledCreation`, `received`).
 
 **MCP.** `jobs_cancel` refuses a run of a kind that compensates with a `running` item (`job 12 is a cluster creation that has started: it cannot be
 stopped from here — stop it from the :jobs view in DevDesk`; the registry is untouched, nothing is cut) and accepts a `queued` one; its description says
@@ -813,7 +853,7 @@ the conflict is read as such and nothing is deleted. The window is a few seconds
 the next list is read on the new engine; the lane (`cluster.Lane`) is per process, so two DevDesk instances do not wait for each other and a compensation of one can
 race an operation of the other; between the moment the lane is granted and the moment the item is `running` (queued to running, E2) a `K` abandons the run and
 nothing is compensated, which is right because nothing was made; nodes may appear after the compensation (the engine finishes a node the tool had begun), which
-the read 30 s later shows and 64b's verification will handle. The compensation is not retried: a failure is `cancelled, partial`, and the manual procedure is `D` on the cluster in `:clusters` (`ctrl+r` first
+the read 30 s later shows (and says, "When it came back") and 64b's verification will handle. The compensation is not retried: a failure is `cancelled, partial`, and the manual procedure is `D` on the cluster in `:clusters` (`ctrl+r` first
 when it is not listed), documented in the user page.
 
 Tests: `internal/jobs/cancel_stopping_test.go`, `internal/cluster/interrupted_test.go`, `clustertest/fake_interrupt_test.go`,
@@ -1075,6 +1115,6 @@ so `List` needed no change (`TestListShowsTheLoadBalancerAndItsAPIPort`), and `O
 
 ## Still to come
 
-OC-76a (streamed reading of stderr: the `progress` callback of `Create` is never called until then, `stepsIn` is ready) and OC-64a2 / OC-64b (what `:clusters` says about a cancelled creation; the measured verification of the compensation),
+OC-76a (streamed reading of stderr: the `progress` callback of `Create` is never called until then, `stepsIn` is ready) and OC-64b (the measured verification of the compensation),
 OC-60c (native file), OC-61b (the rest of the prerequisites: rootless delegation, ports, memory, to add to the same `Cmd`), OC-63
 to OC-67 (create, cancel, delete, kubeconfig), OC-70 (`Stopper`), OC-86 (the container list tells which containers are nodes).

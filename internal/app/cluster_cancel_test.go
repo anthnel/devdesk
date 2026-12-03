@@ -147,7 +147,14 @@ func TestTheOutcomeOfACancelReachesTheViewOffScreen(t *testing.T) {
 		t.Errorf("the list was read %d times since the cancel, want a read after the compensation: the view off screen got the outcome", got-before)
 	}
 	b.p.command("clusters")
-	if line := lineWith(clustersFrame(b.a), "dev-2"); line != "" {
+	// The view's footer says "Cancelled the creation of cluster 'dev-2'" (OC-64a2): that line is not a row.
+	var rows []string
+	for _, line := range strings.Split(clustersFrame(b.a), "\n") {
+		if !strings.Contains(line, "Cancelled the creation of cluster") {
+			rows = append(rows, line)
+		}
+	}
+	if line := lineWith(strings.Join(rows, "\n"), "dev-2"); line != "" {
 		t.Errorf("the list still shows %q after the compensation", line)
 	}
 }

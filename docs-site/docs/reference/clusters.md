@@ -198,14 +198,32 @@ Press `K` on the creation in `:jobs` (open `:jobs`, select the run of type `prov
 - **If that deletion fails**, the run reads `cancelled, partial` and says `May be partially deleted; delete it from :clusters`. Something of the cluster may be left: a node, or a kubeconfig.
   Finish it by hand: open the Clusters view, press `ctrl+r` if the cluster is not listed, select it and press `D` (see [Deleting a cluster](#deleting-a-cluster)); deleting again is safe. If the Origin column
   shows a dash, DevDesk could not tell who made it: check the name before you type it.
+- **In the Clusters view** the footer says what happens, whichever view you were in when you pressed `K`; see [What the Clusters view says](#what-the-clusters-view-says-about-a-cancellation) below.
 - A creation that stops because its **time ran out** (15 minutes) is not cancelled by you and is never deleted for you: it is left in place, as [The result](#the-result) says.
-- A creation whose result was already in when `K` was processed (you pressed `K` before the result was read) is kept: the run reads `cancelled`, and the cluster is listed. Delete it with `D` if you do not want it.
+- A creation whose result was already in when `K` was processed (you pressed `K` before the result was read) is kept: the run reads `cancelled`, the cluster is listed, and the footer says it was created before the cancellation arrived. Delete it with `D` if you do not want it.
 - If the tool had already failed by itself when you pressed `K` (for example because the name was taken at the same time by someone else), you see that failure and nothing is deleted.
 - Limits: the compensation runs on the engine the creation started on, even if you change `app.container_engine` meanwhile (the list then shows the new engine, so a cluster may seem missing: `ctrl+r` after switching back); two DevDesk windows (or the tool's own command line) do not wait for each other: if someone else creates a cluster of the same name in the few seconds before yours starts, and you cancel before the tool noticed it, the deletion that follows removes that cluster too, because stopping the tool does not tell whether it had seen the conflict. Cancel from one place at a time; and nodes can appear a few seconds after the deletion, which is why the list is read again 30 seconds later: press `D` again if one shows up.
 - The MCP server cannot stop a creation that has started: it refuses with `job N is a cluster creation that has started: it cannot be stopped from here — stop it from the :jobs view in DevDesk`.
   It can stop one that is still waiting.
 
 After a cancellation the list is read again at once, and again 30 seconds later: the engine may still be removing nodes the tool had begun.
+
+#### What the Clusters view says about a cancellation
+
+The Clusters view has no key to cancel: it tells you what is going on and what is left. Some of these sentences stay in the footer, others are short messages. The ones that describe a state stay: the `Cancelling…` line until the creation has stopped, and the `may be partially deleted` and `came back` sentences until you press a key (they come back after a view change or an engine that did not answer, so you do not miss them). `Cancelled the creation of cluster…` and `…was created before the cancellation arrived…` are ordinary Info messages that disappear after about 3 seconds, like `Cluster 'dev' is no longer listed`.
+
+| The footer says | What it means, and what to do |
+|---|---|
+| `Cancelling the creation of cluster 'dev' — 6s · removing anything it made` | You pressed `K`. The time counts from the key. `D` on that cluster is greyed with `This cluster's creation is being cancelled — wait for it to end` until it is over |
+| `Cancelled the creation of cluster 'dev'` | It was stopped and nothing is left. Nothing to do |
+| `Cluster 'dev' may be partially deleted — press D to finish` | The deletion that follows a cancellation failed and `D` is available on the listed cluster: press `D`, then type the name |
+| `Cluster 'dev' may be partially deleted — press ctrl+r, then D on it` | The cluster is not listed yet: read the list again with `ctrl+r`, then press `D` on it |
+| `Cluster 'dev' may be partially deleted — delete it once D is available` | `D` is greyed for now (another deletion of that name, the cluster tool or the engine not answering): wait, the footer or the header says why |
+| `The kubeconfig of cluster 'dev' is not private to you — DevDesk left it as it was` | DevDesk will not delete a kubeconfig other users could read or change: fix its owner and mode, or move it, then delete the cluster |
+| `Cluster 'dev' came back after the cancellation — press D to delete it` | The engine finished a node after the cleanup, and the first list that was read successfully from 30 seconds after the cancellation on shows the cluster again. Press `D` to delete it (`delete it once D is available` when `D` is greyed) |
+| `Cluster 'dev' was created before the cancellation arrived — D deletes it` | The creation had finished when `K` was processed, so the cluster is kept. Press `D` if you do not want it (`delete it once D is available` when `D` is greyed) |
+
+If the engine cannot be asked, the footer says so first, and the sentence about what is left comes back when it answers.
 
 ### Troubleshooting
 

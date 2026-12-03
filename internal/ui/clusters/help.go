@@ -74,7 +74,7 @@ func (m Model) GetHelpContent() help.Content {
 					"The warnings are read before Create. If a proxy variable carries credentials, they are copied into the cluster node and the first warning says so. To avoid it, create the cluster from a shell where the proxy variables carry no credentials.\n" +
 					"Only one cluster operation runs at a time: the others wait, and show in :jobs, where one that is still waiting can be stopped. " +
 					"A creation usually takes one to two minutes and runs in the background: you can leave this view. " +
-					"A creation that started cannot be stopped, and quitting DevDesk does not stop it. " +
+					"A creation in progress is stopped from :jobs. What it had made is deleted; this view says how it ended and, if something is left, how to finish. Quitting DevDesk does not stop it. " +
 					"If the cluster did not become ready in time it is left in place, and the footer says so. A failure is said again in the footer until the next key.\n" +
 					"In the form, every letter and ? are text: open this help from the list.",
 			},

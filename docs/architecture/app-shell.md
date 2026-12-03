@@ -667,6 +667,10 @@ model *before* the `tab`/`shift+tab` tab switch while the sub-level is on screen
 and `Model.InEditMode()` is true so the router does not quit on `q` or open the palette on `:`. A paste is
 dropped (Rule 111). Details: `network.md`, "The container source".
 
+**`keymap.Refresh` is `ctrl+r`** (OC-64a2): the name a sentence spells when it tells the user to read again (`Cluster 'dev' may be partially deleted — press ctrl+r, then D on it`). The
+handlers of the views still match the literal `"ctrl+r"`, which `TestOnlyThreeCtrlCombinationsSurvive` reads; a sentence takes the constant so the key has one name in the
+text.
+
 **The space key is `keymap.Space`** (DEVDESK-200). Bubble Tea v1 reported it as
 `" "` in `KeyMsg.String()`, v2 reports `"space"` in `KeyPressMsg.String()`, and nothing flags the change: a
 `case " "` just stops matching and every checkbox stops toggling. Production
