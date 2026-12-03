@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01UbmRMAET6iMsRU77n5mVoB",
+  "agent_id": "a6272d88467243fe4",
+  "subagent_type": "product-team:pm",
+  "task_description": "Aligner la story OC-64 sur le plan",
+  "token_usage": {
+    "input_tokens": 24,
+    "cache_creation_tokens": 187811,
+    "cache_read_tokens": 1691877,
+    "output_tokens": 26791,
+    "api_call_count": 12
+  },
+  "started_at": "2026-12-01T18:04:20.152148144+01:00",
+  "completed_at": "2026-12-01T18:07:08.791467345+01:00"
+}

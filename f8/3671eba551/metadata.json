@@ -1,0 +1,61 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "f83671eba551",
+  "strategy": "manual-commit",
+  "branch": "main",
+  "checkpoints_count": 6,
+  "files_touched": [
+    ".claude/plans/2026-11-29-oc-59a-cluster-package-plan.md",
+    ".claude/plans/2026-11-30-devdesk-976-details-paint-plan.md",
+    ".claude/plans/2026-11-30-lot5-open-decisions.md",
+    ".claude/plans/2026-11-30-oc-59b-kind-backend-plan.md",
+    ".claude/plans/2026-11-30-oc-59b3-create-plan.md",
+    ".claude/plans/2026-11-30-oc-60b-61a-plan.md",
+    ".claude/plans/2026-11-30-oc-62-66-clusters-view-plan.md",
+    ".claude/plans/2026-12-01-oc-63a-create-from-the-view-plan.md",
+    ".claude/plans/2026-12-01-oc-63a2-ux-review.md",
+    ".claude/plans/2026-12-01-oc-64-cancel-creation-plan.md",
+    ".claude/plans/2026-12-01-oc-64a-ux-review.md",
+    ".claude/plans/2026-12-01-oc-65-delete-cluster-plan.md",
+    ".claude/plans/2026-12-01-oc-65b-ux-review.md",
+    ".claude/plans/2026-12-01-oc-87a-windows-measurement-protocol.md"
+  ],
+  "sessions": [
+    {
+      "metadata": "/f8/3671eba551/0/metadata.json",
+      "transcript": "/f8/3671eba551/0/full.jsonl",
+      "compact_transcript": "/f8/3671eba551/0/transcript.jsonl",
+      "content_hash": "/f8/3671eba551/0/content_hash.txt",
+      "prompt": "/f8/3671eba551/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 100,
+    "cache_creation_tokens": 367939,
+    "cache_read_tokens": 6198267,
+    "output_tokens": 58044,
+    "api_call_count": 35,
+    "subagent_tokens": {
+      "input_tokens": 900,
+      "cache_creation_tokens": 5841170,
+      "cache_read_tokens": 111257006,
+      "output_tokens": 918495,
+      "api_call_count": 437
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 456,
+    "layers": {
+      "betterleaks": 145,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 160,
+      "credentialed_uri": 46,
+      "entropy": 84,
+      "key_context": 67,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}

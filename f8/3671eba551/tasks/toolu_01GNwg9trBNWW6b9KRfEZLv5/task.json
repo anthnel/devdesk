@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01GNwg9trBNWW6b9KRfEZLv5",
+  "agent_id": "ada0f4e05ce562f6c",
+  "subagent_type": "dev-team:devops",
+  "task_description": "PR timeout CI et ADR D194",
+  "token_usage": {
+    "input_tokens": 28,
+    "cache_creation_tokens": 194824,
+    "cache_read_tokens": 1122699,
+    "output_tokens": 4741,
+    "api_call_count": 14
+  },
+  "started_at": "2026-12-01T17:36:57.213402719+01:00",
+  "completed_at": "2026-12-01T17:48:33.408922321+01:00"
+}

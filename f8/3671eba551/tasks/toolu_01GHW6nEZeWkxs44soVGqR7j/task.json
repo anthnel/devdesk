@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01GHW6nEZeWkxs44soVGqR7j",
+  "agent_id": "a096b738c14d27212",
+  "subagent_type": "dev-team:architect",
+  "task_description": "Protocole de mesure Windows OC-87a",
+  "token_usage": {
+    "input_tokens": 32,
+    "cache_creation_tokens": 406602,
+    "cache_read_tokens": 2088000,
+    "output_tokens": 110050,
+    "api_call_count": 15
+  },
+  "started_at": "2026-12-01T17:52:21.020633706+01:00",
+  "completed_at": "2026-12-01T18:08:26.67041482+01:00"
+}

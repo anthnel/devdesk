@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01Vdc9mBXgW2jtKf1M4hZkHq",
+  "agent_id": "ad773247122af9ac2",
+  "subagent_type": "dev-team:architect",
+  "task_description": "Plan architecte OC-64",
+  "token_usage": {
+    "input_tokens": 96,
+    "cache_creation_tokens": 332534,
+    "cache_read_tokens": 9923110,
+    "output_tokens": 61508,
+    "api_call_count": 45
+  },
+  "started_at": "2026-12-01T17:50:56.394773164+01:00",
+  "completed_at": "2026-12-01T17:59:26.431610534+01:00"
+}
