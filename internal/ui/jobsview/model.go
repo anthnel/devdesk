@@ -53,6 +53,11 @@ type Model struct {
 	level   level
 	openRun jobs.JobID
 
+	// partialShown is whether a run in the table reads "cancelled, partial". The State column is
+	// sized by its content, measured when the user changes what the table holds (datatable.Remeasure),
+	// so the view asks again when the longest state word appears or goes.
+	partialShown bool
+
 	runTable  datatable.Model[runRow]
 	itemTable datatable.Model[itemRow]
 
@@ -126,8 +131,11 @@ func runColumns() []datatable.Column[runRow] {
 			Less: func(a, b runRow) bool { return a.Run.Kind < b.Run.Kind },
 			// The state is searchable here rather than through its own column,
 			// so `/failed` and `/scan` both work while the glyph column stays
-			// out of the filter (Rule 125).
-			Search: func(r runRow) string { return string(r.Run.Kind) + " " + string(r.Run.State()) },
+			// out of the filter (Rule 125). The words of the State column are
+			// searchable too: `/stopping`, `/partial`.
+			Search: func(r runRow) string {
+				return string(r.Run.Kind) + " " + string(r.Run.State()) + " " + runStateText(r.Run)
+			},
 		},
 		{
 			Title: "Label", Sizing: datatable.SizingContent,
@@ -145,10 +153,14 @@ func runColumns() []datatable.Column[runRow] {
 			Less: func(a, b runRow) bool { return fraction(a.Run) < fraction(b.Run) },
 		},
 		{
-			Title: "State", Sizing: datatable.SizingFixed, MinWidth: 10,
-			Cell:  func(r runRow) string { return string(r.Run.State()) },
-			Style: func(r runRow) lipgloss.Style { return runStateStyle(r.Run.State()) },
-			Less:  func(a, b runRow) bool { return a.Run.State() < b.Run.State() },
+			// Sized by content: "cancelled, partial" is wider than every other state word,
+			// and only a row that says it makes the column grow (OC-64).
+			Title: "State", Sizing: datatable.SizingContent, MinWidth: 10, MaxWidth: runStatePartialWidth,
+			Cell:  func(r runRow) string { return runStateText(r.Run) },
+			Style: func(r runRow) lipgloss.Style { return runStateCellStyle(r.Run) },
+			// The order is the state's: a stopping run ranks with the running ones, a partial one with the
+			// cancelled ones. The words are display.
+			Less: func(a, b runRow) bool { return a.Run.State() < b.Run.State() },
 		},
 		{
 			Title: "Started", Sizing: datatable.SizingFixed, Optional: true, MinWidth: 12,

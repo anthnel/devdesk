@@ -174,7 +174,7 @@ covers the node image when it has to be pulled, up to 15 minutes in all; the too
 
 - Only one cluster operation runs at a time. A second creation waits, and the footer says `Waiting to create cluster 'dev' — another cluster operation runs first`.
 - While one runs, the footer says `Creating cluster 'dev' — 1m12s · runs in the background, see :jobs`. The time moves by itself. `:jobs` lists the creation as `provision`.
-- A creation that is still waiting can be stopped from `:jobs` with `K`. A creation that has started cannot be stopped, and quitting DevDesk does not stop it.
+- A creation can be stopped from `:jobs` with `K`, waiting or running: see [Cancelling a creation](#cancelling-a-creation). Quitting DevDesk does not stop one that has started.
 - Two creations of the same name at once are refused: the form underlines the name with `A cluster named 'dev' is already being created`.
 
 ### The result
@@ -187,6 +187,26 @@ covers the node image when it has to be pulled, up to 15 minutes in all; the too
 
 After a failure the list is read again, since a failed creation can leave nodes behind. When nodes may still appear, it is read once more 30 seconds later.
 
+### Cancelling a creation
+
+Press `K` on the creation in `:jobs` (open `:jobs`, select the run of type `provision`). There is no confirmation: the key stops the creation, and the footer says what it does.
+
+- **While it waits** for its turn, the creation is cancelled and nothing is started or deleted.
+- **While it runs**, the footer says `Cancelling — removing anything it made: cluster 'dev'`. DevDesk stops the cluster tool, then deletes what the creation had made: the nodes,
+  and the kubeconfig `~/.kube/devdesk-<name>.yaml` it had written. This takes a few seconds, the cluster operations that wait stay behind it, and the run reads `stopping` in the `State` column until it is over,
+  then `cancelled`. `K` is greyed on a run that is already stopping (`This run is already stopping`): the deletion is not cut a second time.
+- **If that deletion fails**, the run reads `cancelled, partial` and says `May be partially deleted; delete it from :clusters`. Something of the cluster may be left: a node, or a kubeconfig.
+  Finish it by hand: open the Clusters view, press `ctrl+r` if the cluster is not listed, select it and press `D` (see [Deleting a cluster](#deleting-a-cluster)); deleting again is safe. If the Origin column
+  shows a dash, DevDesk could not tell who made it: check the name before you type it.
+- A creation that stops because its **time ran out** (15 minutes) is not cancelled by you and is never deleted for you: it is left in place, as [The result](#the-result) says.
+- A creation whose result was already in when `K` was processed (you pressed `K` before the result was read) is kept: the run reads `cancelled`, and the cluster is listed. Delete it with `D` if you do not want it.
+- If the tool had already failed by itself when you pressed `K` (for example because the name was taken at the same time by someone else), you see that failure and nothing is deleted.
+- Limits: the compensation runs on the engine the creation started on, even if you change `app.container_engine` meanwhile (the list then shows the new engine, so a cluster may seem missing: `ctrl+r` after switching back); two DevDesk windows (or the tool's own command line) do not wait for each other: if someone else creates a cluster of the same name in the few seconds before yours starts, and you cancel before the tool noticed it, the deletion that follows removes that cluster too, because stopping the tool does not tell whether it had seen the conflict. Cancel from one place at a time; and nodes can appear a few seconds after the deletion, which is why the list is read again 30 seconds later: press `D` again if one shows up.
+- The MCP server cannot stop a creation that has started: it refuses with `job N is a cluster creation that has started: it cannot be stopped from here — stop it from the :jobs view in DevDesk`.
+  It can stop one that is still waiting.
+
+After a cancellation the list is read again at once, and again 30 seconds later: the engine may still be removing nodes the tool had begun.
+
 ### Troubleshooting
 
 | You see | What to do |
@@ -197,6 +217,7 @@ After a failure the list is read again, since a failed creation can leave nodes 
 | `Cluster 'dev' is not listed, but a kubeconfig of that name is still on this machine — DevDesk left it as it was; choose another name` | A file `~/.kube/devdesk-<name>.yaml` holds more than an emptied kubeconfig. Move it yourself or use another name |
 | `A port the cluster needs is already in use` | Another process holds a port the profile publishes. Change the port in the profile, or stop the process |
 | `The cluster did not become ready in time; it was left in place` | Wait and press `ctrl+r`, or choose another name |
+| `cancelled, partial` in `:jobs` | The deletion that follows a cancelled creation failed. In the Clusters view, `ctrl+r`, then `D` on the cluster, as [Cancelling a creation](#cancelling-a-creation) says |
 
 ## Deleting a cluster
 

@@ -52,8 +52,10 @@ func useLane(t *testing.T) {
 	t.Cleanup(func() { operations = previous })
 }
 
-// useCreateContext replaces the context Create runs in (production: 15 minutes).
-func useCreateContext(t *testing.T, f func() (context.Context, context.CancelFunc)) {
+// useCreateContext replaces the context Create runs in (production: 15 minutes). Since OC-64 it derives
+// from the context of the queue it is given, so a cancellation from `:jobs` reaches the tool: a
+// replacement that does not derive from parent cuts that link.
+func useCreateContext(t *testing.T, f func(parent context.Context) (context.Context, context.CancelFunc)) {
 	t.Helper()
 	previous := createContext
 	createContext = f

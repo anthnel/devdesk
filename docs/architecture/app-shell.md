@@ -1246,8 +1246,7 @@ view hears it whatever screen is on display, so the next target starts while the
 view, whose batch dies with the view. See `network.md`, "Actions on several containers". Its `ProjectResolvedMsg` and `ProjectActionFailedMsg` (OC-53) are routed to the containers view with `routeAnswer`, on screen or not.
 
 `provision` (OC-63a1, DEVDESK-880) is a local cluster being created from `:clusters`: one run, one item (`cluster:<name>`, `Display` `cluster '<name>'`), verb
-`Creating`, **not** cancellable once started (`Kind.Cancellable` is false; the D7 table says "until OC-64"), but a run whose item still waits for the cluster lane is
-`Stoppable`, so `K` in `:jobs` cancels the queue and nothing starts. The type is spelled `provision` in the `Type` column (nine cells) and in the help, which now lists every
+`Creating`, cancellable since OC-64a1 (`Kind.Cancellable` is true, the D7 line says `provision  yes` and what follows the cut: one compensating delete inside the cluster lane; `Kind.Compensates()` is true for it alone). `K` on a run whose item waits for the lane cancels the queue and nothing starts; on a running one it kills the tool and deletes what it made, with no confirmation and an Info that says so (`Cancelling — removing anything it made: cluster 'dev'`). `Registry.CancelItem` on a run with one target is `Cancel(id)` (D7), `Registry.Cancel` stamps `Run.CancelledAt()`, a run that was asked to stop is not `Stoppable` (`This run is already stopping`), its `State` cell reads `stopping` until it settles, and a cancelled creation whose clean-up failed (`Run.Leftover()`) reads `cancelled, partial`; `RunState`, sorting and `Summarize` are unchanged. The type is spelled `provision` in the `Type` column (nine cells) and in the help, which now lists every
 type of `jobs.Kinds()`; the MCP field `kind` lists it too. `jobs.Item.RunningSince` is the registry's own stamp of the first time an item was `running` (`advance`, and `Start` for
 an item admitted running, by the registry clock; zero while queued and for an item that never ran, copied by `Snapshot`): it is what lets a footer say how long a creation has gone on
 without counting the wait. Its two messages, `clusters.ClusterCreateStartedMsg` and `clusters.ClusterCreatedMsg`, share one case of `App.update`
@@ -1766,7 +1765,7 @@ green, and queued, cancelled and skipped now share that neutral colour.
 `ChangedMsg`). A queued run no longer spins: it shows a fixed `◴`.
 
 **The footer says the selected row.** `status()` fills `Status.Detail` with
-`components.DescribeRun` (or `DescribeItem` at the target level) of the row
+`components.DescribeRun` (or `DescribeRunItem` at the target level) of the row
 under the cursor, and keeps `N jobs running` as the text. The footer dot is
 shown only when no detail is, since the row's own dot moves. A `Warn` (a refused
 `K` or `.`) keeps priority over the detail and the detail returns when it

@@ -301,6 +301,9 @@ func (r *Registry) Cancel(id JobID) bool {
 		return false
 	}
 
+	if !run.cancelled {
+		run.cancelledAt = r.now()
+	}
 	run.cancelled = true
 	// A cancelled walk finds nothing more, so the run is sealed here: leaving
 	// it open would keep it unsettled for the life of the session, spinner
@@ -342,10 +345,17 @@ func (r *Registry) Cancel(id JobID) bool {
 // is *asked* to stop and left running: it reports its own outcome when it gets
 // there, and claiming it settled here would race the message that says how it
 // actually ended — the same reason Cancel gives.
+//
+// The only target of a run is the run (OC-64, D7): stopping it is stopping the run, so the queue's
+// own context is cut too and the run reads cancelled instead of done with a skipped item. The
+// item is still left to report its outcome.
 func (r *Registry) CancelItem(id JobID, target string) bool {
 	run := r.run(id)
 	if run == nil || run.Finished() {
 		return false
+	}
+	if len(run.Items) == 1 && !run.open && run.Items[0].Target == target && !run.Items[0].State.Terminal() {
+		return r.Cancel(id)
 	}
 	for i := range run.Items {
 		if run.Items[i].Target != target || run.Items[i].State.Terminal() {

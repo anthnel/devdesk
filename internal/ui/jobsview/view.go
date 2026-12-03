@@ -131,7 +131,7 @@ func (m Model) selectedDetail() sharedcomponents.RowDetail {
 		if !ok || !sel {
 			return sharedcomponents.RowDetail{}
 		}
-		return sharedcomponents.DescribeItem(run.Kind, row.Item).Detail
+		return sharedcomponents.DescribeRunItem(run, row.Item).Detail
 	}
 	if row, ok := m.runTable.Selected(); ok {
 		return sharedcomponents.DescribeRun(row.Run).Detail
@@ -181,7 +181,7 @@ func (m Model) GetHelpContent() help.Content {
 					"Type: what the run does — scan, sync, clone, pull, create, delete, index (the forge listing the explorer and its g read, refreshed when a session opens), lifecycle (an action on several containers), provision (a local cluster being created).\n" +
 					"Label: what the batch was launched on — the directory, the registry, the repository.\n" +
 					"Progress: targets settled over targets held. A target that was skipped or that failed has settled: progress reports on what is left to wait for, not on what succeeded.\n" +
-					"State: queued, running, done, failed or cancelled. A run is failed as soon as one of its targets is, and cancelled beats failed — a run stopped on purpose reads cancelled even though its targets failed because of it.\n" +
+					"State: queued, running, stopping (asked to stop, not settled yet), done, failed or cancelled; 'cancelled, partial' is a cancelled cluster creation whose clean-up failed. A run is failed as soon as one of its targets is, and cancelled beats failed — a run stopped on purpose reads cancelled even though its targets failed because of it.\n" +
 					"Started: when the run was admitted, relative.",
 			},
 			{
@@ -202,6 +202,7 @@ func (m Model) GetHelpContent() help.Content {
 				Title: "Stopping work",
 				Body: "'" + keymap.Kill + "' on a run stops its queue: nothing further starts, whatever its type. Targets still waiting are marked skipped, and the ones already running report their own outcome when they get there — a run that was stopped reads 'cancelled' rather than 'done', which is the distinction the list exists to keep.\n\n" +
 					"'" + keymap.Kill + "' on a single target is offered only where cutting the work leaves nothing behind: a scan and an image pull can be cut, a clone cannot — a half-written repository on disk is worse than one that finished. A sync waits out the fetch in flight, and a delete is never cut at all.\n\n" +
+					"A cluster creation can be stopped while it waits or runs, with no confirmation: what it had made is deleted, which can take a few seconds, and the run reads 'stopping' until then, 'cancelled' after. If that deletion fails the run reads 'cancelled, partial': delete the cluster from :clusters. A cluster deletion cannot be stopped.\n\n" +
 					"The key is greyed when there is nothing to stop, and pressing it then says why in the footer rather than doing nothing.",
 			},
 			{

@@ -757,6 +757,10 @@ a field of its own because only a path is ever shortened.
   <target> finished[ <time ago>]`, `... was cancelled`, `... skipped[ — <detail>]`
   (item), and `<glyph> <target>: last <kind> failed — <cause>` (the failed
   item's detail, or `N of M targets failed` for a run with several).
+  A run asked to stop and not settled says `<Kind> of <target> is stopping` (running
+  dot); a cancelled run whose clean-up failed (`Run.Leftover()`, OC-64a1) says
+  `... was cancelled — <detail>`, and `DescribeRunItem(run, item)` says the same
+  for its failed target (`DescribeItem` alone would say `last <kind> failed`).
 
 `RowQuery.Extra []RowTarget` (DEVDESK-149) is for a row that answers for several
 registry identities (`:templates`: sync on the slug, scan on its scan

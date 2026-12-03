@@ -35,6 +35,11 @@ type Fake struct {
 	// HoldDelete, when non-nil, makes Delete wait after it recorded the call, for a receive on the
 	// channel or for its context to end: a test holds a deletion to prove the cluster lane (OC-65a).
 	HoldDelete chan struct{}
+	// InterruptLeaves makes a Create whose context is cancelled after the request was recorded
+	// (while HoldCreate or BlockCreate waits) behave like a tool killed halfway: the cluster is
+	// listed with one stopped node and the call returns cluster.NewInterrupted. A call cut before
+	// it was recorded, and a deadline, answer as without the option (OC-64).
+	InterruptLeaves bool
 
 	mu       sync.Mutex
 	clusters []cluster.Cluster
@@ -182,7 +187,8 @@ func (f *Fake) Requests() []cluster.Request {
 // Create checks its context, validates the request, records it, then either waits
 // for the context (BlockCreate) or for HoldCreate, fails (CreateErr) or adds a running
 // one-node cluster. A context that already ended answers before anything is validated,
-// journaled or announced (see ended).
+// journaled or announced (see ended). A cancellation that comes after, with InterruptLeaves,
+// leaves a stopped node behind and answers cluster.NewInterrupted.
 func (f *Fake) Create(ctx context.Context, req cluster.Request, progress func(cluster.Step)) error {
 	f.mu.Lock()
 	f.creates++
@@ -215,6 +221,10 @@ func (f *Fake) Create(ctx context.Context, req cluster.Request, progress func(cl
 		<-ctx.Done()
 	}
 	if err := ended(ctx, cluster.OpCreate, req.Name); err != nil {
+		if f.InterruptLeaves && errors.Is(err, context.Canceled) {
+			f.addPartial(req.Name)
+			return cluster.NewInterrupted(cluster.OpCreate, req.Name)
+		}
 		return err
 	}
 	if f.CreateErr != nil {
@@ -230,12 +240,18 @@ func (f *Fake) Create(ctx context.Context, req cluster.Request, progress func(cl
 }
 
 // add lists a running one-node cluster named n, replacing one of the same name.
-func (f *Fake) add(n cluster.Name) {
+func (f *Fake) add(n cluster.Name) { f.put(n, true) }
+
+// addPartial lists what a creation killed halfway leaves: one node that does not run.
+func (f *Fake) addPartial(n cluster.Name) { f.put(n, false) }
+
+// put lists a one-node cluster named n, replacing one of the same name.
+func (f *Fake) put(n cluster.Name, running bool) {
 	created := cluster.Cluster{
 		Name: n.String(),
 		Ref:  n,
 		Nodes: []cluster.Node{{
-			Name: n.String() + "-control-plane", Role: cluster.RoleControlPlane, Running: true,
+			Name: n.String() + "-control-plane", Role: cluster.RoleControlPlane, Running: running,
 		}},
 	}
 	f.mu.Lock()

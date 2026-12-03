@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"sync/atomic"
 
@@ -246,15 +247,36 @@ func (a *App) handleMCPStartRequest(msg mcpStartRequestMsg) (tea.Model, tea.Cmd)
 // git clone is never cut, because a cancelled one leaves half a repository on
 // disk. None of that is re-decided here.
 //
-// The one refusal is a run that has already settled: reporting a cancellation
-// that did nothing would be worse than saying so.
+// Two refusals. A run that has already settled: reporting a cancellation that
+// did nothing would be worse than saying so. And a run of a kind that
+// compensates (a cluster creation) whose item is running: stopping it also
+// deletes what it made, a decision the user takes in `:jobs`, where the effect
+// is said when the key is pressed (OC-64, D11). One that still waits is only a
+// queue, and is stopped like any other.
 func (a *App) handleMCPCancelRequest(msg mcpCancelRequestMsg) (tea.Model, tea.Cmd) {
+	if a.compensatingRunStarted(msg.id) {
+		msg.reply <- fmt.Errorf("job %d is a cluster creation that has started: it cannot be stopped from here — stop it from the :jobs view in DevDesk", msg.id)
+		return a, nil
+	}
 	if !a.jobs.Cancel(msg.id) {
 		msg.reply <- fmt.Errorf("job %d cannot be stopped: there is no such run in this session, or it has already settled", msg.id)
 		return a, nil
 	}
 	msg.reply <- nil
 	return a, a.jobsChanged()
+}
+
+// compensatingRunStarted reports an unsettled run of a kind that compensates (jobs.Kind.Compensates) with
+// an item that is running: the tool has started, and stopping it would delete what it made.
+func (a *App) compensatingRunStarted(id jobs.JobID) bool {
+	for _, run := range a.jobs.Snapshot() {
+		if run.ID != id {
+			continue
+		}
+		return run.Kind.Compensates() && !run.Finished() &&
+			slices.ContainsFunc(run.Items, func(it jobs.Item) bool { return it.State == jobs.ItemRunning })
+	}
+	return false
 }
 
 // handleMCPRefused answers a call the view would not honour.

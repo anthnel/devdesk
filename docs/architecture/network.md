@@ -1270,17 +1270,19 @@ profile, the name, the image, the ports, the mounts, the kubeconfig, the tool an
 entry whose code is gone, whose count differs or without a reason fails (`TestConfirmedCreationExceptionsAreWellFormed`); `TestConfirmedCreationDetectorStillSeesTheCreateButton`
 fails when the detector goes blind. Tests are not scanned (they build the value with `confirmedFor`). Limits: a type alias, a generic instantiation, reflection and a
 struct copied from one built elsewhere are not seen; the guard names the type by its identifier, so another `confirmedCreation` in another package would be read the
-same way. A later story that creates a cluster from another place (the compensation of OC-64, a deletion of OC-65) deserves the same scrutiny, not an exception for
+same way. A later story that creates a cluster from another place deserves the same scrutiny, not an exception for
 convenience. See `clusters.md`, "Creating a cluster: the form".
 
 **Guard G12a, a cluster is deleted from one place (OC-65a, DEVDESK-883).** The barrier of a deletion is the confirmation that asks for the name of the cluster again (OC-65b, guard G12b below); no other path may call `Backend.Delete`, the MCP server included. `TestAClusterIsDeletedFromOneCallSite` (`internal/engineguard/cluster_delete_guard_test.go`, sharing
 `scanMethodCalls`, `judgeMethodCalls` and `methodCallException` of `cluster_call_helpers_test.go` with G11a) reads every non-test `.go` file and fails, with file, line and function, on a
 call `X.Delete(a, b, c)` with three arguments where `X` is not the name of an imported package (the shape of `Backend.Delete(ctx, name, kubeconfig)`), unless its function is in
 `deleteCallExceptions` (key = file + function, exact `Sites`, a reason; an entry whose code is gone, whose count differs or without a reason fails;
-`TestDeleteCallDetectorStillSeesWhatItMustSee` fails when the detector goes blind or the module holds a site no entry names). Five permanent entries: `runDeletionCmd`
-(`internal/ui/clusters/delete_run.go`, the one call), `checkEndedContexts`, `checkZeroNameDelete` and `checkNotDedicatedKubeconfig` (`clustertest/conformance.go`, imported by tests only) and
+`TestDeleteCallDetectorStillSeesWhatItMustSee` fails when the detector goes blind or the module holds a site no entry names). Six permanent entries: `runDeletionCmd`
+(`internal/ui/clusters/delete_run.go`, the deletion the user confirmed), `compensateCreation` (`internal/ui/clusters/compensate.go`, OC-64a1: the one compensating delete of a creation cancelled
+once the tool had started, in the goroutine of `runCreationCmd`, inside the lane the creation holds, on the name of that creation and its dedicated kubeconfig, and only when the backend says the
+tool had started), `checkEndedContexts`, `checkZeroNameDelete` and `checkNotDedicatedKubeconfig` (`clustertest/conformance.go`, imported by tests only) and
 `(*Forge).DeleteRepository` (go-github, three arguments by coincidence). `TestAClusterIsDeletedByTheRunnerOfTheViewAndNobodyElse` also fails on a site in another view, in `internal/app`, in
-`internal/mcp` or in `create_run.go`: OC-64's compensating delete, inside the lane a creation holds, will add its own entry. The other half is the type system: `confirmedDeletion` is
+`internal/mcp` or in `create_run.go` (the creation runner deletes nothing itself: it calls `compensateCreation`, a function of its own file). The other half is the type system: `confirmedDeletion` is
 unexported with no exported field. Limits: a call through a function value (`f := b.Delete`), through an interface of another method name, a dot import or reflection is not seen; a local
 variable or a parameter named like an import of the same file is taken for a package; a method expression (`Backend.Delete(b, ctx, name, path)`, four arguments) is not seen; the
 `Delete(ctx, a, b)` of another interface with three arguments is reported (add it to `deleteCallExceptions`); a `confirmedDeletion` built by `var c confirmedDeletion` and filled field by field
@@ -1293,7 +1295,7 @@ composite literal `confirmedDeletion{...}` (with or without fields), `new(confir
 `(Model).handleDeleteConfirmed` of `internal/ui/clusters/delete.go`, `Sites: 1`, the answer of the confirmation that froze the cluster, said what is destroyed and what stays and asked for the name again; it runs
 only while the modal is open and what was typed equals the frozen name, and it reads the availability again on that name before it builds the value. An entry whose code is gone, whose count differs or without a
 reason fails; `TestConfirmedDeletionDetectorStillSeesTheConfirmation` fails when the detector goes blind (the module must hold exactly that one site). Tests are not scanned (they build the value with
-`confirmedDeletionFor`). Limits: a type alias, a generic instantiation, reflection and a struct copied from one built elsewhere are not seen; the guard names the type by its identifier. OC-64's compensation
+`confirmedDeletionFor`). Limits: a type alias, a generic instantiation, reflection and a struct copied from one built elsewhere are not seen; the guard names the type by its identifier. The compensation of OC-64a1
 calls `Backend.Delete` from the chain of the creation under its own entry of G12a, never through this value. Together with G12a, the whole path is: the typed name, then the one constructor, then the one call
 site. See `clusters.md`, "Deleting a cluster: the gesture".
 

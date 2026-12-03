@@ -51,12 +51,33 @@ func DescribeRun(r jobs.Run) RowActivity {
 		d.Tail = failedTail(r.Kind, runCause(r))
 	case indicator.Cancelled:
 		d.Lead, d.Tail = kindTitle(r.Kind)+" of ", " was cancelled"
+		if r.Leftover() {
+			d.Tail += causeSuffix(r.Kind, runCause(r))
+		}
 	case indicator.Done:
 		d.Lead, d.Tail = kindTitle(r.Kind)+" of ", " finished"+agoSuffix(r)
+	case indicator.Running:
+		if r.Cancelled() {
+			// Asked to stop, not settled: the dot still runs, the sentence says why it is not creating.
+			d.Lead, d.Tail = kindTitle(r.Kind)+" of ", " is stopping"
+			break
+		}
+		d.Lead = activeLead(state, r.Kind)
 	default:
 		d.Lead, d.Tail = activeLead(state, r.Kind), ""
 	}
 	return RowActivity{State: state, Detail: d}
+}
+
+// DescribeRunItem is the footer sentence of one target of run r. It is DescribeItem, except that
+// the failed target of a cancelled creation whose clean-up failed says what the run says: it was
+// cancelled, and what is left (OC-64). Its indicator stays the target's own.
+func DescribeRunItem(r jobs.Run, it jobs.Item) RowActivity {
+	act := DescribeItem(r.Kind, it)
+	if r.Leftover() && it.State == jobs.ItemFailed {
+		act.Detail.Lead, act.Detail.Tail = kindTitle(r.Kind)+" of ", " was cancelled"+causeSuffix(r.Kind, it.Detail)
+	}
+	return act
 }
 
 // DescribeItem is the footer sentence of one target of a run of kind k.

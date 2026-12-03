@@ -23,9 +23,10 @@ import (
 // the data race Rule 110 exists to forbid.
 //
 // Cancelling is an action and lives in action_tools.go (`jobs_cancel`); what is
-// here is the reading half. A `provision` run that has already started is not
-// cut by the registry (D7, until OC-64), so `jobs_cancel` on it marks the run
-// cancelled while the creation goes on (J5; OC-64 compensates).
+// here is the reading half. A `provision` run that has already started is
+// refused by `jobs_cancel` (OC-64, D11): stopping it kills the tool and deletes
+// what it made, which the user decides in the `:jobs` view. One still waiting
+// for its turn is stopped like any queue.
 
 type jobItemOut struct {
 	Target  string `json:"target" jsonschema:"the repository path, image reference or group path this item is about"`

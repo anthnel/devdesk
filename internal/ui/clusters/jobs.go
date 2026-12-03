@@ -259,16 +259,26 @@ func (m *Model) acknowledgeShownFailure() {
 
 // handleCreated is the bilan of a creation. The name is free again whatever the outcome. A creation of
 // another context says nothing here (its own context's view does) and reads nothing. A cancellation says
-// nothing (the creation never started, `:jobs` says so). A success says the cluster is ready and, when the
-// list is read again, moves the cursor onto it once the list comes back; a failure says the fixed
-// sentence of its class and logs the cause. Either way the list is read again, since a failed creation
-// may leave a cluster behind, and again later when nodes may still appear.
+// nothing (`:jobs` says so), except that a creation whose compensation ran reads the list now and later.
+// A success says the cluster is ready and, when the list is read again, moves the cursor onto it once the
+// list comes back; a failure says the fixed sentence of its class and logs the cause. Either way the list
+// is read again, since a failed creation may leave a cluster behind, and again later when nodes may still
+// appear.
 func (m Model) handleCreated(msg ClusterCreatedMsg) (tea.Model, tea.Cmd) {
 	if m.inFlight[msg.Name.String()] {
 		m.inFlight = withKey(m.inFlight, msg.Name.String(), false)
 	}
 	m.shown = withKey(m.shown, heldName{kind: jobs.KindProvision, name: msg.Name.String()}, false)
-	if isCancelled(msg.Err) || msg.Context != m.jobsContext {
+	if msg.Context != m.jobsContext {
+		return m, nil
+	}
+	if msg.Undone {
+		// A compensation ran: the list is read now, and again later, since the engine may still be
+		// bringing up or removing nodes the tool had begun (what to say about it is the registry's).
+		read := m.startList()
+		return m, tea.Batch(read, relistLaterCmd(relistAfter, msg.Name))
+	}
+	if isCancelled(msg.Err) {
 		return m, nil
 	}
 	var notice, later tea.Cmd

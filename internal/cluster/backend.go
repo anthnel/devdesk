@@ -13,6 +13,13 @@ import (
 )
 
 // Backend is a tool that runs local clusters.
+//
+// Cancellation contract of Create (OC-64): a context that ended before the backend began changing the
+// machine is answered with the bare context.Canceled; one that ended after, while the tool the backend
+// started was killed by it (or finished as it ended), is an *InterruptedError, which tells the caller nodes
+// or a kubeconfig may exist. A tool that exited by itself with a failure is classified as that failure, never
+// as an interruption, even when the context ended just after: the caller answers an interruption by deleting
+// the cluster of that name, and that failure may be the sign somebody else made it.
 type Backend interface {
 	Capabilities() Capabilities
 	Detect(ctx context.Context) (Tool, error)
