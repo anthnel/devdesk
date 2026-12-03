@@ -15,8 +15,7 @@ import (
 )
 
 // OC-63a1 (DEVDESK-880), the machinery of a cluster creation: what the view must provide for the
-// tests of this PR to compile. The plan is .claude/plans/2026-12-01-oc-63a-create-from-the-view-plan.md,
-// sections 3 and 4.5. There is no form yet (63a2): a creation is started by a test that builds the
+// tests of this PR to compile. There is no form yet (63a2): a creation is started by a test that builds the
 // value the form's Create button will build, here in a _test.go file. That is the one place, besides
 // (*createForm).confirm of 63a2, where a confirmedCreation literal may be written (guard G11b, 63a2).
 //

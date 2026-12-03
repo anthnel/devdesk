@@ -12,9 +12,8 @@ import (
 	"github.com/anthnel/devdesk/internal/ui/testutil"
 )
 
-// OC-65b (DEVDESK-883), step B2: `D` and Rule 130. One computation, deleteAvailability, read by the header
-// (GetShortcuts), by the key and, on the frozen target, by the confirmation (deleteAvailabilityFor). The
-// plan is .claude/plans/2026-12-01-oc-65-delete-cluster-plan.md, section 5 (the order of the reasons) and B2.
+// OC-65b (DEVDESK-883): `D` and Rule 130. One computation, deleteAvailability, read by the header
+// (GetShortcuts), by the key and, on the frozen target, by the confirmation (deleteAvailabilityFor).
 //
 // What the production code must provide for this file to compile (availability.go):
 //

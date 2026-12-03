@@ -20,9 +20,7 @@ import (
 
 // OC-62 (DEVDESK-879), PR 62b, step 6: the nodes level of `:clusters`. `→` on a cluster opens its
 // nodes, `←` and `esc` go back, a breadcrumb sits under the table, and the nodes come from the list
-// that was already read: opening a cluster reads nothing. Written first (TDD) against the plan
-// .claude/plans/2026-11-30-oc-62-66-clusters-view-plan.md, sections 3.1 (V17, V19, V20), 4.3, 4.4 and
-// step 6. What the production code must provide for this file to compile, on top of 62a:
+// that was already read: opening a cluster reads nothing. Written first (TDD). What the production code must provide for this file to compile, on top of 62a:
 //
 //	type level: the constants levelClusters (the zero value) and levelNodes
 //	type nodeRow struct{ Node cluster.Node }

@@ -22,8 +22,7 @@ import (
 )
 
 // OC-63a2 (DEVDESK-880), the creation form: what the production code must provide for this package to
-// compile. The plan is .claude/plans/2026-12-01-oc-63a-create-from-the-view-plan.md, "PR 63a2", the
-// section "Amende apres revue UX" and the review .claude/plans/2026-12-01-oc-63a2-ux-review.md.
+// compile.
 //
 //	create_checks.go
 //	  var hostPathSensitivity = docker.HostPathSensitivity                  // seam: reads the file system
