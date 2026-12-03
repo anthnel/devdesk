@@ -40,16 +40,22 @@ type Fake struct {
 	// listed with one stopped node and the call returns cluster.NewInterrupted. A call cut before
 	// it was recorded, and a deadline, answer as without the option (OC-64).
 	InterruptLeaves bool
+	// ReappearAfterDelete is the number of successful Delete calls, counted from the first, after each
+	// of which the named cluster is listed again with ONE stopped control-plane node, whether or not it
+	// was listed before: the late node of a creation killed halfway is made by a process the delete
+	// never saw (OC-64b). A Delete that fails does not count. Zero is a fake that removes for good.
+	ReappearAfterDelete int
 
-	mu       sync.Mutex
-	clusters []cluster.Cluster
-	calls    []Call
-	detects  int
-	lists    int
-	creates  int
-	deletes  int
-	requests []cluster.Request
-	started  chan cluster.Request
+	mu         sync.Mutex
+	clusters   []cluster.Cluster
+	calls      []Call
+	detects    int
+	lists      int
+	creates    int
+	deletes    int
+	reappeared int
+	requests   []cluster.Request
+	started    chan cluster.Request
 	// deleteStarted is the counterpart of started for deletions.
 	deleteStarted chan cluster.Name
 }
@@ -247,6 +253,13 @@ func (f *Fake) addPartial(n cluster.Name) { f.put(n, false) }
 
 // put lists a one-node cluster named n, replacing one of the same name.
 func (f *Fake) put(n cluster.Name, running bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.putLocked(n, running)
+}
+
+// putLocked is put for a caller that holds f.mu.
+func (f *Fake) putLocked(n cluster.Name, running bool) {
 	created := cluster.Cluster{
 		Name: n.String(),
 		Ref:  n,
@@ -254,8 +267,6 @@ func (f *Fake) put(n cluster.Name, running bool) {
 			Name: n.String() + "-control-plane", Role: cluster.RoleControlPlane, Running: running,
 		}},
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
 	f.clusters = slices.DeleteFunc(f.clusters, func(c cluster.Cluster) bool { return c.Name == created.Name })
 	f.clusters = append(f.clusters, created)
 }
@@ -302,6 +313,10 @@ func (f *Fake) Delete(ctx context.Context, name cluster.Name, kubeconfig string)
 		return f.DeleteErr
 	}
 	f.clusters = slices.DeleteFunc(f.clusters, func(c cluster.Cluster) bool { return c.Name == name.String() })
+	if f.reappeared < f.ReappearAfterDelete {
+		f.reappeared++
+		f.putLocked(name, false)
+	}
 	return nil
 }
 

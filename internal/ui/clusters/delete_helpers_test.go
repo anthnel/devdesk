@@ -12,7 +12,7 @@ import (
 )
 
 // OC-65a (DEVDESK-883), the machinery of a cluster deletion: what the view must provide for the tests of
-// this PR to compile. The plan is .claude/plans/2026-12-01-oc-65-delete-cluster-plan.md, 6.3 and 7 (A3, A4).
+// this PR to compile.
 // There is no gesture yet (65b): `D` stays greyed, and a deletion is started by a test that builds the value
 // the confirmation will build, here in a _test.go file. That is the one place, besides
 // (Model).handleDeleteConfirmed of 65b, where a confirmedDeletion literal may be written (guard G12b, 65b).

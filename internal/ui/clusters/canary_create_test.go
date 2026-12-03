@@ -17,7 +17,7 @@ import (
 	"github.com/anthnel/devdesk/internal/ui/testutil"
 )
 
-// OC-63a2 (DEVDESK-880), step 15 and the S9 rule of the plan: the proxy of the machine may carry credentials,
+// OC-63a2 (DEVDESK-880) and rule S9: the proxy of the machine may carry credentials,
 // the form SAYS so (a warning) and never SHOWS the value. A canary stands where a credential would be (the
 // password of HTTPS_PROXY, read through the seam proxyForward) and a walk through the whole gesture, from N
 // to the bilan, asserts it is on no surface: the body at each step, the footer, the header, the shortcuts and
@@ -149,9 +149,18 @@ func TestAProxyCredentialNeverReachesASurfaceWhenACreationIsCancelled(t *testing
 	for _, tc := range []struct {
 		name      string
 		deleteErr error
+		// OC-64b: the verification that follows a compensation that worked.
+		listErr  error // the read after the settle fails with a cause that carries the canary
+		reappear int   // the late node: ReappearAfterDelete of the fake
+		// wantLog is what the journal must say of the ending ("" = nothing is required of it).
+		wantLog string
 	}{
-		{"the compensation removes everything", nil},
-		{"the compensation fails with a cause that carries the canary", cluster.NewError(cluster.ClassTimeout, cluster.OpDelete, mustParse("dev"), rawCause, nil)},
+		{name: "the compensation removes everything"},
+		{name: "the compensation fails with a cause that carries the canary",
+			deleteErr: cluster.NewError(cluster.ClassTimeout, cluster.OpDelete, mustParse("dev"), rawCause, nil)},
+		{name: "the verification read fails with a cause that carries the canary",
+			listErr: cluster.NewError(cluster.ClassUnknown, cluster.OpList, cluster.Name{}, rawCause, nil), wantLog: "could not verify"},
+		{name: "the late node comes back after both deletes", reappear: 9, wantLog: "nodes appeared after the compensation"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			useLane(t)
@@ -167,6 +176,8 @@ func TestAProxyCredentialNeverReachesASurfaceWhenACreationIsCancelled(t *testing
 			spy.InterruptLeaves = true
 			spy.HoldCreate = make(chan struct{})
 			spy.DeleteErr = tc.deleteErr
+			spy.ReappearAfterDelete = tc.reappear
+			spy.ListErr = tc.listErr
 
 			// :jobs, where the user presses K, fed by a registry that follows the run.
 			reg := newRegistryAt(startAt)
@@ -237,7 +248,7 @@ func TestAProxyCredentialNeverReachesASurfaceWhenACreationIsCancelled(t *testing
 			if !created.Undone {
 				t.Fatalf("the creation was not compensated: %+v", created)
 			}
-			if tc.deleteErr != nil {
+			if tc.deleteErr != nil || tc.listErr != nil || tc.reappear > 0 {
 				if got := created.Transition().Detail; got != cluster.MsgCancelLeftover {
 					t.Errorf("Detail = %q, want the fixed sentence %q", got, cluster.MsgCancelLeftover)
 				}
@@ -252,6 +263,19 @@ func TestAProxyCredentialNeverReachesASurfaceWhenACreationIsCancelled(t *testing
 			look(cur.status())
 			surfaces.AssertAbsent(t)
 
+			if tc.wantLog != "" {
+				parts, err := logs.Read()
+				if err != nil {
+					t.Fatal(err)
+				}
+				var journal strings.Builder
+				for _, p := range parts {
+					journal.WriteString(p.Text)
+				}
+				if got := journal.String(); !strings.Contains(got, "compensation: ") || !strings.Contains(got, tc.wantLog) {
+					t.Errorf("the journal lacks the ending of the verification (%q):\n%s", tc.wantLog, got)
+				}
+			}
 			if tc.deleteErr != nil {
 				// What the journal says of a failure is the redacted cause: the host stays, the identifier goes.
 				parts, err := logs.Read()

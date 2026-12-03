@@ -2,12 +2,14 @@ package clusters
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"log"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -23,8 +25,7 @@ import (
 )
 
 // OC-62 (DEVDESK-879), PR 62a: the `:clusters` view, clusters level. These tests are written first
-// (TDD) against the signatures of the plan .claude/plans/2026-11-30-oc-62-66-clusters-view-plan.md,
-// section 4.3. What the production code must provide for this package to compile:
+// (TDD) against the signatures below. What the production code must provide for this package to compile:
 //
 //	package clusters (internal/ui/clusters)
 //	  func New(*config.Config) Model
@@ -49,8 +50,16 @@ func TestMain(m *testing.M) {
 	writeClipboard = func(text string) error {
 		panic("DEVDESK-884: a test wrote to the real clipboard: " + text)
 	}
+	// Never a real wait of compensationSettle (10 s) in a test that cancels a creation (OC-64b): the
+	// production value is kept for TestTheSettleWaitIsASeam, and a test that wants to see the wait
+	// replaces the seam itself (useSettleWait, settleThrough).
+	productionSettleWait = settleWait
+	settleWait = func(context.Context, time.Duration) error { return nil }
 	os.Exit(m.Run())
 }
+
+// productionSettleWait is what settleWait held before TestMain neutralised it.
+var productionSettleWait func(ctx context.Context, d time.Duration) error
 
 const (
 	toolPath        = "/usr/local/bin/tool"

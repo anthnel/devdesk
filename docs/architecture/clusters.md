@@ -594,8 +594,7 @@ exception `(*createForm).confirm`. See `network.md`, "Guard G11b".
 `Invocation.Args`), `internal/app/cluster_create_test.go` (the gesture through the router), `internal/cluster/dedicated_test.go`.
 Helpers: `useSensitivity` (the mount reader), `useProxy` (the proxy forward, `newModel` sets an empty one), `useReadDedicated`, `confirmedFor`. No `t.Parallel`.
 
-**Still to come in this area.** OC-63b (a Warn for a proxy on a loopback address), OC-63c (progress while it runs, after OC-76a), OC-64b (the measured robustness of the
-compensation: see "Cancelling a creation").
+**Still to come in this area.** OC-63b (a Warn for a proxy on a loopback address), OC-63c (progress while it runs, after OC-76a). OC-64b (the measured verification of the compensation) is done: see "Cancelling a creation".
 
 ## Deleting a cluster: the machinery (OC-65a, DEVDESK-883)
 
@@ -737,11 +736,12 @@ field, not on a Cancel button (criterion 1, "default Cancel": nothing deletes wi
 Tests: `internal/ui/clusters/delete_availability_test.go`, `delete_modal_test.go`, `delete_flow_test.go`, `canary_delete_test.go`, `delete_help_test.go`, `internal/app/cluster_delete_modal_test.go`,
 `internal/ui/components/typed_confirm_modal_test.go`, `internal/engineguard/cluster_delete_confirm_guard_test.go`.
 
-## Cancelling a creation (OC-64a1 and OC-64a2, DEVDESK-882)
+## Cancelling a creation (OC-64a1, OC-64a2 and OC-64b, DEVDESK-882)
 
 `K` in `:jobs` on a running `provision` kills the tool and deletes what it made. The story is cut in three pull requests: **64a1** (cancel and
 compensate, seen from `:jobs`), **64a2** (what `:clusters` says: the status line while it stops, the bilans, the sentences about what is left, a cluster
-that came back; section "What `:clusters` says" below) and 64b (a measured probe of what the engine leaves, and a verification under the lane).
+that came back; section "What `:clusters` says" below) and **64b** (a measured probe of what the engine leaves, `docs/measurements/2026-12-03-cluster-cancel.md`, and the
+verification under the lane that follows it: section "The verification (OC-64b)" below).
 
 **The flow.** `K` is pressed in `:jobs`; there is **no confirmation**, so the effect is said at that instant: Info `Cancelling — removing anything it made: cluster 'dev'` (`jobsview.stopNotice`; only for a kind that `Compensates()` whose item is `running`; the fact
 comes first and the name last, because the footer cuts the END of a line wider than the screen: the name goes through `components.Printable` and is cut
@@ -759,7 +759,8 @@ complete, the user asked to stop; `Err` becomes `context.Canceled`). **Never** f
 failure, or a bare cancellation (E3: nothing was made, and a `Delete` could remove the dedicated kubeconfig of a cluster of that name that lives on the
 other engine). `compensateCreation(c, kubeconfig)` (`internal/ui/clusters/compensate.go`) is **one** `Backend.Delete(ctx, name, kubeconfig)` under
 `deleteContext()` (2 min, independent of the queue: a second `K`, greyed anyway, cuts nothing), on the path `runCreationCmd` computed, a panic recovered
-into a `ClassUnknown` failure (`panicFailure`, shared with `recoverOperation`). It builds no `confirmedDeletion` (G12b unchanged) and has its own entry in
+into a `ClassUnknown` failure (`panicFailure`, shared with `recoverOperation`), and, since 64b, a verification that the name is gone (next section: at most
+two `Delete`, from ONE call site). It builds no `confirmedDeletion` (G12b unchanged) and has its own entry in
 guard G12a. The journal says `ERROR [ui/clusters] cancel dev: compensation: <cluster.LogText(err)>` or `INFO [ui/clusters] cancel dev: compensated`,
 never a path.
 
@@ -768,6 +769,30 @@ ended). `Transition()`: a compensation that failed is `ItemFailed` with `Detail 
 :clusters`, which names no key because `:jobs` and the log read it too); any other cancellation is `ItemSkipped` (`CancelledDetail`); the rest is as before.
 `handleCreated` of a view of the same context reads the list at once and again after `cluster.NodesMayAppearWithin` (`relistLaterCmd`) as soon as `Undone`,
 and says what 64a2 describes below (`handleCompensated`, `leftover.go`).
+
+**The verification (OC-64b).** The probe of 2026-12-03 showed that, on Docker, a `delete` that exits 0 does not prove the cluster is gone: when the tool is
+killed before its node container exists (up to about 4 s after it started), the `delete` finds nothing (0.02 to 0.05 s, exit 0) and the node appears 0.4 to
+3.8 s **after** it, created by the engine client the dead tool left behind (an orphan `run`, alive up to 5.2 s, 10 of 10 trials; the node's volume comes with it and
+a second `delete` removes both). From 5 s on the first `delete` finds the node. Rootless Podman showed no late node (0 of 31, not proof it cannot happen: the
+sampler resolved about 1 s). A cancelled creation never leaves the dedicated kubeconfig (absent at every cut, 59 trials), so there is no residue to remove. So
+`compensateCreation` does, under the lane and in the same goroutine as `Create`, on `deleteContext()` and with ONE call site of `Backend.Delete` (guard G12a
+unchanged, `Sites: 1`): `Delete`; **one** wait, `settleWait(ctx, compensationSettle)` (10 s: 2.6 times the observed 3.8 s, about twice the client's 5.2 s, a margin
+on a loaded host and not a bound); `List`; a name not listed is the clean bill (ONE `Delete` in all); a name still listed with an attempt left gets a second `Delete`
+(`compensationAttempts` = 2, the same dedicated path, the home directory not asked again) and a second `List`, with no second wait. A name still listed after the
+last attempt is a `ClassUnknown` failure whose log text says `nodes appeared after the compensation`. A wait or a read that fails, expires or panics is a failure
+whose log text says `could not verify the compensation` and carries the redacted reason, never a clean bill. Neither phrase is in `Error()` or
+`UserMessage()` (G10, and a cause stays in the log). `Undone` keeps its meaning of 64a1 (a compensation ran): a verification that fails is `Undone` with an
+`UndoErr`, so the run reads `cancelled, partial` with `cluster.MsgCancelLeftover` and the sentences of 64a2 apply unchanged; the clean bill is `Undone` with no
+`UndoErr` and now means the name was not listed after the settle. Nothing is verified (no wait, no read) when the first `Delete` failed (its error is returned as it
+is), on a deadline, a clean failure of `Create`, a cancellation before the tool or while the creation waited for the lane, or a creation that succeeded and was not cancelled (a `Create` that succeeded with the queue already cancelled, E6, is compensated and verified like an interruption). The wait
+keeps the lane 10 s more per cancelled creation, so the `Cancelling the creation of cluster 'dev'` line of `:clusters` and the `stopping` state of `:jobs` last that
+much longer; every text still says what is true. `settleWait` is a seam (`SwapSettleWaitForTest`, which panics outside a test binary): the `TestMain` of
+`internal/ui/clusters` and of `internal/app` neutralise it so no test waits. `clustertest.Fake.ReappearAfterDelete` (the first N successful `Delete` are each
+followed by the name listed again with one stopped control-plane node, listed or not before) models the late node. Not covered: the late node on Docker N-1 and
+Podman rootful (not measured), a busier engine than the probe's (the client's life grows with the load), a kill in the middle of `kubeadm init`, a node created
+after the second `Delete` (two attempts, then `cancelled, partial`; the read at `NodesMayAppearWithin` is the net). A gap the probe leaves in the code, noted and
+not changed here: `cluster.NodesMayAppearWithin` (30 s) is longer than the observed 3.8 s (after the verification it is a safety net, no more).
+Tests: `internal/ui/clusters/compensate_verify_test.go`, `internal/cluster/clustertest/fake_reappear_test.go`, `internal/app/cluster_cancel_verify_test.go`.
 
 **What `:jobs` says (`internal/jobs`, `internal/ui/jobsview`, `components.DescribeRun`).**
 - `Kind.Cancellable()` is true for `provision` (D7: the line says `provision  yes ... compensating delete ... (OC-64)`), `Kind.Compensates()` is true for
@@ -842,18 +867,23 @@ built a success, so the cluster is kept and the run reads `cancelled` with a `do
 `Delete` refuses (`ClassKubeconfigUnsafe`), the run reads `cancelled, partial`.
 
 **Limits, written down.** E7 (above). E8: a tool killed during `Preparing nodes` while an engine child is still running may let the `Delete` pass before the
-container exists; the list is read again at once and 30 s later, and the verification under the lane is 64b's. E11: a context switch rebuilds the views, the
+container exists (measured, on Docker, section "The verification"); the verification under the lane of 64b deletes again after the settle, and the list is read
+again at once and 30 s later. E11: a context switch rebuilds the views, the
 `Cmd` goes on and its outcome reaches the registry through `routeWork`; a view of another context shows nothing. E13: a cluster of the same name created
 outside DevDesk between the `get clusters` of `Create` and its `create`, with `K` pressed at that moment, is deleted by the compensation (a window of a few
 seconds). **Same-name conflict (E13, restated).** If another actor (a second DevDesk or the tool's own CLI) creates a cluster of the same name between the read of the list
 and the launch of the tool, and the user cancels before the tool has noticed the conflict (before it printed that the nodes already exist), the tool is killed and
 the compensation deletes that cluster and its dedicated kubeconfig: a kill does not tell whether the tool had seen the conflict. Once the tool has failed by itself
-the conflict is read as such and nothing is deleted. The window is a few seconds and DevDesk cannot close it. A node left by the kill after the compensation
-(an orphan the engine brings up late) is not looked for here: its verification is OC-64b. Others: the engine can change during a compensation (`app.container_engine` saved while it runs): the `Delete` runs on the backend and engine it was built with, and
+the conflict is read as such and nothing is deleted. The window is a few seconds and DevDesk cannot close it; since 64b it also includes the 10 s wait and the interval up to the second read: a cluster of the same name
+created by another actor during them is deleted by the second `Delete`, with the dedicated kubeconfig of that homonym (the same path `~/.kube/devdesk-<name>.yaml`).
+Quitting DevDesk during the verification interrupts it (the `Cmd` dies with the process): a late node would be neither detected nor deleted, and the next
+read of the list (`ctrl+r`) shows it, `D` deletes it. A node left by the kill after the compensation
+(an orphan the engine brings up late) is looked for since 64b ("The verification"), for two attempts. Others: the engine can change during a compensation (`app.container_engine` saved while it runs): the `Delete` runs on the backend and engine it was built with, and
 the next list is read on the new engine; the lane (`cluster.Lane`) is per process, so two DevDesk instances do not wait for each other and a compensation of one can
 race an operation of the other; between the moment the lane is granted and the moment the item is `running` (queued to running, E2) a `K` abandons the run and
 nothing is compensated, which is right because nothing was made; nodes may appear after the compensation (the engine finishes a node the tool had begun), which
-the read 30 s later shows (and says, "When it came back") and 64b's verification will handle. The compensation is not retried: a failure is `cancelled, partial`, and the manual procedure is `D` on the cluster in `:clusters` (`ctrl+r` first
+the verification of 64b catches in the 10 s that follow the first `delete`, and the read 30 s later shows otherwise (and says, "When it came back"). A failure of the
+compensation is not retried (the verification retries a `delete` that worked, never one that failed): it is `cancelled, partial`, and the manual procedure is `D` on the cluster in `:clusters` (`ctrl+r` first
 when it is not listed), documented in the user page.
 
 Tests: `internal/jobs/cancel_stopping_test.go`, `internal/cluster/interrupted_test.go`, `clustertest/fake_interrupt_test.go`,
@@ -1115,6 +1145,6 @@ so `List` needed no change (`TestListShowsTheLoadBalancerAndItsAPIPort`), and `O
 
 ## Still to come
 
-OC-76a (streamed reading of stderr: the `progress` callback of `Create` is never called until then, `stepsIn` is ready) and OC-64b (the measured verification of the compensation),
+OC-76a (streamed reading of stderr: the `progress` callback of `Create` is never called until then, `stepsIn` is ready) (OC-64b, the verification of the compensation, is done),
 OC-60c (native file), OC-61b (the rest of the prerequisites: rootless delegation, ports, memory, to add to the same `Cmd`), OC-63
 to OC-67 (create, cancel, delete, kubeconfig), OC-70 (`Stopper`), OC-86 (the container list tells which containers are nodes).

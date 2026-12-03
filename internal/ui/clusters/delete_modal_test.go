@@ -21,10 +21,8 @@ import (
 	"github.com/anthnel/devdesk/internal/ui/theme"
 )
 
-// OC-65b (DEVDESK-883), step B3: `D` opens a modal that asks for the name again, on a target frozen when it
-// opens, and the answer of the modal is the one place that starts a deletion. The plan is
-// .claude/plans/2026-12-01-oc-65-delete-cluster-plan.md, 8.0.3 to 8.0.5 and B3, and the UX review
-// .claude/plans/2026-12-01-oc-65b-ux-review.md (D1 to D10).
+// OC-65b (DEVDESK-883): `D` opens a modal that asks for the name again, on a target frozen when it
+// opens, and the answer of the modal is the one place that starts a deletion.
 //
 // What the production code must provide for this file to compile (delete.go, model.go, update.go, view.go):
 //

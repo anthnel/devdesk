@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"image/color"
 	"io"
@@ -9,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -24,6 +26,7 @@ import (
 	"github.com/anthnel/devdesk/internal/shared"
 	"github.com/anthnel/devdesk/internal/testutil/fakecli"
 	"github.com/anthnel/devdesk/internal/testutil/fakekeyring"
+	"github.com/anthnel/devdesk/internal/ui/clusters"
 	"github.com/anthnel/devdesk/internal/ui/help"
 	"github.com/anthnel/devdesk/internal/ui/shortcut"
 	"github.com/anthnel/devdesk/internal/ui/testutil"
@@ -76,6 +79,9 @@ func TestMain(m *testing.M) {
 	// (DEVDESK-877). The production value is kept in productionClusterPlatform, declared in
 	// cluster_prerequisites_test.go.
 	clusterPlatform = func() cluster.Platform { return cluster.PlatformLinux }
+	// Never a real wait of ten seconds between the compensation of a cancelled creation and its
+	// verification (OC-64b): the router's tests cancel creations through the real chain.
+	clusters.SwapSettleWaitForTest(func(context.Context, time.Duration) error { return nil })
 	// Never the host secret store: a test that forgets isolateHome meets this
 	// empty in-memory one instead of the keyring, git credential or session bus
 	// of the machine (DEVDESK-610).

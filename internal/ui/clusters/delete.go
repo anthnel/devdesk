@@ -15,8 +15,7 @@ import (
 
 // The gesture of OC-65b (DEVDESK-883): `D` opens a centered confirmation that names the cluster, says what
 // is destroyed and asks for the name to be typed again; the answer of that confirmation is the one place
-// that starts a deletion (handleDeleteConfirmed, guard G12b). The plan is
-// .claude/plans/2026-12-01-oc-65-delete-cluster-plan.md, 8.0.3 to 8.0.5.
+// that starts a deletion (handleDeleteConfirmed, guard G12b).
 
 // The sentences of the confirmation (8.0.4). The name is in the title only; every other line says "the
 // cluster" or "its". Nothing here names the cluster tool (G10).
