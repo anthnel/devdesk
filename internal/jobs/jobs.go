@@ -71,15 +71,20 @@ func Kinds() []Kind {
 //	index   yes  the walk only reads; a cut one leaves the previous index
 //	lifecycle yes  the engine call carries the run's context; a cut call is reported as
 //	               not processed, and the daemon may still finish what it was asked (OC-52)
-//	provision  no  until OC-64: the tool is killed by its context, then the cluster is deleted by a
-//	               compensating delete; one still waiting for the cluster lane is stopped by the queue
+//	provision  yes  the tool is killed by its context, then what it made is removed by one compensating delete, inside the cluster lane (OC-64)
 //
 // A run whose kind answers no still accepts Cancel: the queue stopping is worth
 // having on its own. What the answer gates is whether a view offers the key on
 // a single item (Rule 130 — greyed, with a named reason, never silent).
 func (k Kind) Cancellable() bool {
-	return k == KindScan || k == KindPull || k == KindIndex || k == KindLifecycle
+	return k == KindScan || k == KindPull || k == KindIndex || k == KindLifecycle || k == KindProvision
 }
+
+// Compensates reports whether stopping work of this kind in flight is followed by a step that
+// removes what it made (OC-64): a cancelled creation is deleted before its lane is released. A
+// view reads it to say so when the key is pressed, and to tell a clean-up that failed from a
+// plain cancellation (Run.Leftover).
+func (k Kind) Compensates() bool { return k == KindProvision }
 
 // Verb is what a kind is called while it runs — present participle, English US
 // (Rule 129). It lives here rather than in a view because two now say it: the
@@ -205,6 +210,11 @@ type Run struct {
 	// cannot tell "finished" from "you stopped it" is missing the one fact the
 	// user is looking for.
 	cancelled bool
+
+	// cancelledAt is when the registry was first asked to stop the run, by its own clock; zero
+	// until then. A run that is stopping is not settled, and how long it has been stopping is
+	// what a view says (OC-64).
+	cancelledAt time.Time
 
 	// open says the target list is still being discovered (D3). An open run is
 	// never finished, however its items stand: a clone whose walk has found
@@ -332,6 +342,25 @@ func (r Run) Finished() bool {
 // have settled yet.
 func (r Run) Cancelled() bool { return r.cancelled }
 
+// CancelledAt is when the run was first asked to stop, on the registry's clock; zero for a run
+// nobody stopped.
+func (r Run) CancelledAt() time.Time { return r.cancelledAt }
+
+// Leftover reports a cancelled run of a kind that compensates whose clean-up failed: the item
+// ended failed instead of skipped, so what the creation made may still be there (OC-64). Its
+// State stays cancelled; this is the one fact the state does not carry.
+func (r Run) Leftover() bool {
+	if !r.Kind.Compensates() || r.State() != RunCancelled {
+		return false
+	}
+	for _, it := range r.Items {
+		if it.State == ItemFailed {
+			return true
+		}
+	}
+	return false
+}
+
 // Total is the first half of the "3/12" a footer prints.
 func (r Run) Total() int { return len(r.Items) }
 
@@ -366,9 +395,12 @@ func (r Run) Done() int {
 // that must never be cut. That is the case the key is greyed for, and it is the
 // reason this is a method rather than `!Finished()`. A create answers the same
 // way and for the same reason.
+//
+// A run that was already asked to stop is not stoppable either: asking again changes nothing, and
+// a creation being compensated must not be cut a second time (OC-64, D8).
 func (r Run) Stoppable() bool {
 	switch {
-	case r.Finished():
+	case r.Finished(), r.cancelled:
 		return false
 	case r.Kind.Cancellable(), r.open:
 		return true
@@ -386,9 +418,9 @@ func (r Run) Stoppable() bool {
 // Narrower than Stoppable on purpose: stopping the run stops its queue whatever
 // the kind, but cutting one target in flight is only offered where cutting
 // leaves nothing behind (Kind.Cancellable). A half-written clone is the case
-// that decides it.
+// that decides it. Once the run was asked to stop, no target is stoppable (Stoppable).
 func (r Run) ItemStoppable(item Item) bool {
-	return !item.State.Terminal() && r.Kind.Cancellable()
+	return !item.State.Terminal() && r.Kind.Cancellable() && !r.cancelled
 }
 
 // Counts returns how many items sit in each state, for a view that wants to say

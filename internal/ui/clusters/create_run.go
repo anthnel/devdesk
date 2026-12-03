@@ -2,6 +2,7 @@ package clusters
 
 import (
 	"context"
+	"log"
 	"maps"
 	"os"
 	"time"
@@ -20,7 +21,12 @@ import (
 //	startCreation        Update: registers a queued run and hands the router its work
 //	waitForLaneCmd       a Cmd: waits for the cluster lane, in arrival order
 //	ClusterCreateStarted the router marks the item running, then runs Next (jobs.Continuer)
-//	runCreationCmd       a Cmd: Backend.Create, and the lane is released in the same goroutine
+//	runCreationCmd       a Cmd: Backend.Create, then, for a creation cancelled once the tool had
+//	                     started, one compensating delete (compensate.go); the lane is released in
+//	                     the same goroutine, after both
+//
+// `K` in `:jobs` cuts the context of the queue, and Create runs in a context derived from it: the tool
+// is killed, and what it made is deleted before the next operation may start (OC-64).
 //
 // The router runs the third step whether this view is alive or not: a context switch destroys the
 // views, and a lane held by a destroyed view would stay taken for the life of the process.
@@ -36,16 +42,18 @@ type confirmedCreation struct {
 
 // createTimeout bounds one creation: pulling a node image over a slow link plus the five minutes the
 // tool waits for the cluster to be ready. It is a hypothesis, to revisit after OC-68; at the deadline
-// the tool is killed by its context.
+// the tool is killed by its context, and a creation that ended on its deadline is never compensated.
 const createTimeout = 15 * time.Minute
 
 // The seams of the chain, replaced by tests. operations is the lane of the process: the one place that
 // serializes the operations that change clusters, shared by every view built for the life of the
 // process, so a creation outlives the view that started it.
 var (
-	operations    = cluster.NewLane()
-	createContext = func() (context.Context, context.CancelFunc) {
-		return context.WithTimeout(context.Background(), createTimeout)
+	operations = cluster.NewLane()
+	// createContext is the context Create runs in. It derives from parent, the context of the queue,
+	// so a cancellation from `:jobs` reaches the tool; the deadline is its own.
+	createContext = func(parent context.Context) (context.Context, context.CancelFunc) {
+		return context.WithTimeout(parent, createTimeout)
 	}
 	userHomeDir = os.UserHomeDir
 	relistAfter = cluster.NodesMayAppearWithin
@@ -83,10 +91,11 @@ func (m Model) startCreation(c confirmedCreation) (tea.Model, tea.Cmd) {
 	return m, func() tea.Msg { return start }
 }
 
-// waitForLaneCmd waits for the lane until ctx ends. A wait that ends first answers with the
-// cancellation and takes nothing. The lane is read here, before the Cmd runs. contextName is the
-// context the router stamped the run with: the outcome carries it, so a view of another context can
-// tell the creation is not its own.
+// waitForLaneCmd waits for the lane until ctx, the context of the queue, ends. A wait that ends first
+// answers with the cancellation and takes nothing. The lane is read here, before the Cmd runs. contextName
+// is the context the router stamped the run with: the outcome carries it, so a view of another context can
+// tell the creation is not its own. Once the lane is held, the creation gets a context of its own below
+// ctx and the function that cuts it: that is what the running transition hands the registry.
 func waitForLaneCmd(ctx context.Context, contextName string, c confirmedCreation) tea.Cmd {
 	lane := operations
 	return func() tea.Msg {
@@ -94,7 +103,8 @@ func waitForLaneCmd(ctx context.Context, contextName string, c confirmedCreation
 		if err != nil {
 			return ClusterCreatedMsg{Name: c.name, Context: contextName, Err: err}
 		}
-		return ClusterCreateStartedMsg{creation: c, context: contextName, release: release}
+		queue, cancel := context.WithCancel(ctx)
+		return ClusterCreateStartedMsg{creation: c, context: contextName, queue: queue, cancel: cancel, release: release}
 	}
 }
 
@@ -103,50 +113,71 @@ func waitForLaneCmd(ctx context.Context, contextName string, c confirmedCreation
 type ClusterCreateStartedMsg struct {
 	creation confirmedCreation
 	context  string
-	release  func()
+	// queue is the context Create derives from: it ends when the run is cancelled, or when cancel is
+	// called. cancel cuts it.
+	queue   context.Context
+	cancel  context.CancelFunc
+	release func()
 }
 
-// Transition marks the item running. It carries no Cancel: a started creation is not cut before OC-64.
+// Transition marks the item running. Its Cancel cuts the context of the creation, which kills the tool
+// and starts the compensation (OC-64): the item is left running until the outcome says how it ended.
 func (m ClusterCreateStartedMsg) Transition() jobs.Transition {
-	return jobs.Transition{Kind: jobs.KindProvision, Target: m.creation.name.JobTarget(), State: jobs.ItemRunning}
+	return jobs.Transition{
+		Kind: jobs.KindProvision, Target: m.creation.name.JobTarget(), State: jobs.ItemRunning, Cancel: m.cancel,
+	}
 }
 
 // Next is the creation itself. The router runs it only for a run it moved to running. A message with
-// no lane to give back starts nothing; one with no backend gives the lane back and starts nothing.
+// no lane to give back starts nothing; one with no backend or no context gives the lane back and starts
+// nothing.
 func (m ClusterCreateStartedMsg) Next() tea.Cmd {
 	if m.release == nil {
 		return nil
 	}
-	if m.creation.backend == nil {
-		m.release()
+	if m.creation.backend == nil || m.queue == nil || m.cancel == nil {
+		m.Abandon()
 		return nil
 	}
-	return runCreationCmd(m.creation, m.context, m.release)
+	return runCreationCmd(m.creation, m.context, m.queue, m.cancel, m.release)
 }
 
 // Abandon gives the lane back without creating anything: the router calls it when the run was
 // cancelled from `:jobs` while this message was on its way. It never blocks and is safe on a zero value.
 func (m ClusterCreateStartedMsg) Abandon() {
+	if m.cancel != nil {
+		m.cancel()
+	}
 	if m.release != nil {
 		m.release()
 	}
 }
 
 // ClusterCreatedMsg is the outcome of one creation: Err is nil for a cluster that was created, a
-// cancellation for one that never started, anything else for a failure. Context is the DevDesk
+// cancellation for one that was stopped, anything else for a failure. Context is the DevDesk
 // context the creation was started in: a view of another context shows and reads nothing for it.
 type ClusterCreatedMsg struct {
 	Name    cluster.Name
 	Context string
 	Err     error
+	// Started says Create was called: the item was running when it ended. A creation cancelled
+	// while it waited for the lane, or whose home directory could not be found, was not.
+	Started bool
+	// Undone says a compensating delete ran, because the creation was cancelled once the tool had
+	// started (OC-64). UndoErr is how it ended: nil when it removed everything.
+	Undone  bool
+	UndoErr error
 }
 
-// Transition is done, skipped (cancelled while it waited for the lane) or failed with the fixed
-// sentence of the error's class, never its cause.
+// Transition is done, skipped (cancelled, and nothing is left), or failed: with the fixed sentence of the
+// error's class, never its cause, or, for a cancelled creation whose compensation failed, with the one that
+// says what may be left and where to finish (cluster.MsgCancelLeftover).
 func (m ClusterCreatedMsg) Transition() jobs.Transition {
 	t := jobs.Transition{Kind: jobs.KindProvision, Target: m.Name.JobTarget(), State: jobs.ItemDone}
 	switch {
 	case m.Err == nil:
+	case m.Undone && m.UndoErr != nil:
+		t.State, t.Detail = jobs.ItemFailed, cluster.MsgCancelLeftover
 	case isCancelled(m.Err):
 		t.State, t.Detail = jobs.ItemSkipped, jobs.CancelledDetail
 	default:
@@ -160,12 +191,21 @@ func (m ClusterCreatedMsg) Transition() jobs.Transition {
 // kubeconfig path is computed here from the home directory, never taken from a list. The Cmd reads
 // copies and touches no model (Rule 110). This is the one call of Backend.Create in the application
 // (guard G11a).
-func runCreationCmd(c confirmedCreation, contextName string, release func()) tea.Cmd {
+//
+// queue is the context of the creation (cancel cuts it, and the Cmd calls cancel when it ends). A
+// creation the user cancelled once the tool had started is compensated before the lane is given back, so
+// no other operation can start between the cut and the clean-up: when the backend reports an interruption,
+// or when Create succeeded although the queue was already cancelled (the cluster is complete, and the
+// user asked to stop). Anything else is not: a cancellation before the tool began made nothing, a
+// deadline is a slow cluster, and a failure is reported as it always was.
+func runCreationCmd(c confirmedCreation, contextName string, queue context.Context, cancel context.CancelFunc, release func()) tea.Cmd {
 	home, newContext := userHomeDir, createContext
 	return func() (msg tea.Msg) {
 		defer release()
+		defer cancel()
+		started := false
 		defer recoverOperation(cluster.OpCreate, c.name, &msg, func(err error) tea.Msg {
-			return ClusterCreatedMsg{Name: c.name, Context: contextName, Err: err}
+			return ClusterCreatedMsg{Name: c.name, Context: contextName, Err: err, Started: started}
 		})
 		dir, err := home()
 		var kubeconfig string
@@ -176,11 +216,33 @@ func runCreationCmd(c confirmedCreation, contextName string, release func()) tea
 			return ClusterCreatedMsg{Name: c.name, Context: contextName, Err: cluster.NewError(cluster.ClassUnknown,
 				cluster.OpCreate, c.name, "the home directory cannot be found", err)}
 		}
-		ctx, cancel := newContext()
-		defer cancel()
+		ctx, cancelCreate := newContext(queue)
+		defer cancelCreate()
 		req := cluster.Request{Name: c.name, Profile: c.profile, Kubeconfig: kubeconfig, Wait: cluster.DefaultWait}
-		return ClusterCreatedMsg{Name: c.name, Context: contextName, Err: c.backend.Create(ctx, req, nil)}
+		started = true
+		created := ClusterCreatedMsg{Name: c.name, Context: contextName, Started: true, Err: c.backend.Create(ctx, req, nil)}
+		switch {
+		case cluster.Interrupted(created.Err):
+		case created.Err == nil && queue.Err() != nil:
+			created.Err = context.Canceled
+		default:
+			return created
+		}
+		created.Undone = true
+		created.UndoErr = compensateCreation(c, kubeconfig)
+		logCompensation(c.name, created.UndoErr)
+		return created
 	}
+}
+
+// logCompensation journals how a compensation ended: the redacted cause of a failure (never the path of the
+// kubeconfig, never a word of the tool outside LogText), a plain line for a success.
+func logCompensation(name cluster.Name, err error) {
+	if err != nil {
+		log.Printf("ERROR [ui/clusters] cancel %s: compensation: %s", name, cluster.LogText(err))
+		return
+	}
+	log.Printf("INFO [ui/clusters] cancel %s: compensated", name)
 }
 
 // clustersRelistMsg is the delayed read that follows a failed creation (nodes may still appear).

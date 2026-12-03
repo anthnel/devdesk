@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -41,8 +42,8 @@ func TestTheProvisionKindIsDeclaredLikeEveryOther(t *testing.T) {
 	if !KindProvision.Remembered() {
 		t.Error("a failed creation is not remembered: its row would not say it failed")
 	}
-	if KindProvision.Cancellable() {
-		t.Error("KindProvision.Cancellable() = true: a creation that has started is not cut before OC-64 (the cluster would be half made)")
+	if !KindProvision.Cancellable() {
+		t.Error("KindProvision.Cancellable() = false: a creation that has started is cut by its context, then compensated (OC-64, D1)")
 	}
 }
 
@@ -53,31 +54,50 @@ func TestTheCancellationTableDocumentsProvision(t *testing.T) {
 	if !containsLine(src, "provision") {
 		t.Error("the D7 table of Kind.Cancellable (jobs.go) has no line for provision")
 	}
+	// OC-64 (D1): the line says yes, and says what the cut is followed by.
+	var line string
+	for _, l := range strings.Split(src, "\n") {
+		trimmed := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(l), "//"))
+		if strings.HasPrefix(trimmed, "provision ") && strings.Contains(trimmed, "OC-64") {
+			line = trimmed
+		}
+	}
+	if !strings.HasPrefix(line, "provision  yes") {
+		t.Errorf("the D7 line of provision reads %q, want it to start with %q (a creation is cut since OC-64)", line, "provision  yes")
+	}
+	if !strings.Contains(line, "compensating delete") {
+		t.Errorf("the D7 line of provision reads %q, want it to say the cut is followed by a compensating delete", line)
+	}
 }
 
-// J3: the item is queued while the lane is held elsewhere, and a run with a queued item is
-// Stoppable (the queue stops whatever the kind): `K` in `:jobs` cancels a creation that has not
-// started, and nothing is launched. Once running, the one item is in flight of a kind that must not
-// be cut: not stoppable, and the item neither.
-func TestAQueuedProvisionCanBeStoppedARunningOneCannot(t *testing.T) {
+// J3 and OC-64 (D1): a creation is stoppable queued or running: the queue stops, and a running one
+// is cut by its context, then compensated. The item-level key is offered too, since the kind
+// answers yes; a settled item is never stoppable.
+func TestAProvisionCanBeStoppedQueuedOrRunning(t *testing.T) {
 	run := NewRun(KindProvision, command.ViewClusters, "ctx", "dev", "cluster:dev").WithDisplay("cluster:dev", "cluster 'dev'")
 
 	if !run.Stoppable() {
 		t.Error("a queued provision is not Stoppable: a creation waiting for the lane could not be cancelled")
 	}
-	if run.ItemStoppable(run.Items[0]) {
-		t.Error("ItemStoppable is true for a provision: the item-level key is only for kinds that can be cut")
+	if !run.ItemStoppable(run.Items[0]) {
+		t.Error("ItemStoppable is false for a queued provision: the kind is cancellable since OC-64")
 	}
 
 	r := at(noon)
 	id := r.Start(run)
 	r.Advance(id, "cluster:dev", ItemRunning, "")
 	started := r.Snapshot()[0]
-	if started.Stoppable() {
-		t.Error("a running provision is Stoppable: `K` would offer to cancel work that cannot be cut")
+	if !started.Stoppable() {
+		t.Error("a running provision is not Stoppable: `K` could not stop a creation that is running (OC-64)")
 	}
-	if started.ItemStoppable(started.Items[0]) {
-		t.Error("a running provision item is ItemStoppable")
+	if !started.ItemStoppable(started.Items[0]) {
+		t.Error("a running provision item is not ItemStoppable")
+	}
+
+	r.Advance(id, "cluster:dev", ItemDone, "")
+	done := r.Snapshot()[0]
+	if done.Stoppable() || done.ItemStoppable(done.Items[0]) {
+		t.Error("a settled provision is Stoppable: there is nothing left to stop")
 	}
 }
 
@@ -105,16 +125,35 @@ func TestCancellingAQueuedProvisionSkipsItAndCutsItsQueueContext(t *testing.T) {
 	}
 }
 
-// A running provision refuses nothing at the registry (Cancel still stops a queue), but its context
-// is not the one Create runs in: the registry cannot cut it (no item cancel is ever attached).
-func TestCancellingARunningProvisionCutsNothingOfTheCreation(t *testing.T) {
+// OC-64 (D2): the running item of a creation carries the cancel of the queue's context (the one
+// Create derives from), so cancelling the run cuts it, once, and leaves the item running: it
+// reports its own outcome, after the compensation.
+func TestCancellingARunningProvisionCutsItsContext(t *testing.T) {
 	r := at(noon)
 	id := r.Start(NewRun(KindProvision, command.ViewClusters, "ctx", "dev", "cluster:dev"))
-	r.Advance(id, "cluster:dev", ItemRunning, "") // a started creation reports running with no Cancel
-	r.Cancel(id)
+	queueCut, itemCut := 0, 0
+	r.AttachRun(id, func() { queueCut++ })
+	r.Apply(Transition{Kind: KindProvision, Target: "cluster:dev", State: ItemRunning, Cancel: func() { itemCut++ }})
+
+	if !r.Cancel(id) {
+		t.Fatal("Cancel refused a running provision")
+	}
+	if queueCut != 1 || itemCut != 1 {
+		t.Errorf("queue cancelled %d times and item %d times, want once each", queueCut, itemCut)
+	}
 	run := r.Snapshot()[0]
 	if run.Items[0].State != ItemRunning {
 		t.Errorf("a running provision item is %q after Cancel, want running: it reports its own outcome", run.Items[0].State)
+	}
+	if !run.Cancelled() || run.Finished() {
+		t.Errorf("Cancelled = %v, Finished = %v, want a cancelled run that is not settled yet", run.Cancelled(), run.Finished())
+	}
+
+	// The compensation succeeded: the item is skipped, the run reads cancelled with no leftover.
+	r.Advance(id, "cluster:dev", ItemSkipped, CancelledDetail)
+	done := r.Snapshot()[0]
+	if done.State() != RunCancelled || done.Leftover() {
+		t.Errorf("State = %q, Leftover = %v after a clean compensation, want cancelled and no leftover", done.State(), done.Leftover())
 	}
 }
 

@@ -113,6 +113,11 @@ const (
 	// fits an 80-column footer behind "Failed to delete cluster 'dev' — ".
 	MsgDeleteTimeout = "Not fully deleted in time; delete it again"
 
+	// MsgCancelLeftover is the detail of a cancelled creation whose compensating delete failed
+	// (OC-64): what the creation made may still be there, and the user finishes the deletion. Like
+	// MsgDeleteTimeout it is read in :jobs and in the log, so it names no key.
+	MsgCancelLeftover = "May be partially deleted; delete it from :clusters"
+
 	// MsgEngineNotSupported names the engines on purpose (it tells the user what to
 	// write) and never the cluster tool.
 	MsgEngineNotSupported = "Clusters can only use the docker or podman found on PATH — set app.container_engine to docker or podman"
@@ -189,10 +194,10 @@ type Error struct {
 const NodesMayAppearWithin = 30 * time.Second
 
 // NodesMayRemain reports whether err holds a *Error flagged by its backend as possibly leaving
-// nodes behind.
+// nodes behind, or an *InterruptedError: the tool was killed while it created them.
 func NodesMayRemain(err error) bool {
 	var classified *Error
-	return errors.As(err, &classified) && classified.NodesMayRemain
+	return Interrupted(err) || (errors.As(err, &classified) && classified.NodesMayRemain)
 }
 
 // ClusterLeft reports whether err holds a *Error flagged by its backend as a creation that left

@@ -33,10 +33,15 @@ import (
 //     left: the caller refreshes the list and the user deletes it from there. The failure to
 //     secure the file wins over the timeout.
 //
-// A creation that ends with its context is never compensated: the caller gets the bare
-// context.Canceled or a ClassTimeout wrapping DeadlineExceeded, the tool is killed by the
-// context, and the nodes it started are the caller's to see in the list. progress is never
-// called: stderr is read at the end, the streamed reading is OC-76a.
+// A creation that ends with its context is never compensated here, the backend only says what
+// the context cut. A cancellation that came after the tool was launched is a
+// *cluster.InterruptedError (it is also context.Canceled): the tool was killed by the context, or
+// ended 0 as the context ended, and the nodes it started may exist; the caller decides what to do.
+// A tool that exited by itself with a failure is classified as such even when the context ended just
+// after: that failure is its own (a name taken by someone else included), never an interruption.
+// A cancellation that came before the tool was launched is the bare context.Canceled and made
+// nothing. A deadline is a ClassTimeout wrapping DeadlineExceeded. progress is never called: stderr
+// is read at the end, the streamed reading is OC-76a.
 func (b *Backend) Create(ctx context.Context, req cluster.Request, _ func(cluster.Step)) error {
 	const op = cluster.OpCreate
 	name := req.Name
@@ -56,6 +61,9 @@ func (b *Backend) Create(ctx context.Context, req cluster.Request, _ func(cluste
 	}
 	out, err := b.start(ctx, invocation{Op: op, Args: createArgv(name, req.Kubeconfig, waitArg(req.Wait)), Stdin: config}, name)
 	if err != nil {
+		if errors.Is(err, context.Canceled) && out.Started {
+			return cluster.NewInterrupted(op, name)
+		}
 		return err
 	}
 	failure, failed := classifyCreate(req, capabilities.DefaultImage, out)

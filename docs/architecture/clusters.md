@@ -76,7 +76,9 @@ follow the same rules. Each class has a sentinel (`ErrNameTaken`...) matched by 
 - **Cancellation.** Every method honors its `context.Context` (the process is killed by `exec.CommandContext` alone, G6). A
   cancelled call returns an error that satisfies `errors.Is(err, context.Canceled)` and is **not** a `*cluster.Error` (it is not a
   failure). A backend never compensates: the compensation of a cancelled creation (OC-64) is a `Delete` run by the orchestration with a
-  fresh context. A deadline set by the caller becomes `*Error{Class: ClassTimeout}` wrapping `context.DeadlineExceeded` (so it matches
+  fresh context. A creation cancelled **after** the backend began changing the machine is a `*cluster.InterruptedError` (`errors.Is(err,
+  context.Canceled)` holds, `cluster.Interrupted(err)` and `cluster.NodesMayRemain(err)` too, no sentence, `ClassUnknown`); cancelled
+  **before**, it is the bare `context.Canceled`, so a caller compensates the first and never the second. A deadline set by the caller becomes `*Error{Class: ClassTimeout}` wrapping `context.DeadlineExceeded` (so it matches
   both `ErrTimeout` and `context.DeadlineExceeded`). This holds for `Detect`, `List`, `Create` and `Delete` alike, and a context that
   has already ended is answered before anything is validated, journaled or started.
   `Request.Wait` is the readiness wait handed to the tool.
@@ -174,7 +176,9 @@ A non-test package imported by `_test.go` files only (`TestOnlyTestsImportCluste
 - **`Fake`**: an in-memory `Backend`, safe for concurrent use. `New(clusters...)`, `SetClusters`, `Calls()` (the journal of creations
   and deletions, in order, a copy), `CreateStarted()` (each request, once validated and recorded). `ToolResult`, `DetectErr`, `ListErr`,
   `CreateErr` (returned after the request is validated and recorded), `DeleteErr`, `Caps` (default: linux and wsl2; detect, list,
-  create, delete; no `TestedVersions`) and `BlockCreate` (Create waits for its context and returns its error: cancellation tests, OC-64). A successful
+  create, delete; no `TestedVersions`) and `BlockCreate` (Create waits for its context and returns its error: cancellation tests, OC-64) and
+`InterruptLeaves` (OC-64: a `Create` cancelled after the request was recorded, while `HoldCreate` or `BlockCreate` waits, lists the cluster with one
+stopped node and returns `cluster.NewInterrupted`; cut before, or by a deadline, it answers as without the option). A successful
   `Create` lists a running one-node cluster; `Delete` refuses the zero name without a call. The fake reads the label
   `devdesk.test/cluster` (`NodeLabel`, `NodeLabels(name)`).
 - **`DetectCalls()`** (OC-61a) counts the calls of `Detect`, cancelled ones included, under the fake's lock (safe under `-race`), outside the
@@ -399,11 +403,12 @@ are in `network.md` ("Guard G11"). No MCP tool creates a cluster; `jobs_list` an
    saved configuration (`reinitializeViews`) never keeps the lane. `Next()` of a zero value, or with no `release`, starts nothing; with no backend it
    gives the lane back.
 4. `runCreationCmd` does `defer release()`, computes the dedicated path (`os.UserHomeDir`, `cluster.KubeconfigPath`: never taken from a list), and
-   calls `Create` under `createContext()` (`createTimeout` = 15 min, a hypothesis to revisit after OC-68; the context is **independent of the
-   queue's**, so cancelling a started run cuts nothing, decision J5) with `Wait: cluster.DefaultWait` and no progress callback (OC-63c stays
-   blocked on OC-76a). The lane is released in the same goroutine, whatever happens; a panic in the backend is recovered into a
-   `ClassUnknown` failure (logged with its stack, redacted) so the lane and the item are never left behind. The outcome is
-   `ClusterCreatedMsg{Name, Err}`, a `jobs.Reporter`: done, skipped for a cancellation, failed with `Detail = cluster.UserMessage(err)`.
+   calls `Create` under `createContext(queue)` (`createTimeout` = 15 min, a hypothesis to revisit after OC-68; since OC-64 the context **derives from
+   the queue's**, so `K` in `:jobs` kills the tool: decision J5 of 63a1 is replaced, see "Cancelling a creation") with `Wait: cluster.DefaultWait` and no
+   progress callback (OC-63c stays blocked on OC-76a). The lane is released in the same goroutine, whatever happens, after the compensation when there
+   is one; a panic in the backend is recovered into a `ClassUnknown` failure (logged with its stack, redacted) so the lane and the item are never left
+   behind. The outcome is `ClusterCreatedMsg{Name, Context, Err, Started, Undone, UndoErr}`, a `jobs.Reporter`: done, skipped for a cancellation,
+   failed with `Detail = cluster.UserMessage(err)` (or `cluster.MsgCancelLeftover` when a compensation failed).
 
 Both messages have one `case` in `App.update` (`routeWork(command.ViewClusters, msg)`; a test reads the router's sources for it, because the
 router cannot build a `ClusterCreateStartedMsg`). A creation is **not** abandoned by `abandonBatches` (it cancels `lifecycle` runs only): the cluster
@@ -413,7 +418,7 @@ exists on the engine, not in a context, and the run stays attached to the contex
 `release` that acts once (a stale second call cannot hand away a lane someone else holds), a waiter that gives up leaves the queue and a grant
 that races the end of its context is given back. Listing never takes it. The one instance is the package variable `operations` of
 `internal/ui/clusters`, so it outlives the views (one per process). A deletion (OC-65) will go through the same lane; the second creation waits
-`queued` in `:jobs`. Quitting DevDesk does not stop a tool already started (it is a child process that may finish alone, OC-64 handles it).
+`queued` in `:jobs`. Quitting DevDesk does not stop a tool already started (it is a child process that may finish alone; OC-64 cancels from `:jobs`, not at exit).
 
 **What the view says.** The view keeps the copy of the registry of `jobs.ChangedMsg` (`runs`, `failures`, `jobsContext`) and derives everything
 from it, with no timer:
@@ -470,8 +475,7 @@ Known limit: `Y` acts on the `Origin` the list read and does no `stat` (nor `ope
 `devdesk-<name>.yaml` left by another cluster of the same name, gives a path that does not point at this cluster: `Origin` is a display, never a proof.
 `ctrl+r` reads the list again. A home whose path holds `:` or `\` makes `Y` refuse with the Warn above.
 
-**Related changes.** `jobs.KindProvision` (last of `Kinds()`, verb `Creating`, `Cancellable()` false, the D7 line says "until OC-64"; a run with a queued
-item is still `Stoppable`); `jobs.Item.RunningSince`; `jobs.Continuer`; `Name.JobTarget`/`JobDisplay`; `clustertest.Fake.HoldCreate`, `CreateCalls`
+**Related changes.** `jobs.KindProvision` (last of `Kinds()`, verb `Creating`, `Cancellable()` true since OC-64, `Compensates()` true); `jobs.Item.RunningSince`; `jobs.Continuer`; `Name.JobTarget`/`JobDisplay`; `clustertest.Fake.HoldCreate`, `CreateCalls`
 and `Requests` (copies); `secretenv` masks `PROXY` (a node created behind an authenticated proxy carries its credentials in `Config.Env`, shown by
 the inspect of OC-13; `NO_PROXY` is masked too, on purpose; see `configuration.md`); the `Type` column of `:jobs` is 9 cells wide (`provision`) and its
 help lists every type of `jobs.Kinds()`; the description of the MCP field `kind` does too. Tests: `internal/ui/clusters/create_*_test.go`
@@ -590,8 +594,8 @@ exception `(*createForm).confirm`. See `network.md`, "Guard G11b".
 `Invocation.Args`), `internal/app/cluster_create_test.go` (the gesture through the router), `internal/cluster/dedicated_test.go`.
 Helpers: `useSensitivity` (the mount reader), `useProxy` (the proxy forward, `newModel` sets an empty one), `useReadDedicated`, `confirmedFor`. No `t.Parallel`.
 
-**Still to come in this area.** OC-63b (a Warn for a proxy on a loopback address), OC-63c (progress while it runs, after OC-76a), OC-64 (compensation of a
-cancelled creation: stopping a started creation is not offered).
+**Still to come in this area.** OC-63b (a Warn for a proxy on a loopback address), OC-63c (progress while it runs, after OC-76a), OC-64a2 and OC-64b (what `:clusters` says about a
+cancelled creation, then the measured robustness of the compensation: see "Cancelling a creation").
 
 ## Deleting a cluster: the machinery (OC-65a, DEVDESK-883)
 
@@ -674,7 +678,7 @@ available. The view reads it through `deleteAvailability` since 65b.
 call is recorded). `Delete` still refuses the zero name and a kubeconfig that is not the dedicated one, and removes the cluster from its list on success.
 
 **Out of scope here.** The modal that asks for the name again, the `D` key and its availability on a row, the frozen target, the guard on the one
-constructor of `confirmedDeletion` (65b, done: next section); stopping a started creation and the compensating delete it will need (OC-64, which adds its own entry to
+constructor of `confirmedDeletion` (65b, done: next section); stopping a started creation and the compensating delete it needs (OC-64a1, done: "Cancelling a creation", its own entry in
 `deleteCallExceptions`); a deletion of several clusters (never offered); the outcome of `~/.kube/config` (never read or changed by DevDesk).
 
 Tests: `internal/ui/clusters/delete_run_test.go` (the chain; `confirmedDeletionFor` builds the value in a `_test.go`, `useDeleteContext`, `useLane`,
@@ -733,10 +737,94 @@ field, not on a Cancel button (criterion 1, "default Cancel": nothing deletes wi
 Tests: `internal/ui/clusters/delete_availability_test.go`, `delete_modal_test.go`, `delete_flow_test.go`, `canary_delete_test.go`, `delete_help_test.go`, `internal/app/cluster_delete_modal_test.go`,
 `internal/ui/components/typed_confirm_modal_test.go`, `internal/engineguard/cluster_delete_confirm_guard_test.go`.
 
+## Cancelling a creation (OC-64a1, DEVDESK-882)
+
+`K` in `:jobs` on a running `provision` kills the tool and deletes what it made. The story is cut in three pull requests: **64a1** (this one:
+cancel and compensate, seen from `:jobs`), 64a2 (what `:clusters` says: the status line while it stops, the sentences about what is left, a cluster
+that came back) and 64b (a measured probe of what the engine leaves, and a verification under the lane).
+
+**The flow.** `K` is pressed in `:jobs`; there is **no confirmation**, so the effect is said at that instant: Info `Cancelling — removing anything it made: cluster 'dev'` (`jobsview.stopNotice`; only for a kind that `Compensates()` whose item is `running`; the fact
+comes first and the name last, because the footer cuts the END of a line wider than the screen: the name goes through `components.Printable` and is cut
+with an ellipsis to what is left of 78 cells after the fact, so the fact is never cut at 80 columns; a `queued` creation says nothing, it is stopped before the
+tool starts). The router's `Registry.Cancel` stamps `Run.CancelledAt()` (the registry's clock, first call only) and cuts the context of the queue.
+`waitForLaneCmd` gave the running transition the cancel of a context derived from that queue (`ClusterCreateStartedMsg.queue`, `.cancel`; the
+transition's `Cancel` is that function), and `Create` runs in `createContext(queue)`: the cut reaches the tool, which `internal/kind` kills through
+`exec.CommandContext` (guard G6 unchanged: nothing is killed by hand). `Create` then answers `*cluster.InterruptedError` when the `create` invocation had
+started (`outcome.Started`, read from `cmd.Process != nil` after `Run`, kept even when `Run` returns the error of the ended context), and the bare
+`context.Canceled` when the context ended before the tool was launched.
+
+**When to compensate (D5).** In `runCreationCmd`, in the goroutine that ran `Create` and **before** `release()` (no other operation can start between
+the cut and the clean-up): when `cluster.Interrupted(err)`, or when `Create` returned nil while the queue was already cancelled (E6: the cluster is
+complete, the user asked to stop; `Err` becomes `context.Canceled`). **Never** for a deadline (a slow cluster is not a broken one, E10), a classified
+failure, or a bare cancellation (E3: nothing was made, and a `Delete` could remove the dedicated kubeconfig of a cluster of that name that lives on the
+other engine). `compensateCreation(c, kubeconfig)` (`internal/ui/clusters/compensate.go`) is **one** `Backend.Delete(ctx, name, kubeconfig)` under
+`deleteContext()` (2 min, independent of the queue: a second `K`, greyed anyway, cuts nothing), on the path `runCreationCmd` computed, a panic recovered
+into a `ClassUnknown` failure (`panicFailure`, shared with `recoverOperation`). It builds no `confirmedDeletion` (G12b unchanged) and has its own entry in
+guard G12a. The journal says `ERROR [ui/clusters] cancel dev: compensation: <cluster.LogText(err)>` or `INFO [ui/clusters] cancel dev: compensated`,
+never a path.
+
+**The outcome.** `ClusterCreatedMsg` gained `Started` (Create was called: the item was running), `Undone` (a compensation ran) and `UndoErr` (how it
+ended). `Transition()`: a compensation that failed is `ItemFailed` with `Detail = cluster.MsgCancelLeftover` (`May be partially deleted; delete it from
+:clusters`, which names no key because `:jobs` and the log read it too); any other cancellation is `ItemSkipped` (`CancelledDetail`); the rest is as before.
+`handleCreated` of a view of the same context reads the list at once and again after `cluster.NodesMayAppearWithin` (`relistLaterCmd`) as soon as `Undone`,
+and posts nothing: the sentences about what is left are 64a2's; until then the failure memory says it (`Failed to provision cluster 'dev' — May be
+partially deleted; delete it from :clusters`).
+
+**What `:jobs` says (`internal/jobs`, `internal/ui/jobsview`, `components.DescribeRun`).**
+- `Kind.Cancellable()` is true for `provision` (D7: the line says `provision  yes ... compensating delete ... (OC-64)`), `Kind.Compensates()` is true for
+  `provision` only (a walk over `Kinds()` keeps every kind answering).
+- `Registry.CancelItem` on a run with **one** target is `Cancel(id)` (D7: stopping the only target is stopping the run, so the run reads `cancelled`
+  instead of `done` with a skipped item); with several targets it is unchanged.
+- `Run.Stoppable()` and `Run.ItemStoppable()` are false once the run was asked to stop (D8): `K` is greyed with `This run is already stopping`
+  (`reasonRunStopping`, runs and targets levels, before the kind's refusal; a settled run still says `This run has already finished`).
+- The `State` cell reads `stopping` for an unsettled run that was asked to stop (every kind) and `cancelled, partial` for `Run.Leftover()` (cancelled, a
+  kind that compensates, an item `failed`); `RunState`, the sort (`Less` compares `State()`) and `Summarize` are unchanged. `/stopping` and `/partial`
+  find them. The column is `SizingContent` (10 to 18 cells) and is measured again (`runTable.Remeasure()`) when a partial row appears or goes. Colour:
+  the Failed indicator's where it reaches 4.5:1 on the table background and on the selected row, the text colour where it does not
+  (`runStateCellStyle`); the words carry the meaning, never the colour.
+- The footer sentence of a stopping run is `Provision of dev is stopping` and of a leftover `Provision of dev was cancelled — May be partially deleted; delete
+  it from :clusters` (`DescribeRun`; `DescribeRunItem` says the same for the failed target of such a run). They read the run's label, like the other sentences
+  of `DescribeRun`.
+- The help of `:jobs` says a creation can be stopped, what follows, and what `cancelled, partial` means.
+
+**MCP.** `jobs_cancel` refuses a run of a kind that compensates with a `running` item (`job 12 is a cluster creation that has started: it cannot be
+stopped from here — stop it from the :jobs view in DevDesk`; the registry is untouched, nothing is cut) and accepts a `queued` one; its description says
+both (`mcp.md`).
+
+**The truth table, in short.** E1 `K` while queued: the queue is cut, nothing runs, nothing is compensated. E2 the lane was granted but the started message
+not yet applied: `Abandon()` gives the lane back. E3 running, before the `create` invocation: bare cancellation, no compensation. E4 the tool was running:
+killed, `Interrupted`, compensated. E5 the tool ended with 0 as the context ended: `Run` returns the error of the context, so it is
+E4; but a tool that **exited by itself with a failure** is read as that failure (`Run` answers its exit code with a nil error, and `start` reads it before the end of
+the context **for a creation only**: a list, a detection or a deletion whose tool failed as the context ended keeps the bare cancellation or `ClassTimeout`, which
+their callers read), never as an interruption, so the compensation never deletes the cluster of whoever made the name just before (a second DevDesk, say). E6 `Create`
+returned nil with the queue cancelled: compensated, `Err` is `context.Canceled`. E7 the cancellation was pressed before the result was read: the `Cmd` had already
+built a success, so the cluster is kept and the run reads `cancelled` with a `done` item (the user deletes it with `D`). E10 a deadline: never compensated. E12 a dedicated kubeconfig that is not safe:
+`Delete` refuses (`ClassKubeconfigUnsafe`), the run reads `cancelled, partial`.
+
+**Limits, written down.** E7 (above). E8: a tool killed during `Preparing nodes` while an engine child is still running may let the `Delete` pass before the
+container exists; the list is read again at once and 30 s later, and the verification under the lane is 64b's. E11: a context switch rebuilds the views, the
+`Cmd` goes on and its outcome reaches the registry through `routeWork`; a view of another context shows nothing. E13: a cluster of the same name created
+outside DevDesk between the `get clusters` of `Create` and its `create`, with `K` pressed at that moment, is deleted by the compensation (a window of a few
+seconds). **Same-name conflict (E13, restated).** If another actor (a second DevDesk or the tool's own CLI) creates a cluster of the same name between the read of the list
+and the launch of the tool, and the user cancels before the tool has noticed the conflict (before it printed that the nodes already exist), the tool is killed and
+the compensation deletes that cluster and its dedicated kubeconfig: a kill does not tell whether the tool had seen the conflict. Once the tool has failed by itself
+the conflict is read as such and nothing is deleted. The window is a few seconds and DevDesk cannot close it. A node left by the kill after the compensation
+(an orphan the engine brings up late) is not looked for here: its verification is OC-64b. Others: the engine can change during a compensation (`app.container_engine` saved while it runs): the `Delete` runs on the backend and engine it was built with, and
+the next list is read on the new engine; the lane (`cluster.Lane`) is per process, so two DevDesk instances do not wait for each other and a compensation of one can
+race an operation of the other; between the moment the lane is granted and the moment the item is `running` (queued to running, E2) a `K` abandons the run and
+nothing is compensated, which is right because nothing was made; nodes may appear after the compensation (the engine finishes a node the tool had begun), which
+the read 30 s later shows and 64b's verification will handle. The compensation is not retried: a failure is `cancelled, partial`, and the manual procedure is `D` on the cluster in `:clusters` (`ctrl+r` first
+when it is not listed), documented in the user page.
+
+Tests: `internal/jobs/cancel_stopping_test.go`, `internal/cluster/interrupted_test.go`, `clustertest/fake_interrupt_test.go`,
+`internal/kind/{runner_started,create_cancel}_test.go` (the helper process of G6 for the kill), `internal/ui/clusters/create_cancel{,_helpers}_test.go`
+(`beginCreation`, `spyBackend`, a held `Create` and `Delete`), `internal/ui/jobsview/cancel_view_test.go`,
+`internal/ui/components/job_activity_stopping_test.go`, `internal/app/cluster_cancel_test.go`, `internal/mcp/jobs_cancel_creation_test.go`.
+
 ## Decisions to remember
 
-- **`jobs.Kind`.** OC-63a1 added a kind `provision` (verb `Creating`), non-cancellable at first; OC-64 makes it cancellable with the
-  compensating delete and updates the D7 table. A cluster deletion keeps `KindDelete`. Not done in OC-59a. The `:jobs` column that was
+- **`jobs.Kind`.** OC-63a1 added a kind `provision` (verb `Creating`), non-cancellable at first; OC-64a1 made it cancellable with the
+  compensating delete (`Kind.Compensates()`) and updated the D7 table. A cluster deletion keeps `KindDelete`. Not done in OC-59a. The `:jobs` column that was
   titled `Kind` is titled `Type` since OC-62b (a homonym of the tool's name once a cluster has jobs), and `internal/ui/jobsview` is in guard
   G10; the identifier `jobs.Kind`, the constant `runColumnKind` and the wire name `kind` of the MCP tools did not change.
 - **One cluster operation at a time** is not enforced by the jobs registry: it is the process-wide lane (`cluster.Lane`, OC-63a1), held by `operations` of the Clusters view.
@@ -916,7 +1004,7 @@ environment the stub receives and in no argv, stdin, `Error()`, `UserMessage()` 
 
 **`NodesMayRemain` and `NodesMayAppearWithin`** (`internal/cluster/errors.go`). On Docker, after a creation that failed while the nodes were
 prepared, a node can appear 7 to 10 s after the tool returned, with no `Deleted nodes:` line (probe section 10, end). The backend does not wait,
-does not read again and does not delete (that would be the compensation of OC-64): when a failure carries a `✗ Preparing nodes` line and no line
+does not read again and does not delete (the compensation of OC-64 is the caller's, see "Cancelling a creation"): when a failure carries a `✗ Preparing nodes` line and no line
 that starts with `Deleted nodes:`, it sets `Error.NodesMayRemain`, and `cluster.NodesMayRemain(err)` reads the flag through the chain.
 `cluster.NodesMayAppearWithin` (30 s) is data for the caller, which reads the list again after that delay (the Clusters view does since OC-63a1: `clustersRelistMsg`). The flag changes
 nothing the user reads. The only measured trigger (a name of 41 to 49 with two control planes) is refused upstream by `CheckNameLimit`: the
@@ -987,6 +1075,6 @@ so `List` needed no change (`TestListShowsTheLoadBalancerAndItsAPIPort`), and `O
 
 ## Still to come
 
-OC-76a (streamed reading of stderr: the `progress` callback of `Create` is never called until then, `stepsIn` is ready) and OC-64 (the compensation of a cancelled creation; the lane and the delayed read are done in OC-63a1),
+OC-76a (streamed reading of stderr: the `progress` callback of `Create` is never called until then, `stepsIn` is ready) and OC-64a2 / OC-64b (what `:clusters` says about a cancelled creation; the measured verification of the compensation),
 OC-60c (native file), OC-61b (the rest of the prerequisites: rootless delegation, ports, memory, to add to the same `Cmd`), OC-63
 to OC-67 (create, cancel, delete, kubeconfig), OC-70 (`Stopper`), OC-86 (the container list tells which containers are nodes).

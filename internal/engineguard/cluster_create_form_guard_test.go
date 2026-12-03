@@ -15,7 +15,7 @@ import (
 // the value a creation is made of (confirmedCreation is unexported, with no exported field); this guard keeps
 // the package itself honest. Exactly ONE place makes a confirmedCreation in non-test code: the Create button
 // of the form, (*createForm).confirm in internal/ui/clusters/create_form.go. Not the model, not the router
-// helpers of the package, not a "quick" helper of a later story (OC-64's compensation, OC-65's deletion).
+// helpers of the package, not a "quick" helper (OC-64's compensation and OC-65's deletion have their own entries of G12a and build no confirmedCreation).
 // G11a (cluster_create_guard_test.go) is the other half: one call of Backend.Create.
 //
 // A static test in the vein of G11a, whose helpers it reuses (funcLabel, scanDestructiveTree,

@@ -13,13 +13,21 @@ import (
 
 // start starts the tool for one operation and turns what goes wrong around it into a neutral
 // error: the end of the context first (a kill by the context is no failure of the tool), then a
-// tool that could not be started. The exit code is left to the caller: a creation reads it
-// against its own table (classifyCreate), the other operations through run. The words of the
-// tool go to the log only.
+// tool that could not be started. The one exception is a creation whose tool exited by itself with
+// a failure: that failure is read as it is, whatever the context says after (see below). The exit
+// code is left to the caller: a creation reads it against its own table (classifyCreate), the
+// other operations through run. The words of the tool go to the log only. When the context ended,
+// only Started is kept of the outcome: it is how Create tells a cancellation that cut the tool from
+// one that came before it.
 func (b *Backend) start(ctx context.Context, inv invocation, name cluster.Name) (outcome, error) {
 	out, err := runner.Run(ctx, b.environ(), inv)
-	if ended := endedError(ctx, inv.Op, name); ended != nil {
-		return outcome{}, ended
+	// A creation whose tool exited by itself with a failure is read before the end of the context: that
+	// failure is its own, and calling it a cancellation would make the caller delete what somebody else
+	// made. The other operations keep the end of the context first: a list or a deletion that failed as
+	// the context ended is a cancellation or a timeout, which is what their callers read.
+	exitedByItself := inv.Op == cluster.OpCreate && err == nil && out.Started && out.ExitCode != 0
+	if ended := endedError(ctx, inv.Op, name); ended != nil && !exitedByItself {
+		return outcome{Started: out.Started}, ended
 	}
 	switch {
 	case errors.Is(err, exec.ErrNotFound):

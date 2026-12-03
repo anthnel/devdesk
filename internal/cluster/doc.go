@@ -7,8 +7,10 @@
 // cancelled call returns an error that satisfies errors.Is(err, context.Canceled)
 // and is not a *Error (a cancellation is not a failure). A deadline set by the
 // caller becomes a *Error of ClassTimeout wrapping context.DeadlineExceeded. A
-// backend never compensates a cancelled creation: the caller runs a Delete with a
-// fresh context.
+// creation cancelled after the backend began changing the machine is an
+// *InterruptedError (also context.Canceled); cancelled before, it is the bare
+// context.Canceled. A backend never compensates a cancelled creation: the caller
+// runs a Delete with a fresh context, and only for an *InterruptedError.
 //
 // Progress: the callback of Create may be nil; it is called in order, never
 // concurrently, never after Create returned, from the goroutine that runs Create.

@@ -23,10 +23,12 @@ import (
 // pkg.Delete(a, b, c) of an imported package (slices.Delete(s, i, j), the function of a package), a
 // _test.go file, a file of another language.
 //
-// Five exceptions, all permanent, each with its reason (key = file + function, Sites exact; one whose code is
+// Six exceptions, all permanent, each with its reason (key = file + function, Sites exact; one whose code is
 // gone, whose count differs or without a reason fails). OC-64 (cancel a creation, with a compensating delete
-// inside the lane the creation holds) will add its own site to this list: it is what the list is for.
-// Needs, to go green: the call in internal/ui/clusters/delete_run.go, function runDeletionCmd.
+// inside the lane the creation holds) has its own entry: compensateCreation in
+// internal/ui/clusters/compensate.go, called from the goroutine of runCreationCmd.
+// Needs, to go green: the call in internal/ui/clusters/delete_run.go, function runDeletionCmd, and the one in
+// internal/ui/clusters/compensate.go, function compensateCreation (OC-64a1).
 //
 // Limits, written here and in network.md: a call through a function value (f := b.Delete; f(...)), through
 // an interface of another method name, through a dot import or through reflection is not seen; a
@@ -37,6 +39,10 @@ var deleteCallExceptions = []methodCallException{
 	{
 		File: "internal/ui/clusters/delete_run.go", Func: "runDeletionCmd", Sites: 1,
 		Reason: "permanent: the one call of Backend.Delete in the application. It runs the deletion the confirmation of the name froze, in the goroutine that holds the cluster lane, and nowhere else.",
+	},
+	{
+		File: "internal/ui/clusters/compensate.go", Func: "compensateCreation", Sites: 1,
+		Reason: "permanent: the compensating delete of a creation the user cancelled while the tool ran (OC-64). It runs in the goroutine of runCreationCmd, inside the lane the creation holds, on the name of that creation and its dedicated kubeconfig, and only when the backend says the tool had started.",
 	},
 	{
 		File: "internal/cluster/clustertest/conformance.go", Func: "checkEndedContexts", Sites: 1,
@@ -62,8 +68,9 @@ func scanDeleteCalls(name string, src []byte) ([]methodCall, error) {
 
 func judgeDeleteCalls(found []methodCall, exceptions []methodCallException) []string {
 	return judgeMethodCalls(found, exceptions, "Delete", "deleteCallExceptions",
-		"a cluster is deleted from runDeletionCmd (internal/ui/clusters/delete_run.go) and nowhere else, after the confirmation "+
-			"named the cluster and asked for its name again (OC-65, DEVDESK-883, G12a)")
+		"a cluster is deleted from runDeletionCmd (internal/ui/clusters/delete_run.go), after the confirmation named the cluster "+
+			"and asked for its name again (OC-65, DEVDESK-883, G12a), and from compensateCreation (internal/ui/clusters/compensate.go), "+
+			"which removes what a creation cancelled by the user made (OC-64, DEVDESK-882); nowhere else")
 }
 
 // ── The module ───────────────────────────────────────────────────────────────
@@ -107,7 +114,7 @@ func TestAClusterIsDeletedFromOneCallSite(t *testing.T) {
 	}
 }
 
-// The guard sees the one place a cluster is deleted, and the sites of the other four exceptions: a detector
+// The guard sees the two places a cluster is deleted, and the sites of the other four exceptions: a detector
 // that went blind would pass because there is nothing to see, not because nothing calls (deleteMustSee).
 func TestDeleteCallDetectorStillSeesWhatItMustSee(t *testing.T) {
 	scan := scanDeleteRepo(t)
@@ -131,19 +138,50 @@ func TestDeleteCallDetectorStillSeesWhatItMustSee(t *testing.T) {
 func TestAClusterIsDeletedByTheRunnerOfTheViewAndNobodyElse(t *testing.T) {
 	scan := scanDeleteRepo(t)
 	for _, s := range scan.sites {
-		if strings.HasPrefix(s.File, "internal/ui/") && s.File != "internal/ui/clusters/delete_run.go" {
-			t.Errorf("%s: a view other than the Clusters deletion chain calls Delete", s)
+		if strings.HasPrefix(s.File, "internal/ui/") && s.File != "internal/ui/clusters/delete_run.go" && s.File != "internal/ui/clusters/compensate.go" {
+			t.Errorf("%s: a view other than the Clusters deletion chain and its compensation calls Delete", s)
 		}
 		if strings.HasPrefix(s.File, "internal/app/") || strings.HasPrefix(s.File, "internal/mcp/") {
 			t.Errorf("%s: the router and the MCP server never delete a cluster (plan R4, D194)", s)
 		}
 	}
-	// The creation chain deletes nothing: the compensation of a cancelled creation is OC-64's, and adds its own
-	// entry to the list above.
+	// The creation runner deletes nothing itself: the compensation of a cancelled creation is one function of its
+	// own file (compensate.go), called by it, so that the only place that spells the call is easy to find.
 	for _, s := range scan.sites {
 		if s.File == "internal/ui/clusters/create_run.go" {
-			t.Errorf("%s: the creation chain calls Delete: that is OC-64's compensation, which registers its own exception", s)
+			t.Errorf("%s: runCreationCmd calls Delete itself: the compensation is compensateCreation (compensate.go)", s)
 		}
+	}
+}
+
+// The compensation has ONE exception, in its own file and function, and the two homes are the only ones of
+// the application.
+func TestTheCompensationHasItsOwnEntry(t *testing.T) {
+	var found *methodCallException
+	for i, e := range deleteCallExceptions {
+		if e.File == "internal/ui/clusters/compensate.go" {
+			found = &deleteCallExceptions[i]
+		}
+	}
+	if found == nil {
+		t.Fatal("no exception for internal/ui/clusters/compensate.go: the compensation of OC-64 must be registered, not hidden")
+	}
+	if found.Func != "compensateCreation" || found.Sites != 1 {
+		t.Errorf("the compensation entry is %s with %d site(s), want compensateCreation with exactly 1", found.Func, found.Sites)
+	}
+	for _, want := range []string{"cancelled", "lane"} {
+		if !strings.Contains(found.Reason, want) {
+			t.Errorf("the reason of the compensation does not mention %q: %s", want, found.Reason)
+		}
+	}
+	var homes int
+	for _, e := range deleteCallExceptions {
+		if strings.HasPrefix(e.File, "internal/ui/") {
+			homes++
+		}
+	}
+	if homes != 2 {
+		t.Errorf("%d exceptions in internal/ui, want exactly the deletion runner and the compensation", homes)
 	}
 }
 
@@ -265,6 +303,9 @@ func somethingElse(c confirmedDeletion) { _ = c.backend.Delete(ctx, name, path) 
 		"internal/ui/clusters/create_run.go": `package clusters
 func runCreationCmd(c confirmedCreation) { _ = c.backend.Delete(ctx, name, path) }
 `,
+		"internal/ui/clusters/compensate.go": `package clusters
+func sneakyCompensation(c confirmedCreation) { _ = c.backend.Delete(ctx, name, path) }
+`,
 	}
 	for file, src := range added {
 		t.Run(file, func(t *testing.T) {
@@ -279,7 +320,7 @@ func runCreationCmd(c confirmedCreation) { _ = c.backend.Delete(ctx, name, path)
 			if !strings.Contains(got, file+":") {
 				t.Fatalf("a call added in %s did not fail the guard: %q", file, got)
 			}
-			if !strings.Contains(got, "runDeletionCmd") || !strings.Contains(got, "G12a") {
+			if !strings.Contains(got, "runDeletionCmd") || !strings.Contains(got, "compensateCreation") || !strings.Contains(got, "G12a") {
 				t.Errorf("the report does not say where a cluster is deleted: %q", got)
 			}
 		})
@@ -323,14 +364,14 @@ func TestDeleteCallExceptionsAreWellFormed(t *testing.T) {
 		}
 		seen[key] = true
 	}
-	if len(deleteCallExceptions) != 5 {
-		t.Errorf("%d exceptions, want the 5 named by the plan (the runner, three functions of the conformance suite, go-github)", len(deleteCallExceptions))
+	if len(deleteCallExceptions) != 6 {
+		t.Errorf("%d exceptions, want the 6 of the plan (the runner, the compensation, three functions of the conformance suite, go-github)", len(deleteCallExceptions))
 	}
 	// The home of the call is named, and it is the only one of the application.
 	if first := deleteCallExceptions[0]; first.File != "internal/ui/clusters/delete_run.go" || first.Func != "runDeletionCmd" {
 		t.Errorf("the first exception is %s %s, want the runner of the Clusters view", first.File, first.Func)
 	}
-	for _, e := range deleteCallExceptions[1:] {
+	for _, e := range deleteCallExceptions[2:] {
 		if strings.HasPrefix(e.File, "internal/ui/") || strings.HasPrefix(e.File, "internal/app/") || strings.HasPrefix(e.File, "internal/mcp/") {
 			t.Errorf("exception %s %s is a second place of the application that deletes", e.File, e.Func)
 		}

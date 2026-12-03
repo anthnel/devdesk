@@ -103,8 +103,8 @@ func TestTheWorkReportsRunningOnceTheLaneIsHeld(t *testing.T) {
 	if tr.Kind != jobs.KindProvision || tr.Target != "cluster:dev" || tr.State != jobs.ItemRunning {
 		t.Errorf("Transition = %s %q %s, want provision cluster:dev running", tr.Kind, tr.Target, tr.State)
 	}
-	if tr.Cancel != nil {
-		t.Error("the running transition carries a Cancel: a started creation cannot be cut before OC-64 (J5)")
+	if tr.Cancel == nil {
+		t.Error("the running transition carries no Cancel: a started creation could not be stopped from :jobs (OC-64, D2)")
 	}
 	if tr.Discover {
 		t.Error("the running transition says Discover: the item was registered with the run")
@@ -238,8 +238,8 @@ func TestTheLaneIsReleasedWhateverTheOutcome(t *testing.T) {
 		{
 			name: "the creation context already expired",
 			setup: func(t *testing.T, _ *clustertest.Fake) {
-				useCreateContext(t, func() (context.Context, context.CancelFunc) {
-					return context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+				useCreateContext(t, func(parent context.Context) (context.Context, context.CancelFunc) {
+					return context.WithDeadline(parent, time.Now().Add(-time.Second))
 				})
 			},
 			wantCalls: 1,

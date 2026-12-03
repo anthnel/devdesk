@@ -49,6 +49,12 @@ type outcome struct {
 	Truncated bool
 	StdoutCut bool // stdout was cut: what it lists is incomplete
 	ExitCode  int
+	// Started is true once the process was launched, whatever became of it: it exits, it is killed
+	// by its context, the call returns the error of an ended context. A context that had ended at
+	// the entry, and a tool that is not on PATH, leave it false. Create reads it to tell a tool
+	// killed while it worked (nodes may exist) from one that never ran. Reading cmd.Process is no
+	// signal: guard G6 is untouched.
+	Started bool
 }
 
 // toolRunner starts the tool.
@@ -79,7 +85,9 @@ func (execRunner) LookPath() (string, error) {
 	return exec.LookPath(toolBinary)
 }
 
-// Run starts the tool. The child gets env and nothing of DevDesk's own environment.
+// Run starts the tool. The child gets env and nothing of DevDesk's own environment. A process that exited
+// by itself answers its exit code with a nil error even when ctx ended since; a process the context killed
+// answers the error of the context, with Started set.
 func (execRunner) Run(ctx context.Context, env []string, inv invocation) (outcome, error) {
 	engineguard.Check("Run", toolBinary)
 	if err := ctx.Err(); err != nil {
@@ -102,12 +110,20 @@ func (execRunner) Run(ctx context.Context, env []string, inv invocation) (outcom
 	out := outcome{
 		Stdout: stdout.buf, Stderr: stderr.bytes(),
 		StdoutCut: stdout.cut, Truncated: stdout.cut || stderr.cut(),
+		Started: cmd.Process != nil,
+	}
+	// A process that exited by itself reports its exit code, whatever the context says afterwards: the
+	// context killed nothing, and a failure the tool reported is its own. Only a process the context
+	// killed (signalled), or one that ended 0 when the context was over, is the error of the context.
+	var exit *exec.ExitError
+	if errors.As(runErr, &exit) && exit.Exited() {
+		out.ExitCode = exit.ExitCode()
+		return out, nil
 	}
 	if err := ctx.Err(); err != nil {
 		return out, err
 	}
-	var exit *exec.ExitError
-	if errors.As(runErr, &exit) {
+	if exit != nil {
 		out.ExitCode = exit.ExitCode()
 		return out, nil
 	}

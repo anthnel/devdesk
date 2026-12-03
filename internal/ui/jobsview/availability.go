@@ -17,6 +17,7 @@ const (
 	reasonItemsUnsorted = "Targets keep the order they were dispatched in"
 	reasonRunSettled    = "This run has already finished"
 	reasonTargetSettled = "This target has already finished"
+	reasonRunStopping   = "This run is already stopping"
 )
 
 // stopRefusal names why a run cannot be stopped, in the run's own words.
@@ -76,11 +77,14 @@ func (m Model) availability() availability {
 }
 
 // runStoppable answers for `K` on a run: the queue stops whatever the kind, so
-// what is left to say is whether there is anything left to stop (D7).
+// what is left to say is whether there is anything left to stop (D7). A run that was asked to
+// stop and has not settled is stopping: asking again changes nothing (D8).
 func (m Model) runStoppable(run jobs.Run) shortcut.Availability {
 	switch {
 	case run.Finished():
 		return shortcut.Unavailable(reasonRunSettled)
+	case run.Cancelled():
+		return shortcut.Unavailable(reasonRunStopping)
 	case !run.Stoppable():
 		return shortcut.Unavailable(stopRefusal(run.Kind))
 	}
@@ -104,6 +108,8 @@ func (m Model) itemStoppable() shortcut.Availability {
 	switch {
 	case row.Item.State.Terminal():
 		return shortcut.Unavailable(reasonTargetSettled)
+	case run.Cancelled():
+		return shortcut.Unavailable(reasonRunStopping)
 	case !run.ItemStoppable(row.Item):
 		return shortcut.Unavailable(stopRefusal(run.Kind))
 	}

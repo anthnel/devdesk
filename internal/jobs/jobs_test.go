@@ -234,9 +234,9 @@ func TestEveryKindAnswersWhetherItCanBeCancelled(t *testing.T) {
 		KindIndex:  true,
 		// OC-52: the engine call carries the run's context.
 		KindLifecycle: true,
-		// OC-63a1 (D7): the tool is killed by its context only from OC-64 on, so a creation that
-		// has started cannot be stopped; one still waiting for the cluster lane can (Stoppable).
-		KindProvision: false,
+		// OC-64 (D1): the tool is killed by its context, then what it made is deleted by one
+		// compensating delete, inside the cluster lane.
+		KindProvision: true,
 	}
 
 	kinds := Kinds()

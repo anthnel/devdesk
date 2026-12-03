@@ -417,9 +417,16 @@ accident (§3.26); a tool call has no modal, so it gets the non-destructive half
 
 **`jobs_cancel` decides nothing of its own.** `Registry.Cancel` answers, and
 what stopping *means* is D7 of §3.58: the queue always stops, and work in flight
-is cut only where cutting leaves nothing behind. The one refusal here is a run
+is cut only where cutting leaves nothing behind. Two refusals here: a run
 that has already settled — reporting a cancellation that did nothing would be
-worse than saying so.
+worse than saying so — and, since OC-64a1 (DEVDESK-882), a run of a kind that
+compensates (a cluster creation, `Kind.Compensates()`) whose item is running:
+stopping it kills the tool and deletes what it made, which the user decides in
+`:jobs`, where the effect is said when the key is pressed, so the answer is
+`job N is a cluster creation that has started: it cannot be stopped from here —
+stop it from the :jobs view in DevDesk` and nothing is cut. A creation that
+still waits for the cluster lane is stopped like any queue; the tool description
+says both (`TestTheDescriptionOfJobsCancelSaysAStartedCreationIsNotStoppedFromHere`).
 
 **Three secrecy guarantees, and each is the absence of a field rather than a
 filter.**

@@ -10,8 +10,8 @@ import (
 // a deletion is made of (confirmedDeletion is unexported, with no exported field); this guard keeps the
 // package itself honest. Exactly ONE place makes a confirmedDeletion in non-test code: the answer of the
 // confirmation that asked for the name again, (Model).handleDeleteConfirmed in internal/ui/clusters/delete.go.
-// Not the key `D`, not the opening of the modal, not a router helper, not OC-64's compensation (which will
-// call Backend.Delete from the chain of the creation under its own entry of G12a, never through this value).
+// Not the key `D`, not the opening of the modal, not a router helper, not OC-64's compensation (which
+// calls Backend.Delete from the chain of the creation under its own entry of G12a, never through this value).
 // G12a (cluster_delete_guard_test.go) is the other half: one call of Backend.Delete.
 //
 // The detector and the judgement are those of G11b (cluster_create_form_guard_test.go: scanTypeSites,

@@ -45,6 +45,12 @@ func recoverOperation(op cluster.Operation, name cluster.Name, msg *tea.Msg, fai
 	if r == nil {
 		return
 	}
-	log.Printf("ERROR [ui/clusters] %s %s: panic: %s\n%s", op, name, logredact.Line(fmt.Sprint(r)), debug.Stack())
-	*msg = failed(cluster.NewError(cluster.ClassUnknown, op, name, operationCause[op], nil))
+	*msg = failed(panicFailure(op, name, r))
+}
+
+// panicFailure logs a recovered panic of a backend call, redacted with its stack, and returns the
+// failure that stands for it: the fixed sentence of ClassUnknown, never the panic value.
+func panicFailure(op cluster.Operation, name cluster.Name, recovered any) error {
+	log.Printf("ERROR [ui/clusters] %s %s: panic: %s\n%s", op, name, logredact.Line(fmt.Sprint(recovered)), debug.Stack())
+	return cluster.NewError(cluster.ClassUnknown, op, name, operationCause[op], nil)
 }

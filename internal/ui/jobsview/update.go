@@ -1,11 +1,23 @@
 package jobsview
 
 import (
+	"slices"
+
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/anthnel/devdesk/internal/jobs"
 	sharedcomponents "github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/keymap"
+	"github.com/anthnel/devdesk/internal/ui/theme"
+)
+
+// The notice of a stop (OC-64): the fact first and the name last, because the footer cuts the END of
+// a line wider than the screen. The whole notice is at most noticeCells wide, which an 80-column
+// footer keeps whole; a name too long for what is left of it is cut with an ellipsis, never the fact.
+const (
+	noticeHead  = "Cancelling — removing anything it made: "
+	noticeCells = 78
 )
 
 // Init returns nothing.
@@ -91,6 +103,10 @@ func (m *Model) refreshRows() {
 		rows[i] = runRow{Run: run}
 	}
 	m.runTable.SetItems(rows)
+	if partial := slices.ContainsFunc(runs, jobs.Run.Leftover); partial != m.partialShown {
+		m.partialShown = partial
+		m.runTable.Remeasure()
+	}
 
 	run, ok := m.openedRun()
 	if m.level == levelItems && !ok {
@@ -170,10 +186,31 @@ func (m Model) stopSelected() (tea.Model, tea.Cmd) {
 	}
 	if m.level == levelItems {
 		row, _ := m.itemTable.Selected()
-		return m, jobs.CancelItem(m.openRun, row.Item.Target)
+		run, _ := m.openedRun()
+		notice := m.stopNotice(run, row.Item)
+		return m, tea.Batch(notice, jobs.CancelItem(m.openRun, row.Item.Target))
 	}
 	row, _ := m.runTable.Selected()
-	return m, jobs.Cancel(row.Run.ID)
+	var item jobs.Item
+	if len(row.Run.Items) > 0 {
+		item = row.Run.Items[0]
+	}
+	notice := m.stopNotice(row.Run, item)
+	return m, tea.Batch(notice, jobs.Cancel(row.Run.ID))
+}
+
+// stopNotice says what stopping a creation does, at the moment the key is pressed: there is no
+// confirmation (OC-64), so the effect is told, and the footer is the one place the user is
+// already looking at. Only a creation that is running has something to remove; a queued one is
+// stopped before the tool starts, and a kind that does not compensate says nothing more than it
+// ever did. A nil Cmd when there is nothing to say. The name is drawn through Printable and cut
+// to what the line has left after the fact (noticeCells).
+func (m *Model) stopNotice(run jobs.Run, item jobs.Item) tea.Cmd {
+	if !run.Kind.Compensates() || item.State != jobs.ItemRunning {
+		return nil
+	}
+	budget := noticeCells - ansi.StringWidth(noticeHead)
+	return m.footer.Info(noticeHead + theme.TruncateWidth(sharedcomponents.Printable(item.Name()), budget))
 }
 
 // cycleSort moves the runs table on to its next sortable column.
