@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01YGzAWpfdNdqyFbDebE9VnG",
+  "agent_id": "ad018d53c019481a5",
+  "subagent_type": "dev-team:devops",
+  "task_description": "Cleanup 64b worktree",
+  "token_usage": {
+    "input_tokens": 8,
+    "cache_creation_tokens": 91324,
+    "cache_read_tokens": 264592,
+    "output_tokens": 560,
+    "api_call_count": 4
+  },
+  "started_at": "2026-12-04T00:44:39.847568658+01:00",
+  "completed_at": "2026-12-04T00:44:55.307011471+01:00"
+}
