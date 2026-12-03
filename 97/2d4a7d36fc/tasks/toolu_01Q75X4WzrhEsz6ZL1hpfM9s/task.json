@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01Q75X4WzrhEsz6ZL1hpfM9s",
+  "agent_id": "a0e26dbbf676396d0",
+  "subagent_type": "dev-team:reviewer",
+  "task_description": "Review OC-64b diff",
+  "token_usage": {
+    "input_tokens": 24,
+    "cache_creation_tokens": 125669,
+    "cache_read_tokens": 1185860,
+    "output_tokens": 11964,
+    "api_call_count": 12
+  },
+  "started_at": "2026-12-04T00:22:04.742366787+01:00",
+  "completed_at": "2026-12-04T00:25:02.159441454+01:00"
+}

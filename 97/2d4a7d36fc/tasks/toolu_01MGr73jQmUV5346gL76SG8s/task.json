@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01MGr73jQmUV5346gL76SG8s",
+  "agent_id": "a0805e71750e906de",
+  "subagent_type": "project-tester",
+  "task_description": "Red tests OC-64b",
+  "token_usage": {
+    "input_tokens": 76,
+    "cache_creation_tokens": 369587,
+    "cache_read_tokens": 9563368,
+    "output_tokens": 54085,
+    "api_call_count": 34
+  },
+  "started_at": "2026-12-04T00:07:29.36616409+01:00",
+  "completed_at": "2026-12-04T00:17:07.502021269+01:00"
+}
