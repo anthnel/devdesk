@@ -564,13 +564,15 @@ func TestACompensationReadsTheListNowAndLater(t *testing.T) {
 		name      string
 		msg       ClusterCreatedMsg
 		wantReads bool
+		// wantFooter is the bilan 64a2 says ("" = nothing timed): a stop that left nothing says one Info.
+		wantFooter string
 	}{
-		{"undone, nothing left", ClusterCreatedMsg{Name: dev, Context: "ctx", Err: interrupted, Started: true, Undone: true}, true},
-		{"undone, the delete failed", ClusterCreatedMsg{Name: dev, Context: "ctx", Err: interrupted, Started: true, Undone: true, UndoErr: cluster.NewError(cluster.ClassTimeout, cluster.OpDelete, dev, "", nil)}, true},
-		{"E6, a bare cancellation after a complete creation", ClusterCreatedMsg{Name: dev, Context: "ctx", Err: context.Canceled, Started: true, Undone: true}, true},
-		{"another context", ClusterCreatedMsg{Name: dev, Context: "another", Err: interrupted, Started: true, Undone: true}, false},
-		{"E3, cut before the tool: nothing to read", ClusterCreatedMsg{Name: dev, Context: "ctx", Err: context.Canceled, Started: true}, false},
-		{"E1, never started", ClusterCreatedMsg{Name: dev, Context: "ctx", Err: context.Canceled}, false},
+		{"undone, nothing left", ClusterCreatedMsg{Name: dev, Context: "ctx", Err: interrupted, Started: true, Undone: true}, true, wantCancelledBilan},
+		{"undone, the delete failed", ClusterCreatedMsg{Name: dev, Context: "ctx", Err: interrupted, Started: true, Undone: true, UndoErr: cluster.NewError(cluster.ClassTimeout, cluster.OpDelete, dev, "", nil)}, true, ""},
+		{"E6, a bare cancellation after a complete creation", ClusterCreatedMsg{Name: dev, Context: "ctx", Err: context.Canceled, Started: true, Undone: true}, true, wantCancelledBilan},
+		{"another context", ClusterCreatedMsg{Name: dev, Context: "another", Err: interrupted, Started: true, Undone: true}, false, ""},
+		{"E3, cut before the tool: nothing to read", ClusterCreatedMsg{Name: dev, Context: "ctx", Err: context.Canceled, Started: true}, false, wantCancelledBilan},
+		{"E1, never started", ClusterCreatedMsg{Name: dev, Context: "ctx", Err: context.Canceled}, false, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			useRelistAfter(t, time.Millisecond)
@@ -599,9 +601,10 @@ func TestACompensationReadsTheListNowAndLater(t *testing.T) {
 			} else if read || relist || fake.ListCalls() != before {
 				t.Errorf("the view read the list (read %v, relist %v, %d calls) for an outcome that left nothing to look for", read, relist, fake.ListCalls()-before)
 			}
-			// 64a1 adds no text to this view: the bilan and the sentences of what is left are 64a2.
-			if m.footer.IsSet() {
-				t.Errorf("the footer says %q (level %v): 64a1 posts nothing for a cancelled creation", m.footer.Text(), m.footer.Level())
+			// 64a2: a stop that left nothing says one Info bilan; the sentences of what is left are derived,
+			// never timed (cancel_bilan_test.go, cancel_leftover_test.go).
+			if got := m.footer.Text(); got != tc.wantFooter {
+				t.Errorf("the footer says %q (level %v), want %q", got, m.footer.Level(), tc.wantFooter)
 			}
 		})
 	}
@@ -633,10 +636,11 @@ func TestAFailedCompensationIsSaidByTheFailureMemory(t *testing.T) {
 	m, _ = deliver(t, m, "ctx", created)
 	m = feed(t, m, reg.changed("ctx"))
 
-	want := components.FailureEvent(jobs.KindProvision, mustParse("dev").JobDisplay(), cluster.MsgCancelLeftover)
+	// 64a2: the derived sentence replaces the generic one. There is no row of dev in this list, so it says to
+	// read again (the variants are cancel_leftover_test.go's).
 	st := m.status()
-	if st.Text != want || st.Level != components.LevelError {
-		t.Errorf("status = %q (level %v), want the failure %q at Error", st.Text, st.Level, want)
+	if st.Text != wantLeftoverV3 || st.Level != components.LevelError {
+		t.Errorf("status = %q (level %v), want %q at Error", st.Text, st.Level, wantLeftoverV3)
 	}
 }
 

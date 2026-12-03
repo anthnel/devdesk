@@ -109,6 +109,7 @@ func (m Model) handlePrerequisites(msg shared.ClusterPrerequisitesMsg) (tea.Mode
 	if p.Blocks() {
 		m.listSeq++
 		m.listing, m.settled = false, true
+		m.awaitingReturn = nil // nothing can be read any more: nobody waits for a return
 		m.engineDown.Clear()
 		m.clearRows()
 		return m, nil
@@ -133,6 +134,8 @@ func (m Model) handleListed(msg ClustersListedMsg) (tea.Model, tea.Cmd) {
 	switch {
 	case msg.Err == nil:
 		m.engineDown.Clear()
+		m.noteReturns(msg)
+		m.forgetGoneLeftovers(msg)
 		m.setRows(msg.Rows)
 		m.dedicated = msg.Dedicated
 		m.refreshForm()
@@ -202,9 +205,10 @@ func (m Model) handlePaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 
 // handleKeyMsg routes a key. The confirmation of a deletion comes first, then the creation form, then the
 // filter (Rule 136): while one of them has the keyboard, every key is text. Any other key is a key of the
-// user, so it reads the failure of an operation (R18) when status() showed it. `N` opens the creation form,
-// or says why it cannot (Rule 130); `D` opens the confirmation of a deletion, or says why it cannot; `Y`
-// copies the KUBECONFIG export (OC-66). → and ← (or esc) go down into the nodes of a cluster and back.
+// user, so it reads the failure of an operation (R18) and the return of a cluster when status() showed it.
+// `N` opens the creation form, or says why it cannot (Rule 130); `D` opens the confirmation of a deletion, or
+// says why it cannot; `Y` copies the KUBECONFIG export (OC-66). → and ← (or esc) go down into the nodes of a
+// cluster and back.
 func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.deleteModal != nil {
 		return m.toDeleteModal(msg)
@@ -212,7 +216,10 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.form != nil {
 		return m.handleFormKey(msg)
 	}
-	m.acknowledgeShownFailure()
+	// One reading of the screen, before anything changes: each line is read only if it was the one shown.
+	shown := m.status().Text
+	m.acknowledgeShownFailure(shown)
+	m.acknowledgeShownReturn(shown)
 	if m.InEditMode() {
 		return m.forwardToTable(msg)
 	}

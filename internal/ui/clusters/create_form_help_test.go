@@ -67,7 +67,7 @@ func TestTheCreatingSectionSaysWhatAUserMustKnow(t *testing.T) {
 		"warning",             // the warnings are read before Create
 		":jobs",               // the others wait there, and a queued one can be stopped there
 		"at a time",           // a single cluster operation runs at once
-		"cannot be stopped",   // a creation that started cannot be stopped
+		"stopped from :jobs",  // a creation in progress is stopped from :jobs (OC-64a2), no key of this view
 		"does not stop it",    // quitting DevDesk does not stop it
 		"credentials",         // the proxy warning
 		"usually",             // the duration

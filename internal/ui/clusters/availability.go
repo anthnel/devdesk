@@ -18,7 +18,10 @@ const (
 	// The two operations that hold a name: `D` is refused for a cluster that is still being created and for
 	// one that is already being deleted, whatever the context (the cluster lives on the engine).
 	reasonBeingCreated = "This cluster is still being created — wait for the creation to end"
-	reasonBeingDeleted = "This cluster is already being deleted"
+	// reasonBeingCancelled is the creation that was asked to stop: the tool is being killed and what it made
+	// deleted, so a deletion now would race the one that runs (OC-64).
+	reasonBeingCancelled = "This cluster's creation is being cancelled — wait for it to end"
+	reasonBeingDeleted   = "This cluster is already being deleted"
 
 	// reasonDetecting is what `N` says before the router has answered: creating needs the backend
 	// and the capabilities of that answer, so until it comes there is nothing to create with. It
@@ -136,9 +139,10 @@ func (m Model) deleteAvailability() shortcut.Availability {
 
 // deleteAvailabilityFor is what `D` says for the cluster ref: a name that does not pass the rule, what
 // blocks the prerequisites or the engine, a backend that declares no deletion, no answer of the router yet,
-// a creation of the same name, then its deletion (every context: the cluster lives on the engine). Another
-// cluster being created or deleted does not grey it, the lane makes its deletion wait. The confirmation reads
-// it again on the target it froze, so a cursor that moved cannot change the answer.
+// a creation of the same name that was asked to stop, a creation of it, then its deletion (every context: the
+// cluster lives on the engine). Another cluster being created or deleted does not grey it, the lane makes its
+// deletion wait. The confirmation reads it again on the target it froze, so a cursor that moved cannot change
+// the answer.
 func (m Model) deleteAvailabilityFor(ref cluster.Name) shortcut.Availability {
 	name := ref.String()
 	if ref.IsZero() {
@@ -150,6 +154,8 @@ func (m Model) deleteAvailabilityFor(ref cluster.Name) shortcut.Availability {
 	switch {
 	case m.prereq == nil || m.backend == nil:
 		return shortcut.Unavailable(reasonDetecting)
+	case m.beingCancelled(name):
+		return shortcut.Unavailable(reasonBeingCancelled)
 	case m.inFlight[name] || m.beingCreated(name):
 		return shortcut.Unavailable(reasonBeingCreated)
 	case m.deleting[name] || m.beingDeleted(name):

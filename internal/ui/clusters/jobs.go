@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -133,11 +134,20 @@ func (m Model) rowQuery(row ClusterRow) components.RowQuery {
 	}
 }
 
-// operation is one unfinished creation or deletion of a cluster and the context it was started in.
+// operation is one unfinished creation or deletion of a cluster and the context it was started in. cancelled
+// and cancelledAt are the run's: it was asked to stop, and when (OC-64).
 type operation struct {
-	kind    jobs.Kind
-	context string
-	item    jobs.Item
+	kind        jobs.Kind
+	context     string
+	item        jobs.Item
+	cancelled   bool
+	cancelledAt time.Time
+}
+
+// stopping reports a creation that runs and was asked to stop: the tool is being killed and what it made is
+// being deleted. A queued creation that was asked to stop never ran, so there is nothing to stop.
+func (o operation) stopping() bool {
+	return o.kind == jobs.KindProvision && o.cancelled && o.item.State == jobs.ItemRunning
 }
 
 // pendingOperations lists the creations and deletions of a cluster that are queued or running, in the
@@ -150,7 +160,10 @@ func (m Model) pendingOperations() []operation {
 		}
 		for _, item := range run.Items {
 			if !item.State.Terminal() && isClusterTarget(item.Target) {
-				out = append(out, operation{kind: run.Kind, context: run.Context, item: item})
+				out = append(out, operation{
+					kind: run.Kind, context: run.Context, item: item,
+					cancelled: run.Cancelled(), cancelledAt: run.CancelledAt(),
+				})
 			}
 		}
 	}
@@ -164,6 +177,13 @@ func (m Model) holds(kind jobs.Kind, name string) bool {
 	}
 	return slices.ContainsFunc(m.pendingOperations(), func(o operation) bool {
 		return o.kind == kind && o.item.Target == clusterPrefix+name
+	})
+}
+
+// beingCancelled reports whether a creation of that name runs and was asked to stop, in any context.
+func (m Model) beingCancelled(name string) bool {
+	return slices.ContainsFunc(m.pendingOperations(), func(o operation) bool {
+		return o.stopping() && o.item.Target == clusterPrefix+name
 	})
 }
 
@@ -185,7 +205,9 @@ var operationWords = map[jobs.Kind]struct{ running, waiting string }{
 // elapsed time counts from the moment the operation started running, not from its queueing, and it moves
 // with the animation frame of the router, which keeps its chain while an operation is unfinished (R16).
 // The name is untrusted text: it is drawn printable and cut. The duration always comes before the hint to
-// :jobs, so a cut at the end of a narrow footer removes the hint and never the name or the time (R15).
+// :jobs, so a cut at the end of a narrow footer removes the hint and never the name or the time (R15). A
+// creation that was asked to stop says so instead, counting from the key, and has no hint to :jobs: there is
+// nothing left to do there (`K` is greyed).
 func (m Model) operationLine() (components.Status, bool) {
 	var here []operation
 	for _, o := range m.pendingOperations() {
@@ -202,6 +224,14 @@ func (m Model) operationLine() (components.Status, bool) {
 	}
 	op := here[shown]
 	name := theme.TruncateWidth(components.Printable(strings.TrimPrefix(op.item.Target, clusterPrefix)), maxNameCells)
+	if op.stopping() {
+		text := "Cancelling the creation of cluster '" + name + "' — " + theme.CompactDuration(now().Sub(op.cancelledAt)) +
+			" · removing anything it made"
+		if others := len(here) - 1; others > 0 {
+			text += " · " + strconv.Itoa(others) + " more waiting"
+		}
+		return components.Status{Text: text, Activity: true}, true
+	}
 	words := operationWords[op.kind]
 	text := words.waiting + " cluster '" + name + "' — another cluster operation runs first"
 	if op.item.State == jobs.ItemRunning {
@@ -235,35 +265,41 @@ func (m Model) unreadFailure() (jobs.Failure, bool) {
 // failureLine says again the failure of an operation that the user has not had the chance to read: the
 // latest one of this context whose number is above the one acknowledged by a key (R18). It is derived on
 // every render and has no timer: a message shown for three seconds is gone when the user comes back from
-// another view.
+// another view. The failure of a clean-up after a stop is said by leftoverSentence, from the state of the list.
 func (m Model) failureLine() (components.Status, bool) {
 	latest, found := m.unreadFailure()
 	if !found {
 		return components.Status{}, false
 	}
+	if latest.Kind == jobs.KindProvision && latest.Detail == cluster.MsgCancelLeftover {
+		if text, ok := m.leftoverSentence(strings.TrimPrefix(latest.Target, clusterPrefix)); ok {
+			return components.Status{Text: text, Level: components.LevelError}, true
+		}
+	}
 	return components.Status{Text: components.FailureEvent(latest.Kind, latest.Display, latest.Detail), Level: components.LevelError}, true
 }
 
-// acknowledgeShownFailure marks the unread failure as read, but only when status() puts it on screen: one
-// the state of the engine, a notice at Error or the load of an empty table stands in front of was not
-// read, so a key must not take it away. Update only.
-func (m *Model) acknowledgeShownFailure() {
+// acknowledgeShownFailure marks the unread failure as read, but only when the line the screen showed (shown,
+// the text of status() taken before the key changed anything) is that failure: one the state of the engine, a
+// notice at Error or the load of an empty table stands in front of was not read, so a key must not take it
+// away. Update only.
+func (m *Model) acknowledgeShownFailure(shown string) {
 	latest, found := m.unreadFailure()
 	if !found {
 		return
 	}
-	if line, _ := m.failureLine(); m.status().Text == line.Text {
+	if line, _ := m.failureLine(); shown == line.Text {
 		m.failuresSeen = latest.Seq
 	}
 }
 
 // handleCreated is the bilan of a creation. The name is free again whatever the outcome. A creation of
-// another context says nothing here (its own context's view does) and reads nothing. A cancellation says
-// nothing (`:jobs` says so), except that a creation whose compensation ran reads the list now and later.
-// A success says the cluster is ready and, when the list is read again, moves the cursor onto it once the
-// list comes back; a failure says the fixed sentence of its class and logs the cause. Either way the list
-// is read again, since a failed creation may leave a cluster behind, and again later when nodes may still
-// appear.
+// another context says nothing here (its own context's view does) and reads nothing. A creation that was
+// stopped says how it ended (handleCompensated, and one Info for a stop before the tool began); one that never
+// ran says nothing (`:jobs` does). A success says the cluster is ready, or that it was created before the
+// cancellation arrived, and, when the list is read again, moves the cursor onto it once the list comes back; a
+// failure says the fixed sentence of its class and logs the cause. Either way the list is read again, since a
+// failed creation may leave a cluster behind, and again later when nodes may still appear.
 func (m Model) handleCreated(msg ClusterCreatedMsg) (tea.Model, tea.Cmd) {
 	if m.inFlight[msg.Name.String()] {
 		m.inFlight = withKey(m.inFlight, msg.Name.String(), false)
@@ -273,17 +309,18 @@ func (m Model) handleCreated(msg ClusterCreatedMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if msg.Undone {
-		// A compensation ran: the list is read now, and again later, since the engine may still be
-		// bringing up or removing nodes the tool had begun (what to say about it is the registry's).
-		read := m.startList()
-		return m, tea.Batch(read, relistLaterCmd(relistAfter, msg.Name))
+		return m.handleCompensated(msg)
 	}
 	if isCancelled(msg.Err) {
-		return m, nil
+		if !msg.Started {
+			return m, nil
+		}
+		// Stopped before the tool began: nothing was made, and the line that said it was stopping is gone.
+		return m, m.footer.Info(cancelledBilan(msg.Name))
 	}
 	var notice, later tea.Cmd
 	if msg.Err == nil {
-		notice = m.footer.Info("Cluster '" + msg.Name.String() + "' is ready — " + keymap.Copy + " copies the KUBECONFIG export")
+		notice = m.footer.Info(m.createdSentence(msg))
 	} else {
 		log.Printf("ERROR [ui/clusters] create %s: %s", msg.Name, cluster.LogText(msg.Err))
 		notice = m.footer.Error(components.FailureEvent(jobs.KindProvision, msg.Name.JobDisplay(), cluster.UserMessage(msg.Err)))
@@ -298,10 +335,45 @@ func (m Model) handleCreated(msg ClusterCreatedMsg) (tea.Model, tea.Cmd) {
 	return m, tea.Batch(notice, read, later)
 }
 
+// createdSentence is what a creation that succeeded says. A run the user asked to stop whose creation
+// finished first is not "ready" to them: it says so, and that `D` deletes it.
+func (m Model) createdSentence(msg ClusterCreatedMsg) string {
+	name := msg.Name.String()
+	if !m.latestRunCancelled(name, msg.Context) {
+		return "Cluster '" + name + "' is ready — " + keymap.Copy + " copies the KUBECONFIG export"
+	}
+	lead := "Cluster '" + shownName(name) + "' was created before the cancellation arrived — "
+	if m.withoutCreationsOf(name).deleteAvailabilityFor(msg.Name).Enabled() {
+		return lead + keymap.Delete + " deletes it"
+	}
+	return lead + "delete it once " + keymap.Delete + " is available"
+}
+
+// withoutCreationsOf is a copy of the model whose registry copy holds no creation of that name. The outcome of
+// a creation may reach the view before the registry's broadcast that ends its run, and a run still counted as
+// being created or cancelled would grey `D` for the very creation that just ended: the availability asked of
+// this copy is the one `D` will have once the registry has caught up.
+func (m Model) withoutCreationsOf(name string) Model {
+	m.runs = slices.DeleteFunc(slices.Clone(m.runs), func(run jobs.Run) bool {
+		return run.Kind == jobs.KindProvision &&
+			slices.ContainsFunc(run.Items, func(it jobs.Item) bool { return it.Target == clusterPrefix+name })
+	})
+	return m
+}
+
 // handleRelist is the delayed read: the same read as any other, started only when there is a backend
-// to ask.
-func (m Model) handleRelist(clustersRelistMsg) (tea.Model, tea.Cmd) {
+// to ask. When it is the one a compensation armed for 30 seconds later, its number is kept so that its
+// answer, and only its answer, looks for a cluster that came back (noteReturns).
+func (m Model) handleRelist(msg clustersRelistMsg) (tea.Model, tea.Cmd) {
 	read := m.startList()
+	name := msg.name.String()
+	if seq, armed := m.awaitingReturn[name]; armed && seq == 0 {
+		if read == nil {
+			m.awaitingReturn = withoutValue(m.awaitingReturn, name)
+		} else {
+			m.awaitingReturn = withValue(m.awaitingReturn, name, m.listSeq)
+		}
+	}
 	return m, read
 }
 
@@ -323,6 +395,10 @@ func (m Model) handleDeleted(msg ClusterDeletedMsg) (tea.Model, tea.Cmd) {
 	m.shown = withKey(m.shown, heldName{kind: jobs.KindDelete, name: name}, false)
 	if isCancelled(msg.Err) || msg.Context != m.jobsContext {
 		return m, nil
+	}
+	if msg.Err == nil {
+		m.cameBack = withoutValue(m.cameBack, name)
+		m.leftoverClass = withoutValue(m.leftoverClass, name)
 	}
 	var notice, later tea.Cmd
 	if msg.Err == nil {

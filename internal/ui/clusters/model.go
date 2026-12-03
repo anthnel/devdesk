@@ -109,6 +109,13 @@ type Model struct {
 	// deleteTarget is what it froze when it opened (OC-65b).
 	deleteModal  *components.TypedConfirmModal
 	deleteTarget *deleteTarget
+	// leftoverClass is the class of the compensation that failed, by cluster name; awaitingReturn names the
+	// clusters whose compensation worked and whose delayed read has not answered (0: the read is not started,
+	// else the number of that read); cameBack names the ones that the delayed read listed again (OC-64a2). All
+	// three are copied on write.
+	leftoverClass  map[string]cluster.Class
+	awaitingReturn map[string]int
+	cameBack       map[string]bool
 	// shown holds the held names (inFlight, deleting) the registry has shown as queued or running: a name
 	// whose run vanished from the registry after that, with no outcome message, was abandoned and is freed
 	// (releaseVanishedNames). Copied on write.

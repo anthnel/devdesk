@@ -102,6 +102,10 @@ const (
 // already learned — command palette.
 const CommandMode = "ctrl+p"
 
+// Refresh is the one Ctrl key that reads again: ctrl+r detects and lists again, and does nothing
+// else. A sentence that tells the user to press it spells it through this name, never as a literal.
+const Refresh = "ctrl+r"
+
 // Space is the space key as KeyPressMsg.String() reports it in bubbletea v2
 // ("space"). Code matches it through this name, never through a literal.
 const Space = "space"
