@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_019Kbv2Hz7bpjUZkNkC26gdP",
+  "agent_id": "ab9fa3d71e947d813",
+  "subagent_type": "dev-team:reviewer",
+  "task_description": "Second review of Windows kit",
+  "token_usage": {
+    "input_tokens": 12,
+    "cache_creation_tokens": 448025,
+    "cache_read_tokens": 586569,
+    "output_tokens": 70517,
+    "api_call_count": 6
+  },
+  "started_at": "2026-12-03T21:00:31.671311299+01:00",
+  "completed_at": "2026-12-03T21:17:57.10058747+01:00"
+}
