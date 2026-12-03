@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_0114ytrWmihohYd7GZ7tSnxf",
+  "agent_id": "a55b2925654b8375a",
+  "subagent_type": "dev-team:devops",
+  "task_description": "Open PR for OC-64a2",
+  "token_usage": {
+    "input_tokens": 10,
+    "cache_creation_tokens": 90024,
+    "cache_read_tokens": 347084,
+    "output_tokens": 2049,
+    "api_call_count": 5
+  },
+  "started_at": "2026-12-03T22:24:50.521502588+01:00",
+  "completed_at": "2026-12-03T22:25:47.876788165+01:00"
+}
