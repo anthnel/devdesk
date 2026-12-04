@@ -67,7 +67,7 @@ func put(t *testing.T, root string, f enginefixture.Fixture) {
 	}
 }
 
-const versionsText = "# synthetic\nDOCKER_N_VERSION=29.10.1\nDOCKER_N1_VERSION=28.5.2\nPODMAN_N_VERSION=6.2.1\nPODMAN_N1_VERSION=5.8.11\n"
+const versionsText = "# synthetic\nDOCKER_N_VERSION=29.10.1\nDOCKER_N1_VERSION=28.5.2\nPODMAN_N_VERSION=6.2.1\nPODMAN_N1_VERSION=5.8.11\nKIND_N_VERSION=0.33.0\nKIND_N1_VERSION=0.32.0\n"
 
 // versionsFile writes a synthetic versions.env and returns its path.
 func versionsFile(t *testing.T) string {

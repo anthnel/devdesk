@@ -34,6 +34,10 @@ type Redaction struct {
 	// (normalize.go), for a scenario whose output carries the day of the recording and how long ago
 	// things happened. Off by default: nothing is fixed unless a scenario says so.
 	FixedTimestamps, FixedDurations bool
+	// FixedGoDurations and FixedClosingLine are the same for the cluster tool: every duration it
+	// printed the way Go does ("5m0s", "23s") becomes 0s, and the line it picks at random to end a
+	// creation is replaced by a fixed one, in stdout and stderr only (the argv and the stdin are the request).
+	FixedGoDurations, FixedClosingLine bool
 }
 
 // PlaceholderID is the fixed id a role stands for in a fixture: 64 lower-case
@@ -61,7 +65,13 @@ func PlaceholderID(role string) string {
 //  7. with r.Anonymous above 0, each id nobody owns, up to that many distinct ones, by
 //     PlaceholderID("anon-<n>") in the order they appear (anonymize);
 //  8. with r.FixedTimestamps and r.FixedDurations, each timestamp and each duration of stdout
-//     and stderr by a fixed one of the same form (normalize.go), never in the argv.
+//     and stderr by a fixed one of the same form (normalize.go), never in the argv;
+//  9. with r.FixedClosingLine, the line the cluster tool ends a creation with, in stdout
+//     and stderr, by a fixed one (category "closing-line");
+//  10. with r.FixedGoDurations, each duration written as Go prints it, in stdout and
+//     stderr, by 0s (category "go-durations").
+//
+// Steps 1 to 6 apply to the stdin too; steps 8 to 10 never touch the argv or the stdin.
 //
 // The host and the user are replaced only when LocalIdentityTerms keeps them: a
 // name of two characters (dd, the lab user) or on the stop list (root) is not told
@@ -88,6 +98,7 @@ func Redact(ex Exchange, r Redaction) (Exchange, string) {
 	for i, word := range ex.Argv {
 		out.Argv[i] = string(apply([]byte(word)))
 	}
+	out.Stdin = apply(bytes.Clone(ex.Stdin))
 	out.Stdout = apply(bytes.Clone(ex.Stdout))
 	out.Stderr = apply(bytes.Clone(ex.Stderr))
 	if r.Anonymous > 0 && anonymize(&out, r) {
@@ -98,6 +109,12 @@ func Redact(ex Exchange, r Redaction) (Exchange, string) {
 	}
 	if r.FixedDurations {
 		fixStreams(&out, fixDurations, used, "durations")
+	}
+	if r.FixedClosingLine {
+		fixStreams(&out, fixClosingLine, used, "closing-line")
+	}
+	if r.FixedGoDurations {
+		fixStreams(&out, fixGoDurations, used, "go-durations")
 	}
 
 	names := make([]string, 0, len(used))

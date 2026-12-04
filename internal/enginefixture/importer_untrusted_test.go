@@ -20,7 +20,7 @@ func TestImportDoesNotEchoTheValuesOfAFileThatDoesNotParse(t *testing.T) {
 		secret string
 		rule   string
 	}{
-		{"a tool that is a secret", func(s string) string { return strings.Replace(s, "# tool: podman", "# tool: hunter2-secret", 1) }, "hunter2-secret", "tool <value> is neither docker nor podman"},
+		{"a tool that is a secret", func(s string) string { return strings.Replace(s, "# tool: podman", "# tool: hunter2-secret", 1) }, "hunter2-secret", "tool <value> is neither docker, podman nor kind"},
 		{"a mode that is a secret", func(s string) string { return strings.Replace(s, "# mode: rootless", "# mode: hunter2-secret", 1) }, "hunter2-secret", "mode <value> is neither rootful nor rootless"},
 		{"a version that is a secret", func(s string) string { return strings.Replace(s, "# version: 6.2.1", "# version: hunter2-secret", 1) }, "hunter2-secret", "version <value> is not a dotted version number"},
 		{"a date that is a secret", func(s string) string {

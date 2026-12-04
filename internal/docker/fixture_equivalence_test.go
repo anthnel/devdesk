@@ -81,6 +81,9 @@ func TestFixtureRunnerEqualsTheCLIRunnerOnEveryFixture(t *testing.T) {
 		t.Fatalf("%d synthetic fixtures, want the 8 of OC-08a", len(fixtures))
 	}
 	for _, f := range fixtures {
+		if f.Meta.Tool == enginefixture.Kind {
+			continue // the cluster tool is not an engine: it is not run through the engine runner
+		}
 		for _, combined := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/combined=%v", f.Name, combined), func(t *testing.T) {
 				usingEngine(t, string(f.Meta.Tool))

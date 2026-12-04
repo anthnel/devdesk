@@ -24,7 +24,11 @@ func nameFor(data []byte, seedName string) string {
 		}
 		return ""
 	}
-	return scenario + "--" + get("tool") + "-" + get("version") + "-" + get("mode") + ".cli"
+	version := get("version")
+	if provider := get("provider"); provider != "" { // a cluster tool: the engine it ran on follows its version
+		version += "-" + strings.ReplaceAll(provider, " ", "-")
+	}
+	return scenario + "--" + get("tool") + "-" + version + "-" + get("mode") + ".cli"
 }
 
 // FuzzParse holds the round trip of the plan for any input Parse accepts:
@@ -42,6 +46,9 @@ func FuzzParse(f *testing.F) {
 	}
 	f.Add([]byte(pendingText), pendingName)
 	f.Add([]byte(goodText()), goodName)
+	for _, c := range []cl{defaultCl(), listCl(), withBinaryStdin()} { // the cluster tool, with and without a stdin
+		f.Add([]byte(c.text()), c.name())
+	}
 
 	f.Fuzz(func(t *testing.T, data []byte, seedName string) {
 		for _, name := range []string{seedName, nameFor(data, seedName)} {
@@ -97,3 +104,35 @@ func FuzzFormatThenParse(f *testing.F) {
 }
 
 func validUTF8(s string) bool { return strings.ToValidUTF8(s, "") == s }
+
+func withBinaryStdin() cl {
+	c := defaultCl()
+	c.scenario, c.stdin = "create-binary", []byte{0xff, 0x00, '\r', 'k'}
+	return c
+}
+
+// Whatever a tool read on its stdin is written so that Parse reads exactly it back,
+// and an empty one is written as none.
+func FuzzStdinRoundTrip(f *testing.F) {
+	for _, seed := range [][]byte{nil, []byte(clusterConfig), {0xff, 0x00, '\r'}, []byte("--- stdout\n"), []byte("\n"), []byte("a\x1b[0m")} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, stdin []byte) {
+		base := defaultCl()
+		base.stdin = nil
+		fx := parseCluster(t, base)
+		fx.Exchange.Stdin = stdin
+
+		out := enginefixture.Format(fx)
+		back, err := enginefixture.Parse("fuzz", base.name(), out)
+		if err != nil {
+			t.Fatalf("Parse(Format(f)): %v\n%q", err, out)
+		}
+		if got := back.Exchange.Stdin; !bytes.Equal(got, stdin) {
+			t.Fatalf("the stdin changed on the way: got %q, want %q", got, stdin)
+		}
+		if !bytes.Equal(enginefixture.Format(back), out) {
+			t.Fatal("Format is not stable")
+		}
+	})
+}

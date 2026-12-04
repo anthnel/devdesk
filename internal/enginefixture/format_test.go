@@ -243,7 +243,7 @@ func TestParseRefusesWhatItCouldNotWriteBack(t *testing.T) {
 			text: replaceOnce(t, good, "# exit: 1\n", "# bogus: 1\n# exit: 1\n")},
 		{name: "a duplicate header", file: goodName, contains: []string{"tool"},
 			text: replaceOnce(t, good, "# tool: docker\n", "# tool: docker\n# tool: docker\n")},
-		{name: "tool kind", file: "rm-running--kind-29.10.1-rootful.cli", contains: []string{"kind"},
+		{name: "tool kind without a provider", file: "rm-running--kind-29.10.1-rootful.cli", contains: []string{"provider"},
 			text: replaceOnce(t, good, "# tool: docker", "# tool: kind")},
 		{name: "tool in the wrong case", file: "rm-running--Docker-29.10.1-rootful.cli", contains: []string{"Docker"},
 			text: replaceOnce(t, good, "# tool: docker", "# tool: Docker")},

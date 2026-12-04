@@ -1,0 +1,27 @@
+# tool: kind
+# version: 0.33.0
+# mode: rootful
+# provider: docker 29.10.1
+# recorded: 2026-12-04
+# scenario: a one-node creation by a synthetic recorder
+# redacted: none
+# recorded-by: synthetic
+# argv: ["create","cluster","--name","ddc-fixture-run-a","--kubeconfig","/home/fixture-user/.kube/devdesk-ddc-fixture-run-a.yaml","--config","-","--wait","5m0s"]
+# stdin: 78 bytes, text
+# exit: 0
+# stdout: 0 bytes, text
+# stderr: 145 bytes, text
+
+--- stdin
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+- role: control-plane
+
+--- stdout
+
+--- stderr
+Creating cluster "ddc-fixture-run-a" ...
+ ✓ Ensuring node image (kindest/node:v1.37.0) 🖼
+ ✓ Waiting ≤ 0s for control-plane = Ready ⏳ 
+

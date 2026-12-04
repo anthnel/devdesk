@@ -20,6 +20,11 @@ tested on the synthetic files of `testdata/synthetic`, each marked `recorded-by:
 Each one is the contract of the same name in `internal/docker` (`*_contract_test.go`); the verify mode of
 the contracts compares what a real engine answers to these files.
 
+A fixture of the cluster tool (`kind`) says which engine it ran on in a `# provider:` header, may carry what the
+tool read on its standard input (`# stdin:` and a `--- stdin` section), and is named
+`<scenario>--kind-<version>-<provider>-<provider version>-<mode>.cli`; its recorder is `cluster-contract:record`.
+No such fixture is recorded here yet. See `docs/architecture/network.md`, "Recorded fixtures".
+
 **Never edit a fixture by hand: it is a recording.** To change one, record it again, in a test VM:
 
     DEVDESK_FIXTURE_DENYLIST=<file of terms, outside the repository> \

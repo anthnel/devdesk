@@ -25,7 +25,8 @@ type ImportOptions struct {
 // ImportReport says what Import did, as "<campaign>/<name>" (the name without
 // ".cli"), each list sorted.
 type ImportReport struct {
-	Engine      string   // "podman 6.2.1 rootless"
+	Recorder    string   // the stamp the batch carried: RecordedByContract or RecordedByClusterContract
+	Engine      string   // "podman 6.2.1 rootless", or "kind 0.33.0 on podman 6.2.1 rootless"
 	Written     []string // new or changed, now in Into
 	Unchanged   []string // identical to the existing file but for the "recorded" date: left as it was
 	Kept        []string // the existing file says "record: skip: ...": left as it was
@@ -92,6 +93,7 @@ func Import(o ImportOptions) (ImportReport, error) {
 		return ImportReport{}, err
 	}
 	plan.report.Engine = engine
+	plan.report.Recorder = recorderOf(batch[0].fixture.Meta.Tool)
 	if err := plan.apply(into); err != nil {
 		return ImportReport{}, err
 	}
@@ -189,22 +191,29 @@ func checkBatch(batch []batchFile, o ImportOptions) (string, error) {
 	for _, b := range batch {
 		m := b.fixture.Meta
 		switch {
-		case m.RecordedBy != RecordedByContract:
-			return "", fmt.Errorf("enginefixture: %s: recorded-by is not %s: only the recorder's output is imported", b.id(), RecordedByContract)
+		case m.RecordedBy != recorderOf(m.Tool):
+			return "", fmt.Errorf("enginefixture: %s: recorded-by is not %s: only the recorder's output is imported", b.id(), recorderOf(m.Tool))
 		case m.Record != "":
 			return "", fmt.Errorf("enginefixture: %s: the record header must be empty (a pending, skipped or replay file is not a recording)", b.id())
 		}
 	}
 	first := batch[0].fixture.Meta
-	engine := fmt.Sprintf("%s %s %s", first.Tool, first.Version, first.Mode)
+	engine := configurationOf(first)
 	for _, b := range batch[1:] {
 		m := b.fixture.Meta
-		if m.Tool != first.Tool || m.Version != first.Version || m.Mode != first.Mode {
-			return "", fmt.Errorf("enginefixture: %s: the batch mixes engine configurations (%s, and %s %s %s): one recording is one configuration",
-				b.id(), engine, m.Tool, m.Version, m.Mode)
+		if m.Tool != first.Tool || m.Version != first.Version || m.Mode != first.Mode || m.Provider != first.Provider {
+			return "", fmt.Errorf("enginefixture: %s: the batch mixes engine configurations (%s, and %s): one recording is one configuration",
+				b.id(), engine, configurationOf(m))
 		}
 	}
-	if !slices.Contains(o.Supported[first.Tool], first.Version) {
+	if first.Tool == Kind {
+		line, ok := o.Supported.Line(Kind, first.Version)
+		pline, pok := o.Supported.Line(first.Provider.Tool, first.Provider.Version)
+		if !ok || !pok || line != pline {
+			return "", fmt.Errorf("enginefixture: %s is neither N nor N-1, or its provider is not on the same line: versions.env pins kind %s (N, N-1) and its provider %s",
+				engine, strings.Join(o.Supported[Kind], ", "), strings.Join(o.Supported[first.Provider.Tool], ", "))
+		}
+	} else if !slices.Contains(o.Supported[first.Tool], first.Version) {
 		return "", fmt.Errorf("enginefixture: %s is neither N nor N-1: versions.env pins %s (N, N-1)",
 			engine, strings.Join(o.Supported[first.Tool], ", "))
 	}
@@ -254,7 +263,7 @@ func planImport(batch []batchFile, into string) (importPlan, error) {
 	first := batch[0].fixture.Meta
 	for id, old := range existing {
 		m := old.Meta
-		if !produced[id] && !isSkipped(old) && m.Tool == first.Tool && m.Version == first.Version && m.Mode == first.Mode {
+		if !produced[id] && !isSkipped(old) && m.Tool == first.Tool && m.Version == first.Version && m.Mode == first.Mode && m.Provider == first.Provider {
 			plan.report.NotProduced = append(plan.report.NotProduced, id)
 		}
 	}
@@ -366,4 +375,21 @@ func writeTemp(dir string, data []byte) (string, error) {
 		return "", err
 	}
 	return file.Name(), nil
+}
+
+// configurationOf says what a fixture was recorded against: "podman 6.2.1 rootless", or, for the
+// cluster tool, "kind 0.33.0 on podman 6.2.1 rootless".
+func configurationOf(m Meta) string {
+	if m.Tool == Kind {
+		return fmt.Sprintf("%s %s on %s %s %s", m.Tool, m.Version, m.Provider.Tool, m.Provider.Version, m.Mode)
+	}
+	return fmt.Sprintf("%s %s %s", m.Tool, m.Version, m.Mode)
+}
+
+// recorderOf is the "recorded-by" stamp of the recorder of a tool.
+func recorderOf(tool Tool) string {
+	if tool == Kind {
+		return RecordedByClusterContract
+	}
+	return RecordedByContract
 }

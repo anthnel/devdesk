@@ -11,7 +11,7 @@ import (
 // "KEY= v" is an empty KEY followed by a command. ParseVersions refuses them, and
 // names the key, instead of reading a value bash would not.
 func TestParseVersionsRefusesABlankAroundTheEqualSign(t *testing.T) {
-	for _, key := range []string{"DOCKER_N_VERSION", "DOCKER_N1_VERSION", "PODMAN_N_VERSION", "PODMAN_N1_VERSION"} {
+	for _, key := range []string{"DOCKER_N_VERSION", "DOCKER_N1_VERSION", "PODMAN_N_VERSION", "PODMAN_N1_VERSION", "KIND_N_VERSION", "KIND_N1_VERSION"} {
 		for _, bad := range []string{key + " = 1.2.3", key + " =1.2.3", key + "= 1.2.3", key + "=\t1.2.3"} {
 			text := without(goodVersions, key+"=") + "\n" + bad + "\n"
 			_, err := enginefixture.ParseVersions([]byte(text))

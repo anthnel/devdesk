@@ -12,13 +12,14 @@ import (
 	"unicode/utf8"
 )
 
-// Tool is the engine a fixture was recorded from.
+// Tool is the program a fixture was recorded from: an engine, or the cluster tool.
 type Tool string
 
-// The tools a fixture may name. kind and kubectl join them with OC-59 and OC-68.
+// The tools a fixture may name. Kind is not an engine: it runs on one, which its Meta.Provider names.
 const (
 	Docker Tool = "docker"
 	Podman Tool = "podman"
+	Kind   Tool = "kind"
 )
 
 // Mode is how the engine ran when the fixture was recorded.
@@ -45,12 +46,15 @@ const (
 	// RecordedByContract marks a fixture the contract recorder wrote
 	// (mise run engine-contract:record); the importer accepts nothing else.
 	RecordedByContract = "engine-contract:record"
+	// RecordedByClusterContract is the same stamp for the recorder of the cluster tool.
+	RecordedByClusterContract = "cluster-contract:record"
 )
 
 const (
 	fileSuffix = ".cli"
 	stdoutMark = "--- stdout\n"
 	stderrMark = "--- stderr\n"
+	stdinMark  = "--- stdin\n"
 
 	encText   = "text"
 	encBase64 = "base64"
@@ -66,17 +70,25 @@ const (
 type Meta struct {
 	Tool       Tool
 	Version    string
-	Mode       Mode
-	Recorded   string // YYYY-MM-DD
-	Scenario   string // free text of the "# scenario:" header
-	Redacted   string // what the recorder replaced, or "none"
-	Record     string // "", "replay", "pending" or "skip: <reason>"
-	RecordedBy string // "", "engine-contract:record" or "synthetic"
+	Mode       Mode     // how the engine ran: the engine itself, or the provider of the cluster tool
+	Provider   Provider // the engine a cluster tool ran on; zero for an engine
+	Recorded   string   // YYYY-MM-DD
+	Scenario   string   // free text of the "# scenario:" header
+	Redacted   string   // what the recorder replaced, or "none"
+	Record     string   // "", "replay", "pending" or "skip: <reason>"
+	RecordedBy string   // "", "engine-contract:record", "cluster-contract:record" or "synthetic"
+}
+
+// Provider is the engine a cluster tool ran on, and its version.
+type Provider struct {
+	Tool    Tool
+	Version string
 }
 
 // Exchange is the engine's answer to one argv.
 type Exchange struct {
 	Argv   []string // without the binary name
+	Stdin  []byte   // what the tool read on its standard input; empty when it read none
 	Exit   int
 	Stdout []byte
 	Stderr []byte
@@ -94,12 +106,15 @@ type Fixture struct {
 
 // headerOrder is the one order the headers are written in.
 var headerOrder = []string{
-	"tool", "version", "mode", "recorded", "scenario", "redacted",
-	"record", "recorded-by", "argv", "exit", "stdout", "stderr",
+	"tool", "version", "mode", "provider", "recorded", "scenario", "redacted",
+	"record", "recorded-by", "argv", "stdin", "exit", "stdout", "stderr",
 }
 
-// answerHeaders are the headers a pending file cannot carry.
+// answerHeaders are the headers every answered file carries; stdin is optional.
 var answerHeaders = []string{"exit", "stdout", "stderr"}
+
+// pendingRefused are the headers a pending file cannot carry: the answer, and what the tool read.
+var pendingRefused = []string{"stdin", "exit", "stdout", "stderr"}
 
 var versionPattern = regexp.MustCompile(`^\d+(\.\d+)+(-[0-9A-Za-z.]+)?$`)
 
@@ -139,7 +154,7 @@ func parse(campaign, fileName, stem string, data []byte, checkName bool) (Fixtur
 		return Fixture{}, err
 	}
 	if f.Meta.Record == RecordPending {
-		for _, key := range answerHeaders {
+		for _, key := range pendingRefused {
 			if _, has := values[key]; has {
 				return Fixture{}, fail(fileName, "a pending file cannot carry the header %q", key)
 			}
@@ -267,8 +282,11 @@ func metaOf(fileName string, values map[string]string) (Meta, error) {
 		Recorded: values["recorded"], Scenario: values["scenario"], Redacted: values["redacted"],
 		Record: values["record"], RecordedBy: values["recorded-by"],
 	}
-	if m.Tool != Docker && m.Tool != Podman {
-		return Meta{}, fail(fileName, "tool %q is neither docker nor podman", m.Tool)
+	if m.Tool != Docker && m.Tool != Podman && m.Tool != Kind {
+		return Meta{}, fail(fileName, "tool %q is neither docker, podman nor kind", m.Tool)
+	}
+	if err := providerOf(fileName, &m, values); err != nil {
+		return Meta{}, err
 	}
 	if !versionPattern.MatchString(m.Version) {
 		return Meta{}, fail(fileName, "version %q is not a dotted version number", m.Version)
@@ -282,8 +300,8 @@ func metaOf(fileName string, values map[string]string) (Meta, error) {
 	if !validRecord(m.Record) {
 		return Meta{}, fail(fileName, "record %q is not replay, pending or \"skip: <reason>\"", m.Record)
 	}
-	if m.RecordedBy != "" && m.RecordedBy != recordedBySynthetic && m.RecordedBy != RecordedByContract {
-		return Meta{}, fail(fileName, "recorded-by %q is neither %s nor %s", m.RecordedBy, recordedBySynthetic, RecordedByContract)
+	if m.RecordedBy != "" && m.RecordedBy != recordedBySynthetic && m.RecordedBy != RecordedByContract && m.RecordedBy != RecordedByClusterContract {
+		return Meta{}, fail(fileName, "recorded-by %q is neither %s, %s nor %s", m.RecordedBy, recordedBySynthetic, RecordedByContract, RecordedByClusterContract)
 	}
 	if m.Record != RecordPending {
 		for _, key := range answerHeaders {
@@ -293,6 +311,26 @@ func metaOf(fileName string, values map[string]string) (Meta, error) {
 		}
 	}
 	return m, nil
+}
+
+// providerOf reads the provider header: required for the cluster tool, refused for an engine.
+func providerOf(fileName string, m *Meta, values map[string]string) error {
+	value, has := values["provider"]
+	if m.Tool != Kind {
+		if has {
+			return fail(fileName, "an engine fixture cannot carry the header \"provider\"")
+		}
+		return nil
+	}
+	if !has {
+		return fail(fileName, "missing header \"provider\": a cluster tool fixture says which engine it ran on")
+	}
+	tool, version, ok := strings.Cut(value, " ")
+	if !ok || (Tool(tool) != Docker && Tool(tool) != Podman) || !versionPattern.MatchString(version) {
+		return fail(fileName, "provider %q is not \"docker <version>\" or \"podman <version>\"", value)
+	}
+	m.Provider = Provider{Tool: Tool(tool), Version: version}
+	return nil
 }
 
 func validRecord(v string) bool {
@@ -307,6 +345,9 @@ func validRecord(v string) bool {
 // the name says what the headers say.
 func scenarioOf(fileName, stem string, m Meta) (string, error) {
 	suffix := "--" + string(m.Tool) + "-" + m.Version + "-" + string(m.Mode)
+	if m.Tool == Kind {
+		suffix = "--" + string(m.Tool) + "-" + m.Version + "-" + string(m.Provider.Tool) + "-" + m.Provider.Version + "-" + string(m.Mode)
+	}
 	scenario, ok := strings.CutSuffix(stem, suffix)
 	if !ok {
 		return "", fail(fileName, "the name must end in %q, as the tool, version and mode headers say", suffix+fileSuffix)
@@ -381,7 +422,8 @@ func parseStreamHeader(fileName, name, value string) (streamHeader, error) {
 	return streamHeader{n: n, enc: enc}, nil
 }
 
-// readAnswer reads the exit code and the two streams.
+// readAnswer reads the exit code and the streams: stdin when the file declares one,
+// then stdout and stderr.
 func readAnswer(fileName string, x *Exchange, values map[string]string, body []byte) error {
 	exit, err := strconv.Atoi(values["exit"])
 	if err != nil || exit < 0 || exit > maxExit || strconv.Itoa(exit) != values["exit"] {
@@ -389,24 +431,39 @@ func readAnswer(fileName string, x *Exchange, values map[string]string, body []b
 	}
 	x.Exit = exit
 
-	outHeader, err := parseStreamHeader(fileName, "stdout", values["stdout"])
-	if err != nil {
-		return err
+	sections := []struct {
+		name, mark string
+		data       *[]byte
+	}{{"stdout", stdoutMark, &x.Stdout}, {"stderr", stderrMark, &x.Stderr}}
+	if hasKey(values, "stdin") {
+		sections = append([]struct {
+			name, mark string
+			data       *[]byte
+		}{{"stdin", stdinMark, &x.Stdin}}, sections...)
 	}
-	errHeader, err := parseStreamHeader(fileName, "stderr", values["stderr"])
-	if err != nil {
-		return err
+	headers := make([]streamHeader, len(sections))
+	for i, section := range sections {
+		if headers[i], err = parseStreamHeader(fileName, section.name, values[section.name]); err != nil {
+			return err
+		}
 	}
-	body, ok := bytes.CutPrefix(body, []byte(stdoutMark))
+	if hasKey(values, "stdin") && headers[0].n == 0 {
+		return fail(fileName, "stdin declares 0 bytes: an empty stdin has no header")
+	}
+	body, ok := bytes.CutPrefix(body, []byte(sections[0].mark))
 	if !ok {
-		return fail(fileName, "the body does not start with %q", strings.TrimSuffix(stdoutMark, "\n"))
+		return fail(fileName, "the body does not start with %q", strings.TrimSuffix(sections[0].mark, "\n"))
 	}
-	// Each stream is followed by a line feed, and stdout by the stderr marker.
-	if x.Stdout, body, err = readStream(fileName, "stdout", outHeader, body, []byte("\n"+stderrMark), false); err != nil {
-		return err
-	}
-	if x.Stderr, _, err = readStream(fileName, "stderr", errHeader, body, []byte("\n"), true); err != nil {
-		return err
+	for i, section := range sections {
+		// Each stream is followed by a line feed, and all but the last by the marker of the next
+		// one, which readStream consumes with it.
+		term, last := []byte("\n"), true
+		if i+1 < len(sections) {
+			term, last = []byte("\n"+sections[i+1].mark), false
+		}
+		if *section.data, body, err = readStream(fileName, section.name, headers[i], body, term, last); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -517,6 +574,9 @@ func Format(f Fixture) []byte {
 	header("tool", string(m.Tool))
 	header("version", m.Version)
 	header("mode", string(m.Mode))
+	if m.Tool == Kind {
+		header("provider", string(m.Provider.Tool)+" "+m.Provider.Version)
+	}
 	header("recorded", m.Recorded)
 	header("scenario", m.Scenario)
 	header("redacted", m.Redacted)
@@ -532,12 +592,21 @@ func Format(f Fixture) []byte {
 		return b.Bytes()
 	}
 	x := f.Exchange
+	if len(x.Stdin) > 0 {
+		inEnc, _ := encodeStream(x.Stdin)
+		header("stdin", fmt.Sprintf("%d bytes, %s", len(x.Stdin), inEnc))
+	}
 	header("exit", strconv.Itoa(x.Exit))
 	outEnc, outText := encodeStream(x.Stdout)
 	errEnc, errText := encodeStream(x.Stderr)
 	header("stdout", fmt.Sprintf("%d bytes, %s", len(x.Stdout), outEnc))
 	header("stderr", fmt.Sprintf("%d bytes, %s", len(x.Stderr), errEnc))
-	b.WriteString("\n" + stdoutMark + outText + "\n" + stderrMark + errText + "\n")
+	b.WriteString("\n")
+	if len(x.Stdin) > 0 {
+		_, inText := encodeStream(x.Stdin)
+		b.WriteString(stdinMark + inText + "\n")
+	}
+	b.WriteString(stdoutMark + outText + "\n" + stderrMark + errText + "\n")
 	return b.Bytes()
 }
 

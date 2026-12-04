@@ -17,6 +17,17 @@ var versionKeys = []struct {
 }{
 	{Docker, [2]string{"DOCKER_N_VERSION", "DOCKER_N1_VERSION"}},
 	{Podman, [2]string{"PODMAN_N_VERSION", "PODMAN_N1_VERSION"}},
+	{Kind, [2]string{"KIND_N_VERSION", "KIND_N1_VERSION"}},
+}
+
+// Line says which line of versions.env a version of a tool is on: 0 for N, 1 for N-1.
+func (s Supported) Line(tool Tool, version string) (int, bool) {
+	for i, v := range s[tool] {
+		if v == version {
+			return i, true
+		}
+	}
+	return 0, false
 }
 
 // ParseVersions reads the supported engine versions from the text of

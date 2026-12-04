@@ -16,7 +16,10 @@ const idLength = 64
 // Redact put there) nor one of r.Public, the ids the contract declares public (the
 // digest of the pinned image, an image id). Such a word is an id Redact was not told
 // about: a container of another run, a sentinel, a stranger's, so it must not reach
-// a fixture. The recorder refuses the exchange on a count above zero.
+// a fixture. The argv, the stdin (the configuration a cluster tool was given) and both
+// streams are read; a digest written "@sha256:<64 hex>" (a node image pinned in the
+// configuration) is a 64-hex word like any other, so the contract that pins it declares it
+// in r.Public. The recorder refuses the exchange on a count above zero.
 //
 // A scenario that declared Redaction.Anonymous also has its unknown words of 12 counted (the
 // short form of an id), which Redact replaced up to that number; the placeholders it put there
@@ -35,7 +38,7 @@ func UnknownEngineIDs(redacted Exchange, r Redaction) int {
 		}
 		return n
 	}
-	total := count(string(redacted.Stdout)) + count(string(redacted.Stderr))
+	total := count(string(redacted.Stdin)) + count(string(redacted.Stdout)) + count(string(redacted.Stderr))
 	for _, word := range redacted.Argv {
 		total += count(word)
 	}
