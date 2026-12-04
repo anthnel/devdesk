@@ -35,18 +35,36 @@ const (
 // stale returns the fixtures whose engine version is neither N nor N-1 of their
 // tool, in the order given. A pending fixture has no recorded answer, so there is
 // nothing in it to be stale. A fixture whose tool has no supported version is
-// stale.
+// stale. A cluster tool fixture is stale too when the engine it ran on is not on
+// the same line of versions.env as the tool: N with N, N-1 with N-1, which is how
+// the test VMs install them (a tool N on an engine N-1 was never recorded).
 func stale(fixtures []enginefixture.Fixture, supported enginefixture.Supported) []enginefixture.Fixture {
 	var out []enginefixture.Fixture
 	for _, f := range fixtures {
 		if f.Meta.Record == enginefixture.RecordPending {
 			continue
 		}
-		if !slices.Contains(supported[f.Meta.Tool], f.Meta.Version) {
+		if isStale(f, supported) {
 			out = append(out, f)
 		}
 	}
 	return out
+}
+
+func isStale(f enginefixture.Fixture, supported enginefixture.Supported) bool {
+	if f.Meta.Tool != enginefixture.Kind {
+		return !slices.Contains(supported[f.Meta.Tool], f.Meta.Version)
+	}
+	line, ok := supported.Line(f.Meta.Tool, f.Meta.Version)
+	if !ok {
+		return true
+	}
+	provider, version := f.Meta.Provider.Tool, f.Meta.Provider.Version
+	if provider != enginefixture.Docker && provider != enginefixture.Podman {
+		return true
+	}
+	providerLine, ok := supported.Line(provider, version)
+	return !ok || providerLine != line
 }
 
 // staleMessage is the failure text for a non-empty stale set: the count, every
@@ -58,6 +76,10 @@ func staleMessage(fixtures []enginefixture.Fixture, supported enginefixture.Supp
 	for _, f := range fixtures {
 		fmt.Fprintf(&b, "  %s/%s: %s %s, supported (N, N-1): %s\n",
 			f.Campaign, f.Name, f.Meta.Tool, f.Meta.Version, strings.Join(supported[f.Meta.Tool], ", "))
+		if provider, version := f.Meta.Provider.Tool, f.Meta.Provider.Version; f.Meta.Tool == enginefixture.Kind {
+			fmt.Fprintf(&b, "    ran on %s %s, which must be on the same line of versions.env (N with N, N-1 with N-1): %s\n",
+				provider, version, strings.Join(supported[provider], ", "))
+		}
 	}
 	fmt.Fprintf(&b, "Record them again against the supported engines (see %s) and commit the result.", recordHint)
 	return b.String()
@@ -81,6 +103,7 @@ func staleNames(fixtures []enginefixture.Fixture) []string {
 var testSupported = enginefixture.Supported{
 	enginefixture.Docker: {"29.10.1", "28.5.2"},
 	enginefixture.Podman: {"6.2.1", "5.8.11"},
+	enginefixture.Kind:   {"0.33.0", "0.32.0"},
 }
 
 func TestStale(t *testing.T) {

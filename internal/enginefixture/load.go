@@ -108,7 +108,7 @@ func All() ([]Fixture, error) {
 func ForConfig(fixtures []Fixture, tool Tool, version string, mode Mode) []Fixture {
 	var out []Fixture
 	for _, f := range fixtures {
-		if f.Meta.Tool == tool && f.Meta.Version == version && f.Meta.Mode == mode && !isSkipped(f) {
+		if tool != Kind && f.Meta.Tool == tool && f.Meta.Version == version && f.Meta.Mode == mode && !isSkipped(f) {
 			out = append(out, f)
 		}
 	}
@@ -118,4 +118,16 @@ func ForConfig(fixtures []Fixture, tool Tool, version string, mode Mode) []Fixtu
 // isSkipped reports a fixture marked "record: skip: <reason>".
 func isSkipped(f Fixture) bool {
 	return strings.HasPrefix(f.Meta.Record, recordSkipPrefix)
+}
+
+// ForCluster keeps the fixtures of one cluster tool configuration.
+func ForCluster(fixtures []Fixture, toolVersion string, provider Tool, providerVersion string, mode Mode) []Fixture {
+	var out []Fixture
+	for _, f := range fixtures {
+		if f.Meta.Tool == Kind && f.Meta.Version == toolVersion && f.Meta.Provider.Tool == provider &&
+			f.Meta.Provider.Version == providerVersion && f.Meta.Mode == mode && !isSkipped(f) {
+			out = append(out, f)
+		}
+	}
+	return out
 }

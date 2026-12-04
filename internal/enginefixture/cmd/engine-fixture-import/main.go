@@ -67,8 +67,8 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 		return fail(stderr, err)
 	}
 
-	_, _ = fmt.Fprintf(stdout, "engine-contract:record: %s: %d written, %d unchanged, %d kept, %d not produced by this run\n",
-		report.Engine, len(report.Written), len(report.Unchanged), len(report.Kept), len(report.NotProduced))
+	_, _ = fmt.Fprintf(stdout, "%s: %s: %d written, %d unchanged, %d kept, %d not produced by this run\n",
+		report.Recorder, report.Engine, len(report.Written), len(report.Unchanged), len(report.Kept), len(report.NotProduced))
 	for _, list := range []struct {
 		title string
 		ids   []string

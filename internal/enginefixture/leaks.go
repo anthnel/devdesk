@@ -243,13 +243,19 @@ func leakUnits(data []byte) []leakUnit {
 	if f.Meta.Record == RecordPending {
 		return units
 	}
-	// After the blank line come "--- stdout", the stdout lines, "--- stderr" and the
-	// stderr lines. The length of each stream, not a marker, tells where it ends.
+	// After the blank line come "--- stdin" and its lines when the file has a stdin, "--- stdout",
+	// the stdout lines, "--- stderr" and the stderr lines. The length of each stream, not a
+	// marker, tells where it ends.
 	next := headerEnd + 2
-	for _, st := range []struct {
+	type stream struct {
 		name string
 		data []byte
-	}{{"stdout", f.Exchange.Stdout}, {"stderr", f.Exchange.Stderr}} {
+	}
+	streams := []stream{{"stdout", f.Exchange.Stdout}, {"stderr", f.Exchange.Stderr}}
+	if len(f.Exchange.Stdin) > 0 {
+		streams = slices.Insert(streams, 0, stream{"stdin", f.Exchange.Stdin})
+	}
+	for _, st := range streams {
 		enc, text := encodeStream(st.data)
 		if enc == encBase64 {
 			header := 1 + slices.IndexFunc(lines[:headerEnd], func(l string) bool { return strings.HasPrefix(l, "# "+st.name+": ") })

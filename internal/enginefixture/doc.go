@@ -2,12 +2,13 @@
 // (OC-08, DEVDESK-805): one text file per exchange (".cli"), what the engine
 // answered to one argv, byte for byte, and the replay that serves them.
 //
-// A fixture is the tool (docker or podman), its version, its mode (rootful or
-// rootless), the argv without the binary name, and the exit code, stdout and
-// stderr. Parse reads a file and Format writes it back: for any file Parse
-// accepts, Format(Parse(b)) == b, so there is exactly one way to write a
-// fixture. Replay answers an argv from a selection of fixtures and remembers
-// what it answered.
+// A fixture is the tool (docker, podman or kind), its version, its mode (rootful
+// or rootless), the argv without the binary name, and the exit code, stdout and
+// stderr. A fixture of the cluster tool (kind) also names the engine it ran on
+// and may carry what it read on its standard input. Parse reads a file and
+// Format writes it back: for any file Parse accepts, Format(Parse(b)) == b, so
+// there is exactly one way to write a fixture. Replay answers an argv from a
+// selection of fixtures and remembers what it answered.
 //
 // The package never starts a process and never imports "testing": the helpers
 // that serve a fixture live in _test.go files of internal/docker and in

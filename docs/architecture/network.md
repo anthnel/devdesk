@@ -2233,7 +2233,7 @@ scenarios listed under "The first scenarios".
     mark as its only protection.
   - The call of `contract.sh` is a script: its text is tested, its behavior is verified on the Incus host only.
 
-### Recorded fixtures — `internal/enginefixture` (OC-08a and OC-08b, DEVDESK-805, DEVDESK-942)
+### Recorded fixtures — `internal/enginefixture` (OC-08a and OC-08b, DEVDESK-805, DEVDESK-942; the cluster tool, OC-68, DEVDESK-886)
 
 What an engine answered to one argv, kept as a text file and replayed byte for byte. `internal/enginefixture`
 is production code that starts nothing and never imports `testing` (`TestProductionCodeDoesNotImportTesting`);
@@ -2249,6 +2249,13 @@ required), review the diff, commit. What differs by engine is in the fixtures, o
 column, the volume prune (podman 5.8.11 removes the unused named volume and reports it; podman 6.2.1 and docker 28 and 29 keep it) and the
 mount point of a volume. The recorded values that move are fixed (timestamps, durations) or tolerated by the Comparer of the contract; the
 sentinel row of `ps-health` depends on the test VM, not on the run.
+
+**The cluster tool is a third tool of the format** (OC-68, DEVDESK-886, D204): `kind` is a value of `Tool` next to `docker` and `podman`, a file of
+its own says which engine it ran on (`# provider:`) and what it read on its standard input (`# stdin:`, `--- stdin`), and the recorder that writes
+it is `cluster-contract:record`. Everything below is true of both families unless it says otherwise; the **cluster tool section** at the end
+of the format bullets lists what differs. No fixture of the cluster tool is recorded yet: the format, the selection, the redaction and the
+import are tested on the four synthetic files `testdata/synthetic/create-one-node--kind-<0.33.0|0.32.0>-<docker|podman>-<version>-<mode>.cli`
+(`recorded-by: synthetic`).
 
 - **File.** One exchange per file, `<campaign>/<scenario>--<tool>-<version>-<mode>.cli`, for example
   `rm-running--podman-6.2.1-rootless.cli`; `Parse` checks that the name agrees with the headers. Headers
@@ -2273,17 +2280,21 @@ sentinel row of `ps-health` depends on the test VM, not on the run.
   anything) stops after `argv` and the blank line; it carries no `exit`, `stdout`, `stderr` or body. `LoadFS` and
   `Load` refuse it with an error that names the file and says `pending`; `NewReplay` does too.
 - **No normalization at replay**: identifiers, timestamps, durations (`Up 5 seconds`) and the order of lines stay as
-  recorded. A test that reads a duration compares it to a clock it fixes. stdin is never recorded and the replay
-  ignores `dockerCmd.Stdin`.
+  recorded. A test that reads a duration compares it to a clock it fixes. The recorder never records the stdin of an engine and the replay
+  ignores `dockerCmd.Stdin`; a fixture of the cluster tool records it (see below), and the replay still ignores what the caller
+  sends.
 - **Loading.** `Load(campaign)` (embedded) and `LoadFS(fsys, campaign)` read `<campaign>/*.cli`, sorted by name, ignoring
   other files and sub directories; an unknown campaign is an error that names it. `Campaigns()` lists the embedded
   campaigns that hold a `.cli` file, sorted; `All()` loads them. `ForConfig(fixtures, tool, version, mode)` keeps one
   configuration (whole version: `29.10` is not `29.10.1`) and **leaves a skipped fixture out**, without touching its input.
+  **`ForConfig` never selects a cluster tool fixture** (asked for `Kind` it answers nothing):
+  `ForCluster(fixtures, toolVersion, provider, providerVersion, mode)` is the selection of the cluster tool, which keeps the
+  fixtures of one tool version on one engine version and mode, a skipped one left out as well (D204).
 - **Replay.** `NewReplay(fixtures...)` refuses no fixture, a pending one, a skipped one (`record: skip: <reason>`, below) and
   two with the same key; the key is the
-  **tool and the argv, exact, element by element**, in order (no flag is reordered); version and mode are not in it,
-  so a test **chooses** its configuration (`ForConfig`) and two fixtures that differ only by them collide, and the error
-  names both. The same argv under `docker` and `podman` are two keys. `Answer(tool, argv)` returns a **copy**
+  **tool and the argv, exact, element by element**, in order (no flag is reordered); version, mode, provider and stdin are not in it,
+  so a test **chooses** its configuration (`ForConfig`, `ForCluster`) and two fixtures that differ only by them collide, and the error
+  names both. The answer carries a copy of the stdin the fixture recorded, for the test that compares it with what the code under test sends. The same argv under `docker` and `podman` are two keys. `Answer(tool, argv)` returns a **copy**
   (a caller's edit does not reach the next answer); `Unused()` lists, sorted, the fixtures never answered. Safe for
   concurrent use. A sequence of states (`ps` before and after) is two `Replay`s.
 - **`fixtureRunner`** (`internal/docker/fixture_runner_test.go`, a `dockerRunner`, so a test file of that package;
@@ -2303,7 +2314,9 @@ sentinel row of `ps-health` depends on the test VM, not on the run.
   (`Prefix` false, `Tool` the fixture's `# tool:` header, never `engine.Shape.Binary`, so guard G2 has nothing to
   see) with the recorded bytes and exit code. A selection the replay cannot serve fails the test at once
   (`Fatalf`, naming the fixtures). The strictness of `Install` applies: an argv no fixture holds fails the test
-  at its end with the tool and the argv; an unasked fixture is not a failure of `fakecli` (a source may be shared).
+  at its end with the tool and the argv; an unasked fixture is not a failure of `fakecli` (a source may be shared). A fixture of the
+  cluster tool is served the same way under `Tool: "kind"`; the fake does not see the standard input, so what the tool was given is
+  compared by the contract and by a test of the code that builds it, never by the fake.
 - **Equivalence** (`internal/docker/fixture_equivalence_test.go`): each synthetic fixture goes through `fixtureRunner`
   and through the real `cliRunner` against `fakecli.Fixtures`, with `Combined` false and true, and the bytes, the error
   text, the exit code (by the interface) and `ExitError.Stderr` must be equal; `InspectContainer` and `ListContainers`
@@ -2320,6 +2333,24 @@ sentinel row of `ps-health` depends on the test VM, not on the run.
 - **Limits**: with `Combined` the replay writes stdout then stderr, as `fakecli` does; a real engine may interleave them.
   Go truncates a real `ExitError.Stderr` above 64 KiB (head and tail), the replay does not. stdin is ignored. A
   non-UTF-8 argv is refused by `Parse`.
+- **The cluster tool in the format** (OC-68, D204). `Tool` has a third value, `Kind` (`kind`, data of the format: the word is in a header and a file
+  name, in no sentence, so guard G10 has nothing to see). It is **not an engine**: it runs on one, and a fixture says which.
+  - *`provider`.* The header `# provider: <docker|podman> <version>` (`Meta.Provider{Tool, Version}`) comes after `mode` in the canonical
+    order. It is **required** for `kind` and **refused** for an engine (`Parse` names the header), and the name of the file says it:
+    `<scenario>--kind-<version>-<provider>-<provider version>-<mode>.cli`, for example
+    `create-one-node--kind-0.33.0-podman-6.2.1-rootless.cli`. `mode` is the mode of the engine the tool ran on. The provider is
+    one of the two engines: `kind` is not its own provider, and a version of the tool is never given to it.
+  - *`stdin`.* The header `# stdin: <n> bytes, text|base64` (`Exchange.Stdin`) comes after `argv` and before `exit`, and is written
+    **only for a non-empty stdin** (a declared length of 0 is refused: an empty stdin has no header, no section; `Format` of a nil or
+    an empty one writes neither). The body then holds `--- stdin\n`, the `n` bytes, one extra `\n`, **before** `--- stdout`, with the
+    same rules as the other two streams (the length delimits a text stream, base64 for what text cannot carry, one writing only).
+    The stdin is what the tool read: for a creation, the configuration of the cluster it was given with `--config -`. It is a
+    redacted recording like the rest (below). A `pending` file cannot carry it, as it carries no answer.
+  - *`recorded-by`* takes `cluster-contract:record` (`RecordedByClusterContract`) next to `synthetic` and `engine-contract:record`.
+  - *Freshness by line.* `versions.env` gives the tool `KIND_N_VERSION` and `KIND_N1_VERSION` (`Supported[Kind]`), and
+    `Supported.Line(tool, version)` says which line a version is on (0 for N, 1 for N-1). A fixture of the cluster tool is stale
+    when its version is on no line **or when its provider is not on the same line**: N with N and N-1 with N-1, as the test VMs
+    install them (a tool N on an engine N-1 was never recorded).
 - **`record: skip: <reason>`** (OC-08b). A skipped fixture is a recorded exchange kept in the tree that no test replays
   (an answer that depends on the clock, the machine or an ordering). `Parse`, `Format`, `Load`, `LoadFS` and `All` keep it,
   so the leak and stale checks read it like any other; `ForConfig` leaves it out; `NewReplay` refuses it with an error that
@@ -2375,9 +2406,9 @@ sentinel row of `ps-health` depends on the test VM, not on the run.
     at first, **kept by hand**: each entry carries its reason, and an entry is a decision a reviewer can disagree with.
 - **Versions: N and N-1** (OC-08b, `internal/enginefixture/versions.go`). `tools/engine-vms/versions.env` is the single source
   (the VMs of OC-85 and the measure of OC-01 read it too); `ParseVersions` reads `DOCKER_N_VERSION`, `DOCKER_N1_VERSION`,
-  `PODMAN_N_VERSION`, `PODMAN_N1_VERSION` (plain `NAME=value`, `#` comments including at the end of a line, other keys ignored;
+  `PODMAN_N_VERSION`, `PODMAN_N1_VERSION`, `KIND_N_VERSION`, `KIND_N1_VERSION` (plain `NAME=value`, `#` comments including at the end of a line, other keys ignored;
   a missing key, an empty value or a value that is not a dotted version is an error that names the key) into a
-  `Supported` (`map[Tool][]string`, N first). Currently Docker 29.10.1 and 28.5.2, Podman 6.2.1 and 5.8.11: the numbers in
+  `Supported` (`map[Tool][]string`, N first). Currently Docker 29.10.1 and 28.5.2, Podman 6.2.1 and 5.8.11, the cluster tool 0.33.0 and 0.32.0: the numbers in
   this file are copied by hand, and a bump edits `versions.env`, `versions_test.go` and this section in the same change.
   `TestFixturesAreNotStale` (`stale_test.go`, the comparison lives in the test file as in Nexus) fails when a versioned fixture
   was recorded from an engine that is neither N nor N-1 of its tool, naming each file, its version, the supported ones and the
@@ -2395,8 +2426,9 @@ sentinel row of `ps-health` depends on the test VM, not on the run.
   check still reads the pending files.
 - **`Redact`** (OC-09a3, `redact.go`, no `testing`, starts nothing). `Redact(ex Exchange, r Redaction) (Exchange, string)` turns what
   a real engine answered into what a fixture may hold; the string is the `redacted` header (the categories that replaced
-  something, `home, host, ids, run, user` sorted, or `none`). It works on bytes (argv, stdout, stderr, a stream that is not UTF-8
-  included), does not edit its input and leaves the exit code alone. `Redaction{RunID, IDs (real 64-hex id -> role), Home, User,
+  something, `home, host, ids, run, user` sorted, or `none`). It works on bytes (argv, stdin, stdout, stderr, a stream that is not UTF-8
+  included), does not edit its input and leaves the exit code alone. The stdin goes through the same replacements as the argv (the
+  home of the recording user and the id of the run are in the configuration a tool was given too), and an empty one stays empty. `Redaction{RunID, IDs (real 64-hex id -> role), Home, User,
   Host}`; `PlaceholderID(role)` is `hex(sha256("devdesk-fixture/"+role))`, 64 characters, so the validators of `internal/docker`
   accept it. Order: the full ids; their 12-character prefix (as `ps` prints it) as a whole hexadecimal word only; the home, as a path
   prefix (at the start, after a blank or a character that opens a value, or `file://`; followed by the end, `/` or a character that
@@ -2406,7 +2438,7 @@ sentinel row of `ps-health` depends on the test VM, not on the run.
   refuse, and the first label of a qualified host is replaced on its own); the user (a whole word, any case). The host and the user are replaced
   **only when `LocalIdentityTerms` keeps them**: `root` and the lab user `dd` (two characters) stay, and `CheckLeaks`
   (`lab-identity`) refuses them, which makes the recording fail instead of leaking: that is the net. Durations and timestamps are
-  not normalized (decision of OC-08). `Redact(Redact(x)) == Redact(x)`.
+  not normalized (decision of OC-08) unless the scenario declares it (`Fixed...` below). `Redact(Redact(x)) == Redact(x)`.
 - **`UnknownEngineIDs`** (OC-09a3, security finding B2, `unknownid.go`). `Redact` leaves a 64-hex word it was not told about alone (it may
   be a public digest), so the recorder asks `UnknownEngineIDs(redacted, redaction)` and ends the recording under the rule
   `unknown-engine-id` (`RuleUnknownEngineID`, naming the count, never the id) when a whole word of exactly 64 hexadecimal characters
@@ -2414,7 +2446,10 @@ sentinel row of `ps-health` depends on the test VM, not on the run.
   the digest of the pinned image, `DEVDESK_ENGINE_CONTRACT_IMAGE`, is added by `Session.Record`). It is not one of the rules of
   `CheckLeaksAs`, which cannot tell a digest from the id of a stranger's container. Chosen over a replacement by a placeholder
   because it keeps `Redact` simple and idempotent and fails where a human decides; the cost is that a scenario that prints an image
-  id declares it in `Redaction.Public`.
+  id declares it in `Redaction.Public`. It reads the argv, **the stdin** and both streams: the configuration a cluster tool was given can
+  pin a node image as `...@sha256:<64 hex>`, a word like any other, so a scenario whose configuration does so declares that digest in
+  `Redaction.Public` (the recorder of the cluster tool does it for the digest of its node image); an unknown word of 12 is also counted
+  in the stdin when `Anonymous` is above 0, though `anonymize` does not replace it there (the recording is refused, never widened).
 - **Anonymous ids** (OC-09b2, DEVDESK-807, `anonymous.go`). Docker's refusal of a published port names the network endpoint it set up for the
   container it made and could not start (two words of 64 hexadecimal characters on docker 29.10.1, new at every run), and `network rm` of a
   network in use names the endpoint of the container, `id:"<12 hex>"`. No resource of the run owns such an id, so `unknown-engine-id` refused
@@ -2443,6 +2478,14 @@ sentinel row of `ps-health` depends on the test VM, not on the run.
   day passes with `Tolerating(Durations, Timestamps)`, which the contract passes to `exchangeListing`; that comparer still sees a state, a health
   marker and a name. **The sentinel row of the `ps` is accepted:** its id and name are already redacted to the role `sentinel`, so the fixture of
   `containers/ps-health` depends on the lab (a container with no label next to the one of the run), not on the run.
+- **Two more fixed values for the cluster tool** (OC-68, `normalize.go`). The output of a creation holds a line the tool picks at random
+  and durations that move at every run, so a second recording would write another file. `Redaction.FixedClosingLine` replaces the line
+  that follows the blank line after the `kubectl cluster-info ...` line (the first occurrence only; no such line, nothing changes) by
+  `<closing line>`; `Redaction.FixedGoDurations` replaces every duration written the way Go prints it (`5m0s`, `23s`, `1.5s`, `250ms`,
+  `µs`) by `0s`, **as a whole word only**: a number glued to letters, to a `.`, `-`, `/` or `:` before it or to a word after it (`v1.5s`, `10.0.0.5s`,
+  `node-2h`, `/2h`, `tag:2h`, `5mm`) is not a duration. Both work on stdout and stderr, **never on the argv** (the `5m0s` of `--wait` is part of the request) **or the
+  stdin**, are off by default, and name the categories `closing-line` and `go-durations` in the `redacted` header, sorted with the
+  others (`closing-line, go-durations, home, run`). The idempotence of `Redact` holds.
 - **`volumes/prune-unused` records what each engine does (OC-09b2).** The volume prune differs by engine and version, and the fixture is the truth of each
   configuration: podman 5.8.11 removes the unused named volume and reports it on stdout, podman 6.2.1 reports nothing and keeps it (empty stdout), docker 28 and
   29 keep it (`Total reclaimed space: 0B`). The contract requires only that the report and the state agree (`volumePruneAgrees`).
@@ -2450,9 +2493,9 @@ sentinel row of `ps-health` depends on the test VM, not on the run.
   the workstation runs on the directory the recorder wrote, before anything reaches `fixtures/`; it trusts nothing the VM did and
   is **all or nothing**. `From` holds only regular files `<campaign>/<name>.cli` (campaign `^[a-z0-9-]+$`): a link (also as a
   campaign), any other file (also at the root), a sub directory, an empty batch is an error. Each file is parsed again and says
-  `recorded-by: engine-contract:record` (`RecordedByContract`; empty, `synthetic` are refused) with no `record` header (pending,
-  skip, replay are refused). **The whole batch is one configuration** (tool, version, mode), whose version is one of `Supported`
-  (N and N-1), and `CheckLeaksAs(Deny, Local)` finds nothing. An error names files and rules, never the text found; **a file that does not parse is reported as
+  the stamp of its tool's recorder (`recorded-by: engine-contract:record` for an engine, `cluster-contract:record` for the cluster tool; the other one, empty and `synthetic` are refused) with no `record` header (pending,
+  skip, replay are refused). **The whole batch is one configuration** (tool, version, mode and, for the cluster tool, provider and
+  its version), whose version is one of `Supported` (N and N-1; for the cluster tool, **and its provider on the same line**), and `CheckLeaksAs(Deny, Local)` finds nothing. An error names files and rules, never the text found; **a file that does not parse is reported as
   `<campaign>/<file>: invalid format (<rule>)`**, the rule being `ParseError.Rule` (the message template, without its values), never a
   header value, since the file came out of a VM; the file that is opened is checked to be regular (`fstat`). **All or nothing,
   precisely:** every check (read, parse, one configuration, N and N-1, leaks, the existing target) happens before the first write and
@@ -2464,7 +2507,7 @@ sentinel row of `ps-health` depends on the test VM, not on the run.
   the target is not touched (not a file, a directory or a temporary file). An existing file of `Into` that parses not, or is not a
   regular file, is an error too. Then: identical to the existing file but for `recorded` is `Unchanged` (not rewritten: bytes and
   modification time stay); an existing `record: skip: ...` is `Kept` (never overwritten); anything else is `Written`, in two
-  phases (temporary files next to the targets, then renames). The files of `Into` of the same configuration that the batch did
+  phases (temporary files next to the targets, then renames). The files of `Into` of the same configuration (provider included) that the batch did
   not produce are `NotProduced`: listed, **never deleted** (a skipped one is the human's and not listed). `SourceDir()` and
   `VersionsSourceFile()` locate the fixtures directory and `tools/engine-vms/versions.env` through `runtime.Caller`; under
   `-trimpath` they answer an empty path and an error that names the source tree.
@@ -2477,13 +2520,15 @@ sentinel row of `ps-health` depends on the test VM, not on the run.
   unset or names a file with no active term: the names of an instance (domains, projects, customers) are known to nobody but you, and
   without them a fixture could carry one. Without the option, a missing list is only a note on stdout. Exit 0 done, 1 refused or failed
   (nothing written, nothing on stdout, `engine-fixture-import: <error>` on stderr), 2 usage. The first line of stdout is
-  `engine-contract:record: <tool> <version> <mode>: N written, N unchanged, N kept, N not produced by this run`, then one line per
+  `<recorder>: <configuration>: N written, N unchanged, N kept, N not produced by this run` (`engine-contract:record: podman 6.2.1 rootless`,
+  `cluster-contract:record: kind 0.33.0 on podman 6.2.1 rootless`, the recorder being the stamp of the batch), then one line per
   fixture of each list and the state of the deny list. `contract.sh record` runs it (above).
 - **Recording a new version** (the procedure of a bump): edit `versions.env`, `versions_test.go` and this file (the numbers above),
   then run `mise run engine-contract:record` for the four configurations (Docker N and N-1, Podman N and N-1, plus Podman rootful),
   review the diff (the format is meant to be read), and commit. Nothing is deleted by a recording: remove a fixture of an old
   version by hand (`TestFixturesAreNotStale` says which).
-- Not here: the scenarios of the other zones (kind, scan); a version bump records the four configurations again.
+- Not here: the scenarios of the other zones (scan); the contract scenarios of the cluster tool and their recordings (the format, the redaction
+  and the import above are ready for them, `Provider` and `Stdin` included); a version bump records the four configurations again.
 
 ### Engine unavailability — `docker.UnavailableError` (OC-24, DEVDESK-822)
 

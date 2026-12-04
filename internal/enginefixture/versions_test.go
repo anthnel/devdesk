@@ -21,8 +21,9 @@ import (
 // ParseVersions reads DOCKER_N_VERSION, DOCKER_N1_VERSION, PODMAN_N_VERSION and
 // PODMAN_N1_VERSION from the text of tools/engine-vms/versions.env (bash syntax,
 // plain NAME=value, "#" comments, also at the end of a line). The other keys of
-// the file (DOCKER_N, PODMAN_N_SHA256, KIND_*, KUBECTL_*, ...) are ignored; kind
-// and kubectl join the list with OC-59 and OC-68. A missing key, an empty value
+// the file (DOCKER_N, PODMAN_N_SHA256, KIND_N_NODE, KUBECTL_*, ...) are ignored;
+// KIND_N_VERSION and KIND_N1_VERSION are read since the cluster tool is a tool a
+// fixture may name (cluster_versions_test.go). A missing key, an empty value
 // or a value that is not a dotted version number is an error that names the key.
 
 // versionsEnvPath is the one source of the supported versions (OC-85, OC-01).
@@ -78,8 +79,8 @@ func TestParseVersionsReadsNAndN1PerTool(t *testing.T) {
 	if want := []string{"6.2.1", "5.8.11"}; !slices.Equal(got[enginefixture.Podman], want) {
 		t.Errorf("Podman = %v, want %v", got[enginefixture.Podman], want)
 	}
-	if len(got) != 2 {
-		t.Errorf("%d tools, want docker and podman only (kind and kubectl are OC-59 and OC-68): %v", len(got), got)
+	if len(got) != 3 {
+		t.Errorf("%d tools, want docker, podman and the cluster tool (kubectl is not a tool a fixture names): %v", len(got), got)
 	}
 }
 
@@ -99,7 +100,7 @@ func TestParseVersionsIgnoresWhatIsNotAVersionKey(t *testing.T) {
 }
 
 func TestParseVersionsErrorsNameTheKey(t *testing.T) {
-	keys := []string{"DOCKER_N_VERSION", "DOCKER_N1_VERSION", "PODMAN_N_VERSION", "PODMAN_N1_VERSION"}
+	keys := []string{"DOCKER_N_VERSION", "DOCKER_N1_VERSION", "PODMAN_N_VERSION", "PODMAN_N1_VERSION", "KIND_N_VERSION", "KIND_N1_VERSION"}
 	for _, key := range keys {
 		t.Run("missing "+key, func(t *testing.T) {
 			_, err := enginefixture.ParseVersions([]byte(without(goodVersions, key+"=")))

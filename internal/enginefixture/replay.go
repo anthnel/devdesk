@@ -12,8 +12,10 @@ import (
 
 // Replay answers an argv from a selection of fixtures. The key is the tool and the
 // argv, exact, element by element: the order counts and no flag is reordered.
-// Version and mode are not in the key; a test chooses its configuration
-// (ForConfig). It has no hidden order: a sequence of states (ps before and after)
+// Version, mode, the provider of a cluster tool and the stdin are not in the key; a
+// test chooses its configuration (ForConfig, ForCluster), so two fixtures of one
+// tool and one argv that differ only by those, the stdin included, are refused. It
+// has no hidden order: a sequence of states (ps before and after)
 // is two Replays. Safe for concurrent use.
 type Replay struct {
 	mu    sync.Mutex
@@ -57,6 +59,7 @@ func (r *Replay) Answer(tool Tool, argv []string) (Fixture, bool) {
 	}
 	r.used[key] = true
 	f.Exchange.Argv = slices.Clone(f.Exchange.Argv)
+	f.Exchange.Stdin = bytes.Clone(f.Exchange.Stdin)
 	f.Exchange.Stdout = bytes.Clone(f.Exchange.Stdout)
 	f.Exchange.Stderr = bytes.Clone(f.Exchange.Stderr)
 	return f, true
