@@ -97,7 +97,7 @@ change the container engine in the configuration.
 
 Open it with `:clusters` or `:k8s` (there is no `:kind` command: it is an unknown command). It lists the local
 Kubernetes clusters the tool knows on the container engine in use, whether DevDesk created them or not. For now the
-view lists, creates and deletes clusters, and `Y` copies a line that makes kubectl use a cluster ([Using a cluster with kubectl](#using-a-cluster-with-kubectl)). Press `→` on a cluster to see its nodes (below), `esc` or `←` to go back.
+view lists, creates, stops, starts and deletes clusters, and `Y` copies a line that makes kubectl use a cluster ([Using a cluster with kubectl](#using-a-cluster-with-kubectl)). Press `→` on a cluster to see its nodes (below), `esc` or `←` to go back.
 
 | Column | Meaning |
 |---|---|
@@ -346,6 +346,27 @@ yourself, for example `set -gx KUBECONFIG "$HOME/.kube/config:$HOME/.kube/devdes
 - `kubectl config use-context` and the entries kubectl creates are written into the **first file of the list that exists**, which is `~/.kube/config` in the `Add` line, so they stay. With `Use this cluster only`, or when you have no `~/.kube/config`
   or any earlier file that exists, that file is the cluster's: what kubectl writes there is deleted with the cluster by `D`. If no file of the list exists, kubectl creates the first one of the list.
 
+## Stopping and starting a cluster
+
+Select a cluster and press `K` (the `?` help of the view lists the keys). A choice opens with what the state of the cluster allows: `Stop cluster` on a running cluster, `Start cluster` on a stopped one, then `Delete cluster`.
+`Cancel` has the focus when it opens, so a second `enter` or `esc` does nothing. Picking `Stop cluster` or `Start cluster` is the confirmation: no second question follows, because a stop and a start can be undone.
+`Delete cluster` deletes nothing by itself: it opens the confirmation of `D`, which asks for the name again ([Deleting a cluster](#deleting-a-cluster)).
+
+A stop keeps the cluster, its data and its kubeconfig and stops its workloads; it frees the CPU and memory its nodes use. A start brings its node back and waits until the API server answers: the row says `stopping` or `starting` while it runs, and the pods can take a minute or two more to be ready. A node stopped or started from `:containers` shows here on the next `ctrl+r`, and a cluster whose nodes do not all run reads `partial`.
+
+Only a cluster of **one node** can be stopped or started for now: that is the only restart that was measured. For a cluster of several nodes the choice says `Stopping and starting a cluster of several nodes is not supported yet.` and offers `Delete cluster` alone; a cluster with a paused node does the same, and says to resume the node from `:containers`. A partial cluster with several nodes is in the same case; a cluster the tool lists with no node says `This cluster has no node.` and offers `Delete cluster` alone. How long the API server takes to answer after a start, as DevDesk asks it, is not measured either: the wait has a ceiling of 3 minutes.
+
+A stop or a start waits in the queue for any other cluster operation, then cannot be stopped: follow it in `:jobs`. When it ends the footer says `Stopped cluster 'dev'` or `Started cluster 'dev'`. DevDesk never opens, reads or changes the kubeconfig to stop or start a cluster.
+
+### Troubleshooting
+
+| Message | What to do |
+|---|---|
+| `Failed to stop cluster 'dev' — Not fully stopped in time; stop it again` | The stop took more than 2 minutes and some nodes may still run: press `ctrl+r`, then stop it again with `K` |
+| `Failed to start cluster 'dev' — The API server did not answer in time` | The nodes run but the API server did not answer in 3 minutes: wait a little, then press `ctrl+r` to read the state again |
+| `K` is greyed: `This cluster is being stopped — wait for it to end` (or `started`, `created`, `deleted`) | Another operation holds this cluster: follow it in `:jobs`, `K` is lit again when it ends |
+| The choice offers only `Delete cluster` | The cluster has several nodes, no node or a paused node, which stop and start do not handle: the first line of the choice says which |
+
 ## Deleting a cluster
 
 Select a cluster in the Clusters view and press `D`. A confirmation opens over the table. It names the cluster, says what is destroyed and asks you to type the
@@ -355,7 +376,7 @@ name of the cluster again. Nothing is deleted until you have typed the name exac
 Delete cluster 'dev'?
 
 Its 3 nodes, the workloads they run and their data are destroyed.
-Stopping a cluster is not available yet: deleting it is the only way to free its resources.
+DevDesk cannot stop it: deleting it is the only way to free its resources.
 ~/.kube/devdesk-dev.yaml is deleted too. ~/.kube/config is not changed.
 
 ● Cluster name › dev
@@ -383,7 +404,7 @@ Delete  Cancel
 - A shell whose `KUBECONFIG` names the deleted file keeps working: kubectl ignores a file that is absent from the list. If it was the only file in the list (the `Use this cluster only` line), kubectl has no configuration and says so: run `unset KUBECONFIG`.
   A cluster created again under the same name is reached again by the same line.
 - The network the cluster tool shares between its clusters and the node image stay on the container engine.
-- DevDesk cannot stop a cluster and keep it yet: deleting it is the way to free its resources.
+- What the confirmation says about stopping depends on the cluster. For a running cluster that can be stopped it says `To keep it and free its resources, cancel and stop it with K instead.` (`K` is not a key of the confirmation: every letter is text there). For one that cannot be stopped, several nodes or a paused node, it says `DevDesk cannot stop it: deleting it is the only way to free its resources.` With a cluster tool that does not stop clusters it says `Stopping a cluster is not available yet: deleting it is the only way to free its resources.` For a stopped cluster it says nothing about stopping. `Delete cluster` in the choice of `K` opens this same confirmation.
 
 A cluster that DevDesk did not create, whose Origin column says `other`, can be deleted too: the confirmation says `This cluster was not created by DevDesk — check that it is yours.` Check the name before you type it.
 On a container engine several people share, the tool lists the clusters of all of them, and DevDesk cannot tell whose it is.

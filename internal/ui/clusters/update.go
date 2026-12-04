@@ -30,10 +30,11 @@ type viewEnteredMsg struct{}
 // viewEntered is the Cmd that delivers viewEnteredMsg.
 func viewEntered() tea.Msg { return viewEnteredMsg{} }
 
-// handleViewEntered closes the confirmation of a deletion and the choice of `Y`: a view entered afresh starts
-// from its list.
+// handleViewEntered closes the confirmation of a deletion and the choices of `Y` and `K`: a view entered afresh
+// starts from its list.
 func (m Model) handleViewEntered() (tea.Model, tea.Cmd) {
 	m = m.closeCopyChoice()
+	m = m.closePowerChoice()
 	return m.handleDeleteCancelled()
 }
 
@@ -67,6 +68,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case ClusterPowerDoneMsg:
 		return m.handlePowerDone(msg)
+
+	case clusterPowerPickedMsg:
+		return m.handlePowerPicked(msg)
+
+	case clusterPowerCancelledMsg:
+		return m.handlePowerCancelled(msg)
 
 	case clustersRelistMsg:
 		return m.handleRelist(msg)
@@ -205,7 +212,7 @@ func (m Model) handlePaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 	if m.deleteModal != nil {
 		return m.toDeleteModal(msg)
 	}
-	if m.copyChoice != nil { // the choice has no field: a paste goes nowhere
+	if m.copyChoice != nil || m.powerChoice != nil { // a choice has no field: a paste goes nowhere
 		return m, nil
 	}
 	if m.form != nil {
@@ -221,7 +228,7 @@ func (m Model) handlePaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 // filter (Rule 136): while one of them has the keyboard, every key is text. Any other key is a key of the
 // user, so it reads the failure of an operation (R18) and the return of a cluster when status() showed it.
 // `N` opens the creation form, or says why it cannot (Rule 130); `D` opens the confirmation of a deletion, or
-// says why it cannot; `Y` opens the choice of the line to copy. → and ← (or esc) go down into the nodes of a
+// says why it cannot; `K` opens the choice of what the state of the cluster allows; `Y` opens the choice of the line to copy. → and ← (or esc) go down into the nodes of a
 // cluster and back.
 func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.deleteModal != nil {
@@ -229,6 +236,9 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.copyChoice != nil {
 		return m.toCopyChoice(msg)
+	}
+	if m.powerChoice != nil {
+		return m.toPowerChoice(msg)
 	}
 	if m.form != nil {
 		return m.handleFormKey(msg)
@@ -251,6 +261,8 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.openDeleteModal()
 	case keymap.Copy:
 		return m.openCopyChoice()
+	case keymap.Kill:
+		return m.openPowerChoice()
 	case "right":
 		return m.openNodes()
 	case "left", "esc":
@@ -306,10 +318,10 @@ func (m *Model) filterBar() *components.FilterBar {
 	return m.table.FilterBar()
 }
 
-// InEditMode tells the router the confirmation of a deletion, the choice of `Y`, the creation form or the filter has the keyboard (app.FormView): a letter
-// is text there, and ? and q are not keys of the router.
+// InEditMode tells the router the confirmation of a deletion, the choice of `Y` or `K`, the creation form or the
+// filter has the keyboard (app.FormView): a letter is text there, and ? and q are not keys of the router.
 func (m Model) InEditMode() bool {
-	return m.deleteModal != nil || m.copyChoice != nil || m.form != nil || m.filterBar().InEditMode()
+	return m.deleteModal != nil || m.copyChoice != nil || m.powerChoice != nil || m.form != nil || m.filterBar().InEditMode()
 }
 
 // resize lays both tables out, the nodes' too while they are closed, so opening a cluster never shows
@@ -324,6 +336,9 @@ func (m *Model) resize(width, height int) {
 	}
 	if m.copyChoice != nil && m.copyTarget != nil {
 		m.resizeCopyChoice()
+	}
+	if m.powerChoice != nil && m.powerTarget != nil {
+		m.resizePowerChoice()
 	}
 	if m.form != nil {
 		m.form.resize(width, height)

@@ -426,7 +426,7 @@ state), the log line being `ERROR [ui/clusters] list: <cluster.LogText(err)>`, n
 
 **The keys** (`availability`, one computation read by `GetShortcuts` and `handleKeyMsg`, Rule 130; the code spells `keymap.New`, `keymap.Delete`,
 `keymap.Copy`). `N`: `cluster.CreateAvailability(prereq, engineDown.Text())`, and while nothing blocks, greyed with
-`ReasonCreateNotOffered` (since OC-63a2 `N` opens the creation form instead, see "Creating a cluster: the form"; `ReasonCreateNotOffered` stays for a backend that does not offer `create`); before the router has answered with a backend, `N` says `reasonDetecting` (`The cluster tool is still being detected`), since the form will need the capabilities of that answer. `D` has its own computation since OC-65b, `deleteAvailability` ("Deleting a cluster: the gesture", below). `Y` has its own computation, `copyAvailability` (OC-66, below). A refusal is
+`ReasonCreateNotOffered` (since OC-63a2 `N` opens the creation form instead, see "Creating a cluster: the form"; `ReasonCreateNotOffered` stays for a backend that does not offer `create`); before the router has answered with a backend, `N` says `reasonDetecting` (`The cluster tool is still being detected`), since the form will need the capabilities of that answer. `D` has its own computation since OC-65b, `deleteAvailability` ("Deleting a cluster: the gesture", below). `Y` has its own computation, `copyAvailability` (OC-66, below), and `K` its own, `powerAvailability` (OC-70, "The gesture", below). A refusal is
 the reason at level Warn and starts nothing. `.` sorts, `/` filters, `ctrl+r` refreshes, `esc` says nothing at this level.
 
 **Tests.** `internal/ui/clusters` (the view on hand-made rows and on a `clustertest.Fake`), `internal/app/clusters_view_test.go` (through the router, with
@@ -824,7 +824,7 @@ context (`This cluster is still being created — wait for the creation to end`)
 origin `other` or unknown (a cluster DevDesk did not create may be deleted after the confirmation; not knowing is not a no), a stopped or `partial` cluster (it is offered like a
 complete one), another cluster's operation (the lane makes the deletion wait), a read in flight or an unread failure. A refusal says its reason at Warn and opens nothing.
 
-**The target is frozen** when the modal opens (`deleteTarget{ref, origin, nodes, kubeconfig, generation}`): a list that arrives, a cursor that moves or a row that disappears change nothing of what
+**The target is frozen** when the modal opens (`deleteTarget{ref, origin, nodes, kubeconfig, generation, state, stopsHere, stoppable}`): a list that arrives, a cursor that moves or a row that disappears change nothing of what
 is deleted. The name typed is compared with `ref.String()` byte for byte (no trim, no case fold) and the answer is taken only while the confirmation is open: `handleDeleteConfirmed`
 drops a `TypedConfirmModalYesMsg` with no confirmation open, from another opening, with an empty `Typed` or with another name than the frozen one (the confirmation stays open in the last two cases). Each opening takes a number from `deleteGeneration`, a counter of the **package** (never 0, moved only in Update by `nextDeleteGeneration`, like `checksSeq`: a view the router builds again restarts nothing), the modal carries it (`SetGeneration`) and its Yes repeats it, so a Yes in flight from a confirmation that was cancelled cannot answer one opened afterwards on a cluster of the same name; it then
 closes the modal, **reads the availability again on the frozen target** (R7: a creation of the same name that started meanwhile, prerequisites that now block, a backend that went away,
@@ -837,8 +837,8 @@ and at every `tea.WindowSizeMsg`; `lipgloss.Place` with the background style). W
 field), the footer is two lines (`GetFooterHeight` 2, `RenderFooter` the blank line and the message, no breadcrumb and no filter bar; the router lays the view out again when the footer height changes) and the header is
 `enter` (Continue, greyed until the name matches / Delete / Cancel by the focus), `esc` Cancel, `←→` Choose (greyed in the field): the same three keys at every stop, `↑↓` not listed (Rule 138). Its text, in
 reading order (`deleteConfirm`, a pure function of the target): the title `Delete cluster 'dev'?` (the one carrier of the name, folded, never cut), what is destroyed (`Its 3 nodes, the workloads they run and their data are
-destroyed.`, `Its node, ...`, `The workloads it runs and their data are destroyed.` for 0), for an origin `other` `This cluster was not created by DevDesk — check that it is yours.`, for an origin the list could not read (the dash) `DevDesk could not tell who created this cluster — check that it is yours.` (a paragraph of its own, in the same position, `msgOriginUnknown`; a cluster DevDesk created says nothing more), criterion 1 word for word
-(`Stopping a cluster is not available yet: deleting it is the only way to free its resources.`), then the kubeconfigs: `~/.kube/devdesk-dev.yaml is deleted too. ~/.kube/config is not changed.` for DevDesk,
+destroyed.`, `Its node, ...`, `The workloads it runs and their data are destroyed.` for 0), for an origin `other` `This cluster was not created by DevDesk — check that it is yours.`, for an origin the list could not read (the dash) `DevDesk could not tell who created this cluster — check that it is yours.` (a paragraph of its own, in the same position, `msgOriginUnknown`; a cluster DevDesk created says nothing more), what is true about stopping (`stopParagraph`: the sentence `Stopping a cluster is not available yet: deleting it is the only way to free its resources.` word for word while the backend cannot stop,
+`To keep it and free its resources, cancel and stop it with K instead.` or `DevDesk cannot stop it: deleting it is the only way to free its resources.` once it can, nothing for a stopped cluster; see "The gesture" of OC-70, below), then the kubeconfigs: `~/.kube/devdesk-dev.yaml is deleted too. ~/.kube/config is not changed.` for DevDesk,
 `~/.kube/devdesk-dev.yaml, if any, is deleted too. ...` when the origin is unknown, `Its kubeconfig, if any, is deleted too. ...` when the home cannot be read, and for `other` `~/.kube/config is not changed: any entry of this cluster in it stays.`
 The two first have a short form (`Its kubeconfig is deleted too. ...`) the reduction uses at step 3. The path shown is computed when the modal opens from `userHomeDir()` and `cluster.KubeconfigPath`, folded under `~` with `theme.FoldHomeAt(home, path)` against **that same home** (not `theme.FoldHome`, which reads the environment's: with a seam or a home that differs the path would stay whole or fold to something else),
 for display only (R8): `runDeletionCmd` computes its own again. The field is `Cluster name`, the buttons `Delete` and `Cancel`, the notes `Press enter to delete the cluster — this cannot be undone` and `Nothing will be deleted`.
@@ -1278,7 +1278,7 @@ The backend half. A stop and a start keep the cluster, its data, its kubeconfig 
   (both operations declared, at least one node, within the limit); `ClassUnsupportedCluster`; the sentences of "Error classes";
   `ReasonStopNotOffered` (`Stopping a cluster is not available yet`) and `PowerAvailability(p, engineDown)`, the part of the stop and start
   key that does not depend on the row, with the order and the contract of `DeleteAvailability` (what blocks, the engine, then a backend that does
-  not declare BOTH `OpStop` and `OpStart`; `nil` is available). No view reads `PowerAvailability` yet; `startPower` reads `ReasonStopNotOffered`.
+  not declare BOTH `OpStop` and `OpStart`; `nil` is available). `powerAvailabilityFor` reads it ("The gesture", below), and `startPower` reads `ReasonStopNotOffered`.
 - **`Backend.Stop` and `Backend.Start` (`internal/kind/power.go`) call the engine, never the cluster tool.** They do not look for the tool
   (it may be absent from `PATH`), start none, open, read or create no file and make no directory (`~/.kube` included): the dedicated kubeconfig is
   never touched (`TestStopAndStartNeverTouchTheKubeconfig` puts a FIFO at its path). The nodes are read as `List` reads them (one `ps`, one grouped
@@ -1320,8 +1320,8 @@ The backend half. A stop and a start keep the cluster, its data, its kubeconfig 
 
 ### The machinery (OC-70, DEVDESK-888)
 
-What runs a stop or a start once something asks for one. No key reaches it yet: the key, its modal and the help of `:clusters` come in a later change,
-and until then nothing in the application builds the value that starts a run.
+What runs a stop or a start once something asks for one. The only thing that asks is the pick of the choice `K` opens ("The gesture", below): it builds
+the value that starts a run.
 
 - **Two run kinds.** `jobs.KindStop` (`stop`, verb `Stopping`) and `jobs.KindStart` (`start`, verb `Starting`) are the last two values of `jobs.Kinds()`,
   after `provision`. The values are read by the MCP field `kind` and by `:jobs`, so they cannot change. Neither is cancellable once started
@@ -1355,7 +1355,8 @@ and until then nothing in the application builds the value that starts a run.
   the search reads the same word, so a `ctrl+r` during the wait for the API server does not say `running` before the API answers. A run that only waits
   leaves the state of the containers, and the footer says `Waiting to stop cluster 'dev' — another cluster operation runs first`. The footer line of a run
   that goes on is `Stopping cluster 'dev' — 4s` or `Starting cluster 'dev' — 9s` (`operationWords`, `operationLine`, the same line and ` · N more waiting`
-  as a creation or a deletion; `clusterKinds` gained the two kinds), and a failure of either is said again by `failureLine` until it is seen.
+  as a creation or a deletion, with the same ` · runs in the background, see :jobs` after the duration: a stop or a start that has started cannot be stopped, so
+  that hint is the only pointer to `:jobs`; `clusterKinds` gained the two kinds), and a failure of either is said again by `failureLine` until it is seen.
 - **The outcome.** `handlePowerDone` frees the name, says nothing for a cancellation or another context, and otherwise says Info `Stopped cluster
   'dev'` or `Started cluster 'dev'` (`FooterMessage.Succeeded`) or Error `Failed to stop cluster 'dev' — <fixed sentence>` (the cause in the log through
   `cluster.LogText`), then reads the list again at once so the row shows what the containers say, and again 30 s later after a `ClassTimeout` only
@@ -1377,7 +1378,55 @@ and until then nothing in the application builds the value that starts a run.
   calls nothing, that the lane is held until the call returns, and that `Transition().Cancel` of a started run is nil. No `t.Parallel` (lane, seams,
   registry).
 
-The key, the modal that confirms a choice, the guard on the confirmed value and the help are not built yet.
+### The gesture (OC-70, DEVDESK-888)
+
+`K` on a cluster of `:clusters` (`keymap.Kill`, `internal/ui/clusters/power.go`) opens ONE choice (`components.ChoiceModal`, not `Safe()`: `Cancel` has the
+focus and is last, the buttons and the frame are the modal's danger colours, the label carries the meaning) whose buttons follow the state of the cluster and what the backend can
+stop. Picking `Stop cluster` or `Start cluster` IS the confirmation (a stop and a start are reversible and Cancel was the default): no second modal, one queued run
+(`startPower`). `Delete cluster` deletes nothing: it opens the confirmation of `D`, which asks for the name again (OC-65b).
+
+- **One availability (Rule 130).** `powerAvailability` / `powerAvailabilityFor(ref)` (`availability.go`), read by the header (`GetShortcuts`: `K Stop or start`, after `D`, before `Y`), by the
+  key and, again on the frozen cluster, by the pick. Reasons in order: inside a cluster (`reasonGoBack`), no row (`reasonNoCluster`), a name the rule refuses
+  (`reasonPowerUnsafeName`, `DevDesk cannot act on a cluster with this name`: `K` is greyed and no choice opens), `cluster.PowerAvailability(prereq, engine sentence)` (what blocks, the engine,
+  `ReasonStopNotOffered`), then `nameHeld(name)`, which `deleteAvailabilityFor` shares: no backend yet (`reasonDetecting`), a creation of the name being cancelled, created, then its deletion, stop and start (every
+  context: the cluster lives on the engine). A cluster that cannot be stopped (several nodes, a paused node) does **not** grey `K`: the choice opens with `Delete cluster` alone and says why.
+  Another cluster's operation greys nothing (the lane makes this one wait). `D` gained `reasonBeingStopped` and `reasonBeingStarted` in the machinery; both keys say the same words for the same name.
+- **The buttons, by state** (`newPowerTarget`, a pure function of the row and `Capabilities`): `running` and stoppable: `Stop cluster`; `stopped` and stoppable: `Start cluster`; `partial` and
+  stoppable: `Start cluster` then `Stop cluster`; each followed by `Delete cluster`, offered wherever `D` is lit (`deleteAvailabilityFor`). Stoppable is `Model.canPower` = `Capabilities.CanStopStart(nodes)` and no
+  node paused: the limit is read from `PowerMaxNodes`, never a 1 written in the view. With the limit at 1 a `partial` cluster has either several nodes or none (a cluster listed with no node reads `partial`), so today it offers `Delete cluster` alone; the
+  three-button case runs against a fake that declares a higher limit.
+- **The text** (a title of one line, then a message of lines in order of priority; no text names the cluster tool, G10). Title: `Cluster 'dev' — running`, `— stopped`, `— partial, 2 of 3 nodes running` (name through
+  `components.Printable`, cut at `copiedNameCells`). Lines: running, `Stop keeps the cluster and its data; its workloads stop until started.` then `It frees the CPU and memory its nodes use.`; stopped,
+  `Start brings its node back and waits until its API server answers.` then `Its pods can take a minute or two to be ready.`; stoppable `partial`, `Start brings the stopped nodes back; Stop stops the running ones.`;
+  no node, `This cluster has no node.` (`reasonNoNodes`; the title then says `partial` with no count); several nodes, `cluster.MsgPowerSeveralNodes` and a full stop; a paused node, `A paused node blocks stop and start — resume it from :containers.`. An origin `other` or unknown adds a line in second place
+  (`This cluster was not created by DevDesk — check that it is yours.`, `DevDesk cannot tell who created this cluster — check it is yours.`); a cluster of DevDesk's says nothing of its origin. Nothing promises
+  what was not measured (no line tells to start the nodes of a cluster of several nodes by hand).
+- **Fits 80x24.** The router gives the view 78 x 12 and a `ChoiceModal` is `N + 10` lines high, so the message keeps as many lines as `lipgloss.Height` allows: `newPowerChoice` drops the last line while the frame is
+  too high, down to one, so the effect or the reason is always whole; the focus survives a resize (`resizePowerChoice`, `ChoiceModal.SetFocus`).
+- **The header while it is open** is a mode: `enter` says what the focus does (`Stop cluster`, `Start cluster`, `Continue` on `Delete cluster`, `Cancel`), `esc Cancel`, `←→ Choose`; `InEditMode()` is
+  true (no letter reaches the router, none answers the choice, Rule 135), the footer is two lines, and `viewEnteredMsg` closes it.
+- **The target is frozen** when it opens (`powerTarget{row, title, buttons, lines, generation}`): a list that arrives, a cursor that moves or a registry that changes cannot change what is stopped. The answer is
+  numbered like the confirmation of a deletion: each opening takes a number from `powerGeneration` (a counter of the package, never 0, moved in Update), `toPowerChoice` wraps the choice's own answer in
+  `clusterPowerPickedMsg{generation, label}` or `clusterPowerCancelledMsg{generation}`, and an answer with no choice open or from another opening does nothing.
+- **The pick** (`handlePowerPicked`, the one place that builds a `confirmedPower`: guard G14b, `network.md`): the answer must carry the number of the open choice and name a button it offered; the choice closes;
+  `Delete cluster` goes to `continueToDeletion` (the availability of `D` on the frozen cluster, then the same comparison, then `openDeleteConfirmation` on a target frozen from the same row); a stop or a
+  start reads `powerAvailabilityFor` again (whatever stands in the way now is said at Warn and nothing starts), then compares the frozen row with the one of the same name in the last list
+  (`listedAsDescribed`: same origin, same number of nodes, same state, same paused or not, and the same set of `Node.ContainerID`): a row that is gone or different says `Cluster 'dev' changed — open the choice again`
+  at Warn and starts nothing, for `Delete cluster` too (so the confirmation never opens on a stale origin). A stop or a start also needs the backend of the opening (`powerTarget.backend`) to be still the one in
+  `Model.backend` and `canPower` to hold on the row as listed now, with the capabilities in force now (a new answer of the router that lowers `PowerMaxNodes`, or brings another backend, refuses it with the same
+  sentence); only then does it reach `startPower(confirmedPower{backend, name, op})`. **Written limit:** a cluster deleted and created again under the same name, with the same origin, state, node count and
+  the same container identifiers, cannot be told apart by what the list holds; a new cluster has new containers, so this needs the engine to reuse an identifier, and the last list is the only evidence the view has
+  (`ctrl+r` reads it again). The pick posts no message: the footer line is `operationLine` (`Stopping cluster 'dev' — 4s`), then the bilan of the machinery.
+- **What the confirmation of `D` says about stopping** (`stopParagraph`, a function of what `deleteTarget` froze: `state`, `stopsHere` (the backend declares `OpStop`), `stoppable`): a stopped cluster, nothing;
+  a backend that cannot stop, `Stopping a cluster is not available yet: deleting it is the only way to free its resources.` (word for word, as before); one that can and can stop this cluster,
+  `To keep it and free its resources, cancel and stop it with K instead.` (K is not a key of the confirmation, where every letter is text, hence "cancel and"); one that can but cannot stop this one (several
+  nodes, a paused node), `DevDesk cannot stop it: deleting it is the only way to free its resources.`. Each has a short form for the height of 80x24. `stillListedAs` does not compare the state: a cluster
+  stopped meanwhile is still the cluster to delete, and the sentence that is then out of date has no effect.
+- **Help (Rule 114).** The binding of `K`, the section `Stopping and starting a cluster` (what is kept, the one-node limit, `partial`, `:containers`, `:jobs`) and a sentence in `Deleting a cluster`;
+  `help_keys_test.go` tries the keys of the section inside the open choice. The user page is `docs-site/docs/reference/clusters.md` ("Stopping and starting a cluster").
+- **Tests.** `gestureBase(t, max, rows...)` builds a model on a `clustertest.Stopping` that declares the limit; `kOpens`, `pick`, `buttonsOf` and `actionsOf` read the screen, `registrationIn` finds the run;
+  `nothingRan` asserts the backend was asked nothing (the pick registers a run and no more: Update does no I/O, Rule 110). The canary test `canary_power_test.go` walks the whole gesture with a kubeconfig that holds a
+  canary and asserts it is on no surface and that the file did not move. The router tests are `internal/app/cluster_power_gesture_test.go`. No `t.Parallel`.
 
 ## The node recognizer (OC-86a, DEVDESK-973)
 
@@ -1403,4 +1452,4 @@ protected too (accepted, `docs/backlog.md` D200). OC-72 (rename, deferred) will 
 
 OC-76a (streamed reading of stderr: the `progress` callback of `Create` is never called until then, `stepsIn` is ready) (OC-64b, the verification of the compensation, is done),
 OC-60c (native file), the recording of the `system/info-cluster-host` contract (it waits for the lab owner) and a measurement of the rootless states on a machine that has them (OC-61b1 shipped without them: the ports are OC-61b2 and the memory OC-61b3, done), OC-63
-to OC-66 (create, cancel, delete), OC-70 (the key, the modal, the run kinds and the lane: the backend is done, see "Stopping and starting a cluster"), OC-86c (the contract and fixtures of the node label; OC-86a, the reading, and OC-86b, the protection, are done: see "The node recognizer").
+to OC-66 (create, cancel, delete), OC-70 (done: the backend, the machinery and the gesture, see "Stopping and starting a cluster"), OC-86c (the contract and fixtures of the node label; OC-86a, the reading, and OC-86b, the protection, are done: see "The node recognizer").
