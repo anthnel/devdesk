@@ -1,0 +1,18 @@
+# tool: kind
+# version: 0.32.0
+# mode: rootful
+# provider: docker 28.5.2
+# recorded: 2026-12-04
+# scenario: the version of the cluster tool
+# redacted: none
+# recorded-by: cluster-contract:record
+# argv: ["version"]
+# exit: 0
+# stdout: 34 bytes, text
+# stderr: 0 bytes, text
+
+--- stdout
+kind v0.32.0 go1.26.3 linux/amd64
+
+--- stderr
+

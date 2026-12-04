@@ -1,0 +1,18 @@
+# tool: kind
+# version: 0.33.0
+# mode: rootless
+# provider: podman 6.2.1
+# recorded: 2026-12-04
+# scenario: the version of the cluster tool
+# redacted: none
+# recorded-by: cluster-contract:record
+# argv: ["version"]
+# exit: 0
+# stdout: 34 bytes, text
+# stderr: 0 bytes, text
+
+--- stdout
+kind v0.33.0 go1.26.7 linux/amd64
+
+--- stderr
+

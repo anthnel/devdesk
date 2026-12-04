@@ -1,0 +1,20 @@
+# tool: kind
+# version: 0.32.0
+# mode: rootless
+# provider: podman 5.8.11
+# recorded: 2026-12-04
+# scenario: the list when only the node sentinel exists
+# redacted: run
+# recorded-by: cluster-contract:record
+# argv: ["get","clusters"]
+# exit: 0
+# stdout: 25 bytes, text
+# stderr: 85 bytes, text
+
+--- stdout
+ddc-sentinel-fixture-run
+
+--- stderr
+using podman due to KIND_EXPERIMENTAL_PROVIDER
+enabling experimental podman provider
+

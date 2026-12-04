@@ -553,11 +553,45 @@ func (c *clusterContract) context(d time.Duration) (context.Context, context.Can
 	return context.WithTimeout(context.Background(), d)
 }
 
-// redaction is what the recorder replaces in an exchange; a creation also gets its durations and its closing
-// line fixed, since they move with the clock.
-func (c *clusterContract) redaction(verb string) enginefixture.Redaction {
-	return enginefixture.Redaction{RunID: c.s.RunID, Home: c.home, FixedGoDurations: verb == "create", FixedClosingLine: verb == "create"}
+// redaction is what the recorder replaces in an exchange of a scenario; see clusterRedaction.
+func (c *clusterContract) redaction(scenario, verb string) enginefixture.Redaction {
+	return clusterRedaction(c.s.RunID, c.home, c.b.Capabilities(), c.toolVersion, scenario, verb)
 }
+
+// failingScenarioIDs is how many ids nobody owns the output of a refused creation may hold: the container the
+// refused `run` made (the tool prints its id as the output of the command, then deletes the container) and the
+// endpoint docker names in its refusal of a port. Both are new at every run, so they are replaced by placeholders
+// in the order they appear; a third one is refused. A refusal that names fewer (Podman's rootlessport error) is fine.
+const failingScenarioIDs = 2
+
+// clusterRedaction is what the recorder replaces in an exchange the tool made: the run, the home, and for a
+// creation its durations and its closing line, which move with the clock, and the host port the tool picks for the
+// API server (it prints it in the command of a node that failed to start). The ids that may stay in the record are
+// the public ones and nothing else:
+//   - for a creation, the digest of the node image of the line under test (the node images the backend declares,
+//     the table the default profile reads): it is in the configuration the tool reads on stdin and in the command
+//     it prints when a node fails to start. Never a container of the run or of the sentinel: those are announced as
+//     roles, or refused.
+//   - for the scenario that is about a refused creation, up to failingScenarioIDs ids nobody owns (see above),
+//     replaced by placeholders.
+//
+// Any other word of 64 hexadecimal characters is refused by the recorder.
+func clusterRedaction(runID, home string, caps cluster.Capabilities, toolVersion, scenario, verb string) enginefixture.Redaction {
+	r := enginefixture.Redaction{RunID: runID, Home: home, FixedGoDurations: verb == "create", FixedClosingLine: verb == "create", FixedAPIPort: verb == "create"}
+	if verb != "create" {
+		return r
+	}
+	if _, digest, ok := strings.Cut(caps.NodeImages[toolVersion], "@sha256:"); ok && nodeImageDigest.MatchString(digest) {
+		r.Public = []string{digest}
+	}
+	if scenario == "create-port-taken" {
+		r.Anonymous = failingScenarioIDs
+	}
+	return r
+}
+
+// nodeImageDigest is the 64 lower-case hexadecimal digits of a pinned digest.
+var nodeImageDigest = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // pick is the one run of verb among the exchanges a call made; any other number fails the test.
 func (c *clusterContract) pick(verb string, since []clusterExchange) enginefixture.Exchange {
@@ -579,10 +613,10 @@ func (c *clusterContract) pick(verb string, since []clusterExchange) enginefixtu
 func (c *clusterContract) keep(scenario, text, verb string, cmp enginecontract.Comparer, ex enginefixture.Exchange) {
 	c.t.Helper()
 	if c.s.Mode == enginecontract.Record {
-		c.s.RecordCluster(c.t, c.toolVersion, contractCampaign, scenario, text, ex, c.redaction(verb))
+		c.s.RecordCluster(c.t, c.toolVersion, contractCampaign, scenario, text, ex, c.redaction(scenario, verb))
 		return
 	}
-	c.s.VerifyCluster(c.t, c.toolVersion, contractCampaign, scenario, ex, c.redaction(verb), cmp)
+	c.s.VerifyCluster(c.t, c.toolVersion, contractCampaign, scenario, ex, c.redaction(scenario, verb), cmp)
 }
 
 // exchange runs call, takes the run of verb it made and keeps it (see keep) under the scenario.

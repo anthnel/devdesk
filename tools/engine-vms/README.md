@@ -191,18 +191,21 @@ hold: do not export `DEVDESK_ENGINE_CONTRACT`, the gate applies first on your ma
 
 - **The engine.** Without `--engine` the script passes the line on Docker (rootful), then on rootless Podman, one VM after the other, and the
   exit code is the last failure. With `--engine` only that VM. Rootful Podman is refused (never measured with the tool), and `--mode` needs `--engine`.
-- **How long.** Count about 4 to 6 minutes per engine for a verify (restore of the snapshot, the build, the two pulls, one real cluster: 70 to 130 s to
-  create, 0.9 to 12.7 s to delete, then the refused creation), so 8 to 12 minutes for both engines; a creation retried after the one slow-VM failure (up to one creation in eight failed on the VMs) adds its
-  own 2 minutes. The test binary of this suite is given 60 minutes (30 for the engine suite). Estimates, not measured. A recording is the same plus the import.
+- **How long.** Measured on 2026-12-04 on VMs of 2 vCPU and 3 GiB (`docs/measurements/2026-12-04-cluster-contract-durations.md`): the creation of the one
+  real cluster takes 102 to 227 s (the node image is already pulled), its deletion 3 to 4 s on Docker and 12 to 13 s on Podman, the whole lifecycle 105 to 240 s,
+  the rest of a verify (restore of the snapshot, build, pulls) was not timed, so 4 to 6 minutes per engine is still an estimate. About
+  half of the passes needed a second attempt of the creation (the kubeadm signature), which adds the time of the failed attempt. The test binary of this suite is given 60 minutes (30 for the engine suite). A recording is the same plus the import.
 - **The node image is downloaded at every pass.** After the reset the script pulls, by digest and by its qualified name (`docker.io/<image>`), the node image of the line (`KIND_N_NODE` or
   `KIND_N1_NODE` of `versions.env`, about 1 GB) as well as `CONTRACT_IMAGE`: the snapshot is clean, so nothing is cached, and the contracts never
   pull. Expect that download on every run and every engine.
 - **The node sentinel.** Next to the label-less sentinel of the engine suite, the script starts `ddc-nodesentinel-<run>`, a container that carries the
   labels the tool puts on a node of a cluster named `ddc-sentinel-<run>`, after running the empty-list contract alone and first. The contracts must
   list it and never touch it; the script checks it is still running afterwards and removes it by id.
-- **Not confirmed on the VMs yet** (H1 to H5): that `kind version` answers the version of the line, that `get clusters` says nothing and exits 0 when
-  there is no cluster, that a successful creation ends with a `✓ Waiting` step line, and the class of a creation whose host port is held (port
-  **18081** on 127.0.0.1, so a VM that listens there skips that contract), and H5, that a deletion leaves the volumes of the engine as they were (asserted on Docker only; on Podman the difference is logged). The first run is the confirmation. No fixture of the cluster tool is versioned yet.
+- **Confirmed by the recording of 2026-12-04**: that `kind version` answers the version of the line, that `get clusters` says nothing on stdout and exits 0
+  when there is no cluster, and the class of a creation whose host port is held (port **18081** on 127.0.0.1, so a VM that listens there skips that
+  contract). **Not confirmed**: the order of the names `get clusters` prints, the size of the kubeconfig a creation writes, the real wait behind the
+  `✓ Waiting` and `Ready after` lines, and that a deletion leaves the volumes of the engine as they were (asserted on Docker only; on Podman the
+  difference is logged). The fixtures of the cluster tool are versioned and `go test` replays them.
 
 ## Threat model and limits
 

@@ -13,9 +13,10 @@ import (
 // names, and the two must be on the same line of tools/engine-vms/versions.env.
 
 // minClusterFixtures is how many cluster tool fixtures the embedded set must hold.
-// Nothing is recorded yet; the number goes up in the change that records them and
-// never down.
-const minClusterFixtures = 0
+// Four configurations (N and N-1 of the tool, each on the engine of its line) times
+// nine scenarios; the number goes up when a scenario or a configuration is recorded
+// and never down.
+const minClusterFixtures = 36
 
 func TestParseVersionsReadsTheClusterTool(t *testing.T) {
 	got, err := enginefixture.ParseVersions([]byte(goodVersions))

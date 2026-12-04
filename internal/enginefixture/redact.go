@@ -34,10 +34,12 @@ type Redaction struct {
 	// (normalize.go), for a scenario whose output carries the day of the recording and how long ago
 	// things happened. Off by default: nothing is fixed unless a scenario says so.
 	FixedTimestamps, FixedDurations bool
-	// FixedGoDurations and FixedClosingLine are the same for the cluster tool: every duration it
-	// printed the way Go does ("5m0s", "23s") becomes 0s, and the line it picks at random to end a
-	// creation is replaced by a fixed one, in stdout and stderr only (the argv and the stdin are the request).
-	FixedGoDurations, FixedClosingLine bool
+	// FixedGoDurations, FixedClosingLine and FixedAPIPort are the same for the cluster tool: every
+	// duration it printed the way Go does ("5m0s", "23s") becomes 0s, the line it picks at random to end
+	// a creation is replaced by a fixed one, and the host port it picks at random for the API server, in
+	// the `run` command it prints when a node fails to start, becomes 0, in stdout and stderr only (the
+	// argv and the stdin are the request).
+	FixedGoDurations, FixedClosingLine, FixedAPIPort bool
 }
 
 // PlaceholderID is the fixed id a role stands for in a fixture: 64 lower-case
@@ -69,9 +71,13 @@ func PlaceholderID(role string) string {
 //  9. with r.FixedClosingLine, the line the cluster tool ends a creation with, in stdout
 //     and stderr, by a fixed one (category "closing-line");
 //  10. with r.FixedGoDurations, each duration written as Go prints it, in stdout and
-//     stderr, by 0s (category "go-durations").
+//     stderr, by 0s (category "go-durations");
+//  11. with r.FixedAPIPort, the host port of the last --publish=<address>:<port>:6443/<protocol> option of
+//     each line of the command the tool prints (the API server's, which the tool gives last), in stdout
+//     and stderr, by 0 (category "api-port"); another published port is left, and so is a host port the
+//     stdin asks for.
 //
-// Steps 1 to 6 apply to the stdin too; steps 8 to 10 never touch the argv or the stdin.
+// Steps 1 to 6 apply to the stdin too; steps 8 to 11 never touch the argv or the stdin.
 //
 // The host and the user are replaced only when LocalIdentityTerms keeps them: a
 // name of two characters (dd, the lab user) or on the stop list (root) is not told
@@ -115,6 +121,10 @@ func Redact(ex Exchange, r Redaction) (Exchange, string) {
 	}
 	if r.FixedGoDurations {
 		fixStreams(&out, fixGoDurations, used, "go-durations")
+	}
+	if r.FixedAPIPort {
+		asked := requestedHostPorts(out.Stdin)
+		fixStreams(&out, func(text []byte) []byte { return fixAPIPort(text, asked) }, used, "api-port")
 	}
 
 	names := make([]string, 0, len(used))

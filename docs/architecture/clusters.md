@@ -486,7 +486,7 @@ are in `network.md` ("Guard G11"). No MCP tool creates a cluster; `jobs_list` an
    saved configuration (`reinitializeViews`) never keeps the lane. `Next()` of a zero value, or with no `release`, starts nothing; with no backend it
    gives the lane back.
 4. `runCreationCmd` does `defer release()`, computes the dedicated path (`os.UserHomeDir`, `cluster.KubeconfigPath`: never taken from a list), and
-   calls `Create` under `createContext(queue)` (`createTimeout` = 15 min, a hypothesis to revisit after OC-68; since OC-64 the context **derives from
+   calls `Create` under `createContext(queue)` (`createTimeout` = 15 min; the longest creation measured on the test VMs, 2 vCPU, took 227 s with the node image already pulled, `docs/measurements/2026-12-04-cluster-contract-durations.md`; since OC-64 the context **derives from
    the queue's**, so `K` in `:jobs` kills the tool: decision J5 of 63a1 is replaced, see "Cancelling a creation") with `Wait: cluster.DefaultWait` and no
    progress callback (OC-63c stays blocked on OC-76a). The lane is released in the same goroutine, whatever happens, after the compensation when there
    is one; a panic in the backend is recovered into a `ClassUnknown` failure (logged with its stack, redacted) so the lane and the item are never left
@@ -755,7 +755,8 @@ go-github. Its limits are in `network.md` ("Guard G12a"). No MCP tool deletes a 
 
 **Not cancellable once started.** `deleteContext()` is independent of the context of the queue, so a `K` of `:jobs` on a `running` deletion cuts nothing
 (`:jobs` greys it: `A delete cannot be stopped once it has started`, `jobs.KindDelete.Cancellable()` is false). It is bounded by `deleteTimeout`,
-2 minutes: a hypothesis (the measured deletions took 0.9 to 12.7 s, 18.8 s while a creation ran), to revisit with OC-68. At the deadline the tool is
+2 minutes: the deletions measured on the test VMs (2 vCPU, one node) took 3.0 to 4.0 s on Docker and 12.0 to 13.3 s on Podman, 18.8 s while a creation ran, so the limit is about 9 times the slowest
+standalone one (`docs/measurements/2026-12-04-cluster-contract-durations.md`; a cluster of several nodes was not measured). At the deadline the tool is
 killed by its context (guard G6) and the error is a `ClassTimeout` whose operation is `OpDelete`: `(*Error).UserMessage` says `MsgDeleteTimeout`
 (`Not fully deleted in time; delete it again`, which names no key because `:jobs` and the log read it too) instead of the sentence of a creation. The tool is idempotent, so deleting
 the cluster again finishes the job.
@@ -1184,11 +1185,11 @@ asked for confirms it. First that applies wins:
 |---|---|---|
 | exit 0 and a line holds `WARNING: Timed out waiting for Ready`, or a `✗ Waiting ...` step line | none | `ClassTimeout` (after `secureCreated`) |
 | exit 0 otherwise | none | success |
-| (name and port rows) only the lines up to and including the first `Command Output:` line are read (`toolLines`): what follows is the output of a node or a container, which another party writes | none | none |
+| (name and port rows) only the lines up to and including the first `Command Output:` line are read (`toolLines`), plus the one line after it when the `Command Output:` line holds nothing but a 64-hex identifier **and** that line starts with `docker: ` (Docker prints the identifier of the container `run --detach` created there, and its refusal on the next line, prefixed `docker: `; Podman prints no identifier there; a node that prints an identifier then a sentence of the tool or of the engine without that prefix is not the engine): what follows is the output of a node or a container, which another party writes | none | none |
 | the line is exactly `ERROR: failed to create cluster: node(s) already exist for a cluster with the name "<n>"` | `<n>` is the name asked for | `ClassNameTaken` |
 | a line (after `Command Output: `) starts `Cannot connect to the Docker daemon at ` or `Cannot connect to Podman.`, or an `ERROR:` line holds `executable file not found in $PATH` with `exec: "docker"` or `exec: "podman"` | none | `ClassEngineUnavailable`, nothing wrapped, so `MsgEngineUnavailable`; the cause is the engine's line, never the very long JSON line of the engine information |
 | a line starts `ERROR: failed to create cluster: failed to pull image "<ref>"` | the **repository** of `<ref>` (`cluster.ImageRepository`) is one a node asked for, or the default image for a node with none (or no node) | `ClassImagePull`; the image of the balancer is the tool's own and stays `ClassUnknown` |
-| Docker `Bind for <a>:<p> failed: port is already allocated`; Podman `rootlessport listen tcp\|tcp4 <a>:<p>: bind: address already in use` | `<p>` is one of the `HostPort` asked for | `ClassPortTaken` |
+| Docker `failed to bind host port <a>:<p>/<proto>: address already in use` (29.10.1) or `failed to bind host port for <a>:<p>:<node address>:<node port>/<proto>: address already in use` (28.5.2); Docker `Bind for <a>:<p> failed: port is already allocated` (older engines, Docker Desktop on Windows); Podman `rootlessport listen tcp\|tcp4 <a>:<p>: bind: address already in use` | `<p>`, the first port after the host address (never the node port), is one of the `HostPort` asked for (`portTakenMarkers`); the four texts of `docs/measurements/2026-12-04-cluster-port-taken.md` are in the dated table | `ClassPortTaken` |
 | a line starts `ERROR: failed to create cluster: failed to init node with kubeadm` **and** a line holds `error execution phase wait-control-plane` | none | `ClassTimeout`, cause the second line |
 | the first of those alone and a cut stderr | none | `ClassUnknown`, cause `stderr truncated: ...` |
 | a line holds `failed to ensure podman network` and a line `network already exists` (two creations racing for the shared network) | none | `ClassUnknown`, cause `shared network race: ...`, no new try: DevDesk cannot say who the other creator is |
@@ -1252,7 +1253,7 @@ so `List` needed no change (`TestListShowsTheLoadBalancerAndItsAPIPort`), and `O
   (it may hold the credentials of a cluster on the other engine, or of one deleted outside DevDesk); the sentence does not say why. The view of
   OC-63a has to say it better.
 - **A foreign node image can make the tool print a line of a class.** Only the lines before the first output of a node count for the name and
-  the port (`toolLines`: up to and including the first `Command Output:` line); the other markers are read on the whole stderr, and no action
+  the port (`toolLines`: up to and including the first `Command Output:` line, and the line after a bare identifier when it starts with `docker: `); the other markers are read on the whole stderr, and no action
   depends on the class (it picks a sentence and, for `NodesMayRemain`, a re-read of the list).
 - **Conditions for the callers (OC-63a, OC-63a2, OC-64).** The confirmation is the only barrier: no path, the MCP server included, may call
   `Create` without it. One creation at a time per name. `Delete` is offered only for a name that is listed on the current engine. After a cancel,
@@ -1460,8 +1461,8 @@ reaches them. The one real cluster of the lifecycle is created through `Backend.
 cluster of the story is the node sentinel `contract.sh` starts, a container that carries the labels of a node and is not ours: `List` must show it,
 the cleanup must leave it alone, the run fails if it is gone. The home of a contract is a temporary directory, so no dedicated kubeconfig reaches the
 real one. Fixtures of the campaign `cluster-tool` (`<scenario>--kind-<version>-<provider>-<provider version>-<mode>.cli`) are recorded with
-`mise run cluster-contract:record`; none is versioned yet, so `VerifyCluster` logs when it finds none (`enginecontract.ClusterRequireFixtures` is
-false). The unconfirmed hypotheses H1 to H5 (the answer of `version`, the empty list, the `✓ Waiting` line, the refusal of a taken port, the volumes a deletion leaves on Podman: asserted on Docker only) are listed in
+`mise run cluster-contract:record`; they are versioned (36 files: four configurations, nine scenarios, recorded on 2026-12-04), so `VerifyCluster` fails when it finds none (`enginecontract.ClusterRequireFixtures` is
+true), and `go test` replays them through the code of `internal/kind` (`recorded_replay_test.go`: `tool-version` through `Detect`, the three lists through `List`, `create-name-taken` and `create-port-taken` through `Create` and `classifyCreate`, `create-one-node` through `Create` with the tool stubbed to write its file, the two deletions through `Delete`; the argv and the configuration sent are compared with the recorded ones, the engine half of a list is written by hand because the campaign records no engine exchange). The unconfirmed hypotheses H1 to H5 (the answer of `version`, the empty list, the `✓ Waiting` line, the refusal of a taken port, the volumes a deletion leaves on Podman: asserted on Docker only) are listed in
 `docs/architecture/network.md`, "The cluster tool contract". `internal/kind` stays outside G10 and G2, G3, G4 and G6 read non-test files only: a contract
 file spells no argument of the tool.
 
