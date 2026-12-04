@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01AhQRYCssBpxpVT3VJwowtD",
+  "agent_id": "aab9c8447a3a1424f",
+  "subagent_type": "dev-team:devops",
+  "task_description": "Cleanup 86b worktree",
+  "token_usage": {
+    "input_tokens": 6,
+    "cache_creation_tokens": 96045,
+    "cache_read_tokens": 182061,
+    "output_tokens": 524,
+    "api_call_count": 3
+  },
+  "started_at": "2026-12-04T07:03:38.465888252+01:00",
+  "completed_at": "2026-12-04T07:03:53.189993432+01:00"
+}

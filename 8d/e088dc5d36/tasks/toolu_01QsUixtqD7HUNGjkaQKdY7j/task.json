@@ -1,0 +1,37 @@
+{
+  "tool_use_id": "toolu_01QsUixtqD7HUNGjkaQKdY7j",
+  "agent_id": "a92f0439fafd3b910",
+  "subagent_type": "web-fetch",
+  "task_description": "Check client-go default filename rule",
+  "files": [
+    "docs-site/docs/reference/clusters.md",
+    "docs/architecture/clusters.md",
+    "docs/architecture/configuration.md",
+    "docs/backlog.md",
+    "internal/app/cluster_export_test.go",
+    "internal/ui/clusters/canary_kubeconfig_test.go",
+    "internal/ui/clusters/canary_origin_test.go",
+    "internal/ui/clusters/export.go",
+    "internal/ui/clusters/export_help_test.go",
+    "internal/ui/clusters/export_helpers_test.go",
+    "internal/ui/clusters/export_test.go",
+    "internal/ui/clusters/export_unix_test.go",
+    "internal/ui/clusters/help.go",
+    "internal/ui/clusters/help_keys_test.go",
+    "internal/ui/clusters/model.go",
+    "internal/ui/clusters/nodes_help_test.go",
+    "internal/ui/clusters/update.go",
+    "internal/ui/clusters/view.go",
+    "internal/ui/components/choice_modal.go",
+    "internal/ui/components/choice_modal_test.go"
+  ],
+  "token_usage": {
+    "input_tokens": 4,
+    "cache_creation_tokens": 17072,
+    "cache_read_tokens": 4972,
+    "output_tokens": 1559,
+    "api_call_count": 2
+  },
+  "started_at": "2026-12-04T08:37:54.107521784+01:00",
+  "completed_at": "2026-12-04T08:37:54.10828849+01:00"
+}

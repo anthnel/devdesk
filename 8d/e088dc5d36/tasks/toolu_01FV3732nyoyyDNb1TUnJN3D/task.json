@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01FV3732nyoyyDNb1TUnJN3D",
+  "agent_id": "af41638f9389b7645",
+  "subagent_type": "dev-team:architect",
+  "task_description": "Plan OC-70 stop and start a cluster",
+  "token_usage": {
+    "input_tokens": 124,
+    "cache_creation_tokens": 371052,
+    "cache_read_tokens": 11975652,
+    "output_tokens": 72098,
+    "api_call_count": 58
+  },
+  "started_at": "2026-12-04T07:04:20.159688534+01:00",
+  "completed_at": "2026-12-04T07:16:08.173757834+01:00"
+}

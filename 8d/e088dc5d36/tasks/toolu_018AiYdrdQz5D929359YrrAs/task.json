@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_018AiYdrdQz5D929359YrrAs",
+  "agent_id": "a8cc218aadec28826",
+  "subagent_type": "dev-team:devops",
+  "task_description": "Open PR for OC-86 PR B",
+  "token_usage": {
+    "input_tokens": 12,
+    "cache_creation_tokens": 95773,
+    "cache_read_tokens": 462879,
+    "output_tokens": 2146,
+    "api_call_count": 6
+  },
+  "started_at": "2026-12-04T06:50:47.775157911+01:00",
+  "completed_at": "2026-12-04T06:51:50.929758711+01:00"
+}
