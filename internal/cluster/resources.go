@@ -28,7 +28,22 @@ type HostFacts struct {
 	Engine   string
 	CPUs     int
 	MemTotal int64
+	// Rootless, Cgroup and Controllers are Podman's (OC-61b1): whether the engine runs without root, the cgroup
+	// version it sees (1 or 2, 0 unknown) and the controllers it may use (nil unknown, an empty list is a list
+	// that was read and holds nothing). Docker leaves them unknown.
+	Rootless    Known
+	Cgroup      int
+	Controllers []string
 }
+
+// Known is a yes or no that may not have been read: the zero value is "not read", never "no".
+type Known int
+
+const (
+	KnownUnknown Known = iota
+	KnownYes
+	KnownNo
+)
 
 // memoryShort reports whether the engine's memory, less its own baseline, the clusters already
 // there (running or about to be) and the new one, leaves less than MemoryFloor. A memory that is not

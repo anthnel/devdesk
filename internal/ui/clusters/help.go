@@ -1,6 +1,8 @@
 package clusters
 
 import (
+	"strings"
+
 	"github.com/anthnel/devdesk/internal/cluster"
 	"github.com/anthnel/devdesk/internal/ui/help"
 	"github.com/anthnel/devdesk/internal/ui/indicator"
@@ -89,6 +91,7 @@ func (m Model) GetHelpContent() help.Content {
 					"A deletion waits for any other cluster operation, then cannot be stopped: follow it in :jobs. The list is read again when it ends. " +
 					"If the footer says \"" + cluster.MsgDeleteTimeout + "\", the cluster may be half deleted: press D on the row that is left and confirm again, which finishes it.",
 			},
+			{Title: rootlessTitle, Body: m.rootlessHelp()},
 			indicator.Legend(legend...),
 			{
 				Title: "Where the list comes from",
@@ -103,4 +106,26 @@ func (m Model) GetHelpContent() help.Content {
 			},
 		},
 	}
+}
+
+// rootlessTitle is the help section that explains a greyed N on a Podman that runs without root (OC-61b1). It
+// always exists, so a user who looks for it finds it, and says only what this machine's last answer says.
+const rootlessTitle = "Creating a cluster as a regular user"
+
+const (
+	rootlessNotApplicable = "This does not apply to this machine."
+	rootlessNeverRuns     = "DevDesk never runs these commands."
+)
+
+// rootlessHelp is the body of that section: the fact first (derived from the last answer, so it follows
+// ctrl+r), then the correction, then the promise that DevDesk runs none of it. A machine that is fine, or
+// whose facts were not read, is told it does not apply: no fix, no command, no scare.
+func (m Model) rootlessHelp() string {
+	if m.prereq == nil || m.prereq.CreateCause() == "" {
+		return rootlessNotApplicable
+	}
+	lines := []string{keymap.New + " is greyed here: " + m.prereq.CreateCause() + "."}
+	lines = append(lines, m.prereq.CreateFixes()...)
+	lines = append(lines, rootlessNeverRuns)
+	return strings.Join(lines, "\n")
 }

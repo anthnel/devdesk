@@ -26,7 +26,16 @@ var capabilities = cluster.Capabilities{
 	// default. The native configuration writes this very value (nativeConfig), the create form reads it
 	// (OC-61b2): one source.
 	DefaultListenAddress: netip.MustParseAddr("127.0.0.1"),
+	// What the tool needs when the engine runs without root (OC-61b1): cgroup v2 and these three controllers
+	// delegated to the user. Read in the tool's own source, not yet replayed on the tested versions: a
+	// declaration that internal/cluster judges a machine against. Backend.Capabilities hands out a copy of
+	// the list.
+	RootlessCgroup:      2,
+	RootlessControllers: rootlessControllers,
 }
+
+// rootlessControllers is in the order a sentence names the missing ones: CPU, memory, process count.
+var rootlessControllers = []string{"cpu", "memory", "pids"}
 
 // nodeImages maps a tested version of the tool to the node image pinned by digest that the
 // default profile uses (cluster.DefaultProfile). Backend.Capabilities hands out a copy.

@@ -27,7 +27,8 @@ import (
 // from Templates.ClusterHost, so a template that drifts from the measured one fails the test.
 func clusterHostTemplate(name string) string {
 	if name == engine.Podman {
-		return "{{.Host.CPUs}}\t{{.Host.MemTotal}}"
+		// OC-61b1: CPUs and memory, then the three fields a rootless Podman is judged on, as measured.
+		return "{{.Host.CPUs}}\t{{.Host.MemTotal}}\t{{.Host.Security.Rootless}}\t{{.Host.CgroupsVersion}}\t{{.Host.CgroupControllers}}"
 	}
 	return "{{.NCPU}}\t{{.MemTotal}}"
 }
@@ -53,11 +54,11 @@ func TestReadClusterHostAsksTheEnginesOwnTemplate(t *testing.T) {
 	})
 }
 
-func TestTheClusterHostTemplateIsTheMeasuredInfoTemplate(t *testing.T) {
+func TestTheClusterHostTemplateIsTheMeasuredOne(t *testing.T) {
 	for _, name := range engine.Names() {
 		got := engine.ShapeFor(name).Templates.ClusterHost
 		if want := clusterHostTemplate(name); got != want {
-			t.Errorf("%s: Templates.ClusterHost = %q, want %q (the Info shape measured in §3.67)", name, got, want)
+			t.Errorf("%s: Templates.ClusterHost = %q, want %q (the Info shape measured in §3.67, then the rootless fields measured on 2026-12-04)", name, got, want)
 		}
 	}
 }

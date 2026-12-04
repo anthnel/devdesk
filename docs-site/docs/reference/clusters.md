@@ -43,6 +43,31 @@ tool: DevDesk says so and asks you to write `docker` or `podman` instead. If the
 missing, stopped or refuses access, the Clusters view shows the same sentence as the
 Containers view and the create key is greyed until it answers.
 
+### Podman without root
+
+When the engine is Podman and runs without root (rootless), the tool can only use what your user is allowed
+to control on this machine. It needs cgroup v2 and three controllers delegated to your user: `cpu`, `memory` and `pids`.
+DevDesk asks the engine, in the same `info` it already reads for the memory warning, whether it runs without root, which
+cgroup version it sees and which controllers it may use. If the machine uses cgroup v1, or a controller the tool needs is not
+delegated, `N` is greyed and the footer says why when you press it, because the creation would fail after you waited for it.
+Docker, a Podman that runs as root and any fact the engine did not give leave `N` as it is.
+
+The verdict is read when the view opens and on `ctrl+r`. `N` is the only key affected: the list, `D` and `Y` keep working, so
+a cluster that exists can still be seen, deleted and copied. DevDesk never runs the commands below, with or without your
+agreement: it shows them, and an administrator runs them.
+
+For a controller that is not delegated, ask an administrator to create
+`/etc/systemd/system/user@.service.d/delegate.conf` containing:
+
+```ini
+[Service]
+Delegate=yes
+```
+
+then to run `sudo systemctl daemon-reload`. You then log out and in again so that your user manager restarts, and press
+`ctrl+r` in the Clusters view. For cgroup v1, boot with the kernel parameter `systemd.unified_cgroup_hierarchy=1`, then press
+`ctrl+r`. The `?` help of the Clusters view says the same for this machine, and only when it applies.
+
 ### The backend setting
 
 `kubernetes.backend` names the tool DevDesk drives. Leave it out: the only accepted value
@@ -57,6 +82,9 @@ quotes what you wrote and lists the accepted values, for example
 | `No cluster tool found on this machine` | There is no `kind` on `PATH`. Install it as described above, then press `ctrl+r` in the Clusters view |
 | `Clusters are supported on Linux and WSL2 for now` | This machine is macOS, native Windows or WSL1. Use a Linux machine, or WSL2 on Windows |
 | `The cluster tool version is not among the tested versions` | The version found is neither N nor N-1, or its version could not be read. Everything stays available; this is information, not a refusal |
+| `Cannot create a cluster as a regular user: CPU is not delegated` | Podman runs without root and the `cpu` controller is not delegated to your user. `N` is greyed; the list, `D` and `Y` work. See "Podman without root" above |
+| `Cannot create a cluster as a regular user: cgroup v2 is needed` | Podman runs without root on a machine that uses cgroup v1. `N` is greyed. See "Podman without root" above |
+| `Cannot create a cluster as a regular user: limits not delegated` | `memory`, `pids` or several controllers are not delegated to your user. `N` is greyed, and the `?` help names the limits. See "Podman without root" above |
 | `The cluster tool did not answer when asked for its version` | The tool was found but did not answer the version question in time, or failed. Creating a cluster stays offered and will say what fails; the cause is in the log |
 | `This build of DevDesk has no cluster backend` | This build of DevDesk was made without the tool's support. Install a regular release |
 | `Clusters can only use the docker or podman found on PATH` | `app.container_engine` is a path, or an engine the tool cannot use. Set it to `docker` or `podman` |
