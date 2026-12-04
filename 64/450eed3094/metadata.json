@@ -1,0 +1,49 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "64450eed3094",
+  "strategy": "manual-commit",
+  "branch": "feat/oc-68c-cluster-fixtures",
+  "checkpoints_count": 6,
+  "files_touched": [
+    "docs/architecture/clusters.md",
+    "docs/backlog.md"
+  ],
+  "sessions": [
+    {
+      "metadata": "/64/450eed3094/0/metadata.json",
+      "transcript": "/64/450eed3094/0/full.jsonl",
+      "compact_transcript": "/64/450eed3094/0/transcript.jsonl",
+      "content_hash": "/64/450eed3094/0/content_hash.txt",
+      "prompt": "/64/450eed3094/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 60,
+    "cache_creation_tokens": 141470,
+    "cache_read_tokens": 15694713,
+    "output_tokens": 24324,
+    "api_call_count": 22,
+    "subagent_tokens": {
+      "input_tokens": 490,
+      "cache_creation_tokens": 3018197,
+      "cache_read_tokens": 35079132,
+      "output_tokens": 191221,
+      "api_call_count": 237
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 544,
+    "layers": {
+      "betterleaks": 194,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 160,
+      "credentialed_uri": 68,
+      "entropy": 90,
+      "key_context": 90,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
