@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 
 	"github.com/anthnel/devdesk/internal/cluster"
@@ -26,26 +27,66 @@ const kubeconfigVariable = "KUBECONFIG"
 // are other names and stay.
 const variablePrefix = "KIND_"
 
+// envGOOS is the platform whose rules for environment variable names apply: names are case
+// insensitive on windows and exact elsewhere. A seam, so a test can run both rules on any
+// machine.
+var envGOOS = runtime.GOOS
+
 // childEnviron is the whole environment of the tool, built from base in this order:
 //   - KUBECONFIG and every variable whose name starts with variablePrefix are dropped, so a
 //     variable of the user's shell cannot change what the argv of DevDesk means (an entry with
-//     no "=" is a name too);
+//     no "=" is a name too), without regard to case on windows;
 //   - the provider is set to engineName, the one KIND_ variable written, always, from the
 //     engine in use;
 //   - the proxy of the user is added through netproxy, the one entry point: values travel in the
 //     environment, never in argv (S9). NO_PROXY is passed as it is, the tool completes it for
-//     the node itself (OC-58, section 4).
+//     the node itself (OC-58, section 4);
+//   - on windows, where names are case insensitive, the entries of one name are then merged,
+//     the last one winning (lastOfEachName), so the tool never receives two spellings of one
+//     variable.
 //
 // base is not modified.
 func childEnviron(base []string, engineName string, fwd netproxy.Forward) []string {
+	windows := envGOOS == "windows"
 	env := make([]string, 0, len(base)+1)
 	for _, kv := range base {
-		if name, _, _ := strings.Cut(kv, "="); name != kubeconfigVariable && !strings.HasPrefix(name, variablePrefix) {
+		name, _, _ := strings.Cut(kv, "=")
+		if windows {
+			name = strings.ToUpper(name)
+		}
+		if name != kubeconfigVariable && !strings.HasPrefix(name, variablePrefix) {
 			env = append(env, kv)
 		}
 	}
 	env = append(env, providerVariable+"="+engineName)
-	return fwd.Environ(env)
+	env = fwd.Environ(env)
+	if windows {
+		// After the proxy: HTTPS_PROXY and https_proxy are one name there, and the last wins.
+		env = lastOfEachName(env)
+	}
+	return env
+}
+
+// lastOfEachName keeps, for every variable name read without regard to case, the last entry
+// only, in the order those entries had. os/exec already removes duplicates without regard to
+// case on windows, so this merge is deliberately redundant: it makes the environment
+// deterministic and testable on any platform. An entry whose name is
+// empty (`=C:=C:\x`, the per-drive directories) is not a variable of the user: it stays as it
+// is and is not merged with another.
+func lastOfEachName(env []string) []string {
+	last := make(map[string]int, len(env))
+	for i, kv := range env {
+		if name, _, _ := strings.Cut(kv, "="); name != "" {
+			last[strings.ToUpper(name)] = i
+		}
+	}
+	out := make([]string, 0, len(env))
+	for i, kv := range env {
+		if name, _, _ := strings.Cut(kv, "="); name == "" || last[strings.ToUpper(name)] == i {
+			out = append(out, kv)
+		}
+	}
+	return out
 }
 
 // environ is childEnviron of this process for the engine this backend was opened for.

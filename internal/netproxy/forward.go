@@ -3,6 +3,7 @@ package netproxy
 import (
 	"net/url"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -15,6 +16,11 @@ var ForwardedVariables = []string{
 	"HTTPS_PROXY", "https_proxy",
 	"NO_PROXY", "no_proxy",
 }
+
+// envGOOS is the platform whose rules for environment variable names apply: names are case
+// insensitive on windows and exact elsewhere. A seam, so a test can run both rules on any
+// machine.
+var envGOOS = runtime.GOOS
 
 // redacted stands for a proxy value that could not be parsed, so it has no
 // display form.
@@ -87,8 +93,8 @@ func (f Forward) Names() []string {
 	return names
 }
 
-// Environ returns base without any of the six forwarded names, followed by
-// NAME=value for every name to forward. base is not modified; when there is
+// Environ returns base without any of the six forwarded names (in any case on windows),
+// followed by NAME=value for every name to forward. base is not modified; when there is
 // nothing to forward it is returned as is.
 func (f Forward) Environ(base []string) []string {
 	if f.Empty() {
@@ -97,7 +103,7 @@ func (f Forward) Environ(base []string) []string {
 	env := make([]string, 0, len(base)+len(f.pairs())*2)
 	for _, kv := range base {
 		name, _, _ := strings.Cut(kv, "=")
-		if !slices.Contains(ForwardedVariables, name) {
+		if !f.forwarded(name) {
 			env = append(env, kv)
 		}
 	}
@@ -107,6 +113,15 @@ func (f Forward) Environ(base []string) []string {
 		}
 	}
 	return env
+}
+
+// forwarded reports whether name is one of the six forwarded names: exactly, or in any case on
+// windows, where `Http_Proxy` is the same variable as `HTTP_PROXY`.
+func (Forward) forwarded(name string) bool {
+	if envGOOS == "windows" {
+		return slices.ContainsFunc(ForwardedVariables, func(v string) bool { return strings.EqualFold(v, name) })
+	}
+	return slices.Contains(ForwardedVariables, name)
 }
 
 // Loopback reports whether a proxy the container would use is on this machine,

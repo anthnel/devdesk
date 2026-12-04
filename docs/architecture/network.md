@@ -4993,7 +4993,8 @@ forwards the proxy itself.
   lower case name is given to both casings. `cmd()` adds `-e NAME` (no value) for
   each name, in the order of `ForwardedVariables`, and sets the values on the
   child process through `Forward.Environ(os.Environ())` (the six names are
-  removed from the base first). The engine copies the client's value, so a
+  removed from the base first; where `envGOOS`, a seam on `runtime.GOOS`, is `windows`, names are case insensitive,
+  so `Http_Proxy` or `No_Proxy` is removed too, OC-87f, DEVDESK-985). The engine copies the client's value, so a
   credential in a proxy URL is in no argv: not in the process list, not in the
   command `:jobs` shows, not in a log. The value is not validated.
 - **No rewriting.** A proxy on `127.0.0.1`, `localhost` or `::1` is forwarded as
