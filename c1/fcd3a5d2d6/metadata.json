@@ -1,0 +1,49 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "c1fcd3a5d2d6",
+  "strategy": "manual-commit",
+  "branch": "feat/oc-70-backend",
+  "checkpoints_count": 2,
+  "files_touched": [
+    "docs/architecture/clusters.md",
+    "docs/backlog.md"
+  ],
+  "sessions": [
+    {
+      "metadata": "/c1/fcd3a5d2d6/0/metadata.json",
+      "transcript": "/c1/fcd3a5d2d6/0/full.jsonl",
+      "compact_transcript": "/c1/fcd3a5d2d6/0/transcript.jsonl",
+      "content_hash": "/c1/fcd3a5d2d6/0/content_hash.txt",
+      "prompt": "/c1/fcd3a5d2d6/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 42,
+    "cache_creation_tokens": 42304,
+    "cache_read_tokens": 3069241,
+    "output_tokens": 11471,
+    "api_call_count": 16,
+    "subagent_tokens": {
+      "input_tokens": 386,
+      "cache_creation_tokens": 1347195,
+      "cache_read_tokens": 47696056,
+      "output_tokens": 212633,
+      "api_call_count": 189
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 533,
+    "layers": {
+      "betterleaks": 194,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 160,
+      "credentialed_uri": 68,
+      "entropy": 86,
+      "key_context": 83,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
