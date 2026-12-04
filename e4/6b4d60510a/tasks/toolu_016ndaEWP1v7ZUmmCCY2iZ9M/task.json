@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_016ndaEWP1v7ZUmmCCY2iZ9M",
+  "agent_id": "a854b13bcc2ebdc0b",
+  "subagent_type": "product-team:pm",
+  "task_description": "Align OC-63b story text",
+  "token_usage": {
+    "input_tokens": 12,
+    "cache_creation_tokens": 175464,
+    "cache_read_tokens": 525103,
+    "output_tokens": 5424,
+    "api_call_count": 5
+  },
+  "started_at": "2026-12-04T00:50:51.135498958+01:00",
+  "completed_at": "2026-12-04T00:51:27.811297149+01:00"
+}
