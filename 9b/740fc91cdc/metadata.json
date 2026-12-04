@@ -1,0 +1,50 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "9b740fc91cdc",
+  "strategy": "manual-commit",
+  "branch": "feat/oc-87-windows-commissioning",
+  "checkpoints_count": 3,
+  "files_touched": [
+    "docs-site/docs/reference/clusters.md",
+    "docs/architecture/clusters.md",
+    "docs/architecture/configuration.md"
+  ],
+  "sessions": [
+    {
+      "metadata": "/9b/740fc91cdc/0/metadata.json",
+      "transcript": "/9b/740fc91cdc/0/full.jsonl",
+      "compact_transcript": "/9b/740fc91cdc/0/transcript.jsonl",
+      "content_hash": "/9b/740fc91cdc/0/content_hash.txt",
+      "prompt": "/9b/740fc91cdc/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 0,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 0,
+    "output_tokens": 0,
+    "api_call_count": 0,
+    "subagent_tokens": {
+      "input_tokens": 12,
+      "cache_creation_tokens": 2960,
+      "cache_read_tokens": 1845572,
+      "output_tokens": 1709,
+      "api_call_count": 6
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 564,
+    "layers": {
+      "betterleaks": 194,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 160,
+      "credentialed_uri": 68,
+      "entropy": 102,
+      "key_context": 98,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
