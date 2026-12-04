@@ -58,7 +58,7 @@ func TestCheckPrerequisitesKeepsWhatTheEngineSaid(t *testing.T) {
 	read, calls := counting(bigHost, nil)
 	f := readyFake()
 
-	p, err := cluster.CheckPrerequisites(context.Background(), cluster.PlatformLinux, f, nil, read)
+	p, err := cluster.CheckPrerequisites(context.Background(), cluster.PlatformLinux, "", f, nil, read)
 
 	if err != nil {
 		t.Fatal(err)
@@ -108,7 +108,7 @@ func TestHostFactsAreReadOnlyWhenNothingBlocks(t *testing.T) {
 			}
 			read, calls := counting(bigHost, nil)
 
-			p, err := cluster.CheckPrerequisites(context.Background(), tt.platform, b, tt.openErr, read)
+			p, err := cluster.CheckPrerequisites(context.Background(), tt.platform, "", b, tt.openErr, read)
 
 			if err != nil {
 				t.Fatal(err)
@@ -128,7 +128,7 @@ func TestHostFactsAreReadOnlyWhenNothingBlocks(t *testing.T) {
 
 // A nil reader is "do not read", not a panic: the callers that know no engine (the older tests) pass none.
 func TestANilHostReaderReadsNothing(t *testing.T) {
-	p, err := cluster.CheckPrerequisites(context.Background(), cluster.PlatformLinux, readyFake(), nil, nil)
+	p, err := cluster.CheckPrerequisites(context.Background(), cluster.PlatformLinux, "", readyFake(), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestAHostFactsFailureBlocksNothing(t *testing.T) {
 			read, calls := counting(cluster.HostFacts{CPUs: 4, MemTotal: 5 * gib}, readErr)
 			f := readyFake()
 
-			p, err := cluster.CheckPrerequisites(context.Background(), cluster.PlatformLinux, f, nil, read)
+			p, err := cluster.CheckPrerequisites(context.Background(), cluster.PlatformLinux, "", f, nil, read)
 
 			if err != nil {
 				t.Fatalf("err = %v, want none: an engine that did not answer is no failure of the detection", err)
@@ -182,7 +182,7 @@ func TestACancelledHostReadDropsTheAnswer(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			read, _ := counting(cluster.HostFacts{}, readErr)
 
-			p, err := cluster.CheckPrerequisites(context.Background(), cluster.PlatformLinux, readyFake(), nil, read)
+			p, err := cluster.CheckPrerequisites(context.Background(), cluster.PlatformLinux, "", readyFake(), nil, read)
 
 			if !errors.Is(err, context.Canceled) {
 				t.Fatalf("err = %v, want context.Canceled", err)
@@ -206,7 +206,7 @@ func TestTheHostReadGetsTheContextOfTheDetection(t *testing.T) {
 	var got context.Context
 	read := func(c context.Context) (cluster.HostFacts, error) { got = c; return bigHost, nil }
 
-	if _, err := cluster.CheckPrerequisites(ctx, cluster.PlatformLinux, readyFake(), nil, read); err != nil {
+	if _, err := cluster.CheckPrerequisites(ctx, cluster.PlatformLinux, "", readyFake(), nil, read); err != nil {
 		t.Fatal(err)
 	}
 
@@ -224,7 +224,7 @@ func TestACancelledDetectionReadsNoHost(t *testing.T) {
 	cancel()
 	read, calls := counting(bigHost, nil)
 
-	_, err := cluster.CheckPrerequisites(ctx, cluster.PlatformLinux, readyFake(), nil, read)
+	_, err := cluster.CheckPrerequisites(ctx, cluster.PlatformLinux, "", readyFake(), nil, read)
 
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled", err)
@@ -238,7 +238,7 @@ func TestACancelledDetectionReadsNoHost(t *testing.T) {
 func TestReadingTheHostChangesNothing(t *testing.T) {
 	f := readyFake()
 	read, _ := counting(bigHost, nil)
-	if _, err := cluster.CheckPrerequisites(context.Background(), cluster.PlatformLinux, f, nil, read); err != nil {
+	if _, err := cluster.CheckPrerequisites(context.Background(), cluster.PlatformLinux, "", f, nil, read); err != nil {
 		t.Fatal(err)
 	}
 	if calls := f.Calls(); len(calls) != 0 {

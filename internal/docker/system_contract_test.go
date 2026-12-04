@@ -35,3 +35,19 @@ func TestContractInfoReadsTheHostFactsOfTheClusterControls(t *testing.T) {
 		t.Logf("the controllers the rootless engine may use do not hold cpu: the VM does not delegate it")
 	}
 }
+
+// The operating system of Docker's containers (OC-87h, DEVDESK-987): the mode of Docker Desktop on Windows,
+// read with ONE `info --format {{.OSType}}` that only Docker is asked. The lab VMs run Linux containers, so
+// what is recorded is `linux`: the Windows containers answer is not producible there and stays unrecorded.
+// Podman is never asked, so the contract ends for it.
+// OC-87h, scenario system/info-os-type.
+func TestContractInfoReadsTheOSTypeOfDocker(t *testing.T) {
+	c := requireEngine(t)
+	if c.s.Engine.Tool != enginefixture.Docker {
+		t.Skip("only Docker's operating system is read: Podman is not asked")
+	}
+
+	got := c.infoEngineOS("system", "info-os-type", "info reads the operating system of the containers")
+
+	t.Logf("%s %s %s: containers run %v", c.s.Engine.Tool, c.s.Engine.Version, c.s.Engine.Mode, got)
+}

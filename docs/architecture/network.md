@@ -1474,6 +1474,15 @@ Order: `engineAvailable()`, `ctx.Err()`, the call, then `readFailure(cmdLabel("i
 `clusterHostFacts` (`docs/architecture/clusters.md`, "What the engine says of this machine"; `app-shell.md`). Tests stub the argv strictly (`stubStrict`,
 `fakecli` in `internal/app`), never a real engine (G1).
 
+### The mode of Docker's containers, `docker.ReadEngineOS` (OC-87h, DEVDESK-987)
+
+`docker.ReadEngineOS(ctx) (EngineOS, error)` (`internal/docker/engine_os.go`) is ONE `docker info --format {{.OSType}}` (`dockerOSTypeTemplate`, a constant of the package: `engine.Templates` wants one
+template per engine and Podman's equivalent was never measured), through the runner with `ctx`, for the cluster prerequisites on Windows (`clusters.md`, "Windows"). Only Docker is asked: for Podman the function
+returns unknown with no call, and no `engineAvailable()` either. Order for Docker: `engineAvailable()`, `ctx.Err()`, the call, `readFailure` (an engine that cannot be asked is a typed `*UnavailableError`). The answer keeps nothing but one of four values:
+`linux` and `windows` (any case, trimmed), `EngineOSOther` for any other text (several lines, several words), unknown for an empty one (a stopped engine prints the zero value). `linux` is measured (Docker Desktop, Linux containers mode);
+`windows` is not recorded: the tests that spell it say `invented`. The contract scenario is `system/info-os-type` (`TestContractInfoReadsTheOSTypeOfDocker`, helper `infoEngineOS`, Docker only, it fails when a VM answers anything but Linux); its fixtures are not
+recorded yet (`TestTheRecordedOSTypeReadsAsLinux` skips until they are), recording: `DEVDESK_ENGINE_CONTRACT=1 mise run engine-contract:record -- docker n` and `-- docker n1`, then `minVersionedFixtures` is 50.
+
 ### The nodes of a cluster, `docker.ListLabeledContainers` (OC-59b1, DEVDESK-970)
 
 `internal/kind` never starts the engine: the one engine read the cluster backend does is `docker.ListLabeledContainers(ctx, LabelQuery{Filter,

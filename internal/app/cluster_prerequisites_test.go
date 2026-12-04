@@ -453,7 +453,7 @@ func TestUnsupportedPlatformRunsNoDetection(t *testing.T) {
 			b.detectNow(t, false)
 
 			p := b.a.sharedState.Clusters.Prerequisites
-			if p.Problem != cluster.ProblemPlatform || p.Reason() != "Clusters are supported on Linux and WSL2 for now" {
+			if p.Problem != cluster.ProblemPlatform || p.Reason() != "Clusters are supported on Linux, WSL2 and Windows for now" {
 				t.Errorf("Problem = %v, Reason() = %q, want the platform sentence of the story", p.Problem, p.Reason())
 			}
 			if got := b.fake.DetectCalls(); got != 0 {

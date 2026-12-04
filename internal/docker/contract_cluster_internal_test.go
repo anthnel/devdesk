@@ -362,3 +362,63 @@ func TestInfoClusterHostEndsWhenTheEngineFails(t *testing.T) {
 		}
 	})
 }
+
+// ---- system/info-os-type (OC-87h, DEVDESK-987): Docker's operating system, ONE `info` of its own. ----
+
+func osTypeScenario(shape engine.Shape, out string) fakecli.Scenario {
+	return fakecli.Scenario{stdoutReply(shape, out, "info", "--format", dockerOSTypeTemplate)}
+}
+
+func TestInfoEngineOSRecordsOneFixtureAndReadsTheSystem(t *testing.T) {
+	shape := engine.ShapeFor(engine.Docker)
+	c, ct, out := recordingContract(t, shape, osTypeScenario(shape, "linux\n"))
+	var got EngineOS
+
+	mustReachTheEnd(t, ct, func() {
+		got = c.infoEngineOS("system", "info-os-type", "info reads the operating system of the containers")
+	})
+	ct.runCleanups()
+
+	if got != EngineOSLinux {
+		t.Errorf("infoEngineOS = %v, want Linux", got)
+	}
+	f, data := fixtureFile(t, out, "system", "info-os-type", shape)
+	if want := []string{"info", "--format", dockerOSTypeTemplate}; !slices.Equal(f.Exchange.Argv, want) {
+		t.Errorf("recorded argv = %q, want %q", f.Exchange.Argv, want)
+	}
+	if string(f.Exchange.Stdout) != "linux\n" {
+		t.Errorf("recorded stdout = %q, want the answer of the engine as it is", f.Exchange.Stdout)
+	}
+	if f.Meta.Redacted != "none" {
+		t.Errorf("redacted = %q, want none", f.Meta.Redacted)
+	}
+	if leaks := enginefixture.CheckLeaksAs("recorded", data, nil, enginefixture.MachineIdentities()); len(leaks) != 0 {
+		t.Errorf("the recorded fixture leaks: %v", leaks)
+	}
+}
+
+// What a lab VM answers other than Linux is a failure of the contract, never a silent pass: the VMs run
+// Linux containers, and a recording of anything else would be taken for the measure of the mode.
+func TestInfoEngineOSEndsWhenTheAnswerIsNotLinux(t *testing.T) {
+	shape := engine.ShapeFor(engine.Docker)
+	c, ct, _ := recordingContract(t, shape, osTypeScenario(shape, "windows\n"))
+
+	ended := ct.run(func() { c.infoEngineOS("system", "info-os-type", "info reads the operating system of the containers") })
+
+	if !ended || len(ct.fatals) != 1 || !strings.Contains(ct.fatals[0], "Linux") {
+		t.Errorf("ended = %v, fatals = %q, want the contract to end saying the lab answers Linux", ended, ct.fatals)
+	}
+}
+
+func TestInfoEngineOSEndsWhenTheEngineFails(t *testing.T) {
+	shape := engine.ShapeFor(engine.Docker)
+	c, ct, _ := recordingContract(t, shape, fakecli.Scenario{
+		{Tool: shape.Binary, Args: []string{"info", "--format", dockerOSTypeTemplate}, Reply: fakecli.Reply{Exit: 1, Stderr: "boom\n"}},
+	})
+
+	ended := ct.run(func() { c.infoEngineOS("system", "info-os-type", "info reads the operating system of the containers") })
+
+	if !ended || len(ct.fatals) != 1 || !strings.Contains(ct.fatals[0], "ReadEngineOS") {
+		t.Errorf("ended = %v, fatals = %q, want the contract to end on the error of ReadEngineOS", ended, ct.fatals)
+	}
+}

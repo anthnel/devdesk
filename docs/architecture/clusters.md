@@ -132,7 +132,7 @@ only `clustertest.Install` and this package's tests call it. Global state: **no 
   slashes (`notLocalWindowsPath`), is refused before the tool with `ReasonHostPathNotLocal` ("Host path must be a path on a local drive",
   the engine refuses them after the tool started), and anything else (`C:`, `C:x`, `\x`, `/c/...`, `~`, a relative path, a control character)
   keeps `ReasonProfileHostPath`. The node path stays a POSIX path of the node whatever the host, and the rule is unchanged off Windows. Not run on
-  a Windows machine; Windows is not declared in the platforms of the backend.
+  a Windows machine; Windows is declared in the platforms of the backend since OC-87h.
 - **`Profile.Warnings(Checks)`** lists what a creation says next to the path and the version of the tool, in
   document order: a node image not pinned by a `sha256:` or `sha512:` digest (the text carries the whole
   reference), an image whose registry or repository differs from `Checks.DefaultImage` (docker.io rules: the first
@@ -280,13 +280,30 @@ that could not be opened): the router logs it, never `%v`.
 | `kubernetes.backend: k3d` | `kubernetes.backend: unknown value "k3d" (accepted: kind)` | same, Error | no |
 | no backend linked | `This build of DevDesk has no cluster backend` | same, Error | no |
 | engine refused (at the opening or by `Detect`) | `MsgEngineNotSupported` | same, Error | no / yes |
-| macOS, native Windows, WSL1, other | `Clusters are supported on Linux and WSL2 for now` (`ReasonPlatform`) | same, Error | no |
+| macOS, WSL1, other | `Clusters are supported on Linux, WSL2 and Windows for now` (`ReasonPlatform`) | same, Error | no |
+| Podman on Windows (OC-87h) | `Podman is not supported for clusters on Windows — use Docker` (`EngineNotOnPlatformMessage`, `ProblemEngineNotSupported`) | same, Error | no |
+| Docker in Windows containers mode (OC-87h) | `Docker is in Windows containers mode — switch Docker Desktop to Linux containers` (`ReasonWindowsContainers`, `ProblemEngineNotSupported`) | same, Error | yes |
 | no tool | `MsgToolNotFound` | same, Error | yes |
 | tool that did not answer | available | `The cluster tool did not answer when asked for its version — check logs`, Error | yes |
 | version outside N and N-1, or unreadable | available | `The cluster tool version is not among the tested versions — everything stays available`, Info | yes |
 | engine missing, stopped or refusing (the view) | the sentence of `EngineDown`, word for word | the view shows `EngineDown.Status()` first | n/a |
 | Podman without root, `cpu` not delegated, or cgroup v1 (OC-61b1) | the sentence of `CreateReason()` (below), after the engine's | none (`Blocks()` is false) | yes |
 | `create` not declared | `Creating a cluster is not available yet` (`ReasonCreateNotOffered`) | none | n/a |
+
+**Windows (OC-87h, DEVDESK-987).** The backend declares `PlatformWindows` and `Capabilities.PlatformEngines` (`map[Platform][]string`, `{windows: [docker]}`;
+`EngineAllowedOn(p, engine)`: a platform with no entry runs every engine, an unknown engine `""` is never refused). `Assess` judges it right after the platform and
+before `Detect`: `Facts.Engine` (the engine in use, a new parameter of `CheckPrerequisites(ctx, platform, engineName, b, openErr, readHost)`, `""` when unknown) not in the list is
+`ProblemEngineNotSupported` with `EngineNotOnPlatformMessage` (fixed words and the names of the engine and the platform, G10) and nothing is asked: no `Detect`, no host read. A Docker
+Desktop in Windows containers mode is read by the one `docker.ReadEngineOS` (`internal/docker/engine_os.go`, ONE `info --format {{.OSType}}`, `linux` measured on Docker Desktop in Linux containers mode,
+`docs/measurements/2026-12-02-cluster-windows.md`; `windows` is the documented value and was NEVER recorded; an answer that is not exactly one word is `EngineOSOther`, an empty one unknown, Podman is never asked) which the router calls in the
+Cmd of the detection (`clusterContainerOS`, a seam replaced by the `TestMain`) **only when the platform is Windows and the engine is Docker**, after the host read, into `HostFacts.ContainerOS`; `ContainerOSWindows` blocks with
+`ReasonWindowsContainers`, every other value (unknown, Linux, other) and a read that fails block nothing (D14; the failure is logged with `docker.LogText`). The template is a constant of `internal/docker`, not a field of
+`engine.Templates` (a test there wants one template per engine, and Podman's `.Host.OS` was never measured). Windows is declared with its file layer only: `declaredWithoutItsLayer` (a test helper,
+`internal/kind/windows_layer_test.go`) is run on every platform with the states the layer can be in, and `TestWindowsIsDeclaredOnlyWithTheNativeLayerInstalled` (a Windows build) holds `nativeFiles` and
+`windowsPrivateCreation` set. The contract scenario is `system/info-os-type` (Docker only, `TestContractInfoReadsTheOSTypeOfDocker`: it ends for Podman; the lab VMs run Linux containers, so a
+recording says `linux`, and the contract fails on anything else): **not recorded yet**, its fixtures come from the lab (`DEVDESK_ENGINE_CONTRACT=1 mise run engine-contract:record -- docker n` and `... docker n1`),
+then `minVersionedFixtures` goes from 48 to 50 and `TestTheRecordedOSTypeReadsAsLinux` (which skips with that reason until then) asserts. What is NOT validated: everything on a real Windows machine (the file layer, the job object, the
+shell of `Y`, the real `OSType` of a Windows containers mode, Docker Desktop's behavior under a creation). The user page `docs-site/docs/reference/clusters.md` says so.
 
 `ReasonPlatform` is a constant because the story fixes the text; `TestThePlatformSentenceNamesThePlatformsOfTheBackend`
 (`internal/kind/platform_sentence_test.go`) ties it to the platforms the backend declares, so a change of platforms is a red test and not a
@@ -1112,7 +1129,7 @@ PRs along the operations `Capabilities().Operations` declares: **59b1** `detect`
   runner has no job object (a cancelled `docker info` may leave its plugins a moment; OC-76a), and none of it has run on a Windows
   machine: `runner_windows_test.go` (`TestCancelEndsTheGrandchildOnWindows`, `TestAGrandchildDoesNotOutliveANormalExit`,
   `TestCloseJobEndsTheProcessAndIsIdempotent`, `TestAFailedJobPlacementStartsNothing`) is native and runs in the job `Test (Windows)`
-  first. Windows is still not in the platforms of the backend.
+  first. Windows is in the platforms of the backend since OC-87h.
 - **The environment of the tool** (`env.go`, `childEnviron`): the provider variable `KIND_EXPERIMENTAL_PROVIDER` is **always** set to the
   engine DevDesk resolved, Docker included (what the tool picks alone with both engines installed is not measured), whatever the user's
   environment held; `KUBECONFIG` is dropped, so no file but `--kubeconfig` can be read or written; **every inherited variable whose name
@@ -1153,7 +1170,7 @@ PRs along the operations `Capabilities().Operations` declares: **59b1** `detect`
   of a failure is **never** read from a text nobody measured; the classification of `create` (port taken, kubeadm timeout) arrives
   with 59b3, on measured texts only.
 - **Labels and capabilities.** `NodeLabelKeys()` is the two labels; `OwnsContainer` answers the value of the cluster label when it is
-  not empty. `Capabilities`: Linux and WSL2; `Operations` `[detect list create delete stop start]` (OC-70 added the last two; `PowerMaxNodes` is 1); `TestedVersions` `0.33.0` and `0.32.0` (a test holds them
+  not empty. `Capabilities`: Linux, WSL2 and (OC-87h) Windows with Docker only (`PlatformEngines`); `Operations` `[detect list create delete stop start]` (OC-70 added the last two; `PowerMaxNodes` is 1); `TestedVersions` `0.33.0` and `0.32.0` (a test holds them
   equal to `KIND_N_VERSION` and `KIND_N1_VERSION` of `tools/engine-vms/versions.env`); `DefaultImage` `docker.io/kindest/node`,
   `DefaultImagePinned` false (that the tool pins it by digest is not measured: a Warn too many, never one too few); `NodeImages` the two
   digests of `versions.env` (OC-60b, see "The default profile"); a `Stopper` since OC-70 (see "Stopping and starting a cluster").

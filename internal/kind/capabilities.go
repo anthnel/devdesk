@@ -4,6 +4,7 @@ import (
 	"net/netip"
 
 	"github.com/anthnel/devdesk/internal/cluster"
+	"github.com/anthnel/devdesk/internal/engine"
 )
 
 // capabilities is what this backend does and nothing more: it detects, lists, creates, deletes,
@@ -15,7 +16,8 @@ import (
 // nodeImages holds KIND_N_NODE and KIND_N1_NODE of the same file, byte for byte, which a test
 // compares: a bump of the tool edits both together (OC-60b).
 var capabilities = cluster.Capabilities{
-	Platforms:          []cluster.Platform{cluster.PlatformLinux, cluster.PlatformWSL2},
+	Platforms:          []cluster.Platform{cluster.PlatformLinux, cluster.PlatformWSL2, cluster.PlatformWindows},
+	PlatformEngines:    platformEngines,
 	Operations:         []cluster.Operation{cluster.OpDetect, cluster.OpList, cluster.OpCreate, cluster.OpDelete, cluster.OpStop, cluster.OpStart},
 	TestedVersions:     []string{"0.33.0", "0.32.0"},
 	DefaultImage:       "docker.io/kindest/node",
@@ -36,6 +38,13 @@ var capabilities = cluster.Capabilities{
 	// address again when they start, and a control plane with peers depends on theirs. A cluster of more
 	// nodes is neither stopped nor started until it is measured (OC-70).
 	PowerMaxNodes: 1,
+}
+
+// platformEngines limits the engines of a platform (OC-87h). Windows runs the backend with Docker only: the
+// engine there is Docker Desktop in Linux containers mode, and Podman is not supported on Windows in this
+// version (a decision, not a measurement). Backend.Capabilities hands out a copy.
+var platformEngines = map[cluster.Platform][]string{
+	cluster.PlatformWindows: {engine.Docker},
 }
 
 // rootlessControllers is in the order a sentence names the missing ones: CPU, memory, process count.

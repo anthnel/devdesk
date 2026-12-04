@@ -34,7 +34,21 @@ type HostFacts struct {
 	Rootless    Known
 	Cgroup      int
 	Controllers []string
+	// ContainerOS is the operating system of the containers the engine runs, read on Windows only, where
+	// it is the mode of Docker Desktop (OC-87h). The zero value is "not read".
+	ContainerOS ContainerOS
 }
+
+// ContainerOS is the operating system of the containers an engine runs. Only Windows blocks anything:
+// the zero value, Linux and an answer that is neither are all "nothing in the way".
+type ContainerOS int
+
+const (
+	ContainerOSUnknown ContainerOS = iota
+	ContainerOSLinux
+	ContainerOSWindows
+	ContainerOSOther
+)
 
 // Known is a yes or no that may not have been read: the zero value is "not read", never "no".
 type Known int

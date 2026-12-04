@@ -15,7 +15,7 @@ import (
 // view read. Every sentence is the one the story fixes, written out here on purpose.
 
 const (
-	sentencePlatform   = "Clusters are supported on Linux and WSL2 for now"
+	sentencePlatform   = "Clusters are supported on Linux, WSL2 and Windows for now"
 	sentenceToolAbsent = "No cluster tool found on this machine — see the Clusters page of the documentation"
 	sentenceNotLinked  = "This build of DevDesk has no cluster backend"
 	sentenceCreate     = "Creating a cluster is not available yet"

@@ -124,7 +124,8 @@ func TestTheClustersPageNamesTheToolAndTheTestedVersions(t *testing.T) {
 	// The sentences the view says point here (or concern what is here): the page says what each means.
 	// MsgEngineNotSupported (OC-59b3a) says what to write in app.container_engine; the page says what it
 	// means, and the part before the dash is what the page must quote.
-	for _, sentence := range []string{sentenceToolAbsent, sentencePlatform, sentenceUntested, sentenceUnanswered, cluster.MsgEngineNotSupported} {
+	for _, sentence := range []string{sentenceToolAbsent, sentencePlatform, sentenceUntested, sentenceUnanswered, cluster.MsgEngineNotSupported,
+		sentencePodmanOnWindows, cluster.ReasonWindowsContainers} {
 		head, _, _ := strings.Cut(sentence, " — ") // the part before the dash is the sentence; the rest points or reassures
 		if !strings.Contains(page, head) {
 			t.Errorf("the page does not explain the sentence %q", sentence)
@@ -142,5 +143,27 @@ func TestTheClustersPageDescribesTheNodesLevel(t *testing.T) {
 	}
 	if strings.Contains(page, "opening the nodes of a cluster arrive") {
 		t.Error("the Clusters page still says opening the nodes of a cluster arrives in a later release")
+	}
+}
+
+// OC-87h (DEVDESK-987): the page says what Windows needs and what is not validated there: Docker Desktop in
+// Linux containers mode, no Podman, who can read the kubeconfig, and that no Windows machine has run it.
+func TestTheClustersPageCoversWindows(t *testing.T) {
+	page := readFile(t, docsPage)
+	for _, want := range []string{
+		"Docker Desktop", "Linux containers", "Podman is not supported", "Administrators", "SYSTEM",
+		"has not been run on a Windows machine",
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the Clusters page does not cover Windows: %q is missing", want)
+		}
+	}
+	for _, stale := range []string{
+		"native Windows and WSL1 are not supported", "Clusters are not available on native Windows yet",
+		"is not one of the platforms DevDesk's cluster backend declares",
+	} {
+		if strings.Contains(page, stale) {
+			t.Errorf("the Clusters page still says %q", stale)
+		}
 	}
 }

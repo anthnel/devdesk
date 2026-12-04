@@ -85,6 +85,9 @@ func TestMain(m *testing.M) {
 	// empty read, which is what an engine that did not answer gives. The production value is kept in
 	// productionClusterHostFacts, declared in cluster_host_test.go.
 	clusterHostFacts = func(context.Context, string) (cluster.HostFacts, error) { return cluster.HostFacts{}, nil }
+	// Same for the operating system of Docker's containers (OC-87h), which only a Windows detection reads:
+	// unknown. The production value is kept in productionClusterContainerOS (cluster_windows_test.go).
+	clusterContainerOS = func(context.Context, string) (cluster.ContainerOS, error) { return cluster.ContainerOSUnknown, nil }
 	// Never a real wait of ten seconds between the compensation of a cancelled creation and its
 	// verification (OC-64b): the router's tests cancel creations through the real chain.
 	clusters.SwapSettleWaitForTest(func(context.Context, time.Duration) error { return nil })

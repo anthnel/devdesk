@@ -15,7 +15,7 @@ tested on the synthetic files of `testdata/synthetic`, each marked `recorded-by:
 | `networks` | `rm-used` |
 | `volumes` | `ls`, `rm-used`, `prune-unused` |
 | `launch` | `name-taken`, `port-taken` |
-| `system` | `info-cluster-host` |
+| `system` | `info-cluster-host` (`info-os-type`, Docker only, is in the contracts and not recorded yet) |
 
 Each one is the contract of the same name in `internal/docker` (`*_contract_test.go`); the verify mode of
 the contracts compares what a real engine answers to these files.

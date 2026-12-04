@@ -27,7 +27,8 @@ import (
 // Neither opens a handle with a right to the data of a file (guard N-W1) nor changes an access list
 // through a path (guard N-W2). The log of a failure holds the Win32 code and nothing else.
 // "Private" here is a DACL with three principals, NOT the unix 0600: Administrators and SYSTEM can read
-// the key. Windows is not declared in the platforms of the backend.
+// the key. Windows is declared in the platforms of the backend since OC-87h, though none of this has been
+// run on a Windows machine yet.
 
 func init() { windowsPrivateCreation = true }
 

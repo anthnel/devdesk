@@ -10,7 +10,7 @@ out whether it is there: it asks the tool for its path and its version, once.
 
 | Need | Detail |
 |---|---|
-| A platform | Linux or WSL2. macOS, native Windows and WSL1 are not supported for now |
+| A platform | Linux, WSL2 or Windows. macOS and WSL1 are not supported for now. See "On Windows" below |
 | The tool | the official `kind` binary, on your `PATH` |
 | A container engine | Docker or Podman, chosen with `app.container_engine` (`auto`, `docker` or `podman`) |
 
@@ -42,6 +42,29 @@ the rest of DevDesk shows. An explicit path to an engine binary cannot be handed
 tool: DevDesk says so and asks you to write `docker` or `podman` instead. If the engine is
 missing, stopped or refuses access, the Clusters view shows the same sentence as the
 Containers view and the create key is greyed until it answers.
+
+### On Windows
+
+Clusters on native Windows are declared supported, **but this has not been run on a Windows machine
+yet**: every rule below is written from what Windows documents and tested on Linux with the Windows
+parts simulated, and nothing here is promised until it has been measured on a real machine.
+
+- **Engine: Docker Desktop in Linux containers mode.** The cluster nodes are Linux containers. If
+  Docker Desktop is in Windows containers mode, `N` is greyed with `Docker is in Windows containers
+  mode`; switch Docker Desktop to Linux containers. DevDesk reads the mode with one extra
+  question to the engine, only on Windows and only with Docker; an answer it cannot read greys nothing.
+- **Podman is not supported on Windows** in this version: with Podman in use, `N` is greyed with
+  `Podman is not supported for clusters on Windows` and nothing is run. Use Docker Desktop.
+- **The tool** is the official release binary for Windows on your `PATH`, as on the other platforms.
+- **The kubeconfig is private to you, with two exceptions.** On Windows "private" is an access list, not
+  the Unix `0600`: only you, SYSTEM and Administrators are named in it, so **Administrators and SYSTEM
+  can read the cluster's key**. DevDesk creates the `.kube` folder and protects the file the tool
+  writes with exactly those three entries, and it refuses a file or a folder that names anyone else.
+  A false refusal is possible (for example a profile redirected by OneDrive, an entry added by a
+  policy, a FAT volume or a network share); the repair is to remove the extra entry, then try again.
+- **Not validated yet:** the real access lists of `C:\` and your profile, a creation and a deletion
+  end to end, the cancellation of a creation (the tool and everything it started are ended with a
+  job object), the antivirus and the `.kube` folder, and the shell detection of `Y`.
 
 ### Podman without root
 
@@ -80,7 +103,9 @@ quotes what you wrote and lists the accepted values, for example
 | Message | Meaning and what to do |
 |---|---|
 | `No cluster tool found on this machine` | There is no `kind` on `PATH`. Install it as described above, then press `ctrl+r` in the Clusters view |
-| `Clusters are supported on Linux and WSL2 for now` | This machine is macOS, native Windows or WSL1. Use a Linux machine, or WSL2 on Windows |
+| `Clusters are supported on Linux, WSL2 and Windows for now` | This machine is macOS or WSL1. Use a Linux machine, WSL2, or Windows with Docker Desktop |
+| `Podman is not supported for clusters on Windows` | DevDesk runs on Windows and the engine in use is Podman. Switch `app.container_engine` to `docker` (Docker Desktop in Linux containers mode). See "On Windows" below |
+| `Docker is in Windows containers mode` | Docker Desktop runs Windows containers, and the cluster nodes are Linux containers. Switch Docker Desktop to Linux containers, then press `ctrl+r`. Only a Docker engine on Windows can say this |
 | `The cluster tool version is not among the tested versions` | The version found is neither N nor N-1, or its version could not be read. Everything stays available; this is information, not a refusal |
 | `Cannot create a cluster as a regular user: CPU is not delegated` | Podman runs without root and the `cpu` controller is not delegated to your user. `N` is greyed; the list, `D` and `Y` work. See "Podman without root" above |
 | `Cannot create a cluster as a regular user: cgroup v2 is needed` | Podman runs without root on a machine that uses cgroup v1. `N` is greyed. See "Podman without root" above |
@@ -336,7 +361,7 @@ yourself, for example `set -gx KUBECONFIG "$HOME/.kube/config:$HOME/.kube/devdes
 
 ### On native Windows: PowerShell and cmd
 
-Native Windows is not one of the platforms DevDesk's cluster backend declares, and none of this was run on a Windows machine yet. What `Y` does if DevDesk runs there is
+Native Windows is a platform DevDesk's cluster backend declares, and none of this has been run on a Windows machine yet. What `Y` does on it is
 write a PowerShell or a cmd line instead of a POSIX one. The shell is **read from the program that started DevDesk**: `pwsh.exe` or `powershell.exe` gives PowerShell,
 `cmd.exe` gives cmd. It is not a setting and nothing is saved. The choice is then the one above, and its first sentence names the shell
 (`Copies a PowerShell line; paste it in your terminal. No file changes.`); the footer after a copy says `paste it in PowerShell` or `paste it in cmd`.
@@ -460,4 +485,4 @@ When it ends the footer says `Deleted cluster 'dev'` and the list is read again:
 
 #### Windows
 
-Clusters are not available on native Windows yet, and nothing in this page is promised there. The code that will judge the kubeconfig on Windows reads its access list instead of a mode and an owner, and it has not been run on a Windows machine. On Windows, administrators of the machine can read the kubeconfig, and DevDesk accepts the access list the cluster tool leaves on it. A creation is refused there for now, before anything is started. When that code is available, `The cluster is deleted, but its kubeconfig is in use by another program — delete it again later to remove it` means another program holds the file open; close it and delete the cluster again. `The kubeconfig of the cluster is in use by another program — nothing was changed` means the same before the cluster was touched: close the program and try again.
+On Windows DevDesk judges the kubeconfig by its access list instead of a mode and an owner, and this has not been run on a Windows machine. Administrators and SYSTEM can read the kubeconfig, and DevDesk accepts the access list the cluster tool leaves on it. `The cluster is deleted, but its kubeconfig is in use by another program — delete it again later to remove it` means another program holds the file open; close it and delete the cluster again. `The kubeconfig of the cluster is in use by another program — nothing was changed` means the same before the cluster was touched: close the program and try again.

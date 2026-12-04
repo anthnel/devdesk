@@ -52,9 +52,14 @@ const (
 
 // Capabilities says what a backend supports.
 type Capabilities struct {
-	Platforms      []Platform
-	Operations     []Operation
-	TestedVersions []string
+	Platforms []Platform
+	// PlatformEngines limits the engines a platform may use: a platform that has an entry runs the
+	// backend with those engines only (the names of internal/engine, "docker", "podman"), and a platform
+	// with none runs every engine. It is the backend's declaration: internal/cluster judges a machine
+	// against it without deciding which engine belongs where (OC-87h).
+	PlatformEngines map[Platform][]string
+	Operations      []Operation
+	TestedVersions  []string
 	// DefaultImage is the repository of the node image the tool uses when a profile gives none,
 	// without tag or digest ("docker.io/acme/node"): data, read by the profile Warn (OC-60a).
 	DefaultImage string
@@ -82,6 +87,13 @@ type Capabilities struct {
 
 // RunsOn reports whether the backend runs on p.
 func (c Capabilities) RunsOn(p Platform) bool { return slices.Contains(c.Platforms, p) }
+
+// EngineAllowedOn reports whether the backend runs with the named engine on p. An engine that is not
+// known ("") is never refused: not knowing is not knowing it is a no.
+func (c Capabilities) EngineAllowedOn(p Platform, engine string) bool {
+	allowed, limited := c.PlatformEngines[p]
+	return !limited || engine == "" || slices.Contains(allowed, engine)
+}
 
 // Supports reports whether the backend does op.
 func (c Capabilities) Supports(op Operation) bool { return slices.Contains(c.Operations, op) }
