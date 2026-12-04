@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_018cgDZLv19DPMHodsvqfN4e",
+  "agent_id": "ae9e52090bdf88fda",
+  "subagent_type": "dev-team:security-reviewer",
+  "task_description": "Security review OC-86 PR A",
+  "token_usage": {
+    "input_tokens": 16,
+    "cache_creation_tokens": 106847,
+    "cache_read_tokens": 681349,
+    "output_tokens": 5161,
+    "api_call_count": 8
+  },
+  "started_at": "2026-12-04T05:47:22.336024433+01:00",
+  "completed_at": "2026-12-04T05:50:47.510429728+01:00"
+}

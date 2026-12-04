@@ -1,0 +1,81 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "06a99ec78f15",
+  "strategy": "manual-commit",
+  "branch": "feat/oc-86a-recognize-nodes",
+  "checkpoints_count": 10,
+  "files_touched": [
+    "docs-site/docs/reference/clusters.md",
+    "docs/architecture/app-shell.md",
+    "docs/architecture/clusters.md",
+    "docs/architecture/network.md",
+    "docs/backlog.md",
+    "internal/app/cluster_nodes.go",
+    "internal/app/cluster_nodes_test.go",
+    "internal/app/command_line.go",
+    "internal/cluster/clustertest/conformance.go",
+    "internal/cluster/clustertest/conformance_node_label_test.go",
+    "internal/cluster/nodes.go",
+    "internal/cluster/nodes_test.go",
+    "internal/docker/container_network.go",
+    "internal/docker/containers.go",
+    "internal/docker/containers_node_label_test.go",
+    "internal/docker/labeled.go",
+    "internal/engine/engine.go",
+    "internal/engine/ps_node_label_test.go",
+    "internal/engineguard/cluster_guard_test.go",
+    "internal/engineguard/node_label_guard_test.go",
+    "internal/kind/node_label_key_test.go",
+    "internal/ui/containers/batch.go",
+    "internal/ui/containers/commands.go",
+    "internal/ui/containers/compose_decoy_actions_test.go",
+    "internal/ui/containers/engine_down_test.go",
+    "internal/ui/containers/fixture_smoke_test.go",
+    "internal/ui/containers/health_test.go",
+    "internal/ui/containers/model.go",
+    "internal/ui/containers/nodes.go",
+    "internal/ui/containers/nodes_key_test.go",
+    "internal/ui/containers/nodes_read_test.go",
+    "internal/ui/containers/project_test.go",
+    "internal/ui/containers/update.go",
+    "internal/ui/containers/view.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/06/a99ec78f15/0/metadata.json",
+      "transcript": "/06/a99ec78f15/0/full.jsonl",
+      "compact_transcript": "/06/a99ec78f15/0/transcript.jsonl",
+      "content_hash": "/06/a99ec78f15/0/content_hash.txt",
+      "prompt": "/06/a99ec78f15/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 72,
+    "cache_creation_tokens": 116216,
+    "cache_read_tokens": 21107548,
+    "output_tokens": 15926,
+    "api_call_count": 27,
+    "subagent_tokens": {
+      "input_tokens": 504,
+      "cache_creation_tokens": 2387374,
+      "cache_read_tokens": 72131156,
+      "output_tokens": 227710,
+      "api_call_count": 245
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 529,
+    "layers": {
+      "betterleaks": 194,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 160,
+      "credentialed_uri": 68,
+      "entropy": 86,
+      "key_context": 79,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}

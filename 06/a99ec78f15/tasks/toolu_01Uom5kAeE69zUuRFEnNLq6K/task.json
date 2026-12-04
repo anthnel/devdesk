@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01Uom5kAeE69zUuRFEnNLq6K",
+  "agent_id": "a748edaa651e32be4",
+  "subagent_type": "dev-team:devops",
+  "task_description": "Worktree for OC-86 PR A",
+  "token_usage": {
+    "input_tokens": 6,
+    "cache_creation_tokens": 92033,
+    "cache_read_tokens": 177594,
+    "output_tokens": 522,
+    "api_call_count": 3
+  },
+  "started_at": "2026-12-04T04:55:58.332878486+01:00",
+  "completed_at": "2026-12-04T04:56:13.734575184+01:00"
+}

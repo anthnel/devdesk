@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01FzHJgxqoHtUptk94mPcFt2",
+  "agent_id": "a94be7dbbe6f5d9e0",
+  "subagent_type": "project-tester",
+  "task_description": "Red tests OC-86 PR A",
+  "token_usage": {
+    "input_tokens": 232,
+    "cache_creation_tokens": 517153,
+    "cache_read_tokens": 44904943,
+    "output_tokens": 125613,
+    "api_call_count": 113
+  },
+  "started_at": "2026-12-04T04:56:25.005018558+01:00",
+  "completed_at": "2026-12-04T05:28:17.52655629+01:00"
+}
