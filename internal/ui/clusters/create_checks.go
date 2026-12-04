@@ -69,6 +69,7 @@ func profileChecksCmd(seq int, profiles []cluster.Profile, caps cluster.Capabili
 		checks := caps.ProfileChecks(read)
 		checks.ProxyCredentials = facts.proxy.credentials
 		checks.ProxyLoopback = facts.proxy.loopback
+		checks.Running, checks.Pending, checks.MemTotal = facts.running, facts.pending, facts.memTotal
 		table, tableRead := readSocketTable(own)
 		checks.PortHolder = portHolderOf(caps.DefaultListenAddress, facts, table, tableRead)
 		out := make([][]cluster.Warning, len(own))

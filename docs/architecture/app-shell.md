@@ -1007,13 +1007,13 @@ never runs the tool (`TestInitDoesNotDetectClusterPrerequisites`). Two `case`s o
 
 | Message | What the router does |
 |---|---|
-| `shared.ClusterPrerequisitesRequestMsg{Refresh}` (a view's `Init`; `Refresh: true` on `ctrl+r`) | `Refresh`: detects. Else a known answer is sent again to every view (`broadcast`) and nothing runs; a detection in flight is not started a second time, except by a `Refresh`, which makes the older answer stale and lets its process end on its own (`version` is near instant, at most 10 s); its answer is broadcast when it lands; else detects |
+| `shared.ClusterPrerequisitesRequestMsg{Refresh}` (a view's `Init`; `Refresh: true` on `ctrl+r`) | `Refresh`: detects. Else a known answer is sent again to every view (`broadcast`) and nothing runs; a detection in flight is not started a second time, except by a `Refresh`, which makes the older answer stale and lets its process end on its own (`version` and the engine `info` are near instant, at most 10 s); its answer is broadcast when it lands; else detects |
 | `clusterPrerequisitesDetectedMsg{gen, state, ok}` | a `gen` that is not the latest is dropped; `!ok` keeps nothing and clears `clusterDetecting` (a defensive guard: the `Cmd` runs on a background context with a deadline, so nothing cancels it in production, and a deadline is a verdict, not a cancellation); else keeps `&state` in `sharedState.Clusters`, logs `Cluster prerequisites for context <c>: <problem>` and, when `LogText()` is not empty, `ERROR [app] cluster prerequisites: <text>`, then broadcasts `shared.ClusterPrerequisitesMsg{State}` to every view, on screen or not |
 
 **Rule 110.** `detectClusterPrerequisites` runs in `Update`: it numbers the request (`clusterGen`), sets `clusterDetecting` and calls
 `cluster.Open(a.config.Kubernetes.Backend, cluster.Env{Engine: engine.Current().Name, Configured: a.config.App.ContainerEngine})`, which does
 no I/O. The returned `Cmd` reads copies (the generation, the opened backend, the error of `Open`, the platform function), takes the
-platform (`/proc` is read under Linux to tell WSL from Linux) and runs `cluster.CheckPrerequisites` under a 10 s deadline. The backend that
+platform (`/proc` is read under Linux to tell WSL from Linux) and runs `cluster.CheckPrerequisites` under a 10 s deadline: the tool's `version` (`Detect`) and then, when nothing blocks, ONE engine `info` (OC-61b3, `docker.ReadClusterHost` through the seam `clusterHostFacts`; the engine name is copied in Update and only labels the facts, a failure that is no cancellation is logged `ERROR [app] cluster host facts: ...` and the verdict goes on without them), both under the same deadline and reading copies. The `TestMain` neutralises the seam, so a detection in a test never reaches the engine of the machine (`TestClusterHostFactsIsTheEnginesInProduction` pins the production value). The backend that
 was judged travels with the verdict (`ClusterState.Backend`), so a view lists with the backend whose tool was found.
 
 **Forgotten, and nothing else does:** `forgetClusterPrerequisites` (generation + 1, `clusterDetecting = false`, `Clusters = nil`) runs at a

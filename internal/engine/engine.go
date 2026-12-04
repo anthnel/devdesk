@@ -87,6 +87,9 @@ type Templates struct {
 	Stats string
 	// Info is the host's capacity: CPU count and total memory.
 	Info string
+	// ClusterHost is what the cluster controls read of the host (OC-61b3): the shape of Info, kept as
+	// its own field so a change to the dashboard's template cannot move the one the controls read.
+	ClusterHost string
 	// ImageLS lists images: id, repository, tag, size, created.
 	ImageLS string
 	// ImageInspect reads the size and the registry digests of several images
@@ -146,6 +149,7 @@ var dockerTemplates = Templates{
 	PSState:           "{{.State}}",
 	Stats:             "{{.ID}}\t{{.CPUPerc}}\t{{.MemUsage}}\t{{.MemPerc}}\t{{.NetIO}}\t{{.BlockIO}}",
 	Info:              "{{.NCPU}}\t{{.MemTotal}}",
+	ClusterHost:       "{{.NCPU}}\t{{.MemTotal}}",
 	ImageLS:           "{{.ID}}\t{{.Repository}}\t{{.Tag}}\t{{.Size}}\t{{.CreatedAt}}",
 	ImageInspect:      "{{.ID}}\t{{.Size}}\t{{json .RepoDigests}}",
 	ImageRepoDigests:  "{{json .RepoDigests}}",
@@ -230,6 +234,7 @@ func (t Templates) VolumeLSWithoutDate() (string, bool) {
 var podmanTemplates = func() Templates {
 	t := dockerTemplates
 	t.Info = "{{.Host.CPUs}}\t{{.Host.MemTotal}}"
+	t.ClusterHost = "{{.Host.CPUs}}\t{{.Host.MemTotal}}"
 	t.NetworkLS = "{{.ID}}\t{{.Name}}\t{{.Driver}}\t\t{{.Created}}"
 	t.SystemDF = "{{.Type}}\t{{.Total}}\t{{.Size}}\t{{.Reclaimable}}"
 	t.VolumeLS = dockerTemplates.VolumeLS + volumeLSDateField

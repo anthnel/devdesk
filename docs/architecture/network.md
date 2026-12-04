@@ -1317,6 +1317,19 @@ like the others (name it otherwise); an aliased dot import of `syscall` or `unix
 moved out of them is out of the guard. Because `exec.CommandContext` sets a default `Cmd.Cancel`, a test of the runner cannot assert a nil
 `Cancel`: it compares the code address of `Cancel` before and after `Run`. See `docs/architecture/clusters.md`.
 
+### The host of the engine for a cluster, `docker.ReadClusterHost` (OC-61b3, DEVDESK-878)
+
+`docker.ReadClusterHost(ctx) (ClusterHost{CPUs, MemTotal}, error)` (`internal/docker/cluster_host.go`) is ONE `<engine> info --format
+<Templates.ClusterHost>`, run through the runner with `ctx` (`dockerCmd.Ctx`, so the 10 s of the cluster detection bound the engine). The template
+is a field of its own, equal in shape to `Templates.Info` (Docker `{{.NCPU}}\t{{.MemTotal}}`, Podman `{{.Host.CPUs}}\t{{.Host.MemTotal}}`, measured in
+§3.67), so a change to the dashboard's template cannot move the one the cluster controls read; `TestTheClusterHostTemplateIsTheMeasuredInfoTemplate` spells both.
+Order: `engineAvailable()`, `ctx.Err()`, the call, then `readFailure(cmdLabel("info"), err)`: an engine that cannot be asked is a typed
+`*UnavailableError` (OC-24, "Engine unavailability"), any other failure a `readError` whose first redacted stderr line is `LogText()`'s. Unlike `FetchCapacity`
+(unchanged: the dashboard's denominator, which refuses a figure it cannot read), a number it cannot read, an empty field included, is unknown: `(0, nil)`; only
+`"\r\n"` is trimmed from the answer, so a leading tab is an empty first field. The caller is `cluster.CheckPrerequisites` through the router's seam
+`clusterHostFacts` (`docs/architecture/clusters.md`, "What the engine says of this machine"; `app-shell.md`). Tests stub the argv strictly (`stubStrict`,
+`fakecli` in `internal/app`), never a real engine (G1).
+
 ### The nodes of a cluster, `docker.ListLabeledContainers` (OC-59b1, DEVDESK-970)
 
 `internal/kind` never starts the engine: the one engine read the cluster backend does is `docker.ListLabeledContainers(ctx, LabelQuery{Filter,
