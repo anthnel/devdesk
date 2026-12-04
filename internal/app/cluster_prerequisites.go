@@ -64,16 +64,17 @@ func readClusterHostFacts(ctx context.Context, engineName string) (cluster.HostF
 
 // clusterContainerOS reads the operating system of the containers Docker runs: on Windows, the mode of
 // Docker Desktop (OC-87h). A variable so a test can set it: the TestMain of this package replaces it with an
-// unknown answer. Only a detection on Windows with Docker calls it, in the Cmd, once.
+// unknown answer. Only a detection on Windows with Docker calls it, in the Cmd, once. It asks Docker, the
+// only engine with a mode, so it takes no engine name.
 var clusterContainerOS = readClusterContainerOS
 
 // readClusterContainerOS is the production value of clusterContainerOS: ONE `info --format {{.OSType}}`.
-func readClusterContainerOS(ctx context.Context, _ string) (cluster.ContainerOS, error) {
-	os, err := docker.ReadEngineOS(ctx)
+func readClusterContainerOS(ctx context.Context) (cluster.ContainerOS, error) {
+	engineOS, err := docker.ReadEngineOS(ctx)
 	if err != nil {
 		return cluster.ContainerOSUnknown, err
 	}
-	switch os {
+	switch engineOS {
 	case docker.EngineOSLinux:
 		return cluster.ContainerOSLinux, nil
 	case docker.EngineOSWindows:
@@ -82,6 +83,37 @@ func readClusterContainerOS(ctx context.Context, _ string) (cluster.ContainerOS,
 		return cluster.ContainerOSOther, nil
 	}
 	return cluster.ContainerOSUnknown, nil
+}
+
+// engineHostReader is the readHost of CheckPrerequisites: the facts of the engine (one `info`) and, on Windows
+// with Docker, the operating system of its containers (another `info`). The two reads are independent:
+// facts that cannot be read stay unknown and the mode of Docker Desktop is still asked, since a Windows
+// containers answer blocks a creation whatever the CPUs and the memory are. A read that fails blocks
+// nothing (D14); only a cancellation is returned.
+func engineHostReader(onPlatform cluster.Platform, engineName string) func(context.Context) (cluster.HostFacts, error) {
+	return func(ctx context.Context) (cluster.HostFacts, error) {
+		facts, err := clusterHostFacts(ctx, engineName)
+		if err != nil {
+			if errors.Is(err, context.Canceled) {
+				return facts, err
+			}
+			log.Printf("ERROR [app] cluster host facts: %s", docker.LogText(err))
+			facts = cluster.HostFacts{}
+		}
+		if onPlatform != cluster.PlatformWindows || engineName != engine.Docker {
+			return facts, nil
+		}
+		engineOS, osErr := clusterContainerOS(ctx)
+		switch {
+		case errors.Is(osErr, context.Canceled):
+			return facts, osErr
+		case osErr != nil:
+			log.Printf("ERROR [app] cluster container OS: %s", docker.LogText(osErr))
+		default:
+			facts.ContainerOS = engineOS
+		}
+		return facts, nil
+	}
 }
 
 // machinePlatform is the platform of this machine. It reads /proc under Linux: I/O, so a Cmd only.
@@ -137,26 +169,7 @@ func (a *App) detectClusterPrerequisites() tea.Cmd {
 		ctx, cancel := context.WithTimeout(context.Background(), clusterDetectTimeout)
 		defer cancel()
 		onPlatform := platform()
-		readHost := func(ctx context.Context) (cluster.HostFacts, error) {
-			facts, err := clusterHostFacts(ctx, engineName)
-			if err != nil && !errors.Is(err, context.Canceled) {
-				log.Printf("ERROR [app] cluster host facts: %s", docker.LogText(err))
-			}
-			if err != nil || onPlatform != cluster.PlatformWindows || engineName != engine.Docker {
-				return facts, err
-			}
-			// The mode of Docker Desktop: a read that fails leaves it unknown and blocks nothing (D14).
-			os, osErr := clusterContainerOS(ctx, engineName)
-			switch {
-			case errors.Is(osErr, context.Canceled):
-				return facts, osErr
-			case osErr != nil:
-				log.Printf("ERROR [app] cluster container OS: %s", docker.LogText(osErr))
-			default:
-				facts.ContainerOS = os
-			}
-			return facts, nil
-		}
+		readHost := engineHostReader(onPlatform, engineName)
 		p, err := cluster.CheckPrerequisites(ctx, onPlatform, engineName, backend, openErr, readHost)
 		if err != nil {
 			return clusterPrerequisitesDetectedMsg{gen: gen}

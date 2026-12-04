@@ -1480,8 +1480,8 @@ Order: `engineAvailable()`, `ctx.Err()`, the call, then `readFailure(cmdLabel("i
 template per engine and Podman's equivalent was never measured), through the runner with `ctx`, for the cluster prerequisites on Windows (`clusters.md`, "Windows"). Only Docker is asked: for Podman the function
 returns unknown with no call, and no `engineAvailable()` either. Order for Docker: `engineAvailable()`, `ctx.Err()`, the call, `readFailure` (an engine that cannot be asked is a typed `*UnavailableError`). The answer keeps nothing but one of four values:
 `linux` and `windows` (any case, trimmed), `EngineOSOther` for any other text (several lines, several words), unknown for an empty one (a stopped engine prints the zero value). `linux` is measured (Docker Desktop, Linux containers mode);
-`windows` is not recorded: the tests that spell it say `invented`. The contract scenario is `system/info-os-type` (`TestContractInfoReadsTheOSTypeOfDocker`, helper `infoEngineOS`, Docker only, it fails when a VM answers anything but Linux); its fixtures are not
-recorded yet (`TestTheRecordedOSTypeReadsAsLinux` skips until they are), recording: `DEVDESK_ENGINE_CONTRACT=1 mise run engine-contract:record -- docker n` and `-- docker n1`, then `minVersionedFixtures` is 50.
+`windows` is not recorded: the tests that spell it say `invented`. The contract scenario is `system/info-os-type` (`TestContractInfoReadsTheOSTypeOfDocker`, helper `infoEngineOS`, Docker only, it fails when a VM answers anything but Linux); its fixtures are
+recorded on docker 29.10.1 and 28.5.2 (`TestTheRecordedOSTypeReadsAsLinux` replays both through `ReadEngineOS`), recorded with `DEVDESK_ENGINE_CONTRACT=1 mise run engine-contract:record -- docker n` and `-- docker n1`, so `minVersionedFixtures` is 50.
 
 ### The nodes of a cluster, `docker.ListLabeledContainers` (OC-59b1, DEVDESK-970)
 
@@ -1983,7 +1983,7 @@ answer 0 and change nothing for `start` of a running container and `stop` of an 
 
 A contract test calls the functions of a package against a real docker or podman, outside CI, in the disposable VMs
 of `tools/engine-vms`. The third story (OC-09a3) adds the recorder, described under "Recording" below; OC-09b1 adds the helpers and the
-contracts of the scenarios ("The first scenarios" below) and OC-09b2 versions their fixtures: 48 recorded files, twelve scenarios (ten at OC-09b2, plus `containers/ps-node-label` and `system/info-cluster-host` from OC-86c, DEVDESK-973) on four
+contracts of the scenarios ("The first scenarios" below) and OC-09b2 versions their fixtures: 50 recorded files, thirteen scenarios (ten at OC-09b2, plus `containers/ps-node-label` and `system/info-cluster-host` from OC-86c, DEVDESK-973, and `system/info-os-type` from OC-87h, Docker only) on four
 configurations, and `Verify` now compares. The first story gives the gate, the entry point
 every contract starts with, the guard that holds contracts to it, and the task that runs them; the second gives the
 resources a contract creates (labelled, named), the argv rule every call goes through, the cleanup that removes only
@@ -2323,7 +2323,7 @@ scenarios listed under "The first scenarios".
     redacted, not checked), else the report says it is not shown and names the rules (security finding B3). **When the campaign
     has fixtures for this engine (tool, version, mode) but none for the scenario, `Verify` fails (`Fatal`): a misspelled or
     renamed scenario would compare nothing. With no fixture at all for the engine, `Verify` is a failure since OC-09b2 (`enginecontract.RequireFixtures` is
-    `true`, raised in the same change as `minVersionedFixtures = 48`; `TestVerifyFailsHardOnceFixturesAreVersioned` reads that floor from
+    `true`, raised in the same change as `minVersionedFixtures` (48 then, 50 now); `TestVerifyFailsHardOnceFixturesAreVersioned` reads that floor from
     `stale_test.go` and fails if the floor is above 0 and the constant is not)**: it said `no recorded fixture for ... record it with mise run
     engine-contract:record` and returned before, because a `t.Skip` ends the test (`runtime.Goexit`) and the assertions a contract makes after
     `c.exchange` would never run on a checkout without fixtures. **A green run proves its comparisons** (OC-09b2): each time `Verify` compares it logs `compared <campaign>/<scenario> against <fixture file name>`
@@ -2491,9 +2491,9 @@ own** (D205): the engine suite never builds or runs them and the cluster suite b
 What an engine answered to one argv, kept as a text file and replayed byte for byte. `internal/enginefixture`
 is production code that starts nothing and never imports `testing` (`TestProductionCodeDoesNotImportTesting`);
 the helpers that serve a fixture are `_test.go` files of `internal/docker` and `internal/testutil/fakecli`.
-**Since OC-09b2 `fixtures/` holds 48 real recordings** (user decision of OC-08, Q1 (A): none before): the twelve scenarios of the contracts of
+**Since OC-09b2 `fixtures/` holds 50 real recordings** (user decision of OC-08, Q1 (A): none before): the thirteen scenarios of the contracts of
 `internal/docker` (`containers/{ps-health,rm-running,inspect-absent,ps-node-label}`, `images/rmi-used`, `networks/rm-used`,
-`volumes/{ls,rm-used,prune-unused}`, `system/info-cluster-host`, `launch/{name-taken,port-taken}`) on docker 29.10.1 and 28.5.2 rootful and podman 6.2.1 and 5.8.11
+`volumes/{ls,rm-used,prune-unused}`, `system/info-cluster-host`, `system/info-os-type` (Docker only), `launch/{name-taken,port-taken}`) on docker 29.10.1 and 28.5.2 rootful and podman 6.2.1 and 5.8.11
 rootless, `recorded-by: engine-contract:record`, read by hand before they were committed. The mechanisms are still tested on the synthetic
 files of `internal/enginefixture/testdata/synthetic/*.cli`, each marked `recorded-by: synthetic`. **A fixture is a recording, never edited by
 hand:** record again with `DEVDESK_ENGINE_CONTRACT=1 mise run engine-contract:record -- <docker|podman> <n|n1> [--mode ...]` (a deny list is
@@ -2666,7 +2666,7 @@ import are also tested on the four synthetic files `testdata/synthetic/create-on
   `TestFixturesAreNotStale` (`stale_test.go`, the comparison lives in the test file as in Nexus) fails when a versioned fixture
   was recorded from an engine that is neither N nor N-1 of its tool, naming each file, its version, the supported ones and the
   way out (record again with `mise run engine-contract:record`); a pending fixture has no
-  answer to be stale, a skipped one is checked. **`minVersionedFixtures = 48`** since OC-09b2 (a deleted fixture fails; a new scenario or configuration raises it in the change that records it), the same function runs on `testdata/synthetic`, and `TestSyntheticFixturesCoverBothVersionsOfBothTools`
+  answer to be stale, a skipped one is checked. **`minVersionedFixtures = 50`** (48 at OC-09b2; a deleted fixture fails; a new scenario or configuration raises it in the change that records it), the same function runs on `testdata/synthetic`, and `TestSyntheticFixturesCoverBothVersionsOfBothTools`
   keeps N and N-1 of both tools exercised. The floor never goes down. A Go list of the supported
   versions for the run time (OC-83) will add its own test against `versions.env`.
 - **`record: pending` and the recording session** (OC-08b, `pending_test.go`). A pending file is the recorder's request without an
@@ -2846,7 +2846,7 @@ the three cases.
   registry); Podman's local failures (P4c `error opening namespace handles: Permission denied`, `Failed to obtain podman
   configuration: mkdir /root/libpod: permission denied`, P4d `creating runtime static files directory`); the subuid warnings (P5, exit 0);
   the daemon's answers about an object (`No such container`, `no such object`, a missing network). `TestNoRecordedEngineAnswerReadsAsUnavailable`
-  runs the 48 versioned fixtures through the classifier and expects them all unknown (criterion 5, negative control).
+  runs the 50 versioned fixtures through the classifier and expects them all unknown (criterion 5, negative control).
 - **Why not `notReachableMarkers`.** That list (`removal.go`) is wide on purpose: it keeps a doubtful removal failure from being read
   as `gone`, so doubt means "not removed". OC-24 has the opposite direction: a cause is announced only when it is certain, and a doubt
   shows the generic `... — check logs`. The two lists coexist; do not merge them.
@@ -2870,7 +2870,7 @@ the three cases.
   load (a container's inspect with the daemon down), else `Failed to open — check logs`; an absent container is the engine answering and keeps the
   generic text. Every view that shows one of these errors logs `docker.LogText(err)`.
 - **Limits.** The texts are client texts that change with a version (docker 28 to 29 already did); the probes are a table of dated
-  answers in `unavailable_probe_test.go` (the model is `removal_probe_test.go`), **not versioned fixtures** (the 48 hold none of the
+  answers in `unavailable_probe_test.go` (the model is `removal_probe_test.go`), **not versioned fixtures** (the 50 hold none of the
   three cases, and the contract bench cannot produce them: root passes the socket permission, `DOCKER_HOST` and `--remote` are refused;
   a follow-up task versions them, with DEVDESK-949). Docker rootless, Docker Desktop, docker contexts and a Podman machine on macOS or
   Windows were not measured. A socket-activated stopped daemon (D3) answers and exits 0: it is not detectable by an error. A local

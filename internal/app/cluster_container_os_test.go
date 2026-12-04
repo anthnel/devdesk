@@ -20,20 +20,20 @@ import (
 var productionClusterContainerOS = clusterContainerOS
 
 type osReader struct {
-	mu     sync.Mutex
-	engine []string
+	mu    sync.Mutex
+	reads int
 }
 
-func useContainerOS(t testing.TB, os cluster.ContainerOS, err error) *osReader {
+func useContainerOS(t testing.TB, engineOS cluster.ContainerOS, err error) *osReader {
 	t.Helper()
 	r := &osReader{}
 	previous := clusterContainerOS
 	t.Cleanup(func() { clusterContainerOS = previous })
-	clusterContainerOS = func(_ context.Context, engineName string) (cluster.ContainerOS, error) {
+	clusterContainerOS = func(context.Context) (cluster.ContainerOS, error) {
 		r.mu.Lock()
-		r.engine = append(r.engine, engineName)
+		r.reads++
 		r.mu.Unlock()
-		return os, err
+		return engineOS, err
 	}
 	return r
 }
@@ -41,7 +41,7 @@ func useContainerOS(t testing.TB, os cluster.ContainerOS, err error) *osReader {
 func (r *osReader) calls() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return len(r.engine)
+	return r.reads
 }
 
 // windowsBench is a bench whose backend declares Windows with Docker only there, like the real one.
@@ -75,16 +75,16 @@ func TestWindowsContainersBlockTheCreation(t *testing.T) {
 }
 
 func TestLinuxContainersOnWindowsBlockNothing(t *testing.T) {
-	for _, os := range []cluster.ContainerOS{cluster.ContainerOSLinux, cluster.ContainerOSUnknown} {
+	for _, engineOS := range []cluster.ContainerOS{cluster.ContainerOSLinux, cluster.ContainerOSUnknown} {
 		b := windowsBench(t, engine.Docker)
 		useClusterHost(t, cluster.HostFacts{Engine: "docker", CPUs: 8, MemTotal: 16 * gibibyte}, nil)
-		useContainerOS(t, os, nil)
+		useContainerOS(t, engineOS, nil)
 
 		b.detectNow(t, false)
 
 		p := b.a.sharedState.Clusters.Prerequisites
-		if p.Blocks() || p.Host.ContainerOS != os {
-			t.Errorf("ContainerOS %d: Problem = %v, Host.ContainerOS = %d, want nothing blocked and the reading kept", os, p.Problem, p.Host.ContainerOS)
+		if p.Blocks() || p.Host.ContainerOS != engineOS {
+			t.Errorf("ContainerOS %d: Problem = %v, Host.ContainerOS = %d, want nothing blocked and the reading kept", engineOS, p.Problem, p.Host.ContainerOS)
 		}
 		if got := b.fake.DetectCalls(); got != 1 {
 			t.Errorf("Detect was called %d times, want 1", got)
@@ -106,6 +106,25 @@ func TestAnOperatingSystemThatCannotBeReadBlocksNothing(t *testing.T) {
 	}
 	if p.Host.CPUs != 8 {
 		t.Errorf("Host = %+v, want the other facts kept", p.Host)
+	}
+}
+
+// The operating system does not depend on the other facts: a failed `info` of CPUs and memory leaves them
+// unknown and the mode of Docker Desktop is still read, so Windows containers still block (D14 keeps only
+// what could not be read).
+func TestWindowsContainersBlockWhenTheHostFactsCannotBeRead(t *testing.T) {
+	b := windowsBench(t, engine.Docker)
+	useClusterHost(t, cluster.HostFacts{}, errors.New("boom"))
+	reader := useContainerOS(t, cluster.ContainerOSWindows, nil)
+
+	b.detectNow(t, false)
+
+	p := b.a.sharedState.Clusters.Prerequisites
+	if p.Problem != cluster.ProblemEngineNotSupported || p.Reason() != cluster.ReasonWindowsContainers {
+		t.Fatalf("Problem = %v, Reason = %q, want the Windows containers sentence", p.Problem, p.Reason())
+	}
+	if reader.calls() != 1 {
+		t.Errorf("the operating system was read %d times, want once", reader.calls())
 	}
 }
 
