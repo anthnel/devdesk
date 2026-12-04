@@ -1054,6 +1054,10 @@ PRs along the operations `Capabilities().Operations` declares: **59b1** `detect`
   starts with the exact prefix `KIND_` is dropped** (OC-59b2: `KIND_CLUSTER_NAME` names the cluster a command without `--name` acts on,
   `KIND_EXPERIMENTAL_DOCKER_NETWORK` and `KIND_EXPERIMENTAL_PODMAN_NETWORK` pick the network a node joins; an entry with no `=` is a name
   too, and the provider is then written once, last, by DevDesk; `KIND`, `KINDLE`, `kind_x` and `XKIND_` are other names and stay);
+  where `envGOOS` (a seam, `runtime.GOOS`) is `windows` names are read without regard to case (OC-87f, DEVDESK-985): `KUBECONFIG` and `kind_x` go
+  too, and once the proxy is added the entries of one name are merged, the last one winning and the order kept (`lastOfEachName`; `HTTPS_PROXY`
+  and `https_proxy` are one entry there), while an entry with no name (`=C:=C:\x`) stays and is never merged; `KIND`, `KINDLE` and `XKIND_` still stay.
+  Linux and macOS keep the exact rule;
   the proxy of the user goes through
   `netproxy.ContainerForward().Environ` (both casings, `NO_PROXY` as written: the tool completes it for the node itself, OC-58 section 4).
   A value never enters argv (S9). Known limit: the tool copies the proxy values into the environment of the node it creates, and if it
