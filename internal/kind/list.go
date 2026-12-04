@@ -115,11 +115,12 @@ func groupNodes(names []string, nodes []docker.LabeledContainer) []cluster.Clust
 }
 
 // nodeOf reads a container as a node. A node runs only when State.Status says "running": a
-// paused node reads Running true under Podman, so the engine's own flag is not used. The ports
+// paused node reads Running true under Podman, so the engine's own flag is not used, and it is
+// Paused (OC-70) because the engines refuse to stop or to start it. The ports
 // are those of HostConfig, which a stopped node keeps.
 func nodeOf(c docker.LabeledContainer) cluster.Node {
 	node := cluster.Node{
-		Name: c.Name, ContainerID: c.ID, Role: roleOf(c.Labels[labelRole]), Running: c.State == "running",
+		Name: c.Name, ContainerID: c.ID, Role: roleOf(c.Labels[labelRole]), Running: c.State == "running", Paused: c.State == "paused",
 	}
 	for _, p := range c.PortBindings {
 		if addr, ok := hostAddress(p.HostIP); ok {

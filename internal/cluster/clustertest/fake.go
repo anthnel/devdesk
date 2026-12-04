@@ -345,12 +345,14 @@ func NodeLabels(clusterName string) map[string]string {
 	return map[string]string{NodeLabel: clusterName}
 }
 
-// Install registers f under cluster.DefaultBackend for the test and restores the
-// previous registry when it ends. It touches global state: no t.Parallel.
-func Install(t testing.TB, f *Fake) {
+// Install registers b under cluster.DefaultBackend for the test and restores the
+// previous registry when it ends. b is any cluster.Backend: a *Fake, or a *Stopping that
+// must stay a cluster.Stopper for the router to find it. It touches global state: no
+// t.Parallel.
+func Install(t testing.TB, b cluster.Backend) {
 	t.Helper()
 	previous := cluster.SwapOpenersForTest(map[string]cluster.Opener{
-		cluster.DefaultBackend: func(cluster.Env) (cluster.Backend, error) { return f, nil },
+		cluster.DefaultBackend: func(cluster.Env) (cluster.Backend, error) { return b, nil },
 	})
 	t.Cleanup(func() { cluster.SwapOpenersForTest(previous) })
 }

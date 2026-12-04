@@ -1352,6 +1352,48 @@ context over before either call) and returns nothing with an error. A `LabeledCo
 of the `ps` list. The shapes are the probed ones of OC-25 plus `Config.Labels` and `HostConfig.PortBindings` of OC-58 section 4, not
 versioned fixtures (an OC-09 scenario for the filter is still to add).
 
+### The API server probe, `docker.ProbeAPIReady` (OC-70, DEVDESK-888)
+
+`docker.ProbeAPIReady(ctx, id, kubeconfig) (ready bool, err error)` (`internal/docker/apiserver_probe.go`) says whether the API server of a local
+cluster answers. It runs ONE command INSIDE the control-plane node: `<engine> exec <64 hex> kubectl --kubeconfig <path> get --raw /readyz`. The
+argv is constant: no `-t`, `-i` or `-u`, no environment, the two words `--kubeconfig` and the path apart. `kubectl` and the administrator's
+kubeconfig are the node's own, so no credential leaves the node, DevDesk opens no connection and reads no kubeconfig, and no port of the host is
+involved (a connection to the published port is accepted by the engine's proxy before the API server listens, and a handshake from the host needs
+the CA of a kubeconfig DevDesk never reads, D194). `/readyz` is on the API server's always-allowed paths and answers 500 until its bootstrap
+(RBAC included) has finished, so a `Forbidden` cannot be taken for ready.
+
+- **Ready is exit 0 and the standard output `ok`** (after a trim); stderr is not read (a warning there changes nothing). Any other exit of a command
+  that ran, `Forbidden`, a 500, a missing `kubectl` (exit 126) or a cut probe is "not yet": `(false, nil)`. The probe has its own deadline of 10 s
+  (`probeTimeout`); a shorter deadline of the caller wins, and a probe cut only by its own deadline is "not yet", not an error.
+- **Which failures are the engine's.** An exit code of 126 or 127 is the command's ("cannot run", "not found") and is "not yet" whatever the node
+  printed. Any other failure is told by its words alone (`ClassifyUnavailable`: anchored markers of the engine's own texts on the first three
+  lines), because `docker exec` exits 1 for a daemon it cannot reach, as `kubectl` does for an API server it cannot reach: the texts of `kubectl`
+  (`The connection to the server ... was refused`, `Unable to connect to the server: dial tcp ...`) match no marker and stay "not yet"
+  (`TestProbeAPIReadyIsReadyOnlyOnExitZeroAndOk`).
+- **What is an error.** A malformed container ID (`ErrInvalidContainerID`, `requireContainerID`) or a kubeconfig that is not an absolute path of
+  `[A-Za-z0-9._/-]`, at most 255 bytes (`ErrInvalidNodeKubeconfig`: it cannot read as an option, and its error never holds the value) builds nothing;
+  an engine that cannot be asked is the `*UnavailableError` of OC-24 (`readFailure`), an absent binary included; a context that ended is its own
+  error, with nothing started. Other failures to start the command are wrapped as any read of this package.
+- **The standard output is not bounded.** The runner reads it whole (`cmd.Output()`) and offers no limit; what bounds the probe is its 10 s deadline and
+  the size of what `/readyz` prints (`ok`, or a few lines of failed checks).
+- **The caller is `kind.Backend.Start`** (`clusters.md`, "Stopping and starting a cluster"), through the seam `probeAPI`; the kubeconfig path is
+  the node's, `/etc/kubernetes/admin.conf`, a datum of `internal/kind`.
+- **Not measured.** The delay of `/readyz` through `exec` (expected between the API answer at 6 to 8 s and `Ready` at 11 to 13 s) and the presence
+  of `kubectl` in a node image other than the tool's own are hypotheses: the tests replay hand-written answers (`fakecli`, both engines), no
+  versioned fixture holds this exchange.
+
+**Guard N1, a command is run inside a node from one place (OC-70, DEVDESK-888).** The administrator's kubeconfig of a cluster is in the node, so a
+second place that spells `exec ... kubectl` could run something else there with the same reach.
+`TestACommandIsRunInANodeFromOneCallSite` (`internal/engineguard/node_exec_guard_test.go`, with the parsing helpers of G2, G3 and G9) reads every
+non-test `.go` file of the module and fails, with file, line and function, on a `[]string` composite literal in which the constants `exec` and
+`kubectl` (folded: a literal, a concatenation or a constant of the file) both appear, at any position. One permanent exception in
+`nodeExecExceptions`: `internal/docker/apiserver_probe.go` `ProbeAPIReady` (1 site). To add one: key = file + function, `Sites` exact, a reason; an
+entry whose code is gone, whose count differs or without a reason fails (`TestTheNodeExecExceptionsAreHeldToTheirRules`), and
+`TestTheNodeExecDetectorStillSeesTheProbe` fails when the detector goes blind. Limits: an argv built word by word, a word read from a variable, a
+field or a constant of another file, `exec.Command("docker", "exec", id, "kubectl")` with separate arguments, a shell line and a function value are
+not seen; the engine binaries are G2's, the destructive verbs G3's, and `_test.go` files are not scanned. `TestNoFunctionOfTheBackendSpellsALifecycleVerbOfTheEngine`
+(`internal/kind/power_sources_test.go`) is the counterpart for `internal/kind`, which G3 does not read.
+
 ### Who uses an image, a volume or a network, and `StopAndRemoveContainer` (OC-25, DEVDESK-823)
 
 Delivered in two PRs: the docker layer and the footer sentence, then the views (below, "The views"). What is still not delivered is listed

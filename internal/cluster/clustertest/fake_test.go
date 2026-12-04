@@ -425,6 +425,22 @@ func TestInstallRegistersTheFakeAndTheCleanupRemovesIt(t *testing.T) {
 	}
 }
 
+// A *Stopping installed through Install is opened as itself: the router finds its cluster.Stopper.
+func TestInstallKeepsAStoppingFakeAStopper(t *testing.T) {
+	prev := cluster.SwapOpenersForTest(map[string]cluster.Opener{})
+	t.Cleanup(func() { cluster.SwapOpenersForTest(prev) })
+
+	s := clustertest.NewStopping()
+	clustertest.Install(t, s)
+	b, err := cluster.Open("", cluster.Env{Engine: engine.Docker})
+	if err != nil || b != cluster.Backend(s) {
+		t.Fatalf("Open = (%v, %v), want the stopping fake", b, err)
+	}
+	if _, ok := b.(cluster.Stopper); !ok {
+		t.Error("the installed backend lost its cluster.Stopper")
+	}
+}
+
 // Run with -race (mise run test-race): List may run while a creation does.
 func TestConcurrentCreateAndList(t *testing.T) {
 	f := clustertest.New()

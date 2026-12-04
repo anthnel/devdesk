@@ -304,3 +304,21 @@ func DeleteAvailability(p *Prerequisites, engineDown string) Availability {
 	}
 	return Availability{}
 }
+
+// ReasonStopNotOffered greys the stop and start key for a backend that does not declare OpStop and OpStart.
+const ReasonStopNotOffered = "Stopping a cluster is not available yet"
+
+// PowerAvailability is the part of `K` for a stop or a start that does not depend on the row: what blocks, the
+// engine, then a backend that does not declare both OpStop and OpStart. Same order and contract as
+// DeleteAvailability (OC-70).
+func PowerAvailability(p *Prerequisites, engineDown string) Availability {
+	switch {
+	case p != nil && p.Blocks():
+		return Availability{Reason: p.Reason()}
+	case engineDown != "":
+		return Availability{Reason: engineDown}
+	case p != nil && (!p.Caps.Supports(OpStop) || !p.Caps.Supports(OpStart)):
+		return Availability{Reason: ReasonStopNotOffered}
+	}
+	return Availability{}
+}

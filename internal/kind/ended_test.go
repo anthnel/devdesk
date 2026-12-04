@@ -49,7 +49,7 @@ func TestEndedErrorOfAPassedDeadlineIsATimeout(t *testing.T) {
 	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
 	defer cancel()
 	dev := mustNewName(t, "dev")
-	for _, op := range []cluster.Operation{cluster.OpDetect, cluster.OpList, cluster.OpCreate, cluster.OpDelete} {
+	for _, op := range []cluster.Operation{cluster.OpDetect, cluster.OpList, cluster.OpCreate, cluster.OpDelete, cluster.OpStop, cluster.OpStart} {
 		err := endedError(ctx, op, dev)
 		classified := wantClass(t, err, cluster.ClassTimeout, op)
 		if classified.Name != dev {
@@ -58,10 +58,18 @@ func TestEndedErrorOfAPassedDeadlineIsATimeout(t *testing.T) {
 		if !errors.Is(err, cluster.ErrTimeout) || !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("%s: %v must match ErrTimeout and wrap context.DeadlineExceeded", op, err)
 		}
-		// A deletion that ran out of time may have left nodes behind, so it has its own sentence.
+		// A deletion that ran out of time may have left nodes behind, a stop some nodes running and a start an API
+		// server that did not answer: each has its own sentence.
 		want := cluster.MsgTimeout
-		if op == cluster.OpDelete {
+		switch op {
+		case cluster.OpDelete:
 			want = cluster.MsgDeleteTimeout
+		case cluster.OpStop:
+			want = cluster.MsgStopTimeout
+		case cluster.OpStart:
+			// endedError knows nothing of the wait for the API server: it is the deadline of the read of the nodes
+			// or of the start of a container, which says the generic sentence (waitReady flags its own).
+			want = cluster.MsgTimeout
 		}
 		if got := cluster.UserMessage(err); got != want {
 			t.Errorf("%s: UserMessage = %q, want %q", op, got, want)

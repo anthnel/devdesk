@@ -70,16 +70,14 @@ func TestCapabilities(t *testing.T) {
 			}
 		}
 
-		wantOps := []cluster.Operation{cluster.OpDetect, cluster.OpList, cluster.OpCreate, cluster.OpDelete}
+		wantOps := []cluster.Operation{cluster.OpDetect, cluster.OpList, cluster.OpCreate, cluster.OpDelete, cluster.OpStop, cluster.OpStart}
 		if got := slices.Sorted(slices.Values(caps.Operations)); !slices.Equal(got, slices.Sorted(slices.Values(wantOps))) {
-			t.Errorf("Operations = %q, want %q: 59b1 reads, 59b2 deletes, 59b3b creates", caps.Operations, wantOps)
+			t.Errorf("Operations = %q, want %q: reads, creates, deletes, and (OC-70) stops and starts", caps.Operations, wantOps)
 		}
-		for _, op := range []cluster.Operation{cluster.OpStop, cluster.OpStart} {
-			if caps.Supports(op) {
-				t.Errorf("the backend claims to support %s, which it does not offer yet", op)
-			}
+		if caps.PowerMaxNodes != 1 {
+			t.Errorf("PowerMaxNodes = %d, want 1: the restart of a cluster is measured on a cluster of one node only", caps.PowerMaxNodes)
 		}
-		for _, op := range []cluster.Operation{cluster.OpDelete, cluster.OpCreate} {
+		for _, op := range []cluster.Operation{cluster.OpDelete, cluster.OpCreate, cluster.OpStop, cluster.OpStart} {
 			if !caps.Supports(op) {
 				t.Errorf("the backend does not declare %s, which it offers: a view would grey its key", op)
 			}
@@ -114,11 +112,33 @@ func TestCapabilitiesDoNotDependOnTheEngine(t *testing.T) {
 	}
 }
 
-// OC-70 is another story: the survival of a stopped cluster is measured (section 2) but the
-// backend is not a Stopper, and CheckBackend wants Stopper <=> OpStop and OpStart.
-func TestTheBackendIsNotAStopperYet(t *testing.T) {
-	if _, ok := openDocker(t).(cluster.Stopper); ok {
-		t.Error("the backend is a cluster.Stopper: OC-70 adds it, with OpStop and OpStart")
+// OC-70: the backend is a Stopper, and says so in its capabilities: CheckBackend wants Stopper <=> OpStop and
+// OpStart, and a view greys `K` from the declaration (cluster.PowerAvailability).
+func TestTheBackendIsAStopper(t *testing.T) {
+	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
+		b := open(t, shape)
+		if _, ok := b.(cluster.Stopper); !ok {
+			t.Error("the backend is not a cluster.Stopper")
+		}
+		caps := b.Capabilities()
+		if !caps.Supports(cluster.OpStop) || !caps.Supports(cluster.OpStart) {
+			t.Errorf("Operations = %q, want OpStop and OpStart", caps.Operations)
+		}
+		p := cluster.Prerequisites{Platform: cluster.PlatformLinux, Caps: caps}
+		if a := cluster.DeleteAvailability(&p, ""); !a.Enabled() {
+			t.Errorf("DeleteAvailability = %+v: declaring stop and start must not grey D", a)
+		}
+	})
+}
+
+// A copy of the declaration is handed out: a caller that edits it does not change the next one.
+func TestTheDeclarationOfTheStopIsACopy(t *testing.T) {
+	b := openDocker(t)
+	first := b.Capabilities()
+	first.Operations[0] = cluster.OpStop
+	first.PowerMaxNodes = 99
+	if got := b.Capabilities(); got.Operations[0] != cluster.OpDetect || got.PowerMaxNodes != 1 {
+		t.Errorf("Capabilities = %+v after a caller edited its copy", got)
 	}
 }
 

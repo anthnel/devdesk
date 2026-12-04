@@ -98,6 +98,13 @@ decided together and fixed in one pass; see [§1.2](#12-the-five-parked-defects)
 
 ### 1.1 Fixed
 
+**D202 — DEVDESK-888 (OC-70): a local cluster is stopped and started by the engine, not by the cluster tool; the API server is proved by a `/readyz` probe run inside the node; only a cluster of one node, until several nodes are measured. Decided by the architect for the backend, 2026-12-04 (the user can overrule).**
+
+- Status: Accepted for the backend. Related: OC-58 section 2 (the measurement), D194, D200.
+- Decision: (1) `Stop` and `Start` act on the node containers through the engine (`docker.ApplyToContainers`), never through the cluster tool, so the dedicated kubeconfig, the API port and the data are untouched. (2) `Start` returns only once `kubectl get --raw /readyz` succeeds inside the control-plane node with the node's own kubeconfig, which proves the API server and its RBAC are ready without a connection from the host or a read of the user's kubeconfig; a container that runs, or a TCP connection to the published port, proves nothing. (3) Only a cluster of one node is stopped or started (`Capabilities.PowerMaxNodes`, `ClassUnsupportedCluster`, `MsgPowerSeveralNodes`) until a measurement covers several nodes; the order for several nodes is written and tested as pure functions.
+- Not measured: the delay of the `/readyz` probe through `exec`, and the restart of a cluster of several nodes.
+- Sources: `internal/kind/power.go`, `internal/docker/apiserver_probe.go`, `docs/architecture/clusters.md` ("Stopping and starting a cluster"), `docs/architecture/network.md` ("The API server probe", "Guard N1").
+
 **D201 — DEVDESK-885 (OC-67): a cluster's kubeconfig reaches kubectl through the `KUBECONFIG` list, never through a merge; DevDesk writes into no file of the user. D194 is unchanged, except its point 7, which this replaces. Decided (user, 2026-12-04).**
 
 - Status: Accepted (user, 2026-12-04). Related: D194 (points 6 and 7), OC-66, OC-65.

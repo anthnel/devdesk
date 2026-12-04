@@ -35,6 +35,10 @@ const (
 	// and no listed cluster explains it, so the backend left it as it was (OC-63a2). It is a
 	// name taken that says what is really there; errors.Is answers ErrNameTaken too.
 	ClassKubeconfigLeft
+
+	// ClassUnsupportedCluster: the cluster is one the backend does not stop or start (a cluster of several
+	// nodes, which the restart is not measured on): nothing was done (OC-70).
+	ClassUnsupportedCluster
 )
 
 // String is the log words of the class, never the tool's name.
@@ -60,6 +64,8 @@ func (c Class) String() string {
 		return "kubeconfig unsafe"
 	case ClassKubeconfigLeft:
 		return "kubeconfig left"
+	case ClassUnsupportedCluster:
+		return "cluster not supported"
 	}
 	return "unknown"
 }
@@ -77,6 +83,8 @@ var (
 	ErrEngineNotSupported = errors.New("cluster engine not supported")
 	ErrKubeconfigUnsafe   = errors.New("cluster kubeconfig is not a private file")
 	ErrKubeconfigLeft     = errors.New("cluster kubeconfig left without a cluster")
+
+	ErrClusterNotSupported = errors.New("cluster not supported for this operation")
 )
 
 // sentinels maps a class to its errors.Is target.
@@ -91,6 +99,7 @@ var sentinels = map[Class]error{
 	ClassEngineNotSupported: ErrEngineNotSupported,
 	ClassKubeconfigUnsafe:   ErrKubeconfigUnsafe,
 	ClassKubeconfigLeft:     ErrKubeconfigLeft,
+	ClassUnsupportedCluster: ErrClusterNotSupported,
 }
 
 // UI sentences, US English, fixed.
@@ -112,6 +121,15 @@ const (
 	// names no key: it is read in :jobs and in the log too, where D is not the deletion of a cluster. It
 	// fits an 80-column footer behind "Failed to delete cluster 'dev' — ".
 	MsgDeleteTimeout = "Not fully deleted in time; delete it again"
+
+	// MsgStopTimeout is the sentence of a ClassTimeout whose operation is a stop (OC-70): some nodes may
+	// still run, and stopping again finishes it. MsgStartTimeout is the one of a start whose wait for the API
+	// server expired (Error.WaitingForAPI): the nodes run, only the proof that the API answers is missing.
+	MsgStopTimeout  = "Not fully stopped in time; stop it again"
+	MsgStartTimeout = "The API server did not answer in time"
+
+	// MsgPowerSeveralNodes is the sentence of ClassUnsupportedCluster for a stop or a start (OC-70).
+	MsgPowerSeveralNodes = "Stopping and starting a cluster of several nodes is not supported yet"
 
 	// MsgCancelLeftover is the detail of a cancelled creation whose compensating delete failed
 	// (OC-64): what the creation made may still be there, and the user finishes the deletion. Like
@@ -184,8 +202,13 @@ type Error struct {
 	// ready (the wait of the tool expired, exit 0). Only a ClassTimeout reads it: UserMessage
 	// then says so.
 	ClusterLeft bool
-	cause       string
-	err         error
+	// WaitingForAPI is set by a backend when a start's deadline fell while it waited for the API server of
+	// a cluster whose nodes it had started. Only a ClassTimeout of OpStart reads it: UserMessage then
+	// says the API server did not answer. A deadline anywhere else in a start (the read of the nodes,
+	// the start of a container) says nothing of the API server and keeps MsgTimeout.
+	WaitingForAPI bool
+	cause         string
+	err           error
 }
 
 // NodesMayAppearWithin is how long after a failed creation the engine may still bring nodes up
@@ -265,8 +288,15 @@ func (e *Error) UserMessage() string {
 	case ClassImagePull:
 		return MsgImagePull
 	case ClassTimeout:
-		if e.Op == OpDelete {
+		switch e.Op {
+		case OpDelete:
 			return MsgDeleteTimeout
+		case OpStop:
+			return MsgStopTimeout
+		case OpStart:
+			if e.WaitingForAPI {
+				return MsgStartTimeout
+			}
 		}
 		if e.ClusterLeft {
 			return MsgTimeoutLeft
@@ -278,6 +308,8 @@ func (e *Error) UserMessage() string {
 		return KubeconfigUnsafeMessage(e.Name)
 	case ClassKubeconfigLeft:
 		return KubeconfigLeftMessage(e.Name)
+	case ClassUnsupportedCluster:
+		return MsgPowerSeveralNodes
 	case ClassEngineUnavailable:
 		var relay interface{ UserMessage() string }
 		if errors.As(e.err, &relay) {

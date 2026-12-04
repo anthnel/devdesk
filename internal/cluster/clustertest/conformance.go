@@ -17,6 +17,9 @@ import (
 // each check. It takes a testing.TB so that a test can prove the suite fails on a
 // backend that breaks the contract, with a recording TB. The suite checks that:
 //   - a backend is a cluster.Stopper exactly when it supports OpStop and OpStart;
+//   - a Stopper called with a context that already ended answers as the other methods do (a bare
+//     cancellation, a ClassTimeout that wraps the deadline) and refuses the zero Name with an error
+//     that Is cluster.ErrInvalidName;
 //   - OwnsContainer answers false for nil and empty labels;
 //   - Detect, List, Create and Delete called with a context that already ended
 //     answer a cancellation with an error that Is context.Canceled and is not a
@@ -54,6 +57,51 @@ func checkStopper(t testing.TB, b cluster.Backend) {
 	}
 	if _, isStopper := b.(cluster.Stopper); isStopper != (stop && start) {
 		t.Errorf("backend is a Stopper = %v, but Capabilities support OpStop and OpStart = %v", isStopper, stop && start)
+	}
+	if stopper, ok := b.(cluster.Stopper); ok {
+		checkStopperContract(t, stopper)
+	}
+}
+
+// checkStopperContract gives Stop and Start a context that was cancelled, one whose deadline has passed and the
+// zero Name (OC-70): the contract of the other methods, and the refusal of a name before any call.
+func checkStopperContract(t testing.TB, s cluster.Stopper) {
+	t.Helper()
+	calls := []struct {
+		method string
+		call   func(ctx context.Context, name cluster.Name) error
+	}{
+		{"Stop", s.Stop},
+		{"Start", s.Start},
+	}
+	dev, err := cluster.ParseName("dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range calls {
+		cancelled, cancel := context.WithCancel(context.Background())
+		cancel()
+		err := c.call(cancelled, dev)
+		var classified *cluster.Error
+		if !errors.Is(err, context.Canceled) || errors.As(err, &classified) {
+			t.Errorf("%s with a cancelled context = %v, want an error that Is context.Canceled and is not a *cluster.Error", c.method, err)
+		}
+		checkErrorIsFixed(t, err)
+
+		expired, stop := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+		err = c.call(expired, dev)
+		stop()
+		if !errors.As(err, &classified) || classified.Class != cluster.ClassTimeout ||
+			!errors.Is(err, cluster.ErrTimeout) || !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("%s with an expired deadline = %v, want a *cluster.Error of ClassTimeout that matches ErrTimeout and wraps context.DeadlineExceeded", c.method, err)
+		}
+		checkErrorIsFixed(t, err)
+
+		err = c.call(context.Background(), cluster.Name{})
+		if !errors.Is(err, cluster.ErrInvalidName) {
+			t.Errorf("%s of the zero Name = %v, want an error that Is cluster.ErrInvalidName", c.method, err)
+		}
+		checkErrorIsFixed(t, err)
 	}
 }
 
