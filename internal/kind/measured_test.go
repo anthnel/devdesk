@@ -96,7 +96,7 @@ type measuredText struct {
 
 // measured is every dated text: the ones of the read side and of delete (here) and the ones of a
 // creation (measured_create_test.go).
-var measured = slices.Concat(measuredBase, measuredCreate, measuredPortHeld)
+var measured = slices.Concat(measuredBase, measuredCreate, measuredPortHeld, measuredWindows)
 
 var measuredBase = []measuredText{
 	{

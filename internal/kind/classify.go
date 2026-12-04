@@ -68,6 +68,12 @@ var portTakenMarkers = []*regexp.Regexp{
 	// Podman: `rootlessport listen tcp 127.0.0.1:18081: bind: address already in use`, and the tcp4
 	// form (measurement section 6, Podman).
 	regexp.MustCompile(`rootlessport listen tcp[46]? ` + hostAddressPattern + `:(?P<port>\d+): bind: address already in use`),
+	// Docker Desktop on Windows, a host port held by a Windows process (OC-87h, measurement
+	// 2026-12-02-cluster-windows.md): `ports are not available: exposing port TCP 127.0.0.1:18081 ->
+	// 127.0.0.1:0: listen tcp4 ...: bind: <message of Windows>`. The port confirmed is the one BEFORE the
+	// arrow, the one the profile asked for (the `0` after it is the engine's own); the end of the line is a
+	// message of the system in its language and is never read.
+	regexp.MustCompile(`ports are not available: exposing port TCP ` + hostAddressPattern + `:(?P<port>\d+) -> `),
 }
 
 // classifyCreate reads the outcome of `create cluster` for req: false is a creation that worked.
@@ -188,16 +194,22 @@ func nameTakenLine(lines []string, name cluster.Name) (string, bool) {
 }
 
 // engineUnreachableLine: the tool could not reach the engine DevDesk had just read. Docker prints
-// `Cannot connect to the Docker daemon at <endpoint>.`, Podman `Cannot connect to Podman.`
-// (after `Command Output: `), and a binary that is gone is an `exec` error naming docker or
-// podman. The cause is the line of the engine, never the very long line of its information.
+// `Cannot connect to the Docker daemon at <endpoint>.`, Docker Desktop on Windows `failed to connect to
+// the docker API at <endpoint>; ...` (read by its start only: the end is a message of Windows in the
+// language of the system), Podman `Cannot connect to Podman.` (all after `Command Output: `, when
+// they are there), and a binary that is gone is an `ERROR:` line with an `exec` error naming docker or
+// podman, `$PATH` on Linux and `%PATH%` on Windows. The cause is the line of the engine, never the very
+// long line of its information.
 func engineUnreachableLine(lines []string) (string, bool) {
 	for _, line := range lines {
 		words := strings.TrimPrefix(line, commandOutput)
 		switch {
-		case strings.HasPrefix(words, "Cannot connect to the Docker daemon at "), strings.HasPrefix(words, "Cannot connect to Podman."):
+		case strings.HasPrefix(words, "Cannot connect to the Docker daemon at "),
+			strings.HasPrefix(words, "failed to connect to the docker API at "),
+			strings.HasPrefix(words, "Cannot connect to Podman."):
 			return words, true
-		case strings.HasPrefix(line, "ERROR:") && strings.Contains(line, "executable file not found in $PATH") &&
+		case strings.HasPrefix(line, "ERROR:") && (strings.Contains(line, "executable file not found in $PATH") ||
+			strings.Contains(line, "executable file not found in %PATH%")) &&
 			(strings.Contains(line, `exec: "docker"`) || strings.Contains(line, `exec: "podman"`)):
 			return line, true
 		}
