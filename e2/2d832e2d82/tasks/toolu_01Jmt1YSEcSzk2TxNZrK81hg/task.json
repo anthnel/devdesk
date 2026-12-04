@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01Jmt1YSEcSzk2TxNZrK81hg",
+  "agent_id": "ac6aee5f5dbe4a925",
+  "subagent_type": "dev-team:reviewer",
+  "task_description": "Review OC-61b3 diff",
+  "token_usage": {
+    "input_tokens": 34,
+    "cache_creation_tokens": 133590,
+    "cache_read_tokens": 1824518,
+    "output_tokens": 12986,
+    "api_call_count": 17
+  },
+  "started_at": "2026-12-04T03:06:27.453082789+01:00",
+  "completed_at": "2026-12-04T03:10:35.545485875+01:00"
+}
