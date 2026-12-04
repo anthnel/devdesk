@@ -2,6 +2,7 @@ package docker
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -556,101 +557,40 @@ func (r *recordingRunner) since(n int) []exchangeLog {
 	return slices.Clone(r.log[min(n, len(r.log)):])
 }
 
-// probeEngine asks the engine of tool what it is. It pins that engine only for
-// its own length, so the functions under contract and the probe agree on the
-// binary, and it asks two questions of the engine itself rather than infer
-// anything from the binary's name or path. Only stdout is parsed: a warning on
-// stderr must not change the answer.
-//
-// The templates are those of plan OC-09a, section 3.4; they are still to be
-// confirmed on the test VMs, for N and N-1 of both engines. A template an
-// engine does not accept is an error here, never a guess.
+// parseEngineVersion reads the answer to the version question the way EngineIdentity does.
+func parseEngineVersion(tool enginefixture.Tool, out string) (string, error) {
+	return identityVersion(string(tool), out)
+}
+
+// parseEngineMode reads the answer to the mode question the way EngineIdentity does.
+func parseEngineMode(tool enginefixture.Tool, out string) (enginefixture.Mode, error) {
+	rootless, err := identityRootless(string(tool), out)
+	if err != nil {
+		return "", err
+	}
+	if rootless {
+		return enginefixture.Rootless, nil
+	}
+	return enginefixture.Rootful, nil
+}
+
+// probeEngine is the probe of the contracts: it asks the engine of tool what it is through EngineIdentity
+// (the one place the two questions are spelled), pinning that engine only for its own length so the functions
+// under contract and the probe agree on the binary.
 func probeEngine(tool enginefixture.Tool) (enginecontract.Engine, error) {
 	previous := engine.Current()
 	defer engine.SetCurrent(previous)
 	engine.SetCurrent(engine.ShapeFor(string(tool)))
 
-	versionArgs, modeArgs := probeArgs(tool)
-	out, err := dockerOutput(versionArgs...)
-	if err != nil {
-		return enginecontract.Engine{}, probeFailure(tool, "version", err)
-	}
-	version, err := parseEngineVersion(tool, string(out))
+	id, err := EngineIdentity(context.Background())
 	if err != nil {
 		return enginecontract.Engine{}, err
 	}
-	out, err = dockerOutput(modeArgs...)
-	if err != nil {
-		return enginecontract.Engine{}, probeFailure(tool, "info", err)
+	mode := enginefixture.Rootful
+	if id.Rootless {
+		mode = enginefixture.Rootless
 	}
-	mode, err := parseEngineMode(tool, string(out))
-	if err != nil {
-		return enginecontract.Engine{}, err
-	}
-	return enginecontract.Engine{Tool: tool, Version: version, Mode: mode}, nil
-}
-
-// probeArgs are the two questions the probe asks: the version (docker: client
-// and server, which must agree; podman: the client's) and whether the engine
-// runs rootless.
-func probeArgs(tool enginefixture.Tool) (version, mode []string) {
-	if tool == enginefixture.Docker {
-		return []string{"version", "--format", "{{.Client.Version}} {{.Server.Version}}"},
-			[]string{"info", "--format", "{{json .SecurityOptions}}"}
-	}
-	return []string{"version", "--format", "{{.Client.Version}}"},
-		[]string{"info", "--format", "{{.Host.Security.Rootless}}"}
-}
-
-// probeFailure names the engine, the question and, when the engine said why,
-// its own diagnostic.
-func probeFailure(tool enginefixture.Tool, question string, err error) error {
-	var exit *exec.ExitError
-	if errors.As(err, &exit) {
-		if detail := strings.TrimSpace(string(exit.Stderr)); detail != "" {
-			return fmt.Errorf("%s %s: %w: %s", tool, question, err, detail)
-		}
-	}
-	return fmt.Errorf("%s %s: %w", tool, question, err)
-}
-
-// parseEngineVersion reads the answer to the version question: docker's client
-// and server versions, which must be equal, or podman's single version.
-func parseEngineVersion(tool enginefixture.Tool, out string) (string, error) {
-	fields := strings.Fields(out)
-	if tool == enginefixture.Docker {
-		if len(fields) != 2 {
-			return "", fmt.Errorf("docker version output %q: want the client and the server version", out)
-		}
-		if fields[0] != fields[1] {
-			return "", fmt.Errorf("docker client and server differ: %s and %s", fields[0], fields[1])
-		}
-		return fields[0], nil
-	}
-	if len(fields) != 1 {
-		return "", fmt.Errorf("%s version output %q: want one version", tool, out)
-	}
-	return fields[0], nil
-}
-
-// parseEngineMode reads the answer to the mode question: docker lists
-// name=rootless among its security options when it runs rootless; podman says
-// true or false.
-func parseEngineMode(tool enginefixture.Tool, out string) (enginefixture.Mode, error) {
-	out = strings.TrimSpace(out)
-	if tool == enginefixture.Docker {
-		if strings.Contains(out, "name=rootless") {
-			return enginefixture.Rootless, nil
-		}
-		return enginefixture.Rootful, nil
-	}
-	switch out {
-	case "true":
-		return enginefixture.Rootless, nil
-	case "false":
-		return enginefixture.Rootful, nil
-	}
-	return "", fmt.Errorf("%s info output %q: want true or false", tool, out)
+	return enginecontract.Engine{Tool: tool, Version: id.Version, Mode: mode}, nil
 }
 
 // contractArgvRule is the allow list of what a contract may ask the engine. It is

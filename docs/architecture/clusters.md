@@ -1448,6 +1448,23 @@ deleted without its nodes, `P` keeps the stopped ones, and `K` names the cluster
 recognizer is the only thing that decides: a container is a node because `ClusterOf(label)` says so, so a container whose image sets the label is
 protected too (accepted, `docs/backlog.md` D200). OC-72 (rename, deferred) will have to refuse a node for the same reason.
 
+## The cluster tool contract (OC-68, DEVDESK-886)
+
+`internal/kind` holds the contracts of the tool against the real one, in the test VMs: `TestContractClusterToolAnswersItsVersion`,
+`TestContractClusterListEmpty`, `TestContractClusterLifecycle` (the list with only the node sentinel, one creation of one node, the steps after
+it, the deletion) and `TestContractClusterCreateRefusedForATakenPort`. They go through `cluster.Backend`, never an argument of the tool, and every
+run of the tool goes through the allow list `clusterArgvRule` of the recorder (the words of `createArgv` and `deleteArgv`, a role under
+`ddc-<run>-`, the configuration the contract built on stdin). They run only as `DEVDESK_ENGINE_CONTRACT=1 mise run cluster-contract -- kind <n|n1>
+[--engine docker|podman]` (D205: a suite of its own, `DEVDESK_CLUSTER_CONTRACT_TOOL=kind` written by the script in the VM); the engine suite never
+reaches them. The one real cluster of the lifecycle is created through `Backend.Create`, retried only for the kubeadm signature, and the second
+cluster of the story is the node sentinel `contract.sh` starts, a container that carries the labels of a node and is not ours: `List` must show it,
+the cleanup must leave it alone, the run fails if it is gone. The home of a contract is a temporary directory, so no dedicated kubeconfig reaches the
+real one. Fixtures of the campaign `cluster-tool` (`<scenario>--kind-<version>-<provider>-<provider version>-<mode>.cli`) are recorded with
+`mise run cluster-contract:record`; none is versioned yet, so `VerifyCluster` logs when it finds none (`enginecontract.ClusterRequireFixtures` is
+false). The unconfirmed hypotheses H1 to H5 (the answer of `version`, the empty list, the `✓ Waiting` line, the refusal of a taken port, the volumes a deletion leaves on Podman: asserted on Docker only) are listed in
+`docs/architecture/network.md`, "The cluster tool contract". `internal/kind` stays outside G10 and G2, G3, G4 and G6 read non-test files only: a contract
+file spells no argument of the tool.
+
 ## Still to come
 
 OC-76a (streamed reading of stderr: the `progress` callback of `Create` is never called until then, `stepsIn` is ready) (OC-64b, the verification of the compensation, is done),

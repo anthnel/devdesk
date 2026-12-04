@@ -43,6 +43,16 @@ const recordMode = 0o600
 // contracts for one scenario).
 func (s *Session) Record(t testing.TB, campaign, scenario, text string, ex enginefixture.Exchange, r enginefixture.Redaction) {
 	t.Helper()
+	e := s.Engine
+	s.recordWith(t, campaign, scenario, text, ex, r, enginefixture.Meta{
+		Tool: e.Tool, Version: e.Version, Mode: e.Mode, Recorded: time.Now().UTC().Format(time.DateOnly), RecordedBy: enginefixture.RecordedByContract,
+	})
+}
+
+// recordWith is Record for the configuration meta describes: the engine's, or the cluster tool's on its
+// provider (RecordCluster). It fills the scenario text and the redaction header of meta itself.
+func (s *Session) recordWith(t testing.TB, campaign, scenario, text string, ex enginefixture.Exchange, r enginefixture.Redaction, meta enginefixture.Meta) {
+	t.Helper()
 	if s.Mode != Record || !filepath.IsAbs(s.OutDir) {
 		t.Fatalf("recording needs a recording session: mode %q and output directory %q (%s=1 and an absolute %s)",
 			s.Mode, s.OutDir, RecordingEnv, OutEnv)
@@ -59,15 +69,12 @@ func (s *Session) Record(t testing.TB, campaign, scenario, text string, ex engin
 			"(a container of another run, a sentinel); nothing was written, the text is not shown; declare a public id in Redaction.Public",
 			campaign, scenario, enginefixture.RuleUnknownEngineID, n)
 	}
-	e := s.Engine
+	meta.Scenario, meta.Redacted = text, header
 	f := enginefixture.Fixture{
 		Campaign: campaign,
-		Name:     fixtureName(scenario, e),
+		Name:     fixtureName(scenario, meta),
 		Scenario: scenario,
-		Meta: enginefixture.Meta{
-			Tool: e.Tool, Version: e.Version, Mode: e.Mode, Recorded: time.Now().UTC().Format(time.DateOnly),
-			Scenario: text, Redacted: header, RecordedBy: enginefixture.RecordedByContract,
-		},
+		Meta:     meta,
 		Exchange: redacted,
 	}
 	data := enginefixture.Format(f)
@@ -94,9 +101,13 @@ func withPinnedImage(r enginefixture.Redaction) enginefixture.Redaction {
 	return r
 }
 
-// fixtureName is "<scenario>--<tool>-<version>-<mode>", the name Parse expects.
-func fixtureName(scenario string, e Engine) string {
-	return fmt.Sprintf("%s--%s-%s-%s", scenario, e.Tool, e.Version, e.Mode)
+// fixtureName is "<scenario>--<tool>-<version>-<mode>", the name Parse expects, and for a cluster tool
+// "<scenario>--<tool>-<version>-<provider>-<provider version>-<mode>".
+func fixtureName(scenario string, m enginefixture.Meta) string {
+	if m.Tool == enginefixture.Kind {
+		return fmt.Sprintf("%s--%s-%s-%s-%s-%s", scenario, m.Tool, m.Version, m.Provider.Tool, m.Provider.Version, m.Mode)
+	}
+	return fmt.Sprintf("%s--%s-%s-%s", scenario, m.Tool, m.Version, m.Mode)
 }
 
 // writeFixture creates out/campaign/name with data, never through a link and never
@@ -214,6 +225,9 @@ func differences(recorded, got enginefixture.Exchange, cmp Comparer) []string {
 	}
 	if recorded.Exit != got.Exit {
 		out = append(out, fmt.Sprintf("exit code is %d, recorded %d", got.Exit, recorded.Exit))
+	}
+	if !bytes.Equal(recorded.Stdin, got.Stdin) {
+		out = append(out, describeStreams("stdin", recorded.Stdin, got.Stdin))
 	}
 	if cmp != nil {
 		if err := cmp(recorded, got); err != nil {

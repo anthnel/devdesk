@@ -172,6 +172,38 @@ Usage: `contract.sh verify <docker|podman> <n|n1> [--mode rootful|rootless] [--n
   `inspect` of a missing container, the health state of podman, the id of the image with docker's containerd image store, the
   forms of the creation time in `ps`).
 
+### The cluster tool contracts (`cluster-contract`, OC-68)
+
+`contract.sh --suite cluster` runs the contracts of the cluster tool (`internal/kind`, see `docs/architecture/network.md`, "The cluster tool
+contract") against a tool and its engine in the same VM. They are a suite of their own: `mise run engine-contract` never builds or runs them,
+and they create real clusters.
+
+```bash
+DEVDESK_ENGINE_CONTRACT=1 mise run cluster-contract -- kind n                      # line N, on Docker then on rootless Podman
+DEVDESK_ENGINE_CONTRACT=1 mise run cluster-contract -- kind n1 --engine podman    # line N-1, rootless Podman only
+DEVDESK_ENGINE_CONTRACT=1 mise run cluster-contract:record -- kind n --engine docker --keep-out /tmp/oc68-dry
+```
+
+Usage: `contract.sh --suite cluster verify kind <n|n1> [--engine docker|podman] [--mode rootful|rootless] [--no-reset]` and
+`contract.sh --suite cluster record kind <n|n1> [--engine docker|podman] [--mode rootful|rootless] [--keep-out <dir>]`. The same rules as above
+hold: do not export `DEVDESK_ENGINE_CONTRACT`, the gate applies first on your machine (CI markers refuse), `record` needs
+`DEVDESK_FIXTURE_DENYLIST` and refuses `--no-reset`.
+
+- **The engine.** Without `--engine` the script passes the line on Docker (rootful), then on rootless Podman, one VM after the other, and the
+  exit code is the last failure. With `--engine` only that VM. Rootful Podman is refused (never measured with the tool), and `--mode` needs `--engine`.
+- **How long.** Count about 4 to 6 minutes per engine for a verify (restore of the snapshot, the build, the two pulls, one real cluster: 70 to 130 s to
+  create, 0.9 to 12.7 s to delete, then the refused creation), so 8 to 12 minutes for both engines; a creation retried after the one slow-VM failure (up to one creation in eight failed on the VMs) adds its
+  own 2 minutes. The test binary of this suite is given 60 minutes (30 for the engine suite). Estimates, not measured. A recording is the same plus the import.
+- **The node image is downloaded at every pass.** After the reset the script pulls, by digest and by its qualified name (`docker.io/<image>`), the node image of the line (`KIND_N_NODE` or
+  `KIND_N1_NODE` of `versions.env`, about 1 GB) as well as `CONTRACT_IMAGE`: the snapshot is clean, so nothing is cached, and the contracts never
+  pull. Expect that download on every run and every engine.
+- **The node sentinel.** Next to the label-less sentinel of the engine suite, the script starts `ddc-nodesentinel-<run>`, a container that carries the
+  labels the tool puts on a node of a cluster named `ddc-sentinel-<run>`, after running the empty-list contract alone and first. The contracts must
+  list it and never touch it; the script checks it is still running afterwards and removes it by id.
+- **Not confirmed on the VMs yet** (H1 to H5): that `kind version` answers the version of the line, that `get clusters` says nothing and exits 0 when
+  there is no cluster, that a successful creation ends with a `✓ Waiting` step line, and the class of a creation whose host port is held (port
+  **18081** on 127.0.0.1, so a VM that listens there skips that contract), and H5, that a deletion leaves the volumes of the engine as they were (asserted on Docker only; on Podman the difference is logged). The first run is the confirmation. No fixture of the cluster tool is versioned yet.
+
 ## Threat model and limits
 
 - The VMs are disposable and hold no secret: no registry credential, no token. Do

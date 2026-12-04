@@ -89,6 +89,16 @@ func statement(lines []scriptLine, i int) string {
 	return b.String()
 }
 
+// statementOf is the whole statement that line i belongs to: it starts at the first line of the continuation (a line
+// whose predecessor ends with a backslash) and runs to the last, so a rule that reads a command reads it as bash does
+// wherever the command was cut.
+func statementOf(lines []scriptLine, i int) string {
+	for i > 0 && strings.HasSuffix(strings.TrimRight(lines[i-1].text, " \t"), `\`) {
+		i--
+	}
+	return statement(lines, i)
+}
+
 var (
 	reSentinelCreate = regexp.MustCompile(`ddc-sentinel-\$\{?run\}?`)
 	reContractsRun   = regexp.MustCompile(`-test\.run`)
@@ -96,6 +106,10 @@ var (
 	reSentinelVar    = regexp.MustCompile(`\$\{?sentinel\}?`)
 	reWordPull       = regexp.MustCompile(`\bpull\b`)
 	reLeavesScript   = regexp.MustCompile(`^\s*(exit|return)\b|\bdie\b`)
+	// The cluster suite pulls one more image, the node image of its line, and starts one more container, the node
+	// sentinel (script_cluster_test.go): both are named by their own variable, and the rules below name them.
+	reNodeImageVar    = regexp.MustCompile(`\$\{?node_image\}?`)
+	reNodeSentinelVar = regexp.MustCompile(`\$\{?node_sentinel\}?`)
 )
 
 func TestTheScriptCreatesTheSentinelWithoutALabelInTheStoreOfTheMode(t *testing.T) {
@@ -169,9 +183,10 @@ func TestTheScriptPinsThePullAndTheSentinelBeforeTheContracts(t *testing.T) {
 			lines[reset].n, lines[pull].n, lines[create].n, lines[run].n)
 	}
 	// The one image the script pulls is the contract image; nothing else is pulled.
-	for _, l := range lines {
-		if reWordPull.MatchString(l.text) && !reImageVar.MatchString(l.text) {
-			t.Errorf("contract.sh:%d pulls something other than $CONTRACT_IMAGE: %s", l.n, strings.TrimSpace(l.text))
+	for i, l := range lines {
+		stmt := statementOf(lines, i)
+		if reWordPull.MatchString(l.text) && !reImageVar.MatchString(stmt) && !reNodeImageVar.MatchString(stmt) {
+			t.Errorf("contract.sh:%d pulls something other than $CONTRACT_IMAGE or the $node_image of the cluster suite: %s", l.n, strings.TrimSpace(l.text))
 		}
 	}
 }
@@ -209,8 +224,9 @@ func TestTheScriptRemovesNoContainerButTheSentinelAndPrunesNothing(t *testing.T)
 		switch {
 		case strings.Contains(l.text, "prune") || regexp.MustCompile(`\bsystem\b`).MatchString(l.text):
 			t.Errorf("contract.sh:%d prunes or acts on the whole engine: %s", l.n, strings.TrimSpace(l.text))
-		case reSentinelVar.MatchString(l.text), strings.Contains(l.text, "vmdir"):
-			// the sentinel by id, or the directory this script made in the VM
+		case reSentinelVar.MatchString(l.text), reNodeSentinelVar.MatchString(l.text), strings.Contains(l.text, "vmdir"):
+			// a sentinel by id (the container of the engine suite, or the node sentinel of the cluster suite),
+			// or the directory this script made in the VM
 		default:
 			t.Errorf("contract.sh:%d removes something that is neither the sentinel nor its own directory: %s", l.n, strings.TrimSpace(l.text))
 		}

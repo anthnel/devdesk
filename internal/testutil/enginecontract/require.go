@@ -1,6 +1,7 @@
 package enginecontract
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"sync"
@@ -32,7 +33,9 @@ var bannerOnce sync.Once
 // the engine elsewhere (CheckEngineEnv), the run id, the probe (a failure is
 // fatal: the engine does not answer), the version check (recording: a version
 // outside N and N-1 is fatal; verifying: skipped, no fixture can exist for it),
-// then the banner, in t.Logf and once per process on stderr.
+// then the banner, in t.Logf and once per process on stderr. A probe that answers a *SkipError says the
+// contract is meant for another run (the cluster contracts outside the cluster suite): t is skipped with its
+// reason, after the gate and before anything else is read.
 func Require(t testing.TB, probe Probe) *Session {
 	t.Helper()
 	d := Decide(os.Getenv)
@@ -52,6 +55,10 @@ func Require(t testing.TB, probe Probe) *Session {
 		t.Fatal(err)
 	}
 	e, err := probe(d.Tool)
+	var skip *SkipError
+	if errors.As(err, &skip) {
+		t.Skip(skip.Reason)
+	}
 	if err != nil {
 		t.Fatalf("the %s engine does not answer: %v", d.Tool, err)
 	}
