@@ -20,7 +20,9 @@ import (
 // administrator's client key (D194): the layer that judges it opens an object to read its
 // attributes and its security descriptor, to set the delete disposition, and to nothing else.
 //
-// A static test in the vein of G4, G6 and N1. It reads the non-test .go files of internal/kind
+// A static test in the vein of G4, G6 and N1. It reads the non-test .go files of the scopes
+// (internal/kind, the home of the file layer, and, since OC-87g, internal/docker, which holds the
+// one other Windows reading: the final path of a bind source, opened for its attributes alone)
 // with go/parser, whatever their build constraint (so it runs in the Linux CI and sees the
 // `_windows.go` files), and fails, with file, line and function, on:
 //
@@ -28,7 +30,7 @@ import (
 //     ReOpenFile, and the same names under syscall) outside the registered openers, or whose
 //     access argument is not the access parameter of an access-taking function: the access word
 //     must come from one place the guard can follow;
-//   - a call of an access-taking function (openObject, openDedicated) whose access argument does
+//   - a call of an access-taking function (openObject, openDedicated, bindFinalPath) whose access argument does
 //     not fold to a constant made of READ_CONTROL, FILE_READ_ATTRIBUTES, WRITE_DAC, DELETE and
 //     SYNCHRONIZE alone. A word the guard cannot fold (windows.GENERIC_READ, a variable) fails: it
 //     cannot be proven. So GENERIC_*, MAXIMUM_ALLOWED, FILE_READ_DATA / FILE_LIST_DIRECTORY,
@@ -47,14 +49,14 @@ import (
 //
 // What is allowed, on purpose: the registered opener (a debt register like launchExceptions: key =
 // file + function, Sites exact, a reason), a _test.go file, any file outside internal/kind and
-// the os calls of the unix file layer.
+// the os calls of the unix file layer; the guard says nothing of a package outside its scopes.
 //
 // Limits, stated and not hidden: a call through a function value or a method value is not seen
 // (NewProc is refused by name on any receiver, but `proc.Call` is not: a Proc cannot be had
 // without NewProc or a library loader, both refused); a Windows-only file is read by its
 // `//go:build` line or its name, not by a `// +build` line;
-// an opener written in another package is outside the scope (internal/kind is the only home of the
-// file layer); a constant of another package, or one computed by a function, is unfoldable and
+// an opener written in a package that is not a scope is not seen (a new one is added to the list
+// below); a constant of another package, or one computed by a function, is unfoldable and
 // therefore refused; the guard does not know what the system does with a mask, only which words
 // DevDesk may pass; the share mode and the flags are the unit tests' (TestOpenFlagsAndShareModes).
 
@@ -62,13 +64,27 @@ import (
 // from the code under test: READ_CONTROL, FILE_READ_ATTRIBUTES, WRITE_DAC, DELETE, SYNCHRONIZE.
 const accessAllowed uint64 = 0x00020000 | 0x0080 | 0x00040000 | 0x00010000 | 0x00100000
 
-const windowsAccessScope = "internal/kind"
+// windowsAccessScopes are the packages whose non-test files the guard reads. The constants a
+// mask folds from are those of the same scope.
+var windowsAccessScopes = []string{"internal/kind", "internal/docker"}
+
+// scopeOf returns the scope a slash path belongs to, "" when it is in none.
+func scopeOf(name string) string {
+	for _, scope := range windowsAccessScopes {
+		if strings.HasPrefix(name, scope+"/") {
+			return scope
+		}
+	}
+	return ""
+}
 
 // accessTakers are the functions of the file layer whose parameter at Param is an access mask. The
-// first is the one place a handle is opened; the second passes its parameter on.
+// first is the one place a handle is opened in internal/kind; the second passes its parameter on; the
+// third is the one place a handle is opened in internal/docker.
 var accessTakers = []accessTaker{
 	{Name: "openObject", Param: 1},
 	{Name: "openDedicated", Param: 1},
+	{Name: "bindFinalPath", Param: 1}, // internal/docker: the final path of a bind source, attributes only
 }
 
 type accessTaker struct {
@@ -89,6 +105,8 @@ type rawOpener struct {
 var rawOpeners = []rawOpener{
 	{File: "internal/kind/kubeconfig_windows.go", Func: "openObject", Sites: 1,
 		Reason: "the one open of the Windows file layer: it refuses a mask outside handleRightsAllowed and every caller's mask is read by this guard"},
+	{File: "internal/docker/launch_mounts_resolve_windows.go", Func: "bindFinalPath", Sites: 1,
+		Reason: "the one open of the bind-source reading (OC-87g): it opens a path to ask the system for its final path, and its one caller passes FILE_READ_ATTRIBUTES alone, which this guard folds"},
 }
 
 // rawOpenNames are the names that open a handle, under the windows and syscall packages.
@@ -288,7 +306,7 @@ func takerOf(name string) (accessTaker, bool) {
 // the scope or a _test.go file has no site.
 func scanWindowsAccess(name string, src []byte, consts constExprs) (accessResult, error) {
 	var res accessResult
-	if !strings.HasPrefix(name, windowsAccessScope+"/") || strings.HasSuffix(name, "_test.go") {
+	if scopeOf(name) == "" || strings.HasSuffix(name, "_test.go") {
 		return res, nil
 	}
 	fset := token.NewFileSet()
@@ -404,7 +422,7 @@ func judgeWindowsAccess(res accessResult, openers []rawOpener) []string {
 	sort.Strings(keys)
 	for _, k := range keys {
 		for _, s := range byFunc[k] {
-			problems = append(problems, s.String()+": a handle is opened in one place, openObject (OC-87c, DEVDESK-983, N-W1)")
+			problems = append(problems, s.String()+": a handle is opened in a registered opener only (OC-87c, DEVDESK-983, N-W1)")
 		}
 	}
 	return problems
@@ -412,14 +430,14 @@ func judgeWindowsAccess(res accessResult, openers []rawOpener) []string {
 
 // ── The module ───────────────────────────────────────────────────────────────
 
-// readScope reads the non-test .go files of the scope, by slash path from the module root.
-func readScope(t *testing.T) map[string][]byte {
+// readScope reads the non-test .go files of one scope, by slash path from the module root.
+func readScope(t *testing.T, scope string) map[string][]byte {
 	t.Helper()
 	root, err := launchModuleRoot()
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join(root, filepath.FromSlash(windowsAccessScope))
+	dir := filepath.Join(root, filepath.FromSlash(scope))
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -433,29 +451,35 @@ func readScope(t *testing.T) map[string][]byte {
 		if err != nil {
 			t.Fatal(err)
 		}
-		files[windowsAccessScope+"/"+e.Name()] = src
+		files[scope+"/"+e.Name()] = src
 	}
 	return files
 }
 
-func scanWindowsScope(t *testing.T) (accessResult, constExprs) {
+// scanWindowsScope scans every scope, each against its own constants; it returns the merged
+// result and the constants of each scope.
+func scanWindowsScope(t *testing.T) (accessResult, map[string]constExprs) {
 	t.Helper()
-	files := readScope(t)
-	consts, err := collectConsts(token.NewFileSet(), files)
-	if err != nil {
-		t.Fatal(err)
-	}
 	var all accessResult
-	for name, src := range files {
-		res, err := scanWindowsAccess(name, src, consts)
+	allConsts := map[string]constExprs{}
+	for _, scope := range windowsAccessScopes {
+		files := readScope(t, scope)
+		consts, err := collectConsts(token.NewFileSet(), files)
 		if err != nil {
-			t.Fatalf("%s: %v", name, err)
+			t.Fatal(err)
 		}
-		all.Raw = append(all.Raw, res.Raw...)
-		all.Bad = append(all.Bad, res.Bad...)
-		all.Checked += res.Checked
+		allConsts[scope] = consts
+		for name, src := range files {
+			res, err := scanWindowsAccess(name, src, consts)
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			all.Raw = append(all.Raw, res.Raw...)
+			all.Bad = append(all.Bad, res.Bad...)
+			all.Checked += res.Checked
+		}
 	}
-	return all, consts
+	return all, allConsts
 }
 
 // Guard N-W1 on the real module: no handle of the Windows layer carries a right to data.
@@ -470,18 +494,19 @@ func TestNoHandleOfTheWindowsLayerCarriesADataRight(t *testing.T) {
 // whose masks it folds.
 func TestWindowsAccessGuardSeesTheRealSites(t *testing.T) {
 	res, _ := scanWindowsScope(t)
-	if len(res.Raw) != 1 {
-		t.Errorf("raw opens seen = %d (%v), want the one of openObject", len(res.Raw), res.Raw)
+	if len(res.Raw) != 2 {
+		t.Errorf("raw opens seen = %d (%v), want the one of openObject (internal/kind) and the one of bindFinalPath (internal/docker)", len(res.Raw), res.Raw)
 	}
-	if res.Checked < 4 {
-		t.Errorf("masks folded and accepted = %d, want at least the four callers of the Windows layer (judge, hold, judge the file, remove)", res.Checked)
+	if res.Checked < 5 {
+		t.Errorf("masks folded and accepted = %d, want at least the four callers of the Windows layer (judge, hold, judge the file, remove) and the one of bindFinalPath", res.Checked)
 	}
 }
 
 // The words the unit tests call safe are the words the guard allows, and the rights a handle may
 // carry are the guard's list: one is not looser than the other.
 func TestTheDeclaredAccessWordsAreWithinTheGuardsList(t *testing.T) {
-	_, consts := scanWindowsScope(t)
+	_, allConsts := scanWindowsScope(t)
+	consts := allConsts["internal/kind"]
 	for _, name := range []string{"accessJudge", "accessHold", "accessSecure", "accessRemove", "handleRightsAllowed"} {
 		mask, ok := consts.fold(&ast.Ident{Name: name}, 0)
 		if !ok {
@@ -495,6 +520,10 @@ func TestTheDeclaredAccessWordsAreWithinTheGuardsList(t *testing.T) {
 	if mask, _ := consts.fold(&ast.Ident{Name: "handleRightsAllowed"}, 0); mask != accessAllowed {
 		t.Errorf("handleRightsAllowed = %#x, the guard's list is %#x: keep them equal", mask, accessAllowed)
 	}
+	// The bind-source reading asks for the attributes of a path and nothing else.
+	if mask, ok := allConsts["internal/docker"].fold(&ast.Ident{Name: "attributesOnly"}, 0); !ok || mask != 0x0080 {
+		t.Errorf("internal/docker attributesOnly = %#x (folded %v), want FILE_READ_ATTRIBUTES (0x80) alone", mask, ok)
+	}
 }
 
 func TestRawOpenersAreWellFormed(t *testing.T) {
@@ -506,7 +535,7 @@ func TestRawOpenersAreWellFormed(t *testing.T) {
 			t.Errorf("opener %s has no reason", key)
 		case e.Sites < 1:
 			t.Errorf("opener %s covers %d sites; delete it instead", key, e.Sites)
-		case !strings.HasPrefix(e.File, windowsAccessScope+"/") || !strings.HasSuffix(e.File, ".go") || strings.HasSuffix(e.File, "_test.go"):
+		case scopeOf(e.File) == "" || !strings.HasSuffix(e.File, ".go") || strings.HasSuffix(e.File, "_test.go"):
 			t.Errorf("opener %s names %s, which the guard does not scan", key, e.File)
 		case seen[key]:
 			t.Errorf("opener %s is declared twice", key)
@@ -548,6 +577,7 @@ func testConstExprs(t *testing.T) constExprs {
 
 func TestWindowsAccessDetectorOnSources(t *testing.T) {
 	const win = "internal/kind/x_windows.go"
+	const dockerWin = "internal/docker/x_windows.go"
 	tests := []struct {
 		name    string
 		file    string
@@ -578,10 +608,36 @@ func f() { _, _ = os.OpenFile("p", os.O_RDONLY, 0) }
 import "golang.org/x/sys/windows"
 func f() { _, _ = windows.CreateFile(nil, 0x80000000, 7, nil, 3, 0, 0) }
 `, 0, 0, 0},
-		{"a file outside the scope", "internal/docker/x_windows.go", `package docker
+		{"a file outside the scopes", "internal/scan/x_windows.go", `package scan
 import "os"
 func f() { _, _ = os.Open("p") }
 `, 0, 0, 0},
+		{"bindFinalPath with a safe mask", dockerWin, `package docker
+func f() { _, _ = bindFinalPath("p", fileReadAttributes) }
+`, 0, 0, 1},
+		{"the registered opener of internal/docker", dockerWin, `package docker
+import "golang.org/x/sys/windows"
+func bindFinalPath(path string, access uint32) { _, _ = windows.CreateFile(nil, access, 7, nil, 3, 0, 0) }
+`, 0, 1, 0},
+		{"a docker file that is not the Windows layer may use os", "internal/docker/launch.go", `package docker
+import "os"
+func f() { _, _ = os.Open("p") }
+`, 0, 0, 0},
+		{"bindFinalPath with a data right", dockerWin, `package docker
+func f() { _, _ = bindFinalPath("p", accessData) }
+`, 1, 0, 0},
+		{"bindFinalPath with GENERIC_READ", dockerWin, `package docker
+import "golang.org/x/sys/windows"
+func f() { _, _ = bindFinalPath("p", windows.GENERIC_READ) }
+`, 1, 0, 0},
+		{"a raw open of the Windows layer of internal/docker with a literal access", dockerWin, `package docker
+import "golang.org/x/sys/windows"
+func f() { _, _ = windows.CreateFile(nil, 0x80, 7, nil, 3, 0, 0) }
+`, 1, 1, 0},
+		{"os.Open in the Windows layer of internal/docker", dockerWin, `package docker
+import "os"
+func f() { _, _ = os.Open("p") }
+`, 1, 0, 0},
 
 		// ── refused
 		{"a literal generic right", win, `package kind

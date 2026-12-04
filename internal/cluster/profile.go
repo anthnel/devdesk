@@ -123,7 +123,16 @@ func (p Profile) validateContent(prefix string) error {
 	}
 	for i, m := range p.Mounts {
 		field := "mounts[" + strconv.Itoa(i) + "]."
-		if !validPath(m.HostPath, filepath.IsAbs) {
+		hostAbs := filepath.IsAbs
+		if profileGOOS == "windows" {
+			// OC-87g: a drive letter is read as written; \\?\, \\.\ and UNC paths are refused here, before
+			// the tool, because the engine refuses them after it started.
+			if notLocalWindowsPath(m.HostPath) {
+				return refuse(field+"host_path", ReasonHostPathNotLocal)
+			}
+			hostAbs = windowsAbs
+		}
+		if !validPath(m.HostPath, hostAbs) {
 			return refuse(field+"host_path", ReasonProfileHostPath)
 		}
 		if !validPath(m.NodePath, func(s string) bool { return strings.HasPrefix(s, "/") }) {

@@ -83,11 +83,12 @@ const maxLinkFollows = 40
 // It reads HOME (the user database when it is unset or relative, for the home
 // categories only), XDG_RUNTIME_DIR, DOCKER_HOST, CONTAINER_HOST and the working
 // directory at the time of the call, and the file system for links and sockets;
-// it starts nothing, creates nothing and never fails. Windows is not covered: it
-// returns nil there, and macOS is read with the Linux layout.
+// it starts nothing, creates nothing and never fails. On Windows (hostGOOS) the rules of
+// launch_mounts_windows_rules.go apply instead, with the same categories and sentences; macOS is
+// read with the Linux layout.
 func SensitiveMounts(opts ContainerLaunchOptions) []SensitiveMount {
-	if runtime.GOOS == "windows" {
-		return nil
+	if hostGOOS == "windows" {
+		return windowsSensitiveMounts(opts)
 	}
 	h := newMountHost()
 	var found []SensitiveMount
@@ -101,7 +102,7 @@ func SensitiveMounts(opts ContainerLaunchOptions) []SensitiveMount {
 	}
 	for _, v := range opts.Mounts {
 		spec := strings.TrimSpace(v)
-		for _, source := range mountSources(spec) {
+		for _, source := range mountSources(spec, false) {
 			if m, flagged := h.checkSource(spec, source); flagged {
 				found = append(found, m)
 				break
@@ -124,8 +125,13 @@ func volumeSource(spec string) (string, bool) {
 // of type are read in any case. type=bind (and Podman's type=glob) binds its
 // source (or src); type=volume, or no type, binds each volume-opt=device=<path>
 // (the local driver's bind in disguise). The target (target, dst, destination)
-// is the container's and never read.
-func mountSources(spec string) []mountSource {
+// is the container's and never read. On Windows a host path is read by isWindowsHostPath and
+// type=npipe binds its source too (a named pipe: the engine's endpoint, OC-87g).
+func mountSources(spec string, windows bool) []mountSource {
+	hostPath := isHostPath
+	if windows {
+		hostPath = isWindowsHostPath
+	}
 	var typ, source string
 	var devices []string
 	for tok := range strings.SplitSeq(spec, ",") {
@@ -147,13 +153,15 @@ func mountSources(spec string) []mountSource {
 	}
 	var out []mountSource
 	switch typ {
-	case "bind", "glob":
-		if isHostPath(source) {
+	case "bind", "glob", "npipe":
+		// On Windows a bind source that is not a path DevDesk reads ("C:Users\dd", "C:", "data\x") is
+		// kept, so it is classified unverified rather than dropped as a volume name.
+		if (typ != "npipe" || windows) && (hostPath(source) || (windows && source != "")) {
 			out = append(out, mountSource{path: source, glob: typ == "glob"})
 		}
 	case "", "volume":
 		for _, d := range devices {
-			if isHostPath(d) {
+			if hostPath(d) {
 				out = append(out, mountSource{path: d})
 			}
 		}
@@ -535,22 +543,28 @@ func pathComponents(p string) []string {
 	return out
 }
 
-// hostGOOS is the platform HostPathSensitivity reads; a test replaces it to answer for another
+// hostGOOS is the platform SensitiveMounts and HostPathSensitivity read; a test replaces it to answer for another
 // one (OC-60a review, S4). Global: no t.Parallel.
 var hostGOOS = runtime.GOOS
-
-// hostPathUnverified is the one sentence HostPathSensitivity answers for every path on Windows.
-const hostPathUnverified = "This path could not be verified on this platform, so it may expose this host."
 
 // HostPathSensitivity says whether one bind source (an absolute host path) exposes something
 // sensitive of the host, with the fixed reason of its category: the same classification as
 // SensitiveMounts, for a caller that has a path and no launch (a cluster profile, OC-60a). It
 // reads the same environment and the file system, starts nothing and never fails. On Windows
-// DevDesk cannot classify a path, and "nothing sensitive" would be a lie: every path answers
-// with the one fixed sentence hostPathUnverified, which the profile shows as a Warn.
+// (hostGOOS) it applies the rules of launch_mounts_windows_rules.go: a path it cannot place or
+// read is the sentence of MountUnverified, never "nothing sensitive".
 func HostPathSensitivity(hostPath string) (reason string, sensitive bool) {
 	if hostGOOS == "windows" {
-		return hostPathUnverified, true
+		source := strings.TrimSpace(hostPath)
+		if !isWindowsHostPath(source) {
+			return "", false
+		}
+		facts := readWindowsFacts()
+		m, flagged := checkWindowsSource(facts, newWindowsHost(facts), hostPath, source, false)
+		if !flagged {
+			return "", false
+		}
+		return m.Reason, true
 	}
 	if !isHostPath(hostPath) {
 		return "", false
@@ -560,4 +574,30 @@ func HostPathSensitivity(hostPath string) (reason string, sensitive bool) {
 		return "", false
 	}
 	return m.Reason, true
+}
+
+// windowsSensitiveMounts is SensitiveMounts for a Windows host: the -v entries first, then the
+// --mount values, the host facts read once.
+func windowsSensitiveMounts(opts ContainerLaunchOptions) []SensitiveMount {
+	facts := readWindowsFacts()
+	host := newWindowsHost(facts)
+	var found []SensitiveMount
+	for _, v := range opts.Volumes {
+		spec := strings.TrimSpace(v)
+		if source, ok := windowsHostSource(spec); ok {
+			if m, flagged := checkWindowsSource(facts, host, spec, source, false); flagged {
+				found = append(found, m)
+			}
+		}
+	}
+	for _, v := range opts.Mounts {
+		spec := strings.TrimSpace(v)
+		for _, source := range mountSources(spec, true) {
+			if m, flagged := checkWindowsSource(facts, host, spec, source.path, source.glob); flagged {
+				found = append(found, m)
+				break
+			}
+		}
+	}
+	return found
 }
