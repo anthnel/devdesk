@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"github.com/anthnel/devdesk/internal/cluster"
 )
@@ -50,6 +51,37 @@ const (
 // after a deletion is 28 bytes (OC-58 section 5). The rule is DevDesk's and the creation form
 // applies it too, so the constant is the one of the cluster package.
 const residueMaxBytes = cluster.ResidueMaxBytes
+
+// createGOOS is the platform whose file layer a creation relies on: a seam on runtime.GOOS, like
+// envGOOS, so the Linux CI tests the Windows refusal.
+var createGOOS = runtime.GOOS
+
+// privateCreationDelivered reports whether this platform can make the kubeconfig a creation
+// writes private (secureCreated). Windows cannot yet: a creation there would start the tool, make a
+// real cluster, then fail to secure its file, so Create refuses before the tool starts.
+func privateCreationDelivered() bool { return createGOOS != "windows" }
+
+// nativeLayer is the file layer of a platform that judges the dedicated kubeconfig by its access
+// list rather than by a mode and an owner (OC-87c): kubeconfig_windows.go installs one, it is nil
+// everywhere else. The three functions below hand over to it before they look at anything, and
+// release gives back what prepareKubeDir keeps hold of (a handle on ~\.kube, kept from the judgement
+// to the end of the operation so the directory cannot be renamed or removed in between).
+type nativeLayer struct {
+	prepareKubeDir   func(kubeconfig string) error
+	inspectDedicated func(kubeconfig string) (fileState, error)
+	removeDedicated  func(kubeconfig string) error
+	release          func(kubeconfig string)
+}
+
+var nativeFiles *nativeLayer
+
+// releaseKubeDir ends the hold prepareKubeDir kept on ~/.kube for this kubeconfig, if it kept one.
+// Delete and Create defer it, so every way out lets go.
+func releaseKubeDir(kubeconfig string) {
+	if nativeFiles != nil {
+		nativeFiles.release(kubeconfig)
+	}
+}
 
 // errUnsupportedFiles is the answer of the file layer on a platform that has no owner to read
 // (kubeconfig_other.go); it is never returned where fileChecksSupported is true.
@@ -170,6 +202,9 @@ func checkAncestors(p string) error {
 // in or under a parent that does not pass is ClassKubeconfigUnsafe, never replaced and never
 // changed.
 func prepareKubeDir(kubeconfig string) error {
+	if nativeFiles != nil {
+		return nativeFiles.prepareKubeDir(kubeconfig)
+	}
 	if !fileChecksSupported {
 		return fileFailure(errUnsupportedFiles)
 	}
@@ -229,6 +264,9 @@ func prepareKubeDir(kubeconfig string) error {
 // (even to a perfect file, even to nothing) included, is fileUnsafe with a nil error. The error
 // is for a file system that cannot be read.
 func inspectDedicated(kubeconfig string) (fileState, error) {
+	if nativeFiles != nil {
+		return nativeFiles.inspectDedicated(kubeconfig)
+	}
 	if !fileChecksSupported {
 		return fileUnsafe, fileFailure(errUnsupportedFiles)
 	}
@@ -257,6 +295,9 @@ func inspectDedicated(kubeconfig string) (fileState, error) {
 // type is read by an lstat first: a link is never followed nor removed, and a directory never
 // removed; both are refused. An absent file is a success.
 func removeDedicated(kubeconfig string) error {
+	if nativeFiles != nil {
+		return nativeFiles.removeDedicated(kubeconfig)
+	}
 	if !fileChecksSupported {
 		return fileFailure(errUnsupportedFiles)
 	}

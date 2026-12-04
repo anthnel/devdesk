@@ -39,6 +39,11 @@ const (
 	// ClassUnsupportedCluster: the cluster is one the backend does not stop or start (a cluster of several
 	// nodes, which the restart is not measured on): nothing was done (OC-70).
 	ClassUnsupportedCluster
+
+	// ClassKubeconfigInUse: the dedicated kubeconfig could not be removed because another program
+	// holds it open (Windows, ERROR_SHARING_VIOLATION; OC-87c). It is the last class: the values
+	// of the others do not move.
+	ClassKubeconfigInUse
 )
 
 // String is the log words of the class, never the tool's name.
@@ -66,6 +71,8 @@ func (c Class) String() string {
 		return "kubeconfig left"
 	case ClassUnsupportedCluster:
 		return "cluster not supported"
+	case ClassKubeconfigInUse:
+		return "kubeconfig in use"
 	}
 	return "unknown"
 }
@@ -85,6 +92,7 @@ var (
 	ErrKubeconfigLeft     = errors.New("cluster kubeconfig left without a cluster")
 
 	ErrClusterNotSupported = errors.New("cluster not supported for this operation")
+	ErrKubeconfigInUse     = errors.New("cluster kubeconfig in use by another program")
 )
 
 // sentinels maps a class to its errors.Is target.
@@ -100,6 +108,7 @@ var sentinels = map[Class]error{
 	ClassKubeconfigUnsafe:   ErrKubeconfigUnsafe,
 	ClassKubeconfigLeft:     ErrKubeconfigLeft,
 	ClassUnsupportedCluster: ErrClusterNotSupported,
+	ClassKubeconfigInUse:    ErrKubeconfigInUse,
 }
 
 // UI sentences, US English, fixed.
@@ -144,6 +153,13 @@ const (
 	// no sentence of the engine layer to relay: DevDesk read the engine, the tool could not
 	// (OC-59b3a). No word of the tool, none of the engine.
 	MsgEngineUnavailable = "The cluster tool could not reach the container engine — check logs"
+
+	// The sentences of ClassKubeconfigInUse, one per operation (OC-87c): a deletion has already removed
+	// the cluster when it meets the open file, a creation refuses before the tool starts and creates
+	// nothing, and any other operation gets the neutral one. None names a path.
+	MsgKubeconfigInUseDelete = "The cluster is deleted, but its kubeconfig is in use by another program — delete it again later to remove it"
+	MsgKubeconfigInUseCreate = "The kubeconfig of this cluster name is in use by another program — nothing was created; try again later"
+	MsgKubeconfigInUse       = "The kubeconfig of the cluster is in use by another program — nothing was changed"
 
 	// msgNameTakenAnonymous says the same as NameTakenMessage for an error that
 	// carries no name.
@@ -310,6 +326,14 @@ func (e *Error) UserMessage() string {
 		return KubeconfigLeftMessage(e.Name)
 	case ClassUnsupportedCluster:
 		return MsgPowerSeveralNodes
+	case ClassKubeconfigInUse:
+		switch e.Op {
+		case OpDelete:
+			return MsgKubeconfigInUseDelete
+		case OpCreate:
+			return MsgKubeconfigInUseCreate
+		}
+		return MsgKubeconfigInUse
 	case ClassEngineUnavailable:
 		var relay interface{ UserMessage() string }
 		if errors.As(e.err, &relay) {

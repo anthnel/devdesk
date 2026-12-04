@@ -351,7 +351,10 @@ read it. The rules are in code, not in this text:
   exactly `0600`, one name, at most 64 bytes (`cluster.ResidueMaxBytes`) is removed with the cluster and
   replaced by a creation. A larger file is never replaced: the creation refuses it as a name taken
   (`ClassKubeconfigLeft`). Its size alone decides; it is not read.
-- **Never read, logged, cached or copied by DevDesk.** The file is opened by nothing in DevDesk. Its
+- **Never read, logged, cached or copied by DevDesk.** DevDesk never reads its content. On unix the one
+  open is `secureCreated`, `O_RDONLY` on a descriptor that is judged and never read; on Windows a handle
+  asks for READ_CONTROL and FILE_READ_ATTRIBUTES (and DELETE or WRITE_DAC where it removes or protects), never a
+  right to the data (guard N-W1, `docs/architecture/network.md`). Its
   existence is judged by an `Lstat` (`cluster.ReadOrigin`, `cluster.ReadDedicatedFiles`, which never open
   a file). The `Y` key of `:clusters` opens a choice between two lines built from the path, `export KUBECONFIG=...`
   (`Add to KUBECONFIG` appends the path to the list in force, `Use this cluster only` makes it the whole list), never
@@ -364,6 +367,22 @@ read it. The rules are in code, not in this text:
 - **Never merged (D201).** DevDesk writes into no file it did not create, `~/.kube/config` included: kubectl
   merges the files the `KUBECONFIG` list names, and `Y` only copies a line that puts the dedicated file in that
   list. Deleting a cluster removes its file and nothing else.
+- **Windows (OC-87c, DEVDESK-983; not run on a Windows machine, not declared in the platforms of the
+  backend).** "Private" is read from the access list, not from a mode: the file is a disk file with one name
+  whose owner is the user or BUILTIN\Administrators and whose every applicable allow entry names the user,
+  SYSTEM or Administrators; `~\.kube` and the profile directory also admit nobody else in an inheritable entry
+  (CREATOR OWNER aside), and every parent up to the root must not let a principal that is not trusted replace the
+  next component (`internal/kind/acl_judge.go`). **Administrators can read the key**: a local administrator can
+  take any file, and DevDesk does not pretend otherwise. What the tool leaves (the DACL inherited from the profile,
+  not protected) passes, so a cluster made outside DevDesk stays removable. A refusal is
+  `ClassKubeconfigUnsafe` with a fixed reason in the log; a file that another program holds open without sharing
+  delete is `ClassKubeconfigInUse` (met after the tool: the cluster is already deleted and the file stays until a second deletion; met before it: nothing was changed). False
+  refusals exist and are documented: an entry for OWNER RIGHTS or a logon-session SID, an enterprise policy that
+  adds a group, a profile redirected by a junction or by OneDrive, a FAT volume and a network share; the repair is
+  to remove the extra entry (`icacls` on the file or the directory), then delete again. `~\.kube` is not created
+  and the file is not made private on Windows yet, so a creation is refused there before the tool starts. Not verified without a Windows machine: the real DACLs of
+  `C:\` and `C:\Users`, that an open for attributes never conflicts with an antivirus, the effect of the handle
+  kept on `~\.kube` on the tool, the shape of a final path on a mapped drive, `SUBST` or a Dev Drive.
 - **Accepted window.** A process running as the same user may replace the file between the judgement and
   the tool, or between the tool and the removal. A removal then leaves a residue; no secret leaks to
   another user, because the directory is never writable by another user.

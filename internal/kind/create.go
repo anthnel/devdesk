@@ -56,6 +56,7 @@ func (b *Backend) Create(ctx context.Context, req cluster.Request, _ func(cluste
 		}
 		return cluster.NewError(cluster.ClassUnknown, op, name, "the configuration of the cluster could not be built", err)
 	}
+	defer releaseKubeDir(req.Kubeconfig) // the hold prepareKubeDir keeps on ~/.kube where it keeps one
 	if err := clearDedicated(req.Kubeconfig, name); err != nil {
 		return err
 	}
@@ -101,6 +102,11 @@ func (b *Backend) checkCreatable(ctx context.Context, req cluster.Request) error
 	}
 	if err := cluster.CheckNameLimit(b, name, req.Profile); err != nil {
 		return err
+	}
+	if !privateCreationDelivered() {
+		// Fail closed before anything is started or written: the file the tool would write cannot be
+		// made private on this platform yet, so a creation would leave a real cluster behind an error.
+		return cluster.NewError(cluster.ClassUnknown, op, name, "creating a cluster is not delivered on this platform: the created kubeconfig cannot be made private yet", nil)
 	}
 	if err := checkDedicatedPath(name, req.Kubeconfig); err != nil {
 		return err
