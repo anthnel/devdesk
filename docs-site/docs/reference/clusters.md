@@ -97,7 +97,7 @@ change the container engine in the configuration.
 
 Open it with `:clusters` or `:k8s` (there is no `:kind` command: it is an unknown command). It lists the local
 Kubernetes clusters the tool knows on the container engine in use, whether DevDesk created them or not. For now the
-view lists, creates and deletes clusters, and `Y` copies the `export KUBECONFIG` line of a cluster. Press `→` on a cluster to see its nodes (below), `esc` or `←` to go back.
+view lists, creates and deletes clusters, and `Y` copies a line that makes kubectl use a cluster ([Using a cluster with kubectl](#using-a-cluster-with-kubectl)). Press `→` on a cluster to see its nodes (below), `esc` or `←` to go back.
 
 | Column | Meaning |
 |---|---|
@@ -130,7 +130,7 @@ to go back to the list first: they act on a cluster. If a new read finds that th
 back to the list and says so.
 
 The list is read when the view opens and on `ctrl+r` (ignored while a read is under way), which also detects the tool again: it is never read on a timer, so a
-cluster stopped from another view still shows as running until the next read. `N` creates a cluster (next section). `Y` copies `export KUBECONFIG='<path>'`, the path of the kubeconfig DevDesk wrote for the selected cluster, quoted for a POSIX shell: only that line, never the
+cluster stopped from another view still shows as running until the next read. `N` creates a cluster (next section). `Y` opens a choice of two lines to paste in a terminal, built from the path of the kubeconfig DevDesk wrote for the selected cluster ([Using a cluster with kubectl](#using-a-cluster-with-kubectl)): only that path, never the
 content of the file, which DevDesk does not open. It is greyed when no cluster is selected or when DevDesk has no kubeconfig for it, and a path that
 could not be pasted safely (a new line, a control character) is refused. `D` deletes the selected cluster (see [Deleting a cluster](#deleting-a-cluster)); a greyed key says why in the footer when it is pressed. When the container engine is
 missing, stopped or refusing access, the table is empty and the footer shows the same sentence as the Containers view.
@@ -248,7 +248,7 @@ covers the node image when it has to be pulled, up to 15 minutes in all; the too
 
 ### The result
 
-- **Success**: `Cluster 'dev' is ready — Y copies the KUBECONFIG export`, and the cursor goes onto the new cluster once the list has been read again.
+- **Success**: `Cluster 'dev' is ready — Y copies the KUBECONFIG export`, where `Y` offers the lines of [Using a cluster with kubectl](#using-a-cluster-with-kubectl), and the cursor goes onto the new cluster once the list has been read again.
 - **Failure**: `Failed to provision cluster 'dev' — <reason>`. The reason is one fixed sentence, for example `A port the cluster needs is already in use`.
   The footer message lasts a few seconds, then DevDesk says it again in the footer until you press a key, so you do not miss it when you were in another view.
   The details are in the log.
@@ -306,6 +306,46 @@ If the engine cannot be asked, the footer says so first, and the sentence about 
 | `The cluster did not become ready in time; it was left in place` | Wait and press `ctrl+r`, or choose another name |
 | `cancelled, partial` in `:jobs` | The deletion that follows a cancelled creation failed. In the Clusters view, `ctrl+r`, then `D` on the cluster, as [Cancelling a creation](#cancelling-a-creation) says |
 
+## Using a cluster with kubectl
+
+DevDesk writes a kubeconfig for each cluster it creates, `~/.kube/devdesk-<name>.yaml`, and never changes `~/.kube/config`: kubectl merges the files that the `KUBECONFIG`
+variable lists, so using a cluster means putting that file in the list. Select the cluster in the Clusters view and press `Y`. A choice opens, and nothing is copied until you pick:
+
+```
+Use cluster 'dev' with kubectl
+
+Paste the line in your terminal to apply it there; no file changes.
+Add to KUBECONFIG: adds this cluster to your current list.
+Use this cluster only: replaces your list with this cluster.
+
+Add to KUBECONFIG  Use this cluster only  Cancel
+```
+
+`enter` copies the line of the button that has the focus (the first one, `Add to KUBECONFIG`), `left` and `right` move between the buttons, `esc` or `Cancel` copies nothing. The footer then says
+`Copied: adds 'dev' to KUBECONFIG — paste it in your terminal` or `Copied: only 'dev' in KUBECONFIG — paste it in your terminal`. Paste the line in a terminal to apply it to that terminal only: closing it forgets it.
+DevDesk opens, reads and writes no kubeconfig for this, `~/.kube/config` included; only the path of the cluster's file is copied, never its content.
+
+| Button | The line copied | What it does in that terminal |
+|---|---|---|
+| `Add to KUBECONFIG` | `export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/config}:"'/home/you/.kube/devdesk-dev.yaml'` | Puts the cluster's file **last** in the list your shell already holds, or after `~/.kube/config` (what kubectl reads by default) when the variable is empty or unset |
+| `Use this cluster only` | `export KUBECONFIG='/home/you/.kube/devdesk-dev.yaml'` | Makes the cluster's file the whole list: kubectl sees this cluster and nothing else |
+
+The path is quoted, so the shell never expands it (a `$` or a quote in your home directory changes nothing); only `${KUBECONFIG:-$HOME/.kube/config}` is expanded, as kubectl would read it.
+Pasting the `Add` line twice does no harm: kubectl ignores a file that is already in the list. The lines are for bash, zsh, dash and ksh, in a shell of the same user on this machine: `$HOME` is the one of the shell where you paste, which is what kubectl reads, and the path of the cluster's file is DevDesk's. fish does not read the `Add` line: it refuses it and runs nothing, so write the equivalent
+yourself, for example `set -gx KUBECONFIG "$HOME/.kube/config:$HOME/.kube/devdesk-dev.yaml"` (DevDesk does not test it). PowerShell and cmd have no `export`, and DevDesk's cluster backend is not available on native Windows.
+
+### How kubectl reads the list
+
+- A file that is absent from the list is ignored. If every file in the list is absent, kubectl has no configuration and says so (`unset KUBECONFIG` goes back to `~/.kube/config`).
+- The first file that sets a value wins: the `current-context`, and any context, cluster or user of the same name, come from the first file that has them. This is why `Add` puts the cluster **last**: your `current-context` stays,
+  and nothing changes for the commands you already run. Plain `kubectl` keeps aiming at the context you use now; to aim at the new cluster, name its context: `kubectl --context kind-dev get nodes`
+  (the context is named `kind-<name>` by the cluster tool, and `kubectl config get-contexts` lists it).
+- If a context of the same name is already in an earlier file (a cluster of the same name that you created with the tool yourself, for example), the old one wins, and `--context kind-dev` reaches the old entry: it may fail, or reach another cluster, instead of reaching this one.
+  Before you act, check which cluster the context points at: `kubectl config view --minify --context kind-dev` shows its server, or `kubectl config get-contexts` lists the contexts.
+  `Use this cluster only` avoids the problem, since the list holds this cluster's file alone; or delete the old entry.
+- `kubectl config use-context` and the entries kubectl creates are written into the **first file of the list that exists**, which is `~/.kube/config` in the `Add` line, so they stay. With `Use this cluster only`, or when you have no `~/.kube/config`
+  or any earlier file that exists, that file is the cluster's: what kubectl writes there is deleted with the cluster by `D`. If no file of the list exists, kubectl creates the first one of the list.
+
 ## Deleting a cluster
 
 Select a cluster in the Clusters view and press `D`. A confirmation opens over the table. It names the cluster, says what is destroyed and asks you to type the
@@ -340,6 +380,8 @@ Delete  Cancel
 - The nodes of the cluster, the workloads they run and their data are destroyed. A partial cluster, one with only some nodes running, is deleted like a complete one; so is a stopped one.
 - The kubeconfig DevDesk keeps for the cluster, `~/.kube/devdesk-<name>.yaml`, is deleted with it.
 - `~/.kube/config` is not changed. DevDesk never reads it: an entry of the cluster that you added to it yourself stays, and you remove it yourself.
+- A shell whose `KUBECONFIG` names the deleted file keeps working: kubectl ignores a file that is absent from the list. If it was the only file in the list (the `Use this cluster only` line), kubectl has no configuration and says so: run `unset KUBECONFIG`.
+  A cluster created again under the same name is reached again by the same line.
 - The network the cluster tool shares between its clusters and the node image stay on the container engine.
 - DevDesk cannot stop a cluster and keep it yet: deleting it is the way to free its resources.
 

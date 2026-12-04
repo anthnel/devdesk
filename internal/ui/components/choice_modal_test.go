@@ -155,3 +155,33 @@ func foregroundSGR(c color.Color) string {
 	r, g, b, _ := c.RGBA()
 	return fmt.Sprintf("38;2;%d;%d;%d", r>>8, g>>8, b>>8)
 }
+
+// Focus tells a view where the focus is, so that its header can say what enter does there.
+func TestChoiceModalFocusFollowsTheButtons(t *testing.T) {
+	m := NewChoiceModal("Image", "What?", "Run container", "Add tag").Safe()
+	for i, want := range []int{0, 1, 2, 2} {
+		if got := m.Focus(); got != want {
+			t.Errorf("after %d presses of right Focus() = %d, want %d", i, got, want)
+		}
+		m.Update(testutil.Key("right"))
+	}
+	if got := NewChoiceModal("Image", "What?", "Run container").Focus(); got != 1 {
+		t.Errorf("a modal that is not safe starts on Cancel: Focus() = %d, want 1", got)
+	}
+}
+
+// SetFocus moves the focus to a button without a key, and never past Cancel or before the first button.
+func TestChoiceModalSetFocusStaysOnAButton(t *testing.T) {
+	m := NewChoiceModal("Image", "What?", "Run container", "Add tag").Safe()
+	for in, want := range map[int]int{0: 0, 1: 1, 2: 2, 3: 2, 99: 2, -1: 0} {
+		m.SetFocus(in)
+		if got := m.Focus(); got != want {
+			t.Errorf("SetFocus(%d) left the focus on %d, want %d", in, got, want)
+		}
+	}
+	m.SetFocus(1)
+	_, cmd := m.Update(testutil.Key("enter"))
+	if got, ok := testutil.MsgOf[ChoiceModalPickedMsg](cmd); !ok || got.Index != 1 {
+		t.Errorf("enter after SetFocus(1) picked %+v (%v), want the second action", got, ok)
+	}
+}

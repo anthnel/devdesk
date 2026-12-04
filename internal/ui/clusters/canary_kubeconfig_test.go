@@ -20,7 +20,9 @@ import (
 // reach: the content of a kubeconfig is neither logged, nor shown, nor cached, nor copied. The file holds a
 // client key where the canary stands; a walk through the whole gesture (the list, the nodes, `Y` at both
 // levels, a read again) asserts the canary is on no surface DevDesk owns, and that the one thing `Y` put
-// on the clipboard is a line that points at the file.
+// on the clipboard is a line that points at the file. OC-67 adds the user's own ~/.kube/config, which holds
+// the canary too: DevDesk neither opens nor shows nor changes it, and the two lines `Y` copies name it
+// only as the default the shell reads.
 
 func TestTheContentOfAKubeconfigIsNeverLoggedShownCachedOrCopied(t *testing.T) {
 	home, _ := canary.Home(t) // the Files surface of the whole home would read the kubeconfig itself: see below
@@ -40,6 +42,10 @@ func TestTheContentOfAKubeconfigIsNeverLoggedShownCachedOrCopied(t *testing.T) {
 	}
 	writeKubeconfigs(t, home, "dev")
 	kube := filepath.Join(home, ".kube")
+	userConfig := filepath.Join(kube, "config") // the user's own file, where a merge would have written
+	if err := os.WriteFile(userConfig, []byte(kubeconfigText), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	canary.AssertPresent(t, canary.Static("the kubeconfig the test wrote", kubeconfigText))
 	canary.AssertWired(t, kube, canary.Files("files under ~/.kube", kube)) // a Files surface here would see the file itself
 
@@ -106,10 +112,33 @@ func TestTheContentOfAKubeconfigIsNeverLoggedShownCachedOrCopied(t *testing.T) {
 	}
 
 	m, _ = press(t, m, "esc")
-	m, cmd = press(t, m, "Y")
+	m, cmd = press(t, m, "Y") // opens the choice: nothing is copied yet
 	m = feedRecorded(t, m, cmd, &seen)
 	cur = m
-	check("Y on dev")
+	check("the choice of Y on dev")
+	if !choiceIsOpen(m) {
+		t.Fatal("Y on dev opened no choice")
+	}
+	if got := rec.Items(); len(got) != 0 {
+		t.Fatalf("the choice wrote to the clipboard before anything was picked: %q", got)
+	}
+
+	for _, keys := range [][]string{keysAdd, keysOnly} {
+		var got []tea.Msg
+		m, got = answerChoice(t, m, keys...)
+		for _, msg := range got {
+			seen = append(seen, fmt.Sprintf("%+v %#v", msg, msg))
+		}
+		cur = m
+		check("a line was copied: " + strings.Join(keys, ","))
+		m, cmd = press(t, m, "Y")
+		m = feedRecorded(t, m, cmd, &seen)
+		cur = m
+		check("the choice again")
+	}
+	m, _ = answerChoice(t, m, "esc")
+	cur = m
+	check("the choice cancelled")
 
 	m, cmd = press(t, m, "ctrl+r")
 	for _, msg := range testutil.Msgs(cmd) {
@@ -122,25 +151,34 @@ func TestTheContentOfAKubeconfigIsNeverLoggedShownCachedOrCopied(t *testing.T) {
 	cur = m
 	check("a read again")
 
-	// The one thing Y put on the clipboard points at the file, and the proof the test could see it.
-	want := exportOf(home, "dev")
-	if got := rec.Items(); !slices.Equal(got, []string{want}) {
+	// The two lines Y put on the clipboard point at the file, and the proof the test could see them.
+	want := []string{addOf(home, "dev"), exportOf(home, "dev")}
+	if got := rec.Items(); !slices.Equal(got, want) {
 		t.Fatalf("the clipboard received %q, want exactly %q", got, want)
 	}
-	if strings.Contains(want, canary.Value) {
-		t.Fatalf("the line %q holds the canary: the test cannot tell the path from the content", want)
+	for _, line := range want {
+		if strings.Contains(line, canary.Value) {
+			t.Fatalf("the line %q holds the canary: the test cannot tell the path from the content", line)
+		}
 	}
 
-	// ~/.kube gained nothing and the file is as the tool wrote it: DevDesk wrote no file there.
+	// ~/.kube gained nothing and both files are as they were written: DevDesk wrote no file there, and the
+	// user's own kubeconfig is untouched.
 	entries, err := os.ReadDir(kube)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 1 || entries[0].Name() != "devdesk-dev.yaml" {
-		t.Errorf("~/.kube holds %v, want only the file the test wrote", entries)
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
 	}
-	if got, err := os.ReadFile(dedicatedPath(home, "dev")); err != nil || string(got) != kubeconfigText {
-		t.Errorf("the kubeconfig changed: %q, %v", got, err)
+	if !slices.Equal(names, []string{"config", "devdesk-dev.yaml"}) {
+		t.Errorf("~/.kube holds %v, want only the two files the test wrote", names)
+	}
+	for _, path := range []string{dedicatedPath(home, "dev"), userConfig} {
+		if got, err := os.ReadFile(path); err != nil || string(got) != kubeconfigText {
+			t.Errorf("%s changed: %q, %v", filepath.Base(path), got, err)
+		}
 	}
 }
 

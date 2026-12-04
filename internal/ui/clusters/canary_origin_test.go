@@ -46,7 +46,7 @@ func TestAKubeconfigThatHoldsASecretIsNeverReadByTheView(t *testing.T) {
 
 	m := listedBy(t, modelAtHome(t), fakeBackend(clusterOf("dev", 3, 0), clusterOf("ci", 0, 2)), prereqOK())
 	m = feed(t, m, testutil.Key("down"))
-	m, _ = press(t, m, "Y") // Y on this row copies a line, and the Cmd is not run here: the read is what is under test
+	m, _ = press(t, m, "Y") // Y on this row opens the choice of the two lines, and nothing is picked: the read is what is under test
 
 	surfaces.Add(
 		logs, canary.Environ("DevDesk process environment"),

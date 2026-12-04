@@ -110,7 +110,10 @@ type Model struct {
 	deleting map[string]bool
 	// deleteModal is the confirmation that asks for the name of the cluster again, nil while it is closed;
 	// deleteTarget is what it froze when it opened (OC-65b).
-	deleteModal  *components.TypedConfirmModal
+	deleteModal *components.TypedConfirmModal
+	// copyChoice is the choice `Y` opens, nil while it is closed; copyTarget is the cluster it was opened on.
+	copyChoice   *components.ChoiceModal
+	copyTarget   *copyTarget
 	deleteTarget *deleteTarget
 	// leftoverClass is the class of the compensation that failed, by cluster name; awaitingReturn names the
 	// clusters whose compensation worked and whose delayed read has not answered (0: the read is not started,

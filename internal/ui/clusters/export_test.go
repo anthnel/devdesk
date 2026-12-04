@@ -3,10 +3,11 @@ package clusters
 import (
 	"errors"
 	"fmt"
-	"os"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/anthnel/devdesk/internal/clipboard"
 	"github.com/anthnel/devdesk/internal/cluster"
@@ -14,13 +15,14 @@ import (
 	"github.com/anthnel/devdesk/internal/testutil/canary"
 	"github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/testutil"
+	"github.com/anthnel/devdesk/internal/ui/theme"
 )
 
-// OC-66 (DEVDESK-884), criteria 3 and 4 seen from the view: `Y` on a cluster of the list copies
-// `export KUBECONFIG='<path>'` for THAT cluster, and never the content of the kubeconfig.
+// `Y` on a cluster of the list opens a choice and copies a line for THAT cluster, `export KUBECONFIG='<path>'`
+// for "Use this cluster only" (the line these tests read), and never the content of the kubeconfig.
 //
-// Decisions the tests hold (the plan left them open or contradicted the code, see the report):
-//   - the path is recomputed when `Y` is pressed from the home of this machine and the validated name
+// Decisions the tests hold:
+//   - the path is recomputed when a line is picked from the home of this machine and the validated name
 //     (cluster.KubeconfigPath), never taken from ClusterRow.Kubeconfig, whose own comment forbids it;
 //   - `Y` does no file I/O of its own: the row's Origin, read at list time, is what greys it;
 //   - the clipboard is written in a Cmd (Rule 110), the footer is set when the answer comes back.
@@ -60,23 +62,7 @@ func TestExportLineQuotesThePathForAPOSIXShell(t *testing.T) {
 // reorders what the user reads), the separator of the KUBECONFIG list (the path would split in two) and a
 // backslash (fish reads it between apostrophes) make the path one DevDesk refuses to copy.
 func TestExportLineRefusesAPathThatCannotBePastedSafely(t *testing.T) {
-	for _, tc := range []struct{ name, path string }{
-		{"a new line", "/home/a\nb/.kube/x"},
-		{"a carriage return", "/home/a\rb/.kube/x"},
-		{"an escape", "/home/\x1b[31m/.kube/x"},
-		{"a NUL", "/home/a\x00b/.kube/x"},
-		{"a DEL", "/home/a\x7fb/.kube/x"},
-		{"a C1 control", "/home/a\u0085b/.kube/x"},
-		{"a bidirectional override", "/home/\u202eb/.kube/x"},
-		{"a zero width space", "/home/a\u200bb/.kube/x"},
-		// KUBECONFIG is a list: kubectl would read "/home/a" and then the relative path "b/.kube/x".
-		{"the path list separator", "/home/a" + string(os.PathListSeparator) + "b/.kube/devdesk-dev.yaml"},
-		// Fish reads \' and \\ between apostrophes, so the POSIX quoting no longer protects the path.
-		{"a backslash before an apostrophe", `/home/x\'; echo PWNED; #/.kube/x`},
-		{"a backslash", `/home/a\b/.kube/x`},
-		{"a trailing backslash", `/home/a\`},
-		{"two backslashes", `/home/a\\b/.kube/x`},
-	} {
+	for _, tc := range unsafePaths {
 		t.Run(tc.name, func(t *testing.T) {
 			got, ok := exportLine(tc.path)
 			if ok {
@@ -91,8 +77,9 @@ func TestExportLineRefusesAPathThatCannotBePastedSafely(t *testing.T) {
 
 // ── The key ──────────────────────────────────────────────────────────────────
 
-// TestYCopiesTheExportOfThisCluster is criterion 3: the clipboard gets exactly the line of the cluster
-// under the cursor, whichever it is, and the footer says which cluster at level Info.
+// TestYCopiesTheExportOfThisCluster is criterion 3: Y opens a choice and writes nothing; "Use this cluster
+// only" then puts exactly the line of the cluster under the cursor on the clipboard, whichever it is, and
+// the footer says which cluster at level Info.
 func TestYCopiesTheExportOfThisCluster(t *testing.T) {
 	for _, name := range []string{"dev", "ci"} {
 		t.Run(name, func(t *testing.T) {
@@ -100,12 +87,16 @@ func TestYCopiesTheExportOfThisCluster(t *testing.T) {
 			m, home := listedWithKubeconfigs(t, "dev", "ci")
 			m = selectName(t, m, name)
 
-			m, cmd := press(t, m, "Y")
+			m = yOpensChoice(t, m)
+			if got := rec.Items(); len(got) != 0 {
+				t.Fatalf("Y wrote to the clipboard before anything was chosen: %q", got)
+			}
+			m, cmd := pickedCmd(t, m, keysOnly...)
 			if got := rec.Items(); len(got) != 0 {
 				t.Fatalf("the clipboard was written in Update: %q (Rule 110: the write is a Cmd)", got)
 			}
 			if cmd == nil {
-				t.Fatal("Y on a cluster that has a kubeconfig returned no Cmd")
+				t.Fatal("picking a line on a cluster that has a kubeconfig returned no Cmd")
 			}
 			m, _ = run(t, m, cmd)
 
@@ -113,7 +104,7 @@ func TestYCopiesTheExportOfThisCluster(t *testing.T) {
 			if got := rec.Items(); !reflect.DeepEqual(got, want) {
 				t.Errorf("the clipboard received %q, want exactly %q", got, want)
 			}
-			if got, want := m.footer.Text(), "Copied the KUBECONFIG export of '"+name+"'"; got != want {
+			if got, want := m.footer.Text(), "Copied: only '"+name+"' in KUBECONFIG — paste it in your terminal"; got != want {
 				t.Errorf("footer = %q, want %q", got, want)
 			}
 			if m.footer.Level() != components.LevelInfo {
@@ -151,12 +142,16 @@ func TestYNeverCopiesTheContentOfTheKubeconfig(t *testing.T) {
 	// The message that comes back reports who and whether, never what: a message is what ends up in a log.
 	got, ok := firstOf[KubeconfigExportCopiedMsg](msgs)
 	if !ok {
-		t.Fatalf("the Cmd of Y returned %v, want a KubeconfigExportCopiedMsg", msgs)
+		t.Fatalf("picking a line produced %v, want a KubeconfigExportCopiedMsg", msgs)
 	}
 	if got.Cluster != "dev" || got.Err != nil {
 		t.Errorf("the message is %+v, want the cluster %q and no error", got, "dev")
 	}
 	for _, msg := range msgs {
+		// The answers of the choice name their button; only the report of the write must not carry the line.
+		if _, ok := msg.(KubeconfigExportCopiedMsg); !ok {
+			continue
+		}
 		if text := fmt.Sprintf("%+v %#v", msg, msg); strings.Contains(text, "KUBECONFIG") || strings.Contains(text, ".kube") {
 			t.Errorf("the message %T carries the copied line or its path: %s", msg, text)
 		}
@@ -191,13 +186,20 @@ func TestYNeverCopiesAPathBuiltFromAnUnvalidatedName(t *testing.T) {
 	}
 	m := loaded(t, rowOf(bad, cluster.OriginDevDesk))
 
-	m = pressRefused(t, m)
-
-	if got := rec.Items(); len(got) != 0 {
-		t.Errorf("the clipboard received %q for a cluster with no validated name", got)
+	// The choice opens (the availability reads the Origin, not the name); the refusal is made at the pick of
+	// either line, and the one thing that must not happen is a copy.
+	m, _ = press(t, m, "Y")
+	if !choiceIsOpen(m) {
+		t.Fatalf("Y opened no choice (footer %q)", m.footer.Text())
 	}
-	if m.footer.Level() != components.LevelWarning || m.footer.Text() == "" {
-		t.Errorf("a refusal must say so at level Warn, got %q at %v", m.footer.Text(), m.footer.Level())
+	for _, keys := range [][]string{keysAdd, keysOnly} {
+		next, _ := answerChoice(t, m, keys...)
+		if got := rec.Items(); len(got) != 0 {
+			t.Fatalf("the clipboard received %q for a cluster with no validated name", got)
+		}
+		if next.footer.Level() != components.LevelWarning || next.footer.Text() == "" {
+			t.Errorf("a refusal must say so at level Warn, got %q at %v", next.footer.Text(), next.footer.Level())
+		}
 	}
 }
 
@@ -300,51 +302,78 @@ func TestYReadsNothingFromTheBackend(t *testing.T) {
 // ── A clipboard that fails ───────────────────────────────────────────────────
 
 func TestAClipboardFailureIsAnErrorAndTheLogHoldsTheCauseNotTheLine(t *testing.T) {
-	cause := errors.New("no clipboard provider on this machine")
-	useClipboard(t, cause)
-	logs := capturedLog(t)
-	m, home := listedWithKubeconfigs(t, "dev")
+	for name, keys := range map[string][]string{"add": keysAdd, "only": keysOnly} {
+		t.Run(name, func(t *testing.T) {
+			cause := errors.New("no clipboard provider on this machine")
+			useClipboard(t, cause)
+			logs := capturedLog(t)
+			m, home := listedWithKubeconfigs(t, "dev")
 
-	m, _ = pressY(t, m)
+			m, _ = answerChoice(t, yOpensChoice(t, m), keys...)
 
-	if got, want := m.footer.Text(), "Could not reach the clipboard — check logs"; got != want {
-		t.Errorf("footer = %q, want %q", got, want)
-	}
-	if m.footer.Level() != components.LevelError {
-		t.Errorf("footer level = %v, want Error", m.footer.Level())
-	}
-	if !strings.Contains(logs.String(), cause.Error()) {
-		t.Errorf("the footer says check logs and the log does not hold the cause:\n%s", logs.String())
-	}
-	for _, leak := range []string{"KUBECONFIG", home, canary.Value} {
-		if strings.Contains(logs.String(), leak) {
-			t.Errorf("the log holds %q:\n%s", leak, logs.String())
-		}
+			if got, want := m.footer.Text(), "Could not reach the clipboard — check logs"; got != want {
+				t.Errorf("footer = %q, want %q", got, want)
+			}
+			if m.footer.Level() != components.LevelError {
+				t.Errorf("footer level = %v, want Error", m.footer.Level())
+			}
+			if !strings.Contains(logs.String(), cause.Error()) {
+				t.Errorf("the footer says check logs and the log does not hold the cause:\n%s", logs.String())
+			}
+			for _, leak := range []string{"KUBECONFIG", home, canary.Value} {
+				if strings.Contains(logs.String(), leak) {
+					t.Errorf("the log holds %q:\n%s", leak, logs.String())
+				}
+			}
+		})
 	}
 }
 
 // ── The footer draws the name safely ─────────────────────────────────────────
 
-// Names come from the tool and the container labels: they are drawn through components.Printable.
+// Names come from the tool and the container labels: they are drawn through components.Printable, in the
+// title of the choice and in the footer, cut to 20 cells so what follows the name is never the part that is
+// cut.
 func TestTheCopiedFootersDrawTheNameThroughPrintable(t *testing.T) {
 	hostile := "de\x1b[31mv\u202e\n"
-	for name, msg := range map[string]KubeconfigExportCopiedMsg{
-		"a copy":    {Cluster: hostile},
-		"a failure": {Cluster: hostile, Err: errors.New("no clipboard")},
+	printed := theme.TruncateWidth(components.Printable(hostile), 20)
+	noUnprintable := func(t *testing.T, text string) {
+		t.Helper()
+		for _, r := range text {
+			if r < 0x20 || r == 0x7f || r == 0x202e {
+				t.Errorf("%q holds the unprintable %U", text, r)
+			}
+		}
+	}
+
+	t.Run("a failure", func(t *testing.T) {
+		m, _ := step(t, newModel(t), KubeconfigExportCopiedMsg{Cluster: hostile, Err: errors.New("no clipboard")})
+		noUnprintable(t, m.footer.Text())
+	})
+
+	// A cluster whose name holds an escape sequence and a bidirectional mark, with a valid reference (the
+	// tool's own labels and the name it printed need not agree).
+	row := ClusterRow{Cluster: cluster.Cluster{Name: hostile, Ref: mustParse("dev")}, Origin: cluster.OriginDevDesk}
+	for name, tc := range map[string]struct {
+		keys []string
+		want string
+	}{
+		"the line that adds":     {keysAdd, "Copied: adds '" + printed + "' to KUBECONFIG — paste it in your terminal"},
+		"the line that is alone": {keysOnly, "Copied: only '" + printed + "' in KUBECONFIG — paste it in your terminal"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			m, _ := step(t, newModel(t), msg)
-			text := m.footer.Text()
-			for _, r := range text {
-				if r < 0x20 || r == 0x7f || r == 0x202e {
-					t.Errorf("the footer %q holds the unprintable %U", text, r)
-				}
-			}
-			if msg.Err == nil {
-				want := "Copied the KUBECONFIG export of '" + components.Printable(hostile) + "'"
-				if text != want {
-					t.Errorf("footer = %q, want %q", text, want)
-				}
+			useClipboard(t, nil)
+			home := isolateHome(t)
+			writeKubeconfigs(t, home, "dev")
+			m := loadedWith(t, modelAtHome(t), prereqOK(), row)
+
+			opened := yOpensChoice(t, m)
+			noUnprintable(t, strings.ReplaceAll(ansi.Strip(opened.Render()), "\n", " "))
+			m, _ = answerChoice(t, opened, tc.keys...)
+
+			noUnprintable(t, m.footer.Text())
+			if m.footer.Text() != tc.want {
+				t.Errorf("footer = %q, want %q", m.footer.Text(), tc.want)
 			}
 		})
 	}
@@ -352,31 +381,34 @@ func TestTheCopiedFootersDrawTheNameThroughPrintable(t *testing.T) {
 
 // ── The path of this machine ─────────────────────────────────────────────────
 
-// A home that is not a usable absolute path gives no path to copy: Y says so at Warn and writes nothing,
-// whether the home is missing, unreadable or relative.
+// A home that is not a usable absolute path gives no path to copy: the choice of either line says so at Warn
+// and writes nothing, whether the home is missing, unreadable or relative. The path is computed when a line
+// is picked, so that is where the refusal is.
 func TestYRefusesAHomeThatGivesNoSafePath(t *testing.T) {
 	const reason = "The kubeconfig path cannot be copied safely"
 	for _, tc := range []struct{ name, home string }{
 		{"a relative home", "relative/home"},
 		{"no home at all", ""},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			rec := useClipboard(t, nil)
-			// Origin Unknown is what the list says when it cannot read the file: Y still acts there, and
-			// meets the home only when it builds the path.
-			m := loaded(t, rowOf(clusterOf("dev", 1, 0), cluster.OriginUnknown))
-			t.Setenv("HOME", tc.home)
-			t.Setenv("USERPROFILE", tc.home)
+		for pick, keys := range map[string][]string{choiceAdd: keysAdd, choiceOnly: keysOnly} {
+			t.Run(tc.name+", "+pick, func(t *testing.T) {
+				rec := useClipboard(t, nil)
+				// Origin Unknown is what the list says when it cannot read the file: Y still acts there, and
+				// meets the home only when it builds the path.
+				m := loaded(t, rowOf(clusterOf("dev", 1, 0), cluster.OriginUnknown))
+				t.Setenv("HOME", tc.home)
+				t.Setenv("USERPROFILE", tc.home)
 
-			m = pressRefused(t, m)
+				m = refusedAtThePick(t, m, keys...)
 
-			if got := rec.Items(); len(got) != 0 {
-				t.Errorf("the clipboard received %q", got)
-			}
-			if m.footer.Text() != reason || m.footer.Level() != components.LevelWarning {
-				t.Errorf("footer = %q at %v, want %q at Warn", m.footer.Text(), m.footer.Level(), reason)
-			}
-		})
+				if got := rec.Items(); len(got) != 0 {
+					t.Errorf("the clipboard received %q", got)
+				}
+				if m.footer.Text() != reason || m.footer.Level() != components.LevelWarning {
+					t.Errorf("footer = %q at %v, want %q at Warn", m.footer.Text(), m.footer.Level(), reason)
+				}
+			})
+		}
 	}
 }
 
@@ -393,8 +425,17 @@ func TestTheRealClipboardIsNeverReachedByATest(t *testing.T) {
 func TestNoTextOfYNamesTheTool(t *testing.T) {
 	useClipboard(t, nil)
 	m, _ := listedWithKubeconfigs(t, "dev")
-	after, _ := pressY(t, m)
-	for _, text := range []string{after.footer.Text(), footerLine(after), m.availability().Copy.Reason} {
+	texts := []string{m.availability().Copy.Reason}
+	for _, keys := range [][]string{keysAdd, keysOnly, keysCancel} {
+		opened := yOpensChoice(t, m)
+		texts = append(texts, ansi.Strip(opened.Render()), footerLine(opened))
+		for _, s := range opened.GetShortcuts() {
+			texts = append(texts, s.Key, s.Description)
+		}
+		after, _ := answerChoice(t, opened, keys...)
+		texts = append(texts, after.footer.Text(), footerLine(after))
+	}
+	for _, text := range texts {
 		if toolWord.MatchString(text) {
 			t.Errorf("the text %q names the cluster tool (guard G10)", text)
 		}
