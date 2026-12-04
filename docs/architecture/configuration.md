@@ -33,7 +33,9 @@ Config loaded from `~/.devdesk/config.yaml` with schema defined in `internal/con
 - `Network` - what the netdiag view runs on: the tool image, and the dials
   `internal/netcheck` used to hardcode; and `proxy_port` (8080), the one port
   every named forward route is served on (§3.74, see `network.md`) — at or above
-  1024, and replaced by the default with a log line when it is not
+  1024, and replaced by the default with a log line when it is not; `:clusters`
+  also reads it, to say that a port a profile publishes is DevDesk's proxy port
+  (OC-61b2, `clusters.md`)
 - `MCP` - the read-only MCP server (§3.38): `enabled`, off by default, and
   `expose`, an allow-list of tool names
 - `AgentUsage` - `agent_usage.prices`, the price table of the `:agent-usage` cost

@@ -92,6 +92,9 @@ type Model struct {
 	// dedicated is what the last list that succeeded found under the dedicated names in ~/.kube: the
 	// creation form refuses a name by it without any I/O of its own.
 	dedicated map[string]cluster.DedicatedFile
+	// proxyPort is network.proxy_port of the context, 0 when it is unset or outside 1..65535: the create
+	// form says a profile port that is DevDesk's proxy port (OC-61b2).
+	proxyPort uint16
 	// form is the creation form, nil while it is closed.
 	form *createForm
 	// failuresSeen is the highest failure number the user has had the chance to read, and jobsFed says
@@ -140,6 +143,10 @@ func New(cfg *config.Config) Model {
 		// A profile that does not validate is not offered; the form says how many were left out.
 		m.profiles, _ = cfg.Kubernetes.Neutral()
 		m.droppedProfiles = len(cfg.Kubernetes.Profiles) - len(m.profiles)
+		// Range-checked as an int first: a conversion would wrap 65536+8080 onto 8080.
+		if p := cfg.Network.ProxyPort; p >= 1 && p <= 65535 {
+			m.proxyPort = uint16(p)
+		}
 	}
 	return m
 }

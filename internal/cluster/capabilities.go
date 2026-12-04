@@ -1,6 +1,7 @@
 package cluster
 
 import (
+	"net/netip"
 	"slices"
 
 	"github.com/anthnel/devdesk/internal/wslenv"
@@ -63,6 +64,10 @@ type Capabilities struct {
 	// full reference pinned by digest ("repo:tag@sha256:<64 hex>"): data the default profile uses
 	// (OC-60b). A version that has no entry gets no image.
 	NodeImages map[string]string
+	// DefaultListenAddress is where the tool publishes a port a profile gives no address for: data,
+	// read by the create form to judge such a port on the very address the tool will bind (OC-61b2).
+	// The zero value is "not declared": the reader then assumes the loopback.
+	DefaultListenAddress netip.Addr
 }
 
 // RunsOn reports whether the backend runs on p.
