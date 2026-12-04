@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01459tiQLzZKjaQtGTPxsWey",
+  "agent_id": "a52c3b67b345d51c0",
+  "subagent_type": "dev-team:devops",
+  "task_description": "Probe podman rootless info on VMs",
+  "token_usage": {
+    "input_tokens": 12,
+    "cache_creation_tokens": 102345,
+    "cache_read_tokens": 500771,
+    "output_tokens": 7943,
+    "api_call_count": 6
+  },
+  "started_at": "2026-12-04T03:28:59.969473615+01:00",
+  "completed_at": "2026-12-04T03:30:47.867369745+01:00"
+}
