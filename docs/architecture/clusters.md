@@ -20,7 +20,7 @@ called from a `Cmd` (Rule 110).
 
 - **`Backend`** (`backend.go`): `Capabilities`, `Detect`, `List`, `Create(ctx, req, progress)`, `Delete(ctx, name, kubeconfig)`,
   `NodeLabelKeys`, `OwnsContainer(labels)`. **`Stopper`** (`Stop`, `Start`) is implemented only by a backend that can stop and start a
-  cluster without destroying it (OC-70); `Capabilities().Supports(OpStop)` and `OpStart` are true exactly then (conformance suite).
+  cluster without destroying it (OC-70, see "Stopping and starting a cluster"); `Capabilities().Supports(OpStop)` and `OpStart` are true exactly then (conformance suite).
 - **Types** (`types.go`): `Cluster` (`Name` as reported, data shown through `components.Printable`; `Ref` a validated `Name`, zero when
   the reported name cannot be passed back: the cluster is listed and its actions are greyed), `Node`, `HostPort`, `Role`, `Profile`
   (neutral fields: `NodeSpec`, `PortMapping`, `Mount`, `APIAddress`), `Request`, `Tool`. `State` is **derived**, never stored
@@ -61,10 +61,11 @@ go. The classes and their sentences (`UserMessage()`, US English, fixed):
 | `ClassNameTaken` | `A cluster named 'dev' already exists` |
 | `ClassPortTaken` | `A port the cluster needs is already in use` |
 | `ClassImagePull` | `The node image could not be pulled` |
-| `ClassTimeout` | `The cluster did not become ready in time` (`MsgTimeout`), and, when `Error.ClusterLeft` is set, `The cluster did not become ready in time; it was left in place` (`MsgTimeoutLeft`, OC-63a2). Only `internal/kind` sets the flag, only for a wait that expired with exit 0 (`WARNING: Timed out waiting for Ready` or a `✗ Waiting` step): the cluster stands, not ready. The other timeouts keep `MsgTimeout`: a kubeadm failure (the tool removed its nodes) and a deadline of DevDesk (the tool was killed, nodes may remain) do not leave the same thing. `cluster.ClusterLeft(err)` reads the flag through the chain |
+| `ClassTimeout` | `The cluster did not become ready in time` (`MsgTimeout`), and, when `Error.ClusterLeft` is set, `The cluster did not become ready in time; it was left in place` (`MsgTimeoutLeft`, OC-63a2). Only `internal/kind` sets the flag, only for a wait that expired with exit 0 (`WARNING: Timed out waiting for Ready` or a `✗ Waiting` step): the cluster stands, not ready. A timeout of a deletion says `MsgDeleteTimeout`, of a stop `MsgStopTimeout` (`Not fully stopped in time; stop it again`: some nodes may still run) and of a start `MsgStartTimeout` (`The API server did not answer in time`: the nodes run, only the proof is missing) only when `Error.WaitingForAPI` is set, chosen by `Error.Op` (OC-65a, OC-70). A start whose deadline fell elsewhere (the read of the nodes, the start of a container) keeps `MsgTimeout`: it does not know that the nodes run. `Error.WaitingForAPI` is set by `internal/kind` alone, in `waitReady`. The other timeouts keep `MsgTimeout`: a kubeadm failure (the tool removed its nodes) and a deadline of DevDesk (the tool was killed, nodes may remain) do not leave the same thing. `cluster.ClusterLeft(err)` reads the flag through the chain |
 | `ClassEngineNotSupported` (OC-59b1, after `ClassTimeout`: class values are stable) | `Clusters can only use the docker or podman found on PATH — set app.container_engine to docker or podman` (OC-59b3a: names the engines on purpose, it tells the user what to write, never the tool) |
 | `ClassKubeconfigUnsafe` (OC-59b2, value 9, log words `kubeconfig unsafe`, sentinel `ErrKubeconfigUnsafe`) | `KubeconfigUnsafeMessage(name)`: `The kubeconfig of cluster 'dev' is not private to you — DevDesk left it as it was` (the name, never a path; with no name: `The kubeconfig of the cluster is not private to you — DevDesk left it as it was`; OC-59b3a: the class covers the file, its directory and every parent of it, so the sentence no longer says "file"). It is not `ErrKubeconfigPath` (the wrong path): here the path was right and the file or its surroundings were not |
 | `ClassKubeconfigLeft` (OC-63a2, after `ClassKubeconfigUnsafe`, log words `kubeconfig left`, sentinel `ErrKubeconfigLeft`) | `KubeconfigLeftMessage(name)`: `Cluster 'dev' is not listed, but a kubeconfig of that name is still on this machine — DevDesk left it as it was; choose another name` (with no name: `A kubeconfig of this cluster name is still on this machine — ...`). A name taken that says what is really there: a dedicated kubeconfig larger than `cluster.ResidueMaxBytes` (64) with no listed cluster. `errors.Is(err, ErrNameTaken)` is true too. `Create` returns it with the tool not started and the file intact |
+| `ClassUnsupportedCluster` (OC-70, after `ClassKubeconfigLeft`, log words `cluster not supported`, sentinel `ErrClusterNotSupported`) | `Stopping and starting a cluster of several nodes is not supported yet` (`MsgPowerSeveralNodes`): the cluster has more nodes than `Capabilities.PowerMaxNodes`; nothing was done |
 | `ClassUnknown` | `The cluster operation failed — check logs` |
 
 `cluster.UserMessage(err)` reads a `*Error` in the chain, then the fixed `Reason` of a `*NameError` or a `*ProfileError` (OC-59b3a: a creation returns them, never the written value; `MsgFailed` before), answers `""` for a cancellation (the caller says `Cancelled`), the timeout
@@ -188,10 +189,11 @@ stopped node and returns `cluster.NewInterrupted`; cut before, or by a deadline,
   journal `Calls()`: a test proves the router starts the tool once, or not at all, by counting here.
 - **`ListCalls()`** (OC-62a) is the same for `List`: it counts the calls, cancelled ones included, under the lock and outside `Calls()`. A view test
   proves the list is read in a `Cmd` and never in `Update` (Rule 110) by reading it before and after the `Cmd` runs.
-- **`Install(t, fake)`** registers the fake under `cluster.DefaultBackend` and restores the registry in `t.Cleanup`.
+- **`Install(t, b)`** registers `b` (any `cluster.Backend`, so a `*Stopping` stays a `cluster.Stopper` for the router to find) under `cluster.DefaultBackend` and restores the registry in `t.Cleanup`.
+- **`Stopping`** (OC-70, `stopping.go`): a `Fake` that is also a `cluster.Stopper`; `NewStopping(clusters...)` has the operations of `New` plus `OpStop` and `OpStart`. `Stop` and `Start` check the context, the name, the cluster (`ClassUnknown` when it is not listed) and `Caps.PowerMaxNodes` (`ClassUnsupportedCluster`), journal the call (`PowerCalls() []PowerCall{Op, Name}`, outside `Calls()`; a refused call is not journaled), wait on `HoldStop` / `HoldStart` for a receive or for their context, return `StopErr` / `StartErr` (the nodes then do not change) and otherwise set every node of the named cluster, and only it, to not running / running. A valid call that changes nothing is journaled and succeeds. The plain `Fake` stays no `Stopper`.
 - **`CheckBackend(t testing.TB, open func(t testing.TB) cluster.Backend)`** is the conformance suite every backend runs in its own
   tests (the fake here, `internal/kind` on fixtures in OC-59b): a `Stopper` exactly when `OpStop` and `OpStart` are supported;
-  `OwnsContainer` false for nil and empty labels; `Create` with a cancelled context returns an error that `Is` `context.Canceled` and is
+  for a `Stopper`, `Stop` and `Start` called with a cancelled context, an expired deadline and the zero `Name` answer as the other methods do (a bare cancellation, a `ClassTimeout` that wraps the deadline, an error that `Is` `ErrInvalidName`; `checkStopperContract`); `OwnsContainer` false for nil and empty labels; `Create` with a cancelled context returns an error that `Is` `context.Canceled` and is
   not a `*cluster.Error`; `Create` refuses an invalid `Request`; `Delete` refuses the zero `Name` and a kubeconfig that is not the dedicated one; `Detect`, `List`, `Create` and `Delete` answer a cancelled
   context with a bare `context.Canceled` and an expired deadline with a `*cluster.Error` of `ClassTimeout` that wraps both `ErrTimeout`
   and `context.DeadlineExceeded`; any `*cluster.Error` returned has a fixed `Error()`; `checkNodeImages` (OC-60b): every tested version has an entry in `NodeImages` or
@@ -1081,11 +1083,10 @@ PRs along the operations `Capabilities().Operations` declares: **59b1** `detect`
   of a failure is **never** read from a text nobody measured; the classification of `create` (port taken, kubeadm timeout) arrives
   with 59b3, on measured texts only.
 - **Labels and capabilities.** `NodeLabelKeys()` is the two labels; `OwnsContainer` answers the value of the cluster label when it is
-  not empty. `Capabilities`: Linux and WSL2; `Operations` `[detect list delete]` (`create` joins it with 59b3); `TestedVersions` `0.33.0` and `0.32.0` (a test holds them
+  not empty. `Capabilities`: Linux and WSL2; `Operations` `[detect list create delete stop start]` (OC-70 added the last two; `PowerMaxNodes` is 1); `TestedVersions` `0.33.0` and `0.32.0` (a test holds them
   equal to `KIND_N_VERSION` and `KIND_N1_VERSION` of `tools/engine-vms/versions.env`); `DefaultImage` `docker.io/kindest/node`,
   `DefaultImagePinned` false (that the tool pins it by digest is not measured: a Warn too many, never one too few); `NodeImages` the two
-  digests of `versions.env` (OC-60b, see "The default profile"); not a `Stopper`
-  (OC-70).
+  digests of `versions.env` (OC-60b, see "The default profile"); a `Stopper` since OC-70 (see "Stopping and starting a cluster").
 - **The measured texts** are a dated Go table, `internal/kind/measured_test.go`, not `.cli` fixtures: the format of a recorded fixture
   names a tool `docker` or `podman` and a recorder `synthetic` or `contract`, so a hand-written one for the cluster tool would break
   `recorded-by` and count towards `minVersionedFixtures`; OC-68 extends the format and records real ones. A text is added to the table
@@ -1267,6 +1268,58 @@ so `List` needed no change (`TestListShowsTheLoadBalancerAndItsAPIPort`), and `O
 - **The stream of the Podman preamble for `get clusters` is not measured**, so `parseClusterNames` drops its two lines and any line with a
   space or a tab whatever the stream: a sentence of the tool is never a cluster.
 
+## Stopping and starting a cluster (OC-70, DEVDESK-888, D202)
+
+The backend half. A stop and a start keep the cluster, its data, its kubeconfig and its API port: only the node containers stop and start
+(measured on a cluster of one node, both engines, N and N-1: `docs/measurements/2026-11-30-cluster-kind.md`, section 2).
+
+- **Neutral pieces (`internal/cluster`).** `Node.Paused` (the engine holds the node paused, which is not `Running`); `Capabilities.PowerMaxNodes`
+  (the largest number of nodes a cluster may have for the backend to stop and start it, zero for no limit) and `Capabilities.CanStopStart(nodes)`
+  (both operations declared, at least one node, within the limit); `ClassUnsupportedCluster`; the sentences of "Error classes";
+  `ReasonStopNotOffered` (`Stopping a cluster is not available yet`) and `PowerAvailability(p, engineDown)`, the part of the stop and start
+  key that does not depend on the row, with the order and the contract of `DeleteAvailability` (what blocks, the engine, then a backend that does
+  not declare BOTH `OpStop` and `OpStart`; `nil` is available). No view reads them yet.
+- **`Backend.Stop` and `Backend.Start` (`internal/kind/power.go`) call the engine, never the cluster tool.** They do not look for the tool
+  (it may be absent from `PATH`), start none, open, read or create no file and make no directory (`~/.kube` included): the dedicated kubeconfig is
+  never touched (`TestStopAndStartNeverTouchTheKubeconfig` puts a FIFO at its path). The nodes are read as `List` reads them (one `ps`, one grouped
+  `inspect`, `docker.ListLabeledContainers`), kept when the value of the cluster label equals the name exactly (`dev` is not `devx`), and acted on by
+  `docker.ApplyToContainers(BatchStop | BatchStart, ids)`: a bare `stop <full id>` or `start <full id>` per node, the identifier validated, never
+  forced. The order of both calls: the context that ended (nothing else is done), the zero name (`ErrInvalidName`), `preflight`, the nodes (none:
+  `ClassUnknown`, cause `no node of the cluster`; more than `PowerMaxNodes`: `ClassUnsupportedCluster`; one paused: `ClassUnknown`, cause `a node is
+  paused`, because Docker refuses to start a paused container and Podman to stop one), then the engine. `Start` also refuses, before it starts
+  anything, a cluster with no control-plane node (`no control-plane node`: nothing could prove its API server answers).
+- **Only a cluster of one node, for now.** The restart is measured on one node: the nodes take an address again when they start and a control plane
+  with peers depends on theirs. `capabilities.PowerMaxNodes` is 1 and a larger cluster is `ClassUnsupportedCluster`, with nothing done. The order
+  for several nodes is written and tested as pure functions, for the day the limit is lifted by a measurement: `startOrder` (control planes, then the
+  load balancer, then the workers, then any other role, by name in each role, independent of the order of the read, a copy) and `stopOrder`, its exact
+  reverse.
+- **Idempotent.** `Stop` of a cluster none of whose nodes runs and `Start` of one that runs call no lifecycle verb; `Start` still waits for the API.
+  `Stop` stops the nodes that run and the ones that are `restarting` (`Start` starts every node that does not run, restarting ones included).
+  A node the engine no longer knows counts as done. The first refusal of the engine ends the call with that failure (`ClassUnknown`, the engine's
+  line redacted in `LogText()` only; `ClassEngineUnavailable` carrying the sentence of the engine layer when it cannot be asked); the nodes behind it
+  were still tried, and the list read again says what is left (`partial` is the truth).
+- **`Start` returns `nil` only once the API server answers.** A container that runs proves nothing: it runs 0.6 s after `start`, the API server
+  answers 6 to 8 s later and is Ready 11 to 13 s later. `waitReady` probes the first control plane with `docker.ProbeAPIReady(id,
+  "/etc/kubernetes/admin.conf")` at once and then every `readyPoll` (1 s, a seam with `probeAPI`) until it says ready, fails or the context ends. A
+  probe that fails ends the wait (`ClassEngineUnavailable` or `ClassUnknown`). The wait has a ceiling of its own, `readyTimeout` (3 minutes, a seam), on
+  top of the deadline of the caller: the shorter wins, so a context with no deadline cannot wait for good. A deadline of either, while waiting, is
+  `ClassTimeout` with `WaitingForAPI` (`MsgStartTimeout`); one that falls earlier (the read of the nodes, the `start` of a container) is a plain
+  `ClassTimeout` (`MsgTimeout`); a cancellation is a bare `context.Canceled`. The probe is an `exec` in the node, not a connection: a TCP connection to the published port proves nothing (the engine's proxy
+  accepts before the API server listens) and a TLS handshake from the host needs the CA of the kubeconfig DevDesk never reads. See `network.md`, "The
+  API server probe".
+- **Guards.** G2 and G3 do not read `internal/kind` for the lifecycle verbs, so `TestNoFunctionOfTheBackendSpellsALifecycleVerbOfTheEngine` does: no
+  `[]string` literal of the package holds `stop`, `start`, `kill`, `restart`, `pause`, `unpause`, `rm` or `exec`. The probe's argv is held by guard N1
+  (`network.md`). G4 and G6 are unchanged (nothing starts or kills the tool). Every error goes through `assertNeutral`.
+- **The label alone says a container is a node of the cluster.** `Stop` and `Start` act on every container that carries the cluster label with the
+  value of the name, whatever its name, image or network: a container whose image sets that label is acted on too (accepted, as for the protection of
+  a node in `:containers`, `docs/backlog.md` D200).
+- **Not measured.** The delay of `/readyz` through `exec` (expected between the 6 to 8 s of the API answer and the 11 to 13 s of `Ready`; the wait
+  is bounded by the caller, so it does not need the figure); a cluster of several nodes (workers, high availability); a port of the API taken by
+  another program during the stop (a `start` that fails then is `ClassUnknown`, its text in the log: no class until it is measured); `exec` of
+  `kubectl` in a node image that is not the tool's own.
+
+The key, the modal, the run kinds and the lane are not built yet.
+
 ## The node recognizer (OC-86a, DEVDESK-973)
 
 `internal/cluster/nodes.go`. The Containers view tells the nodes of a cluster from the value of ONE label, and never sees a backend.
@@ -1291,4 +1344,4 @@ protected too (accepted, `docs/backlog.md` D200). OC-72 (rename, deferred) will 
 
 OC-76a (streamed reading of stderr: the `progress` callback of `Create` is never called until then, `stepsIn` is ready) (OC-64b, the verification of the compensation, is done),
 OC-60c (native file), the recording of the `system/info-cluster-host` contract (it waits for the lab owner) and a measurement of the rootless states on a machine that has them (OC-61b1 shipped without them: the ports are OC-61b2 and the memory OC-61b3, done), OC-63
-to OC-66 (create, cancel, delete), OC-70 (`Stopper`), OC-86c (the contract and fixtures of the node label; OC-86a, the reading, and OC-86b, the protection, are done: see "The node recognizer").
+to OC-66 (create, cancel, delete), OC-70 (the key, the modal, the run kinds and the lane: the backend is done, see "Stopping and starting a cluster"), OC-86c (the contract and fixtures of the node label; OC-86a, the reading, and OC-86b, the protection, are done: see "The node recognizer").

@@ -28,6 +28,7 @@ func mustName(t testing.TB, s string) cluster.Name {
 var allClasses = []cluster.Class{
 	cluster.ClassUnknown, cluster.ClassToolNotFound, cluster.ClassEngineUnavailable, cluster.ClassRootlessDelegation,
 	cluster.ClassNameTaken, cluster.ClassPortTaken, cluster.ClassImagePull, cluster.ClassTimeout,
+	cluster.ClassUnsupportedCluster, // OC-70
 }
 
 func TestTheFixedSentencesAreTheDocumentedOnes(t *testing.T) {

@@ -57,7 +57,11 @@ type Node struct {
 	ContainerID string
 	Role        Role
 	Running     bool
-	HostPorts   []HostPort
+	// Paused is true when the engine holds the node paused (State.Status "paused"). A paused node is not
+	// Running. Declared for the stop and start of a cluster (OC-70): the engines refuse to start a
+	// paused container (Docker) or to stop one (Podman), so a view greys the action and says why.
+	Paused    bool
+	HostPorts []HostPort
 }
 
 // Cluster is what a backend lists.

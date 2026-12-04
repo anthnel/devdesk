@@ -74,6 +74,10 @@ type Capabilities struct {
 	// (OC-61b1).
 	RootlessCgroup      int
 	RootlessControllers []string
+	// PowerMaxNodes is the largest number of nodes a cluster may have for the backend to stop and start it
+	// (OC-70): the restart of a cluster is measured on one node only. Zero is no limit; a backend that
+	// does not declare OpStop and OpStart ignores it.
+	PowerMaxNodes int
 }
 
 // RunsOn reports whether the backend runs on p.
@@ -81,3 +85,12 @@ func (c Capabilities) RunsOn(p Platform) bool { return slices.Contains(c.Platfor
 
 // Supports reports whether the backend does op.
 func (c Capabilities) Supports(op Operation) bool { return slices.Contains(c.Operations, op) }
+
+// CanStopStart reports whether the backend declares OpStop and OpStart and a cluster of nodes nodes is within
+// PowerMaxNodes (zero is no limit; a cluster with no node cannot be stopped or started).
+func (c Capabilities) CanStopStart(nodes int) bool {
+	if !c.Supports(OpStop) || !c.Supports(OpStart) || nodes < 1 {
+		return false
+	}
+	return c.PowerMaxNodes == 0 || nodes <= c.PowerMaxNodes
+}

@@ -6,8 +6,8 @@ import (
 	"github.com/anthnel/devdesk/internal/cluster"
 )
 
-// capabilities is what this backend does and nothing more: it detects, lists, creates and
-// deletes, and each story that delivers an operation adds it here, so that a view greys what is
+// capabilities is what this backend does and nothing more: it detects, lists, creates, deletes,
+// stops and starts, and each story that delivers an operation adds it here, so that a view greys what is
 // not offered.
 // TestedVersions are KIND_N_VERSION and KIND_N1_VERSION of tools/engine-vms/versions.env
 // (a test holds them equal). The default node image is the tool's: that it pins it by digest
@@ -16,7 +16,7 @@ import (
 // compares: a bump of the tool edits both together (OC-60b).
 var capabilities = cluster.Capabilities{
 	Platforms:          []cluster.Platform{cluster.PlatformLinux, cluster.PlatformWSL2},
-	Operations:         []cluster.Operation{cluster.OpDetect, cluster.OpList, cluster.OpCreate, cluster.OpDelete},
+	Operations:         []cluster.Operation{cluster.OpDetect, cluster.OpList, cluster.OpCreate, cluster.OpDelete, cluster.OpStop, cluster.OpStart},
 	TestedVersions:     []string{"0.33.0", "0.32.0"},
 	DefaultImage:       "docker.io/kindest/node",
 	DefaultImagePinned: false,
@@ -32,6 +32,10 @@ var capabilities = cluster.Capabilities{
 	// the list.
 	RootlessCgroup:      2,
 	RootlessControllers: rootlessControllers,
+	// The restart of a cluster is measured on a cluster of ONE node (OC-58 section 2): the nodes take an
+	// address again when they start, and a control plane with peers depends on theirs. A cluster of more
+	// nodes is neither stopped nor started until it is measured (OC-70).
+	PowerMaxNodes: 1,
 }
 
 // rootlessControllers is in the order a sentence names the missing ones: CPU, memory, process count.
