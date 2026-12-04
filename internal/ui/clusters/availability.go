@@ -24,7 +24,7 @@ const (
 	reasonBeingDeleted    = "This cluster is already being deleted"
 	reasonBeingStopped    = "This cluster is being stopped — wait for it to end"
 	reasonBeingStarted    = "This cluster is being started — wait for it to end"
-	reasonPowerUnsafeName = "DevDesk cannot stop or start a cluster with this name"
+	reasonPowerUnsafeName = "DevDesk cannot act on a cluster with this name"
 
 	// reasonDetecting is what `N` says before the router has answered: creating needs the backend
 	// and the capabilities of that answer, so until it comes there is nothing to create with. It
@@ -46,7 +46,7 @@ const msgReading = "Already reading the clusters"
 // both halves of the view: one field per key, an empty reason meaning available, so the greying and the
 // refusal cannot disagree. The keys are the same at both levels and only the greying changes (Rule 130).
 type availability struct {
-	Create, Delete, Copy shortcut.Availability
+	Create, Delete, Copy, Power shortcut.Availability
 	// Open and Close are the drill: → opens the nodes of the selected cluster, esc goes back.
 	Open, Close shortcut.Availability
 	// Sort is always available: both tables sort. It is a field so the header and the handler read it
@@ -59,6 +59,7 @@ func (m Model) availability() availability {
 		Create: m.createAvailability(),
 		Delete: m.deleteAvailability(),
 		Copy:   m.copyAvailability(),
+		Power:  m.powerAvailability(),
 		Open:   m.openAvailability(),
 		Close:  m.closeAvailability(),
 	}
@@ -154,6 +155,13 @@ func (m Model) deleteAvailabilityFor(ref cluster.Name) shortcut.Availability {
 	if a := cluster.DeleteAvailability(m.prereq, m.engineDown.Text()); !a.Enabled() {
 		return shortcut.Unavailable(a.Reason)
 	}
+	return m.nameHeld(name)
+}
+
+// nameHeld is the part of `D` and `K` that rests on the cluster tool and on what already holds the name: the
+// router has not answered with a backend, a creation of the name that was asked to stop, a creation of it, its
+// deletion, its stop, its start. Another cluster's operation holds nothing here: the lane makes this one wait.
+func (m Model) nameHeld(name string) shortcut.Availability {
 	switch {
 	case m.prereq == nil || m.backend == nil:
 		return shortcut.Unavailable(reasonDetecting)
@@ -169,4 +177,33 @@ func (m Model) deleteAvailabilityFor(ref cluster.Name) shortcut.Availability {
 		return shortcut.Unavailable(reasonBeingStarted)
 	}
 	return shortcut.Availability{}
+}
+
+// powerAvailability is the one computation of `K`, read by the header and by the key (Rule 130): not inside a
+// cluster, then a row, then what the name and the machine allow. A cluster that cannot be stopped (several
+// nodes, a paused node) does not grey it: the choice opens with `Delete cluster` and says why.
+func (m Model) powerAvailability() shortcut.Availability {
+	if m.level == levelNodes {
+		return shortcut.Unavailable(reasonGoBack)
+	}
+	row, ok := m.table.Selected()
+	if !ok {
+		return shortcut.Unavailable(reasonNoCluster)
+	}
+	return m.powerAvailabilityFor(row.Cluster.Ref)
+}
+
+// powerAvailabilityFor is what `K` says for the cluster ref: a name that does not pass the rule, what blocks
+// the prerequisites or the engine, a backend that declares no stop and start, no answer of the router yet, then
+// the operation that holds the name, in the order of `D` (every context: the cluster lives on the engine). The
+// pick of the choice reads it again on the cluster the choice froze.
+func (m Model) powerAvailabilityFor(ref cluster.Name) shortcut.Availability {
+	name := ref.String()
+	if ref.IsZero() {
+		return shortcut.Unavailable(reasonPowerUnsafeName)
+	}
+	if a := cluster.PowerAvailability(m.prereq, m.engineDown.Text()); !a.Enabled() {
+		return shortcut.Unavailable(a.Reason)
+	}
+	return m.nameHeld(name)
 }

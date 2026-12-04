@@ -11,7 +11,7 @@ import (
 )
 
 // OC-64a2 (DEVDESK-988), step C4 (plan D21): the help of `:clusters` says where a creation in progress is
-// stopped, WITHOUT naming a key this view does not bind (`K` belongs to `:jobs`, Rule 114), and every sentence
+// stopped (in `:jobs`; the `K` of this view stops a cluster since OC-70, never a creation), and every sentence
 // of the cancellation keeps its lead in 80 columns and reads without colour.
 
 const wantHelpSentence = "A creation in progress is stopped from :jobs. What it had made is deleted; this view says how it ended and, if something is left, how to finish."
@@ -42,14 +42,23 @@ func TestTheHelpOfClustersSaysWhereACreationIsStopped(t *testing.T) {
 	}
 }
 
-// Rule 114: the help cites only keys this view binds. `K` is `:jobs`' key.
-func TestTheHelpOfClustersCitesNoUnboundKey(t *testing.T) {
-	text := strings.Join(helpText(loaded(t, threeClusters()...).GetHelpContent()), "\n")
-	if regexp.MustCompile(`\bK\b`).MatchString(text) {
-		t.Errorf("the help names the key K, which this view does not bind")
+// A creation in progress is stopped from :jobs: the section about creating still says so, and does not say that
+// K of this view stops it. K is bound here since OC-70, for a stop, a start and a deletion of a whole cluster.
+func TestTheCreatingSectionStillSendsTheCancelToJobs(t *testing.T) {
+	var creating string
+	for _, s := range loaded(t, threeClusters()...).GetHelpContent().Sections {
+		if s.Title == "Creating a cluster" {
+			creating = s.Body
+		}
 	}
-	if !strings.Contains(words(text), wantHelpSentence) {
-		t.Error("setup: the sentence is not in the help")
+	if creating == "" {
+		t.Fatal("the help has no \"Creating a cluster\" section")
+	}
+	if !strings.Contains(words(creating), wantHelpSentence) {
+		t.Errorf("the section \"Creating a cluster\" lacks the sentence %q:\n%s", wantHelpSentence, creating)
+	}
+	if regexp.MustCompile(`\bK\b`).MatchString(creating) {
+		t.Errorf("the section about creating names the key K, which stops a cluster here and never a creation:\n%s", creating)
 	}
 }
 

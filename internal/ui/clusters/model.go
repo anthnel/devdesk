@@ -116,8 +116,11 @@ type Model struct {
 	// deleteTarget is what it froze when it opened (OC-65b).
 	deleteModal *components.TypedConfirmModal
 	// copyChoice is the choice `Y` opens, nil while it is closed; copyTarget is the cluster it was opened on.
-	copyChoice   *components.ChoiceModal
-	copyTarget   *copyTarget
+	copyChoice *components.ChoiceModal
+	copyTarget *copyTarget
+	// powerChoice is the choice `K` opens, nil while it is closed; powerTarget is what it froze (OC-70).
+	powerChoice  *components.ChoiceModal
+	powerTarget  *powerTarget
 	deleteTarget *deleteTarget
 	// leftoverClass is the class of the compensation that failed, by cluster name; awaitingReturn names the
 	// clusters whose compensation worked and whose delayed read has not answered (0: the read is not started,

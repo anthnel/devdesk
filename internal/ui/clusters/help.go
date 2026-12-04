@@ -36,6 +36,7 @@ func (m Model) GetHelpContent() help.Content {
 		KeyBindings: []help.KeyBinding{
 			{Key: keymap.New, Description: "Create a cluster: a form to pick a profile and a name, with what will be created and the warnings; Create starts it in the background. Greyed with the reason when this machine cannot create one"},
 			{Key: keymap.Delete, Description: "Delete the selected cluster. A confirmation names it, says what is destroyed and asks you to type its name: Delete stays off until the name matches, and esc cancels from anywhere. Its nodes, workloads and data are destroyed and its DevDesk kubeconfig is removed; ~/.kube/config is not changed. A deletion waits for any other cluster operation, then cannot be stopped. Greyed with the reason when no cluster is selected, inside a cluster, or while the cluster is being created or deleted"},
+			{Key: keymap.Kill, Description: "Stop, start or delete the selected cluster. K opens a choice of what its state allows; picking Stop cluster or Start cluster is the confirmation, and Delete cluster opens the confirmation of D. Greyed with the reason when no cluster is selected, inside a cluster, or while another operation runs on it"},
 			{Key: keymap.Copy, Description: "Copy a line for KUBECONFIG for the selected cluster. Y opens a choice: add the cluster to your current list, or use it alone. Paste the line in your terminal (bash, zsh, dash, ksh). Only the path of the kubeconfig is copied, never its content, and no file is opened or changed. Greyed when no cluster is selected or DevDesk has no kubeconfig for it, and inside a cluster"},
 			{Key: "→", Description: "Open the nodes of the selected cluster. Greyed when no cluster is selected or the cluster has no node; the nodes come from the list already read, nothing is read again"},
 			{Key: "esc", Description: "Go back from the nodes to the list of clusters, the cursor on that cluster. Greyed at the list"},
@@ -87,9 +88,16 @@ func (m Model) GetHelpContent() help.Content {
 				Body: "D opens a confirmation that names the cluster, says what is destroyed and that ~/.kube/config is not changed, and asks you to type the name again. " +
 					"The name is compared exactly: the line above the buttons says when it matches, when only the case differs and when there are spaces around it. " +
 					"Delete stays off until the name matches. In the confirmation, ↓ goes to the next button that is on, enter in the field moves to Delete once the name matches, enter on Delete deletes and esc cancels from anywhere; every letter is text there.\n" +
-					"A cluster DevDesk did not create is said so, and can be deleted all the same after that confirmation. A partial cluster is deleted like a complete one.\n" +
+					"A cluster DevDesk did not create is said so, and can be deleted all the same after that confirmation. A partial cluster is deleted like a complete one. Delete cluster in the choice of K opens this same confirmation.\n" +
 					"A deletion waits for any other cluster operation, then cannot be stopped: follow it in :jobs. The list is read again when it ends. " +
 					"If the footer says \"" + cluster.MsgDeleteTimeout + "\", the cluster may be half deleted: press D on the row that is left and confirm again, which finishes it.",
+			},
+			{
+				Title: "Stopping and starting a cluster",
+				Body: "K offers Stop cluster on a running cluster and Start cluster on a stopped one, then Delete cluster. Cancel has the focus when the choice opens, and picking Stop or Start is the confirmation; esc cancels.\n" +
+					"Stopping keeps the cluster, its data and its kubeconfig and stops its workloads; it frees the CPU and memory its nodes use, and takes about ten seconds per node. Starting brings its nodes back and waits until the API server answers: the row says starting until then, and the pods can need a minute or two more. If the API server does not answer in time the nodes are left running and the footer says so; press ctrl+r to read the state again.\n" +
+					"Only a cluster of one node can be stopped or started for now. For a cluster of several nodes, or one with a paused node, K offers Delete cluster and says why. A node stopped or started from :containers shows here on the next ctrl+r, and a cluster whose nodes do not all run reads partial.\n" +
+					"A stop or a start waits for any other cluster operation, then cannot be stopped: follow it in :jobs. DevDesk never opens or changes the kubeconfig.",
 			},
 			{
 				Title: "Using a cluster with kubectl",

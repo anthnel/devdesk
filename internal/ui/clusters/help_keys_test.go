@@ -32,7 +32,7 @@ func clustersHelpCheck(t *testing.T) testutil.HelpCheck {
 		}
 	}
 	return testutil.HelpCheck{
-		States: append(append(deleteConfirmationHelpStates(), copyChoiceHelpState()), []testutil.HelpState{
+		States: append(append(append(deleteConfirmationHelpStates(), copyChoiceHelpState()), powerChoiceHelpStates()...), []testutil.HelpState{
 			// The cursor is on the second row: up and down both move it.
 			state("the clusters, cursor on the second row", func(t *testing.T) Model {
 				m, _ := press(t, loaded(t, threeClusters()...), "down")
@@ -58,6 +58,8 @@ func clustersHelpCheck(t *testing.T) testutil.HelpCheck {
 			"Deleting a cluster": {"Deleting a cluster", "Clusters"},
 			// OC-67: the choice of Y holds the keyboard, so the keys its section names are tried in it.
 			"Using a cluster with kubectl": {choiceHelpStateName, "Clusters"},
+			// OC-70: the choice of K holds the keyboard too; K itself is tried in the list.
+			"Stopping and starting a cluster": {powerChoiceHelpStateName, "Clusters"},
 		},
 		Exempt: map[string]string{keymap.CommandMode: "the router opens the command palette from every view"},
 	}

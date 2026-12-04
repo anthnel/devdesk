@@ -25,7 +25,7 @@ func TestTheShortcutsAreTheDocumentedOnes(t *testing.T) {
 		got = append(got, entry{s.Key, s.Description})
 	}
 	want := []entry{
-		{"N", "Create"}, {"D", "Delete"}, {"Y", "Copy export"},
+		{"N", "Create"}, {"D", "Delete"}, {"K", "Stop or start"}, {"Y", "Copy export"},
 		// OC-62b: the drill goes after Y, the same list at both levels.
 		{"→", "Open nodes"}, {"esc", "Go back"},
 		{".", "Sort"}, {"/", "Filter"}, {"ctrl+r", "Refresh"}, {"?", "Help"},
