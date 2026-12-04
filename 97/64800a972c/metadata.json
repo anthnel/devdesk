@@ -1,0 +1,46 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "9764800a972c",
+  "strategy": "manual-commit",
+  "branch": "test/windows-native-cleanup",
+  "checkpoints_count": 3,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/97/64800a972c/0/metadata.json",
+      "transcript": "/97/64800a972c/0/full.jsonl",
+      "compact_transcript": "/97/64800a972c/0/transcript.jsonl",
+      "content_hash": "/97/64800a972c/0/content_hash.txt",
+      "prompt": "/97/64800a972c/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 0,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 0,
+    "output_tokens": 0,
+    "api_call_count": 0,
+    "subagent_tokens": {
+      "input_tokens": 52,
+      "cache_creation_tokens": 34339,
+      "cache_read_tokens": 7798001,
+      "output_tokens": 15097,
+      "api_call_count": 26
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 564,
+    "layers": {
+      "betterleaks": 194,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 160,
+      "credentialed_uri": 68,
+      "entropy": 102,
+      "key_context": 98,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
