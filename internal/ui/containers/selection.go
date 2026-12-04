@@ -145,12 +145,22 @@ func (m Model) selectionLifecycle() shortcut.Availability {
 	return shortcut.Availability{}
 }
 
-// deletion is `D`'s availability: the selection when there is one, the row otherwise.
+// deletion is `D`'s availability: the selection when there is one, the row otherwise. A selection
+// made only of nodes and a node row are refused (OC-86): a node is deleted with its cluster.
 func (m Model) deletion() shortcut.Availability {
 	if m.containerTable.MarkCount() > 0 {
-		return m.selectionResolved()
+		if a := m.selectionResolved(); !a.Enabled() {
+			return a
+		}
+		if m.allNodes(m.containerTable.Marked()) {
+			return shortcut.Unavailable(msgNodesOnly)
+		}
+		return shortcut.Availability{}
 	}
-	return m.needsRow()
+	if a := m.needsRow(); !a.Enabled() {
+		return a
+	}
+	return m.nodeRefusal(*m.getSelectedContainer())
 }
 
 // selectionVerbs are the verbs that apply to at least one of the containers, in button order. Kill
@@ -225,9 +235,10 @@ func (m Model) openSelectionDelete() (tea.Model, tea.Cmd) {
 }
 
 // selectionTargets splits the frozen members into the ones the verb applies to and the reasons
-// the others are skipped. For a delete (action nil) every container applies but the busy ones.
+// the others are skipped. For a delete (action nil) every container applies but the nodes of a
+// cluster (counted first, a busy node once, as a node) and the busy ones.
 func (m Model) selectionTargets(sel *frozenSelection, action *lifecycleAction) (targets []docker.Container, skipped int, reasons []string) {
-	stateReason, busy := "", 0
+	stateReason, busy, nodes := "", 0, 0
 	for _, c := range sel.members {
 		if action != nil {
 			if allowed, _ := lifecycleActions(c.State, engine.Current().Name); !slices.Contains(allowed, *action) {
@@ -235,6 +246,11 @@ func (m Model) selectionTargets(sel *frozenSelection, action *lifecycleAction) (
 				stateReason = skipReasons[*action]
 				continue
 			}
+		}
+		if action == nil && m.isNode(c) {
+			skipped++
+			nodes++
+			continue
 		}
 		if m.containerTable.IsBusy(c.ID) {
 			skipped++
@@ -245,6 +261,9 @@ func (m Model) selectionTargets(sel *frozenSelection, action *lifecycleAction) (
 	}
 	if stateReason != "" {
 		reasons = append(reasons, stateReason)
+	}
+	if nodes > 0 {
+		reasons = append(reasons, skipClusterNode)
 	}
 	if busy > 0 {
 		reasons = append(reasons, skipBusy)
@@ -274,12 +293,17 @@ func (m Model) openSelectionConfirm(sel *frozenSelection, label string, action *
 	fmt.Fprintf(&b, "%s %s?\n\n%s\n", label, containerCount(len(targets)), nameParagraph(namesOfContainers(targets[:shown]), len(targets)-shown))
 	if action == nil {
 		b.WriteString("\n" + selectionDeleteNote + "\n")
+	} else if note := m.nodesNote(targets); note != "" {
+		b.WriteString("\n" + note + "\n")
 	}
 	if skipped > 0 {
 		b.WriteString("\n" + selectionSkippedLine(skipped, reasons) + "\n")
 	}
 	if sel.hidden > 0 {
 		b.WriteString("\n" + selectionHiddenLine(sel.hidden) + "\n")
+	}
+	if note := m.unreadNote(); note != "" {
+		b.WriteString("\n" + note + "\n")
 	}
 	m.selection = sel
 	m.choiceModal = sharedcomponents.NewChoiceModal(selectionTitle, strings.TrimRight(b.String(), "\n"), label)

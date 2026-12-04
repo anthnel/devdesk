@@ -142,7 +142,24 @@ The Containers view (`:containers`) knows which containers are the nodes of a cl
 name, its image or its network, so a container that merely looks like a node is not one. The label is read from the list the view
 already asks the engine for, so this costs no extra call. If the engine refuses that field, the list is read without it, the view
 recognizes no node, and the log says so once. An image can carry the same label: DevDesk then treats that container as a node, as the
-cluster tool would. This is a reading only for now: the keys of the Containers view still act on a node as on any container.
+cluster tool would, and protects that container too.
+
+A node is deleted with its cluster, from `:clusters`, so the Containers view keeps its hands off it:
+
+- `D` is greyed on a node and says `Node of cluster 'dev' — delete the cluster from :clusters`. A selection made only of nodes is greyed too.
+- `D` on a selection, or on all the containers of a Compose project, deletes the others and leaves the nodes: the confirmation says
+  `1 skipped (cluster node)`.
+- `P` (prune) leaves the stopped nodes alone and says how many it kept (`2 cluster nodes kept`). With nothing else to remove it says
+  `Nothing to prune — 2 cluster nodes kept`.
+- `K` still stops, restarts, pauses or kills a node, because it is your machine, but its confirmations say that the container is a node of
+  which cluster, and an action on several containers says how many of them are nodes.
+
+If the engine refuses the label field, the view cannot tell a node from another container. It then greys nothing, and the confirmations of
+`D` and `P` and of an action on several containers say `Cluster nodes cannot be recognized right now — check the list before you confirm.`
+
+Only the label decides. A container named like a node, from the node image but without the label, is deleted like any other. A container that
+carries the label is protected whatever its name: an image can set it, and DevDesk accepts that (the cluster tool would count it as a node too).
+`docker` or `podman` on the command line remain available.
 
 ## Creating a cluster
 

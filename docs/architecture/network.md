@@ -3781,8 +3781,8 @@ search text), and it is never part of an argv (`TestAProjectNameIsNeverPartOfAnA
 
 ### Cluster nodes in the container list (OC-86, DEVDESK-973), the reading
 
-`:containers` recognizes the containers that are nodes of a local cluster. This part only **reads and says**; what `D`, `P` and the
-lots refuse is the next part. A container is a node because the cluster backend says so of the value of one label, **never** by its
+`:containers` recognizes the containers that are nodes of a local cluster. This part **reads and says**; what `D`, `P` and the
+lots refuse is the next part ("The protection of a node"). A container is a node because the cluster backend says so of the value of one label, **never** by its
 name, image or network (`TestAContainerWithoutTheLabelIsNeverANode`, a lookalike with a node's name and image is not one).
 
 - **One more field of the same `ps`, no call more.** `engine.Templates.PSWithNodeLabel(key)` is `PS` (eight fields) plus a **ninth**:
@@ -3813,6 +3813,46 @@ name, image or network (`TestAContainerWithoutTheLabelIsNeverANode`, a lookalike
   the label prefix of the tool outside `internal/kind`.
 - **Accepted risk.** An image can set the label, and a container that carries it is a node here, as the cluster tool would count it. The engine's
   own CLI stays available. See `docs/backlog.md`, D199.
+
+#### The protection of a node (OC-86b, DEVDESK-973)
+
+A node is deleted with its cluster, from `:clusters`, so `:containers` never deletes it. Code: `internal/ui/containers/nodes.go`
+(the sentences and the helpers), `selection.go`, `project_delete.go`, `project_scope.go`, `update.go`; tests `nodes_delete_test.go`,
+`nodes_selection_test.go`, `nodes_project_test.go`, `nodes_prune_test.go`, `nodes_lifecycle_test.go`, `nodes_unread_test.go`,
+`nodes_protect_help_test.go`, `nodes_protect_decoy_test.go`. Only the label makes a node: a container named `dev-control-plane` from the
+node image **without** the label is deleted like any other, and a container **with** the label is protected whatever its name and image
+(accepted risk, D200). The exclusion is made when the list is frozen (the row, the selection, the project, `P`) and not checked again when the
+action launches: the label of a container does not change after it was created.
+
+- **`D` on a row.** `Model.deletion()` is the one availability the header and the handler read (Rule 130): the marks win over the row under the
+  cursor; with marks it is the selection's (`selectionResolved`, then `msgNodesOnly` when every marked container is a node), without it
+  `needsRow` then `nodeRefusal`. A node row is greyed in every state and pressing it says, at level Warn with its timer, `Node of cluster
+  '<name>' — delete the cluster from :clusters` (the name drawn through `Printable`, cut at 20 cells, so the end stays whole in 78 cells; a name with
+  nothing printable in it, an escape sequence alone, gives `Cluster node — delete the cluster from :clusters`, as `nodeLine` says nothing for it);
+  the engine is asked nothing and no scope modal opens, even for a node that belongs to a Compose project.
+- **`D` on a selection or a project.** The nodes are taken out of the lot and counted: `N skipped (cluster node)`, the reasons in the order
+  `cluster node`, `busy`; a busy node counts once, as a node. A selection made only of nodes is greyed with `msgNodesOnly`
+  (`Those containers are cluster nodes — delete their clusters from :clusters`); `All N` of a project whose frozen members are all nodes
+  (not reachable by the keys, the row `D` was pressed on is not a node) says the same and opens nothing. The lot is the batch of OC-52 on the
+  members that are not nodes, so the engine receives `stop`/`rm` by full ID for them and for no node. `This container` of the scope modal is the
+  OC-25 modal of a row that is not a node.
+- **`P`.** The frozen list leaves out the stopped nodes (`splitPruneTargets`, after the check of the ID: a malformed ID is skipped as before and is
+  not counted) and the confirmation says `N cluster node(s) kept`; when nothing else is left the footer says Info `Nothing to prune — N cluster
+  node(s) kept` and no confirmation opens. A running node is not a stopped container and is not counted. The bilan of the removal is OC-27's.
+- **`K`.** Nothing is refused (D200, "K stays offered on a node"): every action of the state of a node is still offered, so a node can be stopped and restarted, and Kill keeps
+  its second confirmation. The words change: the modal of OC-29 and the second confirmation of Kill add `'<container>' is a node of cluster
+  '<name>'.`; the confirmations of a lot (a selection after the verb, a project at its verb modal) add `N of them are nodes of cluster 'dev'.`
+  (`1 of them is a node of cluster 'dev'.`, `of clusters 'dev', 'test'.` for several, the first three in order of appearance then `and N more`).
+- **Labels not read (D200, "unread labels add a note").** When the engine refused the label field (`LabelsRead == false`, `labelsLost`) the view cannot tell a node from another
+  container and **greys nothing** (fail open); the confirmations of `D` (one container, a selection, a project), `P` and the verb confirmations
+  of a lot add `Cluster nodes cannot be recognized right now — check the list before you confirm.` `K` on one container, and any view with no
+  recognizer, say nothing. The journal line `labels unread` is OC-86a's, once per change. **Limit:** the note is computed when the confirmation opens,
+  while the members of a scope or a verb choice were frozen when the first modal opened; if the labels become readable again in between, the note can be
+  missing (unlikely: the refusal depends on the template, not on the moment).
+- **Guards.** G10 covers the new sentences (`internal/ui/containers`); G9 and the canary: `TestComposeDecoyReachesNothingWhenNodesAreProtected`
+  deletes a selection with nodes in a decoy directory and asserts the engine received no argv for a node and no `compose` word.
+- **Not covered.** The two label forms are still not recorded (OC-86c); an image that sets the label protects its container, and `ctrl+r` or the
+  next tick does not change that.
 
 ### Actions on a Compose project (OC-53, DEVDESK-868)
 

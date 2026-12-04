@@ -235,8 +235,10 @@ func (m Model) openProjectVerbs(scope *frozenProject) (tea.Model, tea.Cmd) {
 	}
 	m.choiceModal = sharedcomponents.NewChoiceModal(
 		projectScopeTitle,
-		fmt.Sprintf("What should happen to all %d containers of '%s'?\n\n%s\n%s",
-			len(scope.members), shownProject(scope.project), scope.verbNames(), ansi.Wrap(projectVerbsNote, modalTextWidth, " ")),
+		m.withUnreadNote(paragraph(
+			fmt.Sprintf("What should happen to all %d containers of '%s'?\n\n%s\n%s",
+				len(scope.members), shownProject(scope.project), scope.verbNames(), ansi.Wrap(projectVerbsNote, modalTextWidth, " ")),
+			m.nodesNote(scope.members))),
 		labels...,
 	)
 	return m, nil
