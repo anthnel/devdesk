@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01Qiabe2q57WHeTsPzEZK5RG",
+  "agent_id": "a69a02e13cbf92a61",
+  "subagent_type": "project-tester",
+  "task_description": "Windows native test cleanup",
+  "token_usage": {
+    "input_tokens": 172,
+    "cache_creation_tokens": 608715,
+    "cache_read_tokens": 19616023,
+    "output_tokens": 43338,
+    "api_call_count": 84
+  },
+  "started_at": "2026-12-04T23:35:19.969374397+01:00",
+  "completed_at": "2026-12-05T00:02:10.25421683+01:00"
+}
