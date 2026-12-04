@@ -37,7 +37,7 @@ func (m Model) GetHelpContent() help.Content {
 			{Key: keymap.New, Description: "Create a cluster: a form to pick a profile and a name, with what will be created and the warnings; Create starts it in the background. Greyed with the reason when this machine cannot create one"},
 			{Key: keymap.Delete, Description: "Delete the selected cluster. A confirmation names it, says what is destroyed and asks you to type its name: Delete stays off until the name matches, and esc cancels from anywhere. Its nodes, workloads and data are destroyed and its DevDesk kubeconfig is removed; ~/.kube/config is not changed. A deletion waits for any other cluster operation, then cannot be stopped. Greyed with the reason when no cluster is selected, inside a cluster, or while the cluster is being created or deleted"},
 			{Key: keymap.Kill, Description: "Stop, start or delete the selected cluster. K opens a choice of what its state allows; picking Stop cluster or Start cluster is the confirmation, and Delete cluster opens the confirmation of D. Greyed with the reason when no cluster is selected, inside a cluster, or while another operation runs on it"},
-			{Key: keymap.Copy, Description: "Copy a line for KUBECONFIG for the selected cluster. Y opens a choice: add the cluster to your current list, or use it alone. Paste the line in your terminal (bash, zsh, dash, ksh). Only the path of the kubeconfig is copied, never its content, and no file is opened or changed. Greyed when no cluster is selected or DevDesk has no kubeconfig for it, and inside a cluster"},
+			{Key: keymap.Copy, Description: "Copy a line for KUBECONFIG for the selected cluster. Y opens a choice: add the cluster to your current list, or use it alone. Paste the line in your terminal (bash, zsh, dash, ksh; on native Windows PowerShell or cmd, for the shell that started DevDesk, and DevDesk asks first when it cannot tell). Only the path of the kubeconfig is copied, never its content, and no file is opened or changed. Greyed when no cluster is selected or DevDesk has no kubeconfig for it, and inside a cluster"},
 			{Key: "→", Description: "Open the nodes of the selected cluster. Greyed when no cluster is selected or the cluster has no node; the nodes come from the list already read, nothing is read again"},
 			{Key: "esc", Description: "Go back from the nodes to the list of clusters, the cursor on that cluster. Greyed at the list"},
 			{Key: ".", Description: "Cycle the sort column. Each press toggles asc/desc, then moves to the next column"},
@@ -108,6 +108,20 @@ func (m Model) GetHelpContent() help.Content {
 					"Use this cluster only makes this cluster the whole list in that terminal.\n" +
 					"Paste the line in your terminal to apply it there: nothing changes until you do, and DevDesk opens, reads and writes no kubeconfig for it. " +
 					"bash, zsh, dash and ksh read both lines; fish does not read the Add line (it refuses it and runs nothing), so write the equivalent by hand.",
+			},
+			{
+				Title: "Pasting the line",
+				Body: "On native Windows the line is for PowerShell or cmd. The shell is read from the program that started DevDesk. A line for another shell does nothing or fails. " +
+					"When that program is not PowerShell or cmd (a terminal host, a Unix shell, a script), Y first asks which shell you will paste in: PowerShell, cmd or Cancel. enter continues, esc cancels, and nothing is copied until you pick a line.\n" +
+					"PowerShell, Use this cluster only: $env:KUBECONFIG = '<path>'\n" +
+					"PowerShell, Add to KUBECONFIG: $env:KUBECONFIG = $(if ($env:KUBECONFIG) { $env:KUBECONFIG } else { \"$env:USERPROFILE\\.kube\\config\" }) + ';' + '<path>'\n" +
+					"cmd, Use this cluster only: set \"KUBECONFIG=<path>\"\n" +
+					"cmd, Add to KUBECONFIG: if defined KUBECONFIG (set \"KUBECONFIG=%KUBECONFIG%;<path>\") else (set \"KUBECONFIG=%USERPROFILE%\\.kube\\config;<path>\")\n" +
+					"The shell is only a guess, so one list of characters serves both shells: nothing is copied, and the footer says so, when the path of the kubeconfig holds a percent sign, a double quote, a caret, an exclamation mark, a semicolon, an ampersand, a pipe, a less-than or greater-than sign, a dollar sign, a backtick, " +
+					"a typographic quote, a control character, a space other than the ordinary one, an invisible character (a zero-width or direction mark, a filler, a variation selector), or when it is a network path or starts with two backslashes and a question mark. " +
+					"A space, a straight apostrophe, parentheses, an accent, a short name such as PROGRA~1, a backslash and the drive letter are fine.\n" +
+					"cmd: if KUBECONFIG already holds a double quote, paste nothing; set it yourself. Delayed expansion (cmd /v:on) is not handled.\n" +
+					"The line applies to that terminal window only; DevDesk reads and writes no file, and never reads your KUBECONFIG.",
 			},
 			{Title: rootlessTitle, Body: m.rootlessHelp()},
 			indicator.Legend(legend...),

@@ -332,7 +332,38 @@ DevDesk opens, reads and writes no kubeconfig for this, `~/.kube/config` include
 
 The path is quoted, so the shell never expands it (a `$` or a quote in your home directory changes nothing); only `${KUBECONFIG:-$HOME/.kube/config}` is expanded, as kubectl would read it.
 Pasting the `Add` line twice does no harm: kubectl ignores a file that is already in the list. The lines are for bash, zsh, dash and ksh, in a shell of the same user on this machine: `$HOME` is the one of the shell where you paste, which is what kubectl reads, and the path of the cluster's file is DevDesk's. fish does not read the `Add` line: it refuses it and runs nothing, so write the equivalent
-yourself, for example `set -gx KUBECONFIG "$HOME/.kube/config:$HOME/.kube/devdesk-dev.yaml"` (DevDesk does not test it). PowerShell and cmd have no `export`, and DevDesk's cluster backend is not available on native Windows.
+yourself, for example `set -gx KUBECONFIG "$HOME/.kube/config:$HOME/.kube/devdesk-dev.yaml"` (DevDesk does not test it). PowerShell and cmd have no `export`: see the next section.
+
+### On native Windows: PowerShell and cmd
+
+Native Windows is not one of the platforms DevDesk's cluster backend declares, and none of this was run on a Windows machine yet. What `Y` does if DevDesk runs there is
+write a PowerShell or a cmd line instead of a POSIX one. The shell is **read from the program that started DevDesk**: `pwsh.exe` or `powershell.exe` gives PowerShell,
+`cmd.exe` gives cmd. It is not a setting and nothing is saved. The choice is then the one above, and its first sentence names the shell
+(`Copies a PowerShell line; paste it in your terminal. No file changes.`); the footer after a copy says `paste it in PowerShell` or `paste it in cmd`.
+
+| Shell | `Add to KUBECONFIG` | `Use this cluster only` |
+|---|---|---|
+| PowerShell | `$env:KUBECONFIG = $(if ($env:KUBECONFIG) { $env:KUBECONFIG } else { "$env:USERPROFILE\.kube\config" }) + ';' + 'C:\Users\you\.kube\devdesk-dev.yaml'` | `$env:KUBECONFIG = 'C:\Users\you\.kube\devdesk-dev.yaml'` |
+| cmd | `if defined KUBECONFIG (set "KUBECONFIG=%KUBECONFIG%;C:\Users\you\.kube\devdesk-dev.yaml") else (set "KUBECONFIG=%USERPROFILE%\.kube\config;C:\Users\you\.kube\devdesk-dev.yaml")` | `set "KUBECONFIG=C:\Users\you\.kube\devdesk-dev.yaml"` |
+
+The list separator on Windows is `;`. As on the other platforms, the cluster's file goes last, or after `%USERPROFILE%\.kube\config` when the variable is empty or unset.
+
+**When DevDesk cannot tell which shell you use.** If the program that started DevDesk is neither of those (a terminal host such as Windows Terminal, a Unix shell, a script, a program that has ended or that
+DevDesk is not allowed to read), `Y` first opens a choice of three buttons, `PowerShell`, `cmd` and `Cancel`, with `PowerShell` focused and no line chosen for you. A line for the wrong shell does nothing or fails (`set` in PowerShell, for example, creates a variable and leaves `KUBECONFIG` as it was),
+so DevDesk asks rather than guess. Picking a shell opens the usual choice for it; nothing is copied until you pick a line, and nothing is remembered for the next `Y`.
+
+**What is refused.** The shell is only a guess from the parent program, so one list of characters serves both shells: a line for either must be safe if it is pasted into the other. Nothing is copied, and the footer says so without repeating the path, when the path of the kubeconfig holds:
+
+- `%`, `"`, `^`, `!`, `;`, `&`, `|`, `<`, `>`, `$` or a backtick;
+- a typographic quote (U+2018 to U+201F), which PowerShell reads as a quote;
+- a control character, a line or paragraph separator, a space other than the ordinary one, or a character that does not show (a zero-width or direction mark, a Hangul filler, a variation selector);
+- a network path (`\\server\share`) or an extended-length path (`\\?\`), or a path that is not a drive path.
+
+A backslash, the drive letter, a space, a straight apostrophe (written twice in the PowerShell lines), parentheses, accents and short names such as `PROGRA~1` are never refused: `C:\Users\Zoë O'Brien` and `C:\Users\John (Work)` work in both shells.
+A profile folder that holds one of the refused characters, such as `C:\Users\A^B`, cannot be used by `Y`: set `KUBECONFIG` yourself.
+
+**Limits.** In cmd, if `KUBECONFIG` already holds a double quote, paste nothing and set it yourself; delayed expansion (`cmd /v:on`) is not handled. The line applies to that terminal window only, and DevDesk never reads your `KUBECONFIG`, so it cannot warn you about its value.
+If DevDesk was started from WSL (a Windows program run through interop), the parent is not a Windows shell and `Y` asks. WSL2, Linux and macOS are unchanged.
 
 ### How kubectl reads the list
 

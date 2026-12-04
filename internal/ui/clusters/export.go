@@ -51,6 +51,7 @@ func SwapClipboardForTest(f func(string) error) func(string) error {
 type KubeconfigExportCopiedMsg struct {
 	Cluster string
 	Variant exportVariant
+	Shell   shellKind // the zero value is a POSIX shell, the footer's "your terminal"
 	Err     error
 }
 
@@ -101,48 +102,50 @@ func addLine(path string) (string, bool) {
 	return `export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/config}:"` + q, true
 }
 
-// copyExport copies the line of the variant the user picked, for the cluster the choice was opened on. It
-// computes the dedicated path again from the home of this machine and the validated name of that cluster
-// (never the row's own path), and hands the line to a Cmd: the clipboard is written there, never in Update
-// (Rule 110). The cluster may have left the list since the choice opened; the line only names a path.
+// kubeconfigPathOf is cluster.KubeconfigPath, a variable so a test that stands on Windows can give the path
+// a Windows machine would (the real one refuses a home that is not absolute for the platform running it).
+var kubeconfigPathOf = cluster.KubeconfigPath
+
+// copyExport copies the line of the variant the user picked, for the cluster the choice was opened on and the
+// shell it was opened for. It computes the dedicated path again from the home of this machine and the
+// validated name of that cluster (never the row's own path), and hands the line to a Cmd: the clipboard is
+// written there, never in Update (Rule 110). The cluster may have left the list since the choice opened; the
+// line only names a path.
 func (m Model) copyExport(t copyTarget, v exportVariant) (tea.Model, tea.Cmd) {
 	home, err := userHomeDir()
 	if err != nil {
-		return m, m.footer.Warn(msgExportUnsafe)
+		return m, m.footer.Warn(refusalMessage(t.shell, pathGeneric))
 	}
-	path, err := cluster.KubeconfigPath(home, t.ref)
+	path, err := kubeconfigPathOf(home, t.ref)
 	if err != nil {
-		return m, m.footer.Warn(msgExportUnsafe)
+		return m, m.footer.Warn(refusalMessage(t.shell, pathGeneric))
 	}
-	build := addLine
-	if v == exportOnly {
-		build = exportLine
+	line, verdict := shellLine(t.shell, v, path)
+	if verdict != pathOK {
+		return m, m.footer.Warn(refusalMessage(t.shell, verdict))
 	}
-	line, ok := build(path)
-	if !ok {
-		return m, m.footer.Warn(msgExportUnsafe)
-	}
-	return m, copyExportCmd(t.name, v, line)
+	return m, copyExportCmd(t.name, v, t.shell, line)
 }
 
 // copyExportCmd writes the line to the clipboard and reports who and whether, never what.
-func copyExportCmd(name string, v exportVariant, line string) tea.Cmd {
+func copyExportCmd(name string, v exportVariant, shell shellKind, line string) tea.Cmd {
 	return func() tea.Msg {
-		return KubeconfigExportCopiedMsg{Cluster: name, Variant: v, Err: writeClipboard(line)}
+		return KubeconfigExportCopiedMsg{Cluster: name, Variant: v, Shell: shell, Err: writeClipboard(line)}
 	}
 }
 
-// handleExportCopied is the answer of the write: an Info naming the cluster and the kind of line, or an
-// Error with the cause in the log only (the cause of a clipboard tool can hold its own text, never the
-// line). The name is cut so that the advice to paste, at the end, survives an 80-column footer.
+// handleExportCopied is the answer of the write: an Info naming the cluster, the kind of line and where to
+// paste it, or an Error with the cause in the log only (the cause of a clipboard tool can hold its own text,
+// never the line). The name is cut so that the advice to paste, at the end, survives an 80-column footer.
 func (m Model) handleExportCopied(msg KubeconfigExportCopiedMsg) (tea.Model, tea.Cmd) {
 	if msg.Err != nil {
 		log.Printf("ERROR [ui/clusters] copy kubeconfig export: %v", msg.Err)
 		return m, m.footer.Error(msgClipboard)
 	}
 	name := theme.TruncateWidth(components.Printable(msg.Cluster), copiedNameCells)
+	where := " — paste it in " + msg.Shell.where()
 	if msg.Variant == exportOnly {
-		return m, m.footer.Info("Copied: only '" + name + "' in KUBECONFIG — paste it in your terminal")
+		return m, m.footer.Info("Copied: only '" + name + "' in KUBECONFIG" + where)
 	}
-	return m, m.footer.Info("Copied: adds '" + name + "' to KUBECONFIG — paste it in your terminal")
+	return m, m.footer.Info("Copied: adds '" + name + "' to KUBECONFIG" + where)
 }

@@ -55,6 +55,7 @@ func TestMain(m *testing.M) {
 	// replaces the seam itself (useSettleWait, settleThrough).
 	productionSettleWait = settleWait
 	settleWait = func(context.Context, time.Duration) error { return nil }
+	pinExportToPOSIX()
 	os.Exit(m.Run())
 }
 
