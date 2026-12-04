@@ -1,0 +1,48 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "f2d0fe7235a5",
+  "strategy": "manual-commit",
+  "branch": "feat/oc-87-windows-texts",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "docs/architecture/clusters.md"
+  ],
+  "sessions": [
+    {
+      "metadata": "/f2/d0fe7235a5/0/metadata.json",
+      "transcript": "/f2/d0fe7235a5/0/full.jsonl",
+      "compact_transcript": "/f2/d0fe7235a5/0/transcript.jsonl",
+      "content_hash": "/f2/d0fe7235a5/0/content_hash.txt",
+      "prompt": "/f2/d0fe7235a5/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 35,
+    "cache_creation_tokens": 97881,
+    "cache_read_tokens": 3819900,
+    "output_tokens": 6827,
+    "api_call_count": 13,
+    "subagent_tokens": {
+      "input_tokens": 82,
+      "cache_creation_tokens": 760596,
+      "cache_read_tokens": 5428971,
+      "output_tokens": 37014,
+      "api_call_count": 39
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 547,
+    "layers": {
+      "betterleaks": 194,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 160,
+      "credentialed_uri": 68,
+      "entropy": 90,
+      "key_context": 93,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
