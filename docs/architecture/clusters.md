@@ -1278,7 +1278,7 @@ The backend half. A stop and a start keep the cluster, its data, its kubeconfig 
   (both operations declared, at least one node, within the limit); `ClassUnsupportedCluster`; the sentences of "Error classes";
   `ReasonStopNotOffered` (`Stopping a cluster is not available yet`) and `PowerAvailability(p, engineDown)`, the part of the stop and start
   key that does not depend on the row, with the order and the contract of `DeleteAvailability` (what blocks, the engine, then a backend that does
-  not declare BOTH `OpStop` and `OpStart`; `nil` is available). No view reads them yet.
+  not declare BOTH `OpStop` and `OpStart`; `nil` is available). No view reads `PowerAvailability` yet; `startPower` reads `ReasonStopNotOffered`.
 - **`Backend.Stop` and `Backend.Start` (`internal/kind/power.go`) call the engine, never the cluster tool.** They do not look for the tool
   (it may be absent from `PATH`), start none, open, read or create no file and make no directory (`~/.kube` included): the dedicated kubeconfig is
   never touched (`TestStopAndStartNeverTouchTheKubeconfig` puts a FIFO at its path). The nodes are read as `List` reads them (one `ps`, one grouped
@@ -1318,7 +1318,66 @@ The backend half. A stop and a start keep the cluster, its data, its kubeconfig 
   another program during the stop (a `start` that fails then is `ClassUnknown`, its text in the log: no class until it is measured); `exec` of
   `kubectl` in a node image that is not the tool's own.
 
-The key, the modal, the run kinds and the lane are not built yet.
+### The machinery (OC-70, DEVDESK-888)
+
+What runs a stop or a start once something asks for one. No key reaches it yet: the key, its modal and the help of `:clusters` come in a later change,
+and until then nothing in the application builds the value that starts a run.
+
+- **Two run kinds.** `jobs.KindStop` (`stop`, verb `Stopping`) and `jobs.KindStart` (`start`, verb `Starting`) are the last two values of `jobs.Kinds()`,
+  after `provision`. The values are read by the MCP field `kind` and by `:jobs`, so they cannot change. Neither is cancellable once started
+  (`Kind.Cancellable()` false: an engine call that went out is finished by the daemon whatever is cut, and cutting the wait for the API server undoes
+  nothing) and neither compensates (`Kind.Compensates()` is true for `provision` alone). A run waiting for the lane is stopped like any queue.
+  One run, one item, target `cluster:<name>`, display `cluster '<name>'`: `components.FailureEvent` says `Failed to stop cluster 'dev' — ...` and
+  `Failed to start cluster 'dev' — ...` with no table of its own.
+- **One call site (`power_run.go`).** `confirmedPower{backend, name, op}` is unexported, so no other package can build one; `runPowerCmd` is the one place
+  in the application that asks a backend whether it is a `cluster.Stopper` and calls `Stop` or `Start` (guard G14a, `network.md`). A backend that is not
+  a `Stopper` fails the item with `ClassUnknown`: the view never holds one. The chain copies the deletion's: `startPower` (Update, no I/O: a queued run,
+  `jobs.StartMsg` with a queue context that has a `Cancel`) then `waitForLaneToPowerCmd` (`acquireLane` on the same process-wide `operations` lane as a
+  creation and a deletion, FIFO, so a stop waits behind a creation and the other way round) then `ClusterPowerStartedMsg` (a `jobs.Reporter`, running,
+  with **no** `Cancel`; a `jobs.Continuer` and a `jobs.Abandoner`: `routeWork` runs `Next()` whatever view is alive but only when `Apply` moved the run,
+  else `Abandon()` gives the lane back and nothing is called) then `runPowerCmd` (`defer release()` in the goroutine of the call; a panic is recovered
+  into a `ClassUnknown` failure through `recoverOperation`, whose `operationCause` has an entry for each operation; no I/O of the view's) then
+  `ClusterPowerDoneMsg{Name, Op, Context, Err}` (done, skipped for a cancellation, failed with `cluster.UserMessage(err)`).
+  A start keeps the lane while the backend waits for the API server, so a creation can wait about 15 s behind it; that is accepted (the measurement saw
+  two creations at once fail on a small machine, and a restart loads the machine as much as the end of a creation).
+- **The call's context is independent of the queue's.** `powerContext(op)` is bounded by `stopTimeout` (2 min) and `startTimeout` (3 min) and never
+  derives from the queue, so cancelling a started run cuts nothing and `:jobs` greys `K` on it (`A stop cannot be stopped once it has started`, `A start
+  cannot be stopped once it has started`). The deadline's sentences are the backend's: `MsgStopTimeout`, `MsgStartTimeout`.
+- **Refusals of `startPower`** (Warn, no run, nothing called): the zero name or an operation that is neither stop nor start
+  (`reasonPowerUnsafeName`), no backend (`reasonDetecting`), a backend that does not declare both operations (`cluster.ReasonStopNotOffered`), a name being
+  created, cancelled, deleted, stopped or started (`reasonBeingCreated`, `reasonBeingCancelled`, `reasonBeingDeleted`, `reasonBeingStopped`,
+  `reasonBeingStarted`).
+- **Crossed availabilities.** A name being stopped or started greys `D` (`deleteAvailabilityFor` reads `poweringOp(name)`: the name this view started
+  and has no outcome for, else the registry copy) and `startDeletion` refuses it again with the same sentence; a name being created, cancelled or deleted
+  is what a power refuses. The compensation of a cancelled creation is unchanged (`compensate.go`).
+- **The row says what is under way.** `ClusterRow.pending` is `stopping` while a `stop` run of the cluster is running in the registry copy and `starting`
+  while a `start` one is (`pendingWord`, set by `withActivity` like `activity`); `stateCell` shows it in place of the state read from the containers, and
+  the search reads the same word, so a `ctrl+r` during the wait for the API server does not say `running` before the API answers. A run that only waits
+  leaves the state of the containers, and the footer says `Waiting to stop cluster 'dev' — another cluster operation runs first`. The footer line of a run
+  that goes on is `Stopping cluster 'dev' — 4s` or `Starting cluster 'dev' — 9s` (`operationWords`, `operationLine`, the same line and ` · N more waiting`
+  as a creation or a deletion; `clusterKinds` gained the two kinds), and a failure of either is said again by `failureLine` until it is seen.
+- **The outcome.** `handlePowerDone` frees the name, says nothing for a cancellation or another context, and otherwise says Info `Stopped cluster
+  'dev'` or `Started cluster 'dev'` (`FooterMessage.Succeeded`) or Error `Failed to stop cluster 'dev' — <fixed sentence>` (the cause in the log through
+  `cluster.LogText`), then reads the list again at once so the row shows what the containers say, and again 30 s later after a `ClassTimeout` only
+  (`relistLaterCmd`, `relistAfter`, as `handleDeleted` does: the engine finishes the call whatever the deadline, so the nodes may still be moving; no other
+  failure schedules a delayed read). A run the router abandons emits no outcome: the view
+  frees its name when the registry showed it and no longer holds it (`sweepPowering`, as for the other two).
+- **A step with no backend still settles its run.** `ClusterPowerStartedMsg.Next()` with a backend that is nil gives the lane back and answers a
+  `ClusterPowerDoneMsg` failed with a `ClassUnknown` error, never nothing: the run was admitted as running, and a missing outcome would leave it running
+  for good. A message with no lane to give back (`release` nil) starts nothing and answers nothing.
+- **The failure memory crosses the two kinds.** A `done` stop or start clears the remembered failure of the OTHER kind on the same target and context
+  (`Registry.record`, exact match, as a successful deletion forgets a target), so the line of an old failed stop is not said again after a start that
+  worked, and the other way round. A failed or skipped run forgets nothing, and neither does it touch the failure of a creation.
+- **The router.** `ClusterPowerStartedMsg` and `ClusterPowerDoneMsg` share one case of `App.update` (`routeWork(command.ViewClusters, msg)`), next to the
+  deletion's; neither is abandoned by `abandonBatches`. `jobs_cancel` of the MCP server refuses a run of a kind that answers
+  `Kind.RefusesCancelOnceStarted()` (a stop or a start; every other kind keeps D7) whose item is running
+  (`job N is a cluster operation that has started: it cannot be stopped`) and accepts a queued one; no MCP tool stops or starts a cluster.
+- **Tests.** The fake that is a `Stopper` is `clustertest.NewStopping` (`PowerCalls`, `HoldStop`, `HoldStart`); a test builds the value with
+  `confirmedPowerFor(t, backend, name, op)` in a `_test.go`, swaps `useLane`, `usePowerContext`, `useHome` and `useNow`, and proves that a queued run
+  calls nothing, that the lane is held until the call returns, and that `Transition().Cancel` of a started run is nil. No `t.Parallel` (lane, seams,
+  registry).
+
+The key, the modal that confirms a choice, the guard on the confirmed value and the help are not built yet.
 
 ## The node recognizer (OC-86a, DEVDESK-973)
 

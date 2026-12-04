@@ -45,13 +45,17 @@ const (
 	// KindProvision is a local cluster created from :clusters (OC-63a, DEVDESK-880): one run, one
 	// target, `cluster:<name>`. A cluster deletion is a KindDelete run.
 	KindProvision Kind = "provision"
+	// KindStop and KindStart are the stop and the start of a local cluster (OC-70): one run, one target,
+	// `cluster:<name>`.
+	KindStop  Kind = "stop"
+	KindStart Kind = "start"
 )
 
 // Kinds returns every declared kind, in the order a view should offer them.
 // It exists to be walked by a test: a kind without an icon or without a verb
 // is a hole that only shows up on the screen that needed it.
 func Kinds() []Kind {
-	return []Kind{KindScan, KindSync, KindClone, KindPull, KindCreate, KindDelete, KindIndex, KindLifecycle, KindProvision}
+	return []Kind{KindScan, KindSync, KindClone, KindPull, KindCreate, KindDelete, KindIndex, KindLifecycle, KindProvision, KindStop, KindStart}
 }
 
 // Cancellable reports whether stopping a run of this kind leaves the machine in
@@ -72,6 +76,8 @@ func Kinds() []Kind {
 //	lifecycle yes  the engine call carries the run's context; a cut call is reported as
 //	               not processed, and the daemon may still finish what it was asked (OC-52)
 //	provision  yes  the tool is killed by its context, then what it made is removed by one compensating delete, inside the cluster lane (OC-64)
+//	stop       no   an engine call that went out is finished by the daemon whatever we cut (OC-70)
+//	start      no   the nodes run once started; the wait for the API server only reads (OC-70)
 //
 // A run whose kind answers no still accepts Cancel: the queue stopping is worth
 // having on its own. What the answer gates is whether a view offers the key on
@@ -85,6 +91,13 @@ func (k Kind) Cancellable() bool {
 // view reads it to say so when the key is pressed, and to tell a clean-up that failed from a
 // plain cancellation (Run.Leftover).
 func (k Kind) Compensates() bool { return k == KindProvision }
+
+// RefusesCancelOnceStarted reports whether cancelling a run of this kind once an item runs is refused by the
+// callers that cannot say what the cut does (the MCP server): a cluster stop or start has nothing to cut and
+// nothing to compensate, so a cancellation would only make the run read cancelled while the engine goes on.
+// A run still waiting for its turn is stopped like any queue. Every other kind keeps D7: the queue stops, and
+// the work in flight is cut or waited out as Cancellable says.
+func (k Kind) RefusesCancelOnceStarted() bool { return k == KindStop || k == KindStart }
 
 // Verb is what a kind is called while it runs — present participle, English US
 // (Rule 129). It lives here rather than in a view because two now say it: the
@@ -112,6 +125,10 @@ func (k Kind) Verb() string {
 		return "Applying"
 	case KindProvision:
 		return "Creating"
+	case KindStop:
+		return "Stopping"
+	case KindStart:
+		return "Starting"
 	}
 	return "Working"
 }

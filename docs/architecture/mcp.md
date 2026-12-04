@@ -428,6 +428,11 @@ stop it from the :jobs view in DevDesk` and nothing is cut. A creation that
 still waits for the cluster lane is stopped like any queue; the tool description
 says both (`TestTheDescriptionOfJobsCancelSaysAStartedCreationIsNotStoppedFromHere`).
 
+A cluster stop or start (`stop` and `start`, OC-70, DEVDESK-888, the kinds that answer `Kind.RefusesCancelOnceStarted()`; a clone or a deletion in flight stays accepted) is refused the same way once its item runs (`job N is a cluster operation that has started: it cannot be
+stopped`): the call went out and the engine finishes it whatever is cancelled, so there is nothing to cut and nothing to compensate. One that still waits for the lane is stopped like
+any queue. The description of `jobs_cancel` says so, and the values `stop` and `start` of the `kind` field of `jobs_list` and `jobs_get` are part of the contract. No tool stops or
+starts a cluster (guard G14a, `network.md`).
+
 **Three secrecy guarantees, and each is the absence of a field rather than a
 filter.**
 

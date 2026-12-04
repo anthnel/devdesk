@@ -34,6 +34,8 @@ func acquireLane(ctx context.Context, lane *cluster.Lane) (release func(), err e
 var operationCause = map[cluster.Operation]string{
 	cluster.OpCreate: "the creation stopped unexpectedly",
 	cluster.OpDelete: "the deletion stopped unexpectedly",
+	cluster.OpStop:   "stopping the cluster ended unexpectedly",
+	cluster.OpStart:  "starting the cluster ended unexpectedly",
 }
 
 // recoverOperation turns a panic of a backend call into the failed outcome built by failed, so the lane

@@ -62,7 +62,7 @@ type createCall = methodCall
 // scanCreateCalls parses src as the file name (a slash path from the module root) and returns its
 // sites, ordered by line. A _test.go file is not read.
 func scanCreateCalls(name string, src []byte) ([]createCall, error) {
-	return scanMethodCalls(name, src, "Create")
+	return scanMethodCalls(name, src, "Create", 3)
 }
 
 // judgeCreateCalls turns the sites found into the problems to report.

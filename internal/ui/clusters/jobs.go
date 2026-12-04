@@ -27,7 +27,7 @@ import (
 // clusterKinds are the kinds whose activity or failure a cluster row shows. A deletion is also what `:ws`,
 // the file browser and the forge explorer do, so the kind alone is not enough: only the targets that start
 // with clusterPrefix are about a cluster (isClusterTarget).
-var clusterKinds = []jobs.Kind{jobs.KindProvision, jobs.KindDelete}
+var clusterKinds = []jobs.Kind{jobs.KindProvision, jobs.KindDelete, jobs.KindStop, jobs.KindStart}
 
 // clusterPrefix is the beginning of the registry identity of a cluster (cluster.Name.JobTarget); the other
 // deletions have absolute paths or forge paths as targets.
@@ -70,6 +70,25 @@ type heldName struct {
 func (m *Model) releaseVanishedNames() {
 	m.inFlight = m.sweepNames(m.inFlight, jobs.KindProvision)
 	m.deleting = m.sweepNames(m.deleting, jobs.KindDelete)
+	m.sweepPowering()
+}
+
+// sweepPowering frees the names of a stop or a start the registry showed and no longer holds.
+func (m *Model) sweepPowering() {
+	for name, op := range m.powering {
+		kind := powerKind(op)
+		key := heldName{kind: kind, name: name}
+		switch {
+		case m.holds(kind, name):
+			if !m.shown[key] {
+				m.shown = withKey(m.shown, key, true)
+			}
+		case m.shown[key]:
+			m.powering = maps.Clone(m.powering)
+			delete(m.powering, name)
+			m.shown = withKey(m.shown, key, false)
+		}
+	}
 }
 
 // sweepNames returns held without the names of kind that the registry showed and no longer holds, and
@@ -122,6 +141,7 @@ func (m *Model) refreshActivity() {
 // withActivity returns row with its activity resolved against the registry copy.
 func (m Model) withActivity(row ClusterRow) ClusterRow {
 	row.activity = components.RowState(m.rowQuery(row))
+	row.pending = m.pendingWord(row.Cluster.Ref)
 	return row
 }
 
@@ -198,6 +218,8 @@ func (m Model) beingDeleted(name string) bool { return m.holds(jobs.KindDelete, 
 var operationWords = map[jobs.Kind]struct{ running, waiting string }{
 	jobs.KindProvision: {"Creating", "Waiting to create"},
 	jobs.KindDelete:    {"Deleting", "Waiting to delete"},
+	jobs.KindStop:      {"Stopping", "Waiting to stop"},
+	jobs.KindStart:     {"Starting", "Waiting to start"},
 }
 
 // operationLine says what is being created or deleted in the current context: the one that runs, else the

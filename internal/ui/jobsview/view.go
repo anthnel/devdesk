@@ -178,7 +178,7 @@ func (m Model) GetHelpContent() help.Content {
 			{
 				Title: "Runs",
 				Body: "Activity (first, untitled): the run's state as a dot — see the legend below.\n" +
-					"Type: what the run does — scan, sync, clone, pull, create, delete, index (the forge listing the explorer and its g read, refreshed when a session opens), lifecycle (an action on several containers), provision (a local cluster being created).\n" +
+					"Type: what the run does — scan, sync, clone, pull, create, delete, index (the forge listing the explorer and its g read, refreshed when a session opens), lifecycle (an action on several containers), provision (a local cluster being created), stop and start (a local cluster).\n" +
 					"Label: what the batch was launched on — the directory, the registry, the repository.\n" +
 					"Progress: targets settled over targets held. A target that was skipped or that failed has settled: progress reports on what is left to wait for, not on what succeeded.\n" +
 					"State: queued, running, stopping (asked to stop, not settled yet), done, failed or cancelled; 'cancelled, partial' is a cancelled cluster creation whose clean-up failed. A run is failed as soon as one of its targets is, and cancelled beats failed — a run stopped on purpose reads cancelled even though its targets failed because of it.\n" +

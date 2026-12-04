@@ -33,3 +33,15 @@ func TestTheDescriptionOfJobsCancelSaysAStartedCreationIsNotStoppedFromHere(t *t
 		}
 	}
 }
+
+// OC-70 (DEVDESK-888): a cluster stop or start that has started is not cut either (the engine call that went
+// out is finished by the daemon whatever we cancel), and the description an agent reads says so before it
+// tries; one that still waits for its turn can be stopped like a creation.
+func TestTheDescriptionOfJobsCancelSaysAStartedStopOrStartIsNotStopped(t *testing.T) {
+	desc := toolDescription("jobs_cancel")
+	for _, want := range []string{"cluster stop or start", "has started"} {
+		if !strings.Contains(desc, want) {
+			t.Errorf("the description of jobs_cancel lacks %q: %s", want, desc)
+		}
+	}
+}

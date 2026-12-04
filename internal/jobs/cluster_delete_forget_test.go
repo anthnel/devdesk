@@ -95,3 +95,64 @@ func TestAClusterDeletionIsNotCancellableAndSaysDeleting(t *testing.T) {
 		t.Errorf("Verb() = %q, want Deleting", got)
 	}
 }
+
+// A stop or a start that worked says the cluster is in the state that was asked for: the failure of the
+// opposite operation on the same cluster is no longer news (OC-70). Only the other kind, only the exact target,
+// only the context of the run; a failed one forgets nothing.
+func TestASuccessfulStopOrStartForgetsTheFailureOfTheOtherOne(t *testing.T) {
+	for _, tc := range []struct{ done, forgotten Kind }{{KindStart, KindStop}, {KindStop, KindStart}} {
+		t.Run(string(tc.done), func(t *testing.T) {
+			r := New()
+			settle := func(kind Kind, contextName, name string, state ItemState) {
+				id := r.Start(clusterRun(kind, contextName, name))
+				r.Advance(id, "cluster:"+name, ItemRunning, "")
+				r.Advance(id, "cluster:"+name, state, "The cluster operation failed — check logs")
+			}
+			settle(tc.forgotten, "ctx", "dev", ItemFailed)
+			settle(tc.forgotten, "ctx", "dev-2", ItemFailed)
+			settle(tc.forgotten, "other", "dev", ItemFailed)
+			settle(tc.done, "ctx", "dev", ItemFailed)
+
+			settle(tc.done, "ctx", "dev", ItemSkipped)
+			if !has(r, keyOf(tc.forgotten, "cluster:dev", "ctx")) {
+				t.Error("a skipped run forgot the failure of the other operation")
+			}
+
+			// A running item that is not settled forgets nothing either.
+			id := r.Start(clusterRun(tc.done, "ctx", "dev"))
+			r.Advance(id, "cluster:dev", ItemRunning, "")
+			if !has(r, keyOf(tc.forgotten, "cluster:dev", "ctx")) {
+				t.Error("a run that is still running forgot the failure of the other operation")
+			}
+			r.Advance(id, "cluster:dev", ItemDone, "")
+
+			if has(r, keyOf(tc.forgotten, "cluster:dev", "ctx")) {
+				t.Errorf("the failure of the %s of dev is still remembered after a %s worked", tc.forgotten, tc.done)
+			}
+			if !has(r, keyOf(tc.forgotten, "cluster:dev-2", "ctx")) {
+				t.Error("the success forgot the failure of another cluster: the target matches exactly")
+			}
+			if !has(r, keyOf(tc.forgotten, "cluster:dev", "other")) {
+				t.Error("the success forgot a failure of another context")
+			}
+			if has(r, keyOf(tc.done, "cluster:dev", "ctx")) {
+				t.Error("the failure of the same kind was not cleared by its own success")
+			}
+		})
+	}
+}
+
+func TestASuccessfulStopOrStartLeavesTheFailuresOfOtherKindsAlone(t *testing.T) {
+	r := New()
+	id := r.Start(clusterRun(KindProvision, "ctx", "dev"))
+	r.Advance(id, "cluster:dev", ItemRunning, "")
+	r.Advance(id, "cluster:dev", ItemFailed, "The cluster operation failed — check logs")
+
+	id = r.Start(clusterRun(KindStart, "ctx", "dev"))
+	r.Advance(id, "cluster:dev", ItemRunning, "")
+	r.Advance(id, "cluster:dev", ItemDone, "")
+
+	if !has(r, keyOf(KindProvision, "cluster:dev", "ctx")) {
+		t.Error("a start that worked forgot the failure of the creation, which says the cluster was never made")
+	}
+}

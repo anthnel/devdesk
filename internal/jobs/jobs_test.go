@@ -237,6 +237,10 @@ func TestEveryKindAnswersWhetherItCanBeCancelled(t *testing.T) {
 		// OC-64 (D1): the tool is killed by its context, then what it made is deleted by one
 		// compensating delete, inside the cluster lane.
 		KindProvision: true,
+		// OC-70 (D7): an engine call that has gone out is finished by the daemon whatever we cut, and the
+		// wait for the API server only reads; the queue stops, the work does not.
+		KindStop:  false,
+		KindStart: false,
 	}
 
 	kinds := Kinds()
