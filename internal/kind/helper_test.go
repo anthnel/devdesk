@@ -1,6 +1,7 @@
 package kind
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -180,9 +182,65 @@ func TestHelperProcessHangs(t *testing.T) {
 	time.Sleep(30 * time.Second)
 }
 
+// The children of the tests of the descendants of the tool (OC-87f, DEVDESK-985): the helper that
+// starts a grandchild and tells its pid through a file, and the one that proves it ran by writing a file.
+const (
+	helperPIDFileEnv = "DEVDESK_HELPER_PID_FILE"    // where the helper writes the pid of its grandchild
+	helperExitEnv    = "DEVDESK_HELPER_EXITS"       // "1": the helper exits by itself, leaving the grandchild
+	helperMarkerEnv  = "DEVDESK_HELPER_MARKER_FILE" // the file the helper writes first: it ran
+)
+
+// TestHelperProcessSpawnsAGrandchild is not a test: it is the tool of the tests that stop the descendants, a
+// child that starts a grandchild (the test binary again, sleeping) and writes the pid of that one to a file. It
+// sleeps like the tool does, or exits at once when helperExitEnv is "1": the tool left behind a child that
+// outlives it. Without helperEnv it is skipped.
+func TestHelperProcessSpawnsAGrandchild(t *testing.T) {
+	if os.Getenv(helperEnv) != "1" {
+		t.Skip("the child process of the descendants tests")
+	}
+	grandchild := exec.Command(os.Args[0], "-test.run=^TestHelperProcessHangs$") //nolint:gosec // the test binary itself
+	if err := grandchild.Start(); err != nil {
+		t.Fatal(err)
+	}
+	path := os.Getenv(helperPIDFileEnv)
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, []byte(strconv.Itoa(grandchild.Process.Pid)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		t.Fatal(err)
+	}
+	if os.Getenv(helperExitEnv) == "1" {
+		return
+	}
+	time.Sleep(30 * time.Second)
+}
+
+// TestHelperProcessExitsWithTheJobCode is not a test: a tool that exits by itself with the code the job object of
+// the Windows runner terminates with. Without helperEnv it is skipped.
+func TestHelperProcessExitsWithTheJobCode(t *testing.T) {
+	if os.Getenv(helperEnv) != "1" {
+		t.Skip("the child process of the exit code test")
+	}
+	os.Exit(killedExitCode)
+}
+
+// TestHelperProcessWritesAMarker is not a test: a tool that proves it ran by writing a file before it sleeps.
+func TestHelperProcessWritesAMarker(t *testing.T) {
+	if os.Getenv(helperEnv) != "1" {
+		t.Skip("the child process of the job placement tests")
+	}
+	if err := os.WriteFile(os.Getenv(helperMarkerEnv), []byte("ran"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(30 * time.Second)
+}
+
 // helperCommand is a commandContext that starts the helper process instead of the tool, and
-// records what exec.CommandContext built so a test can read WaitDelay and Cancel.
+// records what exec.CommandContext built so a test can read WaitDelay and Cancel. run names the
+// helper test it starts: TestHelperProcessHangs by default.
 type helperCommand struct {
+	run string
 	cmd *exec.Cmd
 	// cancelCode is the code address of cmd.Cancel as exec.CommandContext left it: a Cancel
 	// that the runner replaced by its own function has another one.
@@ -190,7 +248,7 @@ type helperCommand struct {
 }
 
 func (h *helperCommand) command(ctx context.Context, _ string, _ ...string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestHelperProcessHangs$") //nolint:gosec // the test binary itself
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^"+cmp.Or(h.run, "TestHelperProcessHangs")+"$") //nolint:gosec // the test binary itself
 	h.cmd = cmd
 	h.cancelCode = reflect.ValueOf(cmd.Cancel).Pointer()
 	return cmd

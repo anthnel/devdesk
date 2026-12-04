@@ -1443,7 +1443,23 @@ when it goes blind. Limits: a signal sent from another package, by an external b
 or through a function value (`kill := syscall.Kill`) is not seen; a method named `Kill` or `Signal` on a type of the scope is reported
 like the others (name it otherwise); an aliased dot import of `syscall` or `unix` is not followed; the scopes are directories, so a file
 moved out of them is out of the guard. Because `exec.CommandContext` sets a default `Cmd.Cancel`, a test of the runner cannot assert a nil
-`Cancel`: it compares the code address of `Cancel` before and after `Run`. See `docs/architecture/clusters.md`.
+`Cancel`: it compares the code address of `Cancel` before and after `Run`.
+**The job object (OC-87f, DEVDESK-985).** Under Windows the cancellation of `exec.CommandContext` ends the tool alone, so the runner puts it in a
+job object (`internal/kind/runner_windows.go`, see `clusters.md`, "The runner"). The guard also reads that file although it builds on Windows
+alone (`go/parser` ignores build constraints, so the Linux CI reads it) and sees every use, call or function value, of `TerminateJobObject`,
+`TerminateProcess`, `CreateJobObject`, `SetInformationJobObject`, `AssignProcessToJobObject`, `ResumeThread`, `SuspendThread` and
+`CREATE_SUSPENDED` under the name the file imports `golang.org/x/sys/windows` or `syscall` by, an assignment to a `SysProcAttr` field (or
+through it), an assignment to or a literal key named `CreationFlags` or `LimitFlags` (so `a := cmd.SysProcAttr; a.CreationFlags = ...`
+is seen) and a `SysProcAttr` key in an `exec.Cmd` literal. `CREATE_BREAKAWAY_FROM_JOB`, `JOB_OBJECT_LIMIT_BREAKAWAY_OK` and
+`JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK` are refused everywhere with no exception (`TestTheBreakawayIsRefusedEverywhereAndTheFlagsAreSites`,
+named function included). Two permanent exceptions in `killExceptions`, both in `runner_windows.go`:
+`startInJob` (eight sites: create, configure, place, resume, the suspended flag, `SysProcAttr`, `CreationFlags`, `LimitFlags`) and `closeJob` (one: the only
+`TerminateJobObject`). `TestTheJobObjectHasOneSite` fails when a job API is spelled elsewhere, when the sites that terminate a job or a process
+are not exactly that one, or when the exceptions are not those two; `TestKillGuardSeesTheJobAPIs` fails when the detector goes blind (a
+source named `_windows.go`); `TestAJobAPIOutsideItsNamedSiteFailsTheGuard` proves another function of the same file, or another file with the
+same function name, is not covered. `.Kill(`, `.Signal(`, `syscall.Kill`, `os.FindProcess` and an assignment to `Cmd.Cancel` stay forbidden
+everywhere, `runner_windows.go` included. Limits: a creation flag or limit written as a number, a flags field reached through a function that returns it, a function reached through a value of another
+package and a dot import of `windows` are not seen; `internal/docker` is not a scope. See `docs/architecture/clusters.md`.
 
 ### The host of the engine for a cluster, `docker.ReadClusterHost` (OC-61b3, DEVDESK-878)
 

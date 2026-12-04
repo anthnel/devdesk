@@ -149,6 +149,23 @@ func TestRunReportsTheExitCodeAndTheStderr(t *testing.T) {
 	}
 }
 
+// A tool that fails by itself with the code Go's own kill leaves (1) is its own failure, whatever the context
+// does: Run answers the code and no error. It is the case a cancellation must never be confused with (a name
+// taken by somebody else, OC-64a1), and the reason the context-killed process is read by the code the job
+// object terminates with and not by 1 (OC-87f, DEVDESK-985).
+func TestAToolThatExitsOneByItselfKeepsItsCode(t *testing.T) {
+	shape := useEngine(t, engine.Docker)
+	install(t, shape, []fakecli.Exchange{kindExchange([]string{"get", "clusters"}, "", "ERROR: no luck\n", 1)}, toolBinary)
+
+	out, err := runner.Run(context.Background(), os.Environ(), invocation{Op: cluster.OpList, Args: []string{"get", "clusters"}})
+	if err != nil {
+		t.Fatalf("Run = %v for a tool that exited 1 by itself", err)
+	}
+	if out.ExitCode != 1 || !out.Started {
+		t.Errorf("outcome = (exit %d, started %v), want (1, true)", out.ExitCode, out.Started)
+	}
+}
+
 // ── Bounded memory (criterion 9) ─────────────────────────────────────────────
 
 // filler is `n` bytes of numbered 64-byte lines, "filler, not measured" (plan D53): a line is
@@ -270,8 +287,11 @@ func TestRunKillsTheToolWhenCancelled(t *testing.T) {
 	if h.cmd == nil {
 		t.Fatal("the runner did not go through commandContext")
 	}
-	if h.cmd.ProcessState == nil || !strings.Contains(h.cmd.ProcessState.String(), "killed") {
-		t.Errorf("process state = %v, want the process killed by the context", h.cmd.ProcessState)
+	// Exited() is true for any ended process on Windows, so what says "the context killed it" is the code
+	// the kill leaves: -1 for a signal on Unix, the code of the job object's termination on Windows
+	// (runner_windows.go): Run answers the error of the context only for that.
+	if h.cmd.ProcessState == nil || h.cmd.ProcessState.ExitCode() != killedExitCode {
+		t.Errorf("process state = %v, want the process killed by the context (exit code %d)", h.cmd.ProcessState, killedExitCode)
 	}
 	if h.cmd.WaitDelay != waitDelay {
 		t.Errorf("WaitDelay = %v, want %v: a grandchild that keeps a pipe must not hold Run after the kill", h.cmd.WaitDelay, waitDelay)
