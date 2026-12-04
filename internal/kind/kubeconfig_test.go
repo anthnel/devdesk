@@ -624,6 +624,10 @@ func TestTheFileLayerChangesNoModeThroughAPath(t *testing.T) {
 		"os.Chmod": true, "os.Chown": true, "os.Lchown": true, "os.Chtimes": true,
 		"syscall.Chmod": true, "syscall.Chown": true, "syscall.Lchown": true,
 		"unix.Chmod": true, "unix.Chown": true, "unix.Lchown": true, "unix.Fchmodat": true,
+		// OC-87d: the same rule for an access list and an attribute on Windows (the full guard is N-W2,
+		// TestNoACLIsChangedThroughAPath in internal/engineguard).
+		"windows.SetNamedSecurityInfo": true, "windows.SetFileAttributes": true, "windows.SetFileSecurity": true,
+		"syscall.SetFileAttributes": true,
 	}
 	entries, err := os.ReadDir(".")
 	if err != nil {

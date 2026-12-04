@@ -379,8 +379,20 @@ read it. The rules are in code, not in this text:
   delete is `ClassKubeconfigInUse` (met after the tool: the cluster is already deleted and the file stays until a second deletion; met before it: nothing was changed). False
   refusals exist and are documented: an entry for OWNER RIGHTS or a logon-session SID, an enterprise policy that
   adds a group, a profile redirected by a junction or by OneDrive, a FAT volume and a network share; the repair is
-  to remove the extra entry (`icacls` on the file or the directory), then delete again. `~\.kube` is not created
-  and the file is not made private on Windows yet, so a creation is refused there before the tool starts. Not verified without a Windows machine: the real DACLs of
+  to remove the extra entry (`icacls` on the file or the directory), then delete again.
+  **What DevDesk makes private (OC-87d, DEVDESK-984, D207).** A missing `~\.kube` is created by ONE
+  `CreateDirectory` that carries its descriptor, built by DevDesk from the SID of the token, SYSTEM and Administrators
+  (`D:P(A;OICI;FA;;;<user>)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)`: protected, so it never inherits the profile's list, and
+  its entries reach what is created inside), which closes the window the unix `mkdir` then `fchmod` leaves; it is
+  then opened again by handle and judged, and a directory replaced meanwhile is `ClassKubeconfigUnsafe`. A directory
+  that exists is never changed. After a creation the file the tool wrote is protected by ONE `SetSecurityInfo`
+  (DACL, protected: `D:P(A;;FA;;;<user>)(A;;FA;;;SY)(A;;FA;;;BA)`) through the handle that was opened without
+  following a link and judged (a disk file of the user with one name), then read back through the same handle; the
+  result must be protected and grant the user access (so the protection never locks the user out). No access list is
+  changed through a path (guard N-W2). A DACL that cannot be written is `ClassKubeconfigUnsafe` and the cluster is
+  left. **Administrators and SYSTEM can read the key**, which is not the unix `0600`, and none of this was run on
+  Windows (Windows is not declared in the platforms of the backend). `Create` is therefore no longer refused by
+  DevDesk on Windows before the tool starts. Not verified without a Windows machine: the real DACLs of
   `C:\` and `C:\Users`, that an open for attributes never conflicts with an antivirus, the effect of the handle
   kept on `~\.kube` on the tool, the shape of a final path on a mapped drive, `SUBST` or a Dev Drive.
 - **Accepted window.** A process running as the same user may replace the file between the judgement and

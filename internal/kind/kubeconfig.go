@@ -56,10 +56,17 @@ const residueMaxBytes = cluster.ResidueMaxBytes
 // envGOOS, so the Linux CI tests the Windows refusal.
 var createGOOS = runtime.GOOS
 
+// windowsPrivateCreation says the Windows file layer can make what a creation writes private
+// (createPrivateDir and secureCreated of kubeconfig_private_windows.go). It is false everywhere but
+// in a Windows build, whose layer sets it; a var so the Linux CI tests both states. It says nothing
+// about Windows being supported: that file layer was never run on a Windows machine.
+var windowsPrivateCreation = false
+
 // privateCreationDelivered reports whether this platform can make the kubeconfig a creation
-// writes private (secureCreated). Windows cannot yet: a creation there would start the tool, make a
-// real cluster, then fail to secure its file, so Create refuses before the tool starts.
-func privateCreationDelivered() bool { return createGOOS != "windows" }
+// writes private (secureCreated). Where it cannot, a creation would start the tool, make a real
+// cluster, then fail to secure its file, so Create refuses before the tool starts. Only Windows
+// ever answered no, and the Windows file layer declares it can.
+func privateCreationDelivered() bool { return createGOOS != "windows" || windowsPrivateCreation }
 
 // nativeLayer is the file layer of a platform that judges the dedicated kubeconfig by its access
 // list rather than by a mode and an owner (OC-87c): kubeconfig_windows.go installs one, it is nil

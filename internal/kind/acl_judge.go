@@ -188,6 +188,7 @@ var aclReasons = []string{
 	reasonNotRegular, reasonNotDirectory, reasonReparse, reasonLinks, reasonOwner, reasonNullDACL,
 	reasonForeignAccess, reasonForeignInherit, reasonUnknownACE, reasonNoACLs, reasonRemote,
 	reasonReplaceable, reasonProfilePath, reasonFinalPath, reasonSystemAccount,
+	reasonNotProtected, reasonNoUserAccess, reasonNotProtectable, reasonNotAsSet,
 }
 
 // volumeRefusal is what holds for every object the judges look at: a volume that keeps ACLs, a
