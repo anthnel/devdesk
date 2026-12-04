@@ -1,0 +1,54 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "29cb22417f06",
+  "strategy": "manual-commit",
+  "branch": "feat/oc-70-gesture",
+  "checkpoints_count": 3,
+  "files_touched": [
+    "docs-site/docs/reference/clusters.md",
+    "docs/architecture/clusters.md",
+    "internal/ui/clusters/help.go",
+    "internal/ui/clusters/help_keys_test.go",
+    "internal/ui/clusters/model.go",
+    "internal/ui/clusters/update.go",
+    "internal/ui/clusters/view.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/29/cb22417f06/0/metadata.json",
+      "transcript": "/29/cb22417f06/0/full.jsonl",
+      "compact_transcript": "/29/cb22417f06/0/transcript.jsonl",
+      "content_hash": "/29/cb22417f06/0/content_hash.txt",
+      "prompt": "/29/cb22417f06/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 52,
+    "cache_creation_tokens": 125507,
+    "cache_read_tokens": 6529418,
+    "output_tokens": 21254,
+    "api_call_count": 20,
+    "subagent_tokens": {
+      "input_tokens": 508,
+      "cache_creation_tokens": 2433957,
+      "cache_read_tokens": 67726256,
+      "output_tokens": 298471,
+      "api_call_count": 244
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 540,
+    "layers": {
+      "betterleaks": 194,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 160,
+      "credentialed_uri": 68,
+      "entropy": 90,
+      "key_context": 86,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01Fz3wRqtPSdhNtqntc8mSxS",
+  "agent_id": "a003d0a7b6c5595a8",
+  "subagent_type": "dev-team:reviewer",
+  "task_description": "Review OC-70 gesture diff",
+  "token_usage": {
+    "input_tokens": 44,
+    "cache_creation_tokens": 277990,
+    "cache_read_tokens": 4639770,
+    "output_tokens": 20653,
+    "api_call_count": 21
+  },
+  "started_at": "2026-12-04T12:25:43.228583248+01:00",
+  "completed_at": "2026-12-04T12:27:26.158331524+01:00"
+}
