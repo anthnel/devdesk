@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01N1q86TBeSiAtv94uxurfyk",
+  "agent_id": "af12eb4c14634cfb6",
+  "subagent_type": "project-tester",
+  "task_description": "Red tests OC-86 PR B protection",
+  "token_usage": {
+    "input_tokens": 122,
+    "cache_creation_tokens": 461178,
+    "cache_read_tokens": 19835841,
+    "output_tokens": 89714,
+    "api_call_count": 60
+  },
+  "started_at": "2026-12-04T06:12:17.541361584+01:00",
+  "completed_at": "2026-12-04T06:30:39.159994531+01:00"
+}

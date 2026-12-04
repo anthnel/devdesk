@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01Lw4xyPrKAj1XrUG3eznMRz",
+  "agent_id": "a086d72a0d98e3343",
+  "subagent_type": "dev-team:reviewer",
+  "task_description": "Review OC-86 PR B diff",
+  "token_usage": {
+    "input_tokens": 40,
+    "cache_creation_tokens": 142317,
+    "cache_read_tokens": 2246283,
+    "output_tokens": 14621,
+    "api_call_count": 20
+  },
+  "started_at": "2026-12-04T06:40:27.503266526+01:00",
+  "completed_at": "2026-12-04T06:46:53.733869466+01:00"
+}
