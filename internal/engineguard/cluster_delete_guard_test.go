@@ -63,7 +63,7 @@ var deleteCallExceptions = []methodCallException{
 }
 
 func scanDeleteCalls(name string, src []byte) ([]methodCall, error) {
-	return scanMethodCalls(name, src, "Delete")
+	return scanMethodCalls(name, src, "Delete", 3)
 }
 
 func judgeDeleteCalls(found []methodCall, exceptions []methodCallException) []string {

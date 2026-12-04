@@ -258,6 +258,10 @@ func (a *App) handleMCPCancelRequest(msg mcpCancelRequestMsg) (tea.Model, tea.Cm
 		msg.reply <- fmt.Errorf("job %d is a cluster creation that has started: it cannot be stopped from here — stop it from the :jobs view in DevDesk", msg.id)
 		return a, nil
 	}
+	if a.uncuttableRunStarted(msg.id) {
+		msg.reply <- fmt.Errorf("job %d is a cluster operation that has started: it cannot be stopped", msg.id)
+		return a, nil
+	}
 	if !a.jobs.Cancel(msg.id) {
 		msg.reply <- fmt.Errorf("job %d cannot be stopped: there is no such run in this session, or it has already settled", msg.id)
 		return a, nil
@@ -274,6 +278,20 @@ func (a *App) compensatingRunStarted(id jobs.JobID) bool {
 			continue
 		}
 		return run.Kind.Compensates() && !run.Finished() &&
+			slices.ContainsFunc(run.Items, func(it jobs.Item) bool { return it.State == jobs.ItemRunning })
+	}
+	return false
+}
+
+// uncuttableRunStarted reports an unsettled run of a kind that refuses a cancellation once started
+// (jobs.Kind.RefusesCancelOnceStarted: a cluster stop or start) with an item that is running: the call went
+// out and the engine finishes it whatever is cancelled (OC-70).
+func (a *App) uncuttableRunStarted(id jobs.JobID) bool {
+	for _, run := range a.jobs.Snapshot() {
+		if run.ID != id {
+			continue
+		}
+		return run.Kind.RefusesCancelOnceStarted() && !run.Finished() &&
 			slices.ContainsFunc(run.Items, func(it jobs.Item) bool { return it.State == jobs.ItemRunning })
 	}
 	return false

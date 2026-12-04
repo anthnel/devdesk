@@ -481,10 +481,11 @@ func (r *Registry) Forget(target, contextName string) bool {
 }
 
 // record is the single rule of the failure memory, called after an item's
-// state is written: failed poses, done clears (and a successful delete forgets
-// the target for every kind). Any other state, including skipped, changes
-// nothing. The context is the run's, so a failure landing after a context
-// switch is filed under the context it ran in.
+// state is written: failed poses, done clears (a successful delete forgets
+// the target for every kind, and a successful stop or start clears the failure
+// of the other one on that target: the cluster is where the user asked it to be).
+// Any other state, including skipped, changes nothing. The context is the run's,
+// so a failure landing after a context switch is filed under the context it ran in.
 func (r *Registry) record(run *Run, item Item) {
 	switch item.State {
 	case ItemFailed:
@@ -498,8 +499,13 @@ func (r *Registry) record(run *Run, item Item) {
 		}
 	case ItemDone:
 		r.clear(failureKey(run.Kind, item.Target, run.Context))
-		if run.Kind == KindDelete {
+		switch run.Kind {
+		case KindDelete:
 			r.Forget(item.Target, run.Context)
+		case KindStop:
+			r.clear(failureKey(KindStart, item.Target, run.Context))
+		case KindStart:
+			r.clear(failureKey(KindStop, item.Target, run.Context))
 		}
 	}
 }

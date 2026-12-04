@@ -17,7 +17,7 @@ import (
 //
 // Needs, to compile and go green (internal/jobs):
 //
-//	jobs.go     const KindProvision Kind = "provision"  (last of Kinds(); Verb "Creating"; not Cancellable;
+//	jobs.go     const KindProvision Kind = "provision"  (before stop and start in Kinds(); Verb "Creating"; Cancellable;
 //	            the D7 table gains the line `provision  no  until OC-64: ...`)
 //	            Item.RunningSince time.Time
 //	registry.go advance and Start stamp RunningSince the first time an item is running
@@ -30,8 +30,11 @@ func TestTheProvisionKindIsDeclaredLikeEveryOther(t *testing.T) {
 	if !slices.Contains(kinds, KindProvision) {
 		t.Fatalf("Kinds() = %v does not hold KindProvision", kinds)
 	}
-	if last := kinds[len(kinds)-1]; last != KindProvision {
-		t.Errorf("the last kind is %q, want provision: it is appended, the order of the others is read by the footer", last)
+	// Kinds are appended, never inserted: the order is read by the footer. Provision was the last of the
+	// kinds until the stop and the start of a cluster were added after it (OC-70).
+	i := slices.Index(kinds, KindProvision)
+	if want := []Kind{KindProvision, KindStop, KindStart}; !slices.Equal(kinds[i:], want) {
+		t.Errorf("the kinds from provision on are %v, want %v: stop and start come after provision", kinds[i:], want)
 	}
 	if string(KindProvision) != "provision" {
 		t.Errorf("KindProvision = %q, want %q (the MCP field kind and the footer sentences are built from it)", KindProvision, "provision")

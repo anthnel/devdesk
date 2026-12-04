@@ -20,8 +20,11 @@ const (
 	reasonBeingCreated = "This cluster is still being created — wait for the creation to end"
 	// reasonBeingCancelled is the creation that was asked to stop: the tool is being killed and what it made
 	// deleted, so a deletion now would race the one that runs (OC-64).
-	reasonBeingCancelled = "This cluster's creation is being cancelled — wait for it to end"
-	reasonBeingDeleted   = "This cluster is already being deleted"
+	reasonBeingCancelled  = "This cluster's creation is being cancelled — wait for it to end"
+	reasonBeingDeleted    = "This cluster is already being deleted"
+	reasonBeingStopped    = "This cluster is being stopped — wait for it to end"
+	reasonBeingStarted    = "This cluster is being started — wait for it to end"
+	reasonPowerUnsafeName = "DevDesk cannot stop or start a cluster with this name"
 
 	// reasonDetecting is what `N` says before the router has answered: creating needs the backend
 	// and the capabilities of that answer, so until it comes there is nothing to create with. It
@@ -160,6 +163,10 @@ func (m Model) deleteAvailabilityFor(ref cluster.Name) shortcut.Availability {
 		return shortcut.Unavailable(reasonBeingCreated)
 	case m.deleting[name] || m.beingDeleted(name):
 		return shortcut.Unavailable(reasonBeingDeleted)
+	case m.poweringOp(name) == cluster.OpStop:
+		return shortcut.Unavailable(reasonBeingStopped)
+	case m.poweringOp(name) == cluster.OpStart:
+		return shortcut.Unavailable(reasonBeingStarted)
 	}
 	return shortcut.Availability{}
 }

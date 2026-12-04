@@ -37,7 +37,7 @@ type jobItemOut struct {
 
 type jobOut struct {
 	ID   int    `json:"id" jsonschema:"the identifier jobs_get takes"`
-	Kind string `json:"kind" jsonschema:"scan, sync, clone, pull, create, delete, index, lifecycle or provision"`
+	Kind string `json:"kind" jsonschema:"scan, sync, clone, pull, create, delete, index, lifecycle, provision, stop or start"`
 	// State is the run's, derived from its items rather than counted alongside
 	// them — which is why it cannot disagree with the counts below.
 	State string `json:"state" jsonschema:"queued, running, done, failed or cancelled"`

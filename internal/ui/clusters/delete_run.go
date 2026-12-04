@@ -63,6 +63,10 @@ func (m Model) startDeletion(c confirmedDeletion) (tea.Model, tea.Cmd) {
 		return m, m.footer.Warn("Cluster '" + components.Printable(name) + "' is still being created — wait for the creation to end")
 	case m.deleting[name] || m.beingDeleted(name):
 		return m, m.footer.Warn("Cluster '" + components.Printable(name) + "' is already being deleted")
+	case m.poweringOp(name) == cluster.OpStop:
+		return m, m.footer.Warn(reasonBeingStopped)
+	case m.poweringOp(name) == cluster.OpStart:
+		return m, m.footer.Warn(reasonBeingStarted)
 	}
 	m.deleting = maps.Clone(m.deleting)
 	if m.deleting == nil {

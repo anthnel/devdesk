@@ -1281,6 +1281,14 @@ that target in that context, an exact match, so the earlier creation failure of 
 lane, so `routeWork` runs its `Next()` whatever view is alive (or calls `Abandon()` when the run was cancelled from `:jobs` on the way), and the outcome reaches the registry and the
 failure memory on any screen. A deletion is not abandoned by `abandonBatches` either. See `clusters.md`, "Deleting a cluster: the machinery".
 
+`stop` and `start` (OC-70, DEVDESK-888) are a local cluster stopped and started again by the engine, the last two values of `jobs.Kinds()` after `provision`: one run, one item
+(`cluster:<name>`, `Display` `cluster '<name>'`), verbs `Stopping` and `Starting`, `Cancellable()` false and `Compensates()` false (the D7 table says `stop  no` and `start  no`: the daemon
+finishes a call that went out whatever is cut, and the wait for the API server only reads), `Stoppable` only while the item still waits for the lane, so `K` in `:jobs` is greyed on a
+started one (`A stop cannot be stopped once it has started`) and cancels the queue of a waiting one. The `Type` column keeps its nine cells (`provision` is the longest word) and the help
+of `:jobs` names both types. Their two messages, `clusters.ClusterPowerStartedMsg` (running, no `Cancel`, a `jobs.Continuer` and a `jobs.Abandoner`) and `clusters.ClusterPowerDoneMsg`,
+share one case of `App.update` (`routeWork(command.ViewClusters, msg)`) with the same rule as the deletion's, and neither is abandoned by `abandonBatches`. The values `stop` and `start` of
+the MCP field `kind` cannot change. In the failure memory (`Registry.record`) a `done` `stop` clears the remembered failure of the `start` on the same target and context, and the other way round (a successful `delete` still forgets the target for every kind). See `clusters.md`, "Stopping and starting a cluster" ("The machinery").
+
 `index` is the one kind no view starts: the router registers the forge walk
 itself when a session opens (above). It is cancellable — the walk only reads,
 and stopping it leaves the previous index in place.

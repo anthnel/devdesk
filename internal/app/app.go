@@ -760,6 +760,9 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case clusters.ClusterDeleteStartedMsg, clusters.ClusterDeletedMsg:
 		return a.routeWork(command.ViewClusters, msg)
 
+	case clusters.ClusterPowerStartedMsg, clusters.ClusterPowerDoneMsg:
+		return a.routeWork(command.ViewClusters, msg)
+
 	// The checks of the creation form (OC-63a2) answer to the form that asked, on screen or not: an
 	// answer lost while the user was on another view would leave its button saying "Checking the
 	// profile..." for good.

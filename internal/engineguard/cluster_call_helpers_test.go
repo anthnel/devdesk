@@ -11,11 +11,13 @@ import (
 	"strings"
 )
 
-// The detector shared by the guards that fence a method of cluster.Backend to ONE call site: G11a (Create,
-// OC-63a1) and G12a (Delete, OC-65a). Both read the non-test .go files of the module with go/parser and
-// fail, with file, line and function, on a call X.<Method>(a, b, c) with three arguments where X is not the
-// name of an imported package. The shape is Backend.<Method>(ctx, req-or-name, third): three arguments, a
-// method. What each guard allows is its own list of exceptions (key = file + function, Sites exact, a reason).
+// The detector shared by the guards that fence a method of cluster.Backend, or of cluster.Stopper, to ONE call
+// site: G11a (Create, OC-63a1), G12a (Delete, OC-65a) and G14a (Stop and Start, OC-70). They read the non-test
+// .go files of the module with go/parser and fail, with file, line and function, on a call
+// X.<Method>(a, b, ...) with the arity of the method where X is not the name of an imported package: three
+// arguments for Backend.<Method>(ctx, req-or-name, third), two for Stopper.<Method>(ctx, name). What each guard
+// allows is its own list of exceptions (key = file + function, Sites exact, a reason). The arity is a parameter
+// of the scan; G11a and G12a pass 3 and say and see what they always did.
 //
 // Extracted from cluster_create_guard_test.go without changing what G11a sees or says.
 
@@ -26,12 +28,24 @@ type methodCall struct {
 	Func   string
 	Recv   string
 	Method string
+	// Arity is the number of arguments of the call (2 or 3; the zero value reads as 3, the shape of G11a and
+	// G12a). Assertion marks a site that is not a call but a type assertion or a type switch case (G14a),
+	// whose Method is the interface it asserts.
+	Arity     int
+	Assertion bool
 }
 
 func (c methodCall) String() string {
 	method := c.Method
 	if method == "" {
 		method = "Create"
+	}
+	if c.Assertion {
+		return fmt.Sprintf("%s:%d: a type assertion to %s (in %s)", c.File, c.Line, method, c.Func)
+	}
+	switch c.Arity {
+	case 2:
+		return fmt.Sprintf("%s:%d: %s.%s(a, b) with two arguments (in %s)", c.File, c.Line, c.Recv, method, c.Func)
 	}
 	return fmt.Sprintf("%s:%d: %s.%s(a, b, c) with three arguments (in %s)", c.File, c.Line, c.Recv, method, c.Func)
 }
@@ -87,8 +101,8 @@ func recvText(e ast.Expr) string {
 }
 
 // scanMethodCalls parses src as the file name (a slash path from the module root) and returns the sites of
-// a call X.<method>(a, b, c), ordered by line. A _test.go file is not read.
-func scanMethodCalls(name string, src []byte, method string) ([]methodCall, error) {
+// a call X.<method>(...) with arity arguments, ordered by line. A _test.go file is not read.
+func scanMethodCalls(name string, src []byte, method string, arity int) ([]methodCall, error) {
 	if strings.HasSuffix(name, "_test.go") {
 		return nil, nil
 	}
@@ -103,7 +117,7 @@ func scanMethodCalls(name string, src []byte, method string) ([]methodCall, erro
 		label := funcLabel(decl)
 		ast.Inspect(decl, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)
-			if !ok || len(call.Args) != 3 {
+			if !ok || len(call.Args) != arity {
 				return true
 			}
 			sel, ok := call.Fun.(*ast.SelectorExpr)
@@ -111,9 +125,9 @@ func scanMethodCalls(name string, src []byte, method string) ([]methodCall, erro
 				return true
 			}
 			if id, ok := sel.X.(*ast.Ident); ok && imported[id.Name] {
-				return true // pkg.<Method>(a, b, c): a function of another package
+				return true // pkg.<Method>(...): a function of another package
 			}
-			sites = append(sites, methodCall{File: name, Line: fset.Position(call.Pos()).Line, Func: label, Recv: recvText(sel.X), Method: method})
+			sites = append(sites, methodCall{File: name, Line: fset.Position(call.Pos()).Line, Func: label, Recv: recvText(sel.X), Method: method, Arity: arity})
 			return true
 		})
 	}

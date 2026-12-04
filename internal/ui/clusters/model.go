@@ -38,6 +38,8 @@ type ClusterRow struct {
 	// activity is what the first column shows: a creation of this cluster that runs or waits, a
 	// remembered failure of one, else what the tool says of it. refreshActivity sets it (Rule 125).
 	activity indicator.State
+	// pending is `stopping` or `starting` while a stop or a start of this cluster runs (OC-70).
+	pending string
 }
 
 // level is what the view shows: the clusters, or the nodes of one of them.
@@ -108,6 +110,8 @@ type Model struct {
 	// deleting holds the names whose deletion was started by this view and has no outcome yet, as inFlight
 	// does for the creations (OC-65a). Copied on write.
 	deleting map[string]bool
+	// powering holds the names whose stop or start was started by this view and has no outcome yet.
+	powering map[string]cluster.Operation
 	// deleteModal is the confirmation that asks for the name of the cluster again, nil while it is closed;
 	// deleteTarget is what it froze when it opened (OC-65b).
 	deleteModal *components.TypedConfirmModal
@@ -233,7 +237,12 @@ func lessNodes(a, b ClusterRow) bool {
 	return at < bt
 }
 
-func stateCell(r ClusterRow) string { return string(r.Cluster.State()) }
+func stateCell(r ClusterRow) string {
+	if r.pending != "" {
+		return r.pending
+	}
+	return string(r.Cluster.State())
+}
 
 func dimIf(dim bool) lipgloss.Style {
 	if dim {

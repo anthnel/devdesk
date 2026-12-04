@@ -25,7 +25,7 @@ import (
 func TestOnlyAProvisionCompensates(t *testing.T) {
 	want := map[Kind]bool{
 		KindScan: false, KindSync: false, KindClone: false, KindPull: false, KindCreate: false,
-		KindDelete: false, KindIndex: false, KindLifecycle: false, KindProvision: true,
+		KindDelete: false, KindIndex: false, KindLifecycle: false, KindProvision: true, KindStop: false, KindStart: false,
 	}
 	kinds := Kinds()
 	if len(kinds) != len(want) {

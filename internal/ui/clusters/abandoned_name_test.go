@@ -46,7 +46,7 @@ type operationChain struct {
 }
 
 func operationChains() []operationChain {
-	return []operationChain{
+	out := []operationChain{
 		{
 			name: "creation",
 			kind: jobs.KindProvision,
@@ -76,6 +76,23 @@ func operationChains() []operationChain {
 			},
 		},
 	}
+	// The stop and the start of a cluster (OC-70) hold their names the same way, and are abandoned the same way.
+	for _, p := range powerOps {
+		out = append(out, operationChain{
+			name: p.word,
+			kind: p.kind,
+			start: func(t *testing.T, m Model) (Model, jobs.StartMsg) {
+				return startPowerOf(t, m, confirmedPowerFor(t, stoppable(clusterOf("dev", 1, 1)), "dev", p.op))
+			},
+			startedBy: func(t *testing.T, start jobs.StartMsg) tea.Msg { return powerStartedBy(t, start) },
+			ended:     ClusterPowerDoneMsg{Name: dev, Op: p.op, Context: ctxName},
+			accepted: func(t *testing.T, m Model) bool {
+				t.Helper()
+				return powerAccepted(t, m, confirmedPowerFor(t, stoppable(clusterOf("dev", 1, 1)), "dev", p.op))
+			},
+		})
+	}
+	return out
 }
 
 // admitted is what the router does with a registration: the registry takes the run in this context. The
