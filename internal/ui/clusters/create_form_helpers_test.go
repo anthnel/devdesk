@@ -28,7 +28,7 @@ import (
 //	  var hostPathSensitivity = docker.HostPathSensitivity                  // seam: reads the file system
 //	  var proxyForward = netproxy.ContainerForward                          // seam: func() netproxy.Forward
 //	  type ProfileChecksMsg struct { Seq int; Warnings [][]cluster.Warning } // one slice per choice, [0] the default profile
-//	  func profileChecksCmd(seq int, profiles []cluster.Profile, caps cluster.Capabilities, proxyCredentials bool) tea.Cmd
+//	  func profileChecksCmd(seq int, profiles []cluster.Profile, caps cluster.Capabilities, host hostProxy) tea.Cmd   // OC-63b: host is readHostProxy(proxyForward()), read in Update
 //	create_form.go
 //	  Model.form *createForm        // nil while the form is closed; N opens it, esc and a started creation close it
 //	  const reasonChecking = "The profile is still being checked"

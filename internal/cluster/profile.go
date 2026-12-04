@@ -182,6 +182,26 @@ type Checks struct {
 	// ProxyCredentials is a fact of the host: the proxy handed to the tool carries credentials
 	// (netproxy.Forward.HasCredentials). Set by the caller, never by ProfileChecks.
 	ProxyCredentials bool
+	// ProxyLoopback is a fact of the host too: the proxy handed to the tool is on this machine's
+	// loopback (netproxy.Forward.Loopback). Set by the caller, never by ProfileChecks.
+	ProxyLoopback LoopbackProxy
+}
+
+// LoopbackProxy says which proxy variable points at this machine's loopback, which a node (a
+// container with a network namespace of its own) cannot reach. Variable is the name the value was
+// read from and Display its scheme://host:port form (netproxy.Display: never a credential). The zero
+// value, or one missing either field, is "no such proxy".
+type LoopbackProxy struct {
+	Variable string
+	Display  string
+}
+
+// ProxyLoopbackWarning is the sentence of a proxy on this machine's loopback. The creation still
+// succeeds (the node image carries the images of the control plane), the pulls made inside the
+// cluster afterwards may not, hence "may fail". Both values go through printable.
+func ProxyLoopbackWarning(variable, display string) string {
+	return fmt.Sprintf("%s points at this machine (%s), which the cluster nodes cannot reach — images pulled inside the cluster may fail",
+		printable(variable), printable(display))
 }
 
 // WarnProxyCredentials is the warning of a proxy with credentials: the tool copies the proxy
@@ -200,7 +220,8 @@ type Warning struct {
 // in document order: node images (not pinned by digest, a registry or repository other than
 // the default's, no image while the tool does not pin its own), a listen address that is not
 // loopback (the network can reach the port), sensitive mounts; last, with no field (it is a
-// warning of the host, not of a field of the profile), the credentials of the proxy.
+// warning of the host, not of a field of the profile), the credentials of the proxy then a proxy
+// on this machine's loopback. NO_PROXY is never read: the tool completes it for the node itself.
 func (p Profile) Warnings(c Checks) []Warning {
 	var out []Warning
 	warn := func(field, format string, args ...any) {
@@ -238,6 +259,9 @@ func (p Profile) Warnings(c Checks) []Warning {
 	}
 	if c.ProxyCredentials {
 		warn("", "%s", WarnProxyCredentials)
+	}
+	if c.ProxyLoopback.Variable != "" && c.ProxyLoopback.Display != "" {
+		warn("", "%s", ProxyLoopbackWarning(c.ProxyLoopback.Variable, c.ProxyLoopback.Display))
 	}
 	return out
 }

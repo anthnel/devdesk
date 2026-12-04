@@ -71,7 +71,8 @@ func (m Model) GetHelpContent() help.Content {
 					"The default profile is one control-plane node on a free port, with the node image the cluster tool is tested with; it is generated when you open the form and never saved. " +
 					"Your own profiles go under kubernetes.profiles in the configuration and are offered after it, with ← and →; a profile that is not valid is not offered, and the form says how many were left out.\n" +
 					"The name starts as the first free one for the profile (dev, dev-2, and so on). A name is refused when a cluster of that name is listed or being created, or when a kubeconfig of that name is still in ~/.kube.\n" +
-					"The warnings are read before Create. If a proxy variable carries credentials, they are copied into the cluster node and the first warning says so. To avoid it, create the cluster from a shell where the proxy variables carry no credentials.\n" +
+					"The warnings are read before Create. If a proxy variable carries credentials, they are copied into the cluster node and the first warning says so. To avoid it, create the cluster from a shell where the proxy variables carry no credentials. " +
+					"If a proxy variable points at this machine (localhost or a loopback address), the cluster nodes cannot reach it and images pulled inside the cluster may fail; a warning says so. Use a proxy address the nodes can reach.\n" +
 					"Only one cluster operation runs at a time: the others wait, and show in :jobs, where one that is still waiting can be stopped. " +
 					"A creation usually takes one to two minutes and runs in the background: you can leave this view. " +
 					"A creation in progress is stopped from :jobs. What it had made is deleted; this view says how it ended and, if something is left, how to finish. Quitting DevDesk does not stop it. " +

@@ -345,15 +345,16 @@ func (f *createForm) warningLines() []string {
 	return out
 }
 
-// currentWarnings are the warnings of the profile on screen, the proxy credentials first and the rest in
-// the order Profile.Warnings gave them.
+// currentWarnings are the warnings of the profile on screen: the facts of the host (no field: the proxy
+// credentials, then a proxy on the loopback) first, then those of the profile, each in the order
+// Profile.Warnings gave them. No warning of a profile has an empty field.
 func (f *createForm) currentWarnings() []cluster.Warning {
 	if f.idx >= len(f.warnings) {
 		return nil
 	}
 	var first, rest []cluster.Warning
 	for _, w := range f.warnings[f.idx] {
-		if w.Text == cluster.WarnProxyCredentials {
+		if w.Field == "" {
 			first = append(first, w)
 		} else {
 			rest = append(rest, w)

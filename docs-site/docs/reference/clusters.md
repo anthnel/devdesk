@@ -162,6 +162,11 @@ a mount of a sensitive directory of this machine.
 If a proxy variable carries credentials, they are copied into the cluster node, where anyone who can inspect the node or list this machine's processes can read
 them. This warning comes first. To avoid it, create the cluster from a shell where the proxy variables carry no credentials.
 
+If a proxy variable points at this machine (`localhost`, `127.0.0.1` or another loopback address), the form says which variable and which address. The cluster nodes
+are containers with a network of their own, so that address is theirs, not this machine's: the cluster is created, but images pulled inside the cluster may fail.
+Use a proxy address the nodes can reach. DevDesk passes the proxy to the cluster as it is. The cluster tool adds the cluster's own addresses (its node network,
+its services and pods, the node names) to the list of hosts the nodes do not send through the proxy, so you do not need to write them.
+
 ### The cluster tool line
 
 The `Cluster tool` line shows the path and the version of the tool found on this machine. It is data, read from your machine, so it may contain the name

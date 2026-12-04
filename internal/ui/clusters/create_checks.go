@@ -12,8 +12,8 @@ import (
 
 // The seams of the checks, replaced by tests: the mount reader touches the file system (links, sockets),
 // so it is never called in Update (Rule 110) but through profileChecksCmd. The proxy reader only looks at
-// the environment of the process, in memory and with no I/O, so openCreateForm calls it in Update for one
-// boolean and hands that to the Cmd. A test replaces both and never reads the real machine.
+// the environment of the process, in memory and with no I/O, so openCreateForm reads it in Update
+// (readHostProxy) and hands the result to the Cmd. A test replaces both and never reads the real machine.
 var (
 	hostPathSensitivity = docker.HostPathSensitivity
 	proxyForward        = netproxy.ContainerForward
@@ -36,10 +36,26 @@ type ProfileChecksMsg struct {
 	Warnings [][]cluster.Warning
 }
 
+// hostProxy is what the checks need to know of the proxy of the host: a boolean and the name and the
+// display form of a proxy on the loopback. No value of a proxy is kept, and NO_PROXY is never read.
+type hostProxy struct {
+	credentials bool
+	loopback    cluster.LoopbackProxy
+}
+
+// readHostProxy reads the facts of a proxy. Pure: it looks at the snapshot in memory, so Update may call it.
+func readHostProxy(f netproxy.Forward) hostProxy {
+	h := hostProxy{credentials: f.HasCredentials()}
+	if variable, display, ok := f.Loopback(); ok {
+		h.loopback = cluster.LoopbackProxy{Variable: variable, Display: display}
+	}
+	return h
+}
+
 // profileChecksCmd checks every profile in ONE Cmd: Profile.Warnings reads the file system through the
-// mount reader, which Update must not do. It reads copies, never the model. proxyCredentials is the fact
-// the caller read from the environment; the value of a proxy is never passed here.
-func profileChecksCmd(seq int, profiles []cluster.Profile, caps cluster.Capabilities, proxyCredentials bool) tea.Cmd {
+// mount reader, which Update must not do. It reads copies, never the model. host is what the caller read
+// from the environment in Update; the Cmd never reads the proxy seam and no value of a proxy is passed here.
+func profileChecksCmd(seq int, profiles []cluster.Profile, caps cluster.Capabilities, host hostProxy) tea.Cmd {
 	own := make([]cluster.Profile, len(profiles))
 	for i, p := range profiles {
 		own[i] = p.Clone()
@@ -47,7 +63,8 @@ func profileChecksCmd(seq int, profiles []cluster.Profile, caps cluster.Capabili
 	read := hostPathSensitivity
 	return func() tea.Msg {
 		checks := caps.ProfileChecks(read)
-		checks.ProxyCredentials = proxyCredentials
+		checks.ProxyCredentials = host.credentials
+		checks.ProxyLoopback = host.loopback
 		out := make([][]cluster.Warning, len(own))
 		for i, p := range own {
 			out[i] = p.Warnings(checks)
