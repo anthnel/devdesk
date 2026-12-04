@@ -9,10 +9,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/anthnel/devdesk/internal/testutil/skip"
 )
 
 // OC-09a3 (DEVDESK-944), review finding 1 and security finding B4: the tar a test VM
@@ -30,9 +31,7 @@ const maxArchive = 16 * 1024 * 1024
 // the archive was extracted to (empty when it was refused).
 func unpack(t *testing.T, work string) (out string, code int, recorded string) {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("the VM scripts are bash")
-	}
+	skip.OnWindows(t, "the VM scripts are bash")
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Skip("no bash on this machine")

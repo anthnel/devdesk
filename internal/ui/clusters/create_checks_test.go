@@ -1,13 +1,13 @@
 package clusters
 
 import (
-	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/anthnel/devdesk/internal/cluster"
 	"github.com/anthnel/devdesk/internal/config"
 	"github.com/anthnel/devdesk/internal/netproxy"
+	"github.com/anthnel/devdesk/internal/testutil/skip"
 )
 
 // OC-63a2 (DEVDESK-880), step 13 of the amended plan: the checks of the profiles (G11, G12) run in ONE Cmd
@@ -32,9 +32,7 @@ func mountProfile(name, hostPath string) config.ClusterProfile {
 
 func skipOnWindows(t *testing.T) {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("the mounts of the test are POSIX paths")
-	}
+	skip.OnWindows(t, "the mounts of the test are POSIX paths")
 }
 
 func TestTheChecksRunInACmd(t *testing.T) {

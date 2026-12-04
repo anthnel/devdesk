@@ -4,11 +4,11 @@ import (
 	"errors"
 	"net/netip"
 	"regexp"
-	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/anthnel/devdesk/internal/cluster"
+	"github.com/anthnel/devdesk/internal/testutil/skip"
 )
 
 // OC-60a (DEVDESK-875): a profile is checked before any backend sees it. These tests pin the
@@ -54,9 +54,7 @@ func validProfile(t *testing.T) cluster.Profile {
 
 func skipOnWindows(t *testing.T) {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("these cases name POSIX host paths")
-	}
+	skip.OnWindows(t, "these cases name POSIX host paths")
 }
 
 func TestProfileValidateAccepts(t *testing.T) {
