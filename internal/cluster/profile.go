@@ -185,6 +185,11 @@ type Checks struct {
 	// ProxyLoopback is a fact of the host too: the proxy handed to the tool is on this machine's
 	// loopback (netproxy.Forward.Loopback). Set by the caller, never by ProfileChecks.
 	ProxyLoopback LoopbackProxy
+	// PortHolder says who already holds a host port the profile publishes; nil checks no port. It is a
+	// fact of this machine (the socket table, the clusters listed), set by the caller and never by
+	// ProfileChecks. It is asked once per port, in order, with the mapping as written: an unset listen
+	// address stays unset, since the default is the backend's (Capabilities.DefaultListenAddress).
+	PortHolder func(PortMapping) (PortHolder, bool)
 }
 
 // LoopbackProxy says which proxy variable points at this machine's loopback, which a node (a
@@ -219,7 +224,8 @@ type Warning struct {
 // Warnings lists what a creation should say next to the path and the version of the tool,
 // in document order: node images (not pinned by digest, a registry or repository other than
 // the default's, no image while the tool does not pin its own), a listen address that is not
-// loopback (the network can reach the port), sensitive mounts; last, with no field (it is a
+// loopback (the network can reach the port) and then who already holds the port (OC-61b2: a
+// Warn and never a refusal, a held port is a snapshot), sensitive mounts; last, with no field (it is a
 // warning of the host, not of a field of the profile), the credentials of the proxy then a proxy
 // on this machine's loopback. NO_PROXY is never read: the tool completes it for the node itself.
 func (p Profile) Warnings(c Checks) []Warning {
@@ -244,10 +250,21 @@ func (p Profile) Warnings(c Checks) []Warning {
 			warn(field, "Node image comes from the registry '%s', outside the default node image repository", printable(registry))
 		}
 	}
+	held := map[string]bool{} // a sentence of a holder is said once per profile, at the first port
 	for i, port := range p.Ports {
+		field := "ports[" + strconv.Itoa(i) + "]"
 		if addr := port.ListenAddress; addr.IsValid() && !addr.Unmap().IsLoopback() {
-			warn("ports["+strconv.Itoa(i)+"].listen_address",
+			warn(field+".listen_address",
 				"Port %d is published on %s: other machines on the network can reach it", port.HostPort, addr)
+		}
+		if c.PortHolder == nil {
+			continue
+		}
+		if holder, ok := c.PortHolder(port); ok {
+			if text := holderWarning(port.HostPort, holder); text != "" && !held[text] {
+				held[text] = true
+				warn(field+".host_port", "%s", text)
+			}
 		}
 	}
 	if c.SensitiveMount != nil {

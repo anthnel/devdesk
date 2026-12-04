@@ -1,6 +1,7 @@
 package clusters
 
 import (
+	"net/netip"
 	"strings"
 	"sync"
 	"testing"
@@ -28,7 +29,7 @@ import (
 //	  var hostPathSensitivity = docker.HostPathSensitivity                  // seam: reads the file system
 //	  var proxyForward = netproxy.ContainerForward                          // seam: func() netproxy.Forward
 //	  type ProfileChecksMsg struct { Seq int; Warnings [][]cluster.Warning } // one slice per choice, [0] the default profile
-//	  func profileChecksCmd(seq int, profiles []cluster.Profile, caps cluster.Capabilities, host hostProxy) tea.Cmd   // OC-63b: host is readHostProxy(proxyForward()), read in Update
+//	  func profileChecksCmd(seq int, profiles []cluster.Profile, caps cluster.Capabilities, facts formFacts) tea.Cmd   // OC-63b, OC-61b2: facts.proxy is readHostProxy(proxyForward()), read in Update; the other facts are the ports (create_ports_test.go)
 //	create_form.go
 //	  Model.form *createForm        // nil while the form is closed; N opens it, esc and a started creation close it
 //	  const reasonChecking = "The profile is still being checked"
@@ -104,6 +105,7 @@ func formCaps() cluster.Capabilities {
 	c := testCaps()
 	c.DefaultImage = "n"
 	c.NodeImages = map[string]string{toolVersion: pinnedRef}
+	c.DefaultListenAddress = netip.MustParseAddr("127.0.0.1") // OC-61b2: where a port with no address listens
 	return c
 }
 

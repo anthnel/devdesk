@@ -246,7 +246,8 @@ func TestTheToolPathIsDrawnPrintable(t *testing.T) {
 func riskyProfile() config.ClusterProfile {
 	p := profileNamed("risky", "control-plane")
 	p.Nodes[0].Image = "ghcr.io/x/node:1"
-	p.Ports = []config.ProfilePort{{HostPort: 8080, NodePort: 80, ListenAddress: "0.0.0.0"}}
+	// 8081 and not 8080: 8080 is the default network.proxy_port, which has its own warning (OC-61b2).
+	p.Ports = []config.ProfilePort{{HostPort: 8081, NodePort: 80, ListenAddress: "0.0.0.0"}}
 	p.Mounts = []config.ProfileMount{{HostPath: "/etc", NodePath: "/host-etc"}}
 	return p
 }
@@ -269,7 +270,7 @@ func TestTheWarningsAreShownBeforeCreate(t *testing.T) {
 
 	want := (cluster.Profile{
 		Nodes:      []cluster.NodeSpec{{Role: cluster.RoleControlPlane, Image: "ghcr.io/x/node:1"}},
-		Ports:      []cluster.PortMapping{{HostPort: 8080, NodePort: 80, ListenAddress: mustAddr("0.0.0.0")}},
+		Ports:      []cluster.PortMapping{{HostPort: 8081, NodePort: 80, ListenAddress: mustAddr("0.0.0.0")}},
 		Mounts:     []cluster.Mount{{HostPath: "/etc", NodePath: "/host-etc"}},
 		APIAddress: cluster.DefaultAPIAddress,
 	}).Warnings(cluster.Checks{DefaultImage: "n", DefaultImagePinned: false, SensitiveMount: riskySensitivity, ProxyCredentials: true})

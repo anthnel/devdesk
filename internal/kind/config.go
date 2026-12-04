@@ -17,11 +17,6 @@ import (
 // configAPIVersion is the schema of the configuration the tool reads (documentation of the tool).
 const configAPIVersion = "kind.x-k8s.io/v1alpha4"
 
-// defaultListenAddress is where a published port listens when the profile says nothing. It is
-// always written: without it rootless Podman publishes on 0.0.0.0 (measurement section 4) and
-// the tool documents 0.0.0.0 as its default.
-const defaultListenAddress = "127.0.0.1"
-
 type nativeCluster struct {
 	Kind       string           `yaml:"kind"`
 	APIVersion string           `yaml:"apiVersion"`
@@ -81,7 +76,12 @@ func nativeConfig(req cluster.Request) ([]byte, error) {
 		return nil, &cluster.ProfileError{Field: "nodes", Reason: cluster.ReasonProfileNoControlPlane}
 	}
 	for _, p := range req.Profile.Ports {
-		listen := defaultListenAddress
+		// A declaration that went missing falls back on the loopback, never on "invalid IP" or on the
+		// tool's own default: listening on the loopback is a security property.
+		listen := "127.0.0.1"
+		if def := capabilities.DefaultListenAddress; def.IsValid() {
+			listen = def.Unmap().String()
+		}
 		if p.ListenAddress.IsValid() {
 			listen = p.ListenAddress.Unmap().String()
 		}

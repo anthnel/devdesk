@@ -424,14 +424,14 @@ func TestProfileChecksCmdTakesTheFactsAsAValue(t *testing.T) {
 	useSensitivity(t, nothingIsSensitive)
 
 	useProxy(t, proxyOf(map[string]string{"HTTPS_PROXY": "http://user:x@127.0.0.1:3128"}))
-	quiet := profileChecksCmd(1, profiles, caps, hostProxy{})().(ProfileChecksMsg)
+	quiet := profileChecksCmd(1, profiles, caps, formFacts{})().(ProfileChecksMsg)
 	if len(quiet.Warnings) != 1 || len(quiet.Warnings[0]) != 0 {
 		t.Errorf("with no fact given the Cmd warns %+v: it must not read the proxy itself", quiet.Warnings)
 	}
 
 	useProxy(t, netproxy.Forward{})
 	fact := cluster.LoopbackProxy{Variable: "HTTPS_PROXY", Display: loopbackHTTPS}
-	loud := profileChecksCmd(7, profiles, caps, hostProxy{credentials: true, loopback: fact})().(ProfileChecksMsg)
+	loud := profileChecksCmd(7, profiles, caps, formFacts{proxy: hostProxy{credentials: true, loopback: fact}})().(ProfileChecksMsg)
 	if loud.Seq != 7 || len(loud.Warnings) != 1 {
 		t.Fatalf("answer = %+v, want Seq 7 and one entry", loud)
 	}

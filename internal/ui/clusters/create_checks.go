@@ -55,16 +55,22 @@ func readHostProxy(f netproxy.Forward) hostProxy {
 // profileChecksCmd checks every profile in ONE Cmd: Profile.Warnings reads the file system through the
 // mount reader, which Update must not do. It reads copies, never the model. host is what the caller read
 // from the environment in Update; the Cmd never reads the proxy seam and no value of a proxy is passed here.
-func profileChecksCmd(seq int, profiles []cluster.Profile, caps cluster.Capabilities, host hostProxy) tea.Cmd {
+// The facts of the form (formFacts) are copied in Update too and cloned here; the one thing the Cmd reads
+// of this machine besides the mounts is the table of sockets, once for every profile and only when one of
+// them publishes a port (readSocketTable, OC-61b2).
+func profileChecksCmd(seq int, profiles []cluster.Profile, caps cluster.Capabilities, facts formFacts) tea.Cmd {
 	own := make([]cluster.Profile, len(profiles))
 	for i, p := range profiles {
 		own[i] = p.Clone()
 	}
+	facts = facts.clone()
 	read := hostPathSensitivity
 	return func() tea.Msg {
 		checks := caps.ProfileChecks(read)
-		checks.ProxyCredentials = host.credentials
-		checks.ProxyLoopback = host.loopback
+		checks.ProxyCredentials = facts.proxy.credentials
+		checks.ProxyLoopback = facts.proxy.loopback
+		table, tableRead := readSocketTable(own)
+		checks.PortHolder = portHolderOf(caps.DefaultListenAddress, facts, table, tableRead)
 		out := make([][]cluster.Warning, len(own))
 		for i, p := range own {
 			out[i] = p.Warnings(checks)

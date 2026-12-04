@@ -1,6 +1,10 @@
 package kind
 
-import "github.com/anthnel/devdesk/internal/cluster"
+import (
+	"net/netip"
+
+	"github.com/anthnel/devdesk/internal/cluster"
+)
 
 // capabilities is what this backend does and nothing more: it detects, lists, creates and
 // deletes, and each story that delivers an operation adds it here, so that a view greys what is
@@ -17,6 +21,11 @@ var capabilities = cluster.Capabilities{
 	DefaultImage:       "docker.io/kindest/node",
 	DefaultImagePinned: false,
 	NodeImages:         nodeImages,
+	// Where a published port listens when the profile says nothing. It is always written: without it
+	// rootless Podman publishes on 0.0.0.0 (measurement section 4) and the tool documents 0.0.0.0 as its
+	// default. The native configuration writes this very value (nativeConfig), the create form reads it
+	// (OC-61b2): one source.
+	DefaultListenAddress: netip.MustParseAddr("127.0.0.1"),
 }
 
 // nodeImages maps a tested version of the tool to the node image pinned by digest that the

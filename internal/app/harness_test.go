@@ -22,6 +22,7 @@ import (
 	"github.com/anthnel/devdesk/internal/credentials"
 	"github.com/anthnel/devdesk/internal/jobs"
 	"github.com/anthnel/devdesk/internal/netproxy"
+	"github.com/anthnel/devdesk/internal/ports"
 	"github.com/anthnel/devdesk/internal/scan"
 	"github.com/anthnel/devdesk/internal/shared"
 	"github.com/anthnel/devdesk/internal/testutil/fakecli"
@@ -82,6 +83,13 @@ func TestMain(m *testing.M) {
 	// Never a real wait of ten seconds between the compensation of a cancelled creation and its
 	// verification (OC-64b): the router's tests cancel creations through the real chain.
 	clusters.SwapSettleWaitForTest(func(context.Context, time.Duration) error { return nil })
+	// Never the socket table or the docker configuration of the machine: the router's tests open the create
+	// form on profiles that publish a port, and its checks read the table (OC-61b2). ports.Listeners panics
+	// in a test binary that reaches it unreplaced (DEVDESK-824); an empty table of this machine's sockets,
+	// on a local engine, is what these tests mean.
+	clusters.SwapPortsSeamsForTest(
+		func(context.Context) ([]ports.Listener, error) { return nil, nil },
+		func() bool { return true })
 	// Never the host secret store: a test that forgets isolateHome meets this
 	// empty in-memory one instead of the keyring, git credential or session bus
 	// of the machine (DEVDESK-610).
