@@ -1228,8 +1228,23 @@ so `List` needed no change (`TestListShowsTheLoadBalancerAndItsAPIPort`), and `O
 - **The stream of the Podman preamble for `get clusters` is not measured**, so `parseClusterNames` drops its two lines and any line with a
   space or a tab whatever the stream: a sentence of the tool is never a cluster.
 
+## The node recognizer (OC-86a, DEVDESK-973)
+
+`internal/cluster/nodes.go`. The Containers view tells the nodes of a cluster from the value of ONE label, and never sees a backend.
+`cluster.NodeRecognizer` holds the first key of `Backend.NodeLabelKeys()` and the backend's `OwnsContainer`: `Key()` is the label to ask the
+engine for ("" for the zero value, which recognizes nothing) and `ClusterOf(value)` is `OwnsContainer({Key(): value})` with exactly that one
+label, so the backend decides what a node is. An empty value is never a node. `RecognizerOf(Backend)` copies the key (zero for a nil backend or no
+usable key); `NodeRecognizerFor(backendValue, engineName)` is `Open` with `Env{Engine, Configured: ""}` (what a label means does not depend on how
+the engine is configured), does no I/O and returns Open's error with the zero value.
+
+**The contract on the interface:** `NodeLabelKeys()[0]` is the label whose value names the cluster. It was implicit; `clustertest.CheckBackend` now
+holds it (`checkNodeLabelKey`: a non-empty first key, `OwnsContainer({keys[0]: "c1"}) == ("c1", true)`, an empty value is no node, no other key names
+one, an empty list is reported and not indexed). For `internal/kind` that key is `io.x-k8s.kind.cluster` (`labelCluster`) and passes `engine.ValidLabelKey`.
+The router builds the recognizer (`app-shell.md`, "The node recognizer is built by the router") and `network.md` ("Cluster nodes in the container list")
+holds the engine side.
+
 ## Still to come
 
 OC-76a (streamed reading of stderr: the `progress` callback of `Create` is never called until then, `stepsIn` is ready) (OC-64b, the verification of the compensation, is done),
 OC-60c (native file), the recording of the `system/info-cluster-host` contract (it waits for the lab owner) and a measurement of the rootless states on a machine that has them (OC-61b1 shipped without them: the ports are OC-61b2 and the memory OC-61b3, done), OC-63
-to OC-67 (create, cancel, delete, kubeconfig), OC-70 (`Stopper`), OC-86 (the container list tells which containers are nodes).
+to OC-67 (create, cancel, delete, kubeconfig), OC-70 (`Stopper`), OC-86b to OC-86c (the container list refuses to delete or prune a node, and the contract and fixtures of the node label; OC-86a, the reading, is done: see "The node recognizer").

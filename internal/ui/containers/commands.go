@@ -1,6 +1,7 @@
 package containers
 
 import (
+	"context"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -30,10 +31,15 @@ func tickCmd() tea.Cmd {
 // table's now, and a filter can only narrow what it holds, so the list has to
 // arrive whole. It also means toggling a state is instant rather than a round
 // trip to the daemon.
-func fetchContainers() tea.Cmd {
+//
+// nodeKey is the label key of the cluster recognizer (OC-86), "" for none: it is read as one more
+// field of the same `ps`, never a second call. It is passed by value, copied in Update (Rule 110).
+func fetchContainers(nodeKey string) tea.Cmd {
 	return func() tea.Msg {
-		containers, err := docker.ListContainers(true)
-		return ContainersListMsg{Containers: containers, Err: err}
+		// A nil context builds the command exactly as docker.ListContainers does.
+		var noCtx context.Context
+		list, err := docker.ListContainersWith(noCtx, docker.ListOptions{All: true, NodeLabel: nodeKey})
+		return ContainersListMsg{Containers: list.Containers, LabelsRead: list.LabelsRead, Err: err}
 	}
 }
 

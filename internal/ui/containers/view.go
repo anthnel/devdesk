@@ -84,6 +84,9 @@ func (m Model) status() sharedcomponents.Status {
 		text = m.scopeLine()
 	}
 	if text == "" {
+		text = m.nodeLine()
+	}
+	if text == "" {
 		text = m.projectLine()
 	}
 	return sharedcomponents.Status{Detail: m.selectedDetail(), Text: text, Activity: m.shellDetecting}

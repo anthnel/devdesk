@@ -643,7 +643,7 @@ func TestTheHealthColumnComesFromTheOneRecordedPS(t *testing.T) {
 			useEngine(t, string(c.tool))
 			fake := fakecli.Install(t, fakecli.Fixtures(t, ps...), string(c.tool))
 
-			msg := fetchContainers()()
+			msg := fetchContainers("")()
 			list, ok := msg.(ContainersListMsg)
 			if !ok || list.Err != nil {
 				t.Fatalf("fetchContainers returned %#v, want the recorded list", msg)

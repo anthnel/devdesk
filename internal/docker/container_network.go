@@ -188,34 +188,79 @@ func bridgeNameFor(driver, option, id string) string {
 // ListContainersContext is ListContainers with a context that kills the
 // invocation when cancelled.
 func ListContainersContext(ctx context.Context, all bool) ([]Container, error) {
+	list, err := ListContainersWith(ctx, ListOptions{All: all})
+	return list.Containers, err
+}
+
+// ListOptions say what ListContainersWith asks of the engine.
+type ListOptions struct {
+	// All lists the stopped containers too.
+	All bool
+	// NodeLabel is the key of one label whose value is read as a ninth field of the same `ps`
+	// (OC-86). It must pass engine.ValidLabelKey; "" asks for the eight fields of ListContainers.
+	NodeLabel string
+}
+
+// ContainerList is what ListContainersWith read.
+type ContainerList struct {
+	Containers []Container
+	// LabelsRead is true when the list was read with every field asked for, false after the
+	// fallback: the containers then carry neither a Project nor a NodeLabel, which is not the same
+	// as having none.
+	LabelsRead bool
+}
+
+// ListContainersWith lists the containers with ONE `ps`, plus the value of the label o.NodeLabel
+// names when it is set. A key engine.ValidLabelKey refuses is ErrInvalidLabelKey and nothing is
+// started.
+func ListContainersWith(ctx context.Context, o ListOptions) (ContainerList, error) {
+	if o.NodeLabel != "" && !engine.ValidLabelKey(o.NodeLabel) {
+		return ContainerList{}, ErrInvalidLabelKey
+	}
 	if err := engineAvailable(); err != nil {
-		return nil, err
+		return ContainerList{}, err
 	}
 
 	psArgs := func(template string) []string {
 		args := []string{"ps"}
-		if all {
+		if o.All {
 			args = append(args, "--all")
 		}
 		return append(args, "--format", template)
 	}
 
 	tpl := templates()
-	output, err := runner.Run(dockerCmd{Args: psArgs(tpl.PS), Ctx: ctx})
+	template := tpl.PS
+	labelsRead := true
+	if o.NodeLabel != "" {
+		withLabel, ok := tpl.PSWithNodeLabel(o.NodeLabel)
+		if !ok {
+			// A shape whose PS is not one of the two known forms: ask for what it has, and say
+			// the label was not read.
+			o.NodeLabel = ""
+			labelsRead = false
+		} else {
+			template = withLabel
+		}
+	}
+	output, err := runner.Run(dockerCmd{Args: psArgs(template), Ctx: ctx})
 	// A context that is done is not a refusal of the template: no second call.
 	if err != nil && (ctx == nil || ctx.Err() == nil) && ClassifyUnavailable(err) == UnavailabilityUnknown {
-		// The Compose project field was never measured on podman (OC-51): an engine that
-		// refuses it fails the whole command, which would empty the view. Ask once more
-		// without it; Project stays empty. An engine that cannot be asked at all is not
-		// asked twice.
-		if without, ok := tpl.PSWithoutProject(); ok {
+		// The Compose project field (OC-51) and the node label field (OC-86) were never measured
+		// on podman: an engine that refuses one fails the whole command, which would empty the
+		// view. Ask once more without them; Project and NodeLabel stay empty. An engine that
+		// cannot be asked at all is not asked twice.
+		if o.NodeLabel != "" {
+			output, err = runner.Run(dockerCmd{Args: psArgs(tpl.PSBase()), Ctx: ctx})
+			labelsRead = false
+		} else if without, ok := tpl.PSWithoutProject(); ok {
 			output, err = runner.Run(dockerCmd{Args: psArgs(without), Ctx: ctx})
 		}
 	}
 	if err != nil {
-		return nil, readFailure(cmdLabel("ps"), err)
+		return ContainerList{}, readFailure(cmdLabel("ps"), err)
 	}
-	return parseContainers(output), nil
+	return ContainerList{Containers: parseContainers(output), LabelsRead: labelsRead}, nil
 }
 
 // EngineOperatingSystem returns the engine's operating system text as printed,

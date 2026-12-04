@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 )
@@ -186,6 +187,44 @@ func (t Templates) PSWithoutProject() (string, bool) {
 		}
 	}
 	return t.PS, false
+}
+
+// PSBase is the template of the container list with neither the Compose project nor a node
+// label (seven fields): the one an engine that refuses a label field is asked again with.
+func (t Templates) PSBase() string {
+	base, _ := t.PSWithoutProject()
+	return base
+}
+
+// maxLabelKeyBytes bounds a label key (the DNS name part of a Kubernetes-style key).
+const maxLabelKeyBytes = 253
+
+// labelKeyPattern is a DNS-like label key with an optional "/name" part: it holds neither "="
+// nor a space, quote, brace or backslash, so a key cannot turn a filter into another one or
+// close a template, and it never starts with "-", so it cannot be read as an option.
+var labelKeyPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(/[a-zA-Z0-9._-]+)?$`)
+
+// ValidLabelKey reports a label key DevDesk may put in an engine filter or in a template. It is
+// the one rule of the labeled read (internal/docker) and of PSWithNodeLabel.
+func ValidLabelKey(key string) bool {
+	return len(key) <= maxLabelKeyBytes && labelKeyPattern.MatchString(key)
+}
+
+// PSWithNodeLabel is PS (eight fields) plus a ninth: the value of the label key through json, in
+// the form of the engine, read from the project field PS ends with (docker .Label, podman the
+// .Labels map). It returns ("", false) for a key ValidLabelKey refuses and for a PS that ends
+// with neither form: a template is never extended by guesswork.
+func (t Templates) PSWithNodeLabel(key string) (string, bool) {
+	if !ValidLabelKey(key) {
+		return "", false
+	}
+	switch {
+	case strings.HasSuffix(t.PS, psProjectField):
+		return t.PS + "\t{{json (.Label \"" + key + "\")}}", true
+	case strings.HasSuffix(t.PS, podmanPSProjectField):
+		return t.PS + "\t{{json (index .Labels \"" + key + "\")}}", true
+	}
+	return "", false
 }
 
 // volumeLSDateField is the fourth column podman's VolumeLS adds.

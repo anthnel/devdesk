@@ -81,7 +81,7 @@ func withoutEngine(t *testing.T, name string) {
 // having checked it is the list and, when the read failed, that the failure is typed.
 func listed(t *testing.T) ContainersListMsg {
 	t.Helper()
-	raw := fetchContainers()()
+	raw := fetchContainers("")()
 	msg, ok := raw.(ContainersListMsg)
 	if !ok {
 		t.Fatalf("fetchContainers returned %T, want ContainersListMsg", raw)

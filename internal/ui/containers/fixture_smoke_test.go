@@ -45,7 +45,7 @@ func TestTheViewShowsTheRowsOfARecordedPS(t *testing.T) {
 	fake := fakecli.Install(t, fakecli.Fixtures(t, f), "docker")
 
 	// The Cmd the view returns from Init runs docker.ListContainers(true).
-	msg := fetchContainers()()
+	msg := fetchContainers("")()
 
 	list, ok := msg.(ContainersListMsg)
 	if !ok {
