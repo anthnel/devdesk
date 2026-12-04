@@ -497,8 +497,11 @@ func TestWindowsAccessGuardSeesTheRealSites(t *testing.T) {
 	if len(res.Raw) != 2 {
 		t.Errorf("raw opens seen = %d (%v), want the one of openObject (internal/kind) and the one of bindFinalPath (internal/docker)", len(res.Raw), res.Raw)
 	}
-	if res.Checked < 5 {
-		t.Errorf("masks folded and accepted = %d, want at least the four callers of the Windows layer (judge, hold, judge the file, remove) and the one of bindFinalPath", res.Checked)
+	// Seven in internal/kind (judge a directory, hold ~\.kube twice (opened again after createPrivateDir), judge
+	// the file, remove it, the read-back of the directory createPrivateDir makes, the handle secureCreated
+	// protects through) and the one of bindFinalPath.
+	if res.Checked < 8 {
+		t.Errorf("masks folded and accepted = %d, want at least the seven callers of the Windows layer and the one of bindFinalPath", res.Checked)
 	}
 }
 
@@ -561,6 +564,7 @@ const (
 	maskMaximumAllowed uint32 = 0x02000000
 	maskGenericRead uint32 = 0x80000000
 	accessJudge = rightReadControl | fileReadAttributes
+	accessSecure = accessJudge | rightWriteDAC
 	accessData  = accessJudge | fileReadData
 	accessWider = rightReadControl | maskGenericRead
 )
@@ -593,6 +597,23 @@ func f() { _, _ = openObject("p", accessJudge, 7, false) }
 		{"a mask written as an expression of safe constants", win, `package kind
 func f() { _, _ = openObject("p", rightDelete|fileReadAttributes|rightReadControl, 7, false) }
 `, 0, 0, 1},
+		// OC-87d: secureCreated opens its handle with WRITE_DAC to protect the DACL. The right is in the
+		// list (it changes the access list, not the data); a data right next to it is still refused.
+		{"the handle of secureCreated: READ_CONTROL, FILE_READ_ATTRIBUTES and WRITE_DAC", win, `package kind
+func f() { _, _ = openDedicated("p", accessSecure, 7) }
+`, 0, 0, 1},
+		{"WRITE_DAC written as an expression", win, `package kind
+func f() { _, _ = openObject("p", rightReadControl|fileReadAttributes|rightWriteDAC, 7, false) }
+`, 0, 0, 1},
+		{"WRITE_DAC with a right to read the data", win, `package kind
+func f() { _, _ = openDedicated("p", accessSecure|fileReadData, 7) }
+`, 1, 0, 0},
+		{"WRITE_DAC with a right to write the data", win, `package kind
+func f() { _, _ = openObject("p", rightWriteDAC|fileWriteData, 7, false) }
+`, 1, 0, 0},
+		{"WRITE_DAC with a generic right", win, `package kind
+func f() { _, _ = openObject("p", rightWriteDAC|maskGenericRead, 7, false) }
+`, 1, 0, 0},
 		{"the access parameter passed on by an access-taker", win, `package kind
 func openDedicated(path string, access, share uint32) { _, _ = openObject(path, access, share, false) }
 `, 0, 0, 0},

@@ -10,6 +10,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/anthnel/devdesk/internal/cluster"
 )
 
 // The Windows file layer (OC-87c, DEVDESK-983): it fills the neutral facts of acl_judge.go from
@@ -28,9 +30,9 @@ import (
 //   - A failure is a classified error whose log holds the Win32 code and nothing else (no path, no
 //     SID, no localized message), and never a success. The tool is not started on any of them.
 //
-// What this layer does not do: it does not create ~\.kube (a missing one is ClassUnknown) and it does not
-// make a created file private (secureCreated, kubeconfig_other.go, still answers ClassUnknown).
-// Windows is not declared in the platforms of the backend.
+// What makes things private is kubeconfig_private_windows.go (OC-87d): the creation of ~\.kube with its
+// descriptor and the protected DACL of the created file. Windows is not declared in the platforms of
+// the backend.
 
 func init() {
 	nativeFiles = &nativeLayer{
@@ -40,10 +42,6 @@ func init() {
 		release:          releaseKubeDirACL,
 	}
 }
-
-// errNoKubeDir is the cause of the refusal to go on when ~\.kube is missing: DevDesk does not create
-// it on this platform yet.
-var errNoKubeDir = errors.New("the kubeconfig directory does not exist and DevDesk does not create it on this platform yet")
 
 // errHandleRights is a programming error: an access word that guard N-W1 and handleAccessIsSafe refuse.
 var errHandleRights = errors.New("a handle of the file layer asked for a right it may not hold")
@@ -270,10 +268,54 @@ func releaseKubeDirACL(kubeconfig string) {
 	}
 }
 
+// judgeParents judges the profile directory and every parent of it up to the root of the volume.
+func judgeParents(home string, t trust) error {
+	if err := judgeDirectory(home, t, judgeHome); err != nil {
+		return err
+	}
+	for _, parent := range ancestorPaths(home) {
+		if err := judgeDirectory(parent, t, judgeAncestor); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// openKubeDir opens ~\.kube for the hold (no sharing of delete, so while it is held the directory cannot
+// be renamed or removed; the file inside is not held, the tool rewrites it, and what this does to the
+// tool is not verified). A missing directory is made first, with its own descriptor (createPrivateDir),
+// but only once the profile and its parents have passed: whoever can create a folder in the profile
+// could put their own .kube first. It is then opened again by handle, as any other. An error of
+// createPrivateDir is classified, or is the code of the call that failed.
+func openKubeDir(kube, home string, t trust) (windows.Handle, error) {
+	h, err := openObject(kube, accessHold, shareHold, true)
+	if err == nil || !isAbsentWinError(winCode(err)) {
+		if err != nil {
+			err = winFailure(err)
+		}
+		return h, err
+	}
+	if err := judgeParents(home, t); err != nil {
+		return windows.InvalidHandle, err
+	}
+	if err := createPrivateDir(kube); err != nil {
+		var classified *cluster.Error
+		if errors.As(err, &classified) {
+			return windows.InvalidHandle, err
+		}
+		return windows.InvalidHandle, winFailure(err)
+	}
+	if h, err = openObject(kube, accessHold, shareHold, true); err != nil {
+		return windows.InvalidHandle, winFailure(err)
+	}
+	return h, nil
+}
+
 // prepareKubeDirACL judges the profile path, ~\.kube, the profile directory and every parent of it up
 // to the root of the volume, and keeps a handle on ~\.kube until releaseKubeDir (opened first, so it
-// is held when its parents are judged). ~\.kube must exist: DevDesk does not create it here yet.
-// Nothing is created, changed or started.
+// is held when its parents are judged). A missing ~\.kube is made by createPrivateDir, after the
+// parents have been judged: protected, with three entries, in the one call that creates it. Nothing
+// else is created or changed, and the tool is not started.
 func prepareKubeDirACL(kubeconfig string) error {
 	kube := filepath.Dir(kubeconfig)
 	home := filepath.Dir(kube)
@@ -284,28 +326,17 @@ func prepareKubeDirACL(kubeconfig string) error {
 	if err != nil {
 		return err
 	}
-	// Opened with no sharing of delete: while it is held, the directory cannot be renamed or removed.
-	// The file inside is not held (the tool rewrites it), and what this does to the tool is not verified.
-	h, err := openObject(kube, accessHold, shareHold, true)
+	h, err := openKubeDir(kube, home, t)
 	if err != nil {
-		if isAbsentWinError(winCode(err)) {
-			return fileFailure(errNoKubeDir)
-		}
-		return winFailure(err)
+		return err
 	}
 	if err := judgeHandle(h, kube, t, judgeKubeDir); err != nil {
 		closeHandle(h)
 		return err
 	}
-	if err := judgeDirectory(home, t, judgeHome); err != nil {
+	if err := judgeParents(home, t); err != nil {
 		closeHandle(h)
 		return err
-	}
-	for _, parent := range ancestorPaths(home) {
-		if err := judgeDirectory(parent, t, judgeAncestor); err != nil {
-			closeHandle(h)
-			return err
-		}
 	}
 	hold(kubeconfig, h)
 	return nil

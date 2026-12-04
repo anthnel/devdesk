@@ -9,8 +9,8 @@ import "io/fs"
 // failure of ClassUnknown and touches nothing, so a Delete never runs the tool without judging
 // the file first. On Windows, which compiles this file too, the judgement of the file is the
 // access-list layer of kubeconfig_windows.go, installed as nativeFiles, which the functions of
-// kubeconfig.go consult before this constant; what stays here for Windows is secureCreated, which
-// still answers ClassUnknown (making the created file private is not delivered).
+// kubeconfig.go consult before this constant. createPrivateDir and secureCreated are not here: they
+// live in kubeconfig_unsupported.go (platforms with no file layer) and in kubeconfig_private_windows.go.
 const fileChecksSupported = false
 
 // ownerOf has no owner to read here.
@@ -30,9 +30,3 @@ var groupIsPrivate = func(uint32) bool { return false }
 
 // linkCount is not known here.
 func linkCount(fs.FileInfo) (n uint64, ok bool) { return 0, false }
-
-// createPrivateDir does nothing here: the file layer is not offered on this platform.
-func createPrivateDir(string) error { return errUnsupportedFiles }
-
-// secureCreated does nothing here: the file layer is not offered on this platform.
-func secureCreated(string) error { return fileFailure(errUnsupportedFiles) }
