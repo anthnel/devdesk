@@ -1,7 +1,6 @@
 package kind
 
 import (
-	"runtime"
 	"slices"
 	"testing"
 
@@ -14,9 +13,6 @@ import (
 // creation would refuse before the tool. declaredWithoutItsLayer is the pure rule, run here on every
 // platform with the states the layer can be in; the native test (windows_layer_windows_test.go) holds the
 // real one in a Windows build.
-
-// windowsBuild is true when the tests run on a Windows machine, the one build that has the file layer.
-const windowsBuild = runtime.GOOS == "windows"
 
 // declaredWithoutItsLayer lists the declared platforms whose file layer is not there: Windows when the
 // native layer is not installed or cannot make a creation private. Linux and WSL2 use the unix rules, which
@@ -57,14 +53,17 @@ func TestAPlatformIsDeclaredWithItsFileLayerOnly(t *testing.T) {
 	}
 }
 
-// The declaration of the backend passes the rule where the layer is what the build has: in a Windows build
-// the native test asserts it for real, elsewhere nothing declared as Windows can be reached.
-func TestTheDeclaredPlatformsHaveTheirLayerInThisBuild(t *testing.T) {
+// The declaration of the backend names Windows, so a build whose layer is not installed is reported: the
+// seams are set to "no layer" whatever the build, which keeps this test off the platform it runs on. What a
+// Windows build really installs is asserted by the native test.
+func TestTheDeclaredWindowsNeedsItsLayer(t *testing.T) {
+	previousNative, previousPrivate := nativeFiles, windowsPrivateCreation
+	t.Cleanup(func() { nativeFiles, windowsPrivateCreation = previousNative, previousPrivate })
+	nativeFiles, windowsPrivateCreation = nil, false
+
 	missing := declaredWithoutItsLayer(capabilities.Platforms, nativeFiles != nil, windowsPrivateCreation)
-	if windowsBuild && len(missing) != 0 {
-		t.Errorf("Windows is declared with no file layer in this build: %v", missing)
-	}
-	if !windowsBuild && !slices.Equal(missing, []cluster.Platform{cluster.PlatformWindows}) {
-		t.Errorf("declaredWithoutItsLayer = %v in a build with no Windows layer, want [windows]: nothing here judges a Windows path", missing)
+
+	if !slices.Equal(missing, []cluster.Platform{cluster.PlatformWindows}) {
+		t.Errorf("declaredWithoutItsLayer = %v with no layer installed, want [windows]", missing)
 	}
 }
