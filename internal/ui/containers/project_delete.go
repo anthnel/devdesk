@@ -2,6 +2,7 @@ package containers
 
 import (
 	"fmt"
+	"slices"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -24,6 +25,14 @@ const (
 	projectDeleteVolumes = "Volumes are not deleted."
 )
 
+// allContainers is `all 3 containers`, and `1 container` once nodes were left out and one is left.
+func allContainers(n int) string {
+	if n == 1 {
+		return containerCount(n)
+	}
+	return "all " + containerCount(n)
+}
+
 // projectDeleteNames lists the first members in list order, then how many more there are. Unlike
 // the verbs of `K`, one action changes every member, so the order is the list's.
 func (p *frozenProject) projectDeleteNames() string {
@@ -35,18 +44,26 @@ func (p *frozenProject) projectDeleteNames() string {
 // count and the members, and says what happens to the running ones and to the volumes. More than
 // the cap of a batch is refused here, before anything is asked of the engine.
 func (m Model) openProjectDeleteConfirmation(scope *frozenProject) (tea.Model, tea.Cmd) {
+	// A node is deleted with its cluster, never with a project that happens to hold it: the lot is
+	// built without the nodes, and their count is said.
+	nodes := len(scope.members)
+	scope.members = slices.DeleteFunc(slices.Clone(scope.members), m.isNode)
+	nodes -= len(scope.members)
+	if len(scope.members) == 0 {
+		return m, m.footer.Warn(msgNodesOnly)
+	}
 	if len(scope.members) > maxBatchTargets {
 		return m, m.footer.Warn(batchTooManyMessage)
 	}
 	scope.confirming = true
 	m.projectScope = scope
-	m.choiceModal = sharedcomponents.NewChoiceModal(
-		projectDeleteTitle,
-		fmt.Sprintf("Delete all %d containers of '%s'?\n\n%s\n\n%s",
-			len(scope.members), shownProject(scope.project), scope.projectDeleteNames(),
-			ansi.Wrap(projectDeleteNote+" "+projectDeleteVolumes, modalTextWidth, " ")),
-		projectDeleteAction,
-	)
+	text := fmt.Sprintf("Delete %s of '%s'?\n\n%s\n\n%s",
+		allContainers(len(scope.members)), shownProject(scope.project), scope.projectDeleteNames(),
+		ansi.Wrap(projectDeleteNote+" "+projectDeleteVolumes, modalTextWidth, " "))
+	if nodes > 0 {
+		text = paragraph(text, selectionSkippedLine(nodes, []string{skipClusterNode}))
+	}
+	m.choiceModal = sharedcomponents.NewChoiceModal(projectDeleteTitle, m.withUnreadNote(text), projectDeleteAction)
 	return m, nil
 }
 

@@ -1050,6 +1050,8 @@ The views are built again at every context switch, so the recognizer follows the
 `resolveContainerEngine`, so a recognizer built then is opened for the engine that was current before the resolution. This is harmless today: the key of the
 current backend (and what `OwnsContainer` reads) does not depend on the engine, and the `ps` template is chosen at each call from `engine.Current()`. A future
 backend whose label keys depended on the engine would have to build the recognizer again after the resolution. Tests: `internal/app/cluster_nodes_test.go`.
+Since OC-86b the view that holds it also refuses to delete what it recognizes (`D`, a selection, a project, `P`), with no help from the router: the
+protection reads the same recognizer and the same list, and a view built without one (no backend) protects nothing. See `network.md`, "The protection of a node".
 
 ### The forge index is built once per session, by the router
 

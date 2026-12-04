@@ -1243,8 +1243,13 @@ one, an empty list is reported and not indexed). For `internal/kind` that key is
 The router builds the recognizer (`app-shell.md`, "The node recognizer is built by the router") and `network.md` ("Cluster nodes in the container list")
 holds the engine side.
 
+**What the recognizer is used for (OC-86b).** The Containers view protects what it recognizes: `D` is greyed on a node, a selection or a project is
+deleted without its nodes, `P` keeps the stopped ones, and `K` names the cluster in its confirmations (`network.md`, "The protection of a node"). The
+recognizer is the only thing that decides: a container is a node because `ClusterOf(label)` says so, so a container whose image sets the label is
+protected too (accepted, `docs/backlog.md` D200). OC-72 (rename, deferred) will have to refuse a node for the same reason.
+
 ## Still to come
 
 OC-76a (streamed reading of stderr: the `progress` callback of `Create` is never called until then, `stepsIn` is ready) (OC-64b, the verification of the compensation, is done),
 OC-60c (native file), the recording of the `system/info-cluster-host` contract (it waits for the lab owner) and a measurement of the rootless states on a machine that has them (OC-61b1 shipped without them: the ports are OC-61b2 and the memory OC-61b3, done), OC-63
-to OC-67 (create, cancel, delete, kubeconfig), OC-70 (`Stopper`), OC-86b to OC-86c (the container list refuses to delete or prune a node, and the contract and fixtures of the node label; OC-86a, the reading, is done: see "The node recognizer").
+to OC-67 (create, cancel, delete, kubeconfig), OC-70 (`Stopper`), OC-86c (the contract and fixtures of the node label; OC-86a, the reading, and OC-86b, the protection, are done: see "The node recognizer").

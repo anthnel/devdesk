@@ -393,7 +393,7 @@ func (m Model) openLifecycleModal(row *frozenLifecycle) (tea.Model, tea.Cmd) {
 	m.lifecycleTarget = row
 	m.choiceModal = sharedcomponents.NewChoiceModal(
 		"Container",
-		fmt.Sprintf("What should happen to '%s'?", sharedcomponents.Printable(row.container.Name)),
+		paragraph(fmt.Sprintf("What should happen to '%s'?", sharedcomponents.Printable(row.container.Name)), m.nodeSentence(row.container)),
 		labels...,
 	)
 	return m, nil
@@ -439,7 +439,7 @@ func (m Model) askKillConfirmation(target *frozenLifecycle) (tea.Model, tea.Cmd)
 	m.pendingAction = pendingKill
 	m.confirmModal = sharedcomponents.NewConfirmModal(
 		killConfirmTitle,
-		fmt.Sprintf(killConfirmMessageFmt, sharedcomponents.Printable(target.container.Name)),
+		paragraph(fmt.Sprintf(killConfirmMessageFmt, sharedcomponents.Printable(target.container.Name)), m.nodeSentence(target.container)),
 	).WithoutYesShortcut()
 	return m, nil
 }
@@ -531,7 +531,7 @@ func (m Model) openDeleteModal(target docker.Container) (tea.Model, tea.Cmd) {
 	if target.State == "running" {
 		m.choiceModal = sharedcomponents.NewChoiceModal(
 			"Delete Container",
-			fmt.Sprintf("'%s' is running. Stop it, then delete it?", name),
+			m.withUnreadNote(fmt.Sprintf("'%s' is running. Stop it, then delete it?", name)),
 			choiceStopAndDelete,
 		)
 		return m, nil
@@ -539,7 +539,7 @@ func (m Model) openDeleteModal(target docker.Container) (tea.Model, tea.Cmd) {
 	m.pendingAction = "confirm-delete"
 	m.confirmModal = sharedcomponents.NewConfirmModal(
 		"Delete Container",
-		fmt.Sprintf("Are you sure you want to delete '%s'?", name),
+		m.withUnreadNote(fmt.Sprintf("Are you sure you want to delete '%s'?", name)),
 	)
 	return m, nil
 }
@@ -565,13 +565,18 @@ func (m Model) pruneContainers() (tea.Model, tea.Cmd) {
 	if m.pruning {
 		return m, m.footer.Warn("Already pruning — wait for the removal to end")
 	}
-	m.pruneTargets = stoppedContainers(m.containerTable.Items())
+	var kept int
+	m.pruneTargets, kept = m.splitPruneTargets(stoppedContainers(m.containerTable.Items()))
 	if len(m.pruneTargets) == 0 {
-		return m, m.footer.Info(sharedcomponents.NothingToPrune)
+		return m, m.footer.Info(nothingToPruneText(kept))
+	}
+	warning := m.unreadNote()
+	if kept > 0 {
+		warning = paragraph(nodesKeptLine(kept), warning)
 	}
 	m.pendingAction = "confirm-prune"
 	m.confirmModal = sharedcomponents.NewConfirmModal("Prune Containers",
-		sharedcomponents.RemovalPreview("stopped containers", containerNames(m.pruneTargets)))
+		sharedcomponents.RemovalPreviewWarning("stopped containers", containerNames(m.pruneTargets), warning))
 	return m, nil
 }
 
