@@ -238,7 +238,7 @@ func TestRecordingSessionIsNeverSetByTheStandardChecks(t *testing.T) {
 	}
 	// ci, check, test and test-race, and the global [env], are the standard
 	// checks; only a recorder task may name the variable.
-	recorders := []string{`"engine-contract:record"`, `"nexus-bench:record"`}
+	recorders := []string{`"engine-contract:record"`, `"cluster-contract:record"`, `"nexus-bench:record"`}
 	for _, line := range mentionsRecording(string(mise), recorders...) {
 		t.Errorf("mise.toml:%d: %v outside a recorder task: the standard checks must never open a recording session", line, errMentions)
 	}

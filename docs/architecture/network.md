@@ -2233,6 +2233,82 @@ scenarios listed under "The first scenarios".
     mark as its only protection.
   - The call of `contract.sh` is a script: its text is tested, its behavior is verified on the Incus host only.
 
+### The cluster tool contract — `internal/kind`, `DEVDESK_CLUSTER_CONTRACT_TOOL`, `contract.sh --suite cluster` (OC-68, DEVDESK-886)
+
+The contracts of the cluster tool are contracts like the engine's: `TestContract*` functions of `*_contract_test.go` files of
+`internal/kind` (`tool_contract_test.go`, `lifecycle_contract_test.go`, `refusals_contract_test.go`), each starting with
+`requireEngine(t)` (defined in `internal/kind/contract_support_test.go`, whose first statement is `enginecontract.Require(t, probeEngine)`),
+so guard G5 reads the package like any other (`TestG5SeesTheClusterPackage`). They reach a real engine and a real cluster tool, outside CI,
+in the test VMs, and they take minutes (a creation costs 70 to 130 s and failed up to one time in eight on the VMs; a deletion takes 0.9 to 12.7 s), so they are **a suite of their
+own** (D205): the engine suite never builds or runs them and the cluster suite builds nothing else.
+
+- **The gate.** `enginecontract.Decide` is still the first rule (`DEVDESK_ENGINE_CONTRACT=1`, no CI marker, the lab mark). A second,
+  pure gate, `enginecontract.DecideClusterSuite(getenv)`, reads one variable, `DEVDESK_CLUSTER_CONTRACT_TOOL` (`enginecontract.ClusterToolEnv`):
+  unset is a skip that names the variable and `mise run cluster-contract`, `kind` exactly (case and spaces count) lets the run go on, any other
+  value is a refusal. The probe of the package calls it and returns an `*enginecontract.SkipError`, which `Require` turns into `t.Skip`: a probe
+  has no `*testing.T`, and this keeps the shape G5 reads. `contract.sh --suite cluster` writes the variable in the explicit environment of the
+  test binary in the VM, and no task or workflow does (`TestNothingOpensTheClusterContractGate`; the tasks `cluster-contract` and
+  `cluster-contract:record` are outside `ci`, `check`, `test` and `test-race`).
+- **The line of the matrix.** `enginecontract.CheckClusterLine(engine, toolVersion, versions.env)` requires the tool and its engine on the same
+  line (N with N, N-1 with N-1, `Supported.Line`) and a pair the lab measured: Docker rootful and rootless Podman. The version of the engine comes
+  from `docker.EngineIdentity(ctx)` (`internal/docker/engine_identity.go`): two questions to the engine in use (the version, then whether it runs
+  rootless), stdout only, no change of the engine in use; the probe of the engine contracts calls it too, so the templates are spelled once and a
+  package that must not spell an engine argv (G2, G3) can ask them. The tool's own version is `Backend.Detect`.
+- **The argv rule.** `clusterArgvRule(run, home, stdinOf)` is the allow list every run of the tool goes through before it starts
+  (`recordingRunner`, installed in place of the runner): `version` and `get clusters` with no stdin, and `create cluster` or `delete cluster` on
+  `ddc-<run>-<role>` for a role the contract declares (`a` and `port`; a deletion also `ghost`) with exactly the words of `createArgv` and
+  `deleteArgv` for the dedicated kubeconfig under the home of the contract, in order, nothing after them; a creation takes, on its stdin, the
+  configuration the contract built for its role, byte for byte. Anything else is refused with the argv in the message and the tool does not start.
+  The recorder also checks the environment the child would get (`checkChildEnv`: explicit, no `KUBECONFIG`, no `KIND_*`, the provider set once to
+  the engine of the run), refuses an exchange whose output was cut, and keeps every exchange. The contracts never spell an argument of the tool
+  (`TestClusterContractScenariosSpellNoArgumentOfTheTool`): they call the backend, whose argv is G4's.
+- **The home of the contract.** HOME is a temporary directory (`contractHomeEnv`): `~/.kube` and the dedicated kubeconfigs go there, never to the
+  real home; `XDG_CONFIG_HOME` and `XDG_DATA_HOME` stay pinned to what the machine had so the tool and the engine read the same store as the node
+  sentinel (`requireSentinelListed` fails the contract when the sentinel is not listed: nothing else would prove the store is the same).
+- **The node sentinel.** Second cluster of the story, without a second creation: after the empty list `contract.sh` starts a container named
+  `ddc-nodesentinel-<run>` that carries the labels of a node (`io.x-k8s.kind.cluster=ddc-sentinel-<run>`, `io.x-k8s.kind.role=control-plane`) and
+  not the label of the run. For the tool it is a cluster that is not ours: `list-foreign` must list it, the cleanup must leave it alone, and the
+  script fails the run when it is gone or stopped after the contracts (`sentinelRuns` is the contract's reading of the same). It is created and
+  removed by the script, by id, and by nothing else (`script_sentinel_test.go`). The empty list is the one contract that cannot run with it, so
+  `TestContractClusterListEmpty` runs first and alone (`-test.run`), then every other contract with it (`-test.skip` of the first).
+- **The cleanup.** `cleanupClusters` deletes by exact name: a listed name equal to `ddc-<run>-<role>` is deleted through the backend with its
+  dedicated kubeconfig, then the list is read again and a name of the run still there is a failure; any other name is reported as foreign and left
+  alone. It refuses a run id or a home that is not valid before it lists anything, and is registered by `startContract` before any creation.
+- **The retry.** A real creation fails now and then on the VMs with one signature (kubeadm timing out at `wait-control-plane` on a ClusterRoleBinding,
+  a timeout with no cluster left: `isKubeadmTimeout`). `createRetrying` deletes what the attempt left, tells the log and tries again up to
+  `createRetries` (2) more times; any other failure is a result. The exchange kept for the fixture is the attempt that worked.
+- **The node image.** `contract.sh` pulls, besides `CONTRACT_IMAGE`, the node image of the line (`KIND_N_NODE` or `KIND_N1_NODE` of `versions.env`,
+  `kindest/node:v<version>@sha256:<64 hex>`, checked by the script; the value stays the short one the table of the backend pins and only the pull
+  qualifies it, `docker.io/<image>`, as `CONTRACT_IMAGE` is), by digest and at every pass: the contracts never pull (G8) and a creation
+  without the image fails every time.
+- **Recording and verifying.** `Session.RecordCluster` and `VerifyCluster` (and `VerifyClusterAgainst` over fixtures it is given) are `Record` and
+  `Verify` for the cluster tool run on `s.Engine`: the fixture is `<campaign>/<scenario>--kind-<version>-<provider>-<provider version>-<mode>.cli`
+  of the campaign `cluster-tool`, stamped `cluster-contract:record`, with the standard input redacted like the argv and compared like the streams;
+  the configuration is read with `enginefixture.ForCluster`. The nine scenarios are `tool-version`, `list-empty`, `list-foreign`, `create-one-node`
+  (the configuration is its stdin), `list-one`, `create-name-taken`, `delete-one-node`, `delete-unknown` and `create-port-taken`. **Several scenarios share an argv**
+  (`list-empty`, `list-foreign` and `list-one` are all `get clusters`; `create-name-taken` is the argv of `create-one-node`): that is
+  intended, the replay key stays tool and argv, and a test that replays picks its fixtures by scenario, never by argv alone. A configuration with
+  fixtures but none for the scenario fails; with none at all it logs `no recorded fixture ... nothing was compared` while
+  `enginecontract.ClusterRequireFixtures` is false (it is, no fixture of the cluster tool is versioned yet; `TestClusterRequireFixturesFollowsTheVersionedFixtures`
+  fails when the first is versioned and the constant stays false, and when it is true with none).
+- **The timeout.** The test binary of the cluster suite gets `-test.timeout 60m` (the engine suite keeps 30m): twice the 30 minutes the lifecycle
+  bounds its steps with, because the creation and the raw creation have contexts of their own. A binary that panics on its own timeout runs no
+  `t.Cleanup` and would leave a cluster in the VM (`TestScriptClusterSuiteTimeoutOutlivesTheLifecycle`). The subtests of the lifecycle fail
+  themselves, not the parent (`clusterContract.in`).
+- **What a failed creation records.** Only the scenarios about a failure (`create-port-taken`, `create-name-taken`) keep the `create` run of a
+  failed creation; an unexpected failure of `create-one-node` is not recorded (`mayKeepCreate`). The rule also refuses everything when the run id is
+  not a valid one (`enginecontract.ValidRunID`).
+- **Not confirmed.** The first run in the VMs is the confirmation of five hypotheses nobody measured: H1, that `kind version` answers the version of
+  the line the way `Detect` reads it; H2, that `get clusters` says nothing and exits 0 when there is none (`list-empty`); H3, that the end of a
+  successful creation carries a `✓ Waiting` step line that the steps parser reads; H4, that a creation whose host port is held ends in the class the
+  code gives it, with nothing left behind; H5, that a deletion on Podman leaves the volumes of the engine as they were before the creation (measured
+  on Docker's side by the lab, never on Podman's: the assertion is enforced on Docker only, on Podman the difference is logged and the contract goes on
+  to `delete-unknown`, `volumesLeftBehind`). None of this ran in CI or in the session that wrote it, and no fixture of the cluster tool is versioned yet.
+- **Limits.** The rule judges words, not meaning: a role added to the list is a decision of a reviewer. The retry hides a cure, not a cause: a
+  creation that needs its second attempt says so in the log of the run and nowhere else. The node sentinel proves the cleanup stays within the run
+  for the clusters the tool lists, not for a container that has the labels and was not listed. `contract.sh` is a script: its text is tested, its
+  behavior is verified on the Incus host only. Rootful Podman and rootless Docker are refused, not measured.
+
 ### Recorded fixtures — `internal/enginefixture` (OC-08a and OC-08b, DEVDESK-805, DEVDESK-942; the cluster tool, OC-68, DEVDESK-886)
 
 What an engine answered to one argv, kept as a text file and replayed byte for byte. `internal/enginefixture`

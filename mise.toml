@@ -416,3 +416,14 @@ run = "bash tools/engine-vms/contract.sh verify"
 [tasks."engine-contract:record"]
 description = "Record the engine fixtures in a test VM, redacted, then check them again here and import them into internal/enginefixture/fixtures (needs DEVDESK_ENGINE_CONTRACT=1 set for this command only, never exported, and DEVDESK_FIXTURE_DENYLIST naming a file of terms; refused when CI is set; acts on the Incus host and writes into the repository unless --keep-out is given): -- <docker|podman> <n|n1> [--mode rootful|rootless] [--keep-out <dir>]"
 run = "bash tools/engine-vms/contract.sh record"
+
+# cluster-contract (OC-68) runs the contracts of the cluster tool in a test VM, as engine-contract runs the engine's. NOT part of ci,
+# check, test or test-race, and the task never opens the gate: the user sets the variable for the one command.
+
+[tasks."cluster-contract"]
+description = "Run the cluster tool contract tests in a test VM (needs DEVDESK_ENGINE_CONTRACT=1 set for this command only, never exported, refused when CI is set; acts on the Incus host): -- kind <n|n1> [--engine docker|podman] [--no-reset]"
+run = "bash tools/engine-vms/contract.sh --suite cluster verify"
+
+[tasks."cluster-contract:record"]
+description = "Record the cluster tool fixtures in a test VM (needs DEVDESK_ENGINE_CONTRACT=1 set for this command only, never exported, and DEVDESK_FIXTURE_DENYLIST naming a file of terms; refused when CI is set; acts on the Incus host and writes into the repository unless --keep-out is given): -- kind <n|n1> [--engine docker|podman] [--keep-out <dir>]"
+run = "bash tools/engine-vms/contract.sh --suite cluster record"
