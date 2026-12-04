@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01SuRXx3Li6fKePEvozvKor5",
+  "agent_id": "a11d8e991ba7918d2",
+  "subagent_type": "dev-team:security-reviewer",
+  "task_description": "Security review OC-61b2",
+  "token_usage": {
+    "input_tokens": 18,
+    "cache_creation_tokens": 220946,
+    "cache_read_tokens": 676781,
+    "output_tokens": 5448,
+    "api_call_count": 8
+  },
+  "started_at": "2026-12-04T02:03:36.490563498+01:00",
+  "completed_at": "2026-12-04T02:05:10.379966021+01:00"
+}
