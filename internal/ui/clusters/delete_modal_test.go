@@ -179,7 +179,7 @@ func TestDOpensTheNamedConfirmation(t *testing.T) {
 	}
 	// R8: the path the modal shows is computed when it opens from the home of the environment, folded: a
 	// display, never what the deletion is given (runDeletionCmd computes its own again).
-	if got, want := m.deleteTarget.kubeconfig, "~/.kube/devdesk-dev.yaml"; got != want {
+	if got, want := m.deleteTarget.kubeconfig, shownKubeconfig; got != want {
 		t.Errorf("the frozen path to show is %q, want %q", got, want)
 	}
 	noDeletionReached(t, fake)
