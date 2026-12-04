@@ -6,10 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/anthnel/devdesk/internal/engine"
 )
 
 // OC-59b1 (DEVDESK-970): the one engine read the cluster backend does. The nodes of a
@@ -53,16 +54,9 @@ type LabeledContainer struct {
 // is run then.
 var ErrInvalidLabelKey = errors.New("invalid label key")
 
-const maxLabelKeyBytes = 253
-
-// labelKeyPattern is a DNS-like label key with an optional "/name" part: it holds
-// neither "=" nor a space, so a key cannot turn the filter into another one, and it
-// never starts with "-", so it cannot be read as an option.
-var labelKeyPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(/[a-zA-Z0-9._-]+)?$`)
-
-func validLabelKey(key string) bool {
-	return len(key) <= maxLabelKeyBytes && labelKeyPattern.MatchString(key)
-}
+// validLabelKey is the rule of engine.ValidLabelKey: the same key goes into a filter here and into
+// a `ps` template there, so there is one rule.
+func validLabelKey(key string) bool { return engine.ValidLabelKey(key) }
 
 // labeledInspect is one line of the grouped inspect, reduced to what the read keeps.
 type labeledInspect struct {

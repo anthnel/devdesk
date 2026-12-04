@@ -1036,6 +1036,21 @@ the open form's. The creation itself keeps `routeWork` (`ClusterCreateStartedMsg
 `jobs.FrameMsg` and its `Creating cluster 'dev' — 1m12s` moves with no timer of its own (the activity guard forbids `tea.Tick` in the view); a terminal without
 focus under `app.when_unfocused: pause` is the one exception. See `clusters.md`, "Creating a cluster: the form".
 
+### The node recognizer is built by the router (OC-86a, DEVDESK-973)
+
+`internal/app/cluster_nodes.go`. `createView(ViewContainers)` builds `containers.New(a.config).WithClusterNodes(a.clusterNodes())`.
+`clusterNodes()` is `cluster.NodeRecognizerFor(a.config.Kubernetes.Backend, engine.Current().Name)` in `Update`, with **no I/O** (`Open` starts no tool):
+it does not wait for, nor depend on, the lazy detection of the prerequisites above, so a node is recognized from the first list whether or not `:clusters`
+was ever opened. A backend that cannot be opened (unknown value, not linked into this build) gives the zero recognizer and the view asks the engine for
+nothing more; a key `engine.ValidLabelKey` refuses (it goes into a `ps` template) gives the zero recognizer too and is logged in ONE line, without the key, once per
+construction of the view (the view drops such a key itself as well, `WithClusterNodes`, so no list can fail on it).
+The views are built again at every context switch, so the recognizer follows the `kubernetes.backend` of the new context, and at every saved configuration
+(`rebuildViews` drops every view but the configuration one, so a saved change of engine rebuilds the recognizer too, after `resolveContainerEngine`).
+**Limit:** `NodeRecognizerFor` reads `engine.Current()` when it is built, and at startup `newWithSize` creates the start view before `New` calls
+`resolveContainerEngine`, so a recognizer built then is opened for the engine that was current before the resolution. This is harmless today: the key of the
+current backend (and what `OwnsContainer` reads) does not depend on the engine, and the `ps` template is chosen at each call from `engine.Current()`. A future
+backend whose label keys depended on the engine would have to build the recognizer again after the resolution. Tests: `internal/app/cluster_nodes_test.go`.
+
 ### The forge index is built once per session, by the router
 
 `internal/app/forge_index.go`, `internal/forgeindex`. The explorer's `g` needs

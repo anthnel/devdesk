@@ -242,7 +242,7 @@ func (a *App) createView(view command.ViewType) {
 	case command.ViewSecurity:
 		a.setView(view, security.New(a.config, a.sharedState.Secrets.Storage))
 	case command.ViewContainers:
-		a.setView(view, containers.New(a.config))
+		a.setView(view, containers.New(a.config).WithClusterNodes(a.clusterNodes()))
 	case command.ViewOCIResources:
 		a.setView(view, ociresources.New(a.config))
 	case command.ViewNetdiag:

@@ -434,7 +434,7 @@ func TestTheProjectColumnComesFromTheOnePS(t *testing.T) {
 			{Tool: shape.Binary, Args: argv, Reply: fakecli.Reply{Stdout: projectPS(t)}},
 		}, shape.Binary)
 
-		list, ok := fetchContainers()().(ContainersListMsg)
+		list, ok := fetchContainers("")().(ContainersListMsg)
 		if !ok || list.Err != nil {
 			t.Fatalf("fetchContainers returned %#v, want the list", list)
 		}
@@ -473,7 +473,7 @@ func TestAnEngineThatRefusesTheLabelStillFillsTheView(t *testing.T) {
 					"bbb222\tdbase\timg:1\trunning\tUp 2 hours\t2026-08-01 10:00:00 +0200 CEST\t\n"}},
 		}, shape.Binary)
 
-		list, ok := fetchContainers()().(ContainersListMsg)
+		list, ok := fetchContainers("")().(ContainersListMsg)
 		if !ok || list.Err != nil {
 			t.Fatalf("fetchContainers returned %#v, want the list from the second call and no error", list)
 		}

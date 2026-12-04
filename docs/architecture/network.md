@@ -3779,6 +3779,41 @@ search text), and it is never part of an argv (`TestAProjectNameIsNeverPartOfAnA
   fixture follows the template and holds three rows with the eighth field.
 - **Grouping.** `g` (OC-57, DEVDESK-872) orders the list by this value and the footer says `<project> — N of M running`; it reads the `Project` of the list in memory and nothing else, so it asks the engine for nothing (`ui-components.md`, "`g` groups the containers by Compose project").
 
+### Cluster nodes in the container list (OC-86, DEVDESK-973), the reading
+
+`:containers` recognizes the containers that are nodes of a local cluster. This part only **reads and says**; what `D`, `P` and the
+lots refuse is the next part. A container is a node because the cluster backend says so of the value of one label, **never** by its
+name, image or network (`TestAContainerWithoutTheLabelIsNeverANode`, a lookalike with a node's name and image is not one).
+
+- **One more field of the same `ps`, no call more.** `engine.Templates.PSWithNodeLabel(key)` is `PS` (eight fields) plus a **ninth**:
+  the value of the label `key` through `json` (docker `{{json (.Label "<key>")}}`, podman `{{json (index .Labels "<key>")}}`, the form
+  read from the project field `PS` ends with; `("", false)` for a key `ValidLabelKey` refuses and for a `PS` of another form). `PS` itself
+  stays at eight fields: a list asked with no recognizer has today's argv byte for byte. `engine.ValidLabelKey` is the one rule for a label key
+  (DNS-like, at most 253 bytes, no `=`, quote, brace, backslash or space, never a leading `-`); `docker.validLabelKey`, the filter of
+  `ListLabeledContainers`, delegates to it, because the key now also goes into a template. `engine.Templates.PSBase()` is the seven fields.
+- **`docker.ListContainersWith(ctx, ListOptions{All, NodeLabel}) (ContainerList{Containers, LabelsRead}, error)`.** A key `ValidLabelKey`
+  refuses is `ErrInvalidLabelKey` and nothing is started. `ListContainersContext(ctx, all)` is `ListContainersWith(...{All: all}).Containers`.
+  An engine that refuses the ninth field fails the whole `ps`: when the failure is not an unavailability and the context is alive, **one**
+  second `ps` runs with `PSBase()` (never eight fields: both label fields have the same form), the list comes back with no `Project`, no
+  `NodeLabel` and `LabelsRead == false`, and no error. **The fallback loses the Compose project too** (it is the eighth field): `Project` is empty for every row until the engine accepts the template again, so grouping and scopes by project see nothing. An engine that cannot be asked, or a context that is done, is asked once. **Neither
+  form was measured**: the versioned `ps-health` fixtures have seven fields and no fixture holds the node label yet (a contract scenario and
+  four fixtures are the next part), so the tests replay hand-written texts, as for OC-51.
+- **The value** is `Container.NodeLabel`, read as the project is (`parseLabelValue`, `SplitN(line, "\t", 9)`): a JSON string, a raw field over
+  4 KiB is none, a value is cut to 256 bytes without splitting a rune, anything else (unquoted, `null`, a number, a tenth field glued onto the
+  ninth) is `""` and the row stays. A hostile value (tab, newline, escape, bidi) cannot shift or forge a row.
+- **The recognizer is built by the router, in Update, with no I/O** (`app-shell.md`; `clusters.md`, "The node recognizer") and handed to the view
+  with `Model.WithClusterNodes`. The view copies its key in Update (Rule 110) into `fetchContainers(nodeKey)`; the zero recognizer gives `""` and the
+  eight fields. `ContainersListMsg.LabelsRead` says whether the labels were read; a list read without them is logged **once per change**
+  (`ERROR [containers] list: labels unread, cluster nodes and Compose projects cannot be recognized`), never with a value.
+- **The footer line** (`nodeLine`, `internal/ui/containers/nodes.go`): `Node of cluster '<name>'`, derived from the list in memory on every
+  frame (no message, no timer), the name through `components.Printable` and cut to 20 cells (`displayCells`). It comes in `status()` after
+  `scopeLine` and before `projectLine`, so an action in progress, a hidden selection and a scope win over it.
+- **Guards.** `internal/ui/containers` is in G10 (`Required`, OC-86): no sentence of the view names the cluster tool.
+  `TestNoTextNamesTheNodeLabelOutsideTheBackend` (`internal/engineguard/node_label_guard_test.go`) fails on a non-test string literal holding
+  the label prefix of the tool outside `internal/kind`.
+- **Accepted risk.** An image can set the label, and a container that carries it is a node here, as the cluster tool would count it. The engine's
+  own CLI stays available. See `docs/backlog.md`, D199.
+
 ### Actions on a Compose project (OC-53, DEVDESK-868)
 
 `K` on a container whose `Project` (OC-51) is not empty and **exactly** equal (case, spaces) to the `Project` of at least one other container of the list in memory

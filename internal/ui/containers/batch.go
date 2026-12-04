@@ -304,7 +304,7 @@ func (m Model) finishBatch() (tea.Model, tea.Cmd) {
 		}
 	}
 	bilan := m.footer.Batch(b.verb, b.results, b.names)
-	return m, tea.Batch(bilan, fetchContainers())
+	return m, tea.Batch(bilan, fetchContainers(m.nodes.Key()))
 }
 
 // cancelBatch is what `esc` does while a batch runs: it posts the cancellation of ITS run

@@ -27,6 +27,11 @@ type Container struct {
 	// none, the label is empty or the field is not a JSON string (OC-51). It is the container's
 	// text, not cleaned: a view passes it through components.Printable.
 	Project string
+	// NodeLabel is the value of the label ListOptions.NodeLabel asked for, "" when none was asked,
+	// the container has no such label, its value is empty or the field is not a JSON string (OC-86).
+	// It is the container's text, not cleaned: bounded like Project, and the cluster package decides
+	// whether it makes the container a node.
+	NodeLabel string
 	// Ports is parsed here rather than carried as the string docker printed:
 	// the view must not learn to read Docker's output, and an opaque string
 	// cannot be searched by port number. See ParseContainerPorts.
@@ -67,10 +72,11 @@ const (
 // A value is cut at 256 bytes, or a few less when the cut would split a rune.
 func ProjectMayBeCut(project string) bool { return len(project) > maxProjectBytes-utf8.UTFMax }
 
-// parseProject decodes the eighth field of a `ps` line, the Compose project label written through
-// json. Anything but a JSON string is no project: the raw text is never kept. A field over
-// maxProjectField bytes is refused before it is decoded, and the value is cut to maxProjectBytes.
-func parseProject(field string) string {
+// parseLabelValue decodes a label field of a `ps` line (the Compose project, the eighth, and the node
+// label, the ninth), written through json. Anything but a JSON string is no value: the raw text is
+// never kept. A field over maxProjectField bytes is refused before it is decoded, and the value is cut
+// to maxProjectBytes.
+func parseLabelValue(field string) string {
 	if len(field) > maxProjectField {
 		return ""
 	}
@@ -88,11 +94,14 @@ func parseProject(field string) string {
 	return project
 }
 
+// parseProject reads the eighth field of a `ps` line, the Compose project label.
+func parseProject(field string) string { return parseLabelValue(field) }
+
 // parseContainers reads `ps` output built with templates().PS.
 func parseContainers(output []byte) []Container {
 	var containers []Container
 	for _, line := range splitLines(output) {
-		parts := strings.SplitN(line, "\t", 8)
+		parts := strings.SplitN(line, "\t", 9)
 		if len(parts) < 4 {
 			continue
 		}
@@ -114,6 +123,9 @@ func parseContainers(output []byte) []Container {
 		}
 		if len(parts) > 7 {
 			c.Project = parseProject(parts[7])
+		}
+		if len(parts) > 8 {
+			c.NodeLabel = parseLabelValue(parts[8])
 		}
 		containers = append(containers, c)
 	}

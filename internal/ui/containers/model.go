@@ -9,6 +9,7 @@ import (
 	"charm.land/bubbles/v2/table"
 	"charm.land/lipgloss/v2"
 
+	"github.com/anthnel/devdesk/internal/cluster"
 	"github.com/anthnel/devdesk/internal/config"
 	"github.com/anthnel/devdesk/internal/docker"
 	"github.com/anthnel/devdesk/internal/imageupdate"
@@ -58,6 +59,14 @@ type Model struct {
 	// (OC-46). A pointer for the reason `updates` is one: the columns read it through a closure
 	// built once in New. Only Update writes it (Rule 110).
 	scans *containerScans
+	// nodes tells which containers are nodes of a local cluster, from the value of one label the
+	// engine prints as a field of the list (OC-86). The zero value, which New gives, recognizes
+	// nothing and asks the engine for nothing more. Set by WithClusterNodes before the view runs.
+	nodes cluster.NodeRecognizer
+	// labelsLost is true while the last list could not read the node label (the engine refused the
+	// field and the list was read without it): it makes the journal say so once per change, not at
+	// every refresh. Only Update writes it (Rule 110).
+	labelsLost bool
 	// scanTools is the router's detection of the scanners, which decides whether `S` is offered
 	// (nil until it has answered: not knowing is not a no, Rule 130). jobs is the registry's
 	// snapshot, which says whether the image of the row is being scanned already.
@@ -124,6 +133,9 @@ type RefreshTickMsg time.Time
 // ContainersListMsg contains fetched containers
 type ContainersListMsg struct {
 	Containers []docker.Container
+	// LabelsRead is false when the engine refused the label fields and the list was read without
+	// them (docker.ContainerList): the containers then carry neither a project nor a node label.
+	LabelsRead bool
 	Err        error
 }
 

@@ -176,7 +176,7 @@ func TestComposeDecoyReachesNothingWhileTheViewRuns(t *testing.T) {
 		)
 
 		// Loading the view: its own list, read from the (fake) engine.
-		m := feed(t, newTestModel(t), testutil.Msgs(fetchContainers())...)
+		m := feed(t, newTestModel(t), testutil.Msgs(fetchContainers(""))...)
 		show(m)
 
 		// K: stop the running container.

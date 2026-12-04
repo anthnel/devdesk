@@ -28,7 +28,7 @@ import (
 func (m Model) Init() tea.Cmd {
 	return tea.Batch(
 		tickCmd(),
-		fetchContainers(),
+		fetchContainers(m.nodes.Key()),
 		loadImageScansCmd(),
 	)
 }
@@ -61,7 +61,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// focus edge reads once (DEVDESK-210).
 			return m, tickCmd()
 		}
-		return m, tea.Batch(tickCmd(), fetchContainers(), fetchMetrics())
+		return m, tea.Batch(tickCmd(), fetchContainers(m.nodes.Key()), fetchMetrics())
 
 	case shared.TerminalFocusMsg:
 		return m.setTerminalFocus(msg)
@@ -123,7 +123,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// No tickCmd here: the chain survives the suspension (the tick is queued
 		// and handled on the way back), and a second one would double every
 		// refresh for the rest of the session.
-		return m, fetchContainers()
+		return m, fetchContainers(m.nodes.Key())
 
 	case sharedcomponents.ConfirmModalYesMsg:
 		return m.handleConfirmYes()
@@ -253,7 +253,7 @@ func (m Model) handleNormalKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "ctrl+r":
 		m.loading = true
 		m.scans.requested = "" // the next list reads the image IDs again, which retries a failed read
-		return m, tea.Batch(fetchContainers(), fetchMetrics(), loadImageScansCmd())
+		return m, tea.Batch(fetchContainers(m.nodes.Key()), fetchMetrics(), loadImageScansCmd())
 
 	// The "new window" variant is a setting rather than a second key: the
 	// capability belongs to the environment, not to the moment (§3.26).
@@ -791,7 +791,7 @@ func (m Model) handlePruneComplete(msg ContainerPruneMsg) (tea.Model, tea.Cmd) {
 			log.Printf("INFO [containers] prune: %q was already gone", r.Target)
 		}
 	}
-	return m, tea.Batch(m.footer.Removal(sharedcomponents.ItemContainer, msg.Report), fetchContainers())
+	return m, tea.Batch(m.footer.Removal(sharedcomponents.ItemContainer, msg.Report), fetchContainers(m.nodes.Key()))
 }
 
 // handleStopRemoveComplete ends the busy state of the container `Stop and delete`
@@ -811,9 +811,9 @@ func (m Model) handleStopRemoveComplete(msg ContainerStopRemoveMsg) (tea.Model, 
 		// One container deleted is `Deleted '<name>'`, the name frozen when the modal
 		// opened (OC-34); `Removed N containers` stays P's.
 		line := m.footer.Succeeded(removePast, sharedcomponents.ItemContainer, msg.Name)
-		return m, tea.Batch(line, fetchContainers())
+		return m, tea.Batch(line, fetchContainers(m.nodes.Key()))
 	}
-	return m, tea.Batch(m.footer.Removal(sharedcomponents.ItemContainer, msg.Report), fetchContainers())
+	return m, tea.Batch(m.footer.Removal(sharedcomponents.ItemContainer, msg.Report), fetchContainers(m.nodes.Key()))
 }
 
 // handleContainersList processes the container list response
@@ -823,6 +823,7 @@ func (m Model) handleContainersList(msg ContainersListMsg) (tea.Model, tea.Cmd) 
 		return m.handleContainersListFailure(msg.Err)
 	}
 	m.engineDown.Clear()
+	m.labelsLost = m.noteLabelsRead(msg.LabelsRead)
 	m.footer.ClearUnlessRemoval() // the bilan of a P or a D outlives the refresh that follows it
 	m.containerTable.SetItems(withKnownMetrics(msg.Containers, m.containerTable.Items()))
 	// A new list is a new population — a container started, stopped, or
@@ -922,7 +923,7 @@ func (m Model) handleContainerAction(msg ContainerActionMsg) (tea.Model, tea.Cmd
 		if msg.Action == removeVerb {
 			// `D` reads like `P`: a container already gone is an information, a
 			// running one a refusal that says why, not "Action failed".
-			return m, tea.Batch(m.footer.Removal(sharedcomponents.ItemContainer, docker.SingleRemoval(msg.ID, msg.Err)), fetchContainers())
+			return m, tea.Batch(m.footer.Removal(sharedcomponents.ItemContainer, docker.SingleRemoval(msg.ID, msg.Err)), fetchContainers(m.nodes.Key()))
 		}
 		if m.engineDown.Observe(msg.Err) {
 			return m, nil
@@ -933,7 +934,7 @@ func (m Model) handleContainerAction(msg ContainerActionMsg) (tea.Model, tea.Cmd
 	// refresh asked for here does not wipe it, and an error or a warning still on
 	// screen keeps the slot.
 	line := m.footer.Succeeded(pastTense(msg.Action), sharedcomponents.ItemContainer, msg.Name)
-	return m, tea.Batch(line, fetchContainers())
+	return m, tea.Batch(line, fetchContainers(m.nodes.Key()))
 }
 
 // formatNetBytes formats bytes into a compact human-readable string (e.g. "1.2kB", "3.4MB")
@@ -1025,7 +1026,7 @@ func (m *Model) resize(width, height int) {
 func (m Model) setTerminalFocus(msg shared.TerminalFocusMsg) (tea.Model, tea.Cmd) {
 	m.unfocused = !msg.Focused
 	if msg.Focused && msg.Resume {
-		return m, tea.Batch(fetchContainers(), fetchMetrics())
+		return m, tea.Batch(fetchContainers(m.nodes.Key()), fetchMetrics())
 	}
 	return m, nil
 }

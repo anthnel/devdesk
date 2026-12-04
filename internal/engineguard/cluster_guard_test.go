@@ -87,6 +87,7 @@ var vocabularyScopes = []vocabularyScope{
 	{Path: "internal/config/kubernetes.go", Required: true, Story: "OC-60a"}, // one file: the rest of internal/config carries the yaml tag `kind` of the registries
 	{Path: "internal/ui/clusters", Required: true, Story: "OC-62"},           // the view exists since OC-62a (DEVDESK-879)
 	{Path: "internal/ui/jobsview", Required: true, Story: "OC-62"},           // OC-62b: its column is `Type` since it was `Kind`, a homonym of the tool's name
+	{Path: "internal/ui/containers", Required: true, Story: "OC-86"},         // OC-86: the footer says `Node of cluster 'dev'`, a sentence about clusters
 }
 
 // vocabularyException is a function that spells the word in a text, and why it may.
@@ -561,6 +562,56 @@ func f() string { return "Create a kind cluster" }
 				t.Fatalf("a text added in %s did not fail the guard with its file and line: %q", file, got)
 			}
 		})
+	}
+}
+
+// OC-86 (DEVDESK-973): :containers is in the perimeter, as a Required scope. Its sentences speak of
+// clusters (the node line, and later the refusals that protect a node), so a text of internal/ui/containers
+// that holds the word is a site and the guard fails with file and line. The package already held none.
+func TestContainersViewIsInThePerimeter(t *testing.T) {
+	const src = `package p
+
+func line() string { return "Node of kind cluster" }
+
+func help() string { return "Kind nodes are kept" }
+
+func fine() string { return "Node of cluster" }
+
+func data(kind string) string { return "Node of " + kind } // a variable, not seen
+`
+	sites, err := scanVocabulary("internal/ui/containers/nodes.go", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var funcs []string
+	for _, s := range sites {
+		funcs = append(funcs, s.Func)
+	}
+	if want := []string{"line", "help"}; !slices.Equal(funcs, want) {
+		t.Errorf("the sites of internal/ui/containers are in %q, want %q", funcs, want)
+	}
+	if test, err := scanVocabulary("internal/ui/containers/nodes_test.go", []byte(src)); err != nil || len(test) != 0 {
+		t.Errorf("a test file of the package is read: %v, %v", test, err)
+	}
+	got := strings.Join(judgeVocabulary(sites, vocabularyExceptions, vocabularyScopes), "\n")
+	if !strings.Contains(got, "internal/ui/containers/nodes.go:3") {
+		t.Errorf("a text added to internal/ui/containers did not fail the guard with its file and line: %q", got)
+	}
+	found := false
+	for _, s := range vocabularyScopes {
+		if s.Path == "internal/ui/containers" {
+			found = true
+			if !s.Required {
+				t.Error("internal/ui/containers exists: its scope is Required")
+			}
+		}
+	}
+	if !found {
+		t.Error("internal/ui/containers is not in vocabularyScopes")
+	}
+	// Not the package that merely starts the same.
+	if other, err := scanVocabulary("internal/ui/containersx/x.go", []byte(src)); err != nil || len(other) != 0 {
+		t.Errorf("internal/ui/containersx is read as if it were internal/ui/containers: %v, %v", other, err)
 	}
 }
 

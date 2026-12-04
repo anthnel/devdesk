@@ -135,6 +135,15 @@ content of the file, which DevDesk does not open. It is greyed when no cluster i
 could not be pasted safely (a new line, a control character) is refused. `D` deletes the selected cluster (see [Deleting a cluster](#deleting-a-cluster)); a greyed key says why in the footer when it is pressed. When the container engine is
 missing, stopped or refusing access, the table is empty and the footer shows the same sentence as the Containers view.
 
+### In the container list
+
+The Containers view (`:containers`) knows which containers are the nodes of a cluster: with a node selected, the footer says
+`Node of cluster 'dev'`. A container counts as a node only because of the label the cluster tool puts on it, never because of its
+name, its image or its network, so a container that merely looks like a node is not one. The label is read from the list the view
+already asks the engine for, so this costs no extra call. If the engine refuses that field, the list is read without it, the view
+recognizes no node, and the log says so once. An image can carry the same label: DevDesk then treats that container as a node, as the
+cluster tool would. This is a reading only for now: the keys of the Containers view still act on a node as on any container.
+
 ## Creating a cluster
 
 Press `N` in the Clusters view to open the creation form. The form is the confirmation: it shows everything that will happen,

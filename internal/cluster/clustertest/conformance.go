@@ -27,6 +27,9 @@ import (
 //     (an error that matches ErrKubeconfigPath);
 //   - every error that is a *cluster.Error has a fixed Error() that holds no byte
 //     of its cause;
+//   - the first of NodeLabelKeys (OC-86) is the label whose value names the cluster: the Containers
+//     view asks the engine for that one label and recognizes a node by OwnsContainer on its value
+//     alone; an empty value is no node and no other key names one;
 //   - NodeImages (OC-60b) holds an entry for each tested version, or the tool pins its own
 //     default image, and nothing else; each entry is a valid image pinned by digest, in the
 //     repository of DefaultImage; the default profile of a tested version warns of nothing.
@@ -34,6 +37,7 @@ func CheckBackend(t testing.TB, open func(t testing.TB) cluster.Backend) {
 	t.Helper()
 	checkStopper(t, open(t))
 	checkOwnsNothingWithoutLabels(t, open(t))
+	checkNodeLabelKey(t, open(t))
 	checkEndedContexts(t, open(t))
 	checkInvalidRequest(t, open(t))
 	checkZeroNameDelete(t, open(t))
@@ -58,6 +62,30 @@ func checkOwnsNothingWithoutLabels(t testing.TB, b cluster.Backend) {
 	for name, labels := range map[string]map[string]string{"nil": nil, "empty": {}} {
 		if got, ok := b.OwnsContainer(labels); ok || got != "" {
 			t.Errorf("OwnsContainer(%s labels) = (%q, %v), want (\"\", false)", name, got, ok)
+		}
+	}
+}
+
+// checkNodeLabelKey holds the contract of NodeLabelKeys()[0] (OC-86): the value of the first key names
+// the cluster, an empty value names none, and no other key names one. An empty list is reported, not
+// indexed.
+func checkNodeLabelKey(t testing.TB, b cluster.Backend) {
+	t.Helper()
+	keys := b.NodeLabelKeys()
+	if len(keys) == 0 || keys[0] == "" {
+		t.Errorf("NodeLabelKeys() = %q: the first key must be the label whose value names the cluster", keys)
+		return
+	}
+	const named = "c1"
+	if got, ok := b.OwnsContainer(map[string]string{keys[0]: named}); !ok || got != named {
+		t.Errorf("OwnsContainer({%q: %q}) = (%q, %v), want (%q, true): the first key names the cluster", keys[0], named, got, ok, named)
+	}
+	if got, ok := b.OwnsContainer(map[string]string{keys[0]: ""}); ok {
+		t.Errorf("OwnsContainer({%q: \"\"}) = (%q, true), want false: an empty value is no node", keys[0], got)
+	}
+	for _, key := range keys[1:] {
+		if got, ok := b.OwnsContainer(map[string]string{key: "x"}); ok {
+			t.Errorf("OwnsContainer({%q: \"x\"}) = (%q, true), want false: only the first key names a cluster", key, got)
 		}
 	}
 }
