@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/anthnel/devdesk/internal/testutil/skip"
 )
 
 // The kubeconfig of a cluster of a contract is written under a directory of the test (t.TempDir()), never
@@ -21,6 +23,7 @@ import (
 // not absolute, or that is the real home (a kubeconfig written under it would be the user's).
 
 func TestTheContractHomeKeepsTheEngineStore(t *testing.T) {
+	skip.OnWindows(t, "the cluster contract runs in the Linux test VMs; its paths are POSIX paths and its home rule reads them with filepath.IsAbs")
 	const temp = "/tmp/TestLifecycle123/001"
 	tests := []struct {
 		name string
@@ -52,6 +55,7 @@ func TestTheContractHomeKeepsTheEngineStore(t *testing.T) {
 }
 
 func TestTheContractHomeRefusesWhatWouldPointItAtTheRealStore(t *testing.T) {
+	skip.OnWindows(t, "the cluster contract runs in the Linux test VMs; its paths are POSIX paths and its home rule reads them with filepath.IsAbs")
 	tests := []struct {
 		name    string
 		env     map[string]string
@@ -80,6 +84,7 @@ func TestTheContractHomeRefusesWhatWouldPointItAtTheRealStore(t *testing.T) {
 }
 
 func TestTheContractHomeReadsNothingButTheEnvironmentItIsGiven(t *testing.T) {
+	skip.OnWindows(t, "the cluster contract runs in the Linux test VMs; its paths are POSIX paths and its home rule reads them with filepath.IsAbs")
 	t.Setenv("HOME", "/home/someone-else")
 	t.Setenv("XDG_DATA_HOME", "/data/someone-else")
 

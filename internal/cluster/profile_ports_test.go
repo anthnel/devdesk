@@ -113,7 +113,7 @@ func TestAPortHeldOnThisMachineIsAWarnNotARefusal(t *testing.T) {
 		t.Errorf("Warnings = %+v, want %+v", got, want)
 	}
 	// Validate is still nil with the holder in place: the request is valid and the creation goes on.
-	if err := (cluster.Request{Name: mustName(t, "dev"), Profile: p, Kubeconfig: "/home/u/.kube/devdesk-dev.yaml"}).Validate(); err != nil {
+	if err := (cluster.Request{Name: mustName(t, "dev"), Profile: p, Kubeconfig: absPath("home", "u", ".kube", "devdesk-dev.yaml")}).Validate(); err != nil {
 		t.Errorf("Request.Validate = %v: a held port must not refuse a creation", err)
 	}
 }

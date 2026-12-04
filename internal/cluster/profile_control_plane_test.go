@@ -92,7 +92,7 @@ func TestABadRoleIsReportedBeforeTheMissingControlPlane(t *testing.T) {
 func validRequestWith(t *testing.T, p cluster.Profile) cluster.Request {
 	t.Helper()
 	name := mustName(t, "dev")
-	path, err := cluster.KubeconfigPath("/home/u", name)
+	path, err := cluster.KubeconfigPath(absPath("home", "u"), name)
 	if err != nil {
 		t.Fatal(err)
 	}

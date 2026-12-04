@@ -260,12 +260,14 @@ func TestTheAuthPathFollowsTheEnvironment(t *testing.T) {
 
 	first := t.TempDir()
 	t.Setenv("HOME", first)
+	t.Setenv("USERPROFILE", first) // the home directory on Windows
 	if got := shape.AuthPath(); !strings.HasPrefix(got, first) {
 		t.Fatalf("AuthPath() = %q, want it under %q", got, first)
 	}
 
 	second := t.TempDir()
 	t.Setenv("HOME", second)
+	t.Setenv("USERPROFILE", second)
 	if got := shape.AuthPath(); !strings.HasPrefix(got, second) {
 		t.Errorf("AuthPath() = %q after HOME moved, want it under %q — the path was cached", got, second)
 	}

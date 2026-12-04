@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/anthnel/devdesk/internal/cluster"
+	"github.com/anthnel/devdesk/internal/testutil/skip"
 )
 
 // The cleanup of a cluster contract. Whatever the contract did, passed, failed or panicked, the clusters it
@@ -82,6 +83,7 @@ func sorted(in []string) []string {
 }
 
 func TestCleanupDeletesOnlyTheNamesOfTheRun(t *testing.T) {
+	skip.OnWindows(t, "the cluster contract runs in the Linux test VMs; its paths are POSIX paths and its home rule reads them with filepath.IsAbs")
 	sentinel := "ddc-sentinel-" + ruleRun
 	ops := &fakeOps{clusters: listed(t,
 		"dev",
@@ -118,6 +120,7 @@ func TestCleanupDeletesOnlyTheNamesOfTheRun(t *testing.T) {
 }
 
 func TestCleanupHasNothingToDoWhenTheRunMadeNothing(t *testing.T) {
+	skip.OnWindows(t, "the cluster contract runs in the Linux test VMs; its paths are POSIX paths and its home rule reads them with filepath.IsAbs")
 	ops := &fakeOps{clusters: listed(t, "dev", "ddc-sentinel-"+ruleRun)}
 
 	foreign, err := cleanupClusters(context.Background(), ops, ruleRun, ruleHome)
@@ -134,6 +137,7 @@ func TestCleanupHasNothingToDoWhenTheRunMadeNothing(t *testing.T) {
 }
 
 func TestCleanupFailsNamingTheClusterOfTheRunThatIsStillThere(t *testing.T) {
+	skip.OnWindows(t, "the cluster contract runs in the Linux test VMs; its paths are POSIX paths and its home rule reads them with filepath.IsAbs")
 	ops := &fakeOps{clusters: listed(t, ruleName(ruleRun, "a"), ruleName(ruleRun, "port")), stuck: map[string]bool{ruleName(ruleRun, "port"): true}}
 
 	_, err := cleanupClusters(context.Background(), ops, ruleRun, ruleHome)
@@ -147,6 +151,7 @@ func TestCleanupFailsNamingTheClusterOfTheRunThatIsStillThere(t *testing.T) {
 }
 
 func TestCleanupGoesOnAfterAFailedDeletionAndSaysWhich(t *testing.T) {
+	skip.OnWindows(t, "the cluster contract runs in the Linux test VMs; its paths are POSIX paths and its home rule reads them with filepath.IsAbs")
 	bad := ruleName(ruleRun, "a")
 	ops := &fakeOps{
 		clusters:  listed(t, bad, ruleName(ruleRun, "port")),

@@ -1,6 +1,7 @@
 package clusters
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -387,7 +388,7 @@ func TestTheButtonFreezesTheProfileThatWasShown(t *testing.T) {
 	if req.Name.String() != "two" || req.Wait != cluster.DefaultWait {
 		t.Errorf("request = name %q, wait %v, want two and the default wait", req.Name, req.Wait)
 	}
-	if want := home + "/.kube/devdesk-two.yaml"; req.Kubeconfig != want {
+	if want := filepath.Join(home, ".kube", "devdesk-two.yaml"); req.Kubeconfig != want {
 		t.Errorf("kubeconfig = %q, want %q", req.Kubeconfig, want)
 	}
 	wantNodes := []cluster.NodeSpec{{Role: cluster.RoleControlPlane}, {Role: cluster.RoleWorker}}

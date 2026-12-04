@@ -37,6 +37,7 @@ func TestTheProviderVariableIsNamedAsTheToolReadsIt(t *testing.T) {
 // environment held is dropped (the tool's own autodetection with both engines present is not
 // measured); D12: KUBECONFIG is dropped so no file but --kubeconfig can be read or written.
 func TestChildEnviron(t *testing.T) {
+	useEnvGOOS(t, "linux") // names are exact here; the Windows rule is in env_case_test.go
 	const proxy = "http://user:" + canary.Value + "@proxy:3128"
 	base := []string{
 		"KIND_EXPERIMENTAL_PROVIDER=nerdctl",
@@ -117,6 +118,7 @@ func TestChildEnvironWithNoProxyAddsNoProxyVariable(t *testing.T) {
 // both casings), and never when the engine name is unknown to be wrong: the function does not
 // judge the engine, Open does.
 func TestChildEnvironForwardsALowerCaseProxyInBothCasings(t *testing.T) {
+	useEnvGOOS(t, "linux") // names are exact here; the Windows rule is in env_case_test.go
 	base := []string{"https_proxy=http://proxy:3128", "PATH=/p"}
 	env := childEnviron(base, engine.Docker, netproxy.ForwardFromLookup(lookupIn(base)))
 	for _, name := range []string{"HTTPS_PROXY", "https_proxy"} {
@@ -281,6 +283,7 @@ func TestCheckSameEngineKeepsItsReasonInTheLog(t *testing.T) {
 // KIND_EXPERIMENTAL_PROVIDER, which it writes itself from the engine in use.
 
 func TestChildEnvironDropsEveryInheritedKindVariable(t *testing.T) {
+	useEnvGOOS(t, "linux") // names are exact here; the Windows rule is in env_case_test.go
 	base := []string{
 		"KIND_CLUSTER_NAME=other",
 		"KIND_EXPERIMENTAL_DOCKER_NETWORK=somewhere",

@@ -7,6 +7,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/anthnel/devdesk/internal/testutil/skip"
 )
 
 // Distinctive credential tokens put in every proxy URL these tests build. A
@@ -617,6 +619,9 @@ func TestDescribeAgainstProxyFromEnvironment(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			if tt.name == "lower case variable" {
+				skip.OnWindows(t, "environment names are case insensitive there: https_proxy is read back as HTTPS_PROXY")
+			}
 			got := runChild(t, "TestDescribeHelper",
 				map[string]string{describeHelperEnv: "1", helperTarget: tt.target}, tt.vars)
 			if got != tt.want {

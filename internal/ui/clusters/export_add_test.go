@@ -25,10 +25,19 @@ var shellSafePaths = []string{
 	"/home/$(touch pwned)/x",
 	"/home/`touch pwned`/x",
 	`/home/"x"/y`,
-	"/home/a;b&c|d>e<f/y",
+	"/home/a" + notTheListSeparator() + "b&c|d>e<f/y",
 	"/home/*?[a]~!/y",
 	"/home/josé/日本/y",
 	"/home/${KUBECONFIG}/x",
+}
+
+// notTheListSeparator is a character a shell reads that is not the separator of KUBECONFIG on this platform:
+// ';' where the separator is ':' and ':' where it is ';'.
+func notTheListSeparator() string {
+	if os.PathListSeparator == ';' {
+		return ":"
+	}
+	return ";"
 }
 
 // unsafePaths are paths neither line may carry: a control or format character, a line or paragraph

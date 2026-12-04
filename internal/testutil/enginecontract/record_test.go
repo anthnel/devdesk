@@ -15,6 +15,7 @@ import (
 
 	"github.com/anthnel/devdesk/internal/enginefixture"
 	"github.com/anthnel/devdesk/internal/testutil/enginecontract"
+	"github.com/anthnel/devdesk/internal/testutil/skip"
 )
 
 // OC-09a3 (DEVDESK-944), step 12: Session.Record writes what a contract saw, once
@@ -215,9 +216,12 @@ func TestRecordWritesTheRedactedFixtureOfTheScenario(t *testing.T) {
 			t.Errorf("the file holds %q, which Redact had to replace", real)
 		}
 	}
-	if st, err := os.Stat(path); err != nil || st.Mode().Perm()&0o022 != 0 {
-		t.Errorf("mode of the fixture = %v (%v), want it not writable by group or others", st.Mode(), err)
-	}
+	t.Run("mode", func(t *testing.T) {
+		skip.OnWindows(t, "Windows reports every writable file as 0666: permission bits say nothing about who can write it")
+		if st, err := os.Stat(path); err != nil || st.Mode().Perm()&0o022 != 0 {
+			t.Errorf("mode of the fixture = %v (%v), want it not writable by group or others", st.Mode(), err)
+		}
+	})
 	if leaks := enginefixture.CheckLeaksAs("written", data, nil, enginefixture.MachineIdentities()); len(leaks) != 0 {
 		t.Errorf("what was written leaks: %v", leaks)
 	}

@@ -68,6 +68,11 @@ func TestReadDedicatedFilesJudgesBySize(t *testing.T) {
 
 // Only devdesk-<name>.yaml with a name the rule of listed names accepts is looked at.
 func TestReadDedicatedFilesIgnoresWhatIsNotADedicatedName(t *testing.T) {
+	// "devdesk-Bad.yaml" is a refused name under the case-sensitive rule; the Windows rule folds it
+	// to "bad" (dedicated_case_test.go), so this case pins the rule of the other systems.
+	previous := cluster.SwapDedicatedGOOSForTest("linux")
+	t.Cleanup(func() { cluster.SwapDedicatedGOOSForTest(previous) })
+
 	home := t.TempDir()
 	writeSized(t, home, "dev", 200, 0o600)
 	kube := filepath.Join(home, ".kube")

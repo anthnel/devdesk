@@ -40,7 +40,7 @@ func TestRequestValidateAccepts(t *testing.T) {
 				Name:   "default",
 				Nodes:  []cluster.NodeSpec{{Role: cluster.RoleControlPlane}, {Role: cluster.RoleWorker, Image: "registry.example/node@sha256:abc"}},
 				Ports:  []cluster.PortMapping{{HostPort: 8080, NodePort: 30080, Protocol: "tcp"}},
-				Mounts: []cluster.Mount{{HostPath: "/data", NodePath: "/data", ReadOnly: true}},
+				Mounts: []cluster.Mount{{HostPath: absPath("data"), NodePath: "/data", ReadOnly: true}},
 			}
 		}},
 	}
