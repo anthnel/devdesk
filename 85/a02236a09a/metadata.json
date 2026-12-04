@@ -1,0 +1,33 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "85a02236a09a",
+  "strategy": "manual-commit",
+  "branch": "feat/oc-87-os-type-fixtures",
+  "checkpoints_count": 4,
+  "files_touched": [
+    "docs/architecture/clusters.md"
+  ],
+  "sessions": [
+    {
+      "metadata": "/85/a02236a09a/0/metadata.json",
+      "transcript": "/85/a02236a09a/0/full.jsonl",
+      "compact_transcript": "/85/a02236a09a/0/transcript.jsonl",
+      "content_hash": "/85/a02236a09a/0/content_hash.txt",
+      "prompt": "/85/a02236a09a/0/prompt.txt"
+    }
+  ],
+  "redaction": {
+    "replacements": 565,
+    "layers": {
+      "betterleaks": 194,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 160,
+      "credentialed_uri": 68,
+      "entropy": 102,
+      "key_context": 99,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
