@@ -19,13 +19,14 @@ import (
 // file: no production code reaches the fixtures.
 
 const (
-	// minVersionedFixtures is how many versioned fixtures the embedded set must hold: the 12
+	// minVersionedFixtures is how many versioned fixtures the embedded set must hold: the 13
 	// scenarios of OC-09b (containers: ps-health, rm-running, inspect-absent, ps-node-label; system: info-cluster-host; images: rmi-used;
 	// networks: rm-used; volumes: ls, rm-used, prune-unused; launch: name-taken, port-taken), on the
 	// four configurations of tools/engine-vms (docker 29.10.1 and 28.5.2 rootful, podman 6.2.1 and
-	// 5.8.11 rootless). It never goes down: a deleted fixture fails the test. A new scenario or a new
+	// 5.8.11 rootless), plus system: info-os-type, which is Docker only (OC-87h, two configurations).
+	// It never goes down: a deleted fixture fails the test. A new scenario or a new
 	// configuration raises it, in the same change that records it.
-	minVersionedFixtures = 48
+	minVersionedFixtures = 50
 
 	// recordHint is where a stale fixture sends the reader: the task that records
 	// the fixtures of the current engine versions again (OC-09a3, DEVDESK-944).

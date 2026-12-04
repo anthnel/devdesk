@@ -11,10 +11,9 @@ import (
 // The recorded answers of `info --format {{.OSType}}` (scenario system/info-os-type, OC-87h, DEVDESK-987):
 // every recorded Docker fixture replays through ReadEngineOS as Linux, the one mode the lab VMs run.
 //
-// The scenario is NOT recorded yet: its fixtures come from the lab (`DEVDESK_ENGINE_CONTRACT=1 mise run
-// engine-contract:record -- docker n` and `... docker n1`) and are never written by hand. Until they are
-// versioned the test says so and skips, and it starts asserting the day the files exist; the count it holds
-// is then the two Docker configurations (N and N-1).
+// The fixtures come from the lab (`DEVDESK_ENGINE_CONTRACT=1 mise run engine-contract:record -- docker n` and
+// `... docker n1`) and are never written by hand; the count the test holds is the two Docker configurations
+// (N and N-1), so a missing file fails it.
 const osTypeScenarioName = "info-os-type"
 
 func TestTheRecordedOSTypeReadsAsLinux(t *testing.T) {
@@ -27,9 +26,6 @@ func TestTheRecordedOSTypeReadsAsLinux(t *testing.T) {
 		if f.Scenario == osTypeScenarioName && f.Meta.Tool == enginefixture.Docker {
 			recorded = append(recorded, f)
 		}
-	}
-	if len(recorded) == 0 {
-		t.Skip("system/info-os-type is not recorded yet: run engine-contract:record for docker n and n1 on the lab (DEVDESK-987)")
 	}
 	if len(recorded) != 2 {
 		t.Fatalf("%d recorded info-os-type fixtures, want 2 (docker N and N-1)", len(recorded))

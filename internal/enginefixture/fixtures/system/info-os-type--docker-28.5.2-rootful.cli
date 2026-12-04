@@ -1,0 +1,17 @@
+# tool: docker
+# version: 28.5.2
+# mode: rootful
+# recorded: 2026-12-04
+# scenario: info reads the operating system of the containers
+# redacted: none
+# recorded-by: engine-contract:record
+# argv: ["info","--format","{{.OSType}}"]
+# exit: 0
+# stdout: 6 bytes, text
+# stderr: 0 bytes, text
+
+--- stdout
+linux
+
+--- stderr
+

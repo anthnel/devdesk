@@ -4,8 +4,8 @@ This directory holds the recorded engine fixtures that `internal/enginefixture`
 embeds (`go:embed`): one `.cli` file per exchange, in
 `fixtures/<campaign>/<scenario>--<tool>-<version>-<mode>.cli`.
 
-Since OC-09b2 (DEVDESK-807) it holds 48 real recordings (OC-86c added `ps-node-label` and `info-cluster-host`): twelve scenarios on four configurations
-(docker 29.10.1 and 28.5.2 rootful, podman 6.2.1 and 5.8.11 rootless). The mechanisms are still
+Since OC-09b2 (DEVDESK-807) it holds 50 real recordings (OC-86c added `ps-node-label` and `info-cluster-host`, OC-87h `info-os-type`): thirteen scenarios on four configurations
+(docker 29.10.1 and 28.5.2 rootful, podman 6.2.1 and 5.8.11 rootless), the last one on the two Docker ones only. The mechanisms are still
 tested on the synthetic files of `testdata/synthetic`, each marked `recorded-by: synthetic`.
 
 | Campaign | Scenarios |
@@ -15,7 +15,7 @@ tested on the synthetic files of `testdata/synthetic`, each marked `recorded-by:
 | `networks` | `rm-used` |
 | `volumes` | `ls`, `rm-used`, `prune-unused` |
 | `launch` | `name-taken`, `port-taken` |
-| `system` | `info-cluster-host` (`info-os-type`, Docker only, is in the contracts and not recorded yet) |
+| `system` | `info-cluster-host`, `info-os-type` (Docker only) |
 
 Each one is the contract of the same name in `internal/docker` (`*_contract_test.go`); the verify mode of
 the contracts compares what a real engine answers to these files.
