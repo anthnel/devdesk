@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/anthnel/devdesk/internal/enginefixture"
+	"github.com/anthnel/devdesk/internal/testutil/skip"
 )
 
 // OC-09a3 (DEVDESK-944), step 13: enginefixture.Import, what the workstation runs
@@ -498,6 +499,7 @@ func refusals() []refusal {
 			}},
 		{name: "a campaign name that is not lower case", want: []string{"Containers"},
 			build: func(t *testing.T, from string) []string {
+				skip.OnWindows(t, "the file system ignores case: Containers is the directory containers, so there is no upper-case campaign to refuse")
 				impPut(t, from, impPodmanFx("Containers", "upper", "2026-11-27", "x\n"))
 				return nil
 			}},

@@ -1,6 +1,8 @@
 package enginecontract_test
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -69,6 +71,8 @@ func TestTheNamesOfTheContractVariablesAreFixed(t *testing.T) {
 
 func TestDecide(t *testing.T) {
 	const gate, ci, tool, rec, out = "DEVDESK_ENGINE_CONTRACT", "CI", "DEVDESK_ENGINE_CONTRACT_TOOL", "DEVDESK_FIXTURE_RECORDING", "DEVDESK_FIXTURE_OUT"
+	// absOut is absolute on the platform the test runs on: a path with no drive is not one on Windows.
+	absOut := filepath.Join(os.TempDir(), "ddc-x", "out")
 
 	tests := []struct {
 		name string
@@ -119,8 +123,8 @@ func TestDecide(t *testing.T) {
 		},
 		{
 			name: "recording with an absolute output directory",
-			env:  env(gate, "1", tool, "podman", rec, "1", out, "/tmp/ddc-x/out"),
-			mode: enginecontract.Record, tool: enginefixture.Podman, outDir: "/tmp/ddc-x/out",
+			env:  env(gate, "1", tool, "podman", rec, "1", out, absOut),
+			mode: enginecontract.Record, tool: enginefixture.Podman, outDir: absOut,
 		},
 		{
 			name: "recording without the gate is skipped before anything else is read",

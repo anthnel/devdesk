@@ -3,6 +3,7 @@ package clusters
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -17,9 +18,18 @@ import (
 // test binary itself runs on Windows (where the parent of the process was read when it started): TestMain
 // calls it, and a test that wants a Windows shell asks for it with useShell or useWindows. Not an init, whose
 // order against the Windows file's init would decide the result.
+//
+// A POSIX shell cannot be given a backslash (quotedPath refuses it: fish reads it between apostrophes), so on
+// Windows the path of the dedicated kubeconfig is written with slashes, which it reads as well. On any other
+// platform the conversion changes nothing.
 func pinExportToPOSIX() {
 	exportGOOS = "linux"
 	parentShell = shellUnknown
+	real := kubeconfigPathOf
+	kubeconfigPathOf = func(home string, ref cluster.Name) (string, error) {
+		path, err := real(home, ref)
+		return filepath.ToSlash(path), err
+	}
 }
 
 // winHome is the profile directory the tests that stand on Windows give the seam of the home.

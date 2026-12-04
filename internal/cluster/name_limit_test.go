@@ -139,7 +139,7 @@ func TestCheckNameLimit(t *testing.T) {
 // Request.Validate has no backend: a 49-character name with two control planes passes it, and only
 // CheckNameLimit refuses it.
 func TestRequestValidateDoesNotKnowTheBackendBudget(t *testing.T) {
-	home := "/home/u"
+	home := absPath("home", "u")
 	name := nameOf(t, cluster.MaxNameLength)
 	path, err := cluster.KubeconfigPath(home, name)
 	if err != nil {

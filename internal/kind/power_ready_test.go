@@ -11,6 +11,7 @@ import (
 	"github.com/anthnel/devdesk/internal/cluster"
 	"github.com/anthnel/devdesk/internal/docker"
 	"github.com/anthnel/devdesk/internal/engine"
+	"github.com/anthnel/devdesk/internal/testutil/skip"
 )
 
 // OC-70 (DEVDESK-888), criterion 3: Start returns nil only once the API server answers. A container that runs
@@ -85,6 +86,7 @@ func TestStartWaitsBetweenTwoProbes(t *testing.T) {
 // The wait is bounded by the caller: a deadline that passes while the API server does not answer is a timeout of
 // the start, with the sentence that says what is missing (the nodes run; the list says so).
 func TestStartTimesOutWithTheAPISentence(t *testing.T) {
+	skip.OnWindows(t, "the 100 ms deadline of this test is shorter than the start of a fake CLI process there, so Start ends before the engine answered")
 	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
 		nodes := oneNode("exited")
 		fake := installPower(t, shape, nodes, lifecycle(shape, "start", nodeID(1), "", 0))

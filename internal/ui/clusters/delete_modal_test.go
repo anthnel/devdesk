@@ -2,6 +2,7 @@ package clusters
 
 import (
 	"errors"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -39,13 +40,18 @@ const (
 	destroyed0      = "The workloads it runs and their data are destroyed."
 	notOurs         = "This cluster was not created by DevDesk — check that it is yours."
 	unknownOrigin   = "DevDesk could not tell who created this cluster — check that it is yours."
-	filesDevDesk    = "~/.kube/devdesk-dev.yaml is deleted too. ~/.kube/config is not changed."
-	filesUnknown    = "~/.kube/devdesk-dev.yaml, if any, is deleted too. ~/.kube/config is not changed."
 	filesOther      = "~/.kube/config is not changed: any entry of this cluster in it stays."
 	filesNoHome     = "Its kubeconfig, if any, is deleted too. ~/.kube/config is not changed."
 	modalHint       = "Type the cluster name exactly to enable Delete"
 	modalActionNote = "Press enter to delete the cluster — this cannot be undone"
 	modalCancelNote = "Nothing will be deleted"
+)
+
+// The path of the dedicated kubeconfig is shown with the separators of the platform, the home folded to "~".
+var (
+	shownKubeconfig = filepath.Join("~", ".kube", "devdesk-dev.yaml")
+	filesDevDesk    = shownKubeconfig + " is deleted too. ~/.kube/config is not changed."
+	filesUnknown    = shownKubeconfig + ", if any, is deleted too. ~/.kube/config is not changed."
 )
 
 // joined reads a sentence the modal folded over several lines (see components.joined).
