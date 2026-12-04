@@ -68,6 +68,12 @@ type Capabilities struct {
 	// read by the create form to judge such a port on the very address the tool will bind (OC-61b2).
 	// The zero value is "not declared": the reader then assumes the loopback.
 	DefaultListenAddress netip.Addr
+	// RootlessCgroup is the cgroup version the tool needs when the engine runs without root: 2, or 0 for no
+	// requirement. RootlessControllers are the controllers it needs there, in the order a sentence names them.
+	// Both are the backend's declaration, so internal/cluster judges a machine without naming the tool
+	// (OC-61b1).
+	RootlessCgroup      int
+	RootlessControllers []string
 }
 
 // RunsOn reports whether the backend runs on p.

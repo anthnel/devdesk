@@ -49,7 +49,17 @@ func readClusterHostFacts(ctx context.Context, engineName string) (cluster.HostF
 	if err != nil {
 		return cluster.HostFacts{}, err
 	}
-	return cluster.HostFacts{Engine: engineName, CPUs: host.CPUs, MemTotal: host.MemTotal}, nil
+	facts := cluster.HostFacts{
+		Engine: engineName, CPUs: host.CPUs, MemTotal: host.MemTotal,
+		Cgroup: host.Cgroup, Controllers: host.Controllers,
+	}
+	switch host.Rootless {
+	case docker.RootlessYes:
+		facts.Rootless = cluster.KnownYes
+	case docker.RootlessNo:
+		facts.Rootless = cluster.KnownNo
+	}
+	return facts, nil
 }
 
 // machinePlatform is the platform of this machine. It reads /proc under Linux: I/O, so a Cmd only.
@@ -131,7 +141,8 @@ func (a *App) handleClusterPrerequisitesDetected(msg clusterPrerequisitesDetecte
 	state := msg.state
 	a.sharedState.Clusters = &state
 	p := state.Prerequisites
-	log.Printf("Cluster prerequisites for context %s: %s", a.currentContext, p.Problem)
+	// The block of a creation is said in fixed words: never a controller, a path or the engine's text.
+	log.Printf("Cluster prerequisites for context %s: %s, create: %s", a.currentContext, p.Problem, p.CreateLog())
 	if text := p.LogText(); text != "" {
 		log.Printf("ERROR [app] cluster prerequisites: %s", text)
 	}

@@ -3,6 +3,7 @@ package cluster
 import (
 	"context"
 	"errors"
+	"slices"
 )
 
 // Prerequisites of a cluster creation (OC-61a): can this machine create a cluster, and if not,
@@ -95,6 +96,10 @@ type Prerequisites struct {
 	Host     HostFacts // kept even when the tool is mute: the engine answered on its own
 	Problem  Problem
 
+	// create is what stands in the way of a creation on a rootless Podman (OC-61b1). It is not a Problem:
+	// the list is still read and `D` and `Y` stay lit. See CreateReason.
+	create createBlock
+
 	reason  string // the sentence, set for a problem that blocks
 	logText string // LogText of the error that decided, when it is worth a log line
 }
@@ -104,10 +109,15 @@ type Prerequisites struct {
 // an untested version (which is no problem). Detected is ignored on a platform that is refused.
 func Assess(f Facts) Prerequisites {
 	p := Prerequisites{Platform: f.Platform, Host: f.Host}
+	// The verdict keeps its own copy of the list: the caller's slice is its to change.
+	p.Host.Controllers = slices.Clone(f.Host.Controllers)
 	if f.OpenErr != nil {
 		return p.openFailed(f.OpenErr)
 	}
 	p.Caps = f.Caps
+	// Judged whatever the tool says: the engine answered on its own, and a tool that is mute or untested
+	// does not lift a limit of the machine.
+	p.create = assessRootless(f.Caps, p.Host)
 	if !f.Caps.RunsOn(f.Platform) {
 		return p.blocked(ProblemPlatform, ReasonPlatform)
 	}
@@ -265,13 +275,16 @@ func (a Availability) Enabled() bool { return a.Reason == "" }
 // prerequisites are not known yet, and not knowing is not knowing it is a no. engineDown is the
 // sentence of components.EngineDown of the view: an engine that is missing, stopped or refusing
 // access is a state of the view, not a prerequisite, so it is a parameter. Order: what blocks,
-// the engine, then a backend that does not declare creation.
+// the engine, what the machine cannot create as a regular user (CreateReason, OC-61b1), then a backend that
+// does not declare creation.
 func CreateAvailability(p *Prerequisites, engineDown string) Availability {
 	switch {
 	case p != nil && p.Blocks():
 		return Availability{Reason: p.Reason()}
 	case engineDown != "":
 		return Availability{Reason: engineDown}
+	case p != nil && p.CreateReason() != "":
+		return Availability{Reason: p.CreateReason()}
 	case p != nil && !p.Caps.Supports(OpCreate):
 		return Availability{Reason: ReasonCreateNotOffered}
 	}

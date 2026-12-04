@@ -88,7 +88,8 @@ type Templates struct {
 	// Info is the host's capacity: CPU count and total memory.
 	Info string
 	// ClusterHost is what the cluster controls read of the host (OC-61b3): the shape of Info, kept as
-	// its own field so a change to the dashboard's template cannot move the one the controls read.
+	// its own field so a change to the dashboard's template cannot move the one the controls read. Podman's
+	// carries three more fields (OC-61b1); Docker's stays the two of Info, its rule is not the rootless one.
 	ClusterHost string
 	// ImageLS lists images: id, repository, tag, size, created.
 	ImageLS string
@@ -234,7 +235,10 @@ func (t Templates) VolumeLSWithoutDate() (string, bool) {
 var podmanTemplates = func() Templates {
 	t := dockerTemplates
 	t.Info = "{{.Host.CPUs}}\t{{.Host.MemTotal}}"
-	t.ClusterHost = "{{.Host.CPUs}}\t{{.Host.MemTotal}}"
+	// CPUs and memory first (the Info shape, §3.67), then the three fields a rootless Podman is judged on
+	// (OC-61b1, measured on 6.2.1 and 5.8.11): the template field is CgroupsVersion, with an s, and the list
+	// prints as `[a b c]`.
+	t.ClusterHost = "{{.Host.CPUs}}\t{{.Host.MemTotal}}\t{{.Host.Security.Rootless}}\t{{.Host.CgroupsVersion}}\t{{.Host.CgroupControllers}}"
 	t.NetworkLS = "{{.ID}}\t{{.Name}}\t{{.Driver}}\t\t{{.Created}}"
 	t.SystemDF = "{{.Type}}\t{{.Total}}\t{{.Size}}\t{{.Reclaimable}}"
 	t.VolumeLS = dockerTemplates.VolumeLS + volumeLSDateField

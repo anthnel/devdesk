@@ -37,6 +37,7 @@ func (b *Backend) Capabilities() cluster.Capabilities {
 	caps.Operations = slices.Clone(caps.Operations)
 	caps.TestedVersions = slices.Clone(caps.TestedVersions)
 	caps.NodeImages = maps.Clone(caps.NodeImages)
+	caps.RootlessControllers = slices.Clone(caps.RootlessControllers)
 	return caps
 }
 

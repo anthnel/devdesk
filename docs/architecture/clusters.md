@@ -275,6 +275,7 @@ that could not be opened): the router logs it, never `%v`.
 | tool that did not answer | available | `The cluster tool did not answer when asked for its version — check logs`, Error | yes |
 | version outside N and N-1, or unreadable | available | `The cluster tool version is not among the tested versions — everything stays available`, Info | yes |
 | engine missing, stopped or refusing (the view) | the sentence of `EngineDown`, word for word | the view shows `EngineDown.Status()` first | n/a |
+| Podman without root, `cpu` not delegated, or cgroup v1 (OC-61b1) | the sentence of `CreateReason()` (below), after the engine's | none (`Blocks()` is false) | yes |
 | `create` not declared | `Creating a cluster is not available yet` (`ReasonCreateNotOffered`) | none | n/a |
 
 `ReasonPlatform` is a constant because the story fixes the text; `TestThePlatformSentenceNamesThePlatformsOfTheBackend`
@@ -289,7 +290,7 @@ creates nothing and never calls `config.Save`.
 
 ### What the engine says of this machine (OC-61b3, DEVDESK-878, D197)
 
-`HostFacts{Engine, CPUs, MemTotal}` (`internal/cluster/resources.go`; 0 is unknown, and 61b1 will add fields) is kept in `Facts.Host` and
+`HostFacts{Engine, CPUs, MemTotal, Rootless, Cgroup, Controllers}` (`internal/cluster/resources.go`; 0, `KnownUnknown` and a nil list are unknown; the last three are OC-61b1, below) is kept in `Facts.Host` and
 `Prerequisites.Host`; `Assess` keeps it as it is given, even when the tool is mute, and it never changes the verdict. `CheckPrerequisites`
 calls `readHost(ctx)` once, **after** `Detect`, with the same `ctx` (so the 10 s of the detection bound the engine too), and only when
 `Assess` of what is known blocks nothing: a refused platform, a backend that did not open or an absent tool read nothing, while a tool that
@@ -304,8 +305,8 @@ a URL reduced to `scheme://***@host:port`, so a remote engine's host name does r
 while the engine is stopped or absent: assumed noise, in line with OC-24. The seam is neutralised in the `TestMain` of
 `internal/app`. The facts are forgotten with the prerequisites (context switch, saved engine change) and read again by `ctrl+r`.
 
-`docker.ReadClusterHost(ctx) (ClusterHost{CPUs, MemTotal}, error)` (`internal/docker/cluster_host.go`) is ONE `info --format
-<Templates.ClusterHost>` (Docker `{{.NCPU}}\t{{.MemTotal}}`, Podman `{{.Host.CPUs}}\t{{.Host.MemTotal}}`: the shape of `Templates.Info`, a field of
+`docker.ReadClusterHost(ctx) (ClusterHost{CPUs, MemTotal, Rootless, Cgroup, Controllers}, error)` (`internal/docker/cluster_host.go`) is ONE `info --format
+<Templates.ClusterHost>` (Docker `{{.NCPU}}\t{{.MemTotal}}`, the shape of `Templates.Info`; Podman the same two fields then three more, OC-61b1 below; a field of
 its own so the dashboard's template cannot move it). Order: `engineAvailable()`, `ctx.Err()`, the runner with `Ctx`, then `readFailure`, so an
 engine that cannot be asked is a typed `*UnavailableError` (OC-24). Unlike `FetchCapacity`, which refuses a figure it cannot read (the
 dashboard divides by it), a number it cannot read, an empty field included, is unknown (0, nil): only the line end is trimmed, so a leading
@@ -323,6 +324,46 @@ the CPU count (D197). A Warn and never a refusal: `CreateAvailability` is unchan
 tool or an engine (guard G10, `TestNoResourceSentenceNamesTheTool`); with none or one other cluster the memory sentence says `no cluster runs
 yet` / `1 cluster already runs`. Its `N clusters already run` counts the running clusters AND the creations queued or under way
 (`Running + Pending`), while `N clusters are already running` counts the running ones only.
+
+### Creating as a regular user on Podman (OC-61b1, DEVDESK-878, D198)
+
+An engine that runs without root can only give the cluster tool the cgroup controllers that the user's systemd manager delegates, and on a cgroup
+v1 host it gives none: the tool refuses after the user waited. The machine says so before, and `N` is greyed with the reason. The block is a field of
+`Prerequisites` of its own (`create`, `internal/cluster/rootless.go`), **never a `Problem`**: a `Problem` that blocks empties the table and greys `D`
+(OC-62a), and a user must still see, delete and copy the kubeconfig of a cluster that exists. `Blocks()`, `Problem`, `Reason()`, `Notice()` and
+`DeleteAvailability` do not move, the list is still read, `D`, `Y` and `→` stay lit; only `CreateAvailability` reads it, in this order: what blocks, the
+engine of the view (`engineDown`), `CreateReason()`, then a backend that does not declare `OpCreate`.
+
+**What is read** (the effect, never the cause: DevDesk does not ask systemd what it was told, it asks the engine what it may use). Podman's `info` template
+(`engine.Templates.ClusterHost`) is now `{{.Host.CPUs}}\t{{.Host.MemTotal}}\t{{.Host.Security.Rootless}}\t{{.Host.CgroupsVersion}}\t{{.Host.CgroupControllers}}`, still ONE call
+(note the `s` of `CgroupsVersion`: the JSON field is `cgroupVersion`, the template field is not; the list prints as `[cpuset cpu io memory pids]`). Docker keeps its
+two fields and reads none of the three (the rule is Podman's: Docker is never greyed by it). `docker.ReadClusterHost` reads each field on its own, so one that does not read in
+full is unknown and the others stay: `Rootless` exactly `true` or `false` (`docker.RootlessYes`, `RootlessNo`, else `RootlessUnknown`), `Cgroup` exactly `v1` or `v2` (1, 2, else 0; a bare `2` is
+Docker's shape and is unknown), `Controllers` exactly `[a b c]` with each name matching `^[a-z_]{1,32}$` and at most 32 names (`[]` is a list that was read and is empty; anything else, a JSON list
+included, is nil as a whole, because a text that is not recognized in full is not partly believed). Nothing else of the engine's text is kept, so no path, user or raw output can reach a surface through it
+(`TestNothingButFilteredValuesIsKept`). The router's adapter (`readClusterHostFacts`) copies the three into `cluster.HostFacts{Rootless Known, Cgroup, Controllers}` and `Assess` keeps its own copy of the list.
+
+**The rule** (`assessRootless`, pure; the requirement is the backend's declaration `Capabilities.RootlessCgroup` and `RootlessControllers`, data, `internal/kind`: 2 and `cpu, memory, pids`):
+it applies only when the engine named in the facts is Podman AND it is known to run without root. Cgroup 1 with a requirement of 2 is "cgroup v1". Otherwise, cgroup 2 with a KNOWN list and a required
+controller missing is "not delegated" (the missing ones in the backend's order). Every fact unknown (rootless, cgroup version, the list), Docker, a rootful Podman and a backend that declares no requirement grey nothing
+(D14, Rule 130); a known empty list is a list, so it greys. It is computed by `Assess` even when the tool is mute or its version untested (those block nothing, so the machine's own limit is still said).
+
+| Case | `CreateReason()` (footer, Warn, pressing `N`) | First line of the `?` help section |
+|---|---|---|
+| CPU alone not delegated | `Cannot create a cluster as a regular user: CPU is not delegated (see ?)` | `N is greyed here: the engine runs without root and CPU is not delegated to your user.` |
+| cgroup v1 | `Cannot create a cluster as a regular user: cgroup v2 is needed (see ?)` | `N is greyed here: the engine runs without root and this machine uses cgroup v1.` |
+| memory or process count alone, or several | `Cannot create a cluster as a regular user: limits not delegated (see ?)` | `... and CPU, memory, process count are not delegated to your user.` (the ones missing, in that order) |
+| anything else | none | `This does not apply to this machine.` |
+
+`CreateCause()` is the fact for the first line, `CreateFixes()` the correction lines, `CreateLog()` the fixed words of the journal. The footer sentences are 70 to 71 cells (the 78 of an 80 column footer), the fact first, and none holds a path, a user, a
+controller of the engine's list or the tool. The help section `Creating a cluster as a regular user` (`internal/ui/clusters/help.go`) is always there: the derived line, the fix (`add a drop-in for user@.service with Delegate=yes, log in again, then press ctrl+r`, or `boot with cgroup v2
+(systemd.unified_cgroup_hierarchy=1), then press ctrl+r`), then `DevDesk never runs these commands.` as the last line. The user page (`docs-site/docs/reference/clusters.md`, "Podman without root") holds the drop-in as text. The router logs
+`Cluster prerequisites for context <name>: <problem>, create: none|not delegated|cgroup v1`. **Guard G13** (`docs/architecture/network.md`) keeps the correction a text: nothing in the module starts `systemctl`, `systemd-run`, `loginctl` or `busctl` (a privilege wrapper included) or changes anything under `/sys` or `/etc`.
+
+**Measured and not measured** (`docs/measurements/2026-12-04-cluster-rootless.md`). Measured: the template and its output on Podman 6.2.1 and 5.8.11, rootless and rootful (`true v2 [cpuset cpu io memory pids]`, `false v2 [cpuset cpu io memory hugetlb pids rdma misc]`), and that the rootless list equals what
+`user@<uid>.service` delegates. The template field is `CgroupsVersion` (with an `s`), as measured; the JSON field is `cgroupVersion`. **Not measured, derived:** a rootless Podman with `cpu` missing, a cgroup v1 host and an empty list (the lab could not produce them without a change of its configuration, section 5 of the note): the tests that cover them say `derived` and test the rule, they are not observations. The tool's own requirement (cgroup v2, the three controllers)
+is read in its source, not replayed on the tested versions. The five-field line was run as one on both Podman versions, rootless and rootful (the note's last section; the tests write other CPU and memory values), but it is not recorded as a contract scenario: the contract scenario `system/info-cluster-host` and its four fixtures (N and N-1, rootless and rootful) are **not recorded yet**, because recording waits for the lab owner to set `DEVDESK_ENGINE_CONTRACT=1` for the one command, so `minVersionedFixtures` stays 40. Until then the line is held by the tests of `internal/docker` and `internal/app` that spell it.
+**Blast radius:** the five fields are ONE template. A Podman older than 5.8.11 that lacks one of them makes `info` itself fail, so `ReadClusterHost` returns an error and the memory Warn of OC-61b3 is lost with the rootless block (fail-open: `Host` stays the zero value, nothing is greyed, nothing blocks). **Dropped:** `systemd-run --scope --user -p Delegate=yes` was considered; a scope under the user manager can only delegate what that manager already has, and the missing controller is exactly that, so the option was dropped until it is measured and is shipped nowhere (D198).
 
 ## The Clusters view (OC-62, DEVDESK-879)
 
@@ -1190,5 +1231,5 @@ so `List` needed no change (`TestListShowsTheLoadBalancerAndItsAPIPort`), and `O
 ## Still to come
 
 OC-76a (streamed reading of stderr: the `progress` callback of `Create` is never called until then, `stepsIn` is ready) (OC-64b, the verification of the compensation, is done),
-OC-60c (native file), OC-61b1 (the rest of the prerequisites: rootless delegation and cgroup controllers, to add to the same `Cmd` and to `HostFacts`; the ports are OC-61b2 and the memory OC-61b3, done), OC-63
+OC-60c (native file), the recording of the `system/info-cluster-host` contract (it waits for the lab owner) and a measurement of the rootless states on a machine that has them (OC-61b1 shipped without them: the ports are OC-61b2 and the memory OC-61b3, done), OC-63
 to OC-67 (create, cancel, delete, kubeconfig), OC-70 (`Stopper`), OC-86 (the container list tells which containers are nodes).

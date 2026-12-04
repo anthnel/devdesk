@@ -350,7 +350,7 @@ func TestTheRealReadAsksTheEngineOneInfo(t *testing.T) {
 			b := newClusterBench(t) // fake backend; Install of the backend before the engine's PATH
 			template := "{{.NCPU}}\t{{.MemTotal}}"
 			if name == engine.Podman {
-				template = "{{.Host.CPUs}}\t{{.Host.MemTotal}}"
+				template = podmanClusterHostTemplate
 			}
 			fake := fakecli.Install(t, fakecli.Scenario{
 				{Tool: name, Args: []string{"info", "--format", template}, Reply: fakecli.Reply{Stdout: "4\t8589934592\n"}},
@@ -383,7 +383,7 @@ func TestAnEngineRefusalLeavesNoWordOfTheEngineOnASurface(t *testing.T) {
 			b := newClusterBench(t)
 			template := "{{.NCPU}}\t{{.MemTotal}}"
 			if name == engine.Podman {
-				template = "{{.Host.CPUs}}\t{{.Host.MemTotal}}"
+				template = podmanClusterHostTemplate
 			}
 			fakecli.Install(t, fakecli.Scenario{
 				{Tool: name, Args: []string{"info", "--format", template}, Reply: fakecli.Reply{
@@ -429,7 +429,7 @@ func TestAnEngineRefusalReachesTheJournalWithoutItsCredentials(t *testing.T) {
 			journal := canary.CaptureLog(t, "journal")
 			template := "{{.NCPU}}\t{{.MemTotal}}"
 			if name == engine.Podman {
-				template = "{{.Host.CPUs}}\t{{.Host.MemTotal}}"
+				template = podmanClusterHostTemplate
 			}
 			fakecli.Install(t, fakecli.Scenario{
 				{Tool: name, Args: []string{"info", "--format", template}, Reply: fakecli.Reply{
