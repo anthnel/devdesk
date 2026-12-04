@@ -178,7 +178,7 @@ func (m Model) openCreateForm() (tea.Model, tea.Cmd) {
 	f.checkSeq = nextChecksSeq()
 	m.form = f
 	m.proposeName()
-	checks := profileChecksCmd(f.checkSeq, f.profiles(), m.prereq.Caps, proxyForward().HasCredentials())
+	checks := profileChecksCmd(f.checkSeq, f.profiles(), m.prereq.Caps, readHostProxy(proxyForward()))
 	return m, tea.Batch(checks, f.focusInput())
 }
 

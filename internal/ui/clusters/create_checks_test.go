@@ -151,7 +151,7 @@ func TestProxyCredentialsAreAnnouncedAndNeverShown(t *testing.T) {
 		}))
 		_, cmd := formOpened(t, m)
 		if msg := checksOf(t, cmd); len(msg.Warnings[0]) != 0 {
-			t.Errorf("Warnings[0] = %+v: a proxy with no credentials warns of nothing here (the loopback Warn is OC-63b)", msg.Warnings[0])
+			t.Errorf("Warnings[0] = %+v: a remote proxy with no credentials warns of nothing here (a proxy on the loopback has its own Warn, create_loopback_proxy_test.go)", msg.Warnings[0])
 		}
 	})
 }

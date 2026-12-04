@@ -136,6 +136,7 @@ only `clustertest.Install` and this package's tests call it. Global state: **no 
   `internal/docker`, so the router passes `docker.HostPathSensitivity` (`internal/docker/launch_mounts.go`): the S4
   classification of `SensitiveMounts` for one path, same categories and same sentences, nothing started; on Windows every path answers one fixed Warn, "could not be verified on this platform" (seam `hostGOOS`). No sentence names the tool (the tests match the word at the word, as G10 does).
 - **The proxy Warn (OC-59b3a).** `Checks.ProxyCredentials` is a fact of the host, set by the caller (`netproxy.ContainerForward().HasCredentials()`, the one reading of credentials of the module: the same as `Redactor`, `NO_PROXY` aside, never the value) and **never** by `ProfileChecks` (its signature is unchanged). When it is true `Warnings` adds **last** `Warning{Field: "", Text: WarnProxyCredentials}`: an empty `Field` is a warning of the host, not of a field of the profile, and the confirmation of OC-63a already shows `Warnings`. The text (`Your proxy credentials will be copied into the cluster node — anyone who can inspect the node, or list this machine's processes while it is created, can read them`, said before the action, hence "will be") is the "argv" variant: the probe of OC-58 (section 12) saw the proxy in the argv of the engine's `run` and in `Config.Env` of the node, on both engines. DevDesk hands the proxy over as it is (without it the node pulls nothing behind a company proxy) and warns instead. The Warn belongs to this backend (another tool might not copy the proxy): a second backend will add a capability; not before.
+- **The loopback proxy Warn (OC-63b, DEVDESK-881, D195).** `Checks.ProxyLoopback` (`LoopbackProxy{Variable, Display}`) is the second fact of the host, set by the caller from `netproxy.Forward.Loopback()` (`Display` is `scheme://host:port`, never a credential) and never by `ProfileChecks`; it counts only when both fields are filled. `Warnings` adds `Warning{Field: "", Text: ProxyLoopbackWarning(variable, display)}` right after the credentials Warn, so the order is the profile, the credentials, the loopback. The sentence is `<VAR> points at this machine (<display>), which the cluster nodes cannot reach — images pulled inside the cluster may fail`: the node is a container with its own network namespace, so the loopback is its own, and the creation succeeds because the node image carries the images of the control plane; the failure of a later pull inside the cluster is not measured, hence "may fail". The proxy is still handed over as it is (as for the scanners, D164). **`NO_PROXY` is never read** and there is no coverage check of it: when the tool receives a proxy it completes the node's `NO_PROXY` itself (the node network subnets, the service and pod ranges, the control-plane node name and the `.svc` suffixes, with or without a user value; OC-58 section 4 and probe section 12, case 9), so a check of the user's value would warn falsely and a check of the final list would never fire (D195). Not measured: the names of workers and of the balancer in the node's `NO_PROXY`, a proxy set at the engine level (which DevDesk does not read), pod DNS names.
 
 ### Name limit per profile (OC-59b3a)
 
@@ -496,9 +497,9 @@ one profile the focus starts on `Name`, else on `Profile`. Opening acknowledges 
 checks (`nextChecksSeq`, below) and returns the checks and the cursor blink in one `tea.Batch`.
 
 **The checks run in a `Cmd` (Rule 110; G12).** `Profile.Warnings` reads the file system through the mount reader, so Update never calls it.
-`profileChecksCmd(seq, profiles, caps, proxyCredentials)` copies every profile (`Clone`), builds `caps.ProfileChecks(hostPathSensitivity)`, sets
-`Checks.ProxyCredentials` and answers ONE `ProfileChecksMsg{Seq, Warnings}`, one entry per choice, in the form's order. `proxyForward().HasCredentials()`
-(the seam on `netproxy.ContainerForward`) is read in Update, as a boolean: the value of a proxy is never passed. `handleChecks` drops an answer whose `Seq`
+`profileChecksCmd(seq, profiles, caps, host)` copies every profile (`Clone`), builds `caps.ProfileChecks(hostPathSensitivity)`, sets
+`Checks.ProxyCredentials` and `Checks.ProxyLoopback` from `host` and answers ONE `ProfileChecksMsg{Seq, Warnings}`, one entry per choice, in the form's order. `host` is
+`readHostProxy(proxyForward())` (the seam on `netproxy.ContainerForward`), read in Update (a pure reading of the snapshot in memory: `HasCredentials()` and `Loopback()`): the Cmd never reads the seam, and the value of a proxy is never passed, only a boolean and the name and display form of a loopback proxy. `handleChecks` drops an answer whose `Seq`
 is not the open form's and one whose `Warnings` do not hold exactly one entry per choice (an empty answer would show `No warnings` for profiles nobody
 checked). `Seq` comes from a **package** counter (`checksSeq`, `nextChecksSeq`, atomic, moved only in Update), not from the model: the router builds the
 view again at a context switch, a saved configuration or a theme, and a counter that restarts at 0 in every `Model` would hand a late answer of the old
@@ -540,8 +541,8 @@ entries (`Nodes`, `Node image`, `API server`, `Ports and mounts` on one line whe
 `Create anyway` when there is at least one warning, `Create` otherwise. The usable width is the frame less the two columns of border the router's viewport takes off (`usableWidth` = `max(width-2, 1)`): every line is painted on
 it (Rule 115) and the content is at most `maxContentCells` = 100 wide within it (`contentWidth` = `min(usableWidth, 100)`). A value is **never shortened**: sentences wrap at word boundaries with `ansi.Wrap`, data (image, ports, mounts, kubeconfig,
 tool line) are cut at the column with `ansi.Hardwrap`, both on the plain text before it is styled, so no escape sequence is cut and no character is lost.
-There is no `theme.ShortPath` on the kubeconfig (it reduces middle segments, `~/.kube` would read `~/.k`). The warning about proxy credentials is shown
-first (a stable partition on `cluster.WarnProxyCredentials`), then `Profile.Warnings` in its order. Everything the form says is drawn through `components.Printable`
+There is no `theme.ShortPath` on the kubeconfig (it reduces middle segments, `~/.kube` would read `~/.k`). The warnings of the host (those with no `Field`: the proxy credentials, then a proxy on the loopback) are shown
+first (a stable partition on `Field == ""`; no warning of a profile has an empty field, `TestEveryProfileWarningNamesItsField`), then those of the profile in `Profile.Warnings`' order. Everything the form says is drawn through `components.Printable`
 (the profile name, the image, the host paths, the tool line, which `theme.FoldHome` folds). **The `Cluster tool` row shows the path the user's machine
 reported: it is data and may contain the name of the tool; G10 covers the labels and sentences of DevDesk, not data.**
 
@@ -594,7 +595,7 @@ exception `(*createForm).confirm`. See `network.md`, "Guard G11b".
 `Invocation.Args`), `internal/app/cluster_create_test.go` (the gesture through the router), `internal/cluster/dedicated_test.go`.
 Helpers: `useSensitivity` (the mount reader), `useProxy` (the proxy forward, `newModel` sets an empty one), `useReadDedicated`, `confirmedFor`. No `t.Parallel`.
 
-**Still to come in this area.** OC-63b (a Warn for a proxy on a loopback address), OC-63c (progress while it runs, after OC-76a). OC-64b (the measured verification of the compensation) is done: see "Cancelling a creation".
+**Still to come in this area.** OC-63c (progress while it runs, after OC-76a). OC-64b (the measured verification of the compensation) is done: see "Cancelling a creation".
 
 ## Deleting a cluster: the machinery (OC-65a, DEVDESK-883)
 
