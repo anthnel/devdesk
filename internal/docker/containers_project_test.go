@@ -24,17 +24,15 @@ import (
 //   - the eighth field of the `ps` line is the label written through the engines' `json` function
 //     (PROPOSED, not measured: a label value is free text, a newline in it would otherwise forge a row);
 //     the parser decodes it, and a field that is not a JSON string is "no project", never raw text;
-//   - an output of seven fields (an older engine, the versioned fixtures) or of four still parses,
-//     with no project;
-//   - when an engine refuses the new template (NOT MEASURED on Podman: its `ps` template has no
-//     documented `.Label`), the list is asked once more with the seven-field template and the
+//   - an output of seven fields (an older engine) or of four still parses, with no project;
+//   - when an engine refuses the new template (its refusal text is not recorded, the tests use a
+//     hand-written one), the list is asked once more with the seven-field template and the
 //     containers are listed with no project, no error, like OC-44's volume list; an engine that
 //     cannot be asked at all (absent, stopped, refusing access) is not asked twice.
 //
 // No test here calls t.Parallel (the runner and the engine are global).
 
-// legacyPSTemplate is the template of the seven fields, as it was before OC-51 and as the versioned
-// fixtures recorded it.
+// legacyPSTemplate is the template of the seven fields, as it was before OC-51.
 const legacyPSTemplate = "{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}\t{{.CreatedAt}}\t{{.Ports}}"
 
 // refusedLabelPlaceholder is a refusal by a template that names a field the report has not, with the
@@ -122,7 +120,7 @@ func TestTheProjectDoesNotDisturbThePortsBeforeIt(t *testing.T) {
 	})
 }
 
-// An output with fewer fields is an older engine or a recorded fixture: the same rows, no project,
+// An output with fewer fields is an older engine: the same rows, no project,
 // and nothing else changes (the existing short-row tolerance).
 func TestAnOlderPSOutputHasNoProject(t *testing.T) {
 	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
@@ -149,9 +147,9 @@ func TestAnOlderPSOutputHasNoProject(t *testing.T) {
 	})
 }
 
-// The recorded fixtures (OC-09b2) hold seven-field `ps` outputs. Whatever happens to the template,
-// those bytes still parse, with the health they hold and no project.
-func TestTheRecordedSevenFieldPSOutputsStillParse(t *testing.T) {
+// The recorded fixtures hold eight-field `ps` outputs whose project label is empty: they parse with
+// the health they hold and no project.
+func TestTheRecordedPSOutputsHaveNoProject(t *testing.T) {
 	all, err := enginefixture.Load("containers")
 	if err != nil {
 		t.Fatalf("loading the recorded fixtures: %v", err)

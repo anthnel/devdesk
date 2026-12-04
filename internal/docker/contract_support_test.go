@@ -466,9 +466,10 @@ type exchangeLog struct {
 
 // recordingRunner is the dockerRunner of a contract. It asks the argv rule before
 // anything starts, refuses what a contract cannot record (a credential helper,
-// standard input, a context, an interactive command), runs the rest through
+// standard input, an interactive command), runs the rest through
 // cliRunner, the one runner that reaches the engine (guard G1), and keeps what the
-// engine answered. Limit: with Combined, stdout then stderr are returned, not the
+// engine answered. A call with a context runs the same command tied to that context,
+// as cliRunner does; one the context stopped is no exchange. Limit: with Combined, stdout then stderr are returned, not the
 // interleaving a terminal would show; the refusals measured write on stderr only.
 type recordingRunner struct {
 	t     testing.TB
@@ -497,12 +498,19 @@ func (r *recordingRunner) Run(dc dockerCmd) ([]byte, error) {
 		return nil, err
 	}
 	cmd := cliRunner{}.Build(dc.Args...)
+	if dc.Ctx != nil {
+		// The same binary and argv, with the process tied to the context as cliRunner.Run ties it.
+		cmd = exec.CommandContext(dc.Ctx, cmd.Path, cmd.Args[1:]...) //nolint:gosec // the path and the argv are the ones cliRunner.Build made
+	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	runErr := cmd.Run()
 	var exit *exec.ExitError
 	if runErr != nil && !errors.As(runErr, &exit) {
 		return nil, runErr // the process never ran: not an exchange
+	}
+	if dc.Ctx != nil && dc.Ctx.Err() != nil {
+		return nil, dc.Ctx.Err() // the context stopped it: what it printed is not an answer
 	}
 	entry := exchangeLog{Argv: slices.Clone(dc.Args), Combined: dc.Combined, Stdout: stdout.Bytes(), Stderr: stderr.Bytes()}
 	if exit != nil {
@@ -528,8 +536,6 @@ func (r *recordingRunner) refusal(dc dockerCmd) error {
 		return fmt.Errorf("%w: a credential helper (%q) is not contracted", errNotContracted, dc.Helper)
 	case dc.Stdin != "":
 		return fmt.Errorf("%w: a call with stdin is not contracted", errNotContracted)
-	case dc.Ctx != nil:
-		return fmt.Errorf("%w: a call with a context is not contracted", errNotContracted)
 	}
 	if err := r.allow(dc.Args); err != nil {
 		return fmt.Errorf("%w: %q: %w", errNotContracted, dc.Args, err)
@@ -657,7 +663,9 @@ func parseEngineMode(tool enginefixture.Tool, out string) (enginefixture.Mode, e
 //   - A creation is checked option by option against an allow list, up to the image
 //     (the words after it are the container's command and are not read):
 //     run and create take -d/--detach, --rm, --name (which must start with
-//     ddc-<run>-), --label (one must be exactly the label of the run), --pull
+//     ddc-<run>-), --label (one must be exactly the label of the run; the only other one
+//     allowed is contractNodeLabel, which makes a container read as a node of a cluster, and
+//     a label of another run is refused), --pull
 //     (every one never, at least one), -e/--env KEY=value, --network (the default
 //     bridge, none, or a network of this run), -v/--volume (a named volume of this run,
 //     never a path), --entrypoint, -u/--user, -w/--workdir and --health-cmd,
@@ -986,7 +994,16 @@ func checkRunArgv(runID string, ours func(string) bool, verb string, args []stri
 				return fmt.Errorf("%s --name %s: a name must start with %s, so a name of another run cannot be reused", verb, o.value, prefix)
 			}
 		case "--label", "-l":
-			label = label || o.value == enginecontract.Label(runID)
+			switch o.value {
+			case enginecontract.Label(runID):
+				label = true
+			case contractNodeLabel:
+				// The one label besides the run's that a contract may carry, see contractNodeLabel.
+			default:
+				return fmt.Errorf("%s %s %s: a contract labels a container with the label of its run and, to make it a node of a cluster, "+
+					"with %s, and with no other label (a label of another run would let a cleanup take the container for its own)",
+					verb, o.name, o.value, contractNodeLabel)
+			}
 		case "--pull":
 			pulls++
 			if o.value == "never" {

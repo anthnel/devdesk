@@ -4,17 +4,18 @@ This directory holds the recorded engine fixtures that `internal/enginefixture`
 embeds (`go:embed`): one `.cli` file per exchange, in
 `fixtures/<campaign>/<scenario>--<tool>-<version>-<mode>.cli`.
 
-Since OC-09b2 (DEVDESK-807) it holds 40 real recordings: ten scenarios on four configurations
+Since OC-09b2 (DEVDESK-807) it holds 48 real recordings (OC-86c added `ps-node-label` and `info-cluster-host`): twelve scenarios on four configurations
 (docker 29.10.1 and 28.5.2 rootful, podman 6.2.1 and 5.8.11 rootless). The mechanisms are still
 tested on the synthetic files of `testdata/synthetic`, each marked `recorded-by: synthetic`.
 
 | Campaign | Scenarios |
 |---|---|
-| `containers` | `ps-health`, `rm-running`, `inspect-absent` |
+| `containers` | `ps-health`, `rm-running`, `inspect-absent`, `ps-node-label` |
 | `images` | `rmi-used` |
 | `networks` | `rm-used` |
 | `volumes` | `ls`, `rm-used`, `prune-unused` |
 | `launch` | `name-taken`, `port-taken` |
+| `system` | `info-cluster-host` |
 
 Each one is the contract of the same name in `internal/docker` (`*_contract_test.go`); the verify mode of
 the contracts compares what a real engine answers to these files.

@@ -267,11 +267,8 @@ func TestTheNodeLineComesBeforeTheProjectLine(t *testing.T) {
 
 // ── The list the view asks for (the engine is the test binary answering as docker or podman) ──
 
-// ninthField is the node label field in the form of each engine, written out in full.
-func ninthField(shape engine.Shape, key string) string {
-	if shape.Name == engine.Podman {
-		return "\t{{json (index .Labels \"" + key + "\")}}"
-	}
+// ninthField is the node label field, the same on both engines, written out in full.
+func ninthField(_ engine.Shape, key string) string {
 	return "\t{{json (.Label \"" + key + "\")}}"
 }
 

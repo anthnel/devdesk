@@ -34,8 +34,8 @@ import (
 //     the argv of a list asked with no label is the one of today, byte for byte;
 //   - a key engine.ValidLabelKey refuses is ErrInvalidLabelKey and NOTHING is started;
 //   - the argv with a key is `ps [--all] --format <engine.Templates.PSWithNodeLabel(key)>`, ONE call;
-//   - an engine that refuses the ninth field (NOT MEASURED on either engine: the recorded fixtures
-//     were taken with seven fields) is asked once more with the seven-field base template: the rows
+//   - an engine that refuses the ninth field (the text of a refusal is not recorded: the tests use a
+//     hand-written one) is asked once more with the seven-field base template: the rows
 //     come back with no project and no node label, no error, LabelsRead == false; an engine that
 //     cannot be asked at all, and a context that is done, are not asked twice (as OC-51);
 //   - the ninth field is parsed like the project: a JSON string, a raw field over 4 KiB is none, a
@@ -46,12 +46,9 @@ import (
 
 const nodeLabelTestKey = "devdesk.test/cluster"
 
-// nodeFieldOf is the ninth field in the form of each engine, written out in full: the test does
+// nodeFieldOf is the ninth field, the same on both engines, written out in full: the test does
 // not call PSWithNodeLabel to know what the argv must be.
-func nodeFieldOf(shape engine.Shape, key string) string {
-	if shape.Name == engine.Podman {
-		return "\t{{json (index .Labels \"" + key + "\")}}"
-	}
+func nodeFieldOf(_ engine.Shape, key string) string {
 	return "\t{{json (.Label \"" + key + "\")}}"
 }
 
@@ -63,12 +60,12 @@ func ninePS(shape engine.Shape, key string) string {
 // todaysPS is the template of a list asked with no label, byte for byte (OC-51).
 var todaysPS = map[string]string{
 	engine.Docker: legacyPSTemplate + "\t{{json (.Label \"com.docker.compose.project\")}}",
-	engine.Podman: legacyPSTemplate + "\t{{json (index .Labels \"com.docker.compose.project\")}}",
+	engine.Podman: legacyPSTemplate + "\t{{json (.Label \"com.docker.compose.project\")}}",
 }
 
 // refusedNodeFieldText is a refusal by a template that names a field the report has not, with the
 // exit code of each engine. HAND-WRITTEN, NOT RECORDED: a Go template's own words, like OC-51's.
-const refusedNodeFieldText = "Error: template: :1:140: executing \"\" at <index .Labels \"devdesk.test/cluster\">: error calling index: cannot index slice/array with type string\n"
+const refusedNodeFieldText = "Error: template: :1:140: executing \"\" at <.Label>: can't evaluate field Label in type containers.ListContainer\n"
 
 // psLine9 is a line of the nine fields, the project and the node label as the engine prints them.
 func psLine9(id, name, state, ports, project, node string) string {
@@ -489,7 +486,7 @@ func TestASevenOrEightFieldOutputHasNoNodeLabel(t *testing.T) {
 	})
 }
 
-// The recorded fixtures (OC-09b2) hold seven-field `ps` outputs. They still parse, with no label.
+// The recorded `ps-health` fixtures hold eight-field `ps` outputs. They parse with no node label.
 func TestTheRecordedPSOutputsHaveNoNodeLabel(t *testing.T) {
 	all, err := enginefixture.Load("containers")
 	if err != nil {

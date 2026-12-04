@@ -121,6 +121,9 @@ func TestThePruneListOfVolumesIsTheSameOnEveryRecordedConfiguration(t *testing.T
 						if c.tool != enginefixture.Tool("podman") || len(a) != 4 || a[0] != "volume" || a[1] != "ls" {
 							continue
 						}
+						if a[3] == shape.Templates.VolumeLS {
+							continue // recorded again with the four-field template
+						}
 						if a[3]+"\t{{.CreatedAt}}" != shape.Templates.VolumeLS {
 							t.Fatalf("recorded template %q plus the date field is not the production template %q", a[3], shape.Templates.VolumeLS)
 						}
