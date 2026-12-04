@@ -1,0 +1,43 @@
+# tool: kind
+# version: 0.32.0
+# mode: rootless
+# provider: podman 5.8.11
+# recorded: 2026-12-04
+# scenario: the creation of a cluster whose published host port is held
+# redacted: api-port, home, ids, run
+# recorded-by: cluster-contract:record
+# argv: ["create","cluster","--name","ddc-fixture-run-port","--kubeconfig","/home/fixture-user/.kube/devdesk-ddc-fixture-run-port.yaml","--config","-","--wait","5m0s"]
+# stdin: 373 bytes, text
+# exit: 1
+# stdout: 0 bytes, text
+# stderr: 1217 bytes, text
+
+--- stdin
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+networking:
+    apiServerAddress: 127.0.0.1
+nodes:
+    - role: control-plane
+      image: kindest/node:v1.36.1@sha256:3489c7674813ba5d8b1a9977baea8a6e553784dab7b84759d1014dbd78f7ebd5
+      extraPortMappings:
+        - containerPort: 30081
+          hostPort: 18081
+          listenAddress: 127.0.0.1
+          protocol: TCP
+
+--- stdout
+
+--- stderr
+using podman due to KIND_EXPERIMENTAL_PROVIDER
+enabling experimental podman provider
+Creating cluster "ddc-fixture-run-port" ...
+ • Ensuring node image (kindest/node:v1.36.1) 🖼  ...
+ ✓ Ensuring node image (kindest/node:v1.36.1) 🖼
+ • Preparing nodes 📦   ...
+ ✗ Preparing nodes 📦 
+Deleted nodes: ["ddc-fixture-run-port-control-plane"]
+ERROR: failed to create cluster: command "podman run --name ddc-fixture-run-port-control-plane --hostname ddc-fixture-run-port-control-plane --label io.x-k8s.kind.role=control-plane --privileged --tmpfs /tmp --tmpfs /run --volume df7c2de949f55489024060621b410d3db130bc4889305b484a27ee4e2e519e00:/var:suid,exec,dev --volume /lib/modules:/lib/modules:ro -e KIND_EXPERIMENTAL_CONTAINERD_SNAPSHOTTER --detach --tty --net kind --label io.x-k8s.kind.cluster=ddc-fixture-run-port -e container=podman --cgroupns=private --device /dev/fuse --publish=127.0.0.1:18081:30081/tcp --publish=127.0.0.1:0:6443/tcp -e KUBECONFIG=/etc/kubernetes/admin.conf docker.io/kindest/node@sha256:3489c7674813ba5d8b1a9977baea8a6e553784dab7b84759d1014dbd78f7ebd5" failed with error: exit status 126
+
+Command Output: Error: rootlessport listen tcp 127.0.0.1:18081: bind: address already in use
+

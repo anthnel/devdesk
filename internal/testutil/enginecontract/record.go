@@ -64,10 +64,14 @@ func (s *Session) recordWith(t testing.TB, campaign, scenario, text string, ex e
 
 	r = withPinnedImage(r)
 	redacted, header := enginefixture.Redact(ex, r)
-	if n := enginefixture.UnknownEngineIDs(redacted, r); n > 0 {
-		t.Fatalf("recording %s/%s refused: rule %s, %d word(s) of 64 hexadecimal characters that Redact was not told about "+
-			"(a container of another run, a sentinel); nothing was written, the text is not shown; declare a public id in Redaction.Public",
-			campaign, scenario, enginefixture.RuleUnknownEngineID, n)
+	if unknown := enginefixture.LocateUnknownEngineIDs(redacted, r); len(unknown) > 0 {
+		places := make([]string, len(unknown))
+		for i, u := range unknown {
+			places[i] = u.String()
+		}
+		t.Fatalf("recording %s/%s refused: rule %s, %d word(s) that Redact was not told about (a container of another run, a sentinel, "+
+			"a digest); nothing was written, the text is not shown; declare a public id in Redaction.Public. At (the word is not shown): %s",
+			campaign, scenario, enginefixture.RuleUnknownEngineID, len(unknown), strings.Join(places, "; "))
 	}
 	meta.Scenario, meta.Redacted = text, header
 	f := enginefixture.Fixture{

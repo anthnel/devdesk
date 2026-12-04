@@ -22,6 +22,9 @@ const (
 	// commandOutput starts the first line of what a command the tool ran printed: the words of
 	// the engine are behind it.
 	commandOutput = "Command Output: "
+	// engineRefusalPrefix starts the refusal Docker prints on the line after the identifier of the
+	// container `run --detach` created (measurement 2026-12-04, port taken).
+	engineRefusalPrefix = "docker: "
 	// waitExpired is the warning of a wait that ran out: the exit code is 0, the cluster and its
 	// kubeconfig stay (probe section 5). A `✗ Waiting` step line is the second trace of the same
 	// event (waitFailedLine).
@@ -46,14 +49,26 @@ type verdict struct {
 	NodesMayRemain bool
 }
 
-var (
-	// dockerPortTaken: `Bind for 127.0.0.1:18081 failed: port is already allocated` (measurement
-	// section 6, Docker).
-	dockerPortTaken = regexp.MustCompile(`Bind for \S+:(\d+) failed: port is already allocated`)
-	// podmanPortTaken: `rootlessport listen tcp 127.0.0.1:18081: bind: address already in use`, and
-	// the tcp4 form (measurement section 6, Podman).
-	podmanPortTaken = regexp.MustCompile(`rootlessport listen tcp4? \S+:(\d+): bind: address already in use`)
-)
+// portTakenMarkers are the engine's words of a host port that is held, each with a group named
+// `port` that holds the HOST port (the one the profile asked for).
+//
+// The host address is anchored: IPv4 (`[0-9.]+`) or an IPv6 address in brackets, so the port is the
+// number after the closing bracket and never a group of the address (`[fd00::1:2]:18081`).
+const hostAddressPattern = `(?:[0-9.]+|\[[^\]]*\])`
+
+var portTakenMarkers = []*regexp.Regexp{
+	// Docker 29 and 28, measured on Linux (2026-12-04 note): `failed to bind host port
+	// 127.0.0.1:18081/tcp: address already in use` and, on 28, `failed to bind host port for
+	// 127.0.0.1:18081:172.18.0.2:30081/tcp: address already in use` (the host address and port
+	// first, then the node's address and port, which is NOT the port that is taken).
+	regexp.MustCompile(`failed to bind host port (?:for )?` + hostAddressPattern + `:(?P<port>\d+)(?::\S+?)?/(?:tcp|udp|sctp): address already in use`),
+	// Older Docker, and Docker Desktop on Windows: `Bind for 127.0.0.1:18081 failed: port is already
+	// allocated` (measurement section 6).
+	regexp.MustCompile(`Bind for ` + hostAddressPattern + `:(?P<port>\d+) failed: port is already allocated`),
+	// Podman: `rootlessport listen tcp 127.0.0.1:18081: bind: address already in use`, and the tcp4
+	// form (measurement section 6, Podman).
+	regexp.MustCompile(`rootlessport listen tcp[46]? ` + hostAddressPattern + `:(?P<port>\d+): bind: address already in use`),
+}
 
 // classifyCreate reads the outcome of `create cluster` for req: false is a creation that worked.
 // An exit 0 is a success unless the wait ran out, which the tool shows by its warning line or by
@@ -113,16 +128,40 @@ func classifyFailure(req cluster.Request, defaultImage string, out outcome, line
 
 // toolLines are the lines that the tool or the engine it ran wrote about the failure: up to and
 // including the first `Command Output:` line, which holds the first words of the command the tool
-// ran (the measured engine words of a port taken are on that line). What follows is the output of
-// a node or a container, text another party writes: it must not choose the class of the name or
-// of the port, so a node that copies the sentences of the tool is no failure of the name.
+// ran (Podman's words of a port taken are on that line). Docker prints the identifier of the
+// container it created on that line (`run --detach`) and its refusal on the next one (measurement
+// 2026-12-04, port taken), so when the line holds nothing but a 64-hex identifier the next line is
+// the engine's too, but only when it starts with the prefix Docker puts on its refusals
+// (`docker: `, engineRefusalPrefix; Podman prints no identifier there): a node that prints an
+// identifier and then a sentence of the tool or of the engine is not the engine. What follows is the output of a node or a container, text another party
+// writes: it must not choose the class of the name or of the port, so a node that copies the
+// sentences of the tool is no failure of the name.
 func toolLines(lines []string) []string {
 	for i, line := range lines {
-		if strings.HasPrefix(line, commandOutput) {
-			return lines[:i+1]
+		if !strings.HasPrefix(line, commandOutput) {
+			continue
 		}
+		end := i + 1
+		if isFullContainerID(strings.TrimSpace(strings.TrimPrefix(line, commandOutput))) && end < len(lines) &&
+			strings.HasPrefix(lines[end], engineRefusalPrefix) {
+			end++
+		}
+		return lines[:end]
 	}
 	return lines
+}
+
+// isFullContainerID: exactly 64 lower-case hexadecimal characters, the identifier an engine prints.
+func isFullContainerID(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for _, c := range s {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // waitFailedLine is the `✗ Waiting` step line of a wait that ran out (probe section 5): a `✗` on any
@@ -199,15 +238,15 @@ func imagePullLine(lines []string, p cluster.Profile, defaultImage string) (stri
 	return "", false
 }
 
-// portTakenLine: the port of the engine's words is one of the host ports the profile asked for.
+// portTakenLine: the host port of the engine's words is one of the host ports the profile asked for.
 func portTakenLine(lines []string, p cluster.Profile) (string, bool) {
 	for _, line := range lines {
-		for _, pattern := range []*regexp.Regexp{dockerPortTaken, podmanPortTaken} {
+		for _, pattern := range portTakenMarkers {
 			m := pattern.FindStringSubmatch(line)
 			if m == nil {
 				continue
 			}
-			port, err := strconv.ParseUint(m[1], 10, 16)
+			port, err := strconv.ParseUint(m[pattern.SubexpIndex("port")], 10, 16)
 			if err != nil {
 				continue
 			}

@@ -164,7 +164,7 @@ func TestFixedGoDurationsLeaveTheArgvAlone(t *testing.T) {
 	}
 }
 
-// The two switches are independent of each other and of the engine ones, and the
+// The cluster switches are independent of each other and of the engine ones, and the
 // header lists the categories that replaced something, sorted.
 func TestTheClusterSwitchesAreIndependent(t *testing.T) {
 	stderr := " • Ready after 23s 💚\n" + footerOf("Thanks for using kind! 😊\n")

@@ -21,7 +21,7 @@ var (
 		`|\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)? [+-]\d{4}(?: (?:[A-Z]{2,5}|[+-]\d{2,4}))?(?: m=[+-]\d+(?:\.\d+)?)?`)
 )
 
-// The cluster tool has two of its own, Redaction.FixedGoDurations and FixedClosingLine, below.
+// The cluster tool has three of its own, Redaction.FixedGoDurations, FixedClosingLine and FixedAPIPort, below.
 
 // The fixed values: a timestamp keeps its form (RFC 3339 or Go's), a duration becomes one that
 // every engine could print.
@@ -31,6 +31,7 @@ const (
 	fixedDuration     = "5 seconds"
 	fixedGoDuration   = "0s"
 	fixedClosingLine  = "<closing line>"
+	fixedAPIPort      = "0"
 )
 
 // fixTimestamps replaces every timestamp of text by the fixed one of its form.
@@ -81,6 +82,49 @@ func fixClosingLine(text []byte) []byte {
 			lines[i+2] = []byte(fixedClosingLine)
 			break
 		}
+	}
+	return bytes.Join(lines, []byte("\n"))
+}
+
+// apiPublishPattern is the option the tool gives the engine to publish the API server of a node, at the
+// start of a text: its address, a host port the tool picks at every run, and the container port 6443, in the
+// protocol's own case ("TCP" on Docker, "tcp" on Podman). Group 1 is what stays before the port, group 2 what
+// stays after.
+var apiPublishPattern = regexp.MustCompile(`^(--publish=(?:[0-9.]+|\[[0-9A-Fa-f:.]*\]):)([0-9]+)(:6443/[A-Za-z]+)`)
+
+// hostPortPattern is a host port a request asks for, as its configuration on stdin writes it.
+var hostPortPattern = regexp.MustCompile(`(?m)^\s*hostPort:\s*([0-9]+)\s*$`)
+
+// requestedHostPorts are the host ports the standard input asks the tool to publish.
+func requestedHostPorts(stdin []byte) map[string]bool {
+	ports := map[string]bool{}
+	for _, m := range hostPortPattern.FindAllSubmatch(stdin, -1) {
+		ports[string(m[1])] = true
+	}
+	return ports
+}
+
+// fixAPIPort replaces the host port of the publish of the API server by the fixed one. The tool gives the
+// API server's publish LAST in the command it prints, so only the last `--publish=` of a line is read: a
+// publish of the profile whose container port happens to be 6443 comes before it and keeps its host port, and
+// so does any port the request asked for (stdinPorts, from its configuration), should a command be cut before
+// the publish of the API server.
+func fixAPIPort(text []byte, stdinPorts map[string]bool) []byte {
+	lines := bytes.Split(text, []byte("\n"))
+	for i, line := range lines {
+		at := bytes.LastIndex(line, []byte("--publish="))
+		if at < 0 {
+			continue
+		}
+		m := apiPublishPattern.FindSubmatch(line[at:])
+		if m == nil || stdinPorts[string(m[2])] {
+			continue
+		}
+		replaced := append(bytes.Clone(line[:at]), m[1]...)
+		replaced = append(replaced, fixedAPIPort...)
+		replaced = append(replaced, m[3]...)
+		replaced = append(replaced, line[at+len(m[0]):]...)
+		lines[i] = replaced
 	}
 	return bytes.Join(lines, []byte("\n"))
 }

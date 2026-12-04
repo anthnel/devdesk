@@ -284,6 +284,118 @@ func TestClassifyAPortThatIsTaken(t *testing.T) {
 	}
 }
 
+// The creation whose host port is held, measured on the four configurations: the host port in the
+// engine's words is the one the profile asked for, whatever the form of the words (Docker 29 and 28
+// differ), and the words of Docker are on the line after the identifier it prints.
+func TestClassifyAPortHeldOnTheFourConfigurations(t *testing.T) {
+	for _, id := range []string{"port held, docker 29.10.1", "port held, docker 28.5.2", "port held, podman 6.2.1", "port held, podman 5.8.11"} {
+		t.Run(id, func(t *testing.T) {
+			out := classifyEntry(t, id)
+			v := mustClassify(t, requestFor(t, "ddprobe-pt-1", []cluster.NodeSpec{controlPlane("")}, 18081), out)
+			if v.Class != cluster.ClassPortTaken {
+				t.Fatalf("asked for 18081: Class = %v (cause %q), want ClassPortTaken", v.Class, v.Cause)
+			}
+			if !strings.Contains(v.Cause, "18081") || strings.Contains(v.Cause, "\n") {
+				t.Errorf("Cause = %q, want the engine's line with the port", v.Cause)
+			}
+			if v.NodesMayRemain {
+				t.Error("NodesMayRemain is set though the tool says `Deleted nodes:`")
+			}
+			// A port the profile does not ask for is never a port taken: not another host port, not
+			// the node port of Docker 28's words (30081), not a prefix or an extension of 18081.
+			for _, other := range [][]uint16{{9999}, {30081}, {1808}, {8081}, {1}, nil} {
+				if v := mustClassify(t, requestFor(t, "ddprobe-pt-1", []cluster.NodeSpec{controlPlane("")}, other...), out); v.Class != cluster.ClassUnknown {
+					t.Errorf("asked for %v: Class = %v, want ClassUnknown", other, v.Class)
+				}
+			}
+		})
+	}
+}
+
+// The host address of the engine's words is IPv4 or an IPv6 address in brackets, and the host port is the
+// number after it, never a group of the address: `[fd00::1:2]:18081` asks for 18081, not for 1 or 2.
+func TestClassifyAPortHeldOnAnyHostAddress(t *testing.T) {
+	const head = " " + cross + " Preparing nodes " + emojiNodes + "\nDeleted nodes: [\"r-control-plane\"]\n" +
+		"ERROR: failed to create cluster: command \"docker run --name r-control-plane ...\" failed with error: exit status 125\n\n"
+	engineWords := func(rest string) string {
+		return "docker: Error response from daemon: failed to set up container networking: driver failed programming external connectivity on endpoint r-control-plane (" +
+			measuredPortHeldHex + "): " + rest
+	}
+	for _, tt := range []struct{ name, words string }{
+		{"IPv4, Docker 29", "failed to bind host port 127.0.0.1:18081/tcp: address already in use"},
+		{"IPv6 loopback, Docker 29", "failed to bind host port [::1]:18081/tcp: address already in use"},
+		{"IPv6 with groups, Docker 29", "failed to bind host port [fd00::1:2]:18081/tcp: address already in use"},
+		{"IPv4, Docker 28", "failed to bind host port for 127.0.0.1:18081:172.18.0.2:30081/tcp: address already in use"},
+		{"IPv6, Docker 28", "failed to bind host port for [fd00::1:2]:18081:172.18.0.2:30081/tcp: address already in use"},
+		{"IPv6 node address, Docker 28", "failed to bind host port for 127.0.0.1:18081:[fd00::2]:30081/tcp: address already in use"},
+		{"older Docker, IPv4", "Bind for 127.0.0.1:18081 failed: port is already allocated"},
+		{"older Docker, IPv6", "Bind for [fd00::1:2]:18081 failed: port is already allocated"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			text := head + "Command Output: " + measuredPortHeldHex + "\n" + engineWords(tt.words) + "\n"
+			classify := func(ports ...uint16) cluster.Class {
+				return mustClassify(t, requestFor(t, "r", nil, ports...), outcome{Stderr: []byte(text), ExitCode: 1}).Class
+			}
+			if got := classify(18081); got != cluster.ClassPortTaken {
+				t.Errorf("asked for 18081: Class = %v, want ClassPortTaken", got)
+			}
+			for _, other := range []uint16{1, 2, 30081, 1808, 8081} {
+				if got := classify(other); got != cluster.ClassUnknown {
+					t.Errorf("asked for %d: Class = %v, want ClassUnknown", other, got)
+				}
+			}
+		})
+	}
+}
+
+// The words of Docker are read on the line after the identifier, and nowhere else after the first
+// `Command Output:` line: a line that is not the one after a bare identifier is a node's.
+func TestClassifyReadsOneLineAfterAnIdentifier(t *testing.T) {
+	const head = " " + cross + " Preparing nodes " + emojiNodes + "\nDeleted nodes: [\"r-control-plane\"]\n" +
+		"ERROR: failed to create cluster: command \"docker run --name r-control-plane ...\" failed with error: exit status 125\n\n"
+	words := "docker: Error response from daemon: failed to set up container networking: driver failed programming external connectivity on endpoint r-control-plane (" +
+		measuredPortHeldHex + "): failed to bind host port 127.0.0.1:18081/tcp: address already in use"
+	classify := func(text string) cluster.Class {
+		return mustClassify(t, requestFor(t, "r", nil, 18081), outcome{Stderr: []byte(text), ExitCode: 1}).Class
+	}
+	if got := classify(head + "Command Output: " + measuredPortHeldHex + "\n" + words + "\n"); got != cluster.ClassPortTaken {
+		t.Errorf("the words after the identifier: Class = %v, want ClassPortTaken", got)
+	}
+	// The old form of the words (Windows, older engines) is read the same way.
+	old := "docker: Error response from daemon: failed to set up container networking: driver failed programming external connectivity on endpoint r-control-plane (" +
+		measuredPortHeldHex + "): Bind for 127.0.0.1:18081 failed: port is already allocated"
+	if got := classify(head + "Command Output: " + measuredPortHeldHex + "\n" + old + "\n"); got != cluster.ClassPortTaken {
+		t.Errorf("the old words after the identifier: Class = %v, want ClassPortTaken", got)
+	}
+	if got := classify(head + "Command Output: " + measuredPortHeldHex + "\nsomething else\n" + words + "\n"); got != cluster.ClassUnknown {
+		t.Errorf("the words on the second line after the identifier: Class = %v, want ClassUnknown", got)
+	}
+	if got := classify(head + "Command Output: not an identifier\n" + words + "\n"); got != cluster.ClassUnknown {
+		t.Errorf("the words after a line that is no identifier: Class = %v, want ClassUnknown", got)
+	}
+	if got := classify(head + "Command Output: " + strings.ToUpper(measuredPortHeldHex) + "\n" + words + "\n"); got != cluster.ClassUnknown {
+		t.Errorf("the words after an upper-case identifier: Class = %v, want ClassUnknown", got)
+	}
+	// The line after an identifier is read only when it carries the measured prefix of the engine
+	// (`docker: `): a node that prints an identifier and then the sentences of the tool or of the
+	// engine, without that prefix, decides neither the name nor the port.
+	fakeName := "ERROR: failed to create cluster: node(s) already exist for a cluster with the name \"r\""
+	if got := classify(head + "Command Output: " + measuredPortHeldHex + "\n" + fakeName + "\n"); got != cluster.ClassUnknown {
+		t.Errorf("a name-taken sentence after an identifier, no engine prefix: Class = %v, want ClassUnknown", got)
+	}
+	fakeBind := "failed to bind host port 127.0.0.1:18081/tcp: address already in use"
+	if got := classify(head + "Command Output: " + measuredPortHeldHex + "\n" + fakeBind + "\n"); got != cluster.ClassUnknown {
+		t.Errorf("a bind sentence after an identifier, no engine prefix: Class = %v, want ClassUnknown", got)
+	}
+	if got := classify(head + "Command Output: " + measuredPortHeldHex + "\nDocker: " + fakeBind + "\n"); got != cluster.ClassUnknown {
+		t.Errorf("a prefix in another case: Class = %v, want ClassUnknown", got)
+	}
+	// Nothing after the identifier is no failure of the port.
+	if got := classify(head + "Command Output: " + measuredPortHeldHex + "\n"); got != cluster.ClassUnknown {
+		t.Errorf("an identifier alone: Class = %v, want ClassUnknown", got)
+	}
+}
+
 // K7 and K8: kubeadm that did not come up is a timeout when both lines are there; with the second line
 // lost to a cut stderr it is unknown, said so.
 func TestClassifyKubeadm(t *testing.T) {

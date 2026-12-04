@@ -2239,7 +2239,7 @@ The contracts of the cluster tool are contracts like the engine's: `TestContract
 `internal/kind` (`tool_contract_test.go`, `lifecycle_contract_test.go`, `refusals_contract_test.go`), each starting with
 `requireEngine(t)` (defined in `internal/kind/contract_support_test.go`, whose first statement is `enginecontract.Require(t, probeEngine)`),
 so guard G5 reads the package like any other (`TestG5SeesTheClusterPackage`). They reach a real engine and a real cluster tool, outside CI,
-in the test VMs, and they take minutes (a creation costs 70 to 130 s and failed up to one time in eight on the VMs; a deletion takes 0.9 to 12.7 s), so they are **a suite of their
+in the test VMs, and they take minutes (a creation costs 102 to 227 s on the 2 vCPU VMs and needed a second attempt on about half of the passes; a deletion takes 3 to 13 s, `docs/measurements/2026-12-04-cluster-contract-durations.md`), so they are **a suite of their
 own** (D205): the engine suite never builds or runs them and the cluster suite builds nothing else.
 
 - **The gate.** `enginecontract.Decide` is still the first rule (`DEVDESK_ENGINE_CONTRACT=1`, no CI marker, the lab mark). A second,
@@ -2288,22 +2288,55 @@ own** (D205): the engine suite never builds or runs them and the cluster suite b
   (the configuration is its stdin), `list-one`, `create-name-taken`, `delete-one-node`, `delete-unknown` and `create-port-taken`. **Several scenarios share an argv**
   (`list-empty`, `list-foreign` and `list-one` are all `get clusters`; `create-name-taken` is the argv of `create-one-node`): that is
   intended, the replay key stays tool and argv, and a test that replays picks its fixtures by scenario, never by argv alone. A configuration with
-  fixtures but none for the scenario fails; with none at all it logs `no recorded fixture ... nothing was compared` while
-  `enginecontract.ClusterRequireFixtures` is false (it is, no fixture of the cluster tool is versioned yet; `TestClusterRequireFixturesFollowsTheVersionedFixtures`
-  fails when the first is versioned and the constant stays false, and when it is true with none).
+  fixtures but none for the scenario fails; with none at all it fails, since `enginecontract.ClusterRequireFixtures` is true (the fixtures of the cluster tool are versioned; `TestClusterRequireFixturesFollowsTheVersionedFixtures`
+  fails when the constant is false with fixtures in the tree, and when it is true with none).
 - **The timeout.** The test binary of the cluster suite gets `-test.timeout 60m` (the engine suite keeps 30m): twice the 30 minutes the lifecycle
   bounds its steps with, because the creation and the raw creation have contexts of their own. A binary that panics on its own timeout runs no
   `t.Cleanup` and would leave a cluster in the VM (`TestScriptClusterSuiteTimeoutOutlivesTheLifecycle`). The subtests of the lifecycle fail
   themselves, not the parent (`clusterContract.in`).
+- **What moves in a creation's output.** `clusterRedaction` turns on `FixedGoDurations`, `FixedClosingLine` and `FixedAPIPort` for every `create` run (and
+  for no other verb): the tool picks the host port of the API server at every run (45445, 38831, 34469 and 42763 in the measurement of a held port) and prints it
+  in the `run` command of a node that failed to start, so `create-port-taken` would never replay without it. `create-port-taken` also accepts two ids nobody owns,
+  replaced in the order they appear.
 - **What a failed creation records.** Only the scenarios about a failure (`create-port-taken`, `create-name-taken`) keep the `create` run of a
   failed creation; an unexpected failure of `create-one-node` is not recorded (`mayKeepCreate`). The rule also refuses everything when the run id is
   not a valid one (`enginecontract.ValidRunID`).
-- **Not confirmed.** The first run in the VMs is the confirmation of five hypotheses nobody measured: H1, that `kind version` answers the version of
-  the line the way `Detect` reads it; H2, that `get clusters` says nothing and exits 0 when there is none (`list-empty`); H3, that the end of a
-  successful creation carries a `✓ Waiting` step line that the steps parser reads; H4, that a creation whose host port is held ends in the class the
-  code gives it, with nothing left behind; H5, that a deletion on Podman leaves the volumes of the engine as they were before the creation (measured
-  on Docker's side by the lab, never on Podman's: the assertion is enforced on Docker only, on Podman the difference is logged and the contract goes on
-  to `delete-unknown`, `volumesLeftBehind`). None of this ran in CI or in the session that wrote it, and no fixture of the cluster tool is versioned yet.
+- **What is public and what is replaced** (`clusterRedaction`, `contract_support_test.go`; `contract_redaction_internal_test.go`). Only a
+  creation holds a word of 64 hexadecimal characters: `version`, `get clusters` and `delete cluster` print names and nothing else. Public, declared
+  in `Redaction.Public` for a `create` run and nothing else: the digest of the node image of the line under test, read from
+  `Capabilities().NodeImages[<tool version>]` (the table the default profile reads, never a value written in the contract; no entry, nothing
+  declared). It is in the configuration on stdin (`image: kindest/node:v...@sha256:<64 hex>`) and, when a node fails to start, in the command the
+  tool prints in its `ERROR` line; a creation that worked holds that one word. Replaced, in the scenario `create-port-taken` only
+  (`Redaction.Anonymous` = 2): the id of the container the refused `run` made (the tool prints it as the output of the command, then deletes
+  the container, so it can never be announced as a role) and the endpoint docker names in its refusal, in the order they appear, by
+  `PlaceholderID("anon-1")` and `("anon-2")`; a third id, or any id in another scenario, is refused. Never public: an id of a container of the run
+  or of the node sentinel, which are announced as roles (`Redaction.IDs`) or refused. A recording refused for an unknown id says where the words
+  are (stream, line, column, length: `enginefixture.LocateUnknownEngineIDs`, `UnknownID.String`), never what they are. Not measured: that
+  rootless Podman's refusal prints neither id (the allowance is a ceiling, not a requirement), and that no other step of a creation prints an id
+  (a creation that fails any other way is not recorded).
+- **Replay.** The nine scenarios of the four configurations replay on every `go test` through the code of `internal/kind`
+  (`recorded_replay_test.go`; `recordedConfigs` and `recordedScenarios` are the table, `TestTheRecordedCampaignIsWhole` fails when it and the tree
+  differ). A scenario is picked by name from `enginefixture.ForCluster`, and its answer reaches the code through `fakecli.Fixtures` byte for byte:
+  `tool-version` through `Detect`, `list-empty`, `list-foreign` and `list-one` through `List` (the names listed are those of the recorded stdout,
+  the Podman provider lines on stderr are no name), `create-name-taken` and `create-port-taken` through the whole of `Create` (the name is read
+  free from the recorded empty list, the tool runs with the recorded command, the class and the sentence are asserted) and through `classifyCreate`
+  alone, which also shows the class depends on the value asked for (another name, another port, no port: not classified),
+  `create-one-node` through `Create` with the runner stubbed to answer the recorded exchange and write the kubeconfig (fakecli writes no file), and
+  `delete-one-node` and `delete-unknown` through `Delete` (the file the creation left goes after the exit 0). What a replay does not cover: the
+  engine half of a list and of the read of the names before a creation (the campaign records no engine exchange: those answers are written by hand,
+  as in `list_test.go`); the standard input, which fakecli does not see (`TestARecordedCreationSendsTheRecordedConfiguration` compares
+  `nativeConfig` and `createArgv` with the recorded stdin and argv, and the stub of `create-one-node` compares the stdin it receives); the home of the
+  recorded run (the argv carries `/home/fixture-user`, which the test replaces by its own home, so the recorded command is replayed for its paths);
+  and what the recorder fixed (durations, the API port, the closing line). The dated tables of `measured_*_test.go` stay the reference of the texts
+  measured before the campaign; the replay shows the recorded texts are read the same way.
+- **Recorded and measured.** The campaign confirmed H1 (`kind version` prints `kind v<version> go<version> <os>/<arch>`, read by `Detect`), H2 (`get clusters`
+  with no cluster prints nothing on stdout, the provider lines and `No kind clusters found.` on stderr, exit 0) and H4 (`ClassPortTaken` on the four
+  configurations). The durations are in `docs/measurements/2026-12-04-cluster-contract-durations.md`: a creation 102 to 227 s, a deletion 3 to 13 s on VMs
+  of 2 vCPU, about half of the creations needing a second attempt on the kubeadm signature.
+- **Not confirmed.** The order of the names `get clusters` prints (the recorded lists hold two names), the size of the kubeconfig a creation writes
+  (the contract judges it by size, the recording does not hold it), the real wait behind the `✓ Waiting` step line and the `Ready after` line (the
+  recorded text holds both, their durations are fixed), and H5, that a deletion on Podman leaves the volumes of the engine as they were (asserted on
+  Docker only; on Podman the difference is logged and the contract goes on to `delete-unknown`, `volumesLeftBehind`).
 - **Limits.** The rule judges words, not meaning: a role added to the list is a decision of a reviewer. The retry hides a cure, not a cause: a
   creation that needs its second attempt says so in the log of the run and nowhere else. The node sentinel proves the cleanup stays within the run
   for the clusters the tool lists, not for a container that has the labels and was not listed. `contract.sh` is a script: its text is tested, its
@@ -2329,9 +2362,9 @@ sentinel row of `ps-health` depends on the test VM, not on the run.
 **The cluster tool is a third tool of the format** (OC-68, DEVDESK-886, D204): `kind` is a value of `Tool` next to `docker` and `podman`, a file of
 its own says which engine it ran on (`# provider:`) and what it read on its standard input (`# stdin:`, `--- stdin`), and the recorder that writes
 it is `cluster-contract:record`. Everything below is true of both families unless it says otherwise; the **cluster tool section** at the end
-of the format bullets lists what differs. No fixture of the cluster tool is recorded yet: the format, the selection, the redaction and the
-import are tested on the four synthetic files `testdata/synthetic/create-one-node--kind-<0.33.0|0.32.0>-<docker|podman>-<version>-<mode>.cli`
-(`recorded-by: synthetic`).
+of the format bullets lists what differs. Its fixtures are versioned (campaign `cluster-tool`, 36 files: kind 0.33.0 on Docker 29.10.1 and Podman 6.2.1, kind 0.32.0 on Docker 28.5.2 and Podman 5.8.11, nine scenarios each, recorded 2026-12-04, `minClusterFixtures = 36`); the format, the selection, the redaction and the
+import are also tested on the four synthetic files `testdata/synthetic/create-one-node--kind-<0.33.0|0.32.0>-<docker|podman>-<version>-<mode>.cli`
+(`recorded-by: synthetic`). `internal/kind/recorded_replay_test.go` replays the recorded ones through the backend (see "The cluster tool contract", Replay).
 
 - **File.** One exchange per file, `<campaign>/<scenario>--<tool>-<version>-<mode>.cli`, for example
   `rm-running--podman-6.2.1-rootless.cli`; `Parse` checks that the name agrees with the headers. Headers
@@ -2517,7 +2550,7 @@ import are tested on the four synthetic files `testdata/synthetic/create-one-nod
   not normalized (decision of OC-08) unless the scenario declares it (`Fixed...` below). `Redact(Redact(x)) == Redact(x)`.
 - **`UnknownEngineIDs`** (OC-09a3, security finding B2, `unknownid.go`). `Redact` leaves a 64-hex word it was not told about alone (it may
   be a public digest), so the recorder asks `UnknownEngineIDs(redacted, redaction)` and ends the recording under the rule
-  `unknown-engine-id` (`RuleUnknownEngineID`, naming the count, never the id) when a whole word of exactly 64 hexadecimal characters
+  `unknown-engine-id` (`RuleUnknownEngineID`, naming the count and the place of each word, `LocateUnknownEngineIDs`, never the id) when a whole word of exactly 64 hexadecimal characters
   is neither the placeholder of a role of `Redaction.IDs` nor in `Redaction.Public` (the ids a contract declares public: an image id;
   the digest of the pinned image, `DEVDESK_ENGINE_CONTRACT_IMAGE`, is added by `Session.Record`). It is not one of the rules of
   `CheckLeaksAs`, which cannot tell a digest from the id of a stranger's container. Chosen over a replacement by a placeholder
@@ -2554,14 +2587,21 @@ import are tested on the four synthetic files `testdata/synthetic/create-one-nod
   day passes with `Tolerating(Durations, Timestamps)`, which the contract passes to `exchangeListing`; that comparer still sees a state, a health
   marker and a name. **The sentinel row of the `ps` is accepted:** its id and name are already redacted to the role `sentinel`, so the fixture of
   `containers/ps-health` depends on the lab (a container with no label next to the one of the run), not on the run.
-- **Two more fixed values for the cluster tool** (OC-68, `normalize.go`). The output of a creation holds a line the tool picks at random
-  and durations that move at every run, so a second recording would write another file. `Redaction.FixedClosingLine` replaces the line
+- **Three more fixed values for the cluster tool** (OC-68, `normalize.go`). The output of a creation holds a line the tool picks at random,
+  durations that move at every run and, when a node fails to start, the `run` command the tool prints with a host port it picks for the API
+  server at every run, so a second recording would write another file. `Redaction.FixedClosingLine` replaces the line
   that follows the blank line after the `kubectl cluster-info ...` line (the first occurrence only; no such line, nothing changes) by
   `<closing line>`; `Redaction.FixedGoDurations` replaces every duration written the way Go prints it (`5m0s`, `23s`, `1.5s`, `250ms`,
   `µs`) by `0s`, **as a whole word only**: a number glued to letters, to a `.`, `-`, `/` or `:` before it or to a word after it (`v1.5s`, `10.0.0.5s`,
   `node-2h`, `/2h`, `tag:2h`, `5mm`) is not a duration. Both work on stdout and stderr, **never on the argv** (the `5m0s` of `--wait` is part of the request) **or the
   stdin**, are off by default, and name the categories `closing-line` and `go-durations` in the `redacted` header, sorted with the
-  others (`closing-line, go-durations, home, run`). The idempotence of `Redact` holds.
+  others (`closing-line, go-durations, home, run`). `Redaction.FixedAPIPort` (`api-port`) replaces the host port of
+  `--publish=<address>:<port>:6443/<protocol>` (IPv4 or bracketed IPv6 address, the protocol in the case the engine prints, `TCP` on Docker and
+  `tcp` on Podman) by `0`, in stdout and stderr only, and **only the LAST `--publish=` of a line, when it is that form** (the tool gives the API server's publish last in the command it prints): a port the profile asks for (`--publish=127.0.0.1:18081:30081/TCP`
+  in `create-port-taken`) is part of what the contract proves and stays, as does a publish of the profile whose container port is 6443 (it comes before the API server's), a `6443` with no address in front of it, and any host port the standard input asks for (`hostPort:`), should a command be cut before the API server's publish (`TestRecordedCreationsAreStableUnderTheClusterSwitches` redacts the 12 recorded creations again and finds them unchanged). The recorder and the
+  verify redact with the same `Redaction`, so a creation printed on another day reads the same. The address the engine gives the node on its own
+  network (`172.18.0.2` in Docker 28's refusal) is not fixed: it follows the networks of the machine (limit, to confirm on the next recording).
+  The idempotence of `Redact` holds.
 - **`volumes/prune-unused` records what each engine does (OC-09b2).** The volume prune differs by engine and version, and the fixture is the truth of each
   configuration: podman 5.8.11 removes the unused named volume and reports it on stdout, podman 6.2.1 reports nothing and keeps it (empty stdout), docker 28 and
   29 keep it (`Total reclaimed space: 0B`). The contract requires only that the report and the state agree (`volumePruneAgrees`).

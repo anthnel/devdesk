@@ -5,7 +5,9 @@
 // A fixture is the tool (docker, podman or kind), its version, its mode (rootful
 // or rootless), the argv without the binary name, and the exit code, stdout and
 // stderr. A fixture of the cluster tool (kind) also names the engine it ran on
-// and may carry what it read on its standard input. Parse reads a file and
+// and may carry what it read on its standard input; what the tool picks at
+// random for a creation (the closing line, the API server's host port) and its
+// Go durations are fixed by Redaction switches. Parse reads a file and
 // Format writes it back: for any file Parse accepts, Format(Parse(b)) == b, so
 // there is exactly one way to write a fixture. Replay answers an argv from a
 // selection of fixtures and remembers what it answered.

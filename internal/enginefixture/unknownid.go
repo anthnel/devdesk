@@ -1,6 +1,10 @@
 package enginefixture
 
-import "strings"
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
 
 // RuleUnknownEngineID is the name of the rule UnknownEngineIDs stands for. It is not
 // one of CheckLeaksAs: a 64-hex word is a public digest in one fixture and the id of
@@ -27,39 +31,44 @@ const idLength = 64
 // word, a sha512, is not an engine id), and a 64-hex word that is not an id of the
 // engine (a hash a container prints) is reported as well: declare it in r.Public.
 func UnknownEngineIDs(redacted Exchange, r Redaction) int {
-	known := knownIDWords(r)
-	count := func(text string) int {
-		n := 0
-		for _, word := range hexWords(text) {
-			// A word of 12 is an id only for a scenario that declared it accepts unknown ids.
-			if (len(word) == idLength || len(word) == shortIDLen && r.Anonymous > 0) && !known[strings.ToLower(word)] {
-				n++
-			}
-		}
-		return n
-	}
-	total := count(string(redacted.Stdin)) + count(string(redacted.Stdout)) + count(string(redacted.Stderr))
-	for _, word := range redacted.Argv {
-		total += count(word)
-	}
-	return total
+	return len(LocateUnknownEngineIDs(redacted, r))
 }
 
-// hexWords lists the maximal runs of hexadecimal digits of text.
-func hexWords(text string) []string {
-	var words []string
-	start := -1
-	for i := 0; i <= len(text); i++ {
-		if i < len(text) && isHexDigit(text[i]) {
-			if start < 0 {
-				start = i
+// UnknownID is the place of a word UnknownEngineIDs counts: the stream it is in ("argv[<i>]", "stdin",
+// "stdout" or "stderr"), its line and its column in that stream (both from 1, the column in bytes) and its
+// length. It never holds the word: it is what a refusal may say, since the word itself must not be shown.
+type UnknownID struct {
+	Stream       string
+	Line, Column int
+	Length       int
+}
+
+// String is the place in words, with no part of the word.
+func (u UnknownID) String() string {
+	return fmt.Sprintf("%s, line %d, column %d, %d characters", u.Stream, u.Line, u.Column, u.Length)
+}
+
+// LocateUnknownEngineIDs lists, in the order of the exchange (each word of the argv, then the stdin, stdout and
+// stderr), the places of the words it counts. Its length is the count.
+func LocateUnknownEngineIDs(redacted Exchange, r Redaction) []UnknownID {
+	known := knownIDWords(r)
+	var found []UnknownID
+	scan := func(stream, text string) {
+		for _, sp := range hexSpans([]byte(text)) {
+			size := sp.end - sp.start
+			// A word of 12 is an id only for a scenario that declared it accepts unknown ids.
+			if (size != idLength && (size != shortIDLen || r.Anonymous == 0)) || known[strings.ToLower(text[sp.start:sp.end])] {
+				continue
 			}
-			continue
-		}
-		if start >= 0 {
-			words = append(words, text[start:i])
-			start = -1
+			line := strings.Count(text[:sp.start], "\n") + 1
+			found = append(found, UnknownID{Stream: stream, Line: line, Column: sp.start - strings.LastIndex(text[:sp.start], "\n"), Length: size})
 		}
 	}
-	return words
+	for i, word := range redacted.Argv {
+		scan("argv["+strconv.Itoa(i)+"]", word)
+	}
+	scan("stdin", string(redacted.Stdin))
+	scan("stdout", string(redacted.Stdout))
+	scan("stderr", string(redacted.Stderr))
+	return found
 }

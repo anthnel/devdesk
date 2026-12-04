@@ -79,10 +79,9 @@ func (s *Session) RecordCluster(t testing.TB, toolVersion, campaign, scenario, t
 }
 
 // ClusterRequireFixtures says whether VerifyCluster fails when the cluster tool has no recorded fixture at all
-// for the configuration it runs on. It is false while no fixture of the cluster tool is versioned (the first
-// recording is a run in the test VMs, by hand), and TestClusterRequireFixturesFollowsTheVersionedFixtures fails
-// when the first one is versioned and this stays false. Until then the contracts log that nothing was compared.
-const ClusterRequireFixtures = false
+// for the configuration it runs on. It is true since the fixtures of the cluster tool are versioned (OC-68), and
+// TestClusterRequireFixturesFollowsTheVersionedFixtures fails when it is false with fixtures in the tree, or true with none.
+const ClusterRequireFixtures = true
 
 // VerifyCluster is Verify for an exchange of the cluster tool run on s.Engine: it loads the campaign and
 // compares the scenario with the fixture of the configuration (the tool, its version, the provider, its
@@ -98,7 +97,7 @@ func (s *Session) VerifyCluster(t testing.TB, toolVersion, campaign, scenario st
 
 // VerifyClusterAgainst is VerifyCluster over the fixtures it was given. A configuration with fixtures but
 // none for the scenario is a failure (the scenario was renamed or misspelled); a configuration with none at
-// all is logged, nothing is compared, until ClusterRequireFixtures is true. The argv,
+// all is a failure while ClusterRequireFixtures is true (it logs that nothing was compared when it is false). The argv,
 // the exit code, the stdin and the streams are compared, the last two through cmp when there is one.
 func (s *Session) VerifyClusterAgainst(t testing.TB, fixtures []enginefixture.Fixture, toolVersion, scenario string, ex enginefixture.Exchange, r enginefixture.Redaction, cmp Comparer) {
 	t.Helper()
