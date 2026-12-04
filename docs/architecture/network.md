@@ -411,6 +411,59 @@ Two things about the engine are worth knowing before changing this code:
     `unverified` and the reason `DevDesk could not check where this path leads, so
     it may expose this host.`, unless it is sensitive anyway. A missing path, a file
     read as a directory and a loop of links are not flagged for that.
+  - **On Windows (OC-87g, DEVDESK-986).** `hostGOOS` (not `runtime.GOOS`) selects the
+    rules of `internal/docker/launch_mounts_windows_rules.go`, pure and run on every
+    platform by their tests, with the same categories and the same fixed sentences. The
+    host is read once (`readWindowsFacts`: the profile of the user and the system directory,
+    read from the system by the seams `profileDirectory` and `windowsDirectory`, which the
+    Windows layer sets to the token's profile directory and `GetSystemWindowsDirectory`, an
+    environment variable being only the fallback; a fact that is not a drive path is not
+    used; and the working directory) and a drive path is read by the seam
+    `resolveWindowsPath`, whose production value is the thin layer
+    `launch_mounts_resolve_windows.go` (`//go:build windows`: on a network drive
+    (`GetDriveType == DRIVE_REMOTE`) nothing is opened, the path is `Remote`, since a
+    disconnected share would block the form; else an open with `FILE_READ_ATTRIBUTES` alone,
+    no data right, then `GetFinalPathNameByHandle`, which resolves links, junctions, 8.3
+    names and the case of the disk. A failure of the open with "not found" is `Missing`: the
+    path is resolved from its deepest ancestor that exists; a failure of the final-path call
+    or any other failure is `Unreadable`, never `Missing`). **The sensitive places are
+    resolved too** (`newWindowsHost`, through the same seam): the profile, its `.ssh` and
+    `.devdesk` and the system directory are each kept as normalized and as resolved, and a
+    source is compared against both forms, as `withResolved` does on POSIX (a profile that is
+    a junction to `D:\profiles\x`, a `USERPROFILE` spelled as an 8.3 name, a `.ssh` that is a
+    link). A `-v` entry is split
+    by `windowsHostSource` (the colon of the drive letter is not the separator), a `--mount`
+    source follows `isWindowsHostPath` and `type=npipe` binds its source too; a bind
+    source of a `--mount` that is not a path the rules read (`C:Users\dd`, `C:`, `data\x`) is
+    `unverified`, never dropped as a volume name. A path is
+    normalized (`normalizeWindowsPath`: `/` read as `\`, the drive in capitals, `.` and
+    `..` applied, the trailing dots and spaces of a component dropped; a component made of
+    dots and spaces only, a colon in a component (a stream such as `::$INDEX_ALLOCATION`),
+    a control character and `< > " | * ?` are not read: `unverified`) and compared without regard to case, by whole
+    components, both as written and as resolved (`classifyWindowsMount`): the root of a
+    drive is `root` (with `EngineSocket` false: a named pipe is not under a drive, so no
+    named choice), `%SystemRoot%` and what is under it `system-config`, the profile and
+    its ancestors (`C:\Users`) `home`, `.ssh` and `.devdesk` their own, and any named pipe
+    (`\\.\pipe\...` or `//./pipe/...`, any name) and the POSIX paths of the engines
+    `engine-socket` (`\var\run\docker.sock` as `/var/run/docker.sock`). A sensitive reading wins over `unverified`; `unverified` is the answer
+    for `\\?\`, UNC and device paths, the `/c/...` form and any other POSIX path (not
+    measured), a network drive, a component that cannot be read, a resolved path that is a
+    UNC or a volume GUID, and **a drive path whose reading gave nothing though it was not
+    found missing**: never "safe" without a resolution (criterion 2), so with no reading
+    layer a drive path is `unverified` unless it is sensitive by what is written, and **so is
+    every drive path when the profile or the system directory is not known** (the root of a
+    drive and the pipes are still read). A leading
+    `~` is expanded with the profile and a relative source with the working directory;
+    when the fact is missing the source is `unverified`. A `type=glob` with a wildcard
+    is read by the directory of its literal prefix (not a drive root) and is `unverified`
+    otherwise. **Limits, none run on a Windows machine:** the resolving layer was only
+    cross-compiled and vetted; the dangling link and the time of check are as on Linux;
+    a directory made case-sensitive (WSL) is read without regard to case, on the cautious
+    side for an ancestor; the engine's own rules for `\\?\` and UNC (refused after the
+    tool starts, measurement of 2026-12-02) are not what classifies them here.
+    `HostPathSensitivity` follows the same rules, so a profile mount on Windows is
+    classified, and the old fixed sentence for every Windows path is gone. Windows is not
+    declared in the platforms of the cluster backend.
   - **What is a bind source.** `-v`: the part before the first `:`; `--mount`: the
     `source`/`src` of a value whose `type` is `bind` or Podman's `glob` (any order
     of keys; `target`, `dst`, `destination` are the container's and never read).
@@ -480,9 +533,8 @@ Two things about the engine are worth knowing before changing this code:
     a path. Typing a sensitive path is not an error of the form (Rule 140).
   - **Limits (not done, known).** **Time of check, time of use**: DevDesk resolves
     the path when the form is submitted and the engine resolves it again when it
-    starts the container, so a link changed in between is not seen. Windows has no
-    guard: `SensitiveMounts` returns nil there (the paths and the engine's named
-    pipe differ). macOS reads the Linux layout, so Docker Desktop's VM-side paths
+    starts the container, so a link changed in between is not seen. Windows is read by its own
+    rules, above, never run on a Windows machine. macOS reads the Linux layout, so Docker Desktop's VM-side paths
     are not known, and its file system is case-insensitive by default, so `~/.SSH`
     is not seen as `~/.ssh`. Not seen: a `--mount` value in CSV quotes, a mount
     made by `--volumes-from`, a device (`--device`), a compose file, and a path the
@@ -1069,20 +1121,22 @@ makes the guard exact. `kindArgvMustSee` (`delete cluster` and, since OC-59b3a, 
 an option at run time are not seen; only `internal/kind` is read (an argv for the tool elsewhere is G2's and G3's); `_test.go` files are not read;
 words are read, not the program, so a `[]string{"get", "kubeconfig"}` that is not an argv of the tool would be reported too. See `docs/architecture/clusters.md`.
 
-**Guard N-W1, no handle of the Windows file layer holds a right to data (OC-87c, DEVDESK-983, D194).** DevDesk never reads the dedicated kubeconfig, and
-the layer that judges it by access list asks for attributes and the security descriptor, DELETE to remove, and nothing else.
+**Guard N-W1, no handle of the Windows file layer holds a right to data (OC-87c, DEVDESK-983, D194; scope extended by OC-87g, DEVDESK-986).** DevDesk never reads the dedicated kubeconfig, and
+the layer that judges it by access list asks for attributes and the security descriptor, DELETE to remove, and nothing else. Since OC-87g the scope is a list, `windowsAccessScopes` (`internal/kind` and `internal/docker`, each
+read against its own constants): the second Windows reading, the final path of a bind source (`bindFinalPath` in `internal/docker/launch_mounts_resolve_windows.go`, a second `rawOpeners` entry, Sites 1), opens with
+`FILE_READ_ATTRIBUTES` (`attributesOnly`, 0x80) alone, and `bindFinalPath` is the third access-taking function of the guard (the name differs from `internal/kind`'s `finalPath` on purpose: takers are read by name across scopes).
 `internal/engineguard/windows_access_guard_test.go` (`TestNoHandleOfTheWindowsLayerCarriesADataRight`, reusing `importName` and `funcLabel`) reads the non-test `.go` files of
-`internal/kind` with `go/parser`, whatever their build constraint (so the Linux CI sees `kubeconfig_windows.go`), and fails, with file, line and function, on: a raw open of the file
-system (`windows.CreateFile`, `CreateFile2`, `NtCreateFile`, `NtOpenFile`, `ReOpenFile`, and the same under `syscall`) outside `rawOpeners` (one permanent entry, `openObject`, Sites exact, a reason; an entry whose
-code is gone, whose count differs or without a reason fails) or whose access argument is not the access parameter of an access-taking function (`openObject`, `openDedicated`); a call of
+the scopes with `go/parser`, whatever their build constraint (so the Linux CI sees `kubeconfig_windows.go` and `launch_mounts_resolve_windows.go`), and fails, with file, line and function, on: a raw open of the file
+system (`windows.CreateFile`, `CreateFile2`, `NtCreateFile`, `NtOpenFile`, `ReOpenFile`, and the same under `syscall`) outside `rawOpeners` (two permanent entries, `openObject` and `bindFinalPath`, Sites exact, a reason; an entry whose
+code is gone, whose count differs or without a reason fails) or whose access argument is not the access parameter of an access-taking function (`openObject`, `openDedicated`, `bindFinalPath`); a call of
 an access-taking function whose mask does not fold, through the constants of the package and `| & &^ + <<`, to a value inside READ_CONTROL, FILE_READ_ATTRIBUTES, WRITE_DAC, DELETE and SYNCHRONIZE
 (a mask it cannot fold, such as `windows.GENERIC_READ` or a variable, fails: it is a whitelist, so GENERIC_*, MAXIMUM_ALLOWED, FILE_READ_DATA, FILE_LIST_DIRECTORY, FILE_WRITE_DATA, FILE_APPEND_DATA,
 FILE_EXECUTE and FILE_WRITE_ATTRIBUTES are refused by being outside it); and, in a file of the Windows layer, `os.Open`, `OpenFile`, `Create`, `ReadFile`, `WriteFile`, `CreateTemp`, `NewFile`,
 `windows.` and `syscall.` `Open`, `ReadFile`, `WriteFile`, `Syscall`, `Syscall6`, `Syscall9`, `Syscall12`, `Syscall15`, `SyscallN`, the library loaders (`NewLazyDLL`, `NewLazySystemDLL`,
 `LoadDLL`, `MustLoadDLL`, `LoadLibrary`) and `NewProc` on any receiver. The Windows layer is a file that builds on Windows alone: its `//go:build` line is true for GOOS=windows and false for every other GOOS
 (`windows && amd64` counts, `!unix` does not), or its name ends in `_windows.go`. `TestTheDeclaredAccessWordsAreWithinTheGuardsList` ties `handleRightsAllowed` and the four `access*` words to the guard's own list, and
-`TestWindowsAccessGuardSeesTheRealSites` fails when the detector goes blind (one raw open and at least four folded callers in the real tree). The run-time half is `handleAccessIsSafe`,
-which `openObject` calls before `CreateFile`. Limits: a call through a function value or a method value (`proc.Call` is not seen, but a `Proc` cannot be had without `NewProc` or a loader, both refused), a `// +build` line, an opener written in another package, a constant of another package or
+`TestWindowsAccessGuardSeesTheRealSites` fails when the detector goes blind (two raw opens and at least five folded callers in the real tree). The run-time half is `handleAccessIsSafe`,
+which `openObject` calls before `CreateFile`. Limits: a call through a function value or a method value (`proc.Call` is not seen, but a `Proc` cannot be had without `NewProc` or a loader, both refused), a `// +build` line, an opener written in a package that is not a scope, a constant of another package or
 one computed by a function (refused as unfoldable) and the share mode and flags (`TestOpenFlagsAndShareModes`) are not covered. See `docs/architecture/clusters.md` ("The dedicated kubeconfig on Windows").
 
 **Guard F and P, destroy what was previewed (OC-22, DEVDESK-820, requirements S2 and C2).** What `P` and `D` destroy is exactly what
