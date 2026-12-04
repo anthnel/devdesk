@@ -32,7 +32,7 @@ func clustersHelpCheck(t *testing.T) testutil.HelpCheck {
 		}
 	}
 	return testutil.HelpCheck{
-		States: append(append(append(deleteConfirmationHelpStates(), copyChoiceHelpState()), powerChoiceHelpStates()...), []testutil.HelpState{
+		States: append(append(append(append(deleteConfirmationHelpStates(), copyChoiceHelpState()), windowsChoiceHelpStates()...), powerChoiceHelpStates()...), []testutil.HelpState{
 			// The cursor is on the second row: up and down both move it.
 			state("the clusters, cursor on the second row", func(t *testing.T) Model {
 				m, _ := press(t, loaded(t, threeClusters()...), "down")
@@ -58,6 +58,8 @@ func clustersHelpCheck(t *testing.T) testutil.HelpCheck {
 			"Deleting a cluster": {"Deleting a cluster", "Clusters"},
 			// OC-67: the choice of Y holds the keyboard, so the keys its section names are tried in it.
 			"Using a cluster with kubectl": {choiceHelpStateName, "Clusters"},
+			// OC-87e: the choice of a shell and the choice of a line for a Windows shell hold the keyboard too.
+			"Pasting the line": {shellChoiceHelpStateName, choiceHelpStateName, "Clusters"},
 			// OC-70: the choice of K holds the keyboard too; K itself is tried in the list.
 			"Stopping and starting a cluster": {powerChoiceHelpStateName, "Clusters"},
 		},
@@ -80,6 +82,34 @@ func copyChoiceHelpState() testutil.HelpState {
 		},
 		Render:    func(m tea.Model) string { return screenOf(m.(Model)) },
 		Shortcuts: func(m tea.Model) shortcut.Shortcuts { return m.(Model).GetShortcuts() },
+	}
+}
+
+// shellChoiceHelpStateName is the state of the help check in which the choice of a shell is open.
+const shellChoiceHelpStateName = "the choice of a shell"
+
+// windowsChoiceHelpStates are the states the keys of the section "Pasting the line" are tried in (OC-87e): the
+// choice of a shell, which a parent that is no shell opens, and the usual choice for PowerShell. enter, esc and
+// the arrows act in both; a letter does nothing.
+func windowsChoiceHelpStates() []testutil.HelpState {
+	state := func(name string, scopes []string, parent shellKind, keys ...string) testutil.HelpState {
+		return testutil.HelpState{
+			Name: name, Scopes: scopes, ExplicitOnly: true,
+			Fresh: func(t *testing.T) tea.Model {
+				useWindows(t, parent)
+				m, _ := listedWithKubeconfigs(t, "dev")
+				for _, key := range keys {
+					m, _ = press(t, m, key)
+				}
+				return m
+			},
+			Render:    func(m tea.Model) string { return screenOf(m.(Model)) },
+			Shortcuts: func(m tea.Model) shortcut.Shortcuts { return m.(Model).GetShortcuts() },
+		}
+	}
+	return []testutil.HelpState{
+		state(shellChoiceHelpStateName, []string{shellChoiceHelpStateName}, shellUnknown, "Y"),
+		state("the choice of Y, for PowerShell", []string{choiceHelpStateName}, shellPowerShell, "Y"),
 	}
 }
 

@@ -72,7 +72,7 @@ func nodesHelpCheck(t *testing.T) testutil.HelpCheck {
 		}
 	}
 	return testutil.HelpCheck{
-		States: append(append(deleteConfirmationHelpStates(), copyChoiceHelpState()), []testutil.HelpState{
+		States: append(append(append(deleteConfirmationHelpStates(), copyChoiceHelpState()), windowsChoiceHelpStates()...), []testutil.HelpState{
 			state("the nodes, cursor on the second node", func(t *testing.T) Model {
 				m, _ := press(t, openedDev(t), "down")
 				return m
@@ -84,6 +84,7 @@ func nodesHelpCheck(t *testing.T) testutil.HelpCheck {
 		SectionScopes: map[string][]string{
 			"Deleting a cluster":           {"Deleting a cluster", "Clusters"},
 			"Using a cluster with kubectl": {choiceHelpStateName, "Clusters"},
+			"Pasting the line":             {shellChoiceHelpStateName, choiceHelpStateName, "Clusters"},
 		},
 		Exempt: map[string]string{keymap.CommandMode: "the router opens the command palette from every view"},
 	}
