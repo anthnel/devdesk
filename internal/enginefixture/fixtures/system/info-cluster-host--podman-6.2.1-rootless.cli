@@ -1,0 +1,17 @@
+# tool: podman
+# version: 6.2.1
+# mode: rootless
+# recorded: 2026-12-04
+# scenario: info reads the host facts the cluster controls need
+# redacted: none
+# recorded-by: engine-contract:record
+# argv: ["info","--format","{{.Host.CPUs}}\t{{.Host.MemTotal}}\t{{.Host.Security.Rootless}}\t{{.Host.CgroupsVersion}}\t{{.Host.CgroupControllers}}"]
+# exit: 0
+# stdout: 49 bytes, text
+# stderr: 0 bytes, text
+
+--- stdout
+2	3027988480	true	v2	[cpuset cpu io memory pids]
+
+--- stderr
+

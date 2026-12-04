@@ -170,21 +170,18 @@ const psProjectLabel = "com.docker.compose.project"
 
 // psProjectField is the eighth and last field of the `ps` template: the Compose project label
 // through `json`, so a value holding a tab or a newline cannot add a field or a row. Docker reads a
-// label with .Label; podman's `ps` template documents no such function, so podman reads the
-// .Labels map (an absent key gives an empty string). Neither was measured for podman (DEVDESK-962).
+// label with .Label, and so does podman: `{{.Label "<key>"}}` answers the same on Docker 29.10.1 and
+// 28.5.2 and Podman 6.2.1 and 5.8.11 (the value, or an empty string for an absent key, never an
+// error). The .Labels map is not read: Podman 6.2.1 prints it as a string, and indexing it fails
+// (D203 in docs/backlog.md).
 const psProjectField = "\t{{json (.Label \"" + psProjectLabel + "\")}}"
-
-// podmanPSProjectField is psProjectField for podman: the key of the .Labels map.
-const podmanPSProjectField = "\t{{json (index .Labels \"" + psProjectLabel + "\")}}"
 
 // PSWithoutProject returns the template of the container list without the Compose project field,
 // and whether there is a field to drop. It is the template docker.ListContainers falls back to
-// when an engine refuses the project field, which was never measured on podman (OC-51).
+// when an engine refuses the project field (OC-51).
 func (t Templates) PSWithoutProject() (string, bool) {
-	for _, field := range []string{psProjectField, podmanPSProjectField} {
-		if base, found := strings.CutSuffix(t.PS, field); found {
-			return base, true
-		}
+	if base, found := strings.CutSuffix(t.PS, psProjectField); found {
+		return base, true
 	}
 	return t.PS, false
 }
@@ -210,21 +207,18 @@ func ValidLabelKey(key string) bool {
 	return len(key) <= maxLabelKeyBytes && labelKeyPattern.MatchString(key)
 }
 
-// PSWithNodeLabel is PS (eight fields) plus a ninth: the value of the label key through json, in
-// the form of the engine, read from the project field PS ends with (docker .Label, podman the
-// .Labels map). It returns ("", false) for a key ValidLabelKey refuses and for a PS that ends
-// with neither form: a template is never extended by guesswork.
+// PSWithNodeLabel is PS (eight fields) plus a ninth: the value of the label key through json
+// (.Label, on both engines, D203), read from the project field PS ends with. It returns
+// ("", false) for a key ValidLabelKey refuses and for a PS that does not end with that field: a
+// template is never extended by guesswork.
 func (t Templates) PSWithNodeLabel(key string) (string, bool) {
 	if !ValidLabelKey(key) {
 		return "", false
 	}
-	switch {
-	case strings.HasSuffix(t.PS, psProjectField):
-		return t.PS + "\t{{json (.Label \"" + key + "\")}}", true
-	case strings.HasSuffix(t.PS, podmanPSProjectField):
-		return t.PS + "\t{{json (index .Labels \"" + key + "\")}}", true
+	if !strings.HasSuffix(t.PS, psProjectField) {
+		return "", false
 	}
-	return "", false
+	return t.PS + "\t{{json (.Label \"" + key + "\")}}", true
 }
 
 // volumeLSDateField is the fourth column podman's VolumeLS adds.
@@ -259,9 +253,7 @@ func (t Templates) VolumeLSWithoutDate() (string, bool) {
 //   - SystemDF: podman's template-formatted row exposes Total, not the
 //     TotalCount its own `--format json` uses for the same count.
 //
-// PS reads the Compose project through the .Labels map instead of docker's .Label function
-// (OC-51); not measured, docker.ListContainers asks again without it (PSWithoutProject) when
-// podman refuses it.
+// PS is docker's: the Compose project is read with .Label on both engines.
 //
 // VolumeLS adds the creation date podman documents as .CreatedAt; it was not measured
 // (DEVDESK-962, DEVDESK-963). Docker's template stays as it was: it has no such placeholder.
@@ -281,7 +273,6 @@ var podmanTemplates = func() Templates {
 	t.NetworkLS = "{{.ID}}\t{{.Name}}\t{{.Driver}}\t\t{{.Created}}"
 	t.SystemDF = "{{.Type}}\t{{.Total}}\t{{.Size}}\t{{.Reclaimable}}"
 	t.VolumeLS = dockerTemplates.VolumeLS + volumeLSDateField
-	t.PS = strings.TrimSuffix(dockerTemplates.PS, psProjectField) + podmanPSProjectField
 	return t
 }()
 

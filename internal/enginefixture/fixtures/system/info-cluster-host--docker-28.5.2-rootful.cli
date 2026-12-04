@@ -1,0 +1,17 @@
+# tool: docker
+# version: 28.5.2
+# mode: rootful
+# recorded: 2026-12-04
+# scenario: info reads the host facts the cluster controls need
+# redacted: none
+# recorded-by: engine-contract:record
+# argv: ["info","--format","{{.NCPU}}\t{{.MemTotal}}"]
+# exit: 0
+# stdout: 13 bytes, text
+# stderr: 0 bytes, text
+
+--- stdout
+2	3027992576
+
+--- stderr
+

@@ -1,0 +1,19 @@
+# tool: docker
+# version: 29.10.1
+# mode: rootful
+# recorded: 2026-12-04
+# scenario: ps reads the node label of a container as a ninth field
+# redacted: durations, ids, run, timestamps
+# recorded-by: engine-contract:record
+# argv: ["ps","--all","--format","{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}\t{{.CreatedAt}}\t{{.Ports}}\t{{json (.Label \"com.docker.compose.project\")}}\t{{json (.Label \"ddc.x-node.cluster\")}}"]
+# exit: 0
+# stdout: 308 bytes, text
+# stderr: 0 bytes, text
+
+--- stdout
+1ab1c6c20dea	ddc-fixture-run-p1	alpine	running	Up 5 seconds	2026-01-01 00:00:00 +0000 UTC		""	""
+6560f07166bd	ddc-fixture-run-n1	alpine	running	Up 5 seconds	2026-01-01 00:00:00 +0000 UTC		""	"ddc-cluster"
+3a84144b327a	ddc-sentinel-fixture-run	alpine	running	Up 5 seconds	2026-01-01 00:00:00 +0000 UTC		""	""
+
+--- stderr
+

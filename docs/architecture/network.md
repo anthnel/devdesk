@@ -1034,7 +1034,7 @@ the confirmation showed, one identifier at a time, never forced, and never a vol
   (`TestNoRemovingFunctionTakesAForceFlag`), and `PruneContainers`, `PruneImages` and `PruneVolumes` no longer exist. The contracts that
   remove a running container of their own run, or exercise the prune window of `expectPrune`, build `rm -f` and `<kind> prune -f` in test code
   (`forceRemoveContainerForTest`, `forceRemoveImageForTest`, `pruneKindForTest`, `internal/docker/removal_helpers_test.go`), which no guard scans;
-  the argv rule of the contract (`contractArgvRule`) and the versioned fixtures (`volumes/prune-unused`, 40 files) are unchanged.
+  the argv rule of the contract (`contractArgvRule`) and the versioned fixtures (`volumes/prune-unused`) are unchanged.
 - *The batch and its report*: `RemoveContainers`, `RemoveImages` and `RemoveVolumes` (`internal/docker/removal.go`) run one bare argv per target,
   in order (`rm <id>`, `rmi <id>`, `volume rm <name>`), refuse a malformed target without building anything (`ReasonOther`, the error wraps the
   `ErrInvalid...` sentinel) and go on with the next after any refusal, never retrying with a force option. They return a `RemovalReport`, one
@@ -1078,7 +1078,7 @@ the confirmation showed, one identifier at a time, never forced, and never a vol
   `components.RemovalPreview`: `Remove these N <what>?`, the first 8 names, `and K more (not shown)`, then `These N will be removed, including the K not shown.`, or `Exactly the items listed above will be
   removed.` when nothing is hidden) never says "all", and draws names through `components.Printable` (escape sequences stripped, control, format and
   line-separator characters shown as `?`); the log lines of a removal quote the targets and the engine's text with `%q`. Its outcome sentence is OC-27 (above).
-  **Volumes (OC-28, DEVDESK-826).** The confirmation of `P` on Volumes is `components.RemovalPreviewWarning("unused volumes", labels, volumeDataWarning)`: `RemovalPreview` plus one line of its own, `Their data cannot be recovered.`, between the names (and `and K more (not shown)`) and the closing statement, for every volume list, anonymous volume or not (a removed volume takes its data). An anonymous volume (`anonymousVolume`: exactly 64 lowercase hexadecimal digits, the name an engine gives it) is drawn `<first 12 digits>… (anonymous)` (`volumePreviewLabel`, `oci_resources/volume_preview.go`), because 64 digits plus the mark overflow an 80-column modal; the label is the display only: `m.pruneTargets`, the frozen list `volume rm` receives, keeps the full names. The list is the same on docker 29.10.1 and 28.5.2 and podman 6.2.1 and 5.8.11 (read from the `volumes/ls` fixtures, `volume_prune_configs_test.go`); `volume prune` is never run. Since OC-45 each listed volume also carries its size when known, and `About <sum> in total (sizes as last read).` follows the warning when all sizes are known; the bilan adds ` (about <size>)`, not `up to`, because the sizes are read at `Init` and `ctrl+r`, not when `P` opens (see OC-45). Proposed wording (plan DEVDESK-824, Q4), to be confirmed. Limit: a volume is marked anonymous by its name (64 lowercase hex), a heuristic and not knowledge of the engine: a volume a user named with 64 hex characters is marked too; only the display is shortened, the removal always goes by the full name.
+  **Volumes (OC-28, DEVDESK-826).** The confirmation of `P` on Volumes is `components.RemovalPreviewWarning("unused volumes", labels, volumeDataWarning)`: `RemovalPreview` plus one line of its own, `Their data cannot be recovered.`, between the names (and `and K more (not shown)`) and the closing statement, for every volume list, anonymous volume or not (a removed volume takes its data). An anonymous volume (`anonymousVolume`: exactly 64 lowercase hexadecimal digits, the name an engine gives it) is drawn `<first 12 digits>… (anonymous)` (`volumePreviewLabel`, `oci_resources/volume_preview.go`), because 64 digits plus the mark overflow an 80-column modal; the label is the display only: `m.pruneTargets`, the frozen list `volume rm` receives, keeps the full names. The list is the same on docker 29.10.1 and 28.5.2 and podman 6.2.1 and 5.8.11 (read from the `volumes/ls` fixtures, `internal/ui/oci_resources/volume_prune_configs_test.go`); `volume prune` is never run. Since OC-45 each listed volume also carries its size when known, and `About <sum> in total (sizes as last read).` follows the warning when all sizes are known; the bilan adds ` (about <size>)`, not `up to`, because the sizes are read at `Init` and `ctrl+r`, not when `P` opens (see OC-45). Proposed wording (plan DEVDESK-824, Q4), to be confirmed. Limit: a volume is marked anonymous by its name (64 lowercase hex), a heuristic and not knowledge of the engine: a volume a user named with 64 hex characters is marked too; only the display is shortened, the removal always goes by the full name.
   **The size of removed images (OC-27 c3).** The images bilan reads `Removed 2 images (up to 150.3 MB)`: `handleImagePruneUsers` freezes `Image.Size`
   (`image inspect {{.Size}}`, bytes) of each frozen ID in `pruneSizes`, and `prunedUpTo(report, sizes)` (`oci_resources/prune_size.go`) sums the sizes of the
   `RemovalRemoved` results only (refused and already gone are not counted). When the size of ANY removed image is absent or not above zero the size is left out
@@ -1638,12 +1638,11 @@ OC-39 for volumes, from the same usage snapshot (OC-25: one `ps -a -q --no-trunc
 - **Docker has no date there.** `engine.Templates.VolumeLS` of **Docker** stays `{{.Name}}\t{{.Driver}}\t{{.Mountpoint}}`: `docker volume ls --format` has no creation placeholder (its fields are Availability, Driver,
   Group, Labels, Links, Mountpoint, Name, Scope, Size, Status; the date is in `volume inspect` only), and a template naming an unknown field fails the whole command. So **`Created` is `-` under Docker and the date under
   Podman** (`{{.Name}}\t{{.Driver}}\t{{.Mountpoint}}\t{{.CreatedAt}}`). The Docker side is a documented limit, not a result: reading the date would take one `volume inspect` per volume or a `--format json` list.
-- **Not recorded (DEVDESK-962, DEVDESK-963).** No fixture holds a `volume inspect`, and the recorded `volumes/ls` fixtures of the two Podman versions were taken with the three-field template:
-  `volume_prune_configs_test.go` replays the **Podman** ones under the current argv, only when the recorded template plus `\t{{.CreatedAt}}` is exactly the production template (Docker is replayed as recorded),
-  until they are recorded again. **`volumes_contract_test.go` in verify mode fails for Podman until DEVDESK-963 re-records `volumes/ls` on Podman** (the same story records `images/inspect` and
-  `volumes/inspect`). The `.CreatedAt` placeholder and the layout it prints are **to be measured** on the test VMs. The documents of the tests (`smbDoc`, the canary documents, the `volume ls` lines, the
-  refusal text of the fallback) are hand-written. A Podman date that does not read shows `-`.
-- **A fallback when Podman refuses the date.** `{{.CreatedAt}}` was never measured on Podman, and an engine that refuses a placeholder fails the whole command, which would leave the Volumes tab empty. `ListVolumes`
+- **Recorded and not recorded (DEVDESK-962, DEVDESK-963).** No fixture holds a `volume inspect`. The `volumes/ls` fixtures of the two Podman versions are recorded with the four-field template
+  (`{{.Name}}\t{{.Driver}}\t{{.Mountpoint}}\t{{.CreatedAt}}`, the date in Go's `time.Time` form) and are replayed as recorded; the contract declares `c.normalize(enginecontract.Timestamps)` and compares through
+  `Tolerating(Timestamps)`, so the date moving at each recording is fixed in the file (`2026-01-01 00:00:00 +0000 UTC`) and tolerated when verifying. `images/inspect` and `volumes/inspect` are still to be recorded.
+  The documents of the tests (`smbDoc`, the canary documents, the `volume ls` lines, the refusal text of the fallback) are hand-written. A Podman date that does not read shows `-`.
+- **A fallback when Podman refuses the date.** `{{.CreatedAt}}` is recorded on Podman 6.2.1 and 5.8.11, but an engine that refuses a placeholder (an older Podman) fails the whole command, which would leave the Volumes tab empty. `ListVolumes`
   therefore asks once more with the three-field template (`Templates.VolumeLSWithoutDate`, the template without its date column) when the first call fails for a reason that is **not** an unavailability
   (`ClassifyUnavailable` unknown); `Created` stays empty then. An engine that cannot be asked (`*UnavailableError`) is asked once, both failing returns the error of the second call, and Docker, whose template has no
   date column, is never asked twice (`volumes_fallback_test.go`, exact `fakecli` journal on Podman, refusal text hand-written). Cost: while Podman refuses the field, every refresh of the list runs two commands.
@@ -1840,7 +1839,7 @@ answer 0 and change nothing for `start` of a running container and `stop` of an 
 
 A contract test calls the functions of a package against a real docker or podman, outside CI, in the disposable VMs
 of `tools/engine-vms`. The third story (OC-09a3) adds the recorder, described under "Recording" below; OC-09b1 adds the helpers and the
-contracts of the scenarios ("The first scenarios" below) and OC-09b2 versions their fixtures: 40 recorded files, ten scenarios on four
+contracts of the scenarios ("The first scenarios" below) and OC-09b2 versions their fixtures: 48 recorded files, twelve scenarios (ten at OC-09b2, plus `containers/ps-node-label` and `system/info-cluster-host` from OC-86c, DEVDESK-973) on four
 configurations, and `Verify` now compares. The first story gives the gate, the entry point
 every contract starts with, the guard that holds contracts to it, and the task that runs them; the second gives the
 resources a contract creates (labelled, named), the argv rule every call goes through, the cleanup that removes only
@@ -2180,7 +2179,7 @@ scenarios listed under "The first scenarios".
     redacted, not checked), else the report says it is not shown and names the rules (security finding B3). **When the campaign
     has fixtures for this engine (tool, version, mode) but none for the scenario, `Verify` fails (`Fatal`): a misspelled or
     renamed scenario would compare nothing. With no fixture at all for the engine, `Verify` is a failure since OC-09b2 (`enginecontract.RequireFixtures` is
-    `true`, raised in the same change as `minVersionedFixtures = 40`; `TestVerifyFailsHardOnceFixturesAreVersioned` reads that floor from
+    `true`, raised in the same change as `minVersionedFixtures = 48`; `TestVerifyFailsHardOnceFixturesAreVersioned` reads that floor from
     `stale_test.go` and fails if the floor is above 0 and the constant is not)**: it said `no recorded fixture for ... record it with mise run
     engine-contract:record` and returned before, because a `t.Skip` ends the test (`runtime.Goexit`) and the assertions a contract makes after
     `c.exchange` would never run on a checkout without fixtures. **A green run proves its comparisons** (OC-09b2): each time `Verify` compares it logs `compared <campaign>/<scenario> against <fixture file name>`
@@ -2239,9 +2238,9 @@ scenarios listed under "The first scenarios".
 What an engine answered to one argv, kept as a text file and replayed byte for byte. `internal/enginefixture`
 is production code that starts nothing and never imports `testing` (`TestProductionCodeDoesNotImportTesting`);
 the helpers that serve a fixture are `_test.go` files of `internal/docker` and `internal/testutil/fakecli`.
-**Since OC-09b2 `fixtures/` holds 40 real recordings** (user decision of OC-08, Q1 (A): none before): the ten scenarios of the contracts of
-`internal/docker` (`containers/{ps-health,rm-running,inspect-absent}`, `images/rmi-used`, `networks/rm-used`,
-`volumes/{ls,rm-used,prune-unused}`, `launch/{name-taken,port-taken}`) on docker 29.10.1 and 28.5.2 rootful and podman 6.2.1 and 5.8.11
+**Since OC-09b2 `fixtures/` holds 48 real recordings** (user decision of OC-08, Q1 (A): none before): the twelve scenarios of the contracts of
+`internal/docker` (`containers/{ps-health,rm-running,inspect-absent,ps-node-label}`, `images/rmi-used`, `networks/rm-used`,
+`volumes/{ls,rm-used,prune-unused}`, `system/info-cluster-host`, `launch/{name-taken,port-taken}`) on docker 29.10.1 and 28.5.2 rootful and podman 6.2.1 and 5.8.11
 rootless, `recorded-by: engine-contract:record`, read by hand before they were committed. The mechanisms are still tested on the synthetic
 files of `internal/enginefixture/testdata/synthetic/*.cli`, each marked `recorded-by: synthetic`. **A fixture is a recording, never edited by
 hand:** record again with `DEVDESK_ENGINE_CONTRACT=1 mise run engine-contract:record -- <docker|podman> <n|n1> [--mode ...]` (a deny list is
@@ -2383,7 +2382,7 @@ sentinel row of `ps-health` depends on the test VM, not on the run.
   `TestFixturesAreNotStale` (`stale_test.go`, the comparison lives in the test file as in Nexus) fails when a versioned fixture
   was recorded from an engine that is neither N nor N-1 of its tool, naming each file, its version, the supported ones and the
   way out (record again with `mise run engine-contract:record`); a pending fixture has no
-  answer to be stale, a skipped one is checked. **`minVersionedFixtures = 40`** since OC-09b2 (a deleted fixture fails; a new scenario or configuration raises it in the change that records it), the same function runs on `testdata/synthetic`, and `TestSyntheticFixturesCoverBothVersionsOfBothTools`
+  answer to be stale, a skipped one is checked. **`minVersionedFixtures = 48`** since OC-09b2 (a deleted fixture fails; a new scenario or configuration raises it in the change that records it), the same function runs on `testdata/synthetic`, and `TestSyntheticFixturesCoverBothVersionsOfBothTools`
   keeps N and N-1 of both tools exercised. The floor never goes down. A Go list of the supported
   versions for the run time (OC-83) will add its own test against `versions.env`.
 - **`record: pending` and the recording session** (OC-08b, `pending_test.go`). A pending file is the recorder's request without an
@@ -2435,7 +2434,7 @@ sentinel row of `ps-health` depends on the test VM, not on the run.
   keep the number as low as what was observed, and the other docker and podman versions are confirmed only by a recording.
 - **Fixed timestamps and durations** (OC-09b2, DEVDESK-807, `normalize.go`). The CreatedAt column of a `ps` holds the date of the recording to the
   nanosecond and its status how long ago the container started, so a second recording would write another file. A scenario that declares it
-  with `c.normalize(enginecontract.Durations, enginecontract.Timestamps)` (`ps-health` today; `volumes/ls` prints no clock, and `network ls` is not
+  with `c.normalize(enginecontract.Durations, enginecontract.Timestamps)` (`ps-health` and `volumes/ls`: Podman's volume list carries a `CreatedAt` column, Docker's has none; `network ls` is not
   recorded) gets `Redaction.FixedTimestamps` / `FixedDurations` **in a recording only**: in stdout and stderr, never in the argv, every timestamp
   becomes `2026-01-01 00:00:00 +0000 UTC` (`2026-01-01T00:00:00Z` for an RFC 3339 one) and every duration `5 seconds` (`Up 3 minutes`, `Up Less
   than a second` and `Created About an hour ago` give `Up 5 seconds` and `Created 5 seconds ago`), and the `redacted:` header names `durations` and
@@ -2542,7 +2541,7 @@ the three cases.
   registry); Podman's local failures (P4c `error opening namespace handles: Permission denied`, `Failed to obtain podman
   configuration: mkdir /root/libpod: permission denied`, P4d `creating runtime static files directory`); the subuid warnings (P5, exit 0);
   the daemon's answers about an object (`No such container`, `no such object`, a missing network). `TestNoRecordedEngineAnswerReadsAsUnavailable`
-  runs the 40 versioned fixtures through the classifier and expects them all unknown (criterion 5, negative control).
+  runs the 48 versioned fixtures through the classifier and expects them all unknown (criterion 5, negative control).
 - **Why not `notReachableMarkers`.** That list (`removal.go`) is wide on purpose: it keeps a doubtful removal failure from being read
   as `gone`, so doubt means "not removed". OC-24 has the opposite direction: a cause is announced only when it is certain, and a doubt
   shows the generic `... — check logs`. The two lists coexist; do not merge them.
@@ -2566,7 +2565,7 @@ the three cases.
   load (a container's inspect with the daemon down), else `Failed to open — check logs`; an absent container is the engine answering and keeps the
   generic text. Every view that shows one of these errors logs `docker.LogText(err)`.
 - **Limits.** The texts are client texts that change with a version (docker 28 to 29 already did); the probes are a table of dated
-  answers in `unavailable_probe_test.go` (the model is `removal_probe_test.go`), **not versioned fixtures** (the 40 hold none of the
+  answers in `unavailable_probe_test.go` (the model is `removal_probe_test.go`), **not versioned fixtures** (the 48 hold none of the
   three cases, and the contract bench cannot produce them: root passes the socket permission, `DOCKER_HOST` and `--remote` are refused;
   a follow-up task versions them, with DEVDESK-949). Docker rootless, Docker Desktop, docker contexts and a Podman machine on macOS or
   Windows were not measured. A socket-activated stopped daemon (D3) answers and exits 0: it is not detectable by an error. A local
@@ -3782,10 +3781,11 @@ search text), and it is never part of an argv (`TestAProjectNameIsNeverPartOfAnA
 
 - **The template.** `engine.Templates.PS` has an **eighth and last field** after the seven it had: the label
   written through `json`, so a value holding a tab or a newline cannot add a field or forge a row
-  (`TestAHostileProjectNeitherShiftsNorForgesARow`). Docker: `{{json (.Label "com.docker.compose.project")}}`.
-  Podman: `{{json (index .Labels "com.docker.compose.project")}}`, because `.Label` is not documented for
-  `podman ps` (`.Labels` is the map, and an absent key is an empty string). **The Podman template was NOT
-  measured** (to be confirmed on the test VMs, DEVDESK-969). The parser (`parseContainers`, `SplitN(line, "\t", 8)`)
+  (`TestAHostileProjectNeitherShiftsNorForgesARow`). Both engines: `{{json (.Label "com.docker.compose.project")}}`
+  (D203). `.Label` answers the same on Docker 29.10.1 and 28.5.2 and Podman 6.2.1 and 5.8.11, measured on the lab on
+  2026-12-04: `"<value>"` or `""`, never null and never an error, an absent key `""`. The `.Labels` map is not read:
+  Podman 6.2.1 prints it as a string, so `{{index .Labels "<key>"}}` fails there (exit 125, `error calling index:
+  cannot index slice/array with type string`) and the list used to fall back to the seven fields. The parser (`parseContainers`, `SplitN(line, "\t", 8)`)
   decodes the field as a JSON string; anything else (an unquoted word, a number, an object, an unterminated
   string) is `""`, never the raw text. An output of seven or four fields (an older engine, the versioned
   fixtures) still parses, with no project. `PSState` is unchanged.
@@ -3817,11 +3817,9 @@ search text), and it is never part of an argv (`TestAProjectNameIsNeverPartOfAnA
 - **Not delivered: the rename warning (criterion 5).** A project name changing between two reads is not
   signalled at the footer: it waits for OC-72, not done yet.
 - **Recorded fixtures.** The four `containers/ps-health` fixtures (docker 29.10.1 and 28.5.2, podman 6.2.1 and
-  5.8.11) were recorded with the seven-field template and are not edited. The tests that replay them
-  (`TestTheRecordedPSHealthIsReadOnEveryConfiguration`, `TestTheHealthColumnComesFromTheOneRecordedPS`) replay the
-  exchange under the current argv, only after proving that the recorded template plus the eighth field is exactly
-  `Templates.PS`; the recorded output reads with no project. **`TestContractPsReportsTheHealthOfAContainer` in
-  verify mode fails on the VMs until the fixtures are recorded again (DEVDESK-969).** The synthetic `ps-all`
+  5.8.11) are replayed as they are by `TestTheRecordedPSHealthIsReadOnEveryConfiguration` and
+  `TestTheHealthColumnComesFromTheOneRecordedPS`: the recorded argv must be exactly `Templates.PS`, so a fixture
+  recorded with another template fails the replay and is recorded again, never edited. The synthetic `ps-all`
   fixture follows the template and holds three rows with the eighth field.
 - **Grouping.** `g` (OC-57, DEVDESK-872) orders the list by this value and the footer says `<project> — N of M running`; it reads the `Project` of the list in memory and nothing else, so it asks the engine for nothing (`ui-components.md`, "`g` groups the containers by Compose project").
 
@@ -3832,8 +3830,8 @@ lots refuse is the next part ("The protection of a node"). A container is a node
 name, image or network (`TestAContainerWithoutTheLabelIsNeverANode`, a lookalike with a node's name and image is not one).
 
 - **One more field of the same `ps`, no call more.** `engine.Templates.PSWithNodeLabel(key)` is `PS` (eight fields) plus a **ninth**:
-  the value of the label `key` through `json` (docker `{{json (.Label "<key>")}}`, podman `{{json (index .Labels "<key>")}}`, the form
-  read from the project field `PS` ends with; `("", false)` for a key `ValidLabelKey` refuses and for a `PS` of another form). `PS` itself
+  the value of the label `key` through `json` (`{{json (.Label "<key>")}}` on both engines, D203; read from the project field `PS`
+  ends with; `("", false)` for a key `ValidLabelKey` refuses and for a `PS` that does not end with it). `PS` itself
   stays at eight fields: a list asked with no recognizer has today's argv byte for byte. `engine.ValidLabelKey` is the one rule for a label key
   (DNS-like, at most 253 bytes, no `=`, quote, brace, backslash or space, never a leading `-`); `docker.validLabelKey`, the filter of
   `ListLabeledContainers`, delegates to it, because the key now also goes into a template. `engine.Templates.PSBase()` is the seven fields.
@@ -3841,9 +3839,9 @@ name, image or network (`TestAContainerWithoutTheLabelIsNeverANode`, a lookalike
   refuses is `ErrInvalidLabelKey` and nothing is started. `ListContainersContext(ctx, all)` is `ListContainersWith(...{All: all}).Containers`.
   An engine that refuses the ninth field fails the whole `ps`: when the failure is not an unavailability and the context is alive, **one**
   second `ps` runs with `PSBase()` (never eight fields: both label fields have the same form), the list comes back with no `Project`, no
-  `NodeLabel` and `LabelsRead == false`, and no error. **The fallback loses the Compose project too** (it is the eighth field): `Project` is empty for every row until the engine accepts the template again, so grouping and scopes by project see nothing. An engine that cannot be asked, or a context that is done, is asked once. **Neither
-  form was measured**: the versioned `ps-health` fixtures have seven fields and no fixture holds the node label yet (a contract scenario and
-  four fixtures are the next part), so the tests replay hand-written texts, as for OC-51.
+  `NodeLabel` and `LabelsRead == false`, and no error. **The fallback loses the Compose project too** (it is the eighth field): `Project` is empty for every row until the engine accepts the template again, so grouping and scopes by project see nothing. An engine that cannot be asked, or a context that is done, is asked once. The text of a
+  refusal of the ninth field is not recorded (no engine accepted or refused it in the lab): the tests replay a hand-written text, as for OC-51.
+  The two fields themselves are recorded by the scenario `containers/ps-node-label`.
 - **The value** is `Container.NodeLabel`, read as the project is (`parseLabelValue`, `SplitN(line, "\t", 9)`): a JSON string, a raw field over
   4 KiB is none, a value is cut to 256 bytes without splitting a rune, anything else (unquoted, `null`, a number, a tenth field glued onto the
   ninth) is `""` and the row stays. A hostile value (tab, newline, escape, bidi) cannot shift or forge a row.
@@ -3897,7 +3895,7 @@ action launches: the label of a container does not change after it was created.
   missing (unlikely: the refusal depends on the template, not on the moment).
 - **Guards.** G10 covers the new sentences (`internal/ui/containers`); G9 and the canary: `TestComposeDecoyReachesNothingWhenNodesAreProtected`
   deletes a selection with nodes in a decoy directory and asserts the engine received no argv for a node and no `compose` word.
-- **Not covered.** The two label forms are still not recorded (OC-86c); an image that sets the label protects its container, and `ctrl+r` or the
+- **Not covered.** The text with which an engine would refuse the ninth field is not recorded (the tests use a hand-written one); an image that sets the label protects its container, and `ctrl+r` or the
   next tick does not change that.
 
 ### Actions on a Compose project (OC-53, DEVDESK-868)

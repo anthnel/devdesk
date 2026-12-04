@@ -152,3 +152,23 @@ func TestContractInspectOfARemovedContainerIsRefused(t *testing.T) {
 	t.Logf("%s %s %s: inspect of a removed container exits %d, stderr %q",
 		c.s.Engine.Tool, c.s.Engine.Version, c.s.Engine.Mode, ex.Exit, strings.TrimSpace(string(ex.Stderr)))
 }
+
+// The list of the Containers view reads the label that makes a container a node of a local
+// cluster as a ninth field of the `ps` it already runs (ListContainersWith, DEVDESK-973): the
+// template is the same on both engines (`.Label`, D203). A container of the run carries the label, another does not, and
+// the sentinel of contract.sh is on the list too; the one `ps` must give the value back on the
+// first, nothing on the others, and no Compose project on any. An engine that refuses the field
+// makes ListContainersWith ask again without it, a second exchange: the contract then ends on
+// "2 engine exchanges", which is the answer the recording is there to give.
+// OC-86c (DEVDESK-973), scenario containers/ps-node-label.
+func TestContractPsReadsTheNodeLabelOfAContainer(t *testing.T) {
+	c := requireEngine(t)
+	node := c.nodeContainer("n1")
+	plain := c.container("p1")
+
+	list := c.psWithNodeLabel("containers", "ps-node-label", "ps reads the node label of a container as a ninth field")
+
+	for _, problem := range nodeLabelProblems(list, node, plain) {
+		t.Error(problem)
+	}
+}

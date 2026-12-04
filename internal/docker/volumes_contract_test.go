@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/anthnel/devdesk/internal/testutil/enginecontract"
 )
 
 // A volume a container mounts cannot be removed. Docker says the volume is in use, podman that
@@ -38,12 +40,15 @@ func TestContractRemovingAVolumeInUseIsRefused(t *testing.T) {
 func TestContractListingVolumesShowsTheVolumesOfTheRun(t *testing.T) {
 	c := requireEngine(t)
 	name := c.volume("v1")
+	// Podman's listing carries the creation date of the volume (the CreatedAt column): a recording
+	// fixes it, and verifying compares the real output through the same kind.
+	c.normalize(enginecontract.Timestamps)
 
 	var (
 		list []Volume
 		err  error
 	)
-	c.exchangeListing("volume", nil, "volumes", "ls", "volume ls shows the volume of the run", func() {
+	c.exchangeListing("volume", enginecontract.Tolerating(enginecontract.Timestamps), "volumes", "ls", "volume ls shows the volume of the run", func() {
 		list, err = ListVolumes()
 	})
 

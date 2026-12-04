@@ -1,17 +1,17 @@
 # tool: podman
 # version: 6.2.1
 # mode: rootless
-# recorded: 2026-11-27
+# recorded: 2026-12-04
 # scenario: volume ls shows the volume of the run
-# redacted: home, run
+# redacted: home, run, timestamps
 # recorded-by: engine-contract:record
-# argv: ["volume","ls","--format","{{.Name}}\t{{.Driver}}\t{{.Mountpoint}}"]
+# argv: ["volume","ls","--format","{{.Name}}\t{{.Driver}}\t{{.Mountpoint}}\t{{.CreatedAt}}"]
 # exit: 0
-# stdout: 109 bytes, text
+# stdout: 139 bytes, text
 # stderr: 0 bytes, text
 
 --- stdout
-ddc-fixture-run-v1	local	/home/fixture-user/.local/share/containers/storage/volumes/ddc-fixture-run-v1/_data
+ddc-fixture-run-v1	local	/home/fixture-user/.local/share/containers/storage/volumes/ddc-fixture-run-v1/_data	2026-01-01 00:00:00 +0000 UTC
 
 --- stderr
 

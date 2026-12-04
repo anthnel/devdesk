@@ -141,6 +141,43 @@ func TestRecordingRunnerEqualsTheCLIRunnerOnEverySyntheticFixture(t *testing.T) 
 	}
 }
 
+// A call with a context (ReadClusterHost is bounded by one) is run like cliRunner runs it, tied to
+// the context, and recorded as the exchange it is. A context that ended before the process could
+// answer is no exchange: the contract would otherwise record what a killed process printed.
+func TestRecordingRunnerRunsACallWithAContextAndRecordsIt(t *testing.T) {
+	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
+		fakecli.Install(t, fakecli.Scenario{{Tool: shape.Binary, Args: []string{"version"}, Reply: fakecli.Reply{Stdout: "6.2.1\n"}}}, shape.Binary)
+		rr := newRecordingRunner(t, allowAll)
+
+		out, err := rr.Run(dockerCmd{Args: []string{"version"}, Ctx: context.Background()})
+
+		if err != nil || string(out) != "6.2.1\n" {
+			t.Errorf("Run() = %q, %v, want the answer of the engine", out, err)
+		}
+		if len(rr.log) != 1 || string(rr.log[0].Stdout) != "6.2.1\n" {
+			t.Errorf("the journal holds %+v, want the one exchange", rr.log)
+		}
+	})
+}
+
+func TestRecordingRunnerRecordsNothingForAContextThatEnded(t *testing.T) {
+	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
+		fake := fakecli.Install(t, fakecli.Scenario{{Tool: shape.Binary, Args: []string{"version"}, Reply: fakecli.Reply{Stdout: "6.2.1\n"}}}, shape.Binary)
+		rr := newRecordingRunner(t, allowAll)
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+
+		out, err := rr.Run(dockerCmd{Args: []string{"version"}, Ctx: ctx})
+
+		if !errors.Is(err, context.Canceled) || len(out) != 0 {
+			t.Errorf("Run() = %q, %v, want nothing and the end of the context", out, err)
+		}
+		if len(rr.log) != 0 || len(fake.Invocations()) != 0 {
+			t.Errorf("journal = %+v, engine started %d time(s), want neither: the process never ran", rr.log, len(fake.Invocations()))
+		}
+	})
+}
+
 func TestRecordingRunnerRefusesWhatItCannotRecordWithoutStartingAnything(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -150,7 +187,6 @@ func TestRecordingRunnerRefusesWhatItCannotRecordWithoutStartingAnything(t *test
 	}{
 		{"a credential helper", dockerCmd{Args: []string{"get"}, Helper: "fake"}, allowAll, "helper"},
 		{"standard input", dockerCmd{Args: []string{"version"}, Stdin: "secret"}, allowAll, "stdin"},
-		{"a context", dockerCmd{Args: []string{"version"}, Ctx: context.Background()}, allowAll, "context"},
 		{"an argv the rule refuses", dockerCmd{Args: []string{"system", "prune", "-f"}}, func([]string) error { return errors.New("no thanks") }, "no thanks"},
 	}
 	forEachEngine(t, func(t *testing.T, shape engine.Shape) {

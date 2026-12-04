@@ -20,10 +20,10 @@ import (
 //     (a DNS-like key with an optional "/name" part, at most 253 bytes, no "=", quote, brace,
 //     backslash or space, never a leading "-"); the rule moves here because the template is built
 //     in this package, which cannot import internal/docker. docker.validLabelKey delegates.
-//   - PSWithNodeLabel is PS (eight fields, unchanged) plus a ninth, in the form of the engine:
-//     docker reads a label with .Label, podman through the .Labels map (the same split as the
-//     Compose project field), always through json. The form is read from the project field PS
-//     ends with, so a Templates whose PS is not one of the two known shapes gives ("", false).
+//   - PSWithNodeLabel is PS (eight fields, unchanged) plus a ninth: both engines read a label with
+//     .Label, always through json (Podman 6.2.1 made .Labels a string, so indexing it fails; .Label
+//     answers the same on Docker 29.10.1 and 28.5.2 and Podman 6.2.1 and 5.8.11). The form is read
+//     from the project field PS ends with, so a Templates whose PS is not that shape gives ("", false).
 //   - PSBase is the seven-field template with neither label field: the one fallback when an
 //     engine refuses a label field. PSWithoutProject stays as it was (the callers do not change).
 //   - PS itself stays at eight fields: the argv of a list asked with no recognizer does not change.
@@ -72,13 +72,13 @@ func TestValidLabelKeyIsTheRuleOfTheLabeledRead(t *testing.T) {
 	}
 }
 
-// The ninth field, in the form of each engine. The key sits between quotes in the template, so
+// The ninth field, the same form on both engines. The key sits between quotes in the template, so
 // the whole text is compared: a key that is not escaped, or a field in another form, fails.
 func TestPSWithNodeLabelAddsANinthFieldInTheFormOfEachEngine(t *testing.T) {
 	const key = "devdesk.test/cluster"
 	want := map[string]string{
 		Docker: legacyPS + "\t{{json (.Label \"com.docker.compose.project\")}}" + "\t{{json (.Label \"" + key + "\")}}",
-		Podman: legacyPS + "\t{{json (index .Labels \"com.docker.compose.project\")}}" + "\t{{json (index .Labels \"" + key + "\")}}",
+		Podman: legacyPS + "\t{{json (.Label \"com.docker.compose.project\")}}" + "\t{{json (.Label \"" + key + "\")}}",
 	}
 	for _, name := range Names() {
 		t.Run(name, func(t *testing.T) {
@@ -160,11 +160,25 @@ func TestPSBaseIsTheSevenFieldTemplate(t *testing.T) {
 func TestPSStaysEightFields(t *testing.T) {
 	want := map[string]string{
 		Docker: legacyPS + "\t{{json (.Label \"com.docker.compose.project\")}}",
-		Podman: legacyPS + "\t{{json (index .Labels \"com.docker.compose.project\")}}",
+		Podman: legacyPS + "\t{{json (.Label \"com.docker.compose.project\")}}",
 	}
 	for _, name := range Names() {
 		if got := ShapeFor(name).Templates.PS; got != want[name] {
 			t.Errorf("%s PS = %q, want the eight fields %q", name, got, want[name])
+		}
+	}
+}
+
+// Podman 6.2.1 prints .Labels as a string, so `index .Labels "<key>"` fails there (exit 125): no
+// `ps` template indexes the map, on either engine.
+func TestNoPSTemplateIndexesTheLabelsMap(t *testing.T) {
+	for _, name := range Names() {
+		tpl := ShapeFor(name).Templates
+		if strings.Contains(tpl.PS, ".Labels") {
+			t.Errorf("%s PS = %q, it reads the .Labels map", name, tpl.PS)
+		}
+		if got, ok := tpl.PSWithNodeLabel("devdesk.test/cluster"); !ok || strings.Contains(got, ".Labels") {
+			t.Errorf("%s PSWithNodeLabel = (%q, %v), want the .Label form", name, got, ok)
 		}
 	}
 }
