@@ -33,10 +33,10 @@ func TestTheShownPathIsFoldedAgainstTheHomeItWasBuiltFrom(t *testing.T) {
 		t.Fatal("setup: the home of the seam is the home of the environment")
 	}
 
-	if want := "~/.kube/devdesk-dev.yaml"; path != want {
+	if want := shownKubeconfig; path != want {
 		t.Errorf("the frozen path to show is %q, want %q", path, want)
 	}
-	if !strings.Contains(screen, "~/.kube/devdesk-dev.yaml is deleted too.") {
+	if !strings.Contains(screen, shownKubeconfig+" is deleted too.") {
 		t.Errorf("the confirmation does not show the folded path:\n%s", screen)
 	}
 	if strings.Contains(screen, home) {
@@ -54,7 +54,7 @@ func TestTheHomeOfTheEnvironmentDoesNotFoldTheShownPath(t *testing.T) {
 
 	useLane(t)
 	m := openOnHome(t, home)
-	if want := "~/.kube/devdesk-dev.yaml"; m.deleteTarget.kubeconfig != want {
+	if want := shownKubeconfig; m.deleteTarget.kubeconfig != want {
 		t.Errorf("the path to show is %q, want %q: it was folded against the home of the environment", m.deleteTarget.kubeconfig, want)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/anthnel/devdesk/internal/cluster"
+	"github.com/anthnel/devdesk/internal/testutil/skip"
 )
 
 // What a contract of the cluster tool may ask the tool. The tool acts on whatever cluster it is told to
@@ -85,6 +86,7 @@ func replaced(argv []string, from, to string) []string {
 }
 
 func TestClusterArgvRuleAcceptsTheRunsOfTheContract(t *testing.T) {
+	skip.OnWindows(t, "the cluster contract runs in the Linux test VMs; its paths are POSIX paths and its home rule reads them with filepath.IsAbs")
 	rule := clusterArgvRule(ruleRun, ruleHome, roleStdin)
 	aStdin, _ := roleStdin("a")
 	portStdin, _ := roleStdin("port")
@@ -122,6 +124,7 @@ func mustName(t testing.TB, s string) cluster.Name {
 }
 
 func TestClusterArgvRuleAcceptsOnlyTheClustersOfTheRun(t *testing.T) {
+	skip.OnWindows(t, "the cluster contract runs in the Linux test VMs; its paths are POSIX paths and its home rule reads them with filepath.IsAbs")
 	aStdin, _ := roleStdin("a")
 	portStdin, _ := roleStdin("port")
 	a := ruleName(ruleRun, "a")
@@ -204,6 +207,7 @@ func TestClusterArgvRuleAcceptsOnlyTheClustersOfTheRun(t *testing.T) {
 // The rule is a function of the run id, the home and what the contract wrote: the same arguments of another run,
 // or of another home, are refused, and nothing else is read (no environment, no file).
 func TestClusterArgvRuleBelongsToItsRunAndItsHome(t *testing.T) {
+	skip.OnWindows(t, "the cluster contract runs in the Linux test VMs; its paths are POSIX paths and its home rule reads them with filepath.IsAbs")
 	other := clusterArgvRule(otherRun, ruleHome, roleStdin)
 	if err := other(ruleDelete(ruleRun, "a"), nil); err == nil {
 		t.Errorf("the rule of run %s accepted the deletion of a cluster of run %s", otherRun, ruleRun)

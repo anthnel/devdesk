@@ -1,6 +1,7 @@
 package clusters
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -71,8 +72,8 @@ func TestAPOSIXShellKeepsItsLinesAndItsRefusals(t *testing.T) {
 	if verdict != pathOK || got != `export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/config}:"'/home/you/.kube/devdesk-dev.yaml'` {
 		t.Errorf("add = %q (verdict %d)", got, verdict)
 	}
-	// A backslash and a colon are refused for a POSIX shell, as before.
-	for _, path := range []string{`/home/a\b/.kube/x.yaml`, "/home/a:b/.kube/x.yaml", "/home/a\nb/.kube/x.yaml", ""} {
+	// A backslash and the separator of the list are refused for a POSIX shell, as before.
+	for _, path := range []string{`/home/a\b/.kube/x.yaml`, "/home/a" + string(os.PathListSeparator) + "b/.kube/x.yaml", "/home/a\nb/.kube/x.yaml", ""} {
 		if got, verdict := shellLine(shellPOSIX, exportOnly, path); verdict == pathOK || got != "" {
 			t.Errorf("POSIX accepted %q: %q", path, got)
 		}

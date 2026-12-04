@@ -111,7 +111,7 @@ func runInCmd(t *testing.T, exe, line, helper string, env []string) error {
 	t.Helper()
 	cmd := exec.Command(exe)
 	cmd.SysProcAttr = &syscall.SysProcAttr{
-		CmdLine: `"` + exe + `" /d /s /c "` + line + ` & "` + helper + `" "-test.run=^TestExportDumpKubeconfig$""`,
+		CmdLine: `"` + exe + `" /d /s /c "(` + line + `) & "` + helper + `" "-test.run=^TestExportDumpKubeconfig$""`,
 	}
 	cmd.Env = env
 	if out, err := cmd.CombinedOutput(); err != nil {

@@ -3,6 +3,7 @@ package kind
 import (
 	"context"
 	"errors"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -116,7 +117,11 @@ func TestAnEngineConfiguredByAnotherPathIsRefusedByEveryCall(t *testing.T) {
 	}
 
 	// The very file the tool finds on PATH, named by its path: accepted.
-	same, err := Open(cluster.Env{Engine: engine.Podman, Configured: filepath.Join(fake.Dir(), "podman")})
+	onPath, err := exec.LookPath("podman")
+	if err != nil {
+		t.Fatal(err)
+	}
+	same, err := Open(cluster.Env{Engine: engine.Podman, Configured: onPath})
 	if err != nil {
 		t.Fatal(err)
 	}

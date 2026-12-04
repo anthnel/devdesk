@@ -47,7 +47,7 @@ func validProfile(t *testing.T) cluster.Profile {
 			{Role: cluster.RoleWorker},
 		},
 		Ports:      []cluster.PortMapping{{HostPort: 8080, NodePort: 30080, ListenAddress: loopback(t), Protocol: "TCP"}},
-		Mounts:     []cluster.Mount{{HostPath: "/srv/data", NodePath: "/data", ReadOnly: true}},
+		Mounts:     []cluster.Mount{{HostPath: absPath("srv", "data"), NodePath: "/data", ReadOnly: true}},
 		APIAddress: loopback(t),
 	}
 }

@@ -56,7 +56,7 @@ func dedicatedPath(home, name string) string {
 // exportOf is the line the choice "Use this cluster only" must copy for the dedicated kubeconfig of name,
 // for a home whose path holds nothing a shell would read.
 func exportOf(home, name string) string {
-	return "export KUBECONFIG='" + dedicatedPath(home, name) + "'"
+	return "export KUBECONFIG='" + filepath.ToSlash(dedicatedPath(home, name)) + "'"
 }
 
 // addPrefix is the half of the line "Add to KUBECONFIG" copies that the user's shell expands: the list in
@@ -67,7 +67,7 @@ const addPrefix = `export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/config}:"`
 // path holds nothing a shell would read. It is spelled out here and not built by addLine, so a test of
 // the view does not stand on the function it tests.
 func addOf(home, name string) string {
-	return addPrefix + "'" + dedicatedPath(home, name) + "'"
+	return addPrefix + "'" + filepath.ToSlash(dedicatedPath(home, name)) + "'"
 }
 
 // The two actions of the choice `Y` opens, as the buttons spell them.

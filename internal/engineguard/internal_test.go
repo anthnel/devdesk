@@ -82,8 +82,10 @@ func TestCheckIsSafeFromManyGoroutines(t *testing.T) {
 	SurveyMode(t) // a reach from a goroutine would end the binary otherwise
 	declaredDir := t.TempDir()
 	AllowDir(t, declaredDir)
-	reached := filepath.Join(t.TempDir(), "docker")
-	allowed := filepath.Join(declaredDir, "docker")
+	// A file is found by its extension on Windows: "docker.exe" resolves there and, with the
+	// execute bit set below, everywhere else.
+	reached := filepath.Join(t.TempDir(), "docker.exe")
+	allowed := filepath.Join(declaredDir, "docker.exe")
 	for _, p := range []string{reached, allowed} {
 		if err := os.WriteFile(p, nil, 0o700); err != nil {
 			t.Fatal(err)
