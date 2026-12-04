@@ -49,7 +49,7 @@ func TestCheckPrerequisitesDetectsOnlyWhenNothingBlocksBefore(t *testing.T) {
 			if tt.openErr != nil {
 				b = nil // Open returned no backend
 			}
-			p, err := cluster.CheckPrerequisites(context.Background(), tt.platform, b, tt.openErr)
+			p, err := cluster.CheckPrerequisites(context.Background(), tt.platform, b, tt.openErr, nil)
 			if err != nil {
 				t.Fatalf("CheckPrerequisites: %v", err)
 			}
@@ -72,7 +72,7 @@ func TestCheckPrerequisitesDetectsOnlyWhenNothingBlocksBefore(t *testing.T) {
 // With an error from Open the backend is not asked anything, even when one is handed over.
 func TestCheckPrerequisitesDoesNotAskABackendThatFailedToOpen(t *testing.T) {
 	f := readyFake()
-	p, err := cluster.CheckPrerequisites(context.Background(), cluster.PlatformLinux, f, cluster.ErrBackendNotLinked)
+	p, err := cluster.CheckPrerequisites(context.Background(), cluster.PlatformLinux, f, cluster.ErrBackendNotLinked, nil)
 	if err != nil || p.Problem != cluster.ProblemNotLinked {
 		t.Fatalf("CheckPrerequisites = (%v, %v), want ProblemNotLinked", p.Problem, err)
 	}
@@ -84,7 +84,7 @@ func TestCheckPrerequisitesDoesNotAskABackendThatFailedToOpen(t *testing.T) {
 func TestCheckPrerequisitesReadsTheCapabilitiesOfTheBackend(t *testing.T) {
 	f := readyFake()
 	f.Caps.Platforms = []cluster.Platform{cluster.PlatformLinux} // WSL2 is no longer one of them
-	p, err := cluster.CheckPrerequisites(context.Background(), cluster.PlatformWSL2, f, nil)
+	p, err := cluster.CheckPrerequisites(context.Background(), cluster.PlatformWSL2, f, nil, nil)
 	if err != nil || p.Problem != cluster.ProblemPlatform {
 		t.Fatalf("CheckPrerequisites = (%v, %v), want ProblemPlatform: the platform is judged on what the backend declares", p.Problem, err)
 	}
@@ -112,7 +112,7 @@ func TestCheckPrerequisitesClassifiesWhatDetectSays(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			f := readyFake()
 			f.DetectErr = tt.err
-			p, err := cluster.CheckPrerequisites(context.Background(), cluster.PlatformLinux, f, nil)
+			p, err := cluster.CheckPrerequisites(context.Background(), cluster.PlatformLinux, f, nil, nil)
 			if err != nil {
 				t.Fatalf("CheckPrerequisites: %v (a failure of Detect is a verdict, not an error)", err)
 			}
@@ -133,7 +133,7 @@ func TestCheckPrerequisitesCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	_, err := cluster.CheckPrerequisites(ctx, cluster.PlatformLinux, f, nil)
+	_, err := cluster.CheckPrerequisites(ctx, cluster.PlatformLinux, f, nil, nil)
 
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled", err)
@@ -149,7 +149,7 @@ func TestCheckPrerequisitesDeadline(t *testing.T) {
 	f := readyFake()
 	f.DetectErr = cluster.NewError(cluster.ClassTimeout, cluster.OpDetect, cluster.Name{}, "", context.DeadlineExceeded)
 
-	p, err := cluster.CheckPrerequisites(context.Background(), cluster.PlatformLinux, f, nil)
+	p, err := cluster.CheckPrerequisites(context.Background(), cluster.PlatformLinux, f, nil, nil)
 
 	if err != nil {
 		t.Fatalf("err = %v, want none: a deadline is ProblemToolUnanswered", err)
@@ -168,7 +168,7 @@ func TestCheckPrerequisitesWithAContextWhoseDeadlinePassed(t *testing.T) {
 	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
 	defer cancel()
 
-	p, err := cluster.CheckPrerequisites(ctx, cluster.PlatformLinux, f, nil)
+	p, err := cluster.CheckPrerequisites(ctx, cluster.PlatformLinux, f, nil, nil)
 
 	if err != nil {
 		t.Fatalf("err = %v, want none", err)
@@ -185,7 +185,7 @@ func TestCheckPrerequisitesChangesNothing(t *testing.T) {
 	f.SetClusters(listed)
 
 	for _, platform := range []cluster.Platform{cluster.PlatformLinux, cluster.PlatformDarwin} {
-		if _, err := cluster.CheckPrerequisites(context.Background(), platform, f, nil); err != nil {
+		if _, err := cluster.CheckPrerequisites(context.Background(), platform, f, nil, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -203,7 +203,7 @@ func TestCheckPrerequisitesChangesNothing(t *testing.T) {
 func TestCheckPrerequisitesIsAssessOfWhatItFound(t *testing.T) {
 	f := readyFake()
 	f.ToolResult = cluster.Tool{Path: "/x", Version: "0.31.0"} // not tested
-	got, err := cluster.CheckPrerequisites(context.Background(), cluster.PlatformLinux, f, nil)
+	got, err := cluster.CheckPrerequisites(context.Background(), cluster.PlatformLinux, f, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

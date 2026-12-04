@@ -246,10 +246,10 @@ private `reason` and `logText`. Three pieces:
   or from `Detect`), `ProblemPlatform` (`!Caps.RunsOn(Platform)`; `Detected` is ignored), `ProblemToolNotFound` (`ClassToolNotFound`),
   `ProblemToolUnanswered` (any other error of `Detect`, unclassified ones included). Caps is ignored when `OpenErr` is set, and the tool is kept
   only when `Detect` was reached and answered.
-- **`CheckPrerequisites(ctx, platform, b, openErr)`** gathers the facts and adds the one call `b.Detect`, made only when `Assess` of what
+- **`CheckPrerequisites(ctx, platform, b, openErr, readHost)`** gathers the facts and adds the one call `b.Detect`, made only when `Assess` of what
   is known before it blocks nothing (no tool on a platform that is refused, none when the backend did not open, criterion 5 of the story). A
   failure of `Detect` is a verdict; the one error returned is the bare cancellation of `ctx`, which the caller drops. A deadline is a
-  `ClassTimeout` of `Detect`, so `ProblemToolUnanswered`.
+  `ClassTimeout` of `Detect`, so `ProblemToolUnanswered`. `readHost` (nil: no read) is OC-61b3, below.
 - **`CreateAvailability(p *Prerequisites, engineDown string) Availability`** is THE computation of `N` (Rule 130): the header greys with it
   and the handler refuses with it, the reason at level Warn. Order: `p.Reason()` when `p.Blocks()`, then `engineDown`, then
   `ReasonCreateNotOffered` when the backend does not declare `OpCreate`, else available. `p == nil` (not known yet) is available. An engine
@@ -286,6 +286,43 @@ The router (`internal/app/cluster_prerequisites.go`) holds `clustersState{cluste
 prerequisites are detected on request". A detection in flight is not started a second time, except by a `Refresh`, which makes the older answer stale and lets its process end on its own. The detection costs one `LookPath`, one read of `/proc/sys/kernel/osrelease` and at most one
 `<tool> version`, in ONE `Cmd` with a 10 s deadline (`clusterDetectTimeout`, an assumption: `version` is near instant). It writes nothing,
 creates nothing and never calls `config.Save`.
+
+### What the engine says of this machine (OC-61b3, DEVDESK-878, D197)
+
+`HostFacts{Engine, CPUs, MemTotal}` (`internal/cluster/resources.go`; 0 is unknown, and 61b1 will add fields) is kept in `Facts.Host` and
+`Prerequisites.Host`; `Assess` keeps it as it is given, even when the tool is mute, and it never changes the verdict. `CheckPrerequisites`
+calls `readHost(ctx)` once, **after** `Detect`, with the same `ctx` (so the 10 s of the detection bound the engine too), and only when
+`Assess` of what is known blocks nothing: a refused platform, a backend that did not open or an absent tool read nothing, while a tool that
+did not answer or an untested version do. A failure of `readHost`, a deadline included, is no verdict: `Host` stays the zero value, nothing
+blocks, and the facts returned beside the error are dropped; its bare cancellation is the one error, as for `Detect`. The router
+(`internal/app/cluster_prerequisites.go`) builds `readHost` in Update over the seam `clusterHostFacts` (production `readClusterHostFacts`,
+which calls `docker.ReadClusterHost` and puts on the facts the engine name copied from `engine.Current()` in Update: `HostFacts.Engine` is a
+label only, `ReadClusterHost` reads `engine.Current()` when the Cmd runs; an answer that a switch made stale is dropped by the generation,
+`forgetClusterPrerequisites` at a saved `EngineChanged` or a context switch) and logs a failure that is no cancellation as
+`ERROR [app] cluster host facts: <docker.LogText(err)>`, never the engine's words anywhere else (the first stderr line, redacted by OC-24, with
+a URL reduced to `scheme://***@host:port`, so a remote engine's host name does reach the journal). The line is logged at each detection
+while the engine is stopped or absent: assumed noise, in line with OC-24. The seam is neutralised in the `TestMain` of
+`internal/app`. The facts are forgotten with the prerequisites (context switch, saved engine change) and read again by `ctrl+r`.
+
+`docker.ReadClusterHost(ctx) (ClusterHost{CPUs, MemTotal}, error)` (`internal/docker/cluster_host.go`) is ONE `info --format
+<Templates.ClusterHost>` (Docker `{{.NCPU}}\t{{.MemTotal}}`, Podman `{{.Host.CPUs}}\t{{.Host.MemTotal}}`: the shape of `Templates.Info`, a field of
+its own so the dashboard's template cannot move it). Order: `engineAvailable()`, `ctx.Err()`, the runner with `Ctx`, then `readFailure`, so an
+engine that cannot be asked is a typed `*UnavailableError` (OC-24). Unlike `FetchCapacity`, which refuses a figure it cannot read (the
+dashboard divides by it), a number it cannot read, an empty field included, is unknown (0, nil): only the line end is trimmed, so a leading
+tab is an empty first field. `FetchCapacity` is unchanged.
+
+**The two Warn** (`resources.go`, added by `Profile.Warnings` with no field, after the proxy ones, from `Checks.Running`, `Pending` and
+`MemTotal`, which are facts of this machine set by the caller and never by `ProfileChecks`): `RunningClustersWarning(n)` when
+`Running >= RunningClustersWarnAt` (2), then `LowMemoryWarning(total, others)` when `total > 0` and
+`total - EngineBaselineMemory - IdleClusterMemory x others - NewClusterMemory < MemoryFloor`, strictly, with `others = Running + Pending`
+(512 MiB, 512 MiB, 700 MiB, 1 GiB). The constants come from OC-58 section 8 (`docs/measurements/2026-11-30-cluster-kind.md`). **Measured:** the engine alone 379 to 460 MiB, an idle one-node
+cluster +474 to +513 MiB, two clusters in a 3 GiB VM. **Extrapolated or proposed by the measurement:** a third cluster would leave about 0.9 GiB, the 700 MiB margin
+and the 1 GiB floor (it says "would leave", the third cluster was not created in full). The formula coded is `MemTotal - 512 - 512 x others - 700 < 1 GiB`, whereas the
+measurement suggested `available - 700 MiB < 1 GiB` (settled, not measured; D197); the figure used is `MemTotal` of `info`, not the `available` of the measurement, and no threshold reads
+the CPU count (D197). A Warn and never a refusal: `CreateAvailability` is unchanged, `Validate` does not read the facts. No sentence names the
+tool or an engine (guard G10, `TestNoResourceSentenceNamesTheTool`); with none or one other cluster the memory sentence says `no cluster runs
+yet` / `1 cluster already runs`. Its `N clusters already run` counts the running clusters AND the creations queued or under way
+(`Running + Pending`), while `N clusters are already running` counts the running ones only.
 
 ## The Clusters view (OC-62, DEVDESK-879)
 
@@ -503,6 +540,8 @@ checks (`nextChecksSeq`, below) and returns the checks and the cursor blink in o
 `Checks.ProxyCredentials` and `Checks.ProxyLoopback` from `facts.proxy`, `Checks.PortHolder` from `portHolderOf` (below) and answers ONE `ProfileChecksMsg{Seq, Warnings}`, one entry per choice, in the form's order. `facts` is
 `Model.formFacts()`, copied in Update, which reads no file and asks no engine: `proxy` is `readHostProxy(proxyForward())` (the seam on `netproxy.ContainerForward`; a pure reading of the snapshot in memory: `HasCredentials()` and `Loopback()`), `proxyPort` is `network.proxy_port` kept by `New(cfg)` (range-checked as an `int` before it becomes a `uint16`, 0 outside 1..65535: a value never wraps onto another port), and `clusters` are the host ports of the nodes of every listed cluster, taken from `m.table.Items()` (the list in memory: opening the form reads no list). The Cmd never reads the proxy seam, and the value of a proxy is never passed, only a boolean and the name and display form of a loopback proxy.
 
+**The resources (OC-61b3, `create_ports.go`).** `formFacts` also carries `running` (the listed clusters whose state is `running`, every node running: a partial or stopped one does not count), `pending` and `memTotal` (`m.prereq.Host.MemTotal`, 0 when the prerequisites are not known), copied in Update by `Model.formFacts()` from the list in memory, `inFlight` and the registry copy: no engine is asked when the form opens, the memory is the one the last detection read. `pending` is the number of creations of other names queued or under way, `inFlight` united by name with the `provision` items of the registry copy, **whatever the context** (the cluster lives on the engine; a deletion is not a creation), a name once, and a name already listed as running is not counted twice. `profileChecksCmd` hands the three to `Checks`; `clone()` keeps them. The warnings are the same for every profile of the form. The help ("Creating a cluster") says they are not a refusal. See D197 in `docs/backlog.md`.
+
 **The ports of a profile (OC-61b2, `create_ports.go`).** The Cmd reads the table of this machine's sockets (`ports.Listeners`, the seam `listenersRead`) **once for every profile**, and only when at least one profile publishes a host port **and** `enginePortsLocal()` (`docker.EnginePortsAreLocal`, which reads `~/.docker/config.json`, hence a seam and the Cmd only) says the engine binds on this machine; under `portsReadTimeout` (5 s, the bound of the launch check) and given up at the deadline even by a reader that ignores its context. A read that fails or times out leaves `tableRead` false: the machine warns nothing, the proxy and the clusters still do, and the log says `checks: socket table` with the errno alone or the bound, never the error (it may hold a path). A remote engine skips the table but not the clusters. `portHolderOf(listen, facts, table, tableRead)` answers, in this order: **the proxy** (TCP on `127.0.0.1` at `proxyPort`), **a node of a listed cluster** (the first cluster of the list wins when two hold the port), **the machine** (the table); the address judged is the port's, else `caps.DefaultListenAddress`, else the loopback when the backend declared none or an invalid one; the protocol is lower-cased, TCP when unset; the overlap of addresses is `ports.InUse`'s, the rule of the launch form (a wildcard socket holds the port for every address it covers). Settled cases: a UDP or SCTP port is never the proxy's (it is TCP), SCTP is not in the table, and the ports of a node are those the last list read for it, whatever its state: a stopped node keeps its published ports (`nodeOf` reads `HostConfig`, OC-58 sections 2 and 4), so a stopped cluster still holds them and a restart would conflict. Limits: two creations started together (neither is listed yet) that publish the same host port are not told apart, since the Warn reads a snapshot; `proxyPort` is read once by `New(cfg)`, and the router builds the view again from the current configuration after a saved configuration (`rebuildViews`) and a context switch (`reinitializeViews`), which also closes an open form, so a changed `network.proxy_port` is read on the next opening and never in an open form. The seams are neutralised for the whole package by `init` in the tests, replaced by `useListeners` and `usePortsLocal`, and `SwapPortsSeamsForTest(read, local)` (it panics outside a test binary, as `SwapSettleWaitForTest` does) is for the router's `TestMain`: `ports.Listeners` panics in a test binary that reaches it unreplaced (DEVDESK-824). Held ports come after the facts of the host, port by port, a port's listen-address Warn before its holder's; the count on the button counts what is said. `handleChecks` drops an answer whose `Seq`
 is not the open form's and one whose `Warnings` do not hold exactly one entry per choice (an empty answer would show `No warnings` for profiles nobody
 checked). `Seq` comes from a **package** counter (`checksSeq`, `nextChecksSeq`, atomic, moved only in Update), not from the model: the router builds the
@@ -545,7 +584,7 @@ entries (`Nodes`, `Node image`, `API server`, `Ports and mounts` on one line whe
 `Create anyway` when there is at least one warning, `Create` otherwise. The usable width is the frame less the two columns of border the router's viewport takes off (`usableWidth` = `max(width-2, 1)`): every line is painted on
 it (Rule 115) and the content is at most `maxContentCells` = 100 wide within it (`contentWidth` = `min(usableWidth, 100)`). A value is **never shortened**: sentences wrap at word boundaries with `ansi.Wrap`, data (image, ports, mounts, kubeconfig,
 tool line) are cut at the column with `ansi.Hardwrap`, both on the plain text before it is styled, so no escape sequence is cut and no character is lost.
-There is no `theme.ShortPath` on the kubeconfig (it reduces middle segments, `~/.kube` would read `~/.k`). The warnings of the host (those with no `Field`: the proxy credentials, then a proxy on the loopback) are shown
+There is no `theme.ShortPath` on the kubeconfig (it reduces middle segments, `~/.kube` would read `~/.k`). The warnings of the host (those with no `Field`: the proxy credentials, a proxy on the loopback, the clusters running, then the memory) are shown
 first (a stable partition on `Field == ""`; no warning of a profile has an empty field, `TestEveryProfileWarningNamesItsField`), then those of the profile in `Profile.Warnings`' order. Everything the form says is drawn through `components.Printable`
 (the profile name, the image, the host paths, the tool line, which `theme.FoldHome` folds). **The `Cluster tool` row shows the path the user's machine
 reported: it is data and may contain the name of the tool; G10 covers the labels and sentences of DevDesk, not data.**
@@ -1151,5 +1190,5 @@ so `List` needed no change (`TestListShowsTheLoadBalancerAndItsAPIPort`), and `O
 ## Still to come
 
 OC-76a (streamed reading of stderr: the `progress` callback of `Create` is never called until then, `stepsIn` is ready) (OC-64b, the verification of the compensation, is done),
-OC-60c (native file), OC-61b (the rest of the prerequisites: rootless delegation, ports, memory, to add to the same `Cmd`), OC-63
+OC-60c (native file), OC-61b1 (the rest of the prerequisites: rootless delegation and cgroup controllers, to add to the same `Cmd` and to `HostFacts`; the ports are OC-61b2 and the memory OC-61b3, done), OC-63
 to OC-67 (create, cancel, delete, kubeconfig), OC-70 (`Stopper`), OC-86 (the container list tells which containers are nodes).

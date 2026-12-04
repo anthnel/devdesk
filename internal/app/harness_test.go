@@ -80,6 +80,11 @@ func TestMain(m *testing.M) {
 	// (DEVDESK-877). The production value is kept in productionClusterPlatform, declared in
 	// cluster_prerequisites_test.go.
 	clusterPlatform = func() cluster.Platform { return cluster.PlatformLinux }
+	// Never the engine of the machine: a cluster-prerequisites detection reads what the engine says of this
+	// machine (`info`, OC-61b3), so a detection would run the docker or podman of whoever runs the tests. An
+	// empty read, which is what an engine that did not answer gives. The production value is kept in
+	// productionClusterHostFacts, declared in cluster_host_test.go.
+	clusterHostFacts = func(context.Context, string) (cluster.HostFacts, error) { return cluster.HostFacts{}, nil }
 	// Never a real wait of ten seconds between the compensation of a cancelled creation and its
 	// verification (OC-64b): the router's tests cancel creations through the real chain.
 	clusters.SwapSettleWaitForTest(func(context.Context, time.Duration) error { return nil })

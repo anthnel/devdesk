@@ -11,6 +11,7 @@ import (
 
 	"github.com/anthnel/devdesk/internal/cluster"
 	"github.com/anthnel/devdesk/internal/docker"
+	"github.com/anthnel/devdesk/internal/jobs"
 	"github.com/anthnel/devdesk/internal/ports"
 )
 
@@ -48,6 +49,11 @@ type formFacts struct {
 	proxyPort uint16
 	// clusters are the clusters listed, in the order of the list.
 	clusters []clusterPorts
+	// running is the number of listed clusters whose state is running; pending the creations of other
+	// names queued or under way that are not listed as running yet; memTotal the memory the engine
+	// reported when the prerequisites were read (0: unknown). OC-61b3.
+	running, pending int
+	memTotal         int64
 }
 
 // clone returns facts that share no memory with f: the model may change its copy while the Cmd runs.
@@ -64,14 +70,44 @@ func (f formFacts) clone() formFacts {
 // are the ones in memory, the proxy is the snapshot of the environment.
 func (m Model) formFacts() formFacts {
 	f := formFacts{proxy: readHostProxy(proxyForward()), proxyPort: m.proxyPort}
+	if m.prereq != nil {
+		f.memTotal = m.prereq.Host.MemTotal
+	}
+	running := map[string]bool{}
 	for _, row := range m.table.Items() {
+		if row.Cluster.State() == cluster.StateRunning {
+			f.running++
+			running[row.Cluster.Name] = true
+		}
 		var published []cluster.HostPort
 		for _, n := range row.Cluster.Nodes {
 			published = append(published, n.HostPorts...)
 		}
 		f.clusters = append(f.clusters, clusterPorts{name: row.Cluster.Name, ports: published})
 	}
+	f.pending = m.pendingCreations(running)
 	return f
+}
+
+// pendingCreations counts the creations queued or under way, by name and whatever the context (the
+// cluster lives on the engine): the ones this view started and the ones the registry shows, a name
+// once. A name already listed as running is counted as running, not twice. A deletion is no creation.
+func (m Model) pendingCreations(running map[string]bool) int {
+	names := map[string]bool{}
+	for name, on := range m.inFlight {
+		if on {
+			names[name] = true
+		}
+	}
+	for _, o := range m.pendingOperations() {
+		if o.kind == jobs.KindProvision {
+			names[strings.TrimPrefix(o.item.Target, clusterPrefix)] = true
+		}
+	}
+	for name := range running {
+		delete(names, name)
+	}
+	return len(names)
 }
 
 // publishesAPort reports whether a profile has a host port to judge.

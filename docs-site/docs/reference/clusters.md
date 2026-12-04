@@ -169,6 +169,14 @@ are containers with a network of their own, so that address is theirs, not this 
 Use a proxy address the nodes can reach. DevDesk passes the proxy to the cluster as it is. The cluster tool adds the cluster's own addresses (its node network,
 its services and pods, the node names) to the list of hosts the nodes do not send through the proxy, so you do not need to write them.
 
+If two or more clusters are already running, the form says how many (`2 clusters are already running — memory and CPU may run short`). If the container engine's memory,
+less what the engine itself uses and what the clusters already running, those being created and the new one need, would leave less than 1 GiB free, the form says so
+(`The engine has 2.5 GiB of memory and 2 clusters already run: a new one may leave less than 1 GiB — the creation may fail or slow this machine down`). Both are
+warnings, not refusals: there is no limit on the number of clusters, and you can still create one with `Create anyway`. The figures come from a small test machine with
+idle one-node clusters (about 0.5 GiB each on top of the engine, 0.5 GiB for the engine, 0.7 GiB for the one being created), so a cluster that runs workloads needs
+more. The memory is the total the container engine reports, which is the remote machine's when the engine is remote; it is read when the page opens and again with `ctrl+r`.
+If the engine does not say, there is no memory warning.
+
 ### The cluster tool line
 
 The `Cluster tool` line shows the path and the version of the tool found on this machine. It is data, read from your machine, so it may contain the name

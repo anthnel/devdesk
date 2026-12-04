@@ -83,6 +83,7 @@ type Facts struct {
 	Detected  bool         // Detect was called
 	Tool      Tool
 	DetectErr error
+	Host      HostFacts // what the engine said of this machine; the zero value when it was not read
 }
 
 // Prerequisites is the verdict. It is computed once, in a Cmd, and kept in shared.State. The zero
@@ -91,6 +92,7 @@ type Prerequisites struct {
 	Platform Platform
 	Caps     Capabilities
 	Tool     Tool
+	Host     HostFacts // kept even when the tool is mute: the engine answered on its own
 	Problem  Problem
 
 	reason  string // the sentence, set for a problem that blocks
@@ -101,7 +103,7 @@ type Prerequisites struct {
 // engine refused at the opening, platform, engine refused by Detect, tool absent, tool mute, then
 // an untested version (which is no problem). Detected is ignored on a platform that is refused.
 func Assess(f Facts) Prerequisites {
-	p := Prerequisites{Platform: f.Platform}
+	p := Prerequisites{Platform: f.Platform, Host: f.Host}
 	if f.OpenErr != nil {
 		return p.openFailed(f.OpenErr)
 	}
@@ -165,7 +167,14 @@ func (p Prerequisites) detectFailed(err error) Prerequisites {
 // changes nothing. A failure of Detect is a verdict, not an error: the one error returned is the
 // bare cancellation of ctx, and the caller drops the answer. A deadline is a ClassTimeout of
 // Detect, so ProblemToolUnanswered. b may be nil when openErr is set.
-func CheckPrerequisites(ctx context.Context, platform Platform, b Backend, openErr error) (Prerequisites, error) {
+//
+// readHost (nil: no read) asks the engine what it says of this machine (OC-61b3). It runs once, after
+// Detect, with the same ctx and only when nothing blocks: a refused platform or an absent tool needs no
+// facts. A failure of it, a deadline included, is no verdict: Host stays the zero value, nothing is
+// blocked, and whatever it returned beside the error is dropped. Its bare cancellation is the one
+// error, as for Detect.
+func CheckPrerequisites(ctx context.Context, platform Platform, b Backend, openErr error,
+	readHost func(context.Context) (HostFacts, error)) (Prerequisites, error) {
 	f := Facts{Platform: platform, OpenErr: openErr}
 	if openErr == nil {
 		if b == nil {
@@ -187,6 +196,16 @@ func CheckPrerequisites(ctx context.Context, platform Platform, b Backend, openE
 		f.DetectErr = err
 	}
 	f.Detected, f.Tool = true, tool
+	if readHost != nil && !Assess(f).Blocks() {
+		host, err := readHost(ctx)
+		var classified *Error
+		if errors.Is(err, context.Canceled) && !errors.As(err, &classified) {
+			return Prerequisites{}, err
+		}
+		if err == nil {
+			f.Host = host
+		}
+	}
 	return Assess(f), nil
 }
 

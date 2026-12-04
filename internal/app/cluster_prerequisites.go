@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"log"
 	"runtime"
 	"time"
@@ -9,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/anthnel/devdesk/internal/cluster"
+	"github.com/anthnel/devdesk/internal/docker"
 	"github.com/anthnel/devdesk/internal/engine"
 	"github.com/anthnel/devdesk/internal/shared"
 	"github.com/anthnel/devdesk/internal/wslenv"
@@ -22,7 +24,8 @@ import (
 // to every view with shared.ClusterPrerequisitesMsg.
 //
 // Rule 110: cluster.Open does no I/O and runs in Update. The platform (it reads /proc to tell WSL
-// from Linux) and Detect (one `version`) run in the Cmd, which reads copies only.
+// from Linux), Detect (one `version`) and the read of what the engine says of this machine (one
+// `info`, OC-61b3) run in the Cmd, which reads copies only.
 //
 // The answer is forgotten at a context switch (kubernetes.backend may differ) and when a saved
 // configuration changes the engine (the backend was opened for the old one); nothing else.
@@ -34,6 +37,20 @@ const clusterDetectTimeout = 10 * time.Second
 // replaces it with Linux, so the verdict, and the one Detect call, do not depend on where the
 // tests run. TestClusterPlatformIsTheMachinesInProduction pins the production value.
 var clusterPlatform = machinePlatform
+
+// clusterHostFacts reads what the engine says of this machine (OC-61b3). A variable so a test can set
+// it: the TestMain of this package replaces it with an empty read, so a detection never reaches the
+// engine of the machine. engineName is copied in Update, never read in the Cmd.
+var clusterHostFacts = readClusterHostFacts
+
+// readClusterHostFacts is the production value of clusterHostFacts: ONE `info` of the engine in use.
+func readClusterHostFacts(ctx context.Context, engineName string) (cluster.HostFacts, error) {
+	host, err := docker.ReadClusterHost(ctx)
+	if err != nil {
+		return cluster.HostFacts{}, err
+	}
+	return cluster.HostFacts{Engine: engineName, CPUs: host.CPUs, MemTotal: host.MemTotal}, nil
+}
 
 // machinePlatform is the platform of this machine. It reads /proc under Linux: I/O, so a Cmd only.
 func machinePlatform() cluster.Platform {
@@ -76,9 +93,9 @@ func (a *App) handleClusterPrerequisitesRequest(msg shared.ClusterPrerequisitesR
 func (a *App) detectClusterPrerequisites() tea.Cmd {
 	a.clusterGen++
 	a.clusterDetecting = true
-	gen, platform := a.clusterGen, clusterPlatform
+	gen, platform, engineName := a.clusterGen, clusterPlatform, engine.Current().Name
 	backend, openErr := cluster.Open(a.config.Kubernetes.Backend, cluster.Env{
-		Engine:     engine.Current().Name,
+		Engine:     engineName,
 		Configured: a.config.App.ContainerEngine,
 	})
 	if openErr != nil {
@@ -87,7 +104,14 @@ func (a *App) detectClusterPrerequisites() tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), clusterDetectTimeout)
 		defer cancel()
-		p, err := cluster.CheckPrerequisites(ctx, platform(), backend, openErr)
+		readHost := func(ctx context.Context) (cluster.HostFacts, error) {
+			facts, err := clusterHostFacts(ctx, engineName)
+			if err != nil && !errors.Is(err, context.Canceled) {
+				log.Printf("ERROR [app] cluster host facts: %s", docker.LogText(err))
+			}
+			return facts, err
+		}
+		p, err := cluster.CheckPrerequisites(ctx, platform(), backend, openErr, readHost)
 		if err != nil {
 			return clusterPrerequisitesDetectedMsg{gen: gen}
 		}

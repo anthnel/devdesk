@@ -190,6 +190,11 @@ type Checks struct {
 	// ProfileChecks. It is asked once per port, in order, with the mapping as written: an unset listen
 	// address stays unset, since the default is the backend's (Capabilities.DefaultListenAddress).
 	PortHolder func(PortMapping) (PortHolder, bool)
+	// Running is the number of clusters listed as running, Pending the creations of other names queued
+	// or under way, and MemTotal the memory the engine reports (0: unknown). Facts of this machine, set
+	// by the caller and never by ProfileChecks (OC-61b3).
+	Running, Pending int
+	MemTotal         int64
 }
 
 // LoopbackProxy says which proxy variable points at this machine's loopback, which a node (a
@@ -226,8 +231,9 @@ type Warning struct {
 // the default's, no image while the tool does not pin its own), a listen address that is not
 // loopback (the network can reach the port) and then who already holds the port (OC-61b2: a
 // Warn and never a refusal, a held port is a snapshot), sensitive mounts; last, with no field (it is a
-// warning of the host, not of a field of the profile), the credentials of the proxy then a proxy
-// on this machine's loopback. NO_PROXY is never read: the tool completes it for the node itself.
+// warning of the host, not of a field of the profile), the credentials of the proxy, a proxy
+// on this machine's loopback, the clusters already running and the memory (OC-61b3). NO_PROXY is
+// never read: the tool completes it for the node itself.
 func (p Profile) Warnings(c Checks) []Warning {
 	var out []Warning
 	warn := func(field, format string, args ...any) {
@@ -279,6 +285,14 @@ func (p Profile) Warnings(c Checks) []Warning {
 	}
 	if c.ProxyLoopback.Variable != "" && c.ProxyLoopback.Display != "" {
 		warn("", "%s", ProxyLoopbackWarning(c.ProxyLoopback.Variable, c.ProxyLoopback.Display))
+	}
+	// Pending creations count toward the memory only: they will hold it before the new one, but they do
+	// not run yet.
+	if c.Running >= RunningClustersWarnAt {
+		warn("", "%s", RunningClustersWarning(c.Running))
+	}
+	if others := c.Running + c.Pending; memoryShort(c.MemTotal, others) {
+		warn("", "%s", LowMemoryWarning(c.MemTotal, others))
 	}
 	return out
 }
