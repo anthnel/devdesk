@@ -31,8 +31,8 @@ import (
 //     SID, no localized message), and never a success. The tool is not started on any of them.
 //
 // What makes things private is kubeconfig_private_windows.go (OC-87d): the creation of ~\.kube with its
-// descriptor and the protected DACL of the created file. Windows is not declared in the platforms of
-// the backend.
+// descriptor and the protected DACL of the created file. Windows is declared in the platforms of the
+// backend since OC-87h, though none of this has been run on a Windows machine yet.
 
 func init() {
 	nativeFiles = &nativeLayer{

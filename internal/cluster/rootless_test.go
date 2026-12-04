@@ -373,7 +373,7 @@ func TestCheckPrerequisitesCarriesTheRootlessFactsToTheVerdict(t *testing.T) {
 	f.Caps.TestedVersions = []string{"1.0.0"}
 	read, calls := counting(podman(cluster.KnownYes, 2, "memory", "pids"), nil)
 
-	p, err := cluster.CheckPrerequisites(context.Background(), cluster.PlatformLinux, f, nil, read)
+	p, err := cluster.CheckPrerequisites(context.Background(), cluster.PlatformLinux, "", f, nil, read)
 
 	if err != nil {
 		t.Fatal(err)
@@ -404,7 +404,7 @@ func TestARootlessMachineWhoseFactsWereNotReadIsNotGreyed(t *testing.T) {
 			f.Caps.TestedVersions = []string{"1.0.0"}
 			read, _ := counting(podman(cluster.KnownYes, 2, "memory"), readErr)
 
-			p, err := cluster.CheckPrerequisites(context.Background(), cluster.PlatformLinux, f, nil, read)
+			p, err := cluster.CheckPrerequisites(context.Background(), cluster.PlatformLinux, "", f, nil, read)
 
 			if err != nil {
 				t.Fatal(err)
@@ -414,7 +414,7 @@ func TestARootlessMachineWhoseFactsWereNotReadIsNotGreyed(t *testing.T) {
 			}
 		})
 	}
-	p, err := cluster.CheckPrerequisites(context.Background(), cluster.PlatformLinux, readyFake(), nil, nil)
+	p, err := cluster.CheckPrerequisites(context.Background(), cluster.PlatformLinux, "", readyFake(), nil, nil)
 	if err != nil || p.CreateReason() != "" {
 		t.Errorf("with no reader: (%q, %v), want nothing greyed", p.CreateReason(), err)
 	}

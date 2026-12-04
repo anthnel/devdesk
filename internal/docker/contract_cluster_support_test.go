@@ -196,3 +196,23 @@ func withoutHostFigures(stdout []byte) (string, error) {
 	}
 	return strings.Join(fields, "\t") + tail, nil
 }
+
+// infoEngineOS makes the one `info --format {{.OSType}}` that tells Docker's containers mode
+// (ReadEngineOS) and records or verifies it as the exchange of campaign/scenario. The lab VMs run Linux
+// containers, so the answer must be Linux: a recording of another one would be taken for a measure of the
+// Windows containers mode, which no VM can produce. Docker only: ReadEngineOS asks Podman nothing.
+func (c *contract) infoEngineOS(campaign, scenario, text string) EngineOS {
+	c.t.Helper()
+	var (
+		got EngineOS
+		err error
+	)
+	c.exchange(campaign, scenario, text, func() { got, err = ReadEngineOS(context.Background()) })
+	if err != nil {
+		c.t.Fatalf("ReadEngineOS = %v on %s %s %s", err, c.s.Engine.Tool, c.s.Engine.Version, c.s.Engine.Mode)
+	}
+	if got != EngineOSLinux {
+		c.t.Fatalf("ReadEngineOS = %v, want Linux: the lab VMs run Linux containers", got)
+	}
+	return got
+}

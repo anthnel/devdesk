@@ -62,6 +62,28 @@ func readClusterHostFacts(ctx context.Context, engineName string) (cluster.HostF
 	return facts, nil
 }
 
+// clusterContainerOS reads the operating system of the containers Docker runs: on Windows, the mode of
+// Docker Desktop (OC-87h). A variable so a test can set it: the TestMain of this package replaces it with an
+// unknown answer. Only a detection on Windows with Docker calls it, in the Cmd, once.
+var clusterContainerOS = readClusterContainerOS
+
+// readClusterContainerOS is the production value of clusterContainerOS: ONE `info --format {{.OSType}}`.
+func readClusterContainerOS(ctx context.Context, _ string) (cluster.ContainerOS, error) {
+	os, err := docker.ReadEngineOS(ctx)
+	if err != nil {
+		return cluster.ContainerOSUnknown, err
+	}
+	switch os {
+	case docker.EngineOSLinux:
+		return cluster.ContainerOSLinux, nil
+	case docker.EngineOSWindows:
+		return cluster.ContainerOSWindows, nil
+	case docker.EngineOSOther:
+		return cluster.ContainerOSOther, nil
+	}
+	return cluster.ContainerOSUnknown, nil
+}
+
 // machinePlatform is the platform of this machine. It reads /proc under Linux: I/O, so a Cmd only.
 func machinePlatform() cluster.Platform {
 	return cluster.CurrentPlatform(runtime.GOOS, wslenv.DetectKind())
@@ -114,14 +136,28 @@ func (a *App) detectClusterPrerequisites() tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), clusterDetectTimeout)
 		defer cancel()
+		onPlatform := platform()
 		readHost := func(ctx context.Context) (cluster.HostFacts, error) {
 			facts, err := clusterHostFacts(ctx, engineName)
 			if err != nil && !errors.Is(err, context.Canceled) {
 				log.Printf("ERROR [app] cluster host facts: %s", docker.LogText(err))
 			}
-			return facts, err
+			if err != nil || onPlatform != cluster.PlatformWindows || engineName != engine.Docker {
+				return facts, err
+			}
+			// The mode of Docker Desktop: a read that fails leaves it unknown and blocks nothing (D14).
+			os, osErr := clusterContainerOS(ctx, engineName)
+			switch {
+			case errors.Is(osErr, context.Canceled):
+				return facts, osErr
+			case osErr != nil:
+				log.Printf("ERROR [app] cluster container OS: %s", docker.LogText(osErr))
+			default:
+				facts.ContainerOS = os
+			}
+			return facts, nil
 		}
-		p, err := cluster.CheckPrerequisites(ctx, platform(), backend, openErr, readHost)
+		p, err := cluster.CheckPrerequisites(ctx, onPlatform, engineName, backend, openErr, readHost)
 		if err != nil {
 			return clusterPrerequisitesDetectedMsg{gen: gen}
 		}

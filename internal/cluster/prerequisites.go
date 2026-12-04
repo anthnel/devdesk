@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 )
 
 // Prerequisites of a cluster creation (OC-61a): can this machine create a cluster, and if not,
@@ -48,9 +49,12 @@ func (p Problem) String() string {
 // MsgToolNotFound.
 const (
 	// ReasonPlatform is tied to the platforms the backend declares by a test of the backend.
-	ReasonPlatform         = "Clusters are supported on Linux and WSL2 for now"
-	ReasonNotLinked        = "This build of DevDesk has no cluster backend"
-	ReasonCreateNotOffered = "Creating a cluster is not available yet"
+	ReasonPlatform = "Clusters are supported on Linux, WSL2 and Windows for now"
+	// ReasonWindowsContainers is the sentence of a Docker engine that runs Windows containers: the nodes
+	// are Linux containers (OC-87h).
+	ReasonWindowsContainers = "Docker is in Windows containers mode — switch Docker Desktop to Linux containers"
+	ReasonNotLinked         = "This build of DevDesk has no cluster backend"
+	ReasonCreateNotOffered  = "Creating a cluster is not available yet"
 	// ReasonDeleteNotOffered greys `D` for a backend that does not declare OpDelete (OC-65a).
 	ReasonDeleteNotOffered = "Deleting a cluster is not available yet"
 	NoticeVersionUntested  = "The cluster tool version is not among the tested versions — everything stays available"
@@ -79,6 +83,7 @@ type Notice struct {
 // Facts is what Assess judges; CheckPrerequisites gathers it.
 type Facts struct {
 	Platform  Platform
+	Engine    string       // the engine in use ("docker", "podman"); "" when it is not known
 	OpenErr   error        // from Open; Caps is ignored when it is set
 	Caps      Capabilities // of the backend that opened
 	Detected  bool         // Detect was called
@@ -105,7 +110,8 @@ type Prerequisites struct {
 }
 
 // Assess judges the facts. One reason, in a fixed order: kubernetes.backend, backend not linked,
-// engine refused at the opening, platform, engine refused by Detect, tool absent, tool mute, then
+// engine refused at the opening, platform, an engine the platform does not run (Podman on Windows), an
+// engine that runs Windows containers, engine refused by Detect, tool absent, tool mute, then
 // an untested version (which is no problem). Detected is ignored on a platform that is refused.
 func Assess(f Facts) Prerequisites {
 	p := Prerequisites{Platform: f.Platform, Host: f.Host}
@@ -120,6 +126,12 @@ func Assess(f Facts) Prerequisites {
 	p.create = assessRootless(f.Caps, p.Host)
 	if !f.Caps.RunsOn(f.Platform) {
 		return p.blocked(ProblemPlatform, ReasonPlatform)
+	}
+	if !f.Caps.EngineAllowedOn(f.Platform, f.Engine) {
+		return p.blocked(ProblemEngineNotSupported, EngineNotOnPlatformMessage(f.Engine, f.Platform, f.Caps.PlatformEngines[f.Platform]))
+	}
+	if f.Host.ContainerOS == ContainerOSWindows {
+		return p.blocked(ProblemEngineNotSupported, ReasonWindowsContainers)
 	}
 	if !f.Detected {
 		return p
@@ -178,14 +190,17 @@ func (p Prerequisites) detectFailed(err error) Prerequisites {
 // bare cancellation of ctx, and the caller drops the answer. A deadline is a ClassTimeout of
 // Detect, so ProblemToolUnanswered. b may be nil when openErr is set.
 //
+// engineName is the engine in use, "" when it is not known: a platform that limits its engines refuses
+// the wrong one before anything is asked (OC-87h).
+//
 // readHost (nil: no read) asks the engine what it says of this machine (OC-61b3). It runs once, after
 // Detect, with the same ctx and only when nothing blocks: a refused platform or an absent tool needs no
 // facts. A failure of it, a deadline included, is no verdict: Host stays the zero value, nothing is
 // blocked, and whatever it returned beside the error is dropped. Its bare cancellation is the one
 // error, as for Detect.
-func CheckPrerequisites(ctx context.Context, platform Platform, b Backend, openErr error,
+func CheckPrerequisites(ctx context.Context, platform Platform, engineName string, b Backend, openErr error,
 	readHost func(context.Context) (HostFacts, error)) (Prerequisites, error) {
-	f := Facts{Platform: platform, OpenErr: openErr}
+	f := Facts{Platform: platform, Engine: engineName, OpenErr: openErr}
 	if openErr == nil {
 		if b == nil {
 			f.OpenErr = ErrBackendNotLinked
@@ -321,4 +336,45 @@ func PowerAvailability(p *Prerequisites, engineDown string) Availability {
 		return Availability{Reason: ReasonStopNotOffered}
 	}
 	return Availability{}
+}
+
+// EngineNotOnPlatformMessage is the sentence of an engine the platform does not run: "Podman is not
+// supported for clusters on Windows — use Docker". allowed are the engines it does run. Fixed words
+// and the names of the engine and the platform, never the tool's (G10).
+func EngineNotOnPlatformMessage(engine string, p Platform, allowed []string) string {
+	labels := make([]string, len(allowed))
+	for i, name := range allowed {
+		labels[i] = engineLabel(name)
+	}
+	text := engineLabel(engine) + " is not supported for clusters on " + platformLabel(p)
+	if len(labels) > 0 {
+		text += " — use " + strings.Join(labels, " or ")
+	}
+	return text
+}
+
+func engineLabel(name string) string {
+	switch name {
+	case "docker":
+		return "Docker"
+	case "podman":
+		return "Podman"
+	}
+	return "This engine"
+}
+
+func platformLabel(p Platform) string {
+	switch p {
+	case PlatformLinux:
+		return "Linux"
+	case PlatformWSL2:
+		return "WSL2"
+	case PlatformWSL1:
+		return "WSL1"
+	case PlatformDarwin:
+		return "macOS"
+	case PlatformWindows:
+		return "Windows"
+	}
+	return "this platform"
 }

@@ -35,6 +35,10 @@ func Open(env cluster.Env) (cluster.Backend, error) {
 func (b *Backend) Capabilities() cluster.Capabilities {
 	caps := capabilities
 	caps.Platforms = slices.Clone(caps.Platforms)
+	caps.PlatformEngines = make(map[cluster.Platform][]string, len(capabilities.PlatformEngines))
+	for p, engines := range capabilities.PlatformEngines {
+		caps.PlatformEngines[p] = slices.Clone(engines)
+	}
 	caps.Operations = slices.Clone(caps.Operations)
 	caps.TestedVersions = slices.Clone(caps.TestedVersions)
 	caps.NodeImages = maps.Clone(caps.NodeImages)

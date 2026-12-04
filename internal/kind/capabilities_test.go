@@ -60,11 +60,11 @@ func TestCapabilities(t *testing.T) {
 	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
 		caps := open(t, shape).Capabilities()
 
-		wantPlatforms := []cluster.Platform{cluster.PlatformLinux, cluster.PlatformWSL2}
+		wantPlatforms := []cluster.Platform{cluster.PlatformLinux, cluster.PlatformWSL2, cluster.PlatformWindows}
 		if got := slices.Sorted(slices.Values(caps.Platforms)); !slices.Equal(got, slices.Sorted(slices.Values(wantPlatforms))) {
-			t.Errorf("Platforms = %q, want %q (Linux and WSL2 only, OC-61a)", caps.Platforms, wantPlatforms)
+			t.Errorf("Platforms = %q, want %q (Linux and WSL2 since OC-61a, Windows since OC-87h)", caps.Platforms, wantPlatforms)
 		}
-		for _, p := range []cluster.Platform{cluster.PlatformWSL1, cluster.PlatformDarwin, cluster.PlatformWindows, cluster.PlatformOther} {
+		for _, p := range []cluster.Platform{cluster.PlatformWSL1, cluster.PlatformDarwin, cluster.PlatformOther} {
 			if caps.RunsOn(p) {
 				t.Errorf("the backend claims to run on %s, which no measure covers", p)
 			}
@@ -93,6 +93,38 @@ func TestCapabilities(t *testing.T) {
 		}
 		if caps.DefaultImagePinned {
 			t.Error("DefaultImagePinned is true: that the tool pins its default image by digest is not measured (D37), false produces one Warn too many and never one too few")
+		}
+	})
+}
+
+// OC-87h: Podman is not supported on Windows in this version, whatever the engine the backend was opened for,
+// and only there. The declaration is a copy: a caller that edits it changes nothing of the backend.
+func TestWindowsRunsWithDockerOnly(t *testing.T) {
+	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
+		caps := open(t, shape).Capabilities()
+
+		if !caps.EngineAllowedOn(cluster.PlatformWindows, engine.Docker) {
+			t.Error("Docker is refused on Windows, where it is the one engine")
+		}
+		if caps.EngineAllowedOn(cluster.PlatformWindows, engine.Podman) {
+			t.Error("Podman is allowed on Windows, which this version does not support")
+		}
+		for _, p := range []cluster.Platform{cluster.PlatformLinux, cluster.PlatformWSL2} {
+			if !caps.EngineAllowedOn(p, engine.Podman) || !caps.EngineAllowedOn(p, engine.Docker) {
+				t.Errorf("an engine is refused on %s, where both are allowed", p)
+			}
+		}
+		for p, allowed := range caps.PlatformEngines {
+			if !caps.RunsOn(p) {
+				t.Errorf("PlatformEngines limits %s, where the backend does not run", p)
+			}
+			if len(allowed) == 0 {
+				t.Errorf("PlatformEngines allows no engine on %s: the backend could not run there", p)
+			}
+		}
+		caps.PlatformEngines[cluster.PlatformWindows][0] = "changed"
+		if !open(t, shape).Capabilities().EngineAllowedOn(cluster.PlatformWindows, engine.Docker) {
+			t.Error("a caller edited the declaration of the backend through the map Capabilities handed out")
 		}
 	})
 }
