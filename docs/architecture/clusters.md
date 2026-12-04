@@ -368,7 +368,7 @@ is read in its source, not replayed on the tested versions. The five-field line 
 ## The Clusters view (OC-62, DEVDESK-879)
 
 `internal/ui/clusters`, opened by `:clusters` or `:k8s` (`command.ViewClusters`; no spelling is the name of the tool, `TestKindIsNotACommand`). OC-62a is
-the clusters level, OC-62b the nodes level (below), both read only; the export copy `Y` is OC-66 ("The export copy", below), creation is OC-63a (the machinery is OC-63a1, below; the gesture is OC-63a2) and deletion OC-65 (the machinery is OC-65a, the gesture OC-65b, "Deleting a cluster: the gesture", below).
+the clusters level, OC-62b the nodes level (below), both read only; the export copy `Y` is OC-66, and its choice of two lines OC-67 ("The export copy", below), creation is OC-63a (the machinery is OC-63a1, below; the gesture is OC-63a2) and deletion OC-65 (the machinery is OC-65a, the gesture OC-65b, "Deleting a cluster: the gesture", below).
 
 **The flow.** The view takes its backend ONLY from `shared.ClusterPrerequisitesMsg` (`State.Backend`), so it lists with the very backend
 whose tool was found, and it never calls `cluster.Open`. `Init` sends `shared.ClusterPrerequisitesRequestMsg{Refresh: false}` (the router
@@ -533,28 +533,67 @@ again (a failed creation may leave a cluster behind); when `cluster.NodesMayRema
 read follows `relistAfter` (`NodesMayAppearWithin`, 30 s) later through `clustersRelistMsg`, a `Cmd` on a timer of its own (the activity guard
 forbids `tea.Tick` in this package; a message that arrives while another view is on screen is lost and the next entry reads).
 
-**The export copy (`Y`, OC-66, DEVDESK-884).** `Y` on a cluster copies `export KUBECONFIG='<dedicated path>'`, never the content of the file
-(`internal/ui/clusters/export.go`). The file is not opened, not looked at, not stat'ed by `Y`: the `Origin` the list read is what greys it
-(`copyAvailability`, read by the header and by the handler, Rule 130): `No cluster selected` with no row, `Go back to the list of clusters first` inside
-a cluster, `DevDesk has no kubeconfig for this cluster` for `OriginOther`; `OriginDevDesk` and `OriginUnknown` act (not knowing is not knowing it
-is a no). The path is computed again when `Y` is pressed, from `userHomeDir()` (the environment: no I/O in `Update`, Rule 110) and the validated
-`Ref` of the row through `cluster.KubeconfigPath`, never `ClusterRow.Kubeconfig`. `exportLine(path)` quotes it for a POSIX shell (single quotes,
-an apostrophe becomes `'\''`) and refuses, returning no text, a path with a control, format (bidi, zero width), line or paragraph separator character
-or bytes that are not UTF-8, and a path that holds `os.PathListSeparator` (`KUBECONFIG` is a list, kubectl splits it on that separator, so the path would
-become two entries) or a backslash (fish reads `\'` and `\\` between apostrophes, so the POSIX quoting no longer protects the path); a relative or empty
-home, a zero `Ref` or such a path is the Warn `The kubeconfig path cannot be copied safely`, no write.
-Otherwise a `Cmd` writes the line through the seam `writeClipboard` (`clipboard.WriteAll`; the `TestMain` of the package replaces it with a
-panic, `useClipboard` installs a recorder) and answers `KubeconfigExportCopiedMsg{Cluster, Err}`, which carries the name and never the line.
-The answer is the Info `Copied the KUBECONFIG export of '<name>'` (name through `components.Printable`) or the Error
-`Could not reach the clipboard — check logs`, the log line `ERROR [ui/clusters] copy kubeconfig export: <cause>` holding the cause alone, never the line
-or the home. The router sends the message with `routeAnswer(command.ViewClusters, ...)` (`TestTheAnswerOfYReachesTheClustersViewOffScreen`). The
-canary test `canary_kubeconfig_test.go` walks the view with a kubeconfig whose client key holds the canary and asserts it is nowhere. The line is
-Windows-unfriendly (a POSIX `export`); the quoting is the only one offered, and a native Windows path (a backslash, a drive colon or a `;`) is refused
-by `exportLine`, out of scope since the backend does not exist on native Windows.
+**The export copy (`Y`, OC-66, DEVDESK-884; the choice, OC-67, DEVDESK-885, D201).** `Y` on a cluster opens a choice and copies one of two lines that point
+the user's `KUBECONFIG` at the dedicated kubeconfig; it never copies the content of the file and nothing is opened, read or written, whatever is picked
+(`internal/ui/clusters/export.go`, `copy_choice.go`). DevDesk merges nothing (D201): kubectl merges the files the `KUBECONFIG` list names, and `Y` only
+puts one more path in that list.
+
+*The availability.* The file is not opened, not looked at, not stat'ed by `Y`: the `Origin` the list read is what greys it (`copyAvailability`, read by the
+header and by the handler, Rule 130): `No cluster selected` with no row, `Go back to the list of clusters first` inside a cluster, `DevDesk has no
+kubeconfig for this cluster` for `OriginOther`; `OriginDevDesk` and `OriginUnknown` act (not knowing is not knowing it is a no). `openCopyChoice` reads
+that availability, freezes the row (`copyTarget{ref, name}`) and opens the choice.
+
+*The choice.* A `components.ChoiceModal` made `Safe()` (the actions destroy nothing: ordinary buttons, a calm frame, the focus on the first one):
+`Add to KUBECONFIG` (focused), `Use this cluster only`, `Cancel`. It is a mode: while it is open `InEditMode()` is true (a letter, `D`, `q` and `?` do
+nothing), the header is `enter` (`Copy` on an action, `Cancel` on Cancel, read from `ChoiceModal.Focus()`), `esc` `Cancel` and `←→` `Choose`, the footer
+is two lines and `Render` places it over the table. `enter` picks, `esc` and Cancel copy nothing and say nothing, a paste goes nowhere. Its message is
+three lines, one sentence each (the modal folds nothing); where the height the router gives does not hold them (12 lines at 80x24) the short form of
+two lines is used, `newCopyChoice` measures it, and a resize builds the choice again and keeps the focus on the button it was on (`ChoiceModal.SetFocus`). The name in the title
+is cut to `copiedNameCells` (20) cells. `viewEnteredMsg` closes the choice, as it closes the confirmation of a deletion. A `ChoiceModalPickedMsg` or
+`ChoiceModalCancelledMsg` that arrives with no choice open is ignored. The choice does not read the availability again on the frozen cluster: a copy
+destroys nothing, and a cluster gone since is only a line that names a path that is not there (the limit below).
+
+*The lines.* The path is computed again when a button is picked, from `userHomeDir()` (the environment: no I/O in `Update`, Rule 110) and the validated
+`Ref` of the frozen cluster through `cluster.KubeconfigPath`, never `ClusterRow.Kubeconfig`. `quotedPath(path)` quotes it for a POSIX shell (single
+quotes, an apostrophe becomes `'\''`) and refuses, returning no text, a path with a control, format (bidi, zero width), line or paragraph separator
+character or bytes that are not UTF-8, and a path that holds `os.PathListSeparator` (`KUBECONFIG` is a list, kubectl splits it on that separator, so
+the path would become two entries) or a backslash (fish reads `\'` and `\\` between apostrophes, so the POSIX quoting no longer protects the path); both
+lines share it, so they refuse the same paths. `exportLine(path)` is `export KUBECONFIG='<path>'` (`Use this cluster only`: the list becomes this
+cluster, in that shell). `addLine(path)` is `export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/config}:"'<path>'` (`Add to KUBECONFIG`): the double-quoted half
+is expanded by the user's shell on purpose, the list in force or, when the variable is empty or unset, the default kubectl reads; the path is the
+single-quoted half and is never expanded. `${KUBECONFIG:-...}` treats empty and unset alike, as kubectl does; the separator is a literal `:`, since a
+path with `os.PathListSeparator` is refused. A relative or empty home, a zero `Ref` or a refused path is the Warn `The kubeconfig path cannot be copied
+safely`, no write. Otherwise a `Cmd` writes the line through the seam `writeClipboard` (`clipboard.WriteAll`; the `TestMain` of the package replaces it
+with a panic, `useClipboard` installs a recorder) and answers `KubeconfigExportCopiedMsg{Cluster, Variant, Err}`, which carries the name and the kind of
+line and never the line.
+
+*What kubectl does with it* (client-go `clientcmd` loader). The list is split on `:` and de-duplicated, so pasting a line twice changes nothing. An
+absent file is ignored; if every file is absent kubectl has no configuration (it does not fall back to `~/.kube/config`). The first file that sets a
+value wins and later files never change it: the `current-context` and an entry of `contexts`, `clusters` or `users` of the same name come from the first
+file that has them. `kubectl config use-context` and the entries kubectl creates are written into the first file of the list that exists, and a change to
+an existing entry into the file that defines it; when no file of the list exists kubectl creates the first one of the list. The consequences of putting the cluster **last**: the current-context and, while another file of the list exists, the files other tools write
+into stay the user's (putting it first would make kubectl, `aws eks update-kubeconfig` and the like write into the file `D` deletes); a context of the
+same name already in an earlier file wins over the cluster's, so `--context` reaches the older entry (it may fail, or reach another cluster: DevDesk cannot tell
+without reading `~/.kube/config`, so the page advises `kubectl config view --minify --context <name>` before acting, and `Use this cluster only` avoids it); and without `~/.kube/config` the first existing file of the list is the cluster's, so what kubectl
+creates goes there and `D` removes it. The name of the context is the cluster tool's own and DevDesk does not read the file to learn it, so no text of
+the view names it: the choice says "this cluster", the help says `kubectl config get-contexts` lists it, and the user page gives the measured name.
+
+*Other shells.* fish rejects `${` before it runs anything (the Add line fails, no file is created; fish is not tested on the other line), and PowerShell and cmd have no `export`, so they run
+nothing either; the equivalent for fish is written by hand from the user page. There is no backend on native Windows, and a Windows path is refused by
+`quotedPath` anyway.
+
+*The footer.* `handleExportCopied` says Info `Copied: adds 'dev' to KUBECONFIG — paste it in your terminal` or `Copied: only 'dev' in KUBECONFIG — paste it in
+your terminal` (name through `components.Printable`, cut to 20 cells so the advice at the end survives an 80-column footer) or the Error `Could not reach
+the clipboard — check logs`, the log line `ERROR [ui/clusters] copy kubeconfig export: <cause>` holding the cause alone, never the line or the home. The
+router sends the message with `routeAnswer(command.ViewClusters, ...)` (`TestTheAnswerOfYReachesTheClustersViewOffScreen`); the choice itself needs
+nothing from the router (a modal message reaches the view on screen only, and the view ignores it with no choice open). The canary test
+`canary_kubeconfig_test.go` walks both lines and the choice with a kubeconfig whose client key holds the canary, and with a `~/.kube/config` that holds
+it too, and asserts it is nowhere.
 
 Known limit: `Y` acts on the `Origin` the list read and does no `stat` (nor `open`) of its own. A file removed since the last read, or a residue
 `devdesk-<name>.yaml` left by another cluster of the same name, gives a path that does not point at this cluster: `Origin` is a display, never a proof.
-`ctrl+r` reads the list again. A home whose path holds `:` or `\` makes `Y` refuse with the Warn above.
+`ctrl+r` reads the list again. A home whose path holds `:` or `\` makes `Y` refuse with the Warn above. A `$HOME` of the shell that differs from the home
+of DevDesk (`sudo`, another user) changes the half the shell expands, as it changes what kubectl reads; the path of the cluster stays DevDesk's.
 
 **Related changes.** `jobs.KindProvision` (last of `Kinds()`, verb `Creating`, `Cancellable()` true since OC-64, `Compensates()` true); `jobs.Item.RunningSince`; `jobs.Continuer`; `Name.JobTarget`/`JobDisplay`; `clustertest.Fake.HoldCreate`, `CreateCalls`
 and `Requests` (copies); `secretenv` masks `PROXY` (a node created behind an authenticated proxy carries its credentials in `Config.Env`, shown by
@@ -816,7 +855,7 @@ later (`relistLaterCmd`): `D` stays available on the `partial` row that is left,
 on a rootful engine shared by several users the tool lists the clusters of all of them, and an `other` cluster may belong to someone else: DevDesk cannot know (`Origin` is a display, never a proof), the modal says it was not
 created by DevDesk and asks for the name; the confirmation does not read `~/.kube/config`, so it cannot say whether an entry of the cluster is in it. Between the story and what is delivered (for the product owner): the focus starts in the
 field, not on a Cancel button (criterion 1, "default Cancel": nothing deletes without the exact name, `esc` cancels from every stop and the first `down` of a wrong name lands on Cancel); criterion 6 reads
-`... — check that it is yours.` after the sentence of the story; criterion 7's full sentence is said for `other` only (OC-67 does not exist, DevDesk merges nothing).
+`... — check that it is yours.` after the sentence of the story; criterion 7's full sentence is said for `other` only (DevDesk merges nothing, D201: `~/.kube/config` is never touched, and the user page says what a `KUBECONFIG` list that names the deleted file becomes).
 
 Tests: `internal/ui/clusters/delete_availability_test.go`, `delete_modal_test.go`, `delete_flow_test.go`, `canary_delete_test.go`, `delete_help_test.go`, `internal/app/cluster_delete_modal_test.go`,
 `internal/ui/components/typed_confirm_modal_test.go`, `internal/engineguard/cluster_delete_confirm_guard_test.go`.
@@ -1252,4 +1291,4 @@ protected too (accepted, `docs/backlog.md` D200). OC-72 (rename, deferred) will 
 
 OC-76a (streamed reading of stderr: the `progress` callback of `Create` is never called until then, `stepsIn` is ready) (OC-64b, the verification of the compensation, is done),
 OC-60c (native file), the recording of the `system/info-cluster-host` contract (it waits for the lab owner) and a measurement of the rootless states on a machine that has them (OC-61b1 shipped without them: the ports are OC-61b2 and the memory OC-61b3, done), OC-63
-to OC-67 (create, cancel, delete, kubeconfig), OC-70 (`Stopper`), OC-86c (the contract and fixtures of the node label; OC-86a, the reading, and OC-86b, the protection, are done: see "The node recognizer").
+to OC-66 (create, cancel, delete), OC-70 (`Stopper`), OC-86c (the contract and fixtures of the node label; OC-86a, the reading, and OC-86b, the protection, are done: see "The node recognizer").

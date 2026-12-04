@@ -58,6 +58,15 @@ func (m *ChoiceModal) Safe() *ChoiceModal {
 // Choices returns the action labels the modal offers, Cancel not included, as a copy.
 func (m *ChoiceModal) Choices() []string { return slices.Clone(m.choices) }
 
+// Focus returns the index of the focused button: it is len(Choices()) on Cancel.
+func (m *ChoiceModal) Focus() int { return m.focused }
+
+// SetFocus puts the focus on button i, Cancel being len(Choices()); an index out of range is brought back
+// to the nearest button. A view that builds the modal again (for a new size) uses it to keep the focus.
+func (m *ChoiceModal) SetFocus(i int) {
+	m.focused = min(max(i, 0), len(m.choices))
+}
+
 // ChoiceModalPickedMsg is sent when the user picks an action.
 // Index and Label refer to the same thing: the index for routing, the label
 // for logging without having to re-translate it.

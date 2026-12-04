@@ -32,7 +32,7 @@ func clustersHelpCheck(t *testing.T) testutil.HelpCheck {
 		}
 	}
 	return testutil.HelpCheck{
-		States: append(deleteConfirmationHelpStates(), []testutil.HelpState{
+		States: append(append(deleteConfirmationHelpStates(), copyChoiceHelpState()), []testutil.HelpState{
 			// The cursor is on the second row: up and down both move it.
 			state("the clusters, cursor on the second row", func(t *testing.T) Model {
 				m, _ := press(t, loaded(t, threeClusters()...), "down")
@@ -56,8 +56,28 @@ func clustersHelpCheck(t *testing.T) testutil.HelpCheck {
 		SectionScopes: map[string][]string{
 			"Creating a cluster": {"New cluster", "Clusters"},
 			"Deleting a cluster": {"Deleting a cluster", "Clusters"},
+			// OC-67: the choice of Y holds the keyboard, so the keys its section names are tried in it.
+			"Using a cluster with kubectl": {choiceHelpStateName, "Clusters"},
 		},
 		Exempt: map[string]string{keymap.CommandMode: "the router opens the command palette from every view"},
+	}
+}
+
+// choiceHelpStateName is the state of the help check in which the choice of Y is open.
+const choiceHelpStateName = "the choice of Y"
+
+// copyChoiceHelpState is the state the keys of the section "Using a cluster with kubectl" are tried in: the
+// choice between the two lines is open, so enter, ← → and esc act (a letter does nothing there).
+func copyChoiceHelpState() testutil.HelpState {
+	return testutil.HelpState{
+		Name: choiceHelpStateName, Scopes: []string{choiceHelpStateName}, ExplicitOnly: true,
+		Fresh: func(t *testing.T) tea.Model {
+			m, _ := listedWithKubeconfigs(t, "dev")
+			next, _ := press(t, m, "Y")
+			return next
+		},
+		Render:    func(m tea.Model) string { return screenOf(m.(Model)) },
+		Shortcuts: func(m tea.Model) shortcut.Shortcuts { return m.(Model).GetShortcuts() },
 	}
 }
 

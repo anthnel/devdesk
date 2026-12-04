@@ -353,13 +353,17 @@ read it. The rules are in code, not in this text:
   (`ClassKubeconfigLeft`). Its size alone decides; it is not read.
 - **Never read, logged, cached or copied by DevDesk.** The file is opened by nothing in DevDesk. Its
   existence is judged by an `Lstat` (`cluster.ReadOrigin`, `cluster.ReadDedicatedFiles`, which never open
-  a file). The `Y` key of `:clusters` copies `export KUBECONFIG='<path>'` built from the path, never the
-  content (`internal/ui/clusters/export.go`); a path holding a control or format character is refused.
+  a file). The `Y` key of `:clusters` opens a choice between two lines built from the path, `export KUBECONFIG=...`
+  (`Add to KUBECONFIG` appends the path to the list in force, `Use this cluster only` makes it the whole list), never
+  the content (`internal/ui/clusters/export.go`, `copy_choice.go`); a path holding a control or format character is
+  refused for both.
   Error text about the file holds the errno, never the path (`errnoOf`).
 - **Deletion.** `Backend.Delete` removes the file after a successful tool run (`removeDedicated`), a link is
-  neither followed nor removed. The deletion from the view (OC-65) is not built yet.
-- **Not merged.** Nothing is written into `~/.kube/config`. Merging is a separate, confirmed action (OC-67,
-  not built), and deleting a cluster never cleans merged entries.
+  neither followed nor removed. The deletion from the view (OC-65) asks for the name of the cluster again and
+  runs in the background; it never touches `~/.kube/config`.
+- **Never merged (D201).** DevDesk writes into no file it did not create, `~/.kube/config` included: kubectl
+  merges the files the `KUBECONFIG` list names, and `Y` only copies a line that puts the dedicated file in that
+  list. Deleting a cluster removes its file and nothing else.
 - **Accepted window.** A process running as the same user may replace the file between the judgement and
   the tool, or between the tool and the removal. A removal then leaves a residue; no secret leaks to
   another user, because the directory is never writable by another user.

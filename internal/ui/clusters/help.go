@@ -36,7 +36,7 @@ func (m Model) GetHelpContent() help.Content {
 		KeyBindings: []help.KeyBinding{
 			{Key: keymap.New, Description: "Create a cluster: a form to pick a profile and a name, with what will be created and the warnings; Create starts it in the background. Greyed with the reason when this machine cannot create one"},
 			{Key: keymap.Delete, Description: "Delete the selected cluster. A confirmation names it, says what is destroyed and asks you to type its name: Delete stays off until the name matches, and esc cancels from anywhere. Its nodes, workloads and data are destroyed and its DevDesk kubeconfig is removed; ~/.kube/config is not changed. A deletion waits for any other cluster operation, then cannot be stopped. Greyed with the reason when no cluster is selected, inside a cluster, or while the cluster is being created or deleted"},
-			{Key: keymap.Copy, Description: "Copy the KUBECONFIG export line of the selected cluster, export KUBECONFIG='<path>' quoted for a POSIX shell. Only the path is copied, never the content of the kubeconfig, and the file is not opened. Greyed when no cluster is selected or DevDesk has no kubeconfig for it, and inside a cluster"},
+			{Key: keymap.Copy, Description: "Copy a line for KUBECONFIG for the selected cluster. Y opens a choice: add the cluster to your current list, or use it alone. Paste the line in your terminal (bash, zsh, dash, ksh). Only the path of the kubeconfig is copied, never its content, and no file is opened or changed. Greyed when no cluster is selected or DevDesk has no kubeconfig for it, and inside a cluster"},
 			{Key: "→", Description: "Open the nodes of the selected cluster. Greyed when no cluster is selected or the cluster has no node; the nodes come from the list already read, nothing is read again"},
 			{Key: "esc", Description: "Go back from the nodes to the list of clusters, the cursor on that cluster. Greyed at the list"},
 			{Key: ".", Description: "Cycle the sort column. Each press toggles asc/desc, then moves to the next column"},
@@ -90,6 +90,16 @@ func (m Model) GetHelpContent() help.Content {
 					"A cluster DevDesk did not create is said so, and can be deleted all the same after that confirmation. A partial cluster is deleted like a complete one.\n" +
 					"A deletion waits for any other cluster operation, then cannot be stopped: follow it in :jobs. The list is read again when it ends. " +
 					"If the footer says \"" + cluster.MsgDeleteTimeout + "\", the cluster may be half deleted: press D on the row that is left and confirm again, which finishes it.",
+			},
+			{
+				Title: "Using a cluster with kubectl",
+				Body: "Y opens a choice. enter copies the line of the button that has the focus, ← and → move between the buttons and esc cancels; nothing is copied until you pick one.\n" +
+					"Add to KUBECONFIG puts this cluster last in the list your shell already holds, or after the default kubectl reads when that list is empty. " +
+					"The current-context you use now stays, and a context of the same name that is already in the list wins over this cluster's. kubectl lists the contexts with: kubectl config get-contexts. " +
+					"kubectl writes new entries into the first file of the list that exists. Without ~/.kube/config (or any earlier file that exists), that is this cluster's file, and it is removed with the cluster; if no file of the list exists, kubectl creates the first one of the list.\n" +
+					"Use this cluster only makes this cluster the whole list in that terminal.\n" +
+					"Paste the line in your terminal to apply it there: nothing changes until you do, and DevDesk opens, reads and writes no kubeconfig for it. " +
+					"bash, zsh, dash and ksh read both lines; fish does not read the Add line (it refuses it and runs nothing), so write the equivalent by hand.",
 			},
 			{Title: rootlessTitle, Body: m.rootlessHelp()},
 			indicator.Legend(legend...),
