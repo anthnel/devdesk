@@ -2,6 +2,7 @@ package kind
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"slices"
 
@@ -65,6 +66,7 @@ func (b *Backend) Delete(ctx context.Context, name cluster.Name, kubeconfig stri
 	if err := b.preflight(cluster.OpDelete, name); err != nil {
 		return err
 	}
+	defer releaseKubeDir(kubeconfig) // the hold prepareKubeDir keeps on ~/.kube where it keeps one
 	if _, err := prepareDedicated(kubeconfig, cluster.OpDelete, name); err != nil {
 		return err
 	}
@@ -80,16 +82,32 @@ func (b *Backend) Delete(ctx context.Context, name cluster.Name, kubeconfig stri
 // ClassKubeconfigUnsafe, the tool is not started and the file is not touched.
 func prepareDedicated(kubeconfig string, op cluster.Operation, name cluster.Name) (fileState, error) {
 	if err := prepareKubeDir(kubeconfig); err != nil {
-		return fileUnsafe, withOperation(err, op, name)
+		return fileUnsafe, beforeTheTool(err, op, name)
 	}
 	state, err := inspectDedicated(kubeconfig)
 	if err != nil {
-		return fileUnsafe, withOperation(err, op, name)
+		return fileUnsafe, beforeTheTool(err, op, name)
 	}
 	if state == fileUnsafe {
 		return state, cluster.NewError(cluster.ClassKubeconfigUnsafe, op, name, "the dedicated kubeconfig is not a private regular file of the user", nil)
 	}
 	return state, nil
+}
+
+// beforeTheTool sets the operation on a failure of the file layer that comes BEFORE the tool ran. A
+// kubeconfig that another program holds open is told per operation (ClassKubeconfigInUse): the
+// sentence of a deletion says the cluster is deleted, which is true only once the tool has run. Before
+// that the cluster still exists and nothing was changed, so a deletion keeps the neutral sentence,
+// which means giving that failure no operation; a creation, which refuses before the tool starts and
+// made nothing, keeps its own. The sentence of a deletion comes only from removeDedicated, after the
+// tool.
+func beforeTheTool(err error, op cluster.Operation, name cluster.Name) error {
+	err = withOperation(err, op, name)
+	var classified *cluster.Error
+	if op == cluster.OpDelete && errors.As(err, &classified) && classified.Class == cluster.ClassKubeconfigInUse {
+		classified.Op = ""
+	}
+	return err
 }
 
 // NodeLabelKeys are the labels that tell a container is a node of a cluster, and which one.

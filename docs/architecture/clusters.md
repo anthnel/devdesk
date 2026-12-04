@@ -66,6 +66,7 @@ go. The classes and their sentences (`UserMessage()`, US English, fixed):
 | `ClassKubeconfigUnsafe` (OC-59b2, value 9, log words `kubeconfig unsafe`, sentinel `ErrKubeconfigUnsafe`) | `KubeconfigUnsafeMessage(name)`: `The kubeconfig of cluster 'dev' is not private to you — DevDesk left it as it was` (the name, never a path; with no name: `The kubeconfig of the cluster is not private to you — DevDesk left it as it was`; OC-59b3a: the class covers the file, its directory and every parent of it, so the sentence no longer says "file"). It is not `ErrKubeconfigPath` (the wrong path): here the path was right and the file or its surroundings were not |
 | `ClassKubeconfigLeft` (OC-63a2, after `ClassKubeconfigUnsafe`, log words `kubeconfig left`, sentinel `ErrKubeconfigLeft`) | `KubeconfigLeftMessage(name)`: `Cluster 'dev' is not listed, but a kubeconfig of that name is still on this machine — DevDesk left it as it was; choose another name` (with no name: `A kubeconfig of this cluster name is still on this machine — ...`). A name taken that says what is really there: a dedicated kubeconfig larger than `cluster.ResidueMaxBytes` (64) with no listed cluster. `errors.Is(err, ErrNameTaken)` is true too. `Create` returns it with the tool not started and the file intact |
 | `ClassUnsupportedCluster` (OC-70, after `ClassKubeconfigLeft`, log words `cluster not supported`, sentinel `ErrClusterNotSupported`) | `Stopping and starting a cluster of several nodes is not supported yet` (`MsgPowerSeveralNodes`): the cluster has more nodes than `Capabilities.PowerMaxNodes`; nothing was done |
+| `ClassKubeconfigInUse` (OC-87c, DEVDESK-983, the last class, log words `kubeconfig in use`, sentinel `ErrKubeconfigInUse`) | One sentence per operation, chosen by `Error.Op`: a deletion `MsgKubeconfigInUseDelete` (`The cluster is deleted, but its kubeconfig is in use by another program — delete it again later to remove it`: the tool ran first), a creation `MsgKubeconfigInUseCreate` (`The kubeconfig of this cluster name is in use by another program — nothing was created; try again later`: the residue is removed before the tool starts, so it refuses there), any other `MsgKubeconfigInUse`. Windows only (ERROR_SHARING_VIOLATION); no path, no code in the sentence |
 | `ClassUnknown` | `The cluster operation failed — check logs` |
 
 `cluster.UserMessage(err)` reads a `*Error` in the chain, then the fixed `Reason` of a `*NameError` or a `*ProfileError` (OC-59b3a: a creation returns them, never the written value; `MsgFailed` before), answers `""` for a cancellation (the caller says `Cancelled`), the timeout
@@ -1152,6 +1153,54 @@ removal re-reads the type by `Lstat` and unlinks a name (`os.Remove`), so a link
 worst. An `Unlinkat` on a held directory descriptor would close the window; it was not retained, for the platform-specific code it needs. When
 a link appears between the tool and `removeDedicated`, the cluster is **already deleted** when the `ClassKubeconfigUnsafe` error comes out: the
 view reads the list again, and a second `Delete` refuses upstream (the file is still a link) until the user removes the link.
+
+### The dedicated kubeconfig on Windows (OC-87c, DEVDESK-983)
+
+Windows has no mode and no uid: the file layer judges the **access list** instead. The judge is pure (`internal/kind/acl_judge.go`, untagged,
+tested from SDDL strings on every platform), the reader is thin (`internal/kind/kubeconfig_windows.go`, tag `windows`, installed as `nativeFiles`
+by an `init`, consulted by `prepareKubeDir`, `inspectDedicated` and `removeDedicated` before the unix rules). It was cross-compiled and linted
+(`GOOS=windows go vet`, `golangci-lint`) but **never run**: Windows is not in `Capabilities.Platforms`, and the first execution is the job
+`Test (Windows)`. Do not read this section as "Windows is supported".
+
+- **Facts by handle, never by path.** `openObject` is the one open: READ_CONTROL and FILE_READ_ATTRIBUTES to judge (`accessJudge`, `accessHold`),
+  DELETE added to remove (`accessRemove`), WRITE_DAC reserved for the later protection (`accessSecure`), `FILE_FLAG_OPEN_REPARSE_POINT` always, backup
+  semantics for a directory only, OPEN_EXISTING. `readFacts` reads the type, the attributes, the link count, the size, the volume flags
+  (FILE_PERSISTENT_ACLS), the final path, the owner and the DACL. A DACL that is absent or present with no list is NULL (everyone), a present empty one grants nobody.
+  The content is never read; the size alone tells the 28-byte residue from a kubeconfig that holds credentials.
+- **Who is trusted** (`newTrust`, from the SID of the user alone, so the same file is judged the same way elevated or not): owners are the
+  user and BUILTIN\Administrators; entries may name the user, SYSTEM and Administrators; parents may also be owned by NT SERVICE\TrustedInstaller.
+  SYSTEM never owns the user's file and a process that runs as SYSTEM is refused (`reasonSystemAccount`). **Administrators can read the key.**
+- **The file** (`judgeDedicated`): a disk file with exactly one name, not a reparse point, on a volume that keeps ACLs and is not a network share,
+  an owner in the trusted owners, a DACL that exists, no entry of a type the judge cannot read (even inherit-only), and no allow entry that applies
+  (not inherit-only) for a principal that is not trusted, whatever its mask. A deny entry never refuses. The measured DACL the tool leaves (three
+  principals, FullControl, inherited, not protected) passes: a protected DACL is not required to judge, only to create (not delivered).
+- **`~\.kube` and the profile** (`judgeKubeDir`, `judgeHome`, one rule): the same, plus every inheritable entry (inherit-only included) names a trusted principal
+  or CREATOR OWNER. A file the tool writes inherits them before anything protects it. CREATOR OWNER is admitted ONLY because every entry that applies names a
+  trusted principal, so only a trusted principal can create a file there; CREATOR GROUP and OWNER RIGHTS are refused.
+- **The parents up to the root of the volume** (`judgeAncestor`, `ancestorPaths`): owner in the trusted owners or TrustedInstaller, no reparse point (a
+  redirected profile is refused in this version), and no applicable allow entry for a principal that is not trusted whose mask, after
+  `FILE_GENERIC_MAPPING` (`mapGeneric`), holds DELETE, WRITE_DAC, WRITE_OWNER, FILE_DELETE_CHILD, FILE_ADD_FILE or MAXIMUM_ALLOWED. FILE_ADD_FILE is a conservative
+  choice: the stock `C:\` gives Authenticated Users FILE_ADD_SUBDIRECTORY on the folder (tolerated, a sibling folder does not change the path) and Modify
+  as an inherit-only entry (it does not apply). The DACLs of `C:\` and `C:\Users` used by the tests are reconstructed, not measured.
+- **The path, before any I/O** (`checkProfilePath`): the profile path is `X:\...` or it is refused (no `\\?\`, `\\.\`, UNC, rooted, relative, forward slashes,
+  `.` or `..` components, an alternate-stream colon, wildcards, control characters). Every object opened has its final path (`GetFinalPathNameByHandle`) compared with the
+  path asked for by `finalPathMatches`: only a difference of ASCII case is tolerated, so a junction in the middle of the path, an 8.3 name or a redirection is refused,
+  `\\?\UNC\` is a network share.
+- **The order of `prepareKubeDirACL`:** the profile path, the trust, `~\.kube` opened and **held** (shared for read and write, not for delete, so it
+  cannot be renamed or removed until `releaseKubeDir`, which `Delete` and `Create` defer; the file inside is not held, the tool rewrites it; what the hold does
+  to the tool is not verified), `~\.kube` judged, the profile judged, each parent judged. A missing `~\.kube` is `ClassUnknown` (`DevDesk does not create it on this platform yet`).
+- **Removal by handle** (`removeDedicatedACL`): the file is opened with DELETE, judged on that handle (disk file, not a directory, not a reparse point, at the path asked for), and deleted by
+  `SetFileInformationByHandle` with `FileDispositionInfoEx` (DELETE and POSIX semantics only: the flag that ignores a read-only attribute is not set, because a read-only file is refused at the open with DELETE access and the attribute could be changed only with a right to write attributes, which this layer never holds), falling back to `FileDispositionInfo` when the file system refuses
+  the flags. `os.Remove` is not used: it judges by path. A sharing violation (another program holds the file without sharing delete, measured on a
+  delete in OC-87a section 7) is `ClassKubeconfigInUse`, and its sentence says what had happened: `MsgKubeconfigInUseDelete` ("the cluster is deleted") only from this removal, which runs after the tool; a deletion that meets the same violation BEFORE the tool (`prepareKubeDir`, `inspectDedicated`: `beforeTheTool`) has deleted nothing and says the neutral `MsgKubeconfigInUse` (nothing was changed), with no operation on the error; a creation says `MsgKubeconfigInUseCreate`; access denied (a read-only file cannot be opened with DELETE) and a pending deletion are `ClassUnknown`; never a success. An absent file is a success.
+- **What is not delivered:** creating `~\.kube`, `secureCreated` (it still answers `ClassUnknown` on Windows: `kubeconfig_other.go`), Windows in `Platforms`, `Y` for PowerShell and cmd. Because of the second, **`Create` refuses before anything is started or written** on Windows (`privateCreationDelivered`, a seam on `runtime.GOOS` named `createGOOS`, checked in `checkCreatable` after the input is validated): a creation there would start the tool, make a real cluster, then fail to make its file private. The refusal is `ClassUnknown` (`MsgFailed`), the tool is not started, nothing is read from the engine and `~\.kube` is not created; the log says `creating a cluster is not delivered on this platform: the created kubeconfig cannot be made private yet`. `Delete` is not refused.
+- **Names** (`cluster.ReadDedicatedFiles`): on Windows the prefix, the suffix and the name are compared without regard to ASCII case and the name is lowered before `ParseName`;
+  a byte of 0x80 or more is refused before anything is folded (`strings.EqualFold` folds U+017F and U+212A). A per-directory case-sensitive folder may hold two names this confuses: a display, never a proof.
+- **Logs and errors:** a failed call is `classifyWinFileError(code)`: the Win32 code alone, no path, no SID, no localized message; every refusal reason is a fixed phrase of `aclReasons`.
+- **Guard N-W1** (`network.md`) keeps every handle of this layer free of any right to data.
+- **Known false refusals, with the repair** (`icacls` on the file or the directory, then delete again): an entry for OWNER RIGHTS or a logon-session SID, a group added by an enterprise policy, a redirected or OneDrive profile, FAT, a network share, a read-only residue.
+  **Not verified without a Windows machine:** the real DACLs of `C:\` and `C:\Users`, the `TokenOwner` question (moot: the owners do not depend on it), that an open for attributes never conflicts with an antivirus or the tool, the effect of the hold on `~\.kube`,
+  the final path of a mapped drive, `SUBST` or a Dev Drive, the DACL the tool gives a `~\.kube` it creates, a standard account and a real antivirus.
 
 ### `Create` (OC-59b3b)
 

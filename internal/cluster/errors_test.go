@@ -29,6 +29,7 @@ var allClasses = []cluster.Class{
 	cluster.ClassUnknown, cluster.ClassToolNotFound, cluster.ClassEngineUnavailable, cluster.ClassRootlessDelegation,
 	cluster.ClassNameTaken, cluster.ClassPortTaken, cluster.ClassImagePull, cluster.ClassTimeout,
 	cluster.ClassUnsupportedCluster, // OC-70
+	cluster.ClassKubeconfigInUse,    // OC-87c
 }
 
 func TestTheFixedSentencesAreTheDocumentedOnes(t *testing.T) {

@@ -4,10 +4,13 @@ package kind
 
 import "io/fs"
 
-// fileChecksSupported is false: this platform has no owner to read (and the backend is not
+// fileChecksSupported is false: this platform has no uid to read (and the backend is not
 // declared for it, capabilities.go). Every operation on the dedicated file answers a classified
 // failure of ClassUnknown and touches nothing, so a Delete never runs the tool without judging
-// the file first.
+// the file first. On Windows, which compiles this file too, the judgement of the file is the
+// access-list layer of kubeconfig_windows.go, installed as nativeFiles, which the functions of
+// kubeconfig.go consult before this constant; what stays here for Windows is secureCreated, which
+// still answers ClassUnknown (making the created file private is not delivered).
 const fileChecksSupported = false
 
 // ownerOf has no owner to read here.

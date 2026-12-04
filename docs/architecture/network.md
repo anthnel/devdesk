@@ -1069,6 +1069,22 @@ makes the guard exact. `kindArgvMustSee` (`delete cluster` and, since OC-59b3a, 
 an option at run time are not seen; only `internal/kind` is read (an argv for the tool elsewhere is G2's and G3's); `_test.go` files are not read;
 words are read, not the program, so a `[]string{"get", "kubeconfig"}` that is not an argv of the tool would be reported too. See `docs/architecture/clusters.md`.
 
+**Guard N-W1, no handle of the Windows file layer holds a right to data (OC-87c, DEVDESK-983, D194).** DevDesk never reads the dedicated kubeconfig, and
+the layer that judges it by access list asks for attributes and the security descriptor, DELETE to remove, and nothing else.
+`internal/engineguard/windows_access_guard_test.go` (`TestNoHandleOfTheWindowsLayerCarriesADataRight`, reusing `importName` and `funcLabel`) reads the non-test `.go` files of
+`internal/kind` with `go/parser`, whatever their build constraint (so the Linux CI sees `kubeconfig_windows.go`), and fails, with file, line and function, on: a raw open of the file
+system (`windows.CreateFile`, `CreateFile2`, `NtCreateFile`, `NtOpenFile`, `ReOpenFile`, and the same under `syscall`) outside `rawOpeners` (one permanent entry, `openObject`, Sites exact, a reason; an entry whose
+code is gone, whose count differs or without a reason fails) or whose access argument is not the access parameter of an access-taking function (`openObject`, `openDedicated`); a call of
+an access-taking function whose mask does not fold, through the constants of the package and `| & &^ + <<`, to a value inside READ_CONTROL, FILE_READ_ATTRIBUTES, WRITE_DAC, DELETE and SYNCHRONIZE
+(a mask it cannot fold, such as `windows.GENERIC_READ` or a variable, fails: it is a whitelist, so GENERIC_*, MAXIMUM_ALLOWED, FILE_READ_DATA, FILE_LIST_DIRECTORY, FILE_WRITE_DATA, FILE_APPEND_DATA,
+FILE_EXECUTE and FILE_WRITE_ATTRIBUTES are refused by being outside it); and, in a file of the Windows layer, `os.Open`, `OpenFile`, `Create`, `ReadFile`, `WriteFile`, `CreateTemp`, `NewFile`,
+`windows.` and `syscall.` `Open`, `ReadFile`, `WriteFile`, `Syscall`, `Syscall6`, `Syscall9`, `Syscall12`, `Syscall15`, `SyscallN`, the library loaders (`NewLazyDLL`, `NewLazySystemDLL`,
+`LoadDLL`, `MustLoadDLL`, `LoadLibrary`) and `NewProc` on any receiver. The Windows layer is a file that builds on Windows alone: its `//go:build` line is true for GOOS=windows and false for every other GOOS
+(`windows && amd64` counts, `!unix` does not), or its name ends in `_windows.go`. `TestTheDeclaredAccessWordsAreWithinTheGuardsList` ties `handleRightsAllowed` and the four `access*` words to the guard's own list, and
+`TestWindowsAccessGuardSeesTheRealSites` fails when the detector goes blind (one raw open and at least four folded callers in the real tree). The run-time half is `handleAccessIsSafe`,
+which `openObject` calls before `CreateFile`. Limits: a call through a function value or a method value (`proc.Call` is not seen, but a `Proc` cannot be had without `NewProc` or a loader, both refused), a `// +build` line, an opener written in another package, a constant of another package or
+one computed by a function (refused as unfoldable) and the share mode and flags (`TestOpenFlagsAndShareModes`) are not covered. See `docs/architecture/clusters.md` ("The dedicated kubeconfig on Windows").
+
 **Guard F and P, destroy what was previewed (OC-22, DEVDESK-820, requirements S2 and C2).** What `P` and `D` destroy is exactly what
 the confirmation showed, one identifier at a time, never forced, and never a volume a container uses, stopped or not.
 

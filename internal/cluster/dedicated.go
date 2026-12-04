@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 // ResidueMaxBytes is the largest dedicated kubeconfig taken for the residue of a deletion: the
@@ -71,11 +70,7 @@ func ReadDedicatedFiles(home string) (map[string]DedicatedFile, error) {
 	}
 	found := map[string]DedicatedFile{}
 	for _, entry := range entries {
-		base, ok := strings.CutPrefix(entry.Name(), "devdesk-")
-		if !ok {
-			continue
-		}
-		base, ok = strings.CutSuffix(base, ".yaml")
+		base, ok := dedicatedBase(entry.Name())
 		if !ok {
 			continue
 		}
