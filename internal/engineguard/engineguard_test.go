@@ -4,12 +4,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/anthnel/devdesk/internal/engineguard"
+	"github.com/anthnel/devdesk/internal/testutil/skip"
 )
 
 // OC-03a (DEVDESK-798): guard G1. In a test binary, the runner that starts a
@@ -39,9 +39,7 @@ import (
 // returns its path. Nothing runs it: the guard only resolves it.
 func engineBinary(t *testing.T, name string) string {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("an executable is recognised by its extension on Windows")
-	}
+	skip.OnWindows(t, "an executable is recognised by its extension on Windows")
 	path := filepath.Join(t.TempDir(), name)
 	if err := os.WriteFile(path, nil, 0o700); err != nil {
 		t.Fatalf("writing the engine binary: %v", err)

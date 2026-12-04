@@ -47,6 +47,7 @@ mise run cover        # Coverage per package
 go test -v ./...      # Run all tests with verbose output
 go test ./internal/command  # Run tests for specific package
 mise run test-race    # Detect race conditions (critical for Bubble Tea Cmds)
+mise run test-windows # Native Windows tests of the cluster stack and the test machinery, no -race (DEVDESK-981); runs in the CI job `Test (Windows)`, informative and NOT required (D206)
 mise run test-slow    # Rank the 10 slowest packages and tests under -race (needs jq; heavy, manual; DEVDESK-958: the CI `Test` job warns past 10 min and has a 20 min limit)
 
 # Code Quality
@@ -56,6 +57,8 @@ mise run lint         # MANDATORY before commits - golangci-lint
 mise run tidy         # Tidy dependencies
 mise run check        # fmt + vet + lint + test in one go
 mise run ci           # the five checks in order (fmt-check, vet, lint, build, test-race), stops at the first failure; unlike check it rewrites no file and also runs build and test-race. `test-race` is the only test run (`-race` covers `go test`); `mise run test` stays available alone for the fast local loop. CI runs fmt-check, vet, lint and build in the `Lint and build` job and `test-race` in the `Test` job, on every pull request, docs-only ones included (the docs-only shortcut applies to `Lint and build` only); the whole CI targets under 10 minutes, so run this locally before a PR to catch a red check early
+
+# CI also has `.github/workflows/windows.yml`: the job `Test (Windows)` runs `mise run test-windows` on a hosted `windows-latest` runner. It is informative: not required by `main-protection`, `continue-on-error` on the job and its test step, a red run shows as a warning and a job summary, never a red check. Do not give it a required name or add it to ci.yml (guarded). A test that cannot run on Windows is skipped with `skip.OnWindows(t, reason)` (`internal/testutil/skip`, imported by `_test.go` files only), never a bare `runtime.GOOS` test; the grep lists what the job's packages skip.
 
 # Installation
 mise run install      # Install to $GOPATH/bin

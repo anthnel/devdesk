@@ -3,11 +3,11 @@ package fakecli_test
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 
 	"github.com/anthnel/devdesk/internal/engineguard"
 	"github.com/anthnel/devdesk/internal/testutil/fakecli"
+	"github.com/anthnel/devdesk/internal/testutil/skip"
 )
 
 // OC-03a (DEVDESK-798): the directories fakecli creates are the ones the engine
@@ -40,9 +40,7 @@ func TestInstallAtDeclaresItsDirectoryToTheEngineGuard(t *testing.T) {
 }
 
 func TestAllowFakeCLIDir(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("an executable is recognised by its extension on Windows")
-	}
+	skip.OnWindows(t, "an executable is recognised by its extension on Windows")
 	tests := []struct {
 		name     string
 		declare  bool

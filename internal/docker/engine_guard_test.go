@@ -3,13 +3,13 @@ package docker
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/anthnel/devdesk/internal/engine"
 	"github.com/anthnel/devdesk/internal/engineguard"
 	"github.com/anthnel/devdesk/internal/testutil/fakecli"
+	"github.com/anthnel/devdesk/internal/testutil/skip"
 )
 
 // OC-03a (DEVDESK-798), guard G1: cliRunner.LookPath, Run and Build tell
@@ -31,9 +31,7 @@ func useBinary(t *testing.T, binary string) {
 // emptyEngine is an executable that is not a fakecli tool and runs nothing.
 func emptyEngine(t *testing.T) string {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("an executable is recognised by its extension on Windows")
-	}
+	skip.OnWindows(t, "an executable is recognised by its extension on Windows")
 	path := filepath.Join(t.TempDir(), "docker")
 	if err := os.WriteFile(path, nil, 0o700); err != nil {
 		t.Fatal(err)

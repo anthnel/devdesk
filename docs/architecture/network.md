@@ -810,7 +810,9 @@ One fake binary stands in for `docker`, `podman`, `kind`, `kubectl` and the scan
 tests; the code under test starts it by name through `PATH`, as it starts the real tool.
 
 - `fakecli.Install(t, src, tools...)` links the test binary under each tool name in a directory that
-  becomes the whole `PATH` (a copy on Windows), and returns a `*Fake` (`Dir()`, `Invocations()`).
+  becomes the whole `PATH`, and returns a `*Fake` (`Dir()`, `Invocations()`). The link is a symbolic link
+  on Linux and macOS and, on Windows, a hard link first and a copy when the hard link fails (see "On
+  Windows" below).
   `Source` is `Exchanges() []Exchange`; `Scenario` is the literal one, and `fakecli.Fixtures` (OC-08a,
   below) is the recorded one. An `Exchange{Tool, Args, Prefix, Reply{Stdout, Stderr, Exit}}`
   matches an argv element by element: exact beats prefix, the longest prefix wins, then the first
@@ -861,6 +863,51 @@ tests; the code under test starts it by name through `PATH`, as it starts the re
   NUL or a CR is served as it is (it used to become U+FFFD). The public `Reply{Stdout, Stderr string}` is
   unchanged: a Go string holds any bytes. The argv of an exchange and the journal are still JSON, so an argv
   that is not valid UTF-8 is rewritten on the way; `enginefixture.Parse` refuses such an argv.
+
+**On Windows (DEVDESK-981, D206).** Windows starts a file by its extension, so a tool is installed as
+`<name>.exe` (`toolFileFor`) and `AsTool` reads the tool from `os.Args[0]` without the extension, whatever
+its case (`toolName`). `link` tries the methods of `installOrder(goos)` in order and the last one always
+applies: `symlink` then `copy` off Windows; `hard link` then `copy` on Windows, because a symbolic link
+needs a privilege an ordinary account does not hold and a copy is tens of megabytes per tool and one more
+file for Defender to scan. The hard link fails across volumes (the test binary lives in the Go build
+directory, the tool in `t.TempDir()`), which the copy then covers; a failed method leaves nothing at the
+path, and the error of the whole is the copy's. The choice and the fallback are pure (`installOrder`,
+`installWith`, `install_test.go`) and run on every platform; the real file system is checked by
+`TestLinkMakesAFileHoldingTheTestBinary` and by the whole suite, which now runs natively in the
+informative Windows job. `t.Setenv("PATH", dir)` works on Windows, where the variable is case-insensitive
+and `PATHEXT` is inherited. The Go caches and the first numbers of that job are not measured yet.
+
+**A test that cannot run on a platform says so by name (DEVDESK-981).** `skip.OnWindows(t, reason)`
+(`internal/testutil/skip`) is the one way: the reason says what cannot work there (`an executable is
+recognised by its extension on Windows`, `the VM scripts are bash`), an empty reason fails the test on every
+platform, and `grep -rn 'skip.OnWindows('` lists the tests of the job's packages (cluster, kind, ui/clusters,
+docker, engine, netproxy, testutil, engineguard, enginefixture) that it does not run on Windows, and why (10 sites
+today; a package outside that list may skip too, or hold a `//go:build unix` file, and is not in the job). Only what
+is known to be impossible is skipped; a test that fails on Windows because the code is not finished there
+stays red in that job, since mapping what is missing is its purpose. Only `_test.go` files import the helper (`TestOnlyTestsImportSkip`, `internal/testutil/skip/guard_test.go`, the shape of C2). A skip for a missing tool
+(`no bash on this machine`) is a different thing and stays a plain `t.Skip`.
+
+**The Windows CI job (DEVDESK-981, D206).** `.github/workflows/windows.yml` runs `mise run test-windows` on
+`windows-latest`: `go test -count=1` natively, without `-race` (it needs cgo and a C compiler there; `test-race`
+keeps it on Linux), on `internal/cluster`, `internal/kind`, `internal/ui/clusters` (the cluster stack),
+`internal/docker`, `internal/engine`, `internal/netproxy` (what it reads from the engine and inherits) and
+`internal/testutil`, `internal/engineguard`, `internal/enginefixture` (the test machinery and the guards
+that walk the module). The job is **informative and not required**: it has its own workflow so `ci.yml`
+keeps the two jobs `main-protection` names, `continue-on-error` is set on the job, and the
+test step has its own 25 minute `timeout-minutes` (the job's is 30, `go test`'s 20), every step carries
+`continue-on-error` (setup and cache included), the cache is saved only on main after a passing run, the
+summary step (`.github/scripts/go-test-summary.sh`) always runs, writes the failing packages and the failing
+leaf tests (not a parent and its subtests) to the job summary and raises a warning annotation, and `contents: read`
+is the whole permission set. The log is written by the code under test, so the script makes every name harmless
+before it writes it (printable ASCII, no backtick, `|`, `<`, `>`, `[`, `]`, `&`, `*`, no `::`, 120 characters at
+most; `TestTheSummaryHoldsNoActiveMarkdownNorWorkflowCommand`). Not verified: the exact conclusion of a job that is
+cancelled or that expires at its limit, to be read on the first runs. A runner
+is hosted: no engine runs there (Docker is in Windows-containers mode), so nothing reaches a real cluster.
+`TestTheWindowsJobIsNotARequiredCheck`, `TestTheWindowsJobCannotTurnACheckRed`,
+`TestTheWindowsWorkflowHasReadOnlyPermissionsAndNoSecret`, `TestTheWindowsTaskIsNativeAndWithoutRace`,
+`TestTheWindowsJobIsNotPartOfCIOrMiseCI`, `TestTheWindowsWorkflowRunsOnPullRequestAndPushToMainOnly` (the `on:` is read from the decoded YAML, flow style included: no `pull_request_target`, no `workflow_run`), `TestTheWindowsWorkflowCancelsOlderRuns`, `TestTheWindowsJobSummarizesWhateverHappensAndRunsUnderBash` and `TestTheWindowsJobUsesOnlyTheActionsCIAdmits` (`internal/ui/testutil/windows_job_guard_test.go`) hold that.
+Limits: the job covers no standard account, no redirected profile, no real antivirus and no Hyper-V; the
+runner is elevated.
 
 ### Tests and the real engine — `internal/engineguard` (OC-03a, DEVDESK-798; OC-03b, DEVDESK-799)
 

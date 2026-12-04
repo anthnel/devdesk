@@ -1,0 +1,115 @@
+# Runs the tests natively on a GitHub-hosted Windows runner (DEVDESK-981, D206).
+#
+# INFORMATIVE: this workflow is not a required check and never will be without a
+# decision recorded in docs/backlog.md. The `main-protection` ruleset requires
+# `Lint and build` and `Test` from ci.yml and nothing else; a job named here must
+# not take either name. Its failures are logged and summarized, never red:
+#
+#   - `continue-on-error` on the job keeps the workflow run green;
+#   - `continue-on-error` on EVERY step, the setup and cache ones included, keeps
+#     the job's own check green, since a job-level setting alone is not guaranteed
+#     to turn its check run green and a failed checkout or toolchain would
+#     otherwise be a red step;
+#   - the test step has its own `timeout-minutes` (25), shorter than the job's
+#     (30) and longer than the go test timeout (20 min, in mise.toml), so a hang
+#     fails that step and not the job, and the summary step still has time to run;
+#   - the summary step always runs, writes what failed to the job summary and
+#     raises a warning annotation, which is how a red Windows run is told apart
+#     from a green one.
+#
+# Not verified yet, to check on the first runs: the exact conclusion GitHub gives a
+# job that is cancelled (a newer push) or that expires at its 30 minute limit. A
+# cancelled or expired job may not honor continue-on-error, since the steps after
+# the cut never run; if its check shows as cancelled or failed, record that in
+# docs/backlog.md (D206) rather than relaxing this file.
+#
+# It is a separate file so ci.yml keeps exactly the two jobs the ruleset names
+# (a guard reads ci.yml for that). It receives no secret, installs only Go
+# through mise and writes nothing: `contents: read` is the whole permission set.
+# Every step runs a mise task, like ci.yml, so `mise run test-windows` reproduces
+# it on a Windows machine. The tests run without -race (it needs cgo and a C
+# compiler there; ci.yml keeps -race on Linux). The Go caches follow ci.yml:
+# restored on every run, saved only on a push to main after a passing run, under a key of their own.
+name: CI (Windows)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-windows:
+    name: Test (Windows)
+    runs-on: windows-latest
+    continue-on-error: true
+    timeout-minutes: 30
+    defaults:
+      run:
+        # Git Bash is on the runner; the scripts and the steps below are POSIX.
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+        continue-on-error: true
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v4
+        continue-on-error: true
+        with:
+          install_args: go
+      - id: goenv
+        continue-on-error: true
+        run: |
+          {
+            echo "gocache=$(go env GOCACHE)"
+            echo "gomodcache=$(go env GOMODCACHE)"
+            echo "goversion=$(go env GOVERSION)"
+          } >> "$GITHUB_OUTPUT"
+      - id: gocache
+        uses: actions/cache/restore@v5
+        continue-on-error: true
+        with:
+          path: |
+            ${{ steps.goenv.outputs.gocache }}
+            ${{ steps.goenv.outputs.gomodcache }}
+          key: ${{ runner.os }}-go-${{ steps.goenv.outputs.goversion }}-${{ hashFiles('**/go.sum') }}-test
+          restore-keys: |
+            ${{ runner.os }}-go-${{ steps.goenv.outputs.goversion }}-
+      - name: Note when the tests start
+        continue-on-error: true
+        run: echo "TEST_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+      - id: tests
+        continue-on-error: true
+        timeout-minutes: 25
+        run: mise run test-windows 2>&1 | tee "$RUNNER_TEMP/test-windows.log"
+      - name: Summary
+        if: always()
+        continue-on-error: true
+        env:
+          TEST_OUTCOME: ${{ steps.tests.outcome }}
+        run: |
+          seconds=0
+          [ -z "${TEST_STARTED:-}" ] || seconds=$(( $(date +%s) - TEST_STARTED ))
+          {
+            bash .github/scripts/go-test-summary.sh "$RUNNER_TEMP/test-windows.log" "$TEST_OUTCOME"
+            echo
+            echo "The test step took $((seconds / 60)) min $((seconds % 60)) s."
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$TEST_OUTCOME" != "success" ]; then
+            echo "::warning title=Windows tests did not pass::This job is informative and not required; see the job summary for the failing packages and tests"
+          fi
+      # Saved only when the tests passed, as ci.yml does: a failed run never writes a cache.
+      - if: github.ref == 'refs/heads/main' && steps.gocache.outputs.cache-hit != 'true' && steps.tests.outcome == 'success'
+        uses: actions/cache/save@v5
+        continue-on-error: true
+        with:
+          path: |
+            ${{ steps.goenv.outputs.gocache }}
+            ${{ steps.goenv.outputs.gomodcache }}
+          key: ${{ runner.os }}-go-${{ steps.goenv.outputs.goversion }}-${{ hashFiles('**/go.sum') }}-test

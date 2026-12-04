@@ -7,13 +7,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/anthnel/devdesk/internal/engineguard"
+	"github.com/anthnel/devdesk/internal/testutil/skip"
 )
 
 // OC-09a1, criteria 1 and 5, on the side of the task: tools/engine-vms/contract.sh
@@ -57,9 +57,7 @@ func scriptEnv(kv ...string) []string {
 // exit code.
 func runScript(t *testing.T, env []string, args ...string) (string, int) {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("the VM scripts are bash")
-	}
+	skip.OnWindows(t, "the VM scripts are bash")
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Skip("no bash on this machine")
@@ -150,9 +148,7 @@ func TestTheScriptRefusesInvalidArgumentsBeforeTheVM(t *testing.T) {
 }
 
 func TestTheScriptParses(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the VM scripts are bash")
-	}
+	skip.OnWindows(t, "the VM scripts are bash")
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Skip("no bash on this machine")

@@ -242,28 +242,105 @@ func AllowFakeCLIDir(t testing.TB, dir string) {
 
 // toolFile is the file name a tool is installed under.
 func toolFile(name string) string {
-	if runtime.GOOS == "windows" {
+	return toolFileFor(runtime.GOOS, name)
+}
+
+// toolFileFor is toolFile for a platform: Windows starts a file by its extension,
+// so a tool is installed as name.exe there.
+func toolFileFor(goos, name string) string {
+	if goos == "windows" {
 		return name + ".exe"
 	}
 	return name
 }
 
+// toolName is the tool a process was started as, read from os.Args[0]. Windows
+// does not tell the case of an extension apart, so ".EXE" counts as ".exe".
+func toolName(arg0 string) string {
+	base := filepath.Base(arg0)
+	if len(base) > len(".exe") && strings.EqualFold(base[len(base)-len(".exe"):], ".exe") {
+		return base[:len(base)-len(".exe")]
+	}
+	return base
+}
+
+// installMethod is one way of making a path start the test binary.
+type installMethod int
+
+const (
+	// methodSymlink is a symbolic link to the test binary: free, and the only
+	// method that cannot go stale.
+	methodSymlink installMethod = iota
+	// methodHardLink is a second name for the same file: no copy, no privilege.
+	// It needs the test binary and the tool on one NTFS (or any) volume.
+	methodHardLink
+	// methodCopy is a copy of the test binary, tens of megabytes per tool: the
+	// last resort, always available.
+	methodCopy
+)
+
+func (m installMethod) String() string {
+	switch m {
+	case methodSymlink:
+		return "symlink"
+	case methodHardLink:
+		return "hard link"
+	default:
+		return "copy"
+	}
+}
+
+// installOrder is the methods link tries on a platform, in order; the last one is
+// always methodCopy. On Windows a symbolic link needs a privilege an ordinary
+// account does not hold and the loader of some tools refuses one, so the hard
+// link comes first (it fails across volumes, which the copy then covers).
+func installOrder(goos string) []installMethod {
+	if goos == "windows" {
+		return []installMethod{methodHardLink, methodCopy}
+	}
+	return []installMethod{methodSymlink, methodCopy}
+}
+
+// installWith applies the methods in order and returns the first that worked. A
+// method that fails is not an error until the last one fails too: the error is
+// then the last one's, which is the copy's.
+func installWith(order []installMethod, self, path string, try func(m installMethod, self, path string) error) (installMethod, error) {
+	var err error
+	for _, m := range order {
+		if err = try(m, self, path); err == nil {
+			return m, nil
+		}
+	}
+	return methodCopy, err
+}
+
 // link makes path start the test binary: a symbolic link where there is one, a
-// copy where there is not (Windows, or a file system that refuses links). A path
-// that already exists is an error, never overwritten: the copy opens its target
-// with O_TRUNC and would write through an existing link into the test binary.
-//
-// Not done: on Windows a hard link (os.Link) could be tried before the copy,
-// which is tens of megabytes per tool.
+// hard link on Windows, a copy where neither is possible (a file system that
+// refuses links, another volume). A path that already exists is an error, never
+// overwritten: the copy opens its target with O_TRUNC and would write through an
+// existing link into the test binary.
 func link(self, path string) error {
 	if _, err := os.Lstat(path); err == nil {
 		return fmt.Errorf("%s is already installed: %w", path, fs.ErrExist)
 	}
-	if runtime.GOOS != "windows" {
-		if err := os.Symlink(self, path); err == nil {
-			return nil
-		}
+	_, err := installWith(installOrder(runtime.GOOS), self, path, installBy)
+	return err
+}
+
+// installBy makes path start the test binary by one method. A failed attempt
+// leaves nothing at path, so the next method starts clean.
+func installBy(m installMethod, self, path string) error {
+	switch m {
+	case methodSymlink:
+		return os.Symlink(self, path)
+	case methodHardLink:
+		return os.Link(self, path)
+	default:
+		return copyFile(self, path)
 	}
+}
+
+func copyFile(self, path string) error {
 	src, err := os.Open(self)
 	if err != nil {
 		return err
@@ -275,6 +352,7 @@ func link(self, path string) error {
 	}
 	if _, err := io.Copy(dst, src); err != nil {
 		_ = dst.Close()
+		_ = os.Remove(path)
 		return err
 	}
 	return dst.Close()
@@ -302,7 +380,7 @@ func AsTool() (int, bool) {
 	if state == "" || tools == "" {
 		return 0, false
 	}
-	name := strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe")
+	name := toolName(os.Args[0])
 	if !slices.Contains(filepath.SplitList(tools), name) {
 		return 0, false
 	}

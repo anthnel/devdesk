@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/anthnel/devdesk/internal/enginefixture"
 	"github.com/anthnel/devdesk/internal/engineguard"
 	"github.com/anthnel/devdesk/internal/testutil/enginecontract"
+	"github.com/anthnel/devdesk/internal/testutil/skip"
 )
 
 // OC-09a1, criteria 1 and 5: Require is what the requireEngine(t) of every
@@ -316,9 +316,7 @@ func reach(binary string) (recovered any) {
 // check of the same gate): the reaches of the test are no longer refused, and they
 // are again when the test is over. The binary is an empty file, never run.
 func TestRequireAllowsTheRealEngineForTheLengthOfTheTestOnly(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("an executable is recognised by its extension on Windows")
-	}
+	skip.OnWindows(t, "an executable is recognised by its extension on Windows")
 	engineguard.Isolate(t) // a reach panics, whatever the mode of the suite
 	binary := filepath.Join(t.TempDir(), "docker")
 	if err := os.WriteFile(binary, nil, 0o700); err != nil {
@@ -346,9 +344,7 @@ func TestRequireAllowsTheRealEngineForTheLengthOfTheTestOnly(t *testing.T) {
 
 // A refusal must not leave the guard open either.
 func TestARefusedRequireDoesNotAllowTheRealEngine(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("an executable is recognised by its extension on Windows")
-	}
+	skip.OnWindows(t, "an executable is recognised by its extension on Windows")
 	engineguard.Isolate(t)
 	binary := filepath.Join(t.TempDir(), "docker")
 	if err := os.WriteFile(binary, nil, 0o700); err != nil {
