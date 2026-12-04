@@ -35,6 +35,20 @@ import (
 //     in an exec.Cmd literal: the cancellation of exec.CommandContext is the default one;
 //   - exec.Command(...) with no context (a command nobody can cancel).
 //
+// Since OC-87f (DEVDESK-985) the guard also reads the Windows job object that stops the tool's
+// descendants. Under Windows exec.CommandContext ends the tool only, so the runner starts it in a job
+// object whose closing ends the whole tree (runner_windows.go). The guard sees, under the name the
+// file imports golang.org/x/sys/windows or syscall by, every use (a call or a function value) of
+// TerminateJobObject, TerminateProcess, CreateJobObject, SetInformationJobObject,
+// AssignProcessToJobObject, ResumeThread, SuspendThread and CREATE_SUSPENDED, an assignment to a
+// SysProcAttr field, an assignment to or a literal key named CreationFlags or LimitFlags (so an alias
+// `a := cmd.SysProcAttr; a.CreationFlags = ...` is seen too) and a SysProcAttr key in an exec.Cmd literal,
+// and accepts them only in the two named functions of killExceptions: startInJob (create, place, resume) and
+// closeJob (the one that terminates and closes the object). CREATE_BREAKAWAY_FROM_JOB,
+// JOB_OBJECT_LIMIT_BREAKAWAY_OK and JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK are refused everywhere, with no
+// exception: a descendant that could leave the object would outlive what DevDesk believes it stopped. The file is a `_windows.go` one: go/parser ignores build
+// constraints, so the Linux CI reads it (killMustSee has a source named so).
+//
 // What is allowed, on purpose: exec.CommandContext, cmd.WaitDelay (it bounds how long Wait waits
 // for the pipes after the kill, it signals nothing), reading cmd.Cancel, cancel functions of a
 // context (cancel()), a _test.go file, and any file outside killScopes.
@@ -65,7 +79,8 @@ var killScopes = []killScope{
 
 // killException is a function inside a scope that may signal or cancel by hand, and why. Same
 // rules as launchException and composeException: keyed by file and function, Sites is the exact
-// count, a debt register that shrinks, an entry whose code is gone fails. None today.
+// count, a debt register that shrinks, an entry whose code is gone fails. Two today, both permanent,
+// both in the file of the Windows job object (OC-87f, DEVDESK-985).
 type killException struct {
 	File   string
 	Func   string
@@ -73,7 +88,23 @@ type killException struct {
 	Reason string
 }
 
-var killExceptions []killException
+// jobFile is the one file that may spell the job object, and the two functions of it that may.
+const jobFile = "internal/kind/runner_windows.go"
+
+var killExceptions = []killException{
+	{
+		File: jobFile, Func: "startInJob", Sites: 8,
+		Reason: "starts the tool suspended (CREATE_SUSPENDED in SysProcAttr), puts it in a job object whose closing ends the " +
+			"whole tree (CreateJobObject, SetInformationJobObject, AssignProcessToJobObject) and resumes its one thread " +
+			"(ResumeThread), by the flags it sets (SysProcAttr, CreationFlags, LimitFlags): under Windows exec.CommandContext ends the tool alone and its children outlive it (measurement " +
+			"2026-12-02-cluster-windows.md); a failure here ends the process through the context, never by hand",
+	},
+	{
+		File: jobFile, Func: "closeJob", Sites: 1,
+		Reason: "the one place that terminates the job object (TerminateJobObject) before it closes the handle: it is how " +
+			"the cancellation of a creation reaches the descendants of the tool; Process.Kill and Cancel stay forbidden",
+	},
+}
 
 // killWords name what a site is.
 const (
@@ -84,7 +115,25 @@ const (
 	killWordFindProcess = "os.FindProcess"
 	killWordCancel      = "Cancel"
 	killWordNoContext   = "exec.Command"
+	killWordSysProcAttr = "SysProcAttr"
 )
+
+// jobFields are the fields whose assignment, or key in a literal, says how a process is created or how a job object
+// behaves. They count as sites of the named function that sets them.
+var jobFields = []string{"CreationFlags", "LimitFlags"}
+
+// breakawayWords let a descendant leave the job object. They are refused everywhere, with no exception.
+var breakawayWords = []string{"CREATE_BREAKAWAY_FROM_JOB", "JOB_OBJECT_LIMIT_BREAKAWAY_OK", "JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK"}
+
+// jobWords are the names of golang.org/x/sys/windows (and syscall) that create, fill, resume or end a job
+// object or a process, and the creation flag that starts one suspended. The Word of a site is the name.
+var jobWords = []string{
+	"TerminateJobObject", "TerminateProcess", "CreateJobObject", "SetInformationJobObject",
+	"AssignProcessToJobObject", "ResumeThread", "SuspendThread", "CREATE_SUSPENDED",
+}
+
+// killsJob are the words that end processes: the one that terminates is a single site in the module.
+var killsJob = []string{"TerminateJobObject", "TerminateProcess"}
 
 // killSite is one place that signals a process by hand or cancels a command in its own way.
 type killSite struct {
@@ -133,6 +182,7 @@ func scanKillRunners(name string, src []byte) (sites []killSite, contextRunners 
 	osName := importName(f, "os", "os")
 	syscallName := importName(f, "syscall", "syscall")
 	unixName := importName(f, "golang.org/x/sys/unix", "unix")
+	windowsName := importName(f, "golang.org/x/sys/windows", "windows")
 
 	for _, decl := range f.Decls {
 		label := funcLabel(decl)
@@ -166,22 +216,46 @@ func scanKillRunners(name string, src []byte) (sites []killSite, contextRunners 
 				case sel.Sel.Name == "FindProcess" && recv != nil && osName != "" && recv.Name == osName:
 					add(n.Pos(), killWordFindProcess, "a call to os.FindProcess")
 				}
+			case *ast.SelectorExpr:
+				// A use, call or function value, of a job object API under the name the file imports its package by.
+				recv, ok := n.X.(*ast.Ident)
+				if ok && (slices.Contains(jobWords, n.Sel.Name) || slices.Contains(breakawayWords, n.Sel.Name)) &&
+					((windowsName != "" && recv.Name == windowsName) || (syscallName != "" && recv.Name == syscallName)) {
+					add(n.Pos(), n.Sel.Name, "a use of "+recv.Name+"."+n.Sel.Name+": the job object has one home (killExceptions)")
+				}
 			case *ast.AssignStmt:
 				for _, lhs := range n.Lhs {
 					if sel, ok := lhs.(*ast.SelectorExpr); ok && sel.Sel.Name == "Cancel" {
 						add(n.Pos(), killWordCancel, "an assignment to a Cancel field: the cancellation of exec.CommandContext is the default one")
 					}
+					if selectsField(lhs, "SysProcAttr") {
+						add(n.Pos(), killWordSysProcAttr, "an assignment to a SysProcAttr field: how a process is started belongs to the job object's home")
+					}
+					for _, field := range jobFields {
+						if selectsField(lhs, field) {
+							add(n.Pos(), field, "an assignment to a "+field+" field: how a process is created or a job behaves belongs to the job object's home")
+						}
+					}
 				}
 			case *ast.CompositeLit:
-				sel, ok := n.Type.(*ast.SelectorExpr)
-				if !ok || sel.Sel.Name != "Cmd" {
-					return true
-				}
+				sel, isCmd := n.Type.(*ast.SelectorExpr)
+				isCmd = isCmd && sel.Sel.Name == "Cmd"
 				for _, elt := range n.Elts {
-					if kv, ok := elt.(*ast.KeyValueExpr); ok {
-						if key, ok := kv.Key.(*ast.Ident); ok && key.Name == "Cancel" {
-							add(kv.Pos(), killWordCancel, "a Cancel key in an exec.Cmd literal")
-						}
+					kv, ok := elt.(*ast.KeyValueExpr)
+					if !ok {
+						continue
+					}
+					key, ok := kv.Key.(*ast.Ident)
+					if !ok {
+						continue
+					}
+					switch {
+					case isCmd && key.Name == "Cancel":
+						add(kv.Pos(), killWordCancel, "a Cancel key in an exec.Cmd literal")
+					case isCmd && key.Name == "SysProcAttr":
+						add(kv.Pos(), killWordSysProcAttr, "a SysProcAttr key in an exec.Cmd literal")
+					case slices.Contains(jobFields, key.Name):
+						add(kv.Pos(), key.Name, "a "+key.Name+" key in a literal")
 					}
 				}
 			}
@@ -192,11 +266,31 @@ func scanKillRunners(name string, src []byte) (sites []killSite, contextRunners 
 	return sites, contextRunners, nil
 }
 
+// selectsField reports whether e is a selector chain that goes through a field named name
+// (cmd.SysProcAttr, cmd.SysProcAttr.CreationFlags).
+func selectsField(e ast.Expr, name string) bool {
+	for {
+		sel, ok := e.(*ast.SelectorExpr)
+		if !ok {
+			return false
+		}
+		if sel.Sel.Name == name {
+			return true
+		}
+		e = sel.X
+	}
+}
+
 // judgeKill turns the sites found into the problems to report.
 func judgeKill(found []killSite, exceptions []killException) []string {
 	var problems []string
 	byFunc := map[string][]killSite{}
 	for _, s := range found {
+		if slices.Contains(breakawayWords, s.Word) {
+			// Refused everywhere: no exception covers it, and it is not counted against one.
+			problems = append(problems, fmt.Sprintf("%s: %s lets a descendant leave the job object: refused with no exception (OC-87f, DEVDESK-985, G6)", s, s.Word))
+			continue
+		}
 		key := s.File + "\x00" + s.Func
 		byFunc[key] = append(byFunc[key], s)
 	}
@@ -225,8 +319,8 @@ func judgeKill(found []killSite, exceptions []killException) []string {
 	for _, k := range keys {
 		for _, s := range byFunc[k] {
 			problems = append(problems, fmt.Sprintf(
-				"%s: a process is stopped by the context of exec.CommandContext and by nothing else, WaitDelay bounds the wait "+
-					"(OC-59b, DEVDESK-970, G6)", s))
+				"%s: a process is stopped by the context of exec.CommandContext and by nothing else (and, on Windows, by the one "+
+					"job object of runner_windows.go), WaitDelay bounds the wait (OC-59b, DEVDESK-970, OC-87f, DEVDESK-985, G6)", s))
 		}
 	}
 	return problems
@@ -429,6 +523,24 @@ func f(cmd *exec.Cmd) { cmd.Cancel = func() error { return nil } }
 import "os/exec"
 func f() { _ = exec.Command("kind") }
 `},
+	{"a SysProcAttr assignment", killWordSysProcAttr, `package kind
+import ("os/exec"; "syscall")
+func f(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{} }
+`},
+	{"a SysProcAttr field written through the chain", killWordSysProcAttr, `package kind
+import "os/exec"
+func f(cmd *exec.Cmd) { cmd.SysProcAttr.CreationFlags = 4 }
+`},
+	{"a SysProcAttr key in a literal", killWordSysProcAttr, `package kind
+import ("os/exec"; "syscall")
+func f() *exec.Cmd { return &exec.Cmd{SysProcAttr: &syscall.SysProcAttr{}} }
+`},
+}
+
+// jobSource is a source of the job object's file that spells one API as a call under the import name the
+// real file uses, and one as a function value.
+func jobSource(word string) string {
+	return "package kind\nimport \"golang.org/x/sys/windows\"\nfunc f() { _ = windows." + word + " }\n"
 }
 
 func TestKillMustSee(t *testing.T) {
@@ -443,6 +555,195 @@ func TestKillMustSee(t *testing.T) {
 			}
 		})
 	}
+}
+
+// OC-87f (DEVDESK-985): the detector sees every API that creates, fills, resumes or ends a job object, as a
+// call and as a function value, in a file named `_windows.go` (go/parser ignores build constraints, so the
+// Linux CI reads it), under the import name of golang.org/x/sys/windows and of syscall. A guard that stopped
+// seeing them would let a second terminate site in unnoticed.
+func TestKillGuardSeesTheJobAPIs(t *testing.T) {
+	for _, word := range jobWords {
+		t.Run(word, func(t *testing.T) {
+			sites, err := scanKill(jobFile, []byte(jobSource(word)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.ContainsFunc(sites, func(s killSite) bool { return s.Word == word && s.File == jobFile }) {
+				t.Fatalf("the detector no longer sees windows.%s in a _windows.go file: %v", word, sites)
+			}
+		})
+	}
+	t.Run("a call, a renamed import and syscall", func(t *testing.T) {
+		for _, src := range []string{
+			"package kind\nimport w \"golang.org/x/sys/windows\"\nfunc f(h w.Handle) { _ = w.TerminateJobObject(h, 1) }\n",
+			"package kind\nimport \"syscall\"\nfunc f(h syscall.Handle) { _ = syscall.TerminateProcess(h, 1) }\n",
+			"package kind\nimport \"golang.org/x/sys/windows\"\nvar assign = windows.AssignProcessToJobObject\n",
+		} {
+			sites, err := scanKill("internal/kind/x_windows.go", []byte(src))
+			if err != nil || len(sites) != 1 {
+				t.Errorf("sites of %q = (%v, %v), want exactly one", src, sites, err)
+			}
+		}
+	})
+	t.Run("other names of the package are not job APIs", func(t *testing.T) {
+		sites, err := scanKill("internal/kind/x_windows.go", []byte(`package kind
+import "golang.org/x/sys/windows"
+func f(pid uint32) { _, _ = windows.OpenProcess(windows.PROCESS_SET_QUOTA, false, pid); _ = windows.CloseHandle(0) }
+`))
+		if err != nil || len(sites) != 0 {
+			t.Errorf("sites = (%v, %v), want none: OpenProcess and CloseHandle are not the job's", sites, err)
+		}
+	})
+	t.Run("a package that is not windows or syscall", func(t *testing.T) {
+		sites, err := scanKill("internal/kind/x.go", []byte("package kind\nfunc f(j jobber) { _ = j.TerminateJobObject }\n"))
+		if err != nil || len(sites) != 0 {
+			t.Errorf("sites = (%v, %v), want none: a field of a value is not the API", sites, err)
+		}
+	})
+}
+
+// A breakaway flag is refused everywhere, in the named function too, and an alias of SysProcAttr that sets the
+// flags, or a LimitFlags, is counted as a site of the function that does it.
+func TestTheBreakawayIsRefusedEverywhereAndTheFlagsAreSites(t *testing.T) {
+	for _, word := range breakawayWords {
+		t.Run(word, func(t *testing.T) {
+			src := "package kind\nimport \"golang.org/x/sys/windows\"\nfunc startInJob() uint32 { return windows." + word + " }\n"
+			sites, err := scanKill(jobFile, []byte(src))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.ContainsFunc(sites, func(s killSite) bool { return s.Word == word }) {
+				t.Fatalf("the detector no longer sees windows.%s: %v", word, sites)
+			}
+			// Even with an exception that covers startInJob and its count, the flag is a problem of its own.
+			exceptions := []killException{{File: jobFile, Func: "startInJob", Sites: 0 + countNonBreakaway(sites), Reason: "a reason"}}
+			got := judgeKill(sites, exceptions)
+			if !strings.Contains(strings.Join(got, "\n"), word+" lets a descendant leave the job object") {
+				t.Fatalf("%s in the named function did not fail the guard: %q", word, got)
+			}
+		})
+	}
+	words := func(src string) []string {
+		sites, err := scanKill("internal/kind/x_windows.go", []byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, s := range sites {
+			got = append(got, s.Word)
+		}
+		return got
+	}
+	for name, tc := range map[string]struct {
+		src  string
+		want []string
+	}{
+		"an alias of SysProcAttr that sets the flags": {
+			"package kind\nimport \"os/exec\"\nfunc f(cmd *exec.Cmd) { a := cmd.SysProcAttr; a.CreationFlags = 8 }\n", []string{"CreationFlags"}},
+		"a LimitFlags assignment": {
+			"package kind\nfunc f(i *info) { i.BasicLimitInformation.LimitFlags = 1 }\n", []string{"LimitFlags"}},
+		"a LimitFlags key in a literal": {
+			"package kind\nfunc f() info { return info{LimitFlags: 1} }\n", []string{"LimitFlags"}},
+		"a CreationFlags key in a literal": {
+			"package kind\nimport \"syscall\"\nfunc f() *syscall.SysProcAttr { return &syscall.SysProcAttr{CreationFlags: 4} }\n", []string{"CreationFlags"}},
+		"reading a flags field is no site": {
+			"package kind\nfunc f(i info) uint32 { return i.LimitFlags }\n", nil},
+	} {
+		if got := words(tc.src); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: sites = %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
+func countNonBreakaway(sites []killSite) int {
+	n := 0
+	for _, s := range sites {
+		if !slices.Contains(breakawayWords, s.Word) {
+			n++
+		}
+	}
+	return n
+}
+
+// OC-87f (DEVDESK-985): a job object has ONE place that terminates it, named, in the one file of the
+// Windows runner. On the real module: every TerminateJobObject or TerminateProcess is closeJob's, once; every
+// other job API is startInJob's; the two exceptions name that file and no other.
+func TestTheJobObjectHasOneSite(t *testing.T) {
+	scan := scanKillRepo(t)
+	var terminating []killSite
+	for _, s := range scan.sites {
+		if (slices.Contains(jobWords, s.Word) || slices.Contains(jobFields, s.Word) || s.Word == killWordSysProcAttr) && s.File != jobFile {
+			t.Errorf("%s: the job object is spelled in %s only (killExceptions)", s, jobFile)
+		}
+		if slices.Contains(killsJob, s.Word) {
+			terminating = append(terminating, s)
+		}
+	}
+	if len(terminating) != 1 || terminating[0].File != jobFile || terminating[0].Func != "closeJob" || terminating[0].Word != "TerminateJobObject" {
+		t.Errorf("the sites that terminate a job or a process = %v, want exactly one: TerminateJobObject in closeJob of %s", terminating, jobFile)
+	}
+	if len(killExceptions) != 2 {
+		t.Fatalf("killExceptions has %d entries, want the two of the job object (startInJob and closeJob)", len(killExceptions))
+	}
+	for _, e := range killExceptions {
+		if e.File != jobFile || (e.Func != "startInJob" && e.Func != "closeJob") {
+			t.Errorf("exception %s %s: the only exceptions are startInJob and closeJob of %s", e.File, e.Func, jobFile)
+		}
+	}
+	// The file is read although it builds on Windows alone: the guard has no constraint of its own.
+	if _, ok := killScopeOf(jobFile); !ok {
+		t.Errorf("%s is outside the scopes of the guard", jobFile)
+	}
+}
+
+// A job API in the job's own file but in another function, or the same function name in another file,
+// is not covered by the exceptions.
+func TestAJobAPIOutsideItsNamedSiteFailsTheGuard(t *testing.T) {
+	scanKillRepo(t)
+	added := map[string]string{
+		jobFile: `package kind
+import "golang.org/x/sys/windows"
+func somethingElse(h windows.Handle) { _ = windows.TerminateJobObject(h, 1) }
+`,
+		"internal/kind/closer_windows.go": `package kind
+import "golang.org/x/sys/windows"
+func closeJob(h windows.Handle) { _ = windows.TerminateJobObject(h, 1) }
+`,
+		"internal/kind/terminate_windows.go": `package kind
+import "golang.org/x/sys/windows"
+func stop(h windows.Handle) { _ = windows.TerminateProcess(h, 1) }
+`,
+		"internal/kind/attr_windows.go": `package kind
+import "os/exec"
+func f(cmd *exec.Cmd) { cmd.SysProcAttr = nil }
+`,
+	}
+	for file, src := range added {
+		t.Run(file+" "+funcOf(src), func(t *testing.T) {
+			sites, err := scanKill(file, []byte(src))
+			if err != nil || len(sites) == 0 {
+				t.Fatalf("the detector saw nothing in the added source: %v, %v", sites, err)
+			}
+			got := judgeKill(sites, killExceptions)
+			// The exceptions of the real list demand their own code: only the problem about the added line counts.
+			found := false
+			for _, p := range got {
+				if strings.Contains(p, file+":") {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatalf("an added job API in %s did not fail the guard: %q", file, got)
+			}
+		})
+	}
+}
+
+// funcOf names the function of a one-function source, for a subtest name.
+func funcOf(src string) string {
+	_, after, _ := strings.Cut(src, "func ")
+	name, _, _ := strings.Cut(after, "(")
+	return name
 }
 
 type killCase struct {

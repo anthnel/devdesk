@@ -14,7 +14,8 @@ import (
 
 // toolBinary is the name of the cluster tool, found on PATH: data, the one word of the tool
 // outside tests. This file is the only one that starts it (guard G2); a process it starts is
-// stopped by the context it was started with and by nothing else (guard G6).
+// stopped by the context it was started with and by nothing else (guard G6), and on Windows its
+// descendants by the job object it runs in (runner_windows.go, the one other named site).
 const toolBinary = "kind"
 
 const (
@@ -96,7 +97,13 @@ func (execRunner) Run(ctx context.Context, env []string, inv invocation) (outcom
 	if env == nil {
 		env = []string{} // a nil Env would hand the child the whole environment of DevDesk
 	}
-	cmd := commandContext(ctx, toolBinary, inv.Args...)
+	// cmdCtx is what the command is built with. Where a job object stops the descendants (Windows) it is a
+	// context the caller's cancellation does not reach on its own: the job is ended first, with the code Run
+	// reads as "killed by the context", and only then is cmdCtx cancelled, so exec.CommandContext finds the
+	// process gone and never wins the race that would leave an ambiguous exit code (OC-87f, DEVDESK-985).
+	cmdCtx, endCmd := commandScope(ctx)
+	defer endCmd()
+	cmd := commandContext(cmdCtx, toolBinary, inv.Args...)
 	cmd.Env = env
 	cmd.WaitDelay = waitDelay
 	if inv.Stdin != nil {
@@ -106,7 +113,26 @@ func (execRunner) Run(ctx context.Context, env []string, inv invocation) (outcom
 	stderr := &headTailWriter{}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 
-	runErr := cmd.Run()
+	job, startErr := startInJob(cmd)
+	if startErr != nil {
+		if cmd.Process != nil {
+			// Started and never placed: it is still suspended (a failed resume resumes nothing) and ran nothing. The context of the command ends
+			// it (the one mechanism) and it is waited for, so no process is left behind. Not a run: Started
+			// stays false, a creation is not compensated for a tool that never executed.
+			endCmd()
+			_ = cmd.Wait()
+		}
+		return outcome{}, startErr
+	}
+	// The end of the context ends the whole tree, then the command; the end of the run closes the job too,
+	// so a child the tool left behind (a `docker logs -f`) does not outlive a normal exit.
+	stop := context.AfterFunc(ctx, func() {
+		closeJob(job, true)
+		endCmd()
+	})
+	runErr := cmd.Wait()
+	stop()
+	closeJob(job, false)
 	out := outcome{
 		Stdout: stdout.buf, Stderr: stderr.bytes(),
 		StdoutCut: stdout.cut, Truncated: stdout.cut || stderr.cut(),
@@ -114,9 +140,10 @@ func (execRunner) Run(ctx context.Context, env []string, inv invocation) (outcom
 	}
 	// A process that exited by itself reports its exit code, whatever the context says afterwards: the
 	// context killed nothing, and a failure the tool reported is its own. Only a process the context
-	// killed (signalled), or one that ended 0 when the context was over, is the error of the context.
+	// killed (signalled, or ended by the job object with its own code on Windows, where Exited() is true
+	// for every ended process), or one that ended 0 when the context was over, is the error of the context.
 	var exit *exec.ExitError
-	if errors.As(runErr, &exit) && exit.Exited() {
+	if errors.As(runErr, &exit) && endedByItself(exit, job) {
 		out.ExitCode = exit.ExitCode()
 		return out, nil
 	}

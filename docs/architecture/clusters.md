@@ -1056,6 +1056,36 @@ PRs along the operations `Capabilities().Operations` declares: **59b1** `detect`
   out (the cause of a kubeadm failure is at the end). A non-zero exit is not an error of `Run`: the code is in the `outcome`.
   The seam `commandContext` is `func(ctx, _ string, args ...string) *exec.Cmd` that still spells the `exec.CommandContext` site G2 and
   G6 read; a test replaces it to start a helper process in place of the tool.
+  **Descendants on Windows (OC-87f, DEVDESK-985).** `exec.CommandContext` ends the tool and nothing it started: the measurement
+  `docs/measurements/2026-12-02-cluster-windows.md` saw the `docker run` of the node outlive the end of the tool. So `Run` starts the
+  tool through `startInJob` (`runner_windows.go`; `runner_other.go` is `cmd.Start()` and nothing else): suspended
+  (`CREATE_SUSPENDED|CREATE_NO_WINDOW`, so the tool and its children get a hidden console of their own and never touch DevDesk's),
+  placed in a job object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` (no breakaway, so every descendant is born in it), then its one
+  thread resumed. `context.AfterFunc` on the caller's context calls `closeJob` (`TerminateJobObject`, then `CloseHandle`), `Run` calls it
+  again after `Wait`, so a child left behind by a normal exit (a `docker logs -f`) does not live on either, and if DevDesk dies the last
+  handle closes with it. Access is minimal: `PROCESS_SET_QUOTA|PROCESS_TERMINATE` on the tool's process, `THREAD_SUSPEND_RESUME` on its
+  thread, both closed on every path; no file is opened (guard N-W1 reads the file). A failure of any step is a `*jobError` (the step and the
+  Win32 code, nothing else, `ClassUnknown` through `start`) and fails closed: the tool was never resumed, so `Run` ends it through the
+  context of the command (still the one mechanism), waits for it, and answers `Started == false`, which a creation reads as "nothing
+  ran, nothing to compensate". **Why a code and not `Exited()`:** on Windows `ProcessState.Exited()` is true for every ended process, so
+  the old test "a process the context killed was signalled" read a cancelled tool as a tool that exited 1 and the cancellation test
+  failed on the runner. The job object ends its processes with `killedExitCode` (`0xDE5C0DE`; `-1` outside Windows, the code of a
+  signalled process) and `Run` reads that, never the 1 Go's own kill leaves: that 1 is what a tool such as kind exits with on its own,
+  and a name taken by somebody else must never be mistaken for a cancellation (OC-64a1). The code counts only when DevDesk itself cut
+  the job: the cancellation records it (`jobObject.cutByContext`, before the termination, under the lock) and `exitedOnItsOwn` (pure,
+  `runner_exit.go`) reads it, so a tool that exits with that value by itself, with no cancellation, keeps its code. If the
+  termination itself fails (`terminateFailed`), the tree still dies, by the closing of the handle (`KILL_ON_JOB_CLOSE`) or by Go's own
+  kill, with another code; that is read as cut by the context all the same, so the compensation of a cancelled creation is not skipped. The
+  price: a tool that fails by itself in the very instant a cancellation lands, when the termination also failed, is read as cut. To keep Go's kill from winning the race, the
+  command is built (`commandScope`) with a context the caller's cancellation does not reach: the job is ended first, then that
+  context is cancelled and `exec.CommandContext` finds the process gone. Limits, written: the job does not stop work already given to the
+  engine (measured: it goes on; OC-64b's verification stays the answer), a tool that exits by itself with exactly `0xDE5C0DE` in the
+  instant the cut lands is read as cut (and without a cut it keeps its code), only the first thread of the process is resumed (a process
+  created suspended has one, so no step fails after the tool began to run), a failed `TerminateJobObject` or `CloseHandle` is not reported (closing the handle kills anyway), `internal/docker`'s own
+  runner has no job object (a cancelled `docker info` may leave its plugins a moment; OC-76a), and none of it has run on a Windows
+  machine: `runner_windows_test.go` (`TestCancelEndsTheGrandchildOnWindows`, `TestAGrandchildDoesNotOutliveANormalExit`,
+  `TestCloseJobEndsTheProcessAndIsIdempotent`, `TestAFailedJobPlacementStartsNothing`) is native and runs in the job `Test (Windows)`
+  first. Windows is still not in the platforms of the backend.
 - **The environment of the tool** (`env.go`, `childEnviron`): the provider variable `KIND_EXPERIMENTAL_PROVIDER` is **always** set to the
   engine DevDesk resolved, Docker included (what the tool picks alone with both engines installed is not measured), whatever the user's
   environment held; `KUBECONFIG` is dropped, so no file but `--kubeconfig` can be read or written; **every inherited variable whose name
