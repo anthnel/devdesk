@@ -100,3 +100,64 @@ func TestTrapsStayDormantUntilTheTestRunsGit(t *testing.T) {
 		t.Errorf("the raw commit must run the hook, or the trap proves nothing: %v", err)
 	}
 }
+
+// A filter is a vector too: `git add` and `git commit` run filter.<x>.clean on
+// a file a .gitattributes names, so CommitFile builds the commit with plumbing
+// that applies no filter (hash-object --no-filters, update-index, write-tree,
+// commit-tree, update-ref) and never runs `add` or `commit`.
+func TestCommitFileRunsNoFilterAndStoresTheContentAsWritten(t *testing.T) {
+	skip.OnWindows(t, "the marker script is POSIX shell")
+	r := New(t)
+	r.CommitFile(".gitattributes", "*.txt filter=trap\n", "attributes")
+
+	marker := filepath.Join(t.TempDir(), "ran")
+	script := filepath.Join(t.TempDir(), "filter.sh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\n: > '"+marker+"'\nsed 's/^/FILTERED /'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"filter.trap.clean", "filter.trap.smudge"} {
+		r.SetConfig(key, script)
+	}
+	r.SetConfig("filter.trap.required", "true")
+
+	before := r.Head()
+	sha := r.CommitFile("data.txt", "content\n", "through a filtered path")
+
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("CommitFile ran a filter")
+	}
+	if sha == before || sha != r.Head() {
+		t.Errorf("CommitFile returned %s, HEAD is %s, was %s", sha, r.Head(), before)
+	}
+	if got := r.Git("cat-file", "-p", "HEAD:data.txt"); got != "content" {
+		t.Errorf("the blob holds %q, want the content as written", got)
+	}
+	if got := r.Git("rev-parse", "HEAD~1"); got != before {
+		t.Errorf("the parent is %s, want %s", got, before)
+	}
+
+	// armed for a command the test runs itself
+	r.WriteFile("other.txt", "x\n")
+	r.Git("add", "other.txt")
+	if _, err := os.Stat(marker); err != nil {
+		t.Errorf("a raw add must run the filter, or the trap proves nothing: %v", err)
+	}
+}
+
+func TestCommitFileWorksOnAnUnbornBranchAndInAWorktree(t *testing.T) {
+	for name, build := range map[string]func(testing.TB) *Repo{"empty": Empty, "unborn": Unborn, "worktree": Worktree, "detached": Detached} {
+		t.Run(name, func(t *testing.T) {
+			r := build(t)
+			sha := r.CommitFile("x/new.txt", "new\n", "added")
+			if r.Head() != sha {
+				t.Errorf("HEAD = %s, want %s", r.Head(), sha)
+			}
+			if got := r.Git("log", "-1", "--format=%an|%s"); got != AuthorName+"|added" {
+				t.Errorf("log = %q", got)
+			}
+			if got := r.Git("status", "--porcelain"); strings.Contains(got, "new.txt") {
+				t.Errorf("the committed file is reported by status: %q", got)
+			}
+		})
+	}
+}

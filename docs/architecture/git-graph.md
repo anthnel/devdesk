@@ -1,7 +1,7 @@
-# Git graph
+# Git graph view
 
-Notes on the git graph work: the code that reads and, later, changes git repositories on
-the user's behalf. This file grows with each part; today it holds the test harness only.
+Notes on the git graph view: the code that reads and changes git repositories on the user's
+behalf, and what keeps it safe. One section per part.
 
 ## Test harness
 
@@ -35,8 +35,8 @@ The environment is passed to each command and never set with `os.Setenv`
 (`TestOnlySetIsolationTouchesTheProcessEnvironment`): tests that build repositories may call
 `t.Parallel`, and `-count=N` finds no state from the previous run. The one process-wide use is
 `gitrepo.RunIsolated(m)`, the body of the `TestMain` of a package whose own code starts git and so
-inherits `os.Environ` (`internal/git`, whose former hand-written isolation it replaces; it sets the
-six variables of `Isolation` and nothing else).
+inherits `os.Environ` (`internal/git`, whose former hand-written isolation it replaces). It unsets
+what `Repo.Env()` would drop (the same rule, `dropped`) and sets the six variables of `Isolation`.
 
 `git` older than 2.32 is the oldest version `GIT_CONFIG_GLOBAL` isolates. Each factory starts with
 `gitrepo.Require(t)`, which runs `git --version` once per test binary and skips the test with the
@@ -46,12 +46,17 @@ reason when git is absent, older than 2.32 or unreadable, never a silent failure
 
 - `Repo.Git` and `Repo.Try` are raw: only the isolation protects them. A trap armed on the
   repository fires, which is what a test that proves a defence wants.
-- `CommitFile`, `Clone`, `Head`, `Config`, the trap helpers and the factories are the harness's own
-  commands. They put `core.fsmonitor=false`, `core.hooksPath=<an empty directory of the build>`,
-  `commit.gpgsign=false`, `tag.gpgsign=false`, `gc.auto=0` and `maintenance.auto=false` on the
-  command line, which beats the repository's configuration, so building or touching a trapped
-  repository never runs the trap. The hooks directory is a real empty directory, not the null
-  device.
+- Every other method (`CommitFile`, `Clone`, `Head`, `Config`, the trap helpers, the factories) is a
+  command of the harness's own. What is guaranteed of it, exactly: it puts `core.fsmonitor=false`,
+  `core.hooksPath=<an empty directory of the build>`, `commit.gpgsign=false`, `tag.gpgsign=false`,
+  `gc.auto=0` and `maintenance.auto=false` on the command line, which beats the repository's
+  configuration, and it runs no command that applies a clean or smudge filter. `CommitFile` builds
+  its commit with plumbing (`hash-object -w --no-filters`, `update-index --cacheinfo`, `write-tree`,
+  `commit-tree`, `update-ref`), never `git add` or `git commit`, so a filter, a hook, the monitor or
+  a signing program armed on the repository does not run, and the content is stored as written.
+  The hooks directory is a real empty directory, not the null device. `Clone` goes through git
+  itself and only guarantees the same command-line neutralisation; it is not a way to test what a
+  source repository's configuration does.
 
 ### Factories
 
@@ -107,7 +112,13 @@ of allowed roots, or `gitrepo` calls a test-only setter of the executor from its
   executed. The hook and marker tests skip on Windows.
 - The harness starts git itself (`exec.CommandContext("git", ...)`), so the static guard of the
   single git executor must list `internal/testutil/gitrepo` among its exceptions.
-- A dangling link inside a root is judged by its nearest existing parent, so it counts as inside.
+- `Allowed` hands the path to the file system as written, without cleaning it first, so a `..`
+  after a link is followed through the link's target. A path it cannot judge is refused: a link
+  that cannot be resolved (dangling, or in a loop) at any level, and a `..` after a component that
+  does not exist. That is the safe direction, and a dangling link that points inside a root is
+  refused too.
+- Paths are compared without regard to case on Windows only. On macOS, whose default file system
+  ignores case, a path spelled with another case than the root is refused: the safe direction.
 - Nothing is read from the network: shallow and partial clones go through `file://` URLs of a
   local source, the submodule is local, LFS is a pointer file. `Partial` leaves the blobs of the
   older commits out of the clone, but a command that needs one fetches it from the local source.

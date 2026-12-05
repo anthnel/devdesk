@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -27,6 +28,7 @@ func (r *recorder) Forget(root string) {
 }
 
 func TestAFactoryRegistersTheRootsItCreatesAndForgetsThemAtTheEnd(t *testing.T) {
+	Require(t) // the subtests are counted: skip the whole test, not each one
 	var wt, main string
 	t.Run("inside", func(t *testing.T) {
 		r := Worktree(t)
@@ -61,6 +63,7 @@ func TestAFactoryRegistersTheRootsItCreatesAndForgetsThemAtTheEnd(t *testing.T) 
 }
 
 func TestARootIsAllowedThroughALinkAndItsRealPath(t *testing.T) {
+	Require(t) // the subtests are counted: skip the whole test, not each one
 	var link string
 	t.Run("inside", func(t *testing.T) {
 		r := New(t)
@@ -87,6 +90,7 @@ func TestARootIsAllowedThroughALinkAndItsRealPath(t *testing.T) {
 }
 
 func TestTheRegistrarIsToldOfEveryRootAndOfItsEnd(t *testing.T) {
+	Require(t) // the subtests are counted: skip the whole test, not each one
 	rec := &recorder{}
 	t.Cleanup(SetRegistrar(rec))
 
@@ -112,6 +116,7 @@ func TestTheRegistrarIsToldOfEveryRootAndOfItsEnd(t *testing.T) {
 }
 
 func TestSetRegistrarReturnsTheWayBack(t *testing.T) {
+	Require(t) // the subtests are counted: skip the whole test, not each one
 	a, b := &recorder{}, &recorder{}
 	restoreA := SetRegistrar(a)
 	restoreB := SetRegistrar(b)
@@ -130,6 +135,7 @@ func TestSetRegistrarReturnsTheWayBack(t *testing.T) {
 
 // -race: factories run in parallel while others read the registry.
 func TestTheRegistryIsSafeUnderParallelUse(t *testing.T) {
+	Require(t) // the subtests are counted: skip the whole test, not each one
 	t.Run("group", func(t *testing.T) {
 		for i := 0; i < 6; i++ {
 			t.Run("w", func(t *testing.T) {
@@ -142,6 +148,59 @@ func TestTheRegistryIsSafeUnderParallelUse(t *testing.T) {
 					}
 				}
 			})
+		}
+	})
+}
+
+// join glues path elements with the separator and no cleaning: filepath.Join
+// would fold "link/.." away and hide what the test is about.
+func join(elem ...string) string { return strings.Join(elem, string(filepath.Separator)) }
+
+// A `..` that follows a link leads out of the link's target, not out of the
+// link's parent: root/link/../x is where the link points, minus one, plus x.
+func TestAParentReferenceAfterALinkIsFollowedThroughTheLink(t *testing.T) {
+	Require(t)
+	t.Run("inside", func(t *testing.T) {
+		r := New(t)
+		outside := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(outside, "deep"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(outside, "deep"), r.Path("link")); err != nil {
+			t.Skipf("no symbolic link here: %v", err)
+		}
+		if err := os.Mkdir(r.Path("real"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		if Allowed(join(r.Root, "link", "..", "x")) {
+			t.Error("root/link/../x leads to the parent of the link's target, outside the root")
+		}
+		if Allowed(join(r.Root, "link", "..")) {
+			t.Error("root/link/.. is the parent of the link's target, outside the root")
+		}
+		if !Allowed(join(r.Root, "real", "..", "x")) {
+			t.Error("root/real/../x stays inside the root")
+		}
+		if Allowed(join(r.Root, "nope", "..", "x")) {
+			t.Error("a `..` after a component that does not exist cannot be judged and is refused")
+		}
+	})
+}
+
+// A link that cannot be resolved is not trusted for where it claims to lead.
+func TestADanglingLinkIsRefused(t *testing.T) {
+	Require(t)
+	t.Run("inside", func(t *testing.T) {
+		r := New(t)
+		gone := filepath.Join(t.TempDir(), "gone")
+		if err := os.Symlink(gone, r.Path("dangling")); err != nil {
+			t.Skipf("no symbolic link here: %v", err)
+		}
+		for _, p := range []string{r.Path("dangling"), join(r.Root, "dangling", "child")} {
+			if Allowed(p) {
+				t.Errorf("Allowed(%s) = true: a link that leads to a place that does not exist, outside the root", p)
+			}
 		}
 	})
 }

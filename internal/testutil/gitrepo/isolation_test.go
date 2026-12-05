@@ -129,12 +129,27 @@ func TestEnvCarriesTheFixedIdentityDatesAndNoPrompt(t *testing.T) {
 	}
 }
 
-func TestSetIsolationSetsEveryVariableOfIsolation(t *testing.T) {
+func TestSetIsolationUnsetsWhatTheMachineSetsAndSetsEveryVariableOfIsolation(t *testing.T) {
 	dir := t.TempDir()
 	set := map[string]string{}
-	err := setIsolation(dir, func(k, v string) error { set[k] = v; return nil })
+	var unset []string
+	environ := []string{"GIT_DIR=/elsewhere", "GIT_AUTHOR_NAME=Evil", "git_ssh_command=x", "GCM_INTERACTIVE=always",
+		"SSH_AUTH_SOCK=/agent", "PATH=/bin", "DEVDESK_KEPT=1", "HOME=/elsewhere/home"}
+	err := setIsolation(dir, environ,
+		func(k, v string) error { set[k] = v; return nil },
+		func(k string) error { unset = append(unset, k); return nil })
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, k := range []string{"GIT_DIR", "GIT_AUTHOR_NAME", "git_ssh_command", "GCM_INTERACTIVE", "SSH_AUTH_SOCK"} {
+		if !slices.Contains(unset, k) {
+			t.Errorf("%s was not unset: %v", k, unset)
+		}
+	}
+	for _, k := range []string{"PATH", "DEVDESK_KEPT"} {
+		if slices.Contains(unset, k) {
+			t.Errorf("%s must be kept", k)
+		}
 	}
 	want := envMap(t, Isolation(dir))
 	for k, v := range want {

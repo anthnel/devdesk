@@ -9,8 +9,9 @@ import (
 // The helpers below arm a repository: they put into it what a hostile
 // repository would carry, so a test can prove a defence neutralises it. They
 // only write; none runs the thing it writes, and the harness's own commands
-// (CommitFile, Head, Clone, the factories) keep the vectors switched off, so
-// arming a repository never fires it. A test fires it on purpose by running
+// (CommitFile, Head, Clone, the factories) switch the hooks, the file system
+// monitor and signing off and apply no filter, so arming a repository never
+// fires it. A test fires it on purpose by running
 // git itself (Repo.Git, Repo.Try) or the code under test. The scripts that
 // write a sentinel file are GG-3b's.
 
@@ -53,7 +54,7 @@ func (r *Repo) UnsetConfig(key string) {
 // core.hooksPath is the test's to fill.
 func (r *Repo) WriteHook(name, script string) string {
 	r.w.t.Helper()
-	common := r.w.must(r.Root, r.w.env, "rev-parse", "--git-common-dir")
+	common := r.w.must(r.Root, r.w.env, r.w.harness("rev-parse", "--git-common-dir")...)
 	common = filepath.FromSlash(common)
 	if !filepath.IsAbs(common) {
 		common = filepath.Join(r.Root, common)

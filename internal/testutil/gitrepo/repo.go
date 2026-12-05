@@ -17,11 +17,16 @@
 //
 // Two ways to run git on a Repo. Git and Try are raw: only the isolation
 // protects them, so a trap the test armed (SetConfig, WriteHook) fires, which
-// is the point of a test that proves a defence. CommitFile, Clone, Head, Config
-// and the factories are the harness's own commands: they run with the
-// execution vectors switched off on the command line (core.fsmonitor, the
-// hooks directory, signing, automatic gc), so building or touching a trapped
-// repository never runs the trap.
+// is the point of a test that proves a defence. Every other method (CommitFile,
+// Clone, Head, Config, the trap helpers, the factories) is a command of the
+// harness's own, and what is guaranteed of it is exactly this: it carries
+// core.fsmonitor=false, an empty core.hooksPath, no signing and no automatic
+// gc on the command line, which beats the repository's configuration, and it
+// runs only commands that apply no clean or smudge filter (CommitFile commits
+// with plumbing, never `add` or `commit`). Clone reads a repository through
+// git itself and runs nothing of the source's configuration but what git does
+// to serve a clone; a test that arms a repository and clones it proves
+// nothing about the source's traps.
 //
 // Repositories are registered (Allowed, Roots, SetRegistrar) so that the
 // guard of the single git executor can refuse a command aimed anywhere else,
@@ -103,7 +108,7 @@ func newWorld(t testing.TB) *world {
 			t.Fatalf("gitrepo: creating %s: %v", d, err)
 		}
 	}
-	if err := setIsolation(w.home, func(string, string) error { return nil }); err != nil {
+	if err := setIsolation(w.home, nil, func(string, string) error { return nil }, func(string) error { return nil }); err != nil {
 		t.Fatalf("gitrepo: %v", err)
 	}
 	w.env = env(w.home, w.dir)
@@ -172,7 +177,7 @@ func (w *world) must(dir string, env []string, args ...string) string {
 func (w *world) repo(root string) *Repo {
 	w.t.Helper()
 	r := &Repo{Root: filepath.Clean(root), w: w}
-	gitDir := w.must(root, w.env, "rev-parse", "--absolute-git-dir")
+	gitDir := w.must(root, w.env, w.harness("rev-parse", "--absolute-git-dir")...)
 	r.GitDir = filepath.Clean(filepath.FromSlash(gitDir))
 	w.t.Cleanup(register(r.Root))
 	return r
@@ -215,16 +220,35 @@ func (r *Repo) WriteFile(rel, content string) {
 	}
 }
 
-// CommitFile writes a file, stages it, commits it with the fixed identity at the
-// next minute of the build's clock, and returns the new commit. It is a command
-// of the harness: hooks, file system monitor and signing configured on the
-// repository do not run.
+// CommitFile writes a file, records it in a new commit with the fixed identity at
+// the next minute of the build's clock, and returns the commit. It is a command
+// of the harness and runs none of the repository's execution vectors: it never
+// calls `git add` or `git commit`, which would run a clean filter, a hook, the
+// file system monitor or a signing program configured on the repository, but
+// the plumbing that applies none of them (hash-object --no-filters,
+// update-index --cacheinfo, write-tree, commit-tree, update-ref). The content is
+// stored as written, with no conversion; the file is left in the work tree and
+// the new commit extends HEAD, whatever branch or detached state that is.
 func (r *Repo) CommitFile(rel, content, message string) string {
 	r.w.t.Helper()
 	r.WriteFile(rel, content)
-	r.w.must(r.Root, r.w.env, r.w.harness("add", "--", rel)...)
-	r.w.must(r.Root, r.w.datedEnv(), r.w.harness("commit", "-m", message)...)
-	return r.Head()
+	blob := r.w.must(r.Root, r.w.env, r.w.harness("hash-object", "-w", "--no-filters", "--", rel)...)
+	r.w.must(r.Root, r.w.env, r.w.harness("update-index", "--add", "--cacheinfo", "100644,"+blob+","+rel)...)
+	tree := r.w.must(r.Root, r.w.env, r.w.harness("write-tree")...)
+
+	args := []string{"commit-tree", tree}
+	old := r.w.run(r.Root, r.w.env, r.w.harness("rev-parse", "--verify", "--quiet", "HEAD")...)
+	if old.Err == nil {
+		args = append(args, "-p", old.Stdout)
+	}
+	commit := r.w.must(r.Root, r.w.datedEnv(), r.w.harness(append(args, "-m", message)...)...)
+
+	update := []string{"update-ref", "-m", "gitrepo: commit", "HEAD", commit}
+	if old.Err == nil {
+		update = append(update, old.Stdout)
+	}
+	r.w.must(r.Root, r.w.env, r.w.harness(update...)...)
+	return commit
 }
 
 // Head returns the commit HEAD points at.

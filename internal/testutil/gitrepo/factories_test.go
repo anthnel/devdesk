@@ -214,6 +214,7 @@ var factories = []struct {
 // registered, and leaves nothing behind. The subtests run in parallel: the
 // environment travels with each command, so they cannot disturb each other.
 func TestFactories(t *testing.T) {
+	Require(t) // the subtests are counted: skip the whole test, not each one
 	roots := make(chan string, 64)
 	t.Run("build", func(t *testing.T) {
 		for _, f := range factories {

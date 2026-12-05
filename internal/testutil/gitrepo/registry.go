@@ -1,6 +1,7 @@
 package gitrepo
 
 import (
+	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -24,6 +25,14 @@ type Registrar interface {
 	// Forget is called with the same value when the test ends, once.
 	Forget(root string)
 }
+
+// separators are the characters that cut a path into elements.
+var separators = func() string {
+	if filepath.Separator == '/' {
+		return "/"
+	}
+	return "/\\"
+}()
 
 var registry struct {
 	mu        sync.Mutex
@@ -54,7 +63,7 @@ func SetRegistrar(r Registrar) (restore func()) {
 // paths (/private/var for /var on macOS).
 func register(root string) (forget func()) {
 	forms := []string{filepath.Clean(root)}
-	if real := resolve(root); real != forms[0] {
+	if real, ok := resolve(root); ok && real != forms[0] {
 		forms = append(forms, real)
 	}
 
@@ -100,14 +109,19 @@ func Roots() []string {
 
 // Allowed reports whether an absolute path is a registered root or lies under
 // one. The path is judged by where it really leads: a link to a root is
-// allowed, a link inside a root that leads out of it is not, and a path that
-// does not exist yet is judged by its nearest existing parent. A relative or
-// empty path is never allowed.
+// allowed, a link inside a root that leads out of it is not (nor the `..` that
+// follows it), and a path that does not exist yet is judged by its nearest
+// existing parent. A relative or empty path is never allowed, nor one that
+// cannot be judged: a link that cannot be resolved, a `..` after a component
+// that does not exist.
 func Allowed(path string) bool {
 	if path == "" || !filepath.IsAbs(path) {
 		return false
 	}
-	p := resolve(path)
+	p, ok := resolve(path)
+	if !ok {
+		return false
+	}
 	registry.mu.Lock()
 	defer registry.mu.Unlock()
 	for root := range registry.roots {
@@ -118,22 +132,47 @@ func Allowed(path string) bool {
 	return false
 }
 
-// resolve returns the real path of p: its nearest existing parent with links
-// resolved, then what does not exist yet.
-func resolve(p string) string {
-	p = filepath.Clean(p)
-	rest := ""
+// resolve returns the real path of p, and false when p cannot be judged. The
+// path goes to EvalSymlinks as it was written, never cleaned first: cleaning
+// folds "link/../x" into "x" before the link is followed, and a `..` after a
+// link leads out of the link's target, not out of its parent. The nearest
+// existing parent is resolved and what does not exist yet is appended. It
+// cannot be judged when what does not exist yet holds a `..` (it would be
+// folded lexically after all), or when a component exists but cannot be
+// resolved (a dangling link, or one in a loop: where it claims to lead is not a
+// place).
+func resolve(p string) (string, bool) {
+	var rest []string
 	for cur := p; ; {
 		if real, err := filepath.EvalSymlinks(cur); err == nil {
-			return filepath.Join(real, rest)
+			if slices.Contains(rest, "..") {
+				return "", false
+			}
+			return filepath.Join(append([]string{real}, rest...)...), true
 		}
-		parent := filepath.Dir(cur)
-		if parent == cur {
-			return p
+		// Lstat of the name itself: with a trailing separator it would follow a link.
+		if _, err := os.Lstat(strings.TrimRight(cur, separators)); err == nil {
+			return "", false
 		}
-		rest = filepath.Join(filepath.Base(cur), rest)
+		parent, base, ok := splitLast(cur)
+		if !ok {
+			return "", false
+		}
+		rest = append([]string{base}, rest...)
 		cur = parent
 	}
+}
+
+// splitLast cuts the last element off a path without cleaning what is left
+// (filepath.Dir would). It reports false when there is no element to cut.
+func splitLast(p string) (parent, base string, ok bool) {
+	vol := filepath.VolumeName(p)
+	body := strings.TrimRight(p[len(vol):], separators)
+	i := strings.LastIndexAny(body, separators)
+	if i < 0 {
+		return "", "", false
+	}
+	return vol + body[:i+1], body[i+1:], true
 }
 
 // within reports whether p is root or below it; a name that merely starts with

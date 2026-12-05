@@ -38,9 +38,21 @@ func Isolation(home string) []string {
 	}
 }
 
-// setIsolation creates the empty configuration file in dir and hands every
-// variable of Isolation to setenv.
-func setIsolation(dir string, setenv func(key, value string) error) error {
+// setIsolation makes the process of a package's tests own its git environment:
+// every variable of the given environment that env would drop (dropped: the
+// GIT_*, GCM_* and XDG_* families, the agents, the editors, the locale) is
+// unset, then the empty configuration file is created in dir and every variable
+// of Isolation is handed to setenv. One rule decides what the machine may
+// influence, here and in env.
+func setIsolation(dir string, environ []string, setenv func(key, value string) error, unsetenv func(key string) error) error {
+	for _, kv := range environ {
+		k, _, _ := strings.Cut(kv, "=")
+		if dropped(k) {
+			if err := unsetenv(k); err != nil {
+				return fmt.Errorf("unsetting %s: %w", k, err)
+			}
+		}
+	}
 	if err := os.WriteFile(filepath.Join(dir, "gitconfig"), nil, 0o600); err != nil {
 		return fmt.Errorf("creating the empty git config: %w", err)
 	}
@@ -58,8 +70,9 @@ func setIsolation(dir string, setenv func(key, value string) error) error {
 //
 //	func TestMain(m *testing.M) { os.Exit(gitrepo.RunIsolated(m)) }
 //
-// It points the six variables of Isolation at a temporary directory for the
-// whole run. It is the only place the harness changes the environment of the
+// It unsets what the machine could steer git with (what env drops, GIT_* and
+// the rest) and points the six variables of Isolation at a temporary directory
+// for the whole run. It is the only place the harness changes the environment of the
 // process; the repositories of the factories never need it, because each
 // command carries its own environment (Repo.Env), which is also what keeps
 // t.Parallel possible. Nothing in the package under test may write under that
@@ -71,7 +84,7 @@ func RunIsolated(m *testing.M) int {
 		return 1
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
-	if err := setIsolation(dir, os.Setenv); err != nil {
+	if err := setIsolation(dir, os.Environ(), os.Setenv, os.Unsetenv); err != nil {
 		fmt.Fprintf(os.Stderr, "%v\n", err)
 		return 1
 	}
