@@ -178,18 +178,45 @@ files, a diverged branch). While a running sync or delete holds the cell with it
 are the point — so the branch is shortened in the cell instead, past 24 runes
 (`displayBranch`), keeping its start where the prefix and ticket number sit.
 
-## The Last Tag column — every tag on the nearest tagged commit
+## The Last Tag column — one tag, and `(+)` for the others
 
 `git.RepoStatus.LastTags` is not one tag but every tag on the commit of the
 nearest tag reachable from HEAD: `git describe --tags --abbrev=0` finds that
-commit, then `git tag --points-at <tag>^{commit} --sort=-v:refname` lists its
-tags, annotated ones included. A release commonly carries a family — `2`,
-`2.4`, `2.4.2` — and `describe` alone picks one of them, without saying which.
+commit, then `git for-each-ref --points-at <tag>^{commit}` (the `Read`
+profile, through `internal/gitexec`) lists its tags, annotated ones included.
+A release commonly carries a family — `2`, `2.4`, `2.4.2` — and `describe`
+alone picks one of them, without saying which. The read is unchanged and costs
+what it cost.
 
-The cell joins them with `", "`, three at most (`maxTagsShown`), highest
-version first: when the column is truncated, or a fourth tag dropped, what is
-lost is the least specific version. The column sizes to its content between
-`colLastTagMin` and `colLastTagMax` cells, and stays `Optional`.
+The cell shows **one** tag, the most complete one (`lastTagCell`,
+`mostCompleteTag`, `internal/ui/workspaces/last_tag.go`, pure), and ends with
+` (+)` when the commit carries at least one other. A single tag has no mark and
+no tag leaves the cell empty (dimmed by `lastTagStyle`). The order, a total one
+so the answer never depends on the order git listed the tags in:
+
+1. A version comes before a name that is not one (`latest`, `nightly`).
+2. Among versions, the most numeric components: `1.2.3` before `1.2` before
+   `1`. A leading `v` (or `V`) is not a component; it is kept as written.
+3. Then the highest, component by component and numerically (`1.10` after
+   `1.9`; components are digit strings, so a date-like tag cannot overflow;
+   leading zeros are ignored for the comparison). A pre-release
+   (`1.2.3-rc1`) is lower than the final version with the same components, and
+   two pre-releases compare by semantic versioning's rules; build metadata
+   (`+b5`) counts for nothing.
+4. Then the lexicographic order of the name as written (`1.2.3` before
+   `v1.2.3`), and the same order among names that are not versions.
+
+Completeness comes first, so `1.2.3-rc1` is shown over `1.2`.
+
+The mark sits in the cell's width: the column is `SizingContent`, `Optional`,
+between `colLastTagMin` and `colLastTagMax` (24) cells. A tag longer than what
+is left of that width after the mark is shortened **inside the cell** with an
+ellipsis (the way `displayBranch` does), so the column's own cut, which works
+from the right, never takes the mark. Names come from the repository: the cell
+goes through `components.Printable` and holds plain text (Rule 122).
+
+`/` matches **every** tag of the commit (`lastTagSearch`), not only the one
+shown, so a tag behind `(+)` is still found. The column has no sort.
 
 ## The workspaces sync
 
