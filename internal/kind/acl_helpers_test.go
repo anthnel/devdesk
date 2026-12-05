@@ -165,3 +165,53 @@ func assertFixedReason(t testing.TB, reason string) {
 		}
 	}
 }
+
+// ownerLabels is every label ownerLabel may write.
+var ownerLabels = []string{"user", "SYSTEM", "TrustedInstaller", "Administrators", "Users", "Everyone", "Authenticated Users", "unread", "other"}
+
+// splitRefusalCause reads the cause a refusal of the Windows layer keeps for the log (refusalCause)
+// and fails the test when parseRefusalCause finds anything but fixed phrases in it.
+func splitRefusalCause(t testing.TB, cause string) (object, reason string) {
+	t.Helper()
+	object, reason, problem := parseRefusalCause(cause)
+	if problem != "" {
+		t.Fatalf("cause %q: %s", cause, problem)
+	}
+	return object, reason
+}
+
+// parseRefusalCause reads a fixed object category, ": ", a reason of aclReasons and, for a refused
+// owner only, " (owner: <label>)" with a label of ownerLabels. problem is "" when the cause is that and
+// holds no SID, path or name; it says what is wrong otherwise.
+func parseRefusalCause(cause string) (object, reason, problem string) {
+	for _, leak := range []string{"S-1-", string(testUser), string(testOther), `\`, "/"} {
+		if strings.Contains(cause, leak) {
+			return "", "", "it holds " + leak + ": a cause names no SID, path or name"
+		}
+	}
+	object, reason, found := strings.Cut(cause, ": ")
+	if !found || !isRefusalObject(object) {
+		return "", "", "it does not start with a fixed object category"
+	}
+	if head, label, owned := strings.Cut(reason, " (owner: "); owned {
+		label, closed := strings.CutSuffix(label, ")")
+		if !closed || head != reasonOwner || !slices.Contains(ownerLabels, label) {
+			return "", "", "its owner part is not a fixed label of an owner refusal"
+		}
+		reason = head
+	}
+	if !slices.Contains(aclReasons, reason) {
+		return "", "", "its reason is not one of the fixed reasons"
+	}
+	return object, reason, ""
+}
+
+// isRefusalObject reports one of the fixed object categories of refusalCause.
+func isRefusalObject(object string) bool {
+	switch object {
+	case objectProfile, objectKubeDir, objectFile:
+		return true
+	}
+	rank, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(object, "ancestor "), " from the root"))
+	return err == nil && rank >= 0 && object == objectAncestor(rank)
+}
