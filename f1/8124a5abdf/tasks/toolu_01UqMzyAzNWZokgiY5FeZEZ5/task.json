@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01UqMzyAzNWZokgiY5FeZEZ5",
+  "agent_id": "a2d198ca2ca8ff214",
+  "subagent_type": "dev-team:reviewer",
+  "task_description": "Review PR 650 fast git view opening",
+  "token_usage": {
+    "input_tokens": 26,
+    "cache_creation_tokens": 245697,
+    "cache_read_tokens": 2259767,
+    "output_tokens": 18611,
+    "api_call_count": 12
+  },
+  "started_at": "2026-12-05T21:49:35.479877712+01:00",
+  "completed_at": "2026-12-05T21:52:33.48758907+01:00"
+}
