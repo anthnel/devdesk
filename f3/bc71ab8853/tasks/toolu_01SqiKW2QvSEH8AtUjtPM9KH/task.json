@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01SqiKW2QvSEH8AtUjtPM9KH",
+  "agent_id": "a9b1ac502a51a80ac",
+  "subagent_type": "dev-team:security-reviewer",
+  "task_description": "Security review of PR 630 (GX-0)",
+  "token_usage": {
+    "input_tokens": 33,
+    "cache_creation_tokens": 207641,
+    "cache_read_tokens": 2683755,
+    "output_tokens": 17547,
+    "api_call_count": 16
+  },
+  "started_at": "2026-12-05T09:20:57.998052873+01:00",
+  "completed_at": "2026-12-05T09:25:43.904072987+01:00"
+}
