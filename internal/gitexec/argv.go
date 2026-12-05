@@ -118,7 +118,8 @@ func checkOpt(r subRule, o string) (string, error) {
 
 // buildArgv is the argument list after "git": the subcommand, the options the executor
 // forces, the caller's options, --end-of-options and the revisions, then "--" and the
-// paths. Each delimiter is there only when something follows it. The Spec is validated.
+// paths. Each delimiter is there only when something follows it, bar the "--" that closes
+// the revisions of a command in closesRevs. The Spec is validated.
 func buildArgv(s Spec) []string {
 	sub, _ := cleanSub(s.Sub)
 	args := strings.Split(sub, " ")
@@ -131,6 +132,15 @@ func buildArgv(s Spec) []string {
 	if len(s.Paths) > 0 {
 		args = append(args, "--")
 		args = append(args, s.Paths...)
+	} else if len(s.Revs) > 0 && closesRevs[sub] {
+		args = append(args, "--")
 	}
 	return args
 }
+
+// closesRevs are the commands that read a revision or a path from the same position: git
+// refuses `log HEAD` as ambiguous ("both revision and filename") when the work tree holds a
+// file called HEAD, whatever --end-of-options came before, so a repository that carries such
+// a file would make every read fail. A "--" after the revisions says that none of them is a
+// path; it is added even when the caller gave no path.
+var closesRevs = set("log", "show", "diff", "rev-list")

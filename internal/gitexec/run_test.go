@@ -215,6 +215,37 @@ func TestHostileRevisionsAndPathsAreLiteral(t *testing.T) {
 	}
 }
 
+// A file of the work tree that is named like a revision must not make git refuse the
+// revision as ambiguous: a repository that holds a file called HEAD or main would otherwise
+// make every log, show and diff of the view fail.
+func TestAFileNamedLikeARevisionDoesNotMakeItAmbiguous(t *testing.T) {
+	r := newRepo(t)
+	r.CommitFile("HEAD", "a file\n", "a file called HEAD")
+	r.CommitFile("main", "a file\n", "a file called main")
+	for _, sub := range []string{"log", "show", "diff", "rev-list"} {
+		for _, rev := range []string{"HEAD", "main"} {
+			s := Spec{Repo: r.Root, Profile: Read, Sub: sub, Revs: []string{rev}}
+			if sub == "log" || sub == "show" {
+				s.Opts = []string{"--format=%H", "-1"}
+				if sub == "show" {
+					s.Opts = []string{"--format=%H"}
+				}
+			}
+			if sub == "diff" {
+				s.Revs = []string{rev + "~1", rev}
+			}
+			if _, err := Run(t.Context(), s); err != nil {
+				t.Errorf("%s %q: %v", sub, s.Revs, err)
+			}
+		}
+	}
+	// a path given with the revision is still a path
+	res := mustRun(t, Spec{Repo: r.Root, Profile: Read, Sub: "log", Opts: []string{"--format=%H"}, Revs: []string{"HEAD"}, Paths: []string{"README.md"}})
+	if strings.Count(res.Stdout, "\n") != 1 {
+		t.Errorf("log of README.md = %q, want one commit", res.Stdout)
+	}
+}
+
 // The paths a hostile repository names are file names: no glob, no magic.
 func TestPathsAreLiteral(t *testing.T) {
 	r := newRepo(t)
