@@ -1132,9 +1132,9 @@ not use, keys a cache on something a fork controls, or reaches `ci.yml` or `mise
 | the git packages, no `-race` | `Git (ubuntu-latest)`, `Git (macos-latest)`, `Git (windows-latest)` | pull request or push to main touching `internal/git*`, `internal/testutil/gitrepo`, `internal/ui/gitgraph`, the workflow, `mise.toml` or the summary script; every night at 03:00 UTC on main; by hand | `mise run test-git` |
 | the traps and the audit on git 2.32.7 | `Git 2.32 (minimum)` (ubuntu) | every Monday at 04:00 UTC; by hand; the same paths as above | `mise run test-git-minimum` |
 
-`mise run test-git` is the one list of packages (`gitexec`, `gitaudit`, `gitgraph`, `gitversion`,
-`testutil/gitrepo`, `ui/gitgraph`; `internal/gitread` joins it when it exists). The Windows job `Test (Windows)`
-also runs `gitexec` through `test-windows`. The git 2.32 job builds git 2.32.7 from the official tarball
+`mise run test-git` is the one list of packages (`gitexec`, `gitaudit`, `gitread`, `gitgraph`, `gitversion`,
+`testutil/gitrepo`, `ui/gitgraph`). The Windows job `Test (Windows)` also runs `gitexec`, `gitaudit` and `gitread`
+through `test-windows`. The git 2.32 job builds git 2.32.7 from the official tarball
 on kernel.org, checks it against a SHA-256 pinned in the workflow (the sum kernel.org publishes), caches the
 installation (saved only from main after a passing run, key: runner OS, version, sum), puts it first on `PATH`,
 fails if `git --version` is not `git version 2.32.7`, and runs `internal/gitexec` and `internal/gitaudit`
@@ -1218,7 +1218,6 @@ rows and the credential tests pass once libcurl is there. The native Windows fai
 
 The actions are pinned by tag (`@v5`, `@v4`), as in `ci.yml`, not by commit SHA, `jdx/mise-action` included; moving
 both files to SHAs is one change to make for both together.
-||||||| parent of e381429b (feat(gitread): the hardened read layer of the git view (GG-8, DEVDESK-907))
 
 ## Reading
 
