@@ -81,15 +81,15 @@ description = "Run, natively and without -race, the tests of the packages the na
 # Why these packages: the cluster stack (cluster, kind, ui/clusters), what it reads from the
 # engine and inherits (docker, engine, netproxy), and the test machinery and the guards that
 # walk the module (testutil, engineguard, enginefixture), and the git executor (gitexec, whose
-# process control, a job object and CREATE_NO_WINDOW, runs there for the first time), and the audit of the local configuration (gitaudit, which runs git through it on real repositories). CGO is off: there is no C compiler to
+# process control, a job object and CREATE_NO_WINDOW, runs there for the first time), and the audit of the local configuration (gitaudit, which runs git through it on real repositories) and the reads of the view (gitread). CGO is off: there is no C compiler to
 # count on, and -race (which needs one) stays on Linux with `test-race`.
 env = { CGO_ENABLED = "0" }
-run = "go test -count=1 -timeout 20m ./internal/cluster/... ./internal/kind/... ./internal/ui/clusters/... ./internal/docker/... ./internal/engine/... ./internal/netproxy/... ./internal/testutil/... ./internal/engineguard/... ./internal/enginefixture/... ./internal/gitexec/... ./internal/gitaudit/..."
+run = "go test -count=1 -timeout 20m ./internal/cluster/... ./internal/kind/... ./internal/ui/clusters/... ./internal/docker/... ./internal/engine/... ./internal/netproxy/... ./internal/testutil/... ./internal/engineguard/... ./internal/enginefixture/... ./internal/gitexec/... ./internal/gitaudit/... ./internal/gitread/..."
 
 [tasks.test-git]
-description = "Run, without -race, the tests of the git packages; the CI jobs `Git (ubuntu-latest)`, `Git (macos-latest)` and `Git (windows-latest)` of git-platforms.yml run it, informative and not required (GG-4, DEVDESK-903, D211); the one list of those packages (internal/gitread joins it when it exists); a single go command so it runs under the cmd of mise on Windows"
+description = "Run, without -race, the tests of the git packages; the CI jobs `Git (ubuntu-latest)`, `Git (macos-latest)` and `Git (windows-latest)` of git-platforms.yml run it, informative and not required (GG-4, DEVDESK-903, D211); the one list of those packages; a single go command so it runs under the cmd of mise on Windows"
 env = { CGO_ENABLED = "0" }
-run = "go test -count=1 -timeout 20m ./internal/gitexec/... ./internal/gitaudit/... ./internal/gitgraph/... ./internal/gitversion/... ./internal/testutil/gitrepo/... ./internal/ui/gitgraph/..."
+run = "go test -count=1 -timeout 20m ./internal/gitexec/... ./internal/gitaudit/... ./internal/gitread/... ./internal/gitgraph/... ./internal/gitversion/... ./internal/testutil/gitrepo/... ./internal/ui/gitgraph/..."
 
 [tasks.test-git-minimum]
 description = "Run the sentinel traps and the audit on the git first on PATH, verbose so a skip shows; the weekly CI job `Git 2.32 (minimum)` puts a build of git 2.32.7 there (GG-4, DEVDESK-903); does nothing else"

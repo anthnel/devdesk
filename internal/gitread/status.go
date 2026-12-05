@@ -1,0 +1,288 @@
+package gitread
+
+import (
+	"context"
+	"errors"
+	"strconv"
+	"strings"
+
+	"github.com/anthnel/devdesk/internal/gitexec"
+)
+
+// UntrackedMode says how the untracked files are listed.
+type UntrackedMode int
+
+const (
+	// UntrackedNormal lists an untracked directory as one entry ("dir/"), git's default.
+	UntrackedNormal UntrackedMode = iota
+	// UntrackedAll lists every untracked file.
+	UntrackedAll
+	// UntrackedNo lists none.
+	UntrackedNo
+)
+
+// FileKind is the kind of record of a status.
+type FileKind int
+
+const (
+	// FileOrdinary is a file changed in the index, the work tree or both.
+	FileOrdinary FileKind = iota + 1
+	// FileRenamed is a file renamed or copied; From is its old path.
+	FileRenamed
+	// FileUnmerged is a file in conflict; Index and Worktree hold the two letters of the
+	// conflict ("UU", "AA", "DU"...).
+	FileUnmerged
+	// FileUntracked is a file git does not track.
+	FileUntracked
+	// FileIgnored is an ignored file (never asked for today).
+	FileIgnored
+)
+
+// StatusFile is one entry of a status.
+type StatusFile struct {
+	Kind FileKind
+	// Index and Worktree are the two letters of the status, the state in the index and the
+	// state in the work tree: 'M' modified, 'T' type changed, 'A' added, 'D' deleted, 'R'
+	// renamed, 'C' copied, '.' unchanged; for FileUnmerged the letters of the conflict
+	// ('U' is "unmerged"); 0 for an untracked or ignored file.
+	Index, Worktree byte
+	// Path is the path as git printed it, relative to the top of the work tree and not
+	// quoted (the output is NUL-separated). It may hold any byte but NUL.
+	Path string
+	// From is the old path of a renamed or copied file.
+	From string
+	// Score is the similarity of a rename or a copy, 0 to 100; 0 when not a rename or a copy.
+	Score int
+	// Submodule describes the entry when it is a submodule.
+	Submodule Submodule
+}
+
+// Submodule says what changed in a submodule entry. The status never looks inside a
+// submodule (its configuration is not audited): only the commit it points at is compared, so
+// ModifiedContent and Untracked stay false.
+type Submodule struct {
+	Is              bool
+	CommitChanged   bool
+	ModifiedContent bool
+	Untracked       bool
+}
+
+// Staged reports whether the file has a change in the index.
+func (f StatusFile) Staged() bool {
+	return (f.Kind == FileOrdinary || f.Kind == FileRenamed) && f.Index != '.' && f.Index != 0
+}
+
+// Unstaged reports whether the file has a change in the work tree.
+func (f StatusFile) Unstaged() bool {
+	return (f.Kind == FileOrdinary || f.Kind == FileRenamed) && f.Worktree != '.' && f.Worktree != 0
+}
+
+// Conflicted reports whether the file is in conflict.
+func (f StatusFile) Conflicted() bool { return f.Kind == FileUnmerged }
+
+// BranchStatus is the header of a status.
+type BranchStatus struct {
+	// Commit is the hash HEAD points at; empty when the branch is unborn.
+	Commit string
+	// Head is the name of the current branch; empty when HEAD is detached.
+	Head string
+	// Detached says HEAD points at a commit and no branch.
+	Detached bool
+	// Unborn says the current branch has no commit yet.
+	Unborn bool
+	// Upstream is the name of the upstream branch ("origin/main"); empty when there is none.
+	Upstream string
+	// HasCounts says Ahead and Behind were printed (an upstream that exists, on a git and a
+	// configuration that count).
+	HasCounts bool
+	// Ahead and Behind are the commits ahead of and behind the upstream.
+	Ahead, Behind int
+}
+
+// Status is what `git status` says of a work tree.
+type Status struct {
+	Branch BranchStatus
+	// Files are the first MaxFiles entries, in the order git printed them.
+	Files []StatusFile
+	// Total is the number of entries git printed; a lower bound when Truncated.
+	Total int
+	// Truncated says git was stopped at the cap on its output: Total and Files are what was
+	// read before it, and the status is not complete.
+	Truncated bool
+	// Skipped is the number of records of a kind this package does not know, left out.
+	Skipped int
+}
+
+// Hidden is the number of entries that were read and are not in Files ("and n more").
+func (s Status) Hidden() int { return s.Total - len(s.Files) }
+
+// StatusRequest asks for a status.
+type StatusRequest struct {
+	// Untracked is how the untracked files are listed; the zero value is UntrackedNormal.
+	Untracked UntrackedMode
+	// MaxFiles lowers MaxFiles; zero is MaxFiles.
+	MaxFiles int
+}
+
+// ReadStatus reads the status of the work tree at repo. The command is
+// `status --porcelain=v2 -z --branch --renames --untracked-files=<mode>`: a stable format,
+// NUL-separated so that any file name is exact, with every option spelled out so that the
+// user's `status.*` settings and the repository's change nothing. `--ignore-submodules=dirty`
+// is imposed by the executor: a submodule is compared by the commit it points at and never
+// asked for its own status, which would run the filters of a configuration nobody audited.
+// The index is not refreshed on disk and its lock is not taken (GIT_OPTIONAL_LOCKS=0), so a
+// status can be read while another git command holds the lock.
+func ReadStatus(ctx context.Context, repo string, req StatusRequest) (Status, error) {
+	v, err := doStatus(ctx, repo, req)
+	return v, fail("status", err)
+}
+
+func doStatus(ctx context.Context, repo string, req StatusRequest) (Status, error) {
+	res, err := run(ctx, gitexec.Spec{
+		Repo: repo, Profile: gitexec.Read, Sub: "status",
+		Opts:   []string{"--porcelain=v2", "-z", "--branch", "--renames", "--untracked-files=" + req.Untracked.option()},
+		MaxOut: maxStatusOutput,
+	})
+	switch {
+	case err == nil:
+		return parseStatus(res.Stdout, capOr(req.MaxFiles, MaxFiles), false), nil
+	case errors.Is(err, gitexec.ErrOutputTooLarge):
+		return parseStatus(res.Stdout, capOr(req.MaxFiles, MaxFiles), true), nil
+	}
+	return Status{}, err
+}
+
+func (m UntrackedMode) option() string {
+	switch m {
+	case UntrackedAll:
+		return "all"
+	case UntrackedNo:
+		return "no"
+	}
+	return "normal"
+}
+
+// parseStatus reads the output of `status --porcelain=v2 -z --branch`: header records that
+// start with "# " and then one record per entry (a rename takes two). truncated says the
+// output was cut by a cap: what follows the last NUL is half a record, and a rename whose
+// old path is missing is not an entry.
+func parseStatus(out string, maxFiles int, truncated bool) Status {
+	st := Status{Truncated: truncated}
+	tokens := strings.Split(out, "\x00")
+	if rest := tokens[len(tokens)-1]; rest != "" && !truncated {
+		st.Skipped++
+	}
+	tokens = tokens[:len(tokens)-1]
+	for i := 0; i < len(tokens); i++ {
+		rec := tokens[i]
+		if strings.HasPrefix(rec, "# ") {
+			st.Branch.header(rec[2:])
+			continue
+		}
+		f, wantOld, ok := parseEntry(rec)
+		if !ok {
+			st.Skipped++
+			continue
+		}
+		if wantOld {
+			if i+1 >= len(tokens) || tokens[i+1] == "" {
+				if !truncated {
+					st.Skipped++
+				}
+				break
+			}
+			i++
+			f.From = tokens[i]
+		}
+		st.Total++
+		if len(st.Files) < maxFiles {
+			st.Files = append(st.Files, f)
+		}
+	}
+	return st
+}
+
+// header reads one "# branch.*" line of the header; the others are not read.
+func (b *BranchStatus) header(line string) {
+	key, value, _ := strings.Cut(line, " ")
+	switch key {
+	case "branch.oid":
+		switch {
+		case value == "(initial)":
+			b.Unborn = true
+		case value != "":
+			b.Commit = value
+		}
+	case "branch.head":
+		switch value {
+		case "(detached)":
+			b.Detached = true
+		default:
+			b.Head = value
+		}
+	case "branch.upstream":
+		b.Upstream = value
+	case "branch.ab":
+		plus, minus, ok := strings.Cut(value, " ")
+		ahead, errA := strconv.Atoi(strings.TrimPrefix(plus, "+"))
+		behind, errB := strconv.Atoi(strings.TrimPrefix(minus, "-"))
+		if ok && errA == nil && errB == nil && strings.HasPrefix(plus, "+") && strings.HasPrefix(minus, "-") && ahead >= 0 && behind >= 0 {
+			b.HasCounts, b.Ahead, b.Behind = true, ahead, behind
+		}
+	}
+}
+
+// parseEntry reads one entry record; wantOld says a rename or copy, whose old path is the
+// next record.
+func parseEntry(rec string) (f StatusFile, wantOld, ok bool) {
+	if len(rec) < 3 || rec[1] != ' ' {
+		return f, false, false
+	}
+	switch rec[0] {
+	case '?', '!':
+		f.Kind = FileUntracked
+		if rec[0] == '!' {
+			f.Kind = FileIgnored
+		}
+		f.Path = rec[2:]
+		return f, false, f.Path != ""
+	case '1':
+		return entryFields(rec, 9, FileOrdinary)
+	case '2':
+		return entryFields(rec, 10, FileRenamed)
+	case 'u':
+		return entryFields(rec, 11, FileUnmerged)
+	}
+	return f, false, false
+}
+
+// entryFields splits a "1", "2" or "u" record in n space-separated fields, the last of which
+// is the path and may hold spaces.
+func entryFields(rec string, n int, kind FileKind) (f StatusFile, wantOld, ok bool) {
+	parts := strings.SplitN(rec, " ", n)
+	if len(parts) != n || len(parts[1]) != 2 || parts[n-1] == "" {
+		return f, false, false
+	}
+	f.Kind, f.Index, f.Worktree, f.Path = kind, parts[1][0], parts[1][1], parts[n-1]
+	sub := parts[2]
+	switch {
+	case len(sub) != 4:
+		return f, false, false
+	case sub[0] == 'S':
+		f.Submodule = Submodule{Is: true, CommitChanged: sub[1] != '.', ModifiedContent: sub[2] != '.', Untracked: sub[3] != '.'}
+	case sub[0] != 'N':
+		return f, false, false
+	}
+	if kind == FileRenamed {
+		score := parts[8]
+		if len(score) < 2 || (score[0] != 'R' && score[0] != 'C') {
+			return f, false, false
+		}
+		pct, err := strconv.Atoi(score[1:])
+		if err != nil || pct < 0 || pct > 100 {
+			return f, false, false
+		}
+		f.Score, wantOld = pct, true
+	}
+	return f, wantOld, true
+}

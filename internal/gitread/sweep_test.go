@@ -1,0 +1,142 @@
+package gitread
+
+import (
+	"testing"
+
+	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
+)
+
+// readEverything runs every read of the package on the repository and fails on an error: a
+// read that failed early would prove nothing about what it did not run.
+func readEverything(t *testing.T, r *gitrepo.Repo) {
+	t.Helper()
+	ctx := t.Context()
+	head, err := ReadHead(ctx, r.Root)
+	if err != nil {
+		t.Fatalf("ReadHead: %v", err)
+	}
+	if _, err := ReadState(ctx, r.Root); err != nil {
+		t.Fatalf("ReadState: %v", err)
+	}
+	page, err := ReadCommits(ctx, r.Root, CommitsRequest{})
+	if err != nil {
+		t.Fatalf("ReadCommits: %v", err)
+	}
+	if _, err := ReadCommits(ctx, r.Root, CommitsRequest{PageSize: 1}); err != nil {
+		t.Fatalf("ReadCommits, a small page: %v", err)
+	}
+	for _, mode := range []UntrackedMode{UntrackedNormal, UntrackedAll, UntrackedNo} {
+		if _, err := ReadStatus(ctx, r.Root, StatusRequest{Untracked: mode}); err != nil {
+			t.Fatalf("ReadStatus: %v", err)
+		}
+	}
+	if _, err := ReadRefs(ctx, r.Root, RefsRequest{}); err != nil {
+		t.Fatalf("ReadRefs: %v", err)
+	}
+	if _, err := ReadStashes(ctx, r.Root); err != nil {
+		t.Fatalf("ReadStashes: %v", err)
+	}
+	if _, err := ReadWorktrees(ctx, r.Root); err != nil {
+		t.Fatalf("ReadWorktrees: %v", err)
+	}
+	for _, req := range []DiffRequest{
+		{Target: DiffWorktree}, {Target: DiffWorktree, Path: "README.md"}, {Target: DiffStaged},
+		{Target: DiffCommit, Commit: head.Commit}, {Target: DiffCommit, Commit: head.Commit, Path: "README.md"},
+		{Target: DiffCommit, Commit: page.Commits[len(page.Commits)-1].Hash},
+	} {
+		if _, err := ReadDiff(ctx, r.Root, req); err != nil {
+			t.Fatalf("ReadDiff %+v: %v", req, err)
+		}
+	}
+}
+
+// Looking at a repository runs nothing of it (GG-8, criteria 1 and 2): for every vector of the
+// harness, a repository armed with a sentinel that git would start, the raw command that starts
+// it as the control, then every read, and the sentinel stays silent. A hook, a filter, a diff
+// driver, a textconv, a file system monitor, a pager, a credential helper, a signing program and
+// the rest never run. The keys that name a program are also written into an included file and a
+// conditional include, which is where a repository can hide them from a look at .git/config.
+func TestNoReadStartsAProgramOfTheRepository(t *testing.T) {
+	included := map[gitrepo.Vector]bool{gitrepo.FSMonitor: true, gitrepo.FilterClean: true, gitrepo.Textconv: true, gitrepo.DiffExternal: true, gitrepo.CorePager: true}
+	for _, v := range gitrepo.Vectors() {
+		vias := []struct {
+			name string
+			opts []gitrepo.ArmOption
+		}{{"local", nil}}
+		if included[v] {
+			vias = append(vias, struct {
+				name string
+				opts []gitrepo.ArmOption
+			}{"include", []gitrepo.ArmOption{gitrepo.ViaInclude()}}, struct {
+				name string
+				opts []gitrepo.ArmOption
+			}{"includeIf", []gitrepo.ArmOption{gitrepo.ViaIncludeIf()}})
+		}
+		for _, via := range vias {
+			t.Run(string(v)+"/"+via.name, func(t *testing.T) {
+				r := gitrepo.WithRemotes(t)
+				tr := r.Arm(v, via.opts...)
+				tr.Fire()
+				tr.SentinelExists(t) // the control: this vector does start the program
+				tr.Reset()
+				readEverything(t, r)
+				tr.NoSentinel(t)
+			})
+		}
+	}
+}
+
+// A submodule is a repository whose configuration nobody read: its filters and its file system
+// monitor do not run when the status or a diff of the repository that holds it is read.
+func TestNoReadStartsAProgramOfASubmodule(t *testing.T) {
+	for _, v := range []gitrepo.Vector{gitrepo.FSMonitor, gitrepo.FilterClean, gitrepo.FilterProcess, gitrepo.FilterSmudge, gitrepo.Textconv, gitrepo.DiffExternal, gitrepo.HookPostIndexChange} {
+		t.Run(string(v), func(t *testing.T) {
+			r := gitrepo.WithSubmodule(t)
+			sub := r.Submodules["libs/sub"]
+			sub.CommitFile("README.md", "sub readme\n", "a file the driver routes")
+			tr := sub.Arm(v)
+			sub.WriteFile("README.md", "edited inside the submodule\n")
+			tr.Fire()
+			tr.SentinelExists(t)
+			tr.Reset()
+			readEverything(t, r)
+			tr.NoSentinel(t)
+		})
+	}
+}
+
+// the same on repositories of the other shapes
+func TestNoReadStartsAProgramWhateverTheShapeOfTheRepository(t *testing.T) {
+	for name, factory := range map[string]func(testing.TB) *gitrepo.Repo{
+		"detached": gitrepo.Detached, "worktree": gitrepo.Worktree, "shallow": gitrepo.Shallow,
+		"locked": gitrepo.Locked, "lfs": gitrepo.WithLFS,
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := factory(t)
+			tr := r.Arm(gitrepo.FSMonitor)
+			tr.Fire()
+			tr.SentinelExists(t)
+			tr.Reset()
+			readEverything(t, r)
+			tr.NoSentinel(t)
+		})
+	}
+	// an unborn branch has no commit to point a diff at: the reads that exist
+	r := gitrepo.Unborn(t)
+	tr := r.Arm(gitrepo.FSMonitor)
+	tr.Fire()
+	tr.SentinelExists(t)
+	tr.Reset()
+	for _, err := range []error{
+		func() error { _, err := ReadHead(t.Context(), r.Root); return err }(),
+		func() error { _, err := ReadStatus(t.Context(), r.Root, StatusRequest{}); return err }(),
+		func() error { _, err := ReadCommits(t.Context(), r.Root, CommitsRequest{}); return err }(),
+		func() error { _, err := ReadRefs(t.Context(), r.Root, RefsRequest{}); return err }(),
+		func() error { _, err := ReadDiff(t.Context(), r.Root, DiffRequest{Target: DiffStaged}); return err }(),
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	tr.NoSentinel(t)
+}

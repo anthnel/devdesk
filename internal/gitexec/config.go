@@ -95,6 +95,16 @@ func profileConfig(p Profile, hooksDir string, entries []configEntry) (cfg []kv,
 	// repository's with them
 	cfg = append(cfg, trustedHelpers...)
 	if p == Read {
+		// `git diff` refreshes the index on its own (diff.autoRefreshIndex, on by default): it
+		// takes index.lock and rewrites the index, a split index's shared file included, whatever
+		// GIT_OPTIONAL_LOCKS says, and a view that is open would make the user's next
+		// `git add` fail with "index.lock exists". The status needs no such setting: its
+		// refresh is the optional write that GIT_OPTIONAL_LOCKS=0 already stops.
+		cfg = append(cfg, kv{"diff.autoRefreshIndex", "false"})
+		// the readers of the view parse the log by its fields: a repository that sets the output
+		// encoding to UTF-16 would make every record a different shape (the encoding header of a
+		// commit is converted to this one)
+		cfg = append(cfg, kv{"i18n.logOutputEncoding", "UTF-8"})
 		cfg = append(cfg, filterOverrides(entries)...)
 	}
 	return cfg, sshCmd

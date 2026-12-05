@@ -1,0 +1,110 @@
+package gitread
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/anthnel/devdesk/internal/gitexec"
+	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
+)
+
+// Every read is built on a stable format and on the options a read may have (GG-8, criterion 4):
+// the Read profile, an explicit machine format, NUL-terminated output where a name can hold a
+// line feed, no color, and never --all.
+func TestEveryReadUsesAStableFormat(t *testing.T) {
+	r := gitrepo.WithRemotes(t)
+	r.WriteFile("README.md", "changed\n")
+	rec := recordSpecs(t)
+	readEverything(t, r)
+	got := rec.all()
+	if len(got) < 15 {
+		t.Fatalf("only %d commands were seen", len(got))
+	}
+	seen := map[string]bool{}
+	for _, s := range got {
+		seen[s.Sub] = true
+		if s.Profile != gitexec.Read || s.Repo != r.Root {
+			t.Errorf("%s: profile %v on %q", s.Sub, s.Profile, s.Repo)
+		}
+		for _, o := range s.Opts {
+			for _, bad := range []string{"--all", "--color", "--ignore-submodules", "--ext-diff", "--textconv", "--paginate", "--show-signature", "--decorate", "--output", "--recurse-submodules"} {
+				if strings.HasPrefix(o, bad) {
+					t.Errorf("%s has the option %s", s.Sub, o)
+				}
+			}
+			if strings.Contains(o, "%D") || strings.Contains(o, "ahead-behind") || strings.Contains(o, "%G") || strings.Contains(o, "%(signature") {
+				t.Errorf("%s asks for %s", s.Sub, o)
+			}
+		}
+		for _, v := range append(append([]string(nil), s.Revs...), s.Paths...) {
+			if strings.HasPrefix(v, "-") {
+				t.Errorf("%s passes %q as a revision or a path", s.Sub, v)
+			}
+		}
+		switch s.Sub {
+		case "log":
+			for _, want := range []string{"-z", "--topo-order", "--branches", "--remotes", "--tags", logFormat} {
+				if !slices.Contains(s.Opts, want) {
+					t.Errorf("log lacks %s: %v", want, s.Opts)
+				}
+			}
+		case "status":
+			for _, want := range []string{"--porcelain=v2", "-z", "--branch"} {
+				if !slices.Contains(s.Opts, want) {
+					t.Errorf("status lacks %s: %v", want, s.Opts)
+				}
+			}
+			if !slices.ContainsFunc(s.Opts, func(o string) bool { return strings.HasPrefix(o, "--untracked-files=") }) {
+				t.Errorf("status leaves the untracked files to the configuration: %v", s.Opts)
+			}
+		case "for-each-ref":
+			if !slices.ContainsFunc(s.Opts, func(o string) bool { return strings.HasPrefix(o, "--format=") }) || len(s.Revs) != 1 || !strings.HasSuffix(s.Revs[0], "/") {
+				t.Errorf("for-each-ref: %v %v", s.Opts, s.Revs)
+			}
+		case "stash list", "worktree list":
+			if !slices.Contains(s.Opts, "-z") {
+				t.Errorf("%s lacks -z: %v", s.Sub, s.Opts)
+			}
+		case "diff", "show":
+			if !slices.Contains(s.Opts, "--no-color") || !slices.Contains(s.Opts, "-p") {
+				t.Errorf("%s: %v", s.Sub, s.Opts)
+			}
+		case "symbolic-ref", "rev-parse", "config":
+		default:
+			t.Errorf("a command nobody listed: %s", s.Sub)
+		}
+	}
+	for _, sub := range []string{"log", "status", "for-each-ref", "stash list", "worktree list", "diff", "show", "symbolic-ref", "rev-parse", "config"} {
+		if !seen[sub] {
+			t.Errorf("no %s was started", sub)
+		}
+	}
+}
+
+// A name of the repository reaches git as a revision or a path and nowhere else: the options
+// of every read are written by the code, so none holds a name that came from the repository.
+func TestNamesOfTheRepositoryNeverReachTheOptionsOfARead(t *testing.T) {
+	r := gitrepo.New(t)
+	setRef(t, r, "refs/heads/HOSTILE-branch", r.Head())
+	setRef(t, r, "refs/tags/HOSTILE-tag", r.Head())
+	r.CommitFile("HOSTILE-file", "x\n", "a file with a name")
+	r.WriteFile("HOSTILE-file", "y\n")
+	rec := recordSpecs(t)
+	readEverything(t, r)
+	if _, err := ReadDiff(t.Context(), r.Root, DiffRequest{Target: DiffWorktree, Path: "HOSTILE-file"}); err != nil {
+		t.Fatal(err)
+	}
+	var inPaths bool
+	for _, s := range rec.all() {
+		for _, o := range s.Opts {
+			if strings.Contains(o, "HOSTILE") {
+				t.Errorf("%s: the option %q holds a name of the repository", s.Sub, o)
+			}
+		}
+		inPaths = inPaths || slices.Contains(s.Paths, "HOSTILE-file")
+	}
+	if !inPaths {
+		t.Error("the path of the diff was not given as a path")
+	}
+}
