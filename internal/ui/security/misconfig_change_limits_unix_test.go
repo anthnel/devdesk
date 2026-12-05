@@ -7,13 +7,15 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 )
 
 // Opening a FIFO blocks until a writer comes: the file is refused on its type
 // before it is opened, and the preview never hangs.
 func TestAFifoWhereTheFileShouldBeIsDeclinedWithoutBlocking(t *testing.T) {
 	fx := fixtureFor(t, "AVD-DS-0021")
-	dir := t.TempDir()
+	dir := gitrepo.NotARepository(t)
 	if err := syscall.Mkfifo(filepath.Join(dir, "Dockerfile"), 0o644); err != nil {
 		t.Skipf("no FIFO here: %v", err)
 	}

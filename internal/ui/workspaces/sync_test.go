@@ -2,15 +2,13 @@ package workspaces
 
 import (
 	"errors"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/anthnel/devdesk/internal/command"
 	"github.com/anthnel/devdesk/internal/git"
 	"github.com/anthnel/devdesk/internal/jobs"
+	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 	"github.com/anthnel/devdesk/internal/ui/keymap"
 	"github.com/anthnel/devdesk/internal/ui/testutil"
 )
@@ -297,32 +295,10 @@ func TestReadGitStatusReturnsTheGitFieldsAndNothingElse(t *testing.T) {
 // gitRepoFixture builds a repository with a remote and one commit.
 func gitRepoFixture(t *testing.T) string {
 	t.Helper()
-	bin := gitOrSkip(t)
-	repo := t.TempDir()
-
-	run := func(args ...string) {
-		t.Helper()
-		cmd := exec.Command(bin, args...)
-		cmd.Dir = repo
-		cmd.Env = append(os.Environ(),
-			"GIT_CONFIG_GLOBAL="+filepath.Join(t.TempDir(), "gitconfig"),
-			"GIT_CONFIG_NOSYSTEM=1",
-			"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com",
-			"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com",
-		)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
-
-	run("init", "--initial-branch=main")
-	run("remote", "add", "origin", "git@gitlab.com:group/project.git")
-	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("# x\n"), 0o600); err != nil {
-		t.Fatalf("writing README: %v", err)
-	}
-	run("add", "README.md")
-	run("commit", "-m", "initial")
-	return repo
+	r := gitrepo.Empty(t)
+	r.Git("remote", "add", "origin", "git@gitlab.com:group/project.git")
+	r.CommitFile("README.md", "# x\n", "initial")
+	return r.Root
 }
 
 // ── The credential ───────────────────────────────────────────────────────────

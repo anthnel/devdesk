@@ -77,6 +77,12 @@ func syncOneRepoCmd(repoPath string, spec syncSpec, sem chan struct{}) tea.Cmd {
 			result, err := git.Sync(repoPath, git.SyncOptions{
 				Token: tokenForRemote(remote, spec.gitlabURL, spec.token),
 			})
+			if result.TokenWithheld {
+				// Not a failure of the sync: the repository rewrites the URL of its
+				// remote (url.<base>.insteadOf), so the token of the forge was not
+				// offered to a host it was not meant for (D209).
+				log.Printf("WARN [workspaces] sync %s: the repository rewrites the URL of its remote, the forge token was not sent", repoPath)
+			}
 			msg.Error = err
 			msg.Outcome = result.Outcome
 			msg.Behind = result.Behind

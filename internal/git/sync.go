@@ -2,13 +2,13 @@ package git
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"os"
-	"os/exec"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/anthnel/devdesk/internal/gitexec"
 )
 
 // Sync brings one repository up to date with its upstream (§3.17).
@@ -41,38 +41,81 @@ import (
 //
 // A repository it declines is still better off than before: the fetch happened,
 // so its counts are true and the row finally says how far behind it really is.
+//
+// **It runs no program of the repository** (GX-5, DEVDESK-906, D209). The fetches
+// go through the Network profile of the git executor and the fast-forward through
+// WriteLocal: no hook runs (the post-merge of git-lfs and the reference-transaction
+// of a repository included: this revises DEVDESK-753, which kept them), nor the file
+// system monitor, nor a credential helper, ssh command, upload-pack or other program
+// the repository's own configuration names; the user's own configuration still
+// supplies the credential helpers and the ssh command. What stays is what runs no
+// program: the tags it forces (rule 3) and the pruning of the remote-tracking
+// branches the remote deleted. A local filter driver still runs when the
+// fast-forward checks files out (git-lfs's smudge is one): emptying it would write a
+// pointer where the content belongs.
 func Sync(repoPath string, opts SyncOptions) (SyncResult, error) {
-	// Tags before branches: once the tags agree with the remote, a
-	// repository configured with `tagOpt = --tags` has nothing left for its
-	// own fetch to refuse.
-	moved, err := syncTags(repoPath, opts.Token)
+	ctx := context.Background()
+	repoPath, err := filepath.Abs(repoPath)
 	if err != nil {
 		return SyncResult{}, err
 	}
-	// --prune drops remote-tracking branches the remote deleted; --no-prune-tags
-	// keeps fetch.pruneTags from extending that to local tags (see syncTags).
-	if _, err := run(repoPath, opts.Token, "fetch", "--quiet", "--prune", "--no-prune-tags"); err != nil {
+	// A plain `git fetch` names no remote, and the executor refuses a fetch that does not
+	// (--all and the groups of remotes start a child process it cannot hand its options):
+	// the remote is the one a plain fetch would use, which is also the one the tags follow.
+	remote, err := tagRemote(ctx, repoPath)
+	if err != nil {
 		return SyncResult{}, err
 	}
-	result, err := reconcile(repoPath)
+	var (
+		moved    []string
+		withheld bool
+	)
+	if remote != "" {
+		// Tags before branches: once the tags agree with the remote, a
+		// repository configured with `tagOpt = --tags` has nothing left for its
+		// own fetch to refuse.
+		if moved, withheld, err = syncTags(ctx, repoPath, remote, opts.Token); err != nil {
+			return SyncResult{TokenWithheld: withheld}, err
+		}
+		// --prune drops remote-tracking branches the remote deleted; --no-prune-tags
+		// keeps fetch.pruneTags from extending that to local tags (see syncTags).
+		res, err := fetch(ctx, repoPath, opts.Token, []string{"--quiet", "--prune", "--no-prune-tags"}, remote)
+		withheld = withheld || res.TokenWithheld
+		if err != nil {
+			return SyncResult{TokenWithheld: withheld}, err
+		}
+	}
+	result, err := reconcile(ctx, repoPath)
 	result.MovedTags = moved
+	result.TokenWithheld = withheld
 	return result, err
 }
 
+// fetch is one command of the Network profile.
+func fetch(ctx context.Context, repoPath, token string, opts []string, revs ...string) (gitexec.Result, error) {
+	res, err := gitexec.Run(ctx, gitexec.Spec{
+		Repo: repoPath, Profile: gitexec.Network, Sub: "fetch", Opts: opts, Revs: revs, Token: token,
+	})
+	if err != nil {
+		return res, reason(res, err)
+	}
+	return res, nil
+}
+
 // reconcile decides, once everything is fetched, whether the branch can move.
-func reconcile(repoPath string) (SyncResult, error) {
+func reconcile(ctx context.Context, repoPath string) (SyncResult, error) {
 
 	// Order matters below: a repository can be several of these at once, and
 	// the first answer is the one that explains why nothing moved.
-	if _, err := run(repoPath, "", "symbolic-ref", "--quiet", "HEAD"); err != nil {
+	if _, err := read(ctx, repoPath, "symbolic-ref", []string{"--quiet"}, "HEAD"); err != nil {
 		return skipped("detached HEAD"), nil
 	}
-	upstream, err := run(repoPath, "", "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
+	upstream, err := read(ctx, repoPath, "rev-parse", []string{"--verify", "--abbrev-ref", "--symbolic-full-name"}, "@{u}")
 	if err != nil {
 		return skipped("no upstream branch"), nil
 	}
 
-	behind, ahead, err := divergence(repoPath)
+	behind, ahead, err := divergence(ctx, repoPath)
 	if err != nil {
 		return SyncResult{}, err
 	}
@@ -90,7 +133,7 @@ func reconcile(repoPath string) (SyncResult, error) {
 		result.Reason = fmt.Sprintf("diverged — %s ahead", plural(ahead, "commit"))
 		return result, nil
 	}
-	if dirty, err := isDirty(repoPath); err != nil {
+	if dirty, err := isDirty(ctx, repoPath); err != nil {
 		return SyncResult{}, err
 	} else if dirty {
 		result.Outcome = SyncSkipped
@@ -98,7 +141,8 @@ func reconcile(repoPath string) (SyncResult, error) {
 		return result, nil
 	}
 
-	if _, err := run(repoPath, "", "merge", "--ff-only", "--quiet", "@{u}"); err != nil {
+	if _, err := run(ctx, call{repo: repoPath, profile: gitexec.WriteLocal, sub: "merge",
+		opts: []string{"--ff-only", "--quiet"}, revs: []string{"@{u}"}}); err != nil {
 		return SyncResult{}, err
 	}
 	result.Outcome = SyncUpdated
@@ -109,20 +153,58 @@ func reconcile(repoPath string) (SyncResult, error) {
 //
 // The caller needs it to decide which credential, if any, may be offered to
 // this repository — a question this package deliberately does not answer.
+//
+// The directory may lie below the top of the repository: the remote is the repository's.
 func RemoteURL(repoPath string) (string, error) {
-	out, err := run(repoPath, "", "remote", "get-url", "origin")
+	ctx := context.Background()
+	top, err := topOf(ctx, repoPath)
+	if err != nil {
+		return "", err
+	}
+	return remoteURL(ctx, top)
+}
+
+// remoteURL is RemoteURL for the top of a repository.
+func remoteURL(ctx context.Context, top string) (string, error) {
+	out, err := read(ctx, top, "remote get-url", nil, "origin")
 	if err != nil {
 		return "", err
 	}
 	return strings.TrimSpace(out), nil
 }
 
+// topOf finds the top of the repository a directory belongs to, which is where the executor
+// runs a command (it acts on the top of a repository and nothing else). A directory that is
+// in no repository is ErrNotARepository.
+func topOf(ctx context.Context, dir string) (string, error) {
+	loc, err := locate(ctx, dir)
+	if err != nil {
+		return "", err
+	}
+	return loc.Top, nil
+}
+
+// locate is gitexec.Locate for a path as a caller wrote it: the executor takes absolute
+// paths only, and a scan target typed by the user may be relative to the working directory.
+func locate(ctx context.Context, dir string) (gitexec.Location, error) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return gitexec.Location{}, err
+	}
+	return gitexec.Locate(ctx, abs)
+}
+
+// ErrNotARepository is returned for a directory that is in no git repository.
+var ErrNotARepository = gitexec.ErrNotARepository
+
 // SyncOptions is what a sync needs beyond the path.
 type SyncOptions struct {
 	// Token authenticates the fetch over HTTPS. It must be a credential for the
 	// repository's own remote host: the caller decides, because this package
 	// cannot know which forge a working copy on disk came from. Empty means the
-	// fetch is expected to succeed without one.
+	// fetch is expected to succeed without one. It is withheld, and
+	// SyncResult.TokenWithheld says so, when the repository's own configuration
+	// rewrites the URL of its remote.
 	Token string
 }
 
@@ -152,10 +234,15 @@ type SyncResult struct {
 	// follow it, sorted. It is filled whatever the outcome — a skipped or
 	// up-to-date repository has had its tags fetched all the same.
 	MovedTags []string
+	// TokenWithheld says a token was given and none was sent, because the repository's own
+	// configuration rewrites the URL of its remote (url.<base>.insteadOf or pushInsteadOf):
+	// the request would have gone to a host the caller did not choose. The fetch ran
+	// without it, and a repository that needs it fails with git's authentication error.
+	TokenWithheld bool
 }
 
-func skipped(reason string) SyncResult {
-	return SyncResult{Outcome: SyncSkipped, Reason: reason}
+func skipped(why string) SyncResult {
+	return SyncResult{Outcome: SyncSkipped, Reason: why}
 }
 
 // syncTags force-fetches every tag from the remote the current branch pulls
@@ -171,60 +258,58 @@ func skipped(reason string) SyncResult {
 // deleting the same local-only tags this function keeps. Sync therefore passes
 // `--no-prune-tags` there (git 2.17+, DEVDESK-135).
 //
-// A repository with no such remote — a local-only one, or a branch tracking
-// "." — has no tags to follow, and that is not an error: the branch fetch
-// after it decides what the repository's remotes allow.
-func syncTags(repoPath, token string) ([]string, error) {
-	remote := tagRemote(repoPath)
-	if remote == "" {
-		return nil, nil
-	}
-	before, err := tagTargets(repoPath)
+// remote is the one tagRemote found. A repository with no such remote — a
+// local-only one, or a branch tracking "." — has no tags to follow, and Sync
+// does not call this: it has nothing to fetch either.
+func syncTags(ctx context.Context, repoPath, remote, token string) (moved []string, withheld bool, err error) {
+	before, err := tagTargets(ctx, repoPath)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	if _, err := run(repoPath, token, "fetch", "--quiet", "--no-tags", "--no-prune", remote, "+refs/tags/*:refs/tags/*"); err != nil {
-		return nil, err
-	}
-	after, err := tagTargets(repoPath)
+	res, err := fetch(ctx, repoPath, token, []string{"--quiet", "--no-tags", "--no-prune"}, remote, "+refs/tags/*:refs/tags/*")
 	if err != nil {
-		return nil, err
+		return nil, res.TokenWithheld, err
 	}
-	var moved []string
+	after, err := tagTargets(ctx, repoPath)
+	if err != nil {
+		return nil, res.TokenWithheld, err
+	}
 	for name, old := range before {
 		if target, ok := after[name]; ok && target != old {
 			moved = append(moved, name)
 		}
 	}
 	sort.Strings(moved)
-	return moved, nil
+	return moved, res.TokenWithheld, nil
 }
 
 // tagRemote is the remote a plain `git fetch` would use: the current branch's
-// own, or `origin`. Empty when that remote does not exist.
-func tagRemote(repoPath string) string {
+// own, or `origin`. Empty when that remote does not exist. An error is a
+// repository git cannot be asked about, which a sync must say and not take for
+// a repository with nothing to fetch.
+func tagRemote(ctx context.Context, repoPath string) (string, error) {
 	remote := "origin"
-	if branch, err := run(repoPath, "", "symbolic-ref", "--quiet", "--short", "HEAD"); err == nil {
-		if name, err := run(repoPath, "", "config", "--get", "branch."+strings.TrimSpace(branch)+".remote"); err == nil {
+	if branch, err := read(ctx, repoPath, "symbolic-ref", []string{"--quiet", "--short"}, "HEAD"); err == nil {
+		if name, err := read(ctx, repoPath, "config", []string{"--get"}, "branch."+strings.TrimSpace(branch)+".remote"); err == nil {
 			remote = strings.TrimSpace(name)
 		}
 	}
-	out, err := run(repoPath, "", "remote")
+	out, err := read(ctx, repoPath, "remote", nil)
 	if err != nil {
-		return ""
+		return "", err
 	}
 	for _, name := range strings.Fields(out) {
 		if name == remote {
-			return remote
+			return remote, nil
 		}
 	}
-	return ""
+	return "", nil
 }
 
 // tagTargets maps each local tag to the object it names — the tag object for
 // an annotated tag, so re-annotating one on the same commit counts as a move.
-func tagTargets(repoPath string) (map[string]string, error) {
-	out, err := run(repoPath, "", "for-each-ref", "--format=%(refname:strip=2) %(objectname)", "refs/tags")
+func tagTargets(ctx context.Context, repoPath string) (map[string]string, error) {
+	out, err := read(ctx, repoPath, "for-each-ref", []string{"--format=%(refname:strip=2) %(objectname)"}, "refs/tags")
 	if err != nil {
 		return nil, err
 	}
@@ -238,8 +323,8 @@ func tagTargets(repoPath string) (map[string]string, error) {
 }
 
 // divergence counts what separates HEAD from its upstream, in both directions.
-func divergence(repoPath string) (behind, ahead int, err error) {
-	out, err := run(repoPath, "", "rev-list", "--count", "--left-right", "@{u}...HEAD")
+func divergence(ctx context.Context, repoPath string) (behind, ahead int, err error) {
+	out, err := read(ctx, repoPath, "rev-list", []string{"--count", "--left-right"}, "@{u}...HEAD")
 	if err != nil {
 		return 0, 0, err
 	}
@@ -260,112 +345,18 @@ func divergence(repoPath string) (behind, ahead int, err error) {
 // files included: a fast-forward can refuse to overwrite one, and a refusal is
 // better reported before the merge than as git's error after it.
 //
-// A status consults the repository's own core.fsmonitor, so it runs hardened
-// (GX-0, DEVDESK-890): the fetch before it is the user's request, this read is not.
-func isDirty(repoPath string) (bool, error) {
-	out, err := runReadOnly(context.Background(), repoPath, "status", "--porcelain")
+// A status consults the repository's own core.fsmonitor and its filter drivers, so it
+// runs under the Read profile, which switches both off.
+//
+// A submodule is compared by the commit it points at and not by its content
+// (`--ignore-submodules=dirty`, forced by the executor): the content of one is read
+// by a git started in it, with a configuration nobody read.
+func isDirty(ctx context.Context, repoPath string) (bool, error) {
+	out, err := read(ctx, repoPath, "status", []string{"--porcelain"})
 	if err != nil {
 		return false, err
 	}
 	return strings.TrimSpace(out) != "", nil
-}
-
-// run executes one git command in a repository and returns its stdout.
-//
-// It carries the same non-interactive environment as Clone. A `git fetch` is a
-// network call like any other, and left to itself it reaches the credential
-// helper — which on Windows writes to the console over the rendered frame and
-// then waits on a browser. That was §3.16's observed failure, and nothing about
-// it was specific to cloning.
-func run(repoPath, token string, args ...string) (string, error) {
-	return runContext(context.Background(), repoPath, token, args...)
-}
-
-// runContext is run with a context, so a long fetch can be abandoned.
-func runContext(ctx context.Context, repoPath, token string, args ...string) (string, error) {
-	return runContextMax(ctx, repoPath, token, 0, args...)
-}
-
-// ErrOutputTooLarge is returned when a command wrote more than it was allowed.
-var ErrOutputTooLarge = errors.New("output is larger than allowed")
-
-// capWriter collects output up to max bytes (no limit when max is 0) and fails
-// the write past it, which makes the child's stdout copy fail and stops the
-// process instead of buffering whatever it wants to say.
-type capWriter struct {
-	buf      strings.Builder
-	max      int64
-	exceeded bool
-}
-
-func (w *capWriter) Write(p []byte) (int, error) {
-	if w.max > 0 && int64(w.buf.Len()+len(p)) > w.max {
-		w.exceeded = true
-		return 0, ErrOutputTooLarge
-	}
-	return w.buf.Write(p)
-}
-
-// hardening is the configuration a read-only command runs with, ahead of its
-// own arguments: the repository is not trusted, and its .git/config or hooks
-// must not make a read run a program of its choosing (DEVDESK-753). A -c option
-// wins over every configuration file. /dev/null also works for git on Windows,
-// which maps it itself.
-//
-// It stops the two hooks a status reaches without any user action, the file
-// system monitor and the repository's hooks. Other settings that name a program
-// (a filter driver, an external diff) are not covered.
-//
-// Only runReadOnly applies it. Sync, clone, fetch and pull go through
-// runContextMax, which leaves the repository's hooks alone: a post-merge hook
-// such as git-lfs's is part of what the user asked for when syncing.
-func hardening() []string {
-	return []string{"-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.DevNull}
-}
-
-// runContextMax is runContext with a ceiling on what stdout may hold.
-func runContextMax(ctx context.Context, repoPath, token string, max int64, args ...string) (string, error) {
-	return runGit(ctx, false, repoPath, token, max, args...)
-}
-
-// runReadOnly runs a command that only reads a repository, with the hardening
-// above and without taking the index lock: a status must not make a concurrent
-// git of the user fail for no reason.
-func runReadOnly(ctx context.Context, repoPath string, args ...string) (string, error) {
-	return runGit(ctx, true, repoPath, "", 0, args...)
-}
-
-func runGit(ctx context.Context, readOnly bool, repoPath, token string, max int64, args ...string) (string, error) {
-	env := nonInteractiveEnv(token)
-	if readOnly {
-		args = append(hardening(), args...)
-		env = append(env, "GIT_OPTIONAL_LOCKS=0")
-	}
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir = repoPath
-	cmd.Env = env
-
-	stdout := &capWriter{max: max}
-	var stderr strings.Builder
-	cmd.Stdin = nil
-	cmd.Stdout = stdout
-	cmd.Stderr = &stderr
-
-	if err := cmd.Run(); err != nil {
-		if ctx.Err() != nil {
-			return "", ctx.Err()
-		}
-		// The process may die of the broken pipe before Run reports the write
-		// error, so the flag is the reliable signal.
-		if stdout.exceeded {
-			return "", ErrOutputTooLarge
-		}
-		if reason := lastLine(stderr.String()); reason != "" {
-			return "", fmt.Errorf("%s", reason)
-		}
-		return "", err
-	}
-	return stdout.buf.String(), nil
 }
 
 func plural(n int, word string) string {

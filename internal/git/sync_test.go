@@ -2,12 +2,12 @@ package git
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 )
 
 // The sync tests run against real repositories on local remotes. A fake would
@@ -15,59 +15,11 @@ import (
 // fast-forward, and what it considers dirty — so it would only ever confirm the
 // author's idea of those rules.
 
-// gitIn runs a git command in dir and fails the test if it errors.
-func gitIn(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	full := append([]string{"-c", "user.name=devdesk", "-c", "user.email=devdesk@example.com",
-		"-c", "commit.gpgsign=false"}, args...)
-	cmd := exec.Command("git", full...)
-	cmd.Dir = dir
-	cmd.Env = cLocaleEnv()
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %v in %s: %v\n%s", args, dir, err, out)
-	}
-	return string(out)
-}
-
-// commitFile writes a file and commits it.
-func commitFile(t *testing.T, dir, name, content string) {
-	t.Helper()
-	if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
-		t.Fatalf("writing %s: %v", name, err)
-	}
-	gitIn(t, dir, "add", name)
-	gitIn(t, dir, "commit", "-m", "add "+name)
-}
-
-// clonePair builds an upstream repository and a working copy of it, and returns
-// both paths. The working copy is a real clone, so it has the upstream tracking
-// ref Sync reads.
-func clonePair(t *testing.T) (upstream, working string) {
-	t.Helper()
-	requireGit(t)
-
-	root := t.TempDir()
-	upstream = filepath.Join(root, "upstream")
-	working = filepath.Join(root, "working")
-
-	if err := os.MkdirAll(upstream, 0o755); err != nil {
-		t.Fatalf("creating upstream: %v", err)
-	}
-	gitIn(t, upstream, "init", "--initial-branch=main")
-	commitFile(t, upstream, "README.md", "# seed\n")
-
-	if err := Clone(upstream, working, CloneOptions{}); err != nil {
-		t.Fatalf("Clone() error = %v", err)
-	}
-	return upstream, working
-}
-
 func TestSyncFastForwardsABehindRepository(t *testing.T) {
 	upstream, working := clonePair(t)
-	commitFile(t, upstream, "second.txt", "two\n")
+	upstream.CommitFile("second.txt", "two\n", "add second.txt")
 
-	result, err := Sync(working, SyncOptions{})
+	result, err := Sync(working.Root, SyncOptions{})
 
 	if err != nil {
 		t.Fatalf("Sync() error = %v", err)
@@ -78,7 +30,7 @@ func TestSyncFastForwardsABehindRepository(t *testing.T) {
 	if result.Behind != 1 {
 		t.Errorf("Behind = %d, want 1", result.Behind)
 	}
-	if _, err := os.Stat(filepath.Join(working, "second.txt")); err != nil {
+	if _, err := os.Stat(working.Path("second.txt")); err != nil {
 		t.Errorf("the new commit's file is not in the working copy: %v", err)
 	}
 }
@@ -86,7 +38,7 @@ func TestSyncFastForwardsABehindRepository(t *testing.T) {
 func TestSyncReportsARepositoryAlreadyAtItsUpstream(t *testing.T) {
 	_, working := clonePair(t)
 
-	result, err := Sync(working, SyncOptions{})
+	result, err := Sync(working.Root, SyncOptions{})
 
 	if err != nil {
 		t.Fatalf("Sync() error = %v", err)
@@ -101,9 +53,9 @@ func TestSyncReportsARepositoryAlreadyAtItsUpstream(t *testing.T) {
 // rule 3: sync never pushes.
 func TestSyncLeavesUnpushedCommitsAloneAndCallsItUpToDate(t *testing.T) {
 	_, working := clonePair(t)
-	commitFile(t, working, "local.txt", "mine\n")
+	working.CommitFile("local.txt", "mine\n", "add local.txt")
 
-	result, err := Sync(working, SyncOptions{})
+	result, err := Sync(working.Root, SyncOptions{})
 
 	if err != nil {
 		t.Fatalf("Sync() error = %v", err)
@@ -120,10 +72,10 @@ func TestSyncLeavesUnpushedCommitsAloneAndCallsItUpToDate(t *testing.T) {
 // commit, a rebase — are decisions about someone's unpublished work. Refuse.
 func TestSyncRefusesADivergedBranch(t *testing.T) {
 	upstream, working := clonePair(t)
-	commitFile(t, upstream, "theirs.txt", "them\n")
-	commitFile(t, working, "mine.txt", "me\n")
+	upstream.CommitFile("theirs.txt", "them\n", "add theirs.txt")
+	working.CommitFile("mine.txt", "me\n", "add mine.txt")
 
-	result, err := Sync(working, SyncOptions{})
+	result, err := Sync(working.Root, SyncOptions{})
 
 	if err != nil {
 		t.Fatalf("Sync() error = %v", err)
@@ -141,12 +93,10 @@ func TestSyncRefusesADivergedBranch(t *testing.T) {
 
 func TestSyncRefusesADirtyWorkingTree(t *testing.T) {
 	upstream, working := clonePair(t)
-	commitFile(t, upstream, "second.txt", "two\n")
-	if err := os.WriteFile(filepath.Join(working, "README.md"), []byte("# edited\n"), 0o600); err != nil {
-		t.Fatalf("dirtying the working copy: %v", err)
-	}
+	upstream.CommitFile("second.txt", "two\n", "add second.txt")
+	working.WriteFile("README.md", "# edited\n")
 
-	result, err := Sync(working, SyncOptions{})
+	result, err := Sync(working.Root, SyncOptions{})
 
 	if err != nil {
 		t.Fatalf("Sync() error = %v", err)
@@ -158,7 +108,7 @@ func TestSyncRefusesADirtyWorkingTree(t *testing.T) {
 		t.Errorf("Reason = %q, want it to name the uncommitted changes", result.Reason)
 	}
 	// The refusal must not have cost the user their edit.
-	content, err := os.ReadFile(filepath.Join(working, "README.md"))
+	content, err := os.ReadFile(working.Path("README.md"))
 	if err != nil || string(content) != "# edited\n" {
 		t.Errorf("the working copy's edit did not survive the sync: %q, %v", content, err)
 	}
@@ -169,13 +119,11 @@ func TestSyncRefusesADirtyWorkingTree(t *testing.T) {
 // sync knowing how far behind it is, or the refusal has taught the user nothing.
 func TestARefusedSyncStillFetchedAndKnowsHowFarBehindItIs(t *testing.T) {
 	upstream, working := clonePair(t)
-	commitFile(t, upstream, "a.txt", "1\n")
-	commitFile(t, upstream, "b.txt", "2\n")
-	if err := os.WriteFile(filepath.Join(working, "README.md"), []byte("# edited\n"), 0o600); err != nil {
-		t.Fatalf("dirtying the working copy: %v", err)
-	}
+	upstream.CommitFile("a.txt", "1\n", "add a.txt")
+	upstream.CommitFile("b.txt", "2\n", "add b.txt")
+	working.WriteFile("README.md", "# edited\n")
 
-	result, err := Sync(working, SyncOptions{})
+	result, err := Sync(working.Root, SyncOptions{})
 
 	if err != nil {
 		t.Fatalf("Sync() error = %v", err)
@@ -186,10 +134,9 @@ func TestARefusedSyncStillFetchedAndKnowsHowFarBehindItIs(t *testing.T) {
 }
 
 func TestSyncSkipsARepositoryWithNoUpstream(t *testing.T) {
-	requireGit(t)
-	dir := seedRepo(t)
+	repo := gitrepo.New(t)
 
-	result, err := Sync(dir, SyncOptions{})
+	result, err := Sync(repo.Root, SyncOptions{})
 
 	if err != nil {
 		t.Fatalf("Sync() error = %v", err)
@@ -204,10 +151,9 @@ func TestSyncSkipsARepositoryWithNoUpstream(t *testing.T) {
 
 func TestSyncSkipsADetachedHead(t *testing.T) {
 	_, working := clonePair(t)
-	head := strings.TrimSpace(gitIn(t, working, "rev-parse", "HEAD"))
-	gitIn(t, working, "checkout", "--detach", head)
+	working.Git("checkout", "--detach", working.Head())
 
-	result, err := Sync(working, SyncOptions{})
+	result, err := Sync(working.Root, SyncOptions{})
 
 	if err != nil {
 		t.Fatalf("Sync() error = %v", err)
@@ -225,11 +171,11 @@ func TestSyncSkipsADetachedHead(t *testing.T) {
 // find out.
 func TestSyncFailsWhenTheRemoteIsUnreachable(t *testing.T) {
 	upstream, working := clonePair(t)
-	if err := os.RemoveAll(upstream); err != nil {
+	if err := os.RemoveAll(upstream.Root); err != nil {
 		t.Fatalf("removing the upstream: %v", err)
 	}
 
-	_, err := Sync(working, SyncOptions{})
+	_, err := Sync(working.Root, SyncOptions{})
 
 	if err == nil {
 		t.Fatal("Sync() against a missing remote returned no error")
@@ -248,11 +194,11 @@ func TestSyncRunsGitNonInteractively(t *testing.T) {
 	// A repository whose remote needs credentials must fail rather than wait.
 	// file:// with a path that does not exist is the cheapest stand-in for a
 	// remote git cannot reach without asking.
-	gitIn(t, working, "remote", "set-url", "origin", "https://127.0.0.1:1/private.git")
+	working.Git("remote", "set-url", "origin", "https://127.0.0.1:1/private.git")
 
 	done := make(chan error, 1)
 	go func() {
-		_, err := Sync(working, SyncOptions{})
+		_, err := Sync(working.Root, SyncOptions{})
 		done <- err
 	}()
 
@@ -268,10 +214,9 @@ func TestSyncRunsGitNonInteractively(t *testing.T) {
 
 // rewriteUpstreamTag moves tag onto a new upstream commit, the way a release
 // that was re-cut does.
-func rewriteUpstreamTag(t *testing.T, upstream, tag string) {
-	t.Helper()
-	commitFile(t, upstream, "recut.txt", "recut\n")
-	gitIn(t, upstream, "tag", "-f", tag)
+func rewriteUpstreamTag(upstream *gitrepo.Repo, tag string) {
+	upstream.CommitFile("recut.txt", "recut\n", "recut")
+	upstream.Git("tag", "-f", tag)
 }
 
 // A repository that asks for every tag used to fail its whole fetch on a tag
@@ -279,12 +224,12 @@ func rewriteUpstreamTag(t *testing.T, upstream, tag string) {
 // moved and the row read as failed.
 func TestSyncFollowsATagTheRemoteRewroteWhenEveryTagIsFetched(t *testing.T) {
 	upstream, working := clonePair(t)
-	gitIn(t, upstream, "tag", "v1")
-	gitIn(t, working, "fetch", "--tags")
-	gitIn(t, working, "config", "remote.origin.tagOpt", "--tags")
-	rewriteUpstreamTag(t, upstream, "v1")
+	upstream.Git("tag", "v1")
+	working.Git("fetch", "--tags")
+	working.Git("config", "remote.origin.tagOpt", "--tags")
+	rewriteUpstreamTag(upstream, "v1")
 
-	result, err := Sync(working, SyncOptions{})
+	result, err := Sync(working.Root, SyncOptions{})
 
 	if err != nil {
 		t.Fatalf("Sync() error = %v", err)
@@ -302,11 +247,11 @@ func TestSyncFollowsATagTheRemoteRewroteWhenEveryTagIsFetched(t *testing.T) {
 // half: the tag stayed on the old commit and nothing said so.
 func TestSyncFollowsATagTheRemoteRewroteWithTheDefaultConfiguration(t *testing.T) {
 	upstream, working := clonePair(t)
-	gitIn(t, upstream, "tag", "v1")
-	gitIn(t, working, "fetch", "--tags")
-	rewriteUpstreamTag(t, upstream, "v1")
+	upstream.Git("tag", "v1")
+	working.Git("fetch", "--tags")
+	rewriteUpstreamTag(upstream, "v1")
 
-	result, err := Sync(working, SyncOptions{})
+	result, err := Sync(working.Root, SyncOptions{})
 
 	if err != nil {
 		t.Fatalf("Sync() error = %v", err)
@@ -321,18 +266,18 @@ func TestSyncFollowsATagTheRemoteRewroteWithTheDefaultConfiguration(t *testing.T
 // pushed is someone's work, and the remote not having it says nothing.
 func TestSyncKeepsATagOnlyTheWorkingCopyHas(t *testing.T) {
 	upstream, working := clonePair(t)
-	gitIn(t, working, "tag", "local-only")
-	gitIn(t, upstream, "tag", "v2")
+	working.Git("tag", "local-only")
+	upstream.Git("tag", "v2")
 
-	result, err := Sync(working, SyncOptions{})
+	result, err := Sync(working.Root, SyncOptions{})
 
 	if err != nil {
 		t.Fatalf("Sync() error = %v", err)
 	}
-	if out := gitIn(t, working, "tag", "--list", "local-only"); strings.TrimSpace(out) != "local-only" {
+	if out := working.Git("tag", "--list", "local-only"); out != "local-only" {
 		t.Error("the sync deleted a tag the remote does not have")
 	}
-	if out := gitIn(t, working, "tag", "--list", "v2"); strings.TrimSpace(out) != "v2" {
+	if out := working.Git("tag", "--list", "v2"); out != "v2" {
 		t.Error("a new upstream tag was not fetched")
 	}
 	if len(result.MovedTags) != 0 {
@@ -346,14 +291,14 @@ func TestSyncKeepsATagOnlyTheWorkingCopyHas(t *testing.T) {
 // it on every machine.
 func TestSyncKeepsALocalTagEvenWhenFetchPruneIsOn(t *testing.T) {
 	upstream, working := clonePair(t)
-	gitIn(t, working, "config", "fetch.prune", "true")
-	gitIn(t, working, "tag", "local-only")
-	gitIn(t, upstream, "tag", "v2")
+	working.Git("config", "fetch.prune", "true")
+	working.Git("tag", "local-only")
+	upstream.Git("tag", "v2")
 
-	if _, err := Sync(working, SyncOptions{}); err != nil {
+	if _, err := Sync(working.Root, SyncOptions{}); err != nil {
 		t.Fatalf("Sync() error = %v", err)
 	}
-	if out := gitIn(t, working, "tag", "--list", "local-only"); strings.TrimSpace(out) != "local-only" {
+	if out := working.Git("tag", "--list", "local-only"); out != "local-only" {
 		t.Error("fetch.prune made the sync delete a tag the remote does not have")
 	}
 }
@@ -364,49 +309,89 @@ func TestSyncKeepsALocalTagEvenWhenFetchPruneIsOn(t *testing.T) {
 // machine's own git configuration.
 func TestSyncKeepsALocalTagEvenWhenFetchPruneTagsIsOn(t *testing.T) {
 	upstream, working := clonePair(t)
-	gitIn(t, working, "config", "fetch.pruneTags", "true")
-	gitIn(t, working, "tag", "local-only")
-	gitIn(t, upstream, "tag", "v2")
+	working.Git("config", "fetch.pruneTags", "true")
+	working.Git("tag", "local-only")
+	upstream.Git("tag", "v2")
 
-	if _, err := Sync(working, SyncOptions{}); err != nil {
+	if _, err := Sync(working.Root, SyncOptions{}); err != nil {
 		t.Fatalf("Sync() error = %v", err)
 	}
-	if out := gitIn(t, working, "tag", "--list", "local-only"); strings.TrimSpace(out) != "local-only" {
+	if out := working.Git("tag", "--list", "local-only"); out != "local-only" {
 		t.Error("fetch.pruneTags made the sync delete a tag the remote does not have")
 	}
-	if out := gitIn(t, working, "tag", "--list", "v2"); strings.TrimSpace(out) != "v2" {
+	if out := working.Git("tag", "--list", "v2"); out != "v2" {
 		t.Error("a new upstream tag was not fetched")
 	}
 }
 
-func assertTagFollowsUpstream(t *testing.T, upstream, working, tag string) {
+// The branches the remote deleted are pruned from the remote-tracking refs (a decision of
+// D209: pruning runs no program).
+func TestSyncPrunesTheRemoteTrackingBranchesTheRemoteDeleted(t *testing.T) {
+	upstream, working := clonePair(t)
+	upstream.Git("branch", "gone")
+	working.Git("fetch")
+	if working.Try("rev-parse", "--verify", "--quiet", "refs/remotes/origin/gone").Err != nil {
+		t.Fatal("the remote-tracking branch was not there to begin with")
+	}
+	upstream.Git("branch", "-D", "gone")
+
+	if _, err := Sync(working.Root, SyncOptions{}); err != nil {
+		t.Fatalf("Sync() error = %v", err)
+	}
+	if working.Try("rev-parse", "--verify", "--quiet", "refs/remotes/origin/gone").Err == nil {
+		t.Error("the remote-tracking branch of a deleted branch survived the sync")
+	}
+}
+
+func assertTagFollowsUpstream(t *testing.T, upstream, working *gitrepo.Repo, tag string) {
 	t.Helper()
-	want := strings.TrimSpace(gitIn(t, upstream, "rev-parse", tag))
-	if got := strings.TrimSpace(gitIn(t, working, "rev-parse", tag)); got != want {
+	want := upstream.Git("rev-parse", tag)
+	if got := working.Git("rev-parse", tag); got != want {
 		t.Errorf("local %s = %s, want the upstream's %s", tag, got, want)
 	}
 }
 
-// Sync is not a read of an untrusted repository: the hooks of the working copy
-// are part of what a pull does (git-lfs installs a post-merge hook), so the
-// read-only hardening must not reach it.
-func TestSyncStillRunsThePostMergeHookOfTheRepository(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the hook is a POSIX shell script")
-	}
+// The branch the repository tracks decides the remote the sync fetches: a repository whose
+// branch pulls from another remote than origin is synced from it, as a plain `git fetch`
+// does.
+func TestSyncFetchesTheRemoteTheBranchTracks(t *testing.T) {
 	upstream, working := clonePair(t)
-	marker := filepath.Join(t.TempDir(), "ran")
-	hook := filepath.Join(working, ".git", "hooks", "post-merge")
-	if err := os.WriteFile(hook, []byte("#!/bin/sh\necho ran > '"+marker+"'\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	commitFile(t, upstream, "second.txt", "two\n")
+	working.Git("remote", "rename", "origin", "elsewhere")
+	upstream.CommitFile("second.txt", "two\n", "add second.txt")
 
-	result, err := Sync(working, SyncOptions{})
+	result, err := Sync(working.Root, SyncOptions{})
+
 	if err != nil || result.Outcome != SyncUpdated {
 		t.Fatalf("Sync = %v, %v (reason %q); want SyncUpdated", result.Outcome, err, result.Reason)
 	}
-	if _, err := os.Stat(marker); err != nil {
-		t.Errorf("Sync did not run the post-merge hook: %v", err)
+	if result.Upstream != "elsewhere/main" {
+		t.Errorf("Upstream = %q", result.Upstream)
+	}
+}
+
+// What the user sees of a failed fetch is git's own reason, as it always was.
+func TestAFailedSyncReportsGitsReasonAndNotTheExecutorsWords(t *testing.T) {
+	_, working := clonePair(t)
+	working.Git("remote", "set-url", "origin", filepath.Join(filepath.Dir(working.Root), "no-such-remote"))
+
+	_, err := Sync(working.Root, SyncOptions{})
+
+	if err == nil {
+		t.Fatal("no error")
+	}
+	if strings.Contains(err.Error(), "gitexec") || strings.HasPrefix(err.Error(), "git fetch failed") || strings.HasPrefix(err.Error(), "exit status") {
+		t.Errorf("the error is not git's reason: %v", err)
+	}
+}
+
+// The executor acts on the top of a repository and nothing else. A sync of a folder of one is
+// an error that says so, not a repository with nothing to fetch.
+func TestSyncOfAFolderOfARepositoryIsAnError(t *testing.T) {
+	_, working := clonePair(t)
+
+	_, err := Sync(working.Path("src"), SyncOptions{})
+
+	if err == nil {
+		t.Fatal("Sync() of a folder of a repository returned no error")
 	}
 }

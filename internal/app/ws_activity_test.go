@@ -11,6 +11,7 @@ import (
 
 	"github.com/anthnel/devdesk/internal/command"
 	"github.com/anthnel/devdesk/internal/jobs"
+	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 	"github.com/anthnel/devdesk/internal/ui/indicator"
 	"github.com/anthnel/devdesk/internal/ui/testutil"
 	"github.com/anthnel/devdesk/internal/ui/workspaces"
@@ -25,7 +26,7 @@ func wsRouter(t *testing.T) (*App, string) {
 	t.Helper()
 	testutil.FastTimers(t, &animationBlinkInterval)
 	a := routerAt(t, &bareView{}, 180, 40)
-	dir := t.TempDir()
+	dir := gitrepo.NotARepository(t) // registered: the executor refuses git in a directory the harness did not make
 	repo := filepath.Join(dir, "api")
 	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
 		t.Fatal(err)
@@ -179,7 +180,7 @@ func TestWsSyncFailureIsInvisibleToSec(t *testing.T) {
 // row, for the activity guard.
 func seedWorkspacesFooter(t *testing.T, a *App) indicator.State {
 	t.Helper()
-	dir := t.TempDir()
+	dir := gitrepo.NotARepository(t) // registered: the executor refuses git in a directory the harness did not make
 	repo := filepath.Join(dir, "api")
 	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
 		t.Fatal(err)

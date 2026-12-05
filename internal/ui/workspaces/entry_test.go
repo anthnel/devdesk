@@ -2,7 +2,6 @@ package workspaces
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -10,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/anthnel/devdesk/internal/config"
+	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 	"github.com/anthnel/devdesk/internal/ui/testutil"
 )
 
@@ -182,38 +182,13 @@ func TestRenameEntryReportsFailure(t *testing.T) {
 // same approach internal/gitlab takes for Clone. A stub would only prove the
 // stub works.
 func TestEnrichEntryReadsGitMetadata(t *testing.T) {
-	git := gitOrSkip(t)
-	repo := t.TempDir()
-
-	run := func(args ...string) {
-		t.Helper()
-		cmd := exec.Command(git, args...)
-		cmd.Dir = repo
-		cmd.Env = append(os.Environ(),
-			"GIT_CONFIG_GLOBAL="+filepath.Join(t.TempDir(), "gitconfig"),
-			"GIT_CONFIG_NOSYSTEM=1",
-			"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com",
-			"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com",
-		)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
-
-	run("init", "--initial-branch=main")
-	run("remote", "add", "origin", "git@gitlab.com:group/project.git")
-	if err := os.WriteFile(filepath.Join(repo, "go.mod"), []byte("module x\n"), 0o600); err != nil {
-		t.Fatalf("writing go.mod: %v", err)
-	}
-	run("add", "go.mod")
-	run("commit", "-m", "initial")
+	r := gitrepo.Empty(t)
+	r.Git("remote", "add", "origin", "git@gitlab.com:group/project.git")
+	r.CommitFile("go.mod", "module x\n", "initial")
 	// One tracked modification and one untracked file.
-	if err := os.WriteFile(filepath.Join(repo, "go.mod"), []byte("module y\n"), 0o600); err != nil {
-		t.Fatalf("modifying go.mod: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(repo, "new.txt"), []byte("x"), 0o600); err != nil {
-		t.Fatalf("writing the untracked file: %v", err)
-	}
+	r.WriteFile("go.mod", "module y\n")
+	r.WriteFile("new.txt", "x")
+	repo := r.Root
 
 	entry := Entry{Name: filepath.Base(repo), Path: repo, IsDir: true}
 	enrichEntry(&entry, false)
@@ -267,15 +242,6 @@ func TestEnrichEntryOnANonRepoLeavesGitFieldsEmpty(t *testing.T) {
 	if entry.IsGitRepo || entry.GitBranch != "" || entry.GitRemote != "" {
 		t.Errorf("git fields were populated for a non-repo: %+v", entry)
 	}
-}
-
-func gitOrSkip(t *testing.T) string {
-	t.Helper()
-	git, err := exec.LookPath("git")
-	if err != nil {
-		t.Skip("git is not on PATH")
-	}
-	return git
 }
 
 // ── Loading ──────────────────────────────────────────────────────────────────

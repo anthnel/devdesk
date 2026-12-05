@@ -112,7 +112,8 @@ type gitException struct {
 // gitExceptions is the debt register of the guard. Three entries are the declared permanent
 // ones of the story (a neutral directory, a sandboxed fixture check, a container mount), the
 // others are the harness (permanent: it is the thing that makes a repository), the detection of
-// the version (permanent until the executor owns it) and internal/git (temporary).
+// the version (permanent until the executor owns it). internal/git was a temporary entry until GX-5
+// (DEVDESK-906) moved it behind the executor; no entry of the register is temporary now.
 var gitExceptions = []gitException{
 	{
 		File: "internal/credentials/git_exec.go", Func: "gitCommand", Sites: 1,
@@ -149,14 +150,6 @@ var gitExceptions = []gitException{
 	{
 		File: "internal/testutil/gitrepo/version.go", Func: "<package level>", Sites: 1,
 		Reason: "permanent: the harness asks `git --version` once per test binary to skip, with a reason, on a machine it cannot run on.",
-	},
-	{
-		File: "internal/git/sync.go", Func: "runGit", Sites: 1, Until: "GX-5 (DEVDESK-906)",
-		Reason: "temporary: Sync, ReadStatus and StateOf start git themselves. GX-5 moves them behind internal/gitexec and removes this entry.",
-	},
-	{
-		File: "internal/git/ops.go", Func: "Clone", Sites: 1, Until: "GX-5 (DEVDESK-906)",
-		Reason: "temporary: the clone of ws starts git itself. GX-5 moves it behind internal/gitexec and removes this entry.",
 	},
 }
 
@@ -477,8 +470,8 @@ func TestGitExecGuardOnlyTheExecutorStartsGit(t *testing.T) {
 }
 
 // Criterion 1: the three exceptions of the story are exactly those, a fourth permanent one is a
-// change of the story (the harness, the detection of the version and internal/git are named
-// below, each with its reason).
+// change of the story (the harness and the detection of the version are named below, each with
+// its reason).
 func TestGitExecGuardTheDeclaredExceptionsAreExactlyThese(t *testing.T) {
 	var permanent []string
 	for _, e := range gitExceptions {
@@ -499,24 +492,18 @@ func TestGitExecGuardTheDeclaredExceptionsAreExactlyThese(t *testing.T) {
 	}
 }
 
-// Criterion 2: internal/git is a temporary exception that names GX-5 as its condition of removal.
-func TestGitExecGuardInternalGitIsTemporaryAndNamesGX5(t *testing.T) {
-	n := 0
+// Criterion 2: internal/git has no exception. It was a temporary one until GX-5 (DEVDESK-906) moved
+// Sync, ReadStatus, StateOf, the archives and Clone behind the executor; the guard is strict for it,
+// and a new site there has to be a decision the register shows, not a convenience.
+func TestGitExecGuardInternalGitHasNoException(t *testing.T) {
 	for _, e := range gitExceptions {
-		if !strings.HasPrefix(e.File, "internal/git/") {
-			continue
-		}
-		n++
-		if !strings.Contains(e.Until, "GX-5") || !strings.HasPrefix(e.Reason, "temporary") {
-			t.Errorf("exception %s %s: Until = %q, Reason = %q; internal/git is temporary and GX-5 removes it", e.File, e.Func, e.Until, e.Reason)
+		if strings.HasPrefix(e.File, "internal/git/") {
+			t.Errorf("exception %s %s: internal/git goes through internal/gitexec (GX-5)", e.File, e.Func)
 		}
 	}
-	if n == 0 {
-		t.Error("internal/git has no exception, yet it starts git: GX-5 has not migrated it")
-	}
 	for _, e := range gitExceptions {
-		if e.Until != "" && !strings.HasPrefix(e.File, "internal/git/") {
-			t.Errorf("exception %s %s is temporary and not of internal/git: the register says which story removes each", e.File, e.Func)
+		if e.Until != "" {
+			t.Errorf("exception %s %s is temporary (until %s): the register has none left", e.File, e.Func, e.Until)
 		}
 	}
 }

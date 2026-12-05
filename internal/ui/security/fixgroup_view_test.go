@@ -15,6 +15,7 @@ import (
 
 	"github.com/anthnel/devdesk/internal/remediation"
 	"github.com/anthnel/devdesk/internal/scan"
+	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 	"github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/keymap"
 	"github.com/anthnel/devdesk/internal/ui/testutil"
@@ -68,7 +69,7 @@ func groupResultOn(dir string, findings []scan.Finding) *scan.Result {
 // points at.
 func groupDir(t *testing.T) string {
 	t.Helper()
-	dir := t.TempDir()
+	dir := gitrepo.NotARepository(t)
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

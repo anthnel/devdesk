@@ -10,6 +10,7 @@ import (
 
 	"github.com/anthnel/devdesk/internal/remediation"
 	"github.com/anthnel/devdesk/internal/scan"
+	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 	sharedcomponents "github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/testutil"
 )
@@ -57,7 +58,7 @@ func hostFinding(id, field string) scan.Finding {
 // and the one finding about it.
 func hostModel(t *testing.T, manifest string, f scan.Finding) (Model, string) {
 	t.Helper()
-	dir := t.TempDir()
+	dir := gitrepo.NotARepository(t)
 	if err := os.WriteFile(filepath.Join(dir, "deploy.yaml"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}

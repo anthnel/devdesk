@@ -59,36 +59,43 @@ type RepoStatus struct {
 // comes back as one.
 func ReadStatus(repoPath string) (RepoStatus, error) {
 	var status RepoStatus
+	ctx := context.Background()
 
-	// The existence check is `rev-parse --git-dir` rather than reading HEAD,
+	// The existence check is a question about the location rather than about HEAD,
 	// because a repository that has just been initialised has no commit yet and
 	// every question about HEAD fails on it. Gating on one of those questions is
 	// what made a fresh repository report no untracked files — it has nothing
 	// but untracked files.
-	if _, err := run(repoPath, "", "rev-parse", "--git-dir"); err != nil {
+	//
+	// The directory may lie below the top of its repository (a scan target is a
+	// folder of one): git answers for the whole repository from there, and so
+	// does this.
+	top, err := topOf(ctx, repoPath)
+	if err != nil {
 		return status, err
 	}
 
-	status.Branch = branchOf(repoPath)
+	status.Branch = branchOf(ctx, top)
 
-	if remote, err := RemoteURL(repoPath); err == nil {
+	if remote, err := remoteURL(ctx, top); err == nil {
 		status.Remote = remote
 	}
 
-	// The one question that consults the repository's own core.fsmonitor, so it
-	// runs hardened: a listed repository is not a trusted one (GX-0, DEVDESK-890).
-	if out, err := runReadOnly(context.Background(), repoPath, "status", "--porcelain"); err == nil {
+	// A listed repository is not a trusted one: the status runs under the Read profile,
+	// which switches off the file system monitor, the hooks and the filter drivers of its
+	// configuration (GX-0, DEVDESK-890; GX-5, DEVDESK-906).
+	if out, err := read(ctx, top, "status", []string{"--porcelain"}); err == nil {
 		status.Modified, status.Untracked = countPorcelain(out)
 	}
 
 	// A branch with no upstream makes rev-list fail rather than answer zero,
 	// which is what distinguishes the two.
-	if behind, ahead, err := divergence(repoPath); err == nil {
+	if behind, ahead, err := divergence(ctx, top); err == nil {
 		status.HasUpstream = true
 		status.Behind, status.Ahead = behind, ahead
 	}
 
-	status.LastTags = lastTagsOf(repoPath)
+	status.LastTags = lastTagsOf(ctx, top)
 
 	return status, nil
 }
@@ -98,11 +105,11 @@ func ReadStatus(repoPath string) (RepoStatus, error) {
 // symbolic-ref answers for an unborn HEAD, which rev-parse does not; rev-parse
 // answers for a detached HEAD, which symbolic-ref does not. Both are ordinary
 // states of a working copy, so both are asked.
-func branchOf(repoPath string) string {
-	if out, err := run(repoPath, "", "symbolic-ref", "--short", "HEAD"); err == nil {
+func branchOf(ctx context.Context, repoPath string) string {
+	if out, err := read(ctx, repoPath, "symbolic-ref", []string{"--short"}, "HEAD"); err == nil {
 		return strings.TrimSpace(out)
 	}
-	if out, err := run(repoPath, "", "rev-parse", "--abbrev-ref", "HEAD"); err == nil {
+	if out, err := read(ctx, repoPath, "rev-parse", []string{"--verify", "--abbrev-ref"}, "HEAD"); err == nil {
 		return strings.TrimSpace(out)
 	}
 	return ""
@@ -117,13 +124,17 @@ func branchOf(repoPath string) string {
 // something to rely on; listing the commit's tags is what makes the answer
 // whole. `^{commit}` peels an annotated tag to the commit it names, and
 // --points-at matches annotated tags through the same peeling.
-func lastTagsOf(repoPath string) []string {
-	out, err := run(repoPath, "", "describe", "--tags", "--abbrev=0")
+func lastTagsOf(ctx context.Context, repoPath string) []string {
+	out, err := read(ctx, repoPath, "describe", []string{"--tags", "--abbrev=0"})
 	if err != nil {
 		return nil
 	}
 	nearest := strings.TrimSpace(out)
-	out, err = run(repoPath, "", "tag", "--points-at", nearest+"^{commit}", "--sort=-v:refname")
+	// for-each-ref filters like `git tag --list` (the same code) and is on the Read profile,
+	// which the porcelain `tag` is not. The tag's name is the glued value of an option whose
+	// name is fixed here: it cannot become an option.
+	out, err = read(ctx, repoPath, "for-each-ref",
+		[]string{"--points-at=" + nearest + "^{commit}", "--sort=-v:refname", "--format=%(refname:strip=2)"}, "refs/tags")
 	if tags := strings.Fields(out); err == nil && len(tags) > 0 {
 		return tags
 	}

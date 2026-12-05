@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/anthnel/devdesk/internal/scan"
+	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 	"github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/testutil"
 )
@@ -256,7 +257,7 @@ func TestAClearedVerdictKeepsTheDetailOfAFindingStillListed(t *testing.T) {
 // The detail is about one finding, and the one the re-scan puts back is that
 // one — not whatever setResult's GotoTop left under the table's cursor.
 func TestARefreshedDetailKeepsItsFindingWhenTheTableGoesBackToTheTop(t *testing.T) {
-	dir := t.TempDir()
+	dir := gitrepo.NotARepository(t)
 	if err := os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte(fixableDockerfile), 0o644); err != nil {
 		t.Fatal(err)
 	}

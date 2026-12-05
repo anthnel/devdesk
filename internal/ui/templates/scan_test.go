@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -15,6 +14,7 @@ import (
 	"github.com/anthnel/devdesk/internal/jobs"
 	"github.com/anthnel/devdesk/internal/scan"
 	"github.com/anthnel/devdesk/internal/template"
+	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 	sharedcomponents "github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/testutil"
 )
@@ -35,28 +35,19 @@ func inTempHome(t *testing.T) string {
 // pointing at it.
 func localTemplate(t *testing.T, slug string, files map[string]string) template.Entry {
 	t.Helper()
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git is not installed")
-	}
-	dir := t.TempDir()
-	run := func(args ...string) {
-		t.Helper()
-		cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)...)
-		cmd.Dir = dir
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
-	run("init", "--quiet", "--initial-branch=main")
-	files[".gitattributes"] = "* -text\n"
+	e, _ := localTemplateRepo(t, slug, files)
+	return e
+}
+
+// localTemplateRepo is localTemplate with the repository, for a test that commits more.
+func localTemplateRepo(t *testing.T, slug string, files map[string]string) (template.Entry, *gitrepo.Repo) {
+	t.Helper()
+	r := gitrepo.Empty(t)
+	// the harness commits the content as written: no line-ending conversion to turn off
 	for name, body := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		r.CommitFile(name, body, "add "+name)
 	}
-	run("add", ".")
-	run("commit", "--quiet", "-m", "init")
-	return template.Entry{Slug: slug, Name: "Fixture", Source: template.Source{Kind: template.KindLocal, Path: dir}}
+	return template.Entry{Slug: slug, Name: "Fixture", Source: template.Source{Kind: template.KindLocal, Path: r.Root}}, r
 }
 
 // scanned builds a view on a catalog holding e, with the scanner answered by fn.
@@ -163,7 +154,7 @@ func workspaceCache(t *testing.T, contextName string) *cache.WorkspaceScanCache 
 // scanners.
 func TestAScanOfATemplateThatCannotBeFetchedFails(t *testing.T) {
 	inTempHome(t)
-	e := template.Entry{Slug: "gone", Name: "Gone", Source: template.Source{Kind: template.KindLocal, Path: filepath.Join(t.TempDir(), "missing")}}
+	e := template.Entry{Slug: "gone", Name: "Gone", Source: template.Source{Kind: template.KindLocal, Path: filepath.Join(gitrepo.NotARepository(t), "missing")}}
 	called := false
 	m := scanned(t, e, func(context.Context, string, scan.ScanOptions) (*scan.Result, error) {
 		called = true

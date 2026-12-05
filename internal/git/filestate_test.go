@@ -5,43 +5,42 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 	"time"
+
+	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 )
 
 func TestStateOfATrackedCleanFile(t *testing.T) {
-	repo := initRepo(t)
-	write(t, filepath.Join(repo, "Dockerfile"), "FROM alpine\n")
-	commit(t, repo)
+	r := gitrepo.Empty(t)
+	r.WriteFile("Dockerfile", "FROM alpine\n")
+	commitAll(t, r)
 
-	got, err := StateOf(filepath.Join(repo, "Dockerfile"))
+	got, err := StateOf(r.Path("Dockerfile"))
 	if err != nil || got != FileClean {
 		t.Errorf("StateOf = %v, %v; want FileClean", got, err)
 	}
 }
 
 func TestStateOfATrackedFileWithUncommittedChanges(t *testing.T) {
-	repo := initRepo(t)
-	path := filepath.Join(repo, "Dockerfile")
-	write(t, path, "FROM alpine\n")
-	commit(t, repo)
-	write(t, path, "FROM alpine:3.18\n")
+	r := gitrepo.Empty(t)
+	r.WriteFile("Dockerfile", "FROM alpine\n")
+	commitAll(t, r)
+	r.WriteFile("Dockerfile", "FROM alpine:3.18\n")
 
-	got, err := StateOf(path)
+	got, err := StateOf(r.Path("Dockerfile"))
 	if err != nil || got != FileModified {
 		t.Errorf("StateOf = %v, %v; want FileModified", got, err)
 	}
 }
 
 func TestStateOfAFileGitHasNeverSeen(t *testing.T) {
-	repo := initRepo(t)
-	write(t, filepath.Join(repo, "README"), "x\n")
-	commit(t, repo)
-	path := filepath.Join(repo, "Dockerfile")
-	write(t, path, "FROM alpine\n")
+	r := gitrepo.Empty(t)
+	r.WriteFile("README", "x\n")
+	commitAll(t, r)
+	r.WriteFile("Dockerfile", "FROM alpine\n")
 
-	got, err := StateOf(path)
+	got, err := StateOf(r.Path("Dockerfile"))
 	if err != nil || got != FileUntracked {
 		t.Errorf("StateOf = %v, %v; want FileUntracked", got, err)
 	}
@@ -49,21 +48,22 @@ func TestStateOfAFileGitHasNeverSeen(t *testing.T) {
 
 // An ignored file is in the working copy and out of git's history: no safety net.
 func TestStateOfAnIgnoredFileIsUntracked(t *testing.T) {
-	repo := initRepo(t)
-	write(t, filepath.Join(repo, ".gitignore"), "Dockerfile\n")
-	commit(t, repo)
-	path := filepath.Join(repo, "Dockerfile")
-	write(t, path, "FROM alpine\n")
+	r := gitrepo.Empty(t)
+	r.WriteFile(".gitignore", "Dockerfile\n")
+	commitAll(t, r)
+	r.WriteFile("Dockerfile", "FROM alpine\n")
 
-	if got, err := StateOf(path); err != nil || got != FileUntracked {
+	if got, err := StateOf(r.Path("Dockerfile")); err != nil || got != FileUntracked {
 		t.Errorf("StateOf = %v, %v; want FileUntracked", got, err)
 	}
 }
 
 func TestStateOfAFileOutsideAnyRepository(t *testing.T) {
-	dir := t.TempDir()
+	dir := gitrepo.NotARepository(t)
 	path := filepath.Join(dir, "Dockerfile")
-	write(t, path, "FROM alpine\n")
+	if err := os.WriteFile(path, []byte("FROM alpine\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 
 	got, err := StateOf(path)
 	if err != nil || got != FileOutsideRepo {
@@ -72,104 +72,78 @@ func TestStateOfAFileOutsideAnyRepository(t *testing.T) {
 }
 
 func TestStateOfAFileInASubdirectory(t *testing.T) {
-	repo := initRepo(t)
-	sub := filepath.Join(repo, "svc", "api")
-	if err := mkdir(sub); err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(sub, "Dockerfile")
-	write(t, path, "FROM alpine\n")
-	commit(t, repo)
+	r := gitrepo.Empty(t)
+	r.WriteFile("svc/api/Dockerfile", "FROM alpine\n")
+	commitAll(t, r)
 
-	if got, err := StateOf(path); err != nil || got != FileClean {
+	if got, err := StateOf(r.Path("svc", "api", "Dockerfile")); err != nil || got != FileClean {
 		t.Errorf("StateOf = %v, %v; want FileClean", got, err)
 	}
 }
 
-func mkdir(path string) error { return os.MkdirAll(path, 0o755) }
+// The file is looked up by the way git itself found from the directory to the top, so a link to
+// the directory leads to the same file.
+func TestStateOfAFileReachedThroughALink(t *testing.T) {
+	r := gitrepo.Empty(t)
+	r.WriteFile("svc/Dockerfile", "FROM alpine\n")
+	commitAll(t, r)
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(r.Path("svc"), link); err != nil {
+		t.Skip("no symbolic links here:", err)
+	}
 
-// trapRepo is a committed repository whose own configuration would run a script
-// the moment git reads it: a hostile checkout the user only meant to look at.
-// The script writes marker; the tests assert that it does not.
-func trapRepo(t *testing.T) (repo, marker string) {
-	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("the trap is a POSIX shell script")
-	}
-	repo = initRepo(t)
-	write(t, filepath.Join(repo, "Dockerfile"), "FROM alpine\n")
-	commit(t, repo)
-
-	marker = filepath.Join(t.TempDir(), "ran")
-	script := filepath.Join(t.TempDir(), "trap.sh")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\necho ran > '"+marker+"'\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	git(t, repo, "config", "core.fsmonitor", script)
-	hooks := filepath.Join(repo, ".git", "hooks")
-	if err := os.MkdirAll(hooks, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(hooks, "post-index-change"), []byte("#!/bin/sh\necho ran > '"+marker+"'\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	return repo, marker
-}
-
-// The scanned repository is not trusted: opening a finding's detail must not run
-// what its .git/config names (M1).
-func TestStateOfDoesNotRunTheFsmonitorOfTheRepository(t *testing.T) {
-	repo, marker := trapRepo(t)
-	// Make the index stale so that git has a reason to consult the monitor.
-	time.Sleep(10 * time.Millisecond)
-	write(t, filepath.Join(repo, "Dockerfile"), "FROM alpine:3.18\n")
-
-	if got, err := StateOf(filepath.Join(repo, "Dockerfile")); err != nil || got != FileModified {
-		t.Fatalf("StateOf = %v, %v; want FileModified", got, err)
-	}
-	if _, err := os.Stat(marker); err == nil {
-		t.Error("core.fsmonitor of the scanned repository ran")
+	if got, err := StateOf(filepath.Join(link, "Dockerfile")); err != nil || got != FileClean {
+		t.Errorf("StateOf = %v, %v; want FileClean", got, err)
 	}
 }
 
-// A read-only command is hardened: an index write fires post-index-change, a
-// hook of the repository.
-func TestRunReadOnlyDoesNotRunTheHooksOfTheRepository(t *testing.T) {
-	repo, marker := trapRepo(t)
-	time.Sleep(10 * time.Millisecond)
-	write(t, filepath.Join(repo, "Dockerfile"), "FROM alpine:3.18\n")
+// A name is a path, not a pattern: a file called `*` or `:(top)x` is itself, and the one
+// that happens to match the pattern is not the file asked about.
+func TestStateOfReadsTheNameLiterally(t *testing.T) {
+	r := gitrepo.Empty(t)
+	r.WriteFile("Dockerfile", "FROM alpine\n")
+	commitAll(t, r)
 
-	// It exits 1 on a modified file; only its side effects matter here.
-	_, _ = runReadOnly(context.Background(), repo, "update-index", "--refresh")
-	if _, err := os.Stat(marker); err == nil {
-		t.Error("a hook of the repository ran")
+	for _, name := range []string{"*", "D*", ":(top)Dockerfile", "[D]ockerfile"} {
+		path := r.Path(name)
+		if got, err := StateOf(path); err != nil || got != FileUntracked {
+			t.Errorf("StateOf(%q) = %v, %v; want FileUntracked: it is no file git tracks", name, got, err)
+		}
 	}
 }
 
-// The hardening is for the read-only paths only. The same command through run,
-// which Sync, pull and fetch use, still fires the hook: this also proves the
-// trap above can fire at all.
-func TestRunKeepsTheHooksOfTheRepository(t *testing.T) {
-	repo, marker := trapRepo(t)
-	time.Sleep(10 * time.Millisecond)
-	write(t, filepath.Join(repo, "Dockerfile"), "FROM alpine:3.18\n")
+// The scanned repository is not trusted: opening a finding's detail must not run what its
+// .git/config names (M1), what its hooks hold, or a filter driver its attributes name. Each
+// row is armed on two identical repositories: the raw command fires the trap on the first,
+// StateOf must leave it silent on the second.
+func TestStateOfRunsNothingTheRepositoryNames(t *testing.T) {
+	for _, v := range []gitrepo.Vector{gitrepo.FSMonitor, gitrepo.HookPostIndexChange, gitrepo.FilterClean, gitrepo.FilterProcess} {
+		t.Run(string(v), func(t *testing.T) {
+			control := gitrepo.New(t).Arm(v)
+			control.Fire()
+			control.SentinelExists(t)
 
-	_, _ = run(repo, "", "update-index", "--refresh")
-	if _, err := os.Stat(marker); err != nil {
-		t.Errorf("run disabled the hooks of the repository: %v", err)
+			r := gitrepo.New(t)
+			tr := r.Arm(v)
+			r.WriteFile("README.md", "edited\n")
+			if got, err := StateOf(r.Path("README.md")); err != nil || got != FileModified {
+				t.Fatalf("StateOf = %v, %v; want FileModified", got, err)
+			}
+			tr.NoSentinel(t)
+		})
 	}
 }
 
 // A git that does not answer is abandoned instead of holding the detail open.
 func TestStateOfGivesUpWhenGitDoesNotAnswerInTime(t *testing.T) {
-	repo := initRepo(t)
-	write(t, filepath.Join(repo, "Dockerfile"), "FROM alpine\n")
-	commit(t, repo)
+	r := gitrepo.Empty(t)
+	r.WriteFile("Dockerfile", "FROM alpine\n")
+	commitAll(t, r)
 	old := stateTimeout
 	stateTimeout = time.Nanosecond
 	t.Cleanup(func() { stateTimeout = old })
 
-	if _, err := StateOf(filepath.Join(repo, "Dockerfile")); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := StateOf(r.Path("Dockerfile")); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("StateOf error = %v; want context.DeadlineExceeded", err)
 	}
 }

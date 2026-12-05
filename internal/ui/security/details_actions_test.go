@@ -9,6 +9,7 @@ import (
 
 	"github.com/anthnel/devdesk/internal/remediation"
 	"github.com/anthnel/devdesk/internal/scan"
+	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 	"github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/keymap"
 	"github.com/anthnel/devdesk/internal/ui/shortcut"
@@ -316,7 +317,7 @@ func TestTheDetailShortcutsReadNothingFromTheDisk(t *testing.T) {
 // .gitleaksignore can be written there.
 func secretsDetail(t *testing.T, secrets ...scan.Finding) (Model, string) {
 	t.Helper()
-	dir := t.TempDir()
+	dir := gitrepo.NotARepository(t)
 	result := &scan.Result{Target: dir, TargetType: scan.TargetDirectory, Findings: secrets}
 	m := feed(t, NewWithPreloadedResult(testConfig(), nil, result), testutil.Resize(160, 30))
 	m.switchTab(tabOf(t, secrets[0]))

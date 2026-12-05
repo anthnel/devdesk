@@ -8,10 +8,10 @@ import (
 )
 
 // TestMain cuts every git subprocess of this package off from the machine's own
-// git configuration. Both sides inherit os.Environ — the test helpers through
-// cLocaleEnv, the code under test through nonInteractiveEnv — so it is set once
-// for the whole run, by the harness (gitrepo.RunIsolated), which owns the
-// isolation rules.
+// git configuration. The code under test starts git through the executor, which
+// builds its environment from the process's (minus the GIT_ variables) and so
+// finds the home the harness gave the whole run (gitrepo.RunIsolated), which
+// owns the isolation rules; the repositories of the tests carry their own.
 //
 // Without it the suite answered for the developer's ~/.gitconfig rather than
 // for the code: a global `fetch.pruneTags = true` failed two tag tests locally

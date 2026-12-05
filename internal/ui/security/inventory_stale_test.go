@@ -7,6 +7,7 @@ import (
 
 	"github.com/anthnel/devdesk/internal/cache"
 	"github.com/anthnel/devdesk/internal/docker"
+	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 )
 
 // The inventory is the two scan caches, and a cache outlives what it describes:
@@ -57,7 +58,7 @@ func TestARepositoryThatIsGoneIsDropped(t *testing.T) {
 }
 
 func TestAnExistingRepositoryIsKept(t *testing.T) {
-	dir := t.TempDir()
+	dir := gitrepo.NotARepository(t)
 
 	if cache.RepositoryGone(dir) {
 		t.Errorf("%q exists and was reported gone", dir)

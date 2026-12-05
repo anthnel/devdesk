@@ -1,4 +1,6 @@
-// Package git runs the git binary.
+// Package git is what DevDesk asks git about a working copy and what it does to one: the
+// status of a listed repository, its state, the sync (`F` of the workspaces view), the
+// clone and the archive of a template. It starts git only through internal/gitexec.
 //
 // It lives outside internal/gitlab on purpose. Cloning was a GitLab operation
 // and could take the configured token for granted; syncing is not — the
@@ -9,12 +11,12 @@
 package git
 
 import (
-	"bytes"
-	"encoding/base64"
-	"fmt"
+	"context"
 	"os"
-	"os/exec"
+	"path/filepath"
 	"strings"
+
+	"github.com/anthnel/devdesk/internal/gitexec"
 )
 
 // CloneOptions is what a clone needs beyond the URL.
@@ -26,8 +28,10 @@ type CloneOptions struct {
 
 // Clone clones a Git repository to the target path.
 //
-// repoURL is the full URL to clone (HTTPS or SSH); targetPath is the absolute
-// path where the repo should be cloned.
+// repoURL is the full URL to clone (HTTPS or SSH) or an absolute path;
+// targetPath is the absolute path where the repo should be cloned. The clone
+// runs in a directory of its own, so a relative source path is not read from the
+// working directory of DevDesk.
 //
 // **Nothing here may prompt.** DevDesk owns the terminal, and a `git` that
 // wants credentials does not simply fail: stdin is the null device, so git's
@@ -37,85 +41,23 @@ type CloneOptions struct {
 // directly, over the top of the rendered frame, and then waits. The frame is
 // corrupted, the row spins for ever, and nothing on screen says why.
 //
-// So the environment forbids every interactive path, and the token DevDesk
-// already holds is passed in instead. A clone that still cannot authenticate
-// fails immediately, with git's own reason.
+// So the executor forbids every interactive path (gitexec.Clone, the Network
+// switches), and the token DevDesk already holds is passed in instead. A clone
+// that still cannot authenticate fails immediately, with git's own reason. What
+// it brings in runs nothing either: no hook of a template, no file system
+// monitor, no submodule.
 func Clone(repoURL, targetPath string, opts CloneOptions) error {
-	cmd := exec.Command("git", "clone", repoURL, targetPath)
-	cmd.Env = nonInteractiveEnv(opts.Token)
-
-	// stdin is the null device, and stdout/stderr are captured rather than
-	// merely discarded: git's reason for failing is the only thing the row's
-	// Detail column has to show.
-	var stderr bytes.Buffer
-	cmd.Stdin = nil
-	cmd.Stdout = nil
-	cmd.Stderr = &stderr
-
-	if err := cmd.Run(); err != nil {
-		if reason := lastLine(stderr.String()); reason != "" {
-			return fmt.Errorf("%s", reason)
-		}
+	// An absolute path: the clone runs in a directory of its own, and a relative target
+	// would be read from there.
+	dir, err := filepath.Abs(targetPath)
+	if err != nil {
 		return err
 	}
+	res, err := gitexec.Clone(context.Background(), gitexec.CloneSpec{URL: repoURL, Dir: dir, Token: opts.Token})
+	if err != nil {
+		return reason(res, err)
+	}
 	return nil
-}
-
-// nonInteractiveEnv builds the environment every git subprocess runs under.
-//
-// Clone and Sync share it because they share the hazard: both reach the
-// network, and either can end up in front of a credential helper. token is the
-// credential to offer, or "" for none.
-func nonInteractiveEnv(token string) []string {
-	env := append(os.Environ(),
-		// git's own prompt, the credential helper's browser flow, and the two
-		// askpass hooks. All four are ways for a child process to take the
-		// terminal, and all four are off.
-		"GIT_TERMINAL_PROMPT=0",
-		"GCM_INTERACTIVE=never",
-		"GIT_ASKPASS=",
-		"SSH_ASKPASS=",
-		// SSH has prompts of its own — a key passphrase, an unknown host key.
-		// BatchMode turns both into an immediate failure, which is a row that
-		// says so rather than a row that never moves.
-		"GIT_SSH_COMMAND=ssh -o BatchMode=yes",
-		// git's messages are translated by the user's locale, and DevDesk
-		// reads them: StateOf matches "not a git repository", and the clone
-		// list's Detail column shows git's last line (Rule 129: English).
-		// LC_ALL wins over LANG, LC_MESSAGES and LANGUAGE, and being last it
-		// wins over any copy already in the inherited environment.
-		"LC_ALL=C",
-	)
-
-	// A stalled transfer is aborted by git itself rather than by killing the
-	// process. That matters: git cleans up the directory it was writing into,
-	// so a clone still never leaves half a repository behind (§3.16,
-	// decision 12).
-	config := [][2]string{
-		{"http.lowSpeedLimit", "1000"},
-		{"http.lowSpeedTime", "60"},
-	}
-	if token != "" {
-		// Basic with `oauth2` as the username is GitLab's documented form for a
-		// personal access token over HTTPS.
-		//
-		// It travels in the environment, not in argv: a command line is
-		// readable from the process list by anyone on the machine, and it would
-		// also be the token, in the clear, once per clone. Nor does it go in the
-		// URL — that form is written into every cloned repository's
-		// .git/config and stays there.
-		credential := base64.StdEncoding.EncodeToString([]byte("oauth2:" + token))
-		config = append(config, [2]string{"http.extraHeader", "Authorization: Basic " + credential})
-	}
-
-	env = append(env, fmt.Sprintf("GIT_CONFIG_COUNT=%d", len(config)))
-	for i, kv := range config {
-		env = append(env,
-			fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", i, kv[0]),
-			fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", i, kv[1]),
-		)
-	}
-	return env
 }
 
 // remoteReadFailure is the line git prints when the transport — ssh, most

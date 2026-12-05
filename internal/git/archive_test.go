@@ -7,45 +7,28 @@ import (
 	"errors"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
+	"github.com/anthnel/devdesk/internal/testutil/skip"
 )
 
 // fixtureRepo builds a repository with a committed file, a subdirectory, an
 // ignored file and an uncommitted edit — everything ArchiveLocal must tell apart.
-func fixtureRepo(t *testing.T) string {
+// The harness commits the content as written, with no conversion, so no
+// line-ending setting of the machine reaches the archive.
+func fixtureRepo(t *testing.T) *gitrepo.Repo {
 	t.Helper()
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git is not installed")
-	}
-	dir := t.TempDir()
-	gitIn(t, dir, "init", "--quiet", "--initial-branch=main")
-	write := func(name, body string, mode os.FileMode) {
-		p := filepath.Join(dir, name)
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(body), mode); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// `* -text` turns line-ending conversion off for this repository. Without
-	// it a host with core.autocrlf=true (Windows) commits and archives
-	// "committed\r\n", and the content assertions fail on the machine only.
-	// The fixture lives in a fresh temp directory, so the repository's own
-	// .gitattributes cannot reach it and it has to carry its own.
-	write(".gitattributes", "* -text\n", 0o644)
-	write("README.md", "committed\n", 0o644)
-	write("app/main.go", "package main\n", 0o644)
-	write(".gitignore", "secret.env\n", 0o644)
-	gitIn(t, dir, "add", ".")
-	gitIn(t, dir, "commit", "--quiet", "-m", "init")
+	r := gitrepo.Empty(t)
+	r.CommitFile("README.md", "committed\n", "readme")
+	r.CommitFile("app/main.go", "package main\n", "app")
+	r.CommitFile(".gitignore", "secret.env\n", "ignore")
 
-	write("README.md", "edited but not committed\n", 0o644)
-	write("secret.env", "TOKEN=1\n", 0o644)
-	return dir
+	r.WriteFile("README.md", "edited but not committed\n")
+	r.WriteFile("secret.env", "TOKEN=1\n")
+	return r
 }
 
 func names(t *testing.T, raw []byte) map[string]string {
@@ -69,9 +52,9 @@ func names(t *testing.T, raw []byte) map[string]string {
 }
 
 func TestArchiveLocalIsWhatWasCommitted(t *testing.T) {
-	dir := fixtureRepo(t)
+	r := fixtureRepo(t)
 
-	raw, err := ArchiveLocal(context.Background(), dir, "", "", 0)
+	raw, err := ArchiveLocal(context.Background(), r.Root, "", "", 0)
 	if err != nil {
 		t.Fatalf("ArchiveLocal() error = %v", err)
 	}
@@ -91,9 +74,9 @@ func TestArchiveLocalIsWhatWasCommitted(t *testing.T) {
 }
 
 func TestArchiveLocalRootsAtASubdirectory(t *testing.T) {
-	dir := fixtureRepo(t)
+	r := fixtureRepo(t)
 
-	raw, err := ArchiveLocal(context.Background(), dir, "", "app", 0)
+	raw, err := ArchiveLocal(context.Background(), r.Root, "", "app", 0)
 	if err != nil {
 		t.Fatalf("ArchiveLocal() error = %v", err)
 	}
@@ -103,16 +86,26 @@ func TestArchiveLocalRootsAtASubdirectory(t *testing.T) {
 	}
 }
 
-func TestArchiveLocalHonoursARef(t *testing.T) {
-	dir := fixtureRepo(t)
-	gitIn(t, dir, "tag", "v1")
-	if err := os.WriteFile(filepath.Join(dir, "later.txt"), []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	gitIn(t, dir, "add", "later.txt")
-	gitIn(t, dir, "commit", "--quiet", "-m", "later")
+// A directory below the top of a repository is that subdirectory, as `git archive` run in it
+// has always made it: a template pointed at a folder of a repository is the folder.
+func TestArchiveLocalOfAFolderOfARepositoryIsTheFolder(t *testing.T) {
+	r := fixtureRepo(t)
 
-	raw, err := ArchiveLocal(context.Background(), dir, "v1", "", 0)
+	raw, err := ArchiveLocal(context.Background(), r.Path("app"), "", "", 0)
+	if err != nil {
+		t.Fatalf("ArchiveLocal() error = %v", err)
+	}
+	if got := names(t, raw); len(got) != 1 || got["main.go"] == "" {
+		t.Errorf("files = %v, want only main.go at the root", got)
+	}
+}
+
+func TestArchiveLocalHonoursARef(t *testing.T) {
+	r := fixtureRepo(t)
+	r.Git("tag", "v1")
+	r.CommitFile("later.txt", "x", "later")
+
+	raw, err := ArchiveLocal(context.Background(), r.Root, "v1", "", 0)
 	if err != nil {
 		t.Fatalf("ArchiveLocal() error = %v", err)
 	}
@@ -122,34 +115,70 @@ func TestArchiveLocalHonoursARef(t *testing.T) {
 }
 
 func TestArchiveLocalRefusesADirectoryThatIsNotARepository(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git is not installed")
-	}
-	if _, err := ArchiveLocal(context.Background(), t.TempDir(), "", "", 0); err == nil {
+	if _, err := ArchiveLocal(context.Background(), gitrepo.NotARepository(t), "", "", 0); err == nil {
 		t.Fatal("ArchiveLocal() accepted a plain directory")
 	}
 }
 
-func TestArchiveRefusesAnOptionInPlaceOfARef(t *testing.T) {
-	if _, err := ArchiveLocal(context.Background(), t.TempDir(), "--output=x", "", 0); err == nil {
-		t.Error("ArchiveLocal() accepted a ref that git would read as an option")
+// A reference that starts with a dash is a reference, whatever git would make of it as an
+// argument: the executor puts it after --end-of-options, so no option is read, no file is
+// written and no program starts. (It used to be refused case by case.)
+func TestAReferenceThatLooksLikeAnOptionIsLiteral(t *testing.T) {
+	skip.OnWindows(t, "the program is a POSIX shell script")
+	r := fixtureRepo(t)
+	prog := gitrepo.NewSentinel(t)
+	out := filepath.Join(t.TempDir(), "written")
+
+	for _, ref := range []string{"--output=" + out, "--exec=" + prog.Script(), "-p", "--format=zip", "--remote=" + r.Root} {
+		if _, err := ArchiveLocal(context.Background(), r.Root, ref, "", 0); err == nil {
+			t.Errorf("ArchiveLocal accepted the reference %q", ref)
+		}
+		if _, err := ArchiveLocal(context.Background(), r.Root, "", ref, 0); err == nil {
+			t.Errorf("ArchiveLocal accepted the subdirectory %q", ref)
+		}
 	}
-	if _, err := ArchiveRemote(context.Background(), "--upload-pack=id", "", "", "", 0); err == nil {
-		t.Error("ArchiveRemote() accepted a URL that git would read as an option")
+	if _, err := os.Stat(out); err == nil {
+		t.Error("an option wrote a file")
 	}
+	prog.NoSentinel(t)
+}
+
+// The URL of a remote template is an operand: with --upload-pack spelled in it, git reads it as
+// the name of a repository that is not there. The control is the same words given to git raw,
+// which start the program.
+func TestAURLThatLooksLikeAnOptionIsLiteral(t *testing.T) {
+	skip.OnWindows(t, "the program is a POSIX shell script")
+	gitrepo.ScratchTemp(t)
+	r := fixtureRepo(t)
+	prog := gitrepo.NewSentinel(t)
+
+	r.Try("fetch", "--upload-pack="+prog.Script(), r.Root, "HEAD")
+	prog.SentinelExists(t)
+	prog.Reset()
+
+	for _, url := range []string{"--upload-pack=" + prog.Script(), "-c"} {
+		if _, err := ArchiveRemote(context.Background(), url, "", "", "", 0); err == nil {
+			t.Errorf("ArchiveRemote accepted the URL %q", url)
+		}
+	}
+	// and a reference that is an option is a reference
+	if _, err := ArchiveRemote(context.Background(), r.Root, "--upload-pack="+prog.Script(), "", "", 0); err == nil {
+		t.Error("ArchiveRemote accepted a reference that is an option")
+	}
+	prog.NoSentinel(t)
 }
 
 // ArchiveRemote is exercised against a local path: git treats it as a remote
 // for fetch, and it needs no network.
 func TestArchiveRemoteFetchesABranchAndASHA(t *testing.T) {
-	dir := fixtureRepo(t)
-	sha := gitIn(t, dir, "rev-parse", "HEAD")
-	sha = sha[:len(sha)-1]
-	gitIn(t, dir, "config", "uploadpack.allowAnySHA1InWant", "true")
+	gitrepo.ScratchTemp(t)
+	r := fixtureRepo(t)
+	sha := r.Head()
+	r.SetConfig("uploadpack.allowAnySHA1InWant", "true")
 
 	for name, ref := range map[string]string{"default": "", "branch": "main", "sha": sha} {
 		t.Run(name, func(t *testing.T) {
-			raw, err := ArchiveRemote(context.Background(), dir, ref, "", "", 0)
+			raw, err := ArchiveRemote(context.Background(), r.Root, ref, "", "", 0)
 			if err != nil {
 				t.Fatalf("ArchiveRemote(%q) error = %v", ref, err)
 			}
@@ -160,24 +189,60 @@ func TestArchiveRemoteFetchesABranchAndASHA(t *testing.T) {
 	}
 }
 
-func TestArchiveLocalStopsAtTheByteLimit(t *testing.T) {
-	dir := fixtureRepo(t)
+// The throwaway directory is gone when the archive is, whether it worked or not.
+func TestArchiveRemoteLeavesNoDirectoryBehind(t *testing.T) {
+	scratch := gitrepo.ScratchTemp(t)
+	r := fixtureRepo(t)
 
-	_, err := ArchiveLocal(context.Background(), dir, "", "", 512)
+	if _, err := ArchiveRemote(context.Background(), r.Root, "", "", "", 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ArchiveRemote(context.Background(), filepath.Join(scratch, "nowhere"), "", "", "", 0); err == nil {
+		t.Fatal("a fetch of nothing succeeded")
+	}
+	if entries, _ := os.ReadDir(scratch); len(entries) != 0 {
+		t.Errorf("the temporary directory holds %d entries after the archives", len(entries))
+	}
+}
+
+func TestArchiveLocalStopsAtTheByteLimit(t *testing.T) {
+	r := fixtureRepo(t)
+
+	_, err := ArchiveLocal(context.Background(), r.Root, "", "", 512)
 	if !errors.Is(err, ErrOutputTooLarge) {
 		t.Fatalf("ArchiveLocal() error = %v, want ErrOutputTooLarge", err)
 	}
 }
 
 func TestArchiveLocalRefusesASubmodule(t *testing.T) {
-	dir := fixtureRepo(t)
+	r := fixtureRepo(t)
 	// A gitlink is what a submodule is in the tree; no second repository needed.
-	gitIn(t, dir, "update-index", "--add", "--cacheinfo",
+	r.Git("update-index", "--add", "--cacheinfo",
 		"160000,1234567890123456789012345678901234567890,vendor/lib")
-	gitIn(t, dir, "commit", "--quiet", "-m", "add a submodule")
+	r.Git("commit", "--quiet", "-m", "add a submodule")
 
-	_, err := ArchiveLocal(context.Background(), dir, "", "", 0)
+	_, err := ArchiveLocal(context.Background(), r.Root, "", "", 0)
 	if err == nil || !strings.Contains(err.Error(), "vendor/lib") {
 		t.Fatalf("ArchiveLocal() error = %v, want a refusal naming the submodule", err)
 	}
+}
+
+// An archive checks the files out through the repository's filter drivers (smudge), which are
+// programs its configuration names: none runs, the files come out as committed. The raw command
+// is the control, on a second repository.
+func TestArchiveLocalRunsNoFilterDriverOfTheRepository(t *testing.T) {
+	control := gitrepo.New(t).Arm(gitrepo.FilterSmudge)
+	control.Fire()
+	control.SentinelExists(t)
+
+	r := gitrepo.New(t)
+	tr := r.Arm(gitrepo.FilterSmudge)
+	raw, err := ArchiveLocal(context.Background(), r.Root, "", "", 0)
+	if err != nil {
+		t.Fatalf("ArchiveLocal() error = %v", err)
+	}
+	if names(t, raw)["README.md"] == "" {
+		t.Error("the archive has no README.md")
+	}
+	tr.NoSentinel(t)
 }
