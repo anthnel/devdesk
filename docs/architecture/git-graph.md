@@ -1424,11 +1424,15 @@ vector (5), `%(signature)`, `-z`, the forged resolution, the two worktree reads,
 `GIT_NO_LAZY_FETCH` before 2.44, the read refuses) and the helper process of the tests.
 
 One of them is a **finding on macOS, not explained**: `read/gpg.ssh.program/signature status format` (`log -1 --format=%G?`
-of a commit that carries an SSH signature, under `gpg.format=ssh`) ends with git killed by a signal (`exit -1`, nothing on
-the standard error) on the `macos-latest` runner, where it passes on Linux and on git 2.32.7 (there the vector is absent). It
-never ran before its name was fixed. It blocks the ungreying of the writes on macOS (D211) until it is understood: the job
-summary of the `Git (macos-latest)` run holds the git version, and the signal is not known. The other failures of the macOS and
-Windows jobs (`TestReadStatusKeepsEveryNameExact`, `TestReadCommitsIsNotMisledByNamesOfTheRepository`,
+of a commit that carries an SSH signature, under `gpg.format=ssh`) ended once with git killed by a signal (`exit -1`,
+nothing on the standard error) on the `macos-latest` runner. It never ran before its name was fixed, and it passed on the
+next three runs of that job (the push, and two reruns of the same commit) and on Linux. `ExitError.Signal` now says which
+signal ended a command (the failure of the matrix prints it), so the next occurrence names it. The hypothesis of the
+security review is SIGPIPE: the neutralised program (`false`) leaves without reading the signature that git writes to its
+standard input, and a pipe buffer hides the race on Linux; it is **not confirmed** (no occurrence since the message was
+added), so nothing tolerates it yet. It would not concern the reads of the view, which never ask for a signature, and it
+blocks the ungreying of the writes on macOS (D211) only as an unexplained intermittent failure. The other failures of the
+macOS and Windows jobs (`TestReadStatusKeepsEveryNameExact`, `TestReadCommitsIsNotMisledByNamesOfTheRepository`,
 `TestNoReadChangesAnythingUnderTheGitDirectory`) are the ones `main` already had before this change.
 
 Limits found there, written down and not fixed:
