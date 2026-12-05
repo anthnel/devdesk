@@ -367,8 +367,8 @@ read it. The rules are in code, not in this text:
 - **Never merged (D201).** DevDesk writes into no file it did not create, `~/.kube/config` included: kubectl
   merges the files the `KUBECONFIG` list names, and `Y` only copies a line that puts the dedicated file in that
   list. Deleting a cluster removes its file and nothing else.
-- **Windows (OC-87c, DEVDESK-983; declared in the platforms of the backend since OC-87h, not yet run on a
-  Windows machine).** "Private" is read from the access list, not from a mode: the file is a disk file with one name
+- **Windows (OC-87c, DEVDESK-983; declared in the platforms of the backend since OC-87h; run once on one native
+  Windows machine with Docker Desktop on 2026-12-05, see `docs/measurements/2026-12-05-cluster-windows-native.md`).** "Private" is read from the access list, not from a mode: the file is a disk file with one name
   whose owner is the user or BUILTIN\Administrators and whose every applicable allow entry names the user,
   SYSTEM or Administrators; `~\.kube` and the profile directory also admit nobody else in an inheritable entry
   (CREATOR OWNER aside), and every parent up to the root must not let a principal that is not trusted replace the
@@ -393,11 +393,16 @@ read it. The rules are in code, not in this text:
   following a link and judged (a disk file of the user with one name), then read back through the same handle; the
   result must be protected and grant the user access (so the protection never locks the user out). No access list is
   changed through a path (guard N-W2). A DACL that cannot be written is `ClassKubeconfigUnsafe` and the cluster is
-  left. **Administrators and SYSTEM can read the key**, which is not the unix `0600`, and none of this was run on
-  Windows (Windows is declared in the platforms of the backend since OC-87h; the measurement on a real machine is still to do). `Create` is therefore no longer refused by
-  DevDesk on Windows before the tool starts. Not verified without a Windows machine: the real DACLs of
-  `C:\` and `C:\Users`, that an open for attributes never conflicts with an antivirus, the effect of the handle
-  kept on `~\.kube` on the tool, the shape of a final path on a mapped drive, `SUBST` or a Dev Drive.
+  left. **Administrators and SYSTEM can read the key**, which is not the unix `0600`. `Create` is no longer refused by
+  DevDesk on Windows before the tool starts. **Validated once, on one machine (2026-12-05):** the first creation was
+  refused because the profile folder was owned by SYSTEM and carried a non-inheritable entry for an AppContainer
+  capability SID (the case `judgeHome` was then written for), the retry created the cluster, `icacls` showed the file
+  with the user, SYSTEM and Administrators in `(F)` and no inherited entry, a `~\.kube` that another tool had created
+  (owned by the user, DACL only inherited) was accepted, and the deletion removed the file and the cluster. **Not
+  verified:** the other Windows versions and the DACLs of other `C:\` and `C:\Users` layouts, a domain account, a
+  profile redirected by OneDrive or another share, that an open for attributes never conflicts with an antivirus, the
+  effect of the handle kept on `~\.kube` on the tool beyond this run, the shape of a final path on a mapped drive,
+  `SUBST` or a Dev Drive.
 - **Accepted window.** A process running as the same user may replace the file between the judgement and
   the tool, or between the tool and the removal. A removal then leaves a residue; no secret leaks to
   another user, because the directory is never writable by another user.
