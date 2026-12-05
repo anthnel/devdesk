@@ -47,7 +47,7 @@ reason when git is absent, older than 2.32 or unreadable, never a silent failure
 - `Repo.Git` and `Repo.Try` are raw: only the isolation protects them. A trap armed on the
   repository fires, which is what a test that proves a defence wants.
 - Every other method (`CommitFile`, `Clone`, `Head`, `Config`, the trap helpers, the factories) is a
-  command of the harness's own. What is guaranteed of it, exactly: it puts `core.fsmonitor=false`,
+  command of the harness's own. What is guaranteed of it, exactly: it puts an empty `core.fsmonitor`,
   `core.hooksPath=<an empty directory of the build>`, `commit.gpgsign=false`, `tag.gpgsign=false`,
   `gc.auto=0` and `maintenance.auto=false` on the command line, which beats the repository's
   configuration, and it runs no command that applies a clean or smudge filter. `CommitFile` builds
@@ -771,14 +771,16 @@ older than 2.32 ignores too: a command started there would run with none of its 
 say so. A read is no exception, since it is what a `core.fsmonitor`, a filter driver or a `diff.external` of
 the repository would run under, as much as a write.
 
-- **Where the version comes from.** `Spec.Git` (and `CloneSpec.Git`) is the version the caller detected; the
-  zero value asks git: ONE `git --version`, started through `gitCommand` (so the one place that names the
-  program stays the one place, and the static guard has no new exception), in the temporary directory, with
-  the environment of a read, bounded at 10 s inside the timeout of `Run`, read by `gitversion.Parse`. The
-  answer is kept per binary (the resolved path, its size and its date, so a git replaced on the disk is asked
-  again); only a version that was read is kept, never a failure. `Locate`, `Init` and `Clone` stand on the
-  same floor. A caller that has the version (the view, from `shared.State.Tools`) passes it and no process
-  is started for it; `gitread` passes none and relies on the probe.
+- **Where the version comes from: the probe, and nothing else.** No field of a `Spec` or a `CloneSpec` carries a
+  version (`TestNoSpecCarriesAVersionOfGit`): a caller that is wrong, stale or lying (a git of 2.20 on the `PATH` and
+  a `Spec` that said 2.45, in the first version of this change) would disarm the floor and the dating of the forms.
+  `Run`, `Clone`, `Locate` and `Init` ask git: ONE `git --version`, started through `gitCommand` (so the one place
+  that names the program stays the one place, and the static guard has no new exception), in the temporary
+  directory, with the environment of a read, bounded at 10 s inside the timeout of `Run`, read by
+  `gitversion.Parse`. The answer is kept per binary (the resolved path, its size and its date, so a git replaced on
+  the disk is asked again); only a version that was read is kept, never a failure. `gitexec.Version(ctx)` is the
+  same answer for a caller that wants it (the availability of the view, `gitread.LazyFetchRisk`): a read-only view of
+  what the executor judges on.
 - **Below the minimum: `ErrGitTooOld{Have}`.** Fixed text (`gitexec: git 2.30.2 is too old: git 2.32 or
   later is needed`), nothing started. It is the same for the four profiles.
 - **A version that cannot be read: `ErrGitVersionUnreadable`, for every profile (fail closed).** `git` that
@@ -805,6 +807,12 @@ the repository would run under, as much as a write.
   what the user would otherwise read. Debian 11 (2.30.2) and Ubuntu 20.04 (2.25.1), both out of standard
   support, lose `F` by this decision (D216); nothing else of `ws` starts git for a write. Not measured: how
   the listing of `ws` (the git status of each row, read through the same executor) looks on such a git.
+- **Outside the threat model, written down.** Three ways to make the probe say something false, all of which need
+  the right to write in a directory of the `PATH` (or of the working directory when `PATH` holds `.`), and whoever has
+  it replaces `git` itself and needs no trick: a binary replaced with the same size and the same modification time
+  (the cache keeps the first answer), a `PATH` that changes between the probe and the command (the probe reads the
+  git `exec.Command` resolves, the command resolves it again), and a fake git that prints `99.0.0`. The probe asks
+  the git that will run, no more.
 - **What holds it.** `TestEveryFormAboveTheMinimumDeclaresItsVersion` checks the table `knownSince` (release
   notes) against `rules.go`, then asks the git on `PATH` about every listed option: one it does not know and
   that `rules.go` does not date fails with "declare its version"; a dated one skips with `absent before git
@@ -823,7 +831,7 @@ The environment is built from the process's, minus every `GIT_*` variable (`GIT_
 `GCM_INTERACTIVE=never`, `GIT_ASKPASS=` (empty: it beats `core.askPass`), `SSH_ASKPASS=`,
 `GIT_EDITOR=false`, `GIT_SEQUENCE_EDITOR=false`, `GIT_PAGER=cat` (it beats `core.pager` and
 `pager.<cmd>`), `GIT_ALLOW_PROTOCOL=file:git:http:https:ssh` (it beats `protocol.<name>.allow`, so
-`ext::` is out), `GIT_PROXY_COMMAND=` (it beats `core.gitProxy`) and `GIT_SSH_COMMAND` (below). `Read`
+`ext::` is out; `none` for `Read`, which talks to no remote: a read of a partial clone cannot download a missing object even on a git without `GIT_NO_LAZY_FETCH`, `TestAReadOfAPartialCloneDownloadsNothingOnAnyGit`, checked on 2.32.7 by the minimum job), `GIT_PROXY_COMMAND=` (it beats `core.gitProxy`) and `GIT_SSH_COMMAND` (below). `Read`
 adds `GIT_OPTIONAL_LOCKS=0`; every profile but `Network` adds `GIT_NO_LAZY_FETCH=1` (git 2.44 and
 later: a partial clone does not fetch the missing object of a local command). The agents
 (`SSH_AUTH_SOCK`), the home variables, `PATH` and the proxy variables stay: they are the user's. The
@@ -844,7 +852,7 @@ arms a submodule's `core.fsmonitor` and shows a status of the superproject does 
 | Default timeout | 30 s | 1 min | 5 min | none (the context) |
 | Index lock | not taken (`GIT_OPTIONAL_LOCKS=0` stops the refresh of a `status`; a `git diff` refreshes the index by itself, takes `index.lock` and rewrites the index, a split index's shared file included, whatever that variable says, so `diff.autoRefreshIndex=false` is set too) | taken | taken | taken |
 | Hooks | `core.hooksPath` is an empty directory the executor made (never the null device, which is `NUL` on Windows) | same | same | **the repository's run** |
-| Every profile | `core.fsmonitor=false`, `core.alternateRefsCommand=` (empty), `log.showSignature=false`, `merge.verifySignatures=false`, `gc.auto=0`, `maintenance.auto=false`, `tag.gpgSign=false`, `tag.forceSignAnnotated=false`, `push.gpgSign=false`, the submodule recursion off (`submodule.recurse`, `fetch.recurseSubmodules`, `push.recurseSubmodules`, `diff.submodule=short`, `status.submoduleSummary=false`), `credential.helper=` (empty: clears the helpers of every file, the repository's URL-scoped ones too) |||
+| Every profile | `core.fsmonitor=` (empty: before git 2.36 the key is a hook program and `false` is a program git would start, in the work tree, through the shell, which only happens to do nothing; an empty value disables it on every version), `core.alternateRefsCommand=` (empty), `log.showSignature=false`, `merge.verifySignatures=false`, `gc.auto=0`, `maintenance.auto=false`, `tag.gpgSign=false`, `tag.forceSignAnnotated=false`, `push.gpgSign=false`, the submodule recursion off (`submodule.recurse`, `fetch.recurseSubmodules`, `push.recurseSubmodules`, `diff.submodule=short`, `status.submoduleSummary=false`), `credential.helper=` (empty: clears the helpers of every file, the repository's URL-scoped ones too) |||
 | Signing | `commit.gpgSign=false` and `gpg.program`, `gpg.openpgp.program`, `gpg.x509.program`, `gpg.ssh.program` set to `false` (a program that fails: `%G?`, `%(signature)` and `--show-signature`-like reads say "no signature" instead of running the repository's program; `--show-signature` is refused) | same | same | **untouched** (`commit.gpgSign` and the programs are the user's) |
 | Log encoding | `i18n.logOutputEncoding=UTF-8` (a repository that sets UTF-16 would turn every record the readers parse into another shape) | untouched | untouched | untouched |
 | Filter drivers | every driver the configuration defines, in any file, has `clean`, `smudge` and `process` emptied and `required=false` (git-lfs's too: a read shows what git sees without it) | untouched | untouched | untouched |
@@ -908,7 +916,9 @@ Not covered, and why:
   repository with that repository's own configuration: git hands it no `GIT_CONFIG_COUNT`.
 - **`remote.<r>.vcs`, `url.<x>.insteadOf`** (the protocol allow list bounds where it can lead),
   `core.sshCommand` set by an inherited `GIT_SSH` (dropped), `GIT_SSH_VARIANT`.
-- **git older than 2.44** has no `GIT_NO_LAZY_FETCH`: a partial clone may fetch during a local command.
+- **git older than 2.44** has no `GIT_NO_LAZY_FETCH`: a partial clone may fetch during a local command of `WriteLocal`
+  or `Commit` (a `switch` or a `merge` that needs a blob). A `Read` cannot: it allows no protocol, so the fetch of a
+  missing object fails on every git. That is a limit of the two other profiles on a git before 2.44, not of the reads.
   The `Git 2.32 (minimum)` job runs this package on git 2.32.7 ("Platforms"); nothing between 2.33 and 2.46
   was run.
 - **A configuration read between its listing and the command** (a filter driver defined in that
@@ -1581,7 +1591,7 @@ included: a repository that uses LFS can show a touched file as modified).
 read; `ReadStatus` is git's own refusal, an error), linked worktree (`Linked`, and `Ref.Worktree` gives the path of
 every branch checked out elsewhere) and partial clone. `LazyFetchRisk(state, version)` is true for a partial clone on a
 git older than 2.44, which has no `GIT_NO_LAZY_FETCH`; the caller gives it to `ReadDiff`, which then refuses with
-`ErrWouldFetch` before starting anything. **`ErrWouldFetch` is given for git older than 2.44 only.** From 2.44 the
+`ErrWouldFetch` before starting anything (defence in depth since `Read` allows no protocol, `GIT_ALLOW_PROTOCOL=none`, so a read cannot download on any git, the 2.32 of the minimum included). **`ErrWouldFetch` is given for git older than 2.44 only.** From 2.44 the
 executor's `GIT_NO_LAZY_FETCH=1` makes a diff that needs a missing object fail with git's own error ("could not fetch ...
 from promisor remote", an `ErrUnreadableRepository`), without touching the network:
 `TestAReadOfAPartialCloneDownloadsNothing` counts the missing objects (`rev-list --objects --missing=print`) before and
