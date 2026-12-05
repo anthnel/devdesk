@@ -26,6 +26,14 @@ func (m Model) GetHelpContent() help.Content {
 					"and Stash the stash entries. Press tab to go to the next level and shift+tab to the previous one; esc goes back to the workspaces list on the same repository.",
 			},
 			{
+				Title: "Commits",
+				Body: "Graph lists the commits of every local branch, remote branch and tag, newest first: the short hash, the references that end at the commit, the subject, the author and how long ago. " +
+					"The references read 'HEAD -> main' for the branch that is checked out, then the other branches, the remote branches and the tags, written 'tag: v1.0'; " +
+					"when they do not all fit, '+2' says how many are left out. The filter matches the hash, the subject, the author and every reference name, hidden ones included. " +
+					"The column called Graph is empty for now: the lanes that join the commits are not drawn yet. " +
+					"The first " + strconv.Itoa(gitread.PageSize) + " commits are listed; when the history goes on, the footer says that older commits are not shown.",
+			},
+			{
 				Title: "Status",
 				Body: "The header names the branch, the upstream it tracks and how far the branch is from it: ⇡n commits ahead, ⇣n behind. " +
 					"A detached HEAD says 'HEAD detached at <short hash>' in warning colour, and no branch is marked as the current one. " +

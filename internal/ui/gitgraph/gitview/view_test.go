@@ -202,7 +202,7 @@ func TestWhatALevelDoesNotShowIsSaid(t *testing.T) {
 	m, _ = feed(t, m, StashesReadMsg{gen: m.gen})
 
 	want := map[keymap.GitLevel]string{
-		keymap.GitGraph:    "Showing the first 1 commits",
+		keymap.GitGraph:    "History truncated: older commits are not shown",
 		keymap.GitChanges:  "and 11 more files not shown",
 		keymap.GitBranches: "and 9 more references not shown",
 	}

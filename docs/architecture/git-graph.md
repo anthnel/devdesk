@@ -1661,7 +1661,7 @@ and a version that could not be read counts as the old one.
 
 ## The view
 
-`internal/ui/gitgraph/gitview` (DEVDESK-908, GG-13; the atypical repositories, DEVDESK-910, GG-14; the status, DEVDESK-911, GG-15) is the screen `J`
+`internal/ui/gitgraph/gitview` (DEVDESK-908, GG-13; the atypical repositories, DEVDESK-910, GG-14; the status, DEVDESK-911, GG-15; the commits, DEVDESK-912, GG-16) is the screen `J`
 opens from `ws`. It is a package of its own, and not part of `internal/ui/gitgraph`, because the registry of
 `internal/ui/gitgraph` must import neither lipgloss nor the theme (`TestTheRegistryDrawsNothing` reads every file
 of that directory): the view draws, so it sits next to it. It holds a repository at a time, has the four levels of
@@ -1675,6 +1675,7 @@ the key table (Graph, Changes, Branches, Stash) and **reads only**: every level 
 | `read.go`, `messages.go` | the reads as `Cmd`s over a `reader` seam, the generation counter, the messages (one per read: facts, state, HEAD, work trees, the four levels, the slow status) |
 | `availability.go`, `reasons.go`, `status.go` | the one availability of the keys, the reasons the registry does not hold yet, the derived line of the footer |
 | `level_graph.go`, `level_changes.go`, `level_branches.go`, `level_stash.go` | one file per level: its rows, its columns, how a read fills it |
+| `graph_refs.go` | the references of the Graph level: which names end at a commit, the cell with its cap and `+N`, the weight of the column (GG-16) |
 | `owner_unix.go`, `owner_other.go` | the owner of the folder, for the one refusal of git that carries no words of its own |
 
 ### Opening and leaving
@@ -1730,7 +1731,7 @@ where starting a process is slow pays to not start 11 at once. Each command is s
 a separate story: it concerns the executor's security checks and is not done here). The first command of a DevDesk session also asks git for its version, once per
 binary (`gitexec.Version`); commands that start together before it is known each ask, so the first opening of a session may run up to 4 more processes.
 
-Every value a repository gives goes through `components.Printable` when a row is built (a subject is also cut at 200 cells), so
+Every value a repository gives goes through `components.Printable` when a row is built (a subject is also cut at 200 cells, ending in `…`), so
 nothing a commit, a file or a reference is named reaches a cell with an escape sequence or a bidirectional control in it
 (`TestHostileTextNeverReachesACell`); the exact value stays in the row for the action that needs it. The cell is plain text and the
 table colours it (Rule 122).
@@ -1739,12 +1740,12 @@ table colours it (Rule 122).
 
 | Level | Read | Columns | Notes |
 |---|---|---|---|
-| Graph | first page of `ReadCommits` | Commit (8 digits), Subject, Author, Date | no sort (`.` is not bound), no lanes yet: a column for them is added to `graphColumns` |
+| Graph | first page of `ReadCommits`, joined to `ReadRefs` and `ReadHead` | Graph (empty), Commit (8 digits), Refs, Subject, Author, Date | no sort (`.` is not bound); the Graph column is reserved for the lanes and empty until they are drawn. See "The commits" |
 | Changes | `ReadStatus` | Area, Change, Path | a file changed in the index and in the work tree is **two rows**; a rename shows `old → new`; a conflict says the two sides (`both modified`, `deleted by us`...); a submodule is a row of its own (`submodule: new commits`); empty for a bare repository. See "The status" |
 | Branches | `ReadRefs` | (current mark), Type, Name, Commit, Upstream | local branches, remote branches, then tags |
 | Stash | `ReadStashes` | Entry, Message, Date | every entry is another's until DevDesk makes one |
 
-The body is always the table (Rule 139). What a level does not show is in the footer: `Showing the first N commits`, `and N more files not shown`,
+The body is always the table (Rule 139). What a level does not show is in the footer: `History truncated: older commits are not shown`, `and N more files not shown`,
 `and N more references not shown`. Each level has its own filter bar. The tab row of the levels is under the table (Rule 123).
 
 ### The keys
@@ -1800,6 +1801,37 @@ on screen only; with `app.when_unfocused: run` it sends nothing, so there is no 
 footer, since the message must not set one. A blur, a focus with no blur before it, the animation frame and a resize read nothing
 (`TestTheStatusIsReadOnEntryOnCtrlRAndOnTheReturnOfTheFocusOnly`). "After each action" is for the stories that act: every action ends by calling `startRead`, as
 `ctrl+r` does; none exists yet.
+
+### The commits
+
+GG-16 is the Graph level without its lanes: the commits of the first page of `ReadCommits` (`log --topo-order`, one command, 500 commits, `--branches --remotes --tags HEAD`), each with the
+references that end at it. Nothing reads for it that GG-13 did not already read (`TestAHistoryOfMoreThanOnePageShowsThePageAndSaysTheRest` counts one `log` for the first page of a history of more than 500).
+
+**The references** come from `ReadRefs` and `ReadHead`, never from `%D` of the log, and are joined to the commits **by hash in the view** (`RefList.ByCommit`, `decorator`). The reads answer one
+by one in no fixed order, so a row is built again from the commits the table holds when the references or HEAD arrive (`relabelCommits`, the cursor staying on its commit, `TestTheReferencesJoinTheCommitsInAnyOrderAndTheCursorStays`);
+a commit read before its references shows an empty cell until they answer, and a failed read of the references leaves the cell empty rather than invent one. The labels, in this order: `HEAD -> main` (the branch HEAD is on, said once: the
+plain `main` of the same commit is left out) or `HEAD` alone when it is detached, the other local branches, the remote branches, the tags as `tag: v1.0` (git's own form: a name with a slash is a branch as often as a remote). A symbolic
+reference (`origin/HEAD`) is an alias of a name that is listed itself and is left out. Until HEAD answers, the checked out branch of the reference list stands in for it. Every name goes through `components.Printable`.
+
+**The cell is plain text and at most `maxRefsCells` (32) wide** (Rule 122: `Cell` returns no escape sequence, `TestTheReferencesAreAPlainTextCellAndTheStyleIsTheColumns` reads every cell of every column). `refsLabel` joins the names with commas
+as long as they fit and replaces the rest with ` +N`, N being how many were left out (`HEAD -> main, origin/main +2`); the first name is always there, cut with an ellipsis when it alone does not fit. Widths are `ansi.StringWidth`'s and the cut is `ansi.Truncate`'s, by grapheme: the table's own measure (Rule 116), so a name in a wide script counts two cells a character and an emoji with a variation selector (`❤️`) is measured as the table draws it (`TestNamesThatAreNotASCIIKeepTheColumnsWide`: every row of the frame is as wide as the header, at 80, 100 and 160 cells, with Japanese branch and author names and accents).
+The column is Optional with a floor of 16 cells, so the table never squeezes it under that: at 80 cells `HEAD -> main +4` is drawn whole while the Subject and the Author give up width (seen on a three-commit repository, not measured on a large one). **The colour is the column's `Style`**, a bold weight in the colours of the
+table: no colour was added (GG-17b gives the lanes theirs), so there is nothing for the theme tests to cover, and the cursor row keeps its own highlight. The filter (`/`) matches the hash, the subject, the author and **every name of the commit, the ones `+N` hid included**
+(`TestTheFilterSeesTheNamesTheCellCutOff`).
+
+**A name that looks like an option or a pathspec is a name.** The view has no per-branch log: restricting the list to a branch or a tag is the filter, which is local. It starts no git and writes no file, and a branch
+`--output=pwned` or a tag `-rf` (made with `update-ref`: `git branch` refuses them) is found like any other text (`TestARestrictionToANameThatLooksLikeAnOptionIsLiteralAndWritesNothing` compares the folders before and after and counts the
+commands the filter started: none). What would put a name in an argument is the read, and `gitread` already closes a revision with `--end-of-options` and `--`.
+
+**The text of a commit** (subject, author) is made drawable (`components.Printable`: escape sequences stripped, control, format and line-separator characters replaced) and **the subject is cut at 200 cells with a single `…`**, the
+character the table itself draws (`cutCells`; the shared `theme.TruncateWidth` writes three dots, which is not what the story says). `TestASubjectIsMadeDrawableAndCut` covers an escape sequence, a carriage return, a line feed, a bell, a tab and a bidirectional
+mark, a subject of 201 characters (cut) and one of exactly 200 (not).
+
+**When the history goes on** past the page, the footer says `History truncated: older commits are not shown` (Graph level only), until the next-page story replaces it: `Capped`, the page that reaches `MaxCommits`, keeps its own sentence
+(`History truncated: use a terminal for older commits`), which no first page can reach.
+
+**The Graph column** is the first of the table, `Graph`, fixed at 5 cells (the width of its title), and its cell is empty (`TestTheGraphColumnExistsAndIsEmpty`). The story that draws the lanes gives it its `Cell` and its width and touches nothing else of the level.
+While the table loads or is empty it is still the table, with this column (Rule 139).
 
 ### The footer
 
@@ -1868,7 +1900,7 @@ A failure of one level (`Cannot read this repository`) keeps the others: only th
 The level files and `Answer` are the seams: a story of a level changes its file and the `availability` function of its action, adds its messages to
 `gitview` (they implement `Answer` and reach the view without a case in the router), and adds its reasons to the registry. The Changes level has no
 `All changes` row yet (it comes with staging); a story that acts ends its action with `startRead` so the status is read again; the lanes of
-the graph are `gitgraph.Layout`'s, called with the `LaneState` of the page before.
+the graph are `gitgraph.Layout`'s, called with the `LaneState` of the page before, and fill the empty `Graph` column of the Graph level.
 
 ### Limits
 
@@ -1878,7 +1910,9 @@ the graph are `gitgraph.Layout`'s, called with the `LaneState` of the page befor
 - For a failure git reports itself, the first line of the error is git's own (masked, drawable, cut): a repository can put its own words there. `ErrWrongRepository`, `ErrTimeout`, `ErrUnexpectedOutput` and `ErrRecordTooLarge` have a fixed phrase instead (`causeOf`).
 - A bare repository greys with the registry's sentence (`This is a bare repository`), and the footer says `Bare repository: no working tree`: two
   sentences for one fact, until the registry takes the second.
-- The page of commits is the first one (500). A history that goes on says so and offers no more yet.
+- The page of commits is the first one (500). A history that goes on says `History truncated: older commits are not shown` and offers no more yet (the next page is a story of its own).
+- The references of a commit are the ones `ReadRefs` kept (at most `MaxRefs` a kind): in a repository with more, a commit may show fewer names than it has, and the Branches level says how many it left out.
+- The time the first screen of 500 commits may take is a threshold the measurement story fixes; none is fixed yet, so nothing here asserts one. `BenchmarkTheGraphLevelWithAFullPage` measures the rows, the labels and one render of a full page (about 5.5 ms and 1 MB on the development machine), which is the view's part of it and not git's.
 - A read that fails for one level leaves that level empty on a first read, or as it was on a refresh.
 - The status keeps the order git prints (staged first, then the rest); a record `ReadStatus` does not know (`Status.Skipped`) is left out and not said.
 - The `Tracking` line counts against the upstream as the last fetch left it: DevDesk never fetches to read.
