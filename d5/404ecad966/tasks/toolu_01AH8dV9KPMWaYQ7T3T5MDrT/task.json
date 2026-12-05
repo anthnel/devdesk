@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01AH8dV9KPMWaYQ7T3T5MDrT",
+  "agent_id": "af6b09866403d8e6c",
+  "subagent_type": "dev-team:debugger",
+  "task_description": "Diagnose Windows kubeconfig owner refusal",
+  "token_usage": {
+    "input_tokens": 82,
+    "cache_creation_tokens": 284928,
+    "cache_read_tokens": 7777941,
+    "output_tokens": 46520,
+    "api_call_count": 37
+  },
+  "started_at": "2026-12-05T11:31:44.931829454+01:00",
+  "completed_at": "2026-12-05T11:34:02.656307172+01:00"
+}

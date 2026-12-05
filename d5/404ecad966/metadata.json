@@ -1,0 +1,50 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "d5404ecad966",
+  "strategy": "manual-commit",
+  "branch": "fix/windows-profile-owner",
+  "checkpoints_count": 2,
+  "files_touched": [
+    "docs-site/docs/reference/clusters.md",
+    "docs/architecture/clusters.md",
+    "docs/architecture/configuration.md"
+  ],
+  "sessions": [
+    {
+      "metadata": "/d5/404ecad966/0/metadata.json",
+      "transcript": "/d5/404ecad966/0/full.jsonl",
+      "compact_transcript": "/d5/404ecad966/0/transcript.jsonl",
+      "content_hash": "/d5/404ecad966/0/content_hash.txt",
+      "prompt": "/d5/404ecad966/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 16,
+    "cache_creation_tokens": 14283,
+    "cache_read_tokens": 3082969,
+    "output_tokens": 9615,
+    "api_call_count": 6,
+    "subagent_tokens": {
+      "input_tokens": 84,
+      "cache_creation_tokens": 813355,
+      "cache_read_tokens": 7777941,
+      "output_tokens": 46665,
+      "api_call_count": 38
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 573,
+    "layers": {
+      "betterleaks": 194,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 160,
+      "credentialed_uri": 68,
+      "entropy": 102,
+      "key_context": 107,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
