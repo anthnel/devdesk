@@ -61,6 +61,9 @@ func cloneIn(ctx context.Context, c CloneSpec) (Result, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	if _, err := checkFloor(ctx); err != nil {
+		return Result{}, err
+	}
 
 	hooks, err := emptyHooksDir()
 	if err != nil {

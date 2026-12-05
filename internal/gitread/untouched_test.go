@@ -114,7 +114,7 @@ func TestNoReadChangesAnythingUnderTheGitDirectory(t *testing.T) {
 		},
 		"refs":      func(r *gitrepo.Repo) error { _, e := ReadRefs(t.Context(), r.Root, RefsRequest{}); return e },
 		"stashes":   func(r *gitrepo.Repo) error { _, e := ReadStashes(t.Context(), r.Root); return e },
-		"worktrees": func(r *gitrepo.Repo) error { _, e := ReadWorktrees(t.Context(), r.Root); return e },
+		"worktrees": func(r *gitrepo.Repo) error { return readWorktreesIfThereIsTheForm(t, t.Context(), r.Root) },
 		"diff of the work tree": func(r *gitrepo.Repo) error {
 			if _, e := ReadDiff(t.Context(), r.Root, DiffRequest{Target: DiffWorktree}); e != nil {
 				return e

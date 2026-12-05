@@ -18,10 +18,10 @@ says why when you press one. They are delivered one by one.
 | the row is not a git repository | `Not a git repository` |
 | git is not on your `PATH` | `Git is not installed or not on the PATH` |
 | git is older than 2.32 | `Git 2.30.2 is too old: DevDesk needs 2.32 or later` |
+| DevDesk cannot read the version git reports | `Cannot read the git version — DevDesk needs 2.32 or later` |
 
 If the folder was deleted after the list was drawn, the view opens and says
-`Folder no longer exists`. A version of git that DevDesk cannot read does not block
-anything: the view says so in the footer.
+`Folder no longer exists`.
 
 ## The levels
 

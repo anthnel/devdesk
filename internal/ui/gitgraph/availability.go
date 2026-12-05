@@ -45,6 +45,7 @@ const (
 	ProblemNone Problem = iota
 	ProblemGitAbsent
 	ProblemGitTooOld
+	ProblemGitVersionUnreadable
 	ProblemFolderGone
 	ProblemNotARepository
 )
@@ -56,6 +57,8 @@ func (p Problem) String() string {
 		return "git absent"
 	case ProblemGitTooOld:
 		return "git too old"
+	case ProblemGitVersionUnreadable:
+		return "git version unreadable"
 	case ProblemFolderGone:
 		return "folder gone"
 	case ProblemNotARepository:
@@ -70,14 +73,13 @@ type Verdict struct {
 	Problem Problem
 	// Version is the version found, set when Problem is ProblemGitTooOld.
 	Version gitversion.Version
-	// VersionUnreadable is set when git answered and its answer could not be read. It blocks
-	// nothing (D14: an unreadable answer is not a refusal) and is told as a notice.
-	VersionUnreadable bool
 }
 
 // Assess judges whether the view may be opened on a row, in this order: git is missing, git
-// is older than the minimum, the folder is gone, the folder is not a repository. A version that cannot be read
-// is no problem: the entry stays lit and the view says so.
+// is older than the minimum or its version cannot be read, the folder is gone, the folder is not
+// a repository. A version that cannot be read refuses like an old one (D216): the executor the
+// view runs on will not start a command on a git it cannot place above the minimum, since the
+// settings that keep the programs of a repository from running reach only a git of 2.32 or later.
 func Assess(f Facts) Verdict {
 	var v Verdict
 	if f.Detected {
@@ -88,7 +90,8 @@ func Assess(f Facts) Verdict {
 		ver, err := gitversion.Parse(f.GitVersion)
 		switch {
 		case err != nil:
-			v.VersionUnreadable = true
+			v.Problem = ProblemGitVersionUnreadable
+			return v
 		case ver.TooOld():
 			v.Problem = ProblemGitTooOld
 			v.Version = ver
@@ -120,6 +123,8 @@ func (v Verdict) Refusal() (Refusal, bool) {
 		return ReasonGitAbsent, true
 	case ProblemGitTooOld:
 		return GitTooOld(v.Version), true
+	case ProblemGitVersionUnreadable:
+		return ReasonGitVersionUnreadable, true
 	case ProblemFolderGone:
 		return ReasonFolderGone, true
 	case ProblemNotARepository:
@@ -128,13 +133,10 @@ func (v Verdict) Refusal() (Refusal, bool) {
 	return Refusal{}, false
 }
 
-// Notice is the status a view derives while it holds: an Info that blocks nothing.
-func (v Verdict) Notice() (Refusal, bool) {
-	if v.VersionUnreadable {
-		return ReasonGitVersionUnreadable, true
-	}
-	return Refusal{}, false
-}
+// Notice is the status a view derives while it holds: an Info that blocks nothing. Nothing is
+// one today (an unreadable git version was, until D216, and is now a refusal); the function
+// stays so a view reads one place for both.
+func (v Verdict) Notice() (Refusal, bool) { return Refusal{}, false }
 
 // Availability is the verdict as the one field the header and the handler read.
 func (v Verdict) Availability() shortcut.Availability {

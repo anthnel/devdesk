@@ -131,9 +131,15 @@ type ExitError struct {
 	Sub    string
 	Code   int
 	Detail string
+	// Signal says, in the words of the standard library ("broken pipe", "terminated"), which
+	// signal ended the command when one did (Code is then -1). It is never a word of git's.
+	Signal string
 }
 
 func (e *ExitError) Error() string {
+	if e.Signal != "" {
+		return fmt.Sprintf("git %s was ended by a signal (%s)", e.Sub, e.Signal)
+	}
 	if e.Detail == "" {
 		return fmt.Sprintf("git %s failed (exit %d)", e.Sub, e.Code)
 	}

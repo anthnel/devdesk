@@ -126,6 +126,7 @@ func TestAValueIsWrittenGlued(t *testing.T) {
 // through.
 func TestGitReadsNoValueAfterAFlag(t *testing.T) {
 	r := gitrepo.New(t)
+	have := gitrepo.GitVersion(t)
 	const bogus = "--bogus-option-for-the-probe"
 	for p, subs := range rules {
 		for sub, rl := range subs {
@@ -145,12 +146,23 @@ func TestGitReadsNoValueAfterAFlag(t *testing.T) {
 				if spec.kind == optValued || probeFalsePositive[name] {
 					continue
 				}
+				if !spec.since.IsZero() && !have.IsZero() && have.Less(spec.since) {
+					continue // this git does not have the option: TestEveryFormAboveTheMinimumDeclaresItsVersion says so
+				}
 				args := append([]string(nil), base...)
 				if len(rl.needOne) > 0 && !slices.Contains(rl.needOne, name) {
 					args = append(args, rl.needOne[0])
 				}
 				args = append(append(args, optionForms(name, spec)[0]...), bogus)
 				res := r.Try(args...)
+				// the status of a diff that asks for it is the answer of the diff: git 2.32.7 reports the
+				// unknown option and goes on, so the command ends 0 and only the message is read
+				if exitStatusIsTheDiff[name] && sub == "diff" {
+					if firstLine(res.Stderr) != want {
+						t.Errorf("%s %s %s: git did not report the unknown option that follows (%q)", p, sub, name, firstLine(res.Stderr))
+					}
+					continue
+				}
 				if res.Err == nil || (names && firstLine(res.Stderr) != want) {
 					t.Errorf("%s %s %s: git took the next element as its value, so it is not a flag (%q)", p, sub, name, firstLine(res.Stderr))
 				}
@@ -162,6 +174,12 @@ func TestGitReadsNoValueAfterAFlag(t *testing.T) {
 // probeFalsePositive are flags whose command fails for its own reason before it reports an
 // unknown option: --follow wants exactly one pathspec, and a diff of the index prints its usage.
 var probeFalsePositive = set("--follow", "--cached", "--staged")
+
+// exitStatusIsTheDiff are the options that make `git diff` end with the result of the diff (0 when
+// nothing differs): on git 2.32.7 (measured, the `Git 2.32 (minimum)` job) an unknown option after
+// one of them is reported on the standard error and the command still ends 0, where later gits
+// end with their usage error.
+var exitStatusIsTheDiff = set("--quiet", "--exit-code")
 
 func firstLine(s string) string {
 	line, _, _ := strings.Cut(s, "\n")

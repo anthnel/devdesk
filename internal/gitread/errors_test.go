@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/anthnel/devdesk/internal/gitexec"
+	"github.com/anthnel/devdesk/internal/gitversion"
 	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 )
 
@@ -41,6 +42,16 @@ func TestAnErrorOfAReadNamesNothingOfTheRepository(t *testing.T) {
 	}
 	for name, read := range reads {
 		err := read()
+		if name == "commits" && err == nil && gitrepo.GitVersion(t).Less(gitversion.Version{Major: 2, Minor: 33}) {
+			// measured on git 2.32.7 (the `Git 2.32 (minimum)` job): `log --branches` skips a reference
+			// whose object is missing, with a warning, and lists the rest, where git 2.47 refuses to list
+			// anything. The read is what git says; the limit is written in docs/architecture/git-graph.md.
+			page, _ := ReadCommits(t.Context(), r.Root, CommitsRequest{})
+			if len(page.Commits) == 0 {
+				t.Errorf("commits: git skipped the bad reference and the page is empty")
+			}
+			continue
+		}
 		if err == nil {
 			t.Fatalf("%s: no error on a repository git cannot list", name)
 		}

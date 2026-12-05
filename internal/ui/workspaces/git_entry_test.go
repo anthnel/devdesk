@@ -5,6 +5,7 @@ import (
 
 	"github.com/anthnel/devdesk/internal/scan"
 	"github.com/anthnel/devdesk/internal/shared"
+	"github.com/anthnel/devdesk/internal/ui/gitgraph"
 	"github.com/anthnel/devdesk/internal/ui/keymap"
 	"github.com/anthnel/devdesk/internal/ui/testutil"
 )
@@ -83,16 +84,20 @@ func TestJIsGreyedWithTheReasonOfTheRegistry(t *testing.T) {
 }
 
 // Not knowing is not knowing that not: until the router's detection answers, J is offered on a
-// repository; a version that cannot be read blocks nothing.
-func TestJIsOfferedBeforeTheDetectionAndWithAnUnreadableVersion(t *testing.T) {
+// repository. A version that cannot be read is another thing (D216): the executor refuses to run on
+// it, so J is greyed with the fixed sentence.
+func TestJIsOfferedBeforeTheDetectionAndGreyedForAnUnreadableVersion(t *testing.T) {
 	m := loadedModel(t)
 	m.table.SetCursor(0)
 	if testutil.ShortcutDisabled(m.GetShortcuts(), keymap.Jump) {
 		t.Error("J is greyed before the detection answered")
 	}
 	m = feed(t, m, shared.ScanToolsMsg{Report: &scan.Report{GitAvailable: true, GitVersion: "unreadable"}})
-	if testutil.ShortcutDisabled(m.GetShortcuts(), keymap.Jump) {
-		t.Error("J is greyed for a version that cannot be read")
+	if !testutil.ShortcutDisabled(m.GetShortcuts(), keymap.Jump) {
+		t.Error("J is lit for a version that cannot be read")
+	}
+	if got := gitgraph.EntryAvailability(gitgraph.FactsOf(&scan.Report{GitAvailable: true, GitVersion: "unreadable"}, true)).Reason; got != gitgraph.ReasonGitVersionUnreadable.Text {
+		t.Errorf("reason = %q", got)
 	}
 	if !testutil.HasShortcut(newTestModel(t).GetShortcuts(), keymap.Jump) {
 		t.Error("J is not in the header with no row")

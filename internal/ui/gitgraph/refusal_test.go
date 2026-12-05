@@ -19,29 +19,30 @@ import (
 // expectedLevel is the level each reason is posted at. Warn is the level of an action that
 // cannot be honoured as asked while nothing failed; Info is a fact; Error is a failure.
 var expectedLevel = map[Code]components.Level{
-	CodeGitAbsent:         components.LevelWarning,
-	CodeGitTooOld:         components.LevelWarning,
-	CodeGitVersionUnread:  components.LevelInfo,
-	CodeNotARepository:    components.LevelWarning,
-	CodeFolderGone:        components.LevelWarning,
-	CodeAuditRefused:      components.LevelWarning,
-	CodeAuditUnread:       components.LevelError,
-	CodeOperationRunning:  components.LevelWarning,
-	CodeWritesNeedLinux:   components.LevelWarning,
-	CodeHeadDetached:      components.LevelWarning,
-	CodeNoUpstream:        components.LevelWarning,
-	CodeNoCommit:          components.LevelWarning,
-	CodeBareRepository:    components.LevelWarning,
-	CodeBranchElsewhere:   components.LevelWarning,
-	CodeRemoteFailed:      components.LevelError,
-	CodeCommitsNotDeleted: components.LevelWarning,
-	CodeOnlyChangesStages: components.LevelWarning,
-	CodeChangesNotDropped: components.LevelWarning,
-	CodeSelectFileForDiff: components.LevelWarning,
-	CodeRemoteNotDeleted:  components.LevelWarning,
-	CodeTagNotDeleted:     components.LevelWarning,
-	CodeTagNoAction:       components.LevelWarning,
-	CodeNotOurStash:       components.LevelWarning,
+	CodeGitAbsent:             components.LevelWarning,
+	CodeGitTooOld:             components.LevelWarning,
+	CodeGitVersionUnread:      components.LevelWarning,
+	CodeWorktreesNeedNewerGit: components.LevelWarning,
+	CodeNotARepository:        components.LevelWarning,
+	CodeFolderGone:            components.LevelWarning,
+	CodeAuditRefused:          components.LevelWarning,
+	CodeAuditUnread:           components.LevelError,
+	CodeOperationRunning:      components.LevelWarning,
+	CodeWritesNeedLinux:       components.LevelWarning,
+	CodeHeadDetached:          components.LevelWarning,
+	CodeNoUpstream:            components.LevelWarning,
+	CodeNoCommit:              components.LevelWarning,
+	CodeBareRepository:        components.LevelWarning,
+	CodeBranchElsewhere:       components.LevelWarning,
+	CodeRemoteFailed:          components.LevelError,
+	CodeCommitsNotDeleted:     components.LevelWarning,
+	CodeOnlyChangesStages:     components.LevelWarning,
+	CodeChangesNotDropped:     components.LevelWarning,
+	CodeSelectFileForDiff:     components.LevelWarning,
+	CodeRemoteNotDeleted:      components.LevelWarning,
+	CodeTagNotDeleted:         components.LevelWarning,
+	CodeTagNoAction:           components.LevelWarning,
+	CodeNotOurStash:           components.LevelWarning,
 }
 
 func TestEveryReasonHasALevelAndNoneIsMissingFromTheExpectation(t *testing.T) {
@@ -143,8 +144,8 @@ func TestTheSentencesTheStoriesFix(t *testing.T) {
 			t.Errorf("got %q, want %q", tc.got, tc.want)
 		}
 	}
-	if !strings.HasPrefix(ReasonGitVersionUnreadable.Text, "Cannot read the git version") {
-		t.Errorf("unreadable version: %q", ReasonGitVersionUnreadable.Text)
+	if got, want := ReasonGitVersionUnreadable.Text, "Cannot read the git version — DevDesk needs "+gitversion.Minimum.MajorMinor()+" or later"; got != want {
+		t.Errorf("unreadable version: %q, want %q", got, want)
 	}
 }
 
@@ -455,5 +456,39 @@ func TestACredentialIsMaskedWhateverHidesIt(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The list of worktrees needs git 2.36: the sentence names the feature, the release it needs and
+// the one that is there, from the two versions and nothing else (D216).
+func TestTheWorktreesReasonNamesTheVersionsAndNothingElse(t *testing.T) {
+	needs, have := gitversion.Version{Major: 2, Minor: 36}, gitversion.Version{Major: 2, Minor: 34, Patch: 1}
+	r := WorktreesNeedNewerGit(needs, have)
+	if want := "Listing worktrees needs git 2.36 or later — this git is 2.34.1"; r.Text != want {
+		t.Errorf("text = %q, want %q", r.Text, want)
+	}
+	if r.Code != CodeWorktreesNeedNewerGit || r.Level != components.LevelWarning {
+		t.Errorf("refusal = %+v", r)
+	}
+	// the reason is the registry's own: a read says it without formatting a sentence
+	e, ok := Lookup(CodeWorktreesNeedNewerGit)
+	if !ok || e.Fixed() || e.Scope != ScopeRepository {
+		t.Errorf("entry = %+v, %v", e, ok)
+	}
+}
+
+// A reason that is about the git of the machine is met by what reads with it: the read that
+// lists the worktrees is the one `ctrl+r` repeats, so it is declared there, with the operation
+// that may be running; the entry meets the version problems of a git that cannot be used.
+func TestTheVersionReasonsAreMetWhereTheyAreRaised(t *testing.T) {
+	codes, _ := ActionRefusals(keymap.ActRefresh)
+	if !slices.Contains(codes, CodeWorktreesNeedNewerGit) {
+		t.Errorf("Read again lists %v, not the worktrees reason", codes)
+	}
+	open, _ := ActionRefusals(keymap.ActOpenView)
+	for _, must := range []Code{CodeGitTooOld, CodeGitVersionUnread} {
+		if !slices.Contains(open, must) {
+			t.Errorf("the entry does not list %q", must)
+		}
 	}
 }

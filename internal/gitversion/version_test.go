@@ -145,3 +145,36 @@ func FuzzParse(f *testing.F) {
 		}
 	})
 }
+
+func TestAtLeastIsTheOppositeOfLess(t *testing.T) {
+	v := Version{Major: 2, Minor: 36}
+	for _, tc := range []struct {
+		have Version
+		want bool
+	}{
+		{Version{2, 35, 9}, false},
+		{Version{2, 36, 0}, true},
+		{Version{2, 36, 1}, true},
+		{Version{2, 47, 3}, true},
+		{Version{3, 0, 0}, true},
+		{Version{}, false},
+	} {
+		if got := tc.have.AtLeast(v); got != tc.want {
+			t.Errorf("%v.AtLeast(%v) = %v, want %v", tc.have, v, got, tc.want)
+		}
+		if tc.have.AtLeast(v) == tc.have.Less(v) {
+			t.Errorf("%v: AtLeast and Less agree on %v", tc.have, v)
+		}
+	}
+}
+
+func TestTheZeroValueIsRecognized(t *testing.T) {
+	if !(Version{}).IsZero() {
+		t.Error("the zero value is not zero")
+	}
+	for _, v := range []Version{{2, 0, 0}, {0, 1, 0}, {0, 0, 1}, Minimum} {
+		if v.IsZero() {
+			t.Errorf("%v is zero", v)
+		}
+	}
+}

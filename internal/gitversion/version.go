@@ -20,7 +20,9 @@ type Version struct {
 
 // Minimum is the oldest git the git view works with: the first one whose GIT_CONFIG_GLOBAL
 // and GIT_CONFIG_SYSTEM cut a command off from the machine's configuration, which the
-// executor relies on. `F` of ws has its own, older minimum and does not read this one.
+// executor relies on (D216): the executor refuses to run below it, so the view, `F` of ws and
+// the harness all stand on this one value. `F` used to have a minimum of its own (2.17), which
+// went with its own way of starting git.
 var Minimum = Version{Major: 2, Minor: 32}
 
 // ErrUnreadable is what Parse returns for an answer it cannot read with certainty.
@@ -112,6 +114,12 @@ func (v Version) Less(w Version) bool {
 	}
 	return v.Patch < w.Patch
 }
+
+// AtLeast reports whether v is the release w or a later one.
+func (v Version) AtLeast(w Version) bool { return !v.Less(w) }
+
+// IsZero reports whether v is the zero value, which no git is: it stands for "not known".
+func (v Version) IsZero() bool { return v == Version{} }
 
 // TooOld reports whether v is older than Minimum.
 func (v Version) TooOld() bool { return v.Less(Minimum) }

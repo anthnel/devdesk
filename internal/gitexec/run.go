@@ -29,7 +29,9 @@ import (
 // Run starts the command a Spec describes, waits for it and returns what it wrote. The
 // whole of Run (the checks of the repository included) is bounded by the Spec's timeout
 // and by ctx. An error before the command started wraps ErrInvalidSpec or
-// ErrWrongRepository; a command that ran and failed is an *ExitError, with the Result.
+// ErrWrongRepository, or is one of the refusals of the version of git: ErrGitTooOld,
+// ErrGitVersionUnreadable and ErrUnsupportedByGit (version.go); a command that ran and failed
+// is an *ExitError, with the Result.
 func Run(ctx context.Context, s Spec) (Result, error) {
 	started := time.Now()
 	res, err := run(ctx, s)
@@ -44,6 +46,10 @@ func run(ctx context.Context, s Spec) (Result, error) {
 	// In a test binary, a repository the harness did not make panics here, before any process
 	// starts (GX-2); outside one this is a no-op.
 	rootguard.Check(s.Repo)
+	// a context that already ended starts nothing, and is not mistaken for a git that is too old
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
+	}
 	timeout := s.Timeout
 	if timeout == 0 {
 		timeout = DefaultTimeout(s.Profile)
@@ -56,6 +62,16 @@ func run(ctx context.Context, s Spec) (Result, error) {
 	maxOut := s.MaxOut
 	if maxOut == 0 {
 		maxOut = DefaultMaxOut
+	}
+
+	// What the command runs on is known before anything of it starts: the settings of every
+	// profile reach a git of 2.32 or later only (version.go).
+	have, err := checkFloor(ctx)
+	if err != nil {
+		return Result{}, err
+	}
+	if err := s.judge(have); err != nil {
+		return Result{}, err
 	}
 
 	hooks, err := emptyHooksDir()
@@ -112,7 +128,7 @@ func finish(ctx context.Context, sub string, res Result, err error) (Result, err
 	case ctx.Err() != nil:
 		return res, deadline(ctx, ctx.Err())
 	case err != nil:
-		return res, &ExitError{Sub: sub, Code: res.ExitCode, Detail: lastLine(res.Stderr)}
+		return res, &ExitError{Sub: sub, Code: res.ExitCode, Detail: lastLine(res.Stderr), Signal: killedBy(err)}
 	}
 	return res, nil
 }
@@ -164,7 +180,11 @@ var errPipesHeld = errors.New("gitexec: a descendant of the command kept its out
 func execute(ctx context.Context, dir string, env []string, stdin io.Reader, maxOut int64, args ...string) (stdout, stderr string, code int, err error) {
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	cmd := gitCommand(runCtx, args...)
+	return executeCmd(runCtx, cancel, gitCommand(runCtx, args...), dir, env, stdin, maxOut)
+}
+
+// executeCmd is execute for a command gitCommand built on runCtx; cancel ends runCtx.
+func executeCmd(runCtx context.Context, cancel context.CancelFunc, cmd *exec.Cmd, dir string, env []string, stdin io.Reader, maxOut int64) (stdout, stderr string, code int, err error) {
 	cmd.Dir = dir
 	cmd.Env = env
 	cmd.Stdin = stdin
@@ -201,6 +221,21 @@ func execute(ctx context.Context, dir string, env []string, stdin io.Reader, max
 		}
 	}
 	return stdout, stderr, code, err
+}
+
+// killedBy is the signal that ended a command, in the words of the standard library, or "" when
+// none did (the command exited, or could not be started). Go says "signal: broken pipe" for it,
+// and the exit code of such a command is -1.
+func killedBy(err error) string {
+	var ee *exec.ExitError
+	if !errors.As(err, &ee) || ee.ExitCode() != -1 {
+		return ""
+	}
+	sig, _ := strings.CutPrefix(ee.Error(), "signal: ")
+	if sig == ee.Error() {
+		return ""
+	}
+	return sig
 }
 
 // capWriter keeps at most max bytes. Past it, a writer that truncates drops the rest and

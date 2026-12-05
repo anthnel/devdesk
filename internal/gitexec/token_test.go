@@ -13,6 +13,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/anthnel/devdesk/internal/gitversion"
 	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 )
 
@@ -441,6 +442,11 @@ func TestATokenIsNotSentOverAForgedResolution(t *testing.T) {
 
 	r.TryWith(r.Env(), "-c", "http.extraHeader=Authorization: control", "fetch", "origin")
 	if !slices.Contains(witness.requests(), "control") {
+		// http.curloptResolve is a setting of git 2.37 and later: before it the forged resolution
+		// cannot be written, and the control above is what shows it does not reach the witness
+		if have := gitrepo.GitVersion(t); !have.IsZero() && have.Less(gitversion.Version{Major: 2, Minor: 37}) {
+			t.Skipf("absent before git 2.37: this git is %s and has no http.curloptResolve, the witness saw %q", have, witness.requests())
+		}
 		t.Fatalf("the witness saw %q: the forged resolution does not reach it, so the test proves nothing", witness.requests())
 	}
 	witness.mu.Lock()

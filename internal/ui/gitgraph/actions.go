@@ -22,13 +22,13 @@ func writes(extra ...Code) []Code { return append(slices.Clone(writeRefusals), e
 // and the registry does not hold yet (an index lock, a dirty tree, a diverged branch, no
 // identity) is added with its action.
 var actionRefusals = map[keymap.GitAction][]Code{
-	keymap.ActOpenView:      {CodeGitAbsent, CodeGitTooOld, CodeNotARepository, CodeFolderGone},
+	keymap.ActOpenView:      {CodeGitAbsent, CodeGitTooOld, CodeGitVersionUnread, CodeNotARepository, CodeFolderGone},
 	keymap.ActLeave:         nil,
 	keymap.ActNextLevel:     nil,
 	keymap.ActPreviousLevel: nil,
 	keymap.ActFilter:        nil,
 	keymap.ActHelp:          nil,
-	keymap.ActRefresh:       {CodeOperationRunning},
+	keymap.ActRefresh:       {CodeOperationRunning, CodeWorktreesNeedNewerGit},
 	keymap.ActShowDiff:      nil,
 
 	keymap.ActFetch:        writes(CodeNoUpstream, CodeHeadDetached, CodeBareRepository, CodeRemoteFailed),

@@ -7,6 +7,8 @@ import (
 
 	"github.com/anthnel/devdesk/internal/command"
 	"github.com/anthnel/devdesk/internal/git"
+	"github.com/anthnel/devdesk/internal/gitexec"
+	"github.com/anthnel/devdesk/internal/gitversion"
 	"github.com/anthnel/devdesk/internal/jobs"
 	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 	sharedcomponents "github.com/anthnel/devdesk/internal/ui/components"
@@ -271,6 +273,43 @@ func TestAFailedSyncIsNamedAndPointsAtTheLog(t *testing.T) {
 	}
 	if strings.Contains(footer, "skipped") {
 		t.Error("a failure was counted as a skip")
+	}
+}
+
+// The executor does not run on a git older than the minimum: a sync that meets one says so, once,
+// at Warn and in a fixed sentence (D216), instead of "failed — check logs" with the cause in the log.
+func TestASyncOnAGitBelowTheMinimumSaysSo(t *testing.T) {
+	old := gitexec.ErrGitTooOld{Have: gitversion.Version{Major: 2, Minor: 30, Patch: 2}}
+	targets := []string{devdeskPath, "/tmp/workspaces/clean-repo"}
+	run := jobs.NewRun(jobs.KindSync, command.ViewWorkspaces, "default", "~/work", targets...)
+	run.Items[0].State = jobs.ItemRunning
+	run.Items[1].State = jobs.ItemRunning
+	m := withJobs(t, loadedModel(t), run)
+
+	run.Items[0].State = jobs.ItemFailed
+	m = withJobs(t, m, run)
+	m = feed(t, m, WorkspaceSyncCompleteMsg{RepoPath: devdeskPath, Error: old})
+	run.Items[1].State = jobs.ItemFailed
+	m = withJobs(t, m, run)
+	m = feed(t, m, WorkspaceSyncCompleteMsg{RepoPath: "/tmp/workspaces/clean-repo", Error: old})
+
+	footer := m.RenderFooter(160)
+	if !strings.Contains(footer, "Git 2.30.2 is too old to sync: DevDesk needs 2.32 or later") {
+		t.Errorf("the footer does not say the git is too old:\n%s", footer)
+	}
+	if m.footer.Level() != sharedcomponents.LevelWarning {
+		t.Errorf("level = %v, want Warn", m.footer.Level())
+	}
+	if m.syncGitRefusal != "" {
+		t.Errorf("syncGitRefusal = %q after the summary, want it reset for the next run", m.syncGitRefusal)
+	}
+
+	// a single repository, the failure not settled by a run of the registry
+	m = running(t, loadedModel(t), jobs.KindSync, devdeskPath)
+	m = withJobs(t, m, settledRun(jobs.KindSync, jobs.ItemFailed, "sync failed — check logs", devdeskPath))
+	m = feed(t, m, WorkspaceSyncCompleteMsg{RepoPath: devdeskPath, Error: gitexec.ErrGitVersionUnreadable})
+	if got := m.RenderFooter(160); !strings.Contains(got, "Cannot read the git version — DevDesk needs 2.32 or later to sync") {
+		t.Errorf("the footer does not say the version cannot be read:\n%s", got)
 	}
 }
 
