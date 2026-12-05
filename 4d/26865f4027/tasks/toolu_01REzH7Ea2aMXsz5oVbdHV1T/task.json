@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01REzH7Ea2aMXsz5oVbdHV1T",
+  "agent_id": "a7c816c6b24aee06a",
+  "subagent_type": "dev-team:reviewer",
+  "task_description": "Review PR 641 availability and refusals",
+  "token_usage": {
+    "input_tokens": 30,
+    "cache_creation_tokens": 156795,
+    "cache_read_tokens": 1911615,
+    "output_tokens": 11370,
+    "api_call_count": 15
+  },
+  "started_at": "2026-12-05T15:07:19.107768508+01:00",
+  "completed_at": "2026-12-05T15:10:09.104272083+01:00"
+}
