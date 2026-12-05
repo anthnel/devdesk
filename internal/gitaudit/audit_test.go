@@ -500,17 +500,18 @@ func TestTheAuditAsksForOneListing(t *testing.T) {
 // Many entries of one shape make one finding, and the list is bounded.
 func TestFindingsAreGroupedAndBounded(t *testing.T) {
 	var items []listed
-	for i := 0; i < 5; i++ {
-		items = append(items, listed{scope: "local", origin: "file:.git/config", entry: kv("merge.m"+strings.Repeat("x", i)+".driver", "x")})
-	}
+	// unknown first, refused last: the order that used to hide the refused ones
 	for i := 0; i < maxFindings+10; i++ {
 		items = append(items, listed{scope: "local", origin: "file:.git/config", entry: kv("sect"+strconv.Itoa(i)+".var", "1")})
+	}
+	for i := 0; i < 5; i++ {
+		items = append(items, listed{scope: "local", origin: "file:.git/config", entry: kv("merge.m"+strings.Repeat("x", i)+".driver", "x")})
 	}
 	v := judge("/r", items)
 	if f, ok := findingFor(v, "merge.<name>.driver"); !ok || f.Count != 5 {
 		t.Errorf("merge driver: %+v, %v", f, ok)
 	}
-	if len(v.Findings) != maxFindings || !v.Truncated || v.Entries != len(items) {
+	if len(v.Findings) != maxFindings+1 || !v.Truncated || v.Entries != len(items) {
 		t.Errorf("findings = %d, truncated = %v, entries = %d", len(v.Findings), v.Truncated, v.Entries)
 	}
 	if v.Refused != 5 {
@@ -602,5 +603,55 @@ func TestAuditReadsTheListing(t *testing.T) {
 	}
 	if !sawValueless || !sawURL {
 		t.Errorf("valueless = %v, url = %v", sawValueless, sawURL)
+	}
+}
+
+// A bounded list of findings must never turn a refusal into an acceptance: 64 unknown
+// shapes first, a refused key last (the order that hid it), in both policies.
+func TestTruncationNeverHidesARefusedKey(t *testing.T) {
+	var items []listed
+	for i := 0; i < maxFindings+10; i++ {
+		items = append(items, listed{scope: "local", origin: "file:.git/config", entry: kv("zz"+strconv.Itoa(i)+".k", "1")})
+	}
+	items = append(items,
+		listed{scope: "local", origin: "file:.git/config", entry: kv("merge.x.driver", "x")},
+		listed{scope: "local", origin: "file:.git/config", entry: kv("core.sshCommand", "x")})
+	v := judge("/r", items)
+	if !v.Truncated || v.Refused != 2 {
+		t.Fatalf("setup: %+v", v)
+	}
+	for _, p := range []Policy{RefuseProgramKeys, RefuseUnknownKeys} {
+		f, refused := v.Refusal(p)
+		if !refused || f.Class != Refused || v.Accepted(p) {
+			t.Errorf("policy %d: %+v, %v", p, f, refused)
+		}
+	}
+	if len(v.Findings) == 0 || v.Findings[0].Class != Refused {
+		t.Errorf("the refused findings come before the unknown ones: %+v", v.Findings[:2])
+	}
+
+	// the same with the refused shapes themselves overflowing the list, and with the
+	// counts alone (a verdict whose list was lost still refuses)
+	lost := Verdict{read: true, Refused: 1, Truncated: true}
+	if lost.Accepted(RefuseProgramKeys) {
+		t.Error("a refused count with no finding was accepted")
+	}
+	lostUnknown := Verdict{read: true, Unknown: 1, Truncated: true}
+	if !lostUnknown.Accepted(RefuseProgramKeys) || lostUnknown.Accepted(RefuseUnknownKeys) {
+		t.Error("an unknown count with no finding must refuse under the strict policy only")
+	}
+}
+
+func TestTruncationInARealRepository(t *testing.T) {
+	r := gitrepo.New(t)
+	var b strings.Builder
+	for i := 0; i < maxFindings; i++ {
+		b.WriteString("[zz" + strconv.Itoa(i) + "]\n\tk = 1\n")
+	}
+	b.WriteString("[merge \"x\"]\n\tdriver = x\n[core]\n\tsshCommand = x\n")
+	appendConfig(t, r, b.String())
+	v := audited1(t, r)
+	if v.Accepted(RefuseProgramKeys) {
+		t.Errorf("accepted: %+v", v)
 	}
 }

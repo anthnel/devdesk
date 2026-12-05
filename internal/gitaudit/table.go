@@ -44,16 +44,17 @@ type Reason string
 
 // The reasons.
 const (
-	ReasonProgram     Reason = "names a program git would run"
-	ReasonHelper      Reason = "names a transport helper"
-	ReasonWorkTree    Reason = "moves the work tree"
-	ReasonNetwork     Reason = "changes how git reaches the network"
-	ReasonProtocol    Reason = "allows a protocol the executor forbids"
-	ReasonHooksOut    Reason = "points the hooks outside the repository"
-	ReasonHooksUnread Reason = "points the hooks at a folder that cannot be judged"
-	ReasonUnknown     Reason = "is not a setting DevDesk knows"
-	ReasonMalformed   Reason = "is not a valid setting name"
-	ReasonUnreadable  Reason = "could not be read"
+	ReasonProgram        Reason = "names a program git would run"
+	ReasonHelper         Reason = "names a transport helper"
+	ReasonWorkTree       Reason = "moves the work tree"
+	ReasonNetwork        Reason = "changes how git reaches the network"
+	ReasonProtocol       Reason = "allows a protocol the executor forbids"
+	ReasonHooksOut       Reason = "points the hooks outside the repository"
+	ReasonHooksUnread    Reason = "points the hooks at a folder that cannot be judged"
+	ReasonUnknown        Reason = "is not a setting DevDesk knows"
+	ReasonMalformed      Reason = "is not a valid setting name"
+	ReasonUnreadable     Reason = "could not be read"
+	ReasonPathProtection Reason = "turns off the protection of .git paths"
 
 	ReasonOverridden Reason = "is overridden by the executor"
 	ReasonNoProgram  Reason = "names no program"
@@ -220,16 +221,20 @@ func init() {
 		per("man", "cmd", "path"),
 		per("guitool", "cmd"),
 		plain("web", "browser"),
+		plain("gc", "recentobjectshook"),
+		plain("sendemail", "sendmailcmd"), per("sendemail", "sendmailcmd"),
 	)...)
 	put(Refused, ReasonWorkTree, "core.worktree")
 	put(Refused, ReasonHelper, per("remote", "vcs")...)
 	put(Refused, ReasonNetwork, cat(
-		per("remote", "proxy", "proxyauthmethod"),
+		per("remote", "proxy", "proxyauthmethod", "lfsurl", "lfspushurl"),
+		plain("fetch", "bundleuri"), plain("transfer", "bundleuri"),
 		both("http", "proxy", "proxyauthmethod", "sslcainfo", "sslcapath", "sslcert", "sslkey",
 			"sslcertpasswordprotected", "proxysslcainfo", "proxysslcert", "proxysslkey", "cookiefile",
-			"extraheader", "curloptresolve", "followredirects", "pinnedpubkey", "sslbackend"),
+			"extraheader", "curloptresolve", "followredirects", "pinnedpubkey", "sslbackend", "proactiveauth"),
 	)...)
 
+	putRefined(pathProtection, "core.protectntfs", "core.protecthfs")
 	putRefined(fsmonitor, "core.fsmonitor")
 	putRefined(hooksPath, "core.hookspath")
 	putRefined(helperKey, "credential.helper", "credential.<name>.helper")
@@ -243,9 +248,6 @@ func init() {
 	sections["pager"] = pagerKey
 	sections["lfs"] = lfsKey
 	sections["alias"] = func(parsedKey, entry, string) judgement { return pass(Neutralized, ReasonNeverRun) }
-	for _, s := range []string{"color", "advice", "pretty", "remotes", "extensions", "gc", "maintenance"} {
-		sections[s] = func(parsedKey, entry, string) judgement { return pass(Safe, "") }
-	}
 
 	// --- Neutralized: the executor sets its own value in every profile.
 	put(Neutralized, ReasonOverridden,
@@ -260,12 +262,30 @@ func init() {
 		plain("core", "repositoryformatversion", "filemode", "bare", "logallrefupdates", "ignorecase",
 			"precomposeunicode", "symlinks", "autocrlf", "eol", "safecrlf", "whitespace", "quotepath",
 			"sparsecheckout", "sparsecheckoutcone", "compression", "loosecompression", "preloadindex",
-			"abbrev", "protectntfs", "protecthfs", "longpaths", "trustctime", "checkstat", "splitindex",
+			"abbrev", "longpaths", "trustctime", "checkstat", "splitindex",
 			"multipackindex", "commitgraph", "untrackedcache", "fsync", "fsyncmethod", "bigfilethreshold",
-			"sharedrepository", "warnambiguousrefs", "notesref", "commentchar", "excludesfile",
+			"warnambiguousrefs", "notesref", "commentchar", "excludesfile",
 			"attributesfile", "fscache", "packedgitlimit", "packedgitwindowsize", "deltabasecachelimit",
 			"hidedotfiles", "ignorestat", "alternaterefsprefixes", "checkroundtripencoding"),
 		plain("include", "path"), per("includeif", "path"),
+		// the sections git has many keys in are listed one by one: a key a later git adds
+		// there is Unknown until somebody looks at what it does
+		plain("extensions", "worktreeconfig", "objectformat", "partialclone", "preciousobjects", "noop",
+			"noop-v1", "refstorage", "compatobjectformat", "relativeworktrees", "submodulepathconfig"),
+		plain("gc", "reflogexpire", "reflogexpireunreachable", "pruneexpire", "autopacklimit", "autodetach",
+			"bigpackthreshold", "packrefs", "aggressivewindow", "aggressivedepth", "writecommitgraph",
+			"logexpiry", "worktreepruneexpire", "cruftpacks", "maxcruftsize"),
+		per("gc", "reflogexpire", "reflogexpireunreachable"),
+		plain("maintenance", "strategy", "autodetach"), per("maintenance", "enabled", "schedule"),
+		plain("color", "ui", "branch", "diff", "status", "grep", "showbranch", "pager", "decorate",
+			"interactive", "advice", "remote", "blame"),
+		per("color", "meta", "frag", "func", "commit", "whitespace", "context", "old", "new", "current",
+			"local", "remote", "upstream", "plain", "added", "updated", "changed", "untracked", "branch",
+			"nobranch", "header", "help", "prompt", "error", "localbranch", "remotebranch", "unmerged"),
+		plain("advice", "statushints", "pushupdaterejected", "commitbeforemerge", "detachedhead",
+			"resolveconflict", "addignoredfile", "ignoredhook", "implicitidentity", "skippedcherrypicks",
+			"waitingforeditor", "nestedtag", "pushnonffcurrent", "pushnonffmatching", "pushalreadyexists",
+			"pushfetchfirst", "pushneedsforce", "pushunqualifiedrefname", "pushrefneedsupdate"),
 		per("branch", "remote", "merge", "rebase", "description", "pushremote", "mergeoptions",
 			"vscode-merge-base", "gh-merge-base"),
 		plain("branch", "autosetupmerge", "autosetuprebase", "sort"),
@@ -440,13 +460,33 @@ func pagerKey(_ parsedKey, e entry, _ string) judgement {
 	return pass(Refused, ReasonProgram)
 }
 
-// lfsKey: the settings of git-lfs are read by git-lfs, which only a filter or a hook starts.
-// A custom transfer is a program it runs.
+// lfsKey: git-lfs is not started by a repository's own filter only. Its `extension` keys are
+// commands, and a custom transfer or a standalone transfer agent is a program; its `url`
+// and the per-URL keys decide where the objects come from. None of it is read as safe: the
+// user's own global `filter.lfs` runs on a write (the executor only empties filter
+// drivers for a read), so a repository that points git-lfs at a program or a server of its
+// choosing would be obeyed. A key of this section that is not listed is Unknown.
 func lfsKey(k parsedKey, _ entry, _ string) judgement {
-	if strings.HasPrefix(strings.ToLower(k.sub), "customtransfer.") || strings.EqualFold(k.sub, "customtransfer") {
+	sub := strings.ToLower(k.sub)
+	switch {
+	case k.variable == "standalonetransferagent",
+		k.hasSub && (strings.HasPrefix(sub, "extension.") || strings.HasPrefix(sub, "customtransfer.")):
 		return pass(Refused, ReasonProgram)
+	case !k.hasSub && (k.variable == "url" || k.variable == "pushurl"), k.hasSub:
+		return pass(Refused, ReasonNetwork)
 	}
-	return pass(Neutralized, ReasonNeverRun)
+	return pass(Unknown, ReasonUnknown)
+}
+
+// pathProtection: core.protectNTFS and core.protectHFS keep git from checking out a path
+// that the file system would read as part of `.git` (`.git ` or `git~1` on NTFS, a
+// zero-width character on HFS+, which includes /mnt/c under WSL2). Only switching one off is
+// a change: a value git cannot read as a boolean is refused too.
+func pathProtection(_ parsedKey, e entry, _ string) judgement {
+	if v, ok := parseBool(e); ok && v {
+		return pass(Safe, "")
+	}
+	return pass(Refused, ReasonPathProtection)
 }
 
 // classify judges one entry of the repository's own configuration. repo is the work tree

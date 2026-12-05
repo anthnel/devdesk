@@ -95,8 +95,9 @@ type Verdict struct {
 	// HooksInRepo is set when a local core.hooksPath stays inside the repository, which
 	// the audit accepts: whoever runs hooks (a commit) resolves and announces the folder.
 	HooksInRepo bool
-	// Findings are the refused and unknown settings, in the order of the listing, without
-	// the safe and the neutralized ones, at most 64 shapes.
+	// Findings are the refused settings, then the unknown ones, each in the order of the
+	// listing, without the safe and the neutralized ones, at most 64 shapes of each kind.
+	// Truncated says a bound was hit; the counts above stay exact and Refusal reads them.
 	Findings  []Finding
 	Truncated bool
 
@@ -123,17 +124,23 @@ func (v Verdict) Refusal(p Policy) (Finding, bool) {
 	if !v.read {
 		return Finding{Class: Refused, Reason: ReasonUnreadable}, true
 	}
-	for _, f := range v.Findings {
-		if f.Class == Refused {
-			return f, true
+	// The counts are exact and the list is bounded, so the counts decide: a list that lost
+	// its refused finding to the bound still refuses.
+	if v.Refused > 0 {
+		for _, f := range v.Findings {
+			if f.Class == Refused {
+				return f, true
+			}
 		}
+		return Finding{Key: "<not listed>", Class: Refused, Reason: ReasonUnreadable}, true
 	}
-	if p == RefuseUnknownKeys {
+	if p == RefuseUnknownKeys && v.Unknown > 0 {
 		for _, f := range v.Findings {
 			if f.Class == Unknown {
 				return f, true
 			}
 		}
+		return Finding{Key: "<not listed>", Class: Unknown, Reason: ReasonUnknown}, true
 	}
 	return Finding{}, false
 }
@@ -246,7 +253,8 @@ func judge(repo string, items []listed) Verdict {
 		reason Reason
 		origin Origin
 	}
-	groups := map[groupKey]int{} // index into v.Findings
+	groups := map[groupKey]int{} // index into refused or unknown
+	var refused, unknown []Finding
 	for _, it := range items {
 		if !audited(it.scope) {
 			continue
@@ -288,16 +296,23 @@ func judge(repo string, items []listed) Verdict {
 			continue
 		}
 		gk := groupKey{shape, j.class, j.reason, origin}
+		list := &unknown
+		if j.class == Refused {
+			list = &refused
+		}
 		if i, ok := groups[gk]; ok {
-			v.Findings[i].Count++
+			(*list)[i].Count++
 			continue
 		}
-		if len(v.Findings) >= maxFindings {
+		if len(*list) >= maxFindings {
 			v.Truncated = true
 			continue
 		}
-		groups[gk] = len(v.Findings)
-		v.Findings = append(v.Findings, Finding{Key: shape, Class: j.class, Reason: j.reason, Origin: origin, Count: 1})
+		groups[gk] = len(*list)
+		*list = append(*list, Finding{Key: shape, Class: j.class, Reason: j.reason, Origin: origin, Count: 1})
 	}
+	// the refused shapes come first, so the bound never costs one of them its place before an
+	// unknown one
+	v.Findings = append(refused, unknown...)
 	return v
 }
