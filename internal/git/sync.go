@@ -259,8 +259,11 @@ func divergence(repoPath string) (behind, ahead int, err error) {
 // isDirty reports whether the working tree has anything uncommitted, untracked
 // files included: a fast-forward can refuse to overwrite one, and a refusal is
 // better reported before the merge than as git's error after it.
+//
+// A status consults the repository's own core.fsmonitor, so it runs hardened
+// (GX-0, DEVDESK-890): the fetch before it is the user's request, this read is not.
 func isDirty(repoPath string) (bool, error) {
-	out, err := run(repoPath, "", "status", "--porcelain")
+	out, err := runReadOnly(context.Background(), repoPath, "status", "--porcelain")
 	if err != nil {
 		return false, err
 	}
