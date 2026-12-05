@@ -11,7 +11,6 @@ import (
 	"github.com/anthnel/devdesk/internal/cluster"
 	"github.com/anthnel/devdesk/internal/docker"
 	"github.com/anthnel/devdesk/internal/engine"
-	"github.com/anthnel/devdesk/internal/testutil/skip"
 )
 
 // OC-70 (DEVDESK-888), criterion 3: Start returns nil only once the API server answers. A container that runs
@@ -84,20 +83,22 @@ func TestStartWaitsBetweenTwoProbes(t *testing.T) {
 }
 
 // The wait is bounded by the caller: a deadline that passes while the API server does not answer is a timeout of
-// the start, with the sentence that says what is missing (the nodes run; the list says so).
+// the start, with the sentence that says what is missing (the nodes run; the list says so). The deadline falls
+// from the second probe, by the test's own hand, so no clock decides where it falls.
 func TestStartTimesOutWithTheAPISentence(t *testing.T) {
-	skip.OnWindows(t, "the 100 ms deadline of this test is shorter than the start of a fake CLI process there, so Start ends before the engine answered")
 	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
 		nodes := oneNode("exited")
 		fake := installPower(t, shape, nodes, lifecycle(shape, "start", nodeID(1), "", 0))
+		ctx := newExpiringContext()
 		probes := 0
-		useProbe(t, 5*time.Millisecond, func(context.Context, string, string) (bool, error) {
+		useProbe(t, time.Millisecond, func(probeCtx context.Context, _, _ string) (bool, error) {
 			probes++
+			if probes == 2 {
+				ctx.expire()
+				<-probeCtx.Done() // the ceiling's context follows the caller's: the deadline is in force
+			}
 			return false, nil
 		})
-		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
-		defer cancel()
-		began := time.Now()
 
 		err := openBackend(t, shape).Start(ctx, mustNewName(t, "dev"))
 
@@ -108,11 +109,8 @@ func TestStartTimesOutWithTheAPISentence(t *testing.T) {
 		if got := classified.UserMessage(); got != cluster.MsgStartTimeout {
 			t.Errorf("UserMessage = %q, want %q", got, cluster.MsgStartTimeout)
 		}
-		if took := time.Since(began); took > 3*time.Second {
-			t.Errorf("Start took %v, want it to end with its deadline", took)
-		}
-		if probes < 2 {
-			t.Errorf("%d probe(s), want the wait to have gone on until the deadline", probes)
+		if probes != 2 {
+			t.Errorf("%d probe(s), want 2: the wait went on until the deadline fell, and stopped there", probes)
 		}
 		if got, want := journalOf(fake), journalWant(shape, nodes, "start "+nodeID(1)); !slices.Equal(got, want) {
 			t.Errorf("processes = %q, want %q: the node was started, and nothing is undone", got, want)
@@ -121,7 +119,6 @@ func TestStartTimesOutWithTheAPISentence(t *testing.T) {
 	})
 }
 
-// A cancellation during the wait is the caller's decision, not a failure: the bare context.Canceled.
 func TestStartCancelledWhileWaitingIsABareCancel(t *testing.T) {
 	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
 		installPower(t, shape, oneNode("running"))
@@ -225,14 +222,24 @@ func TestStartKeepsWaitingOnTheNotYetOfTheRealProbe(t *testing.T) {
 		notYet := engineExchange(shape, []string{"exec", nodeID(1), "kubectl", "--kubeconfig", apiKubeconfig, "get", "--raw", "/readyz"},
 			"", "Error from server (Forbidden): forbidden\n", 1)
 		installPower(t, shape, nodes, notYet)
-		prev := readyPoll
-		readyPoll = 5 * time.Millisecond
-		t.Cleanup(func() { readyPoll = prev })
-		ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
-		defer cancel()
+		ctx := newExpiringContext()
+		probes := 0
+		// The real probe runs; the deadline falls after its second "not yet", by the test's hand.
+		useProbe(t, time.Millisecond, func(probeCtx context.Context, id, kubeconfig string) (bool, error) {
+			isReady, err := docker.ProbeAPIReady(probeCtx, id, kubeconfig)
+			probes++
+			if probes == 2 {
+				ctx.expire()
+				<-probeCtx.Done()
+			}
+			return isReady, err
+		})
 
 		err := openBackend(t, shape).Start(ctx, mustNewName(t, "dev"))
 
 		_ = wantClass(t, err, cluster.ClassTimeout, cluster.OpStart)
+		if probes != 2 {
+			t.Errorf("%d probe(s), want 2: a \"not yet\" is no error, the wait goes on until the deadline", probes)
+		}
 	})
 }

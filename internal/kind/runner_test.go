@@ -272,7 +272,7 @@ func TestRunKillsTheToolWhenCancelled(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	time.AfterFunc(100*time.Millisecond, cancel)
+	h.cancelWhenRunning(t, cancel)
 
 	start := time.Now()
 	_, err := runner.Run(ctx, helperEnviron(), invocation{Op: cluster.OpList, Args: []string{"get", "clusters"}})

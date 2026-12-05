@@ -7,7 +7,6 @@ import (
 	"errors"
 	"os"
 	"testing"
-	"time"
 
 	"github.com/anthnel/devdesk/internal/cluster"
 	"github.com/anthnel/devdesk/internal/engine"
@@ -78,7 +77,7 @@ func TestRunSaysWhetherTheProcessStarted(t *testing.T) {
 		t.Setenv(helperEnv, "1")
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
-		time.AfterFunc(100*time.Millisecond, cancel)
+		h.cancelWhenRunning(t, cancel)
 
 		out, err := runner.Run(ctx, helperEnviron(), invocation{Op: cluster.OpCreate, Args: []string{"create"}})
 		if !errors.Is(err, context.Canceled) {
