@@ -665,7 +665,7 @@ func (m Model) GetHelpContent() help.Content {
 			{Key: keymap.Jump, Description: "Open the git view on the selected git repo: its commits, its changes, its branches and its stash. It is greyed on a row that is not a git repo and when git is missing or older than 2.32; Esc there comes back to this row"},
 			{Key: keymap.ScanAll, Description: "Scan every git repo in the current view. The confirmation carries a checkbox to purge the cached results first — unchecked, only what has never been scanned is scanned"},
 			{Key: "ctrl+r", Description: "Refresh the list"},
-			{Key: "/", Description: "Filter the list by name or git remote"},
+			{Key: "/", Description: "Filter the list by name, git remote or tag"},
 			{Key: "g", Description: "Fuzzy find a directory anywhere under the workspaces root"},
 			{Key: "tab", Description: "Switch the g prompt between fuzzy and exact matching (while it is open)"},
 			{Key: "ctrl+p", Description: "Open command mode"},
