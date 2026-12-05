@@ -196,8 +196,9 @@ jobs:
           tar -xJf "git-$GIT_VERSION.tar.xz"
           cd "git-$GIT_VERSION"
           # git 2.32 uses `thread_local` as an identifier, which a C23 compiler (the default of gcc 15) reads as a
-          # keyword: build it as C99, the language it was written in.
-          make -j"$(nproc)" CFLAGS="-g -O2 -std=gnu99" prefix="$GIT_PREFIX" NO_GETTEXT=1 NO_TCLTK=1 NO_PERL=1 NO_PYTHON=1 \
+          # keyword: build it as C99, the language it was written in. A recent libcurl declares
+          # CURLOPT_USE_SSL as an enum, which git 2.32's `#if !defined(CURLOPT_USE_SSL)` cannot see: define it.
+          make -j"$(nproc)" CFLAGS="-g -O2 -std=gnu99 -DCURLOPT_USE_SSL=CURLOPT_USE_SSL" prefix="$GIT_PREFIX" NO_GETTEXT=1 NO_TCLTK=1 NO_PERL=1 NO_PYTHON=1 \
             NO_EXPAT=1 NO_INSTALL_HARDLINKS=1 install
           test -x "$GIT_PREFIX/libexec/git-core/git-remote-http"
           "$GIT_PREFIX/bin/git" --exec-path >/dev/null
