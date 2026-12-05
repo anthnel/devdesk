@@ -77,6 +77,7 @@ func (m Model) startSync() (tea.Model, tea.Cmd) {
 	m.syncUnreadable = entry.SubRepoSkipped
 	m.syncMovedTags, m.syncFirstMovedTag = 0, ""
 	m.syncTokenWithheld = 0
+	m.syncGitRefusal = ""
 	return m, jobs.Start(m.syncRun(toSync), batchSyncCmd(toSync, m.syncSpec()))
 }
 
@@ -109,6 +110,12 @@ func (m Model) handleWorkspaceSyncComplete(msg WorkspaceSyncCompleteMsg) (tea.Mo
 	if msg.TokenWithheld {
 		m.syncTokenWithheld++
 	}
+	// The git itself is refused (older than the minimum, or its version unreadable): the cause
+	// is the same for every repository and a fixed sentence says it, at Warn, where the generic
+	// "failed — check logs" would leave the user to read the log (D216).
+	if why, ok := git.SyncRefusal(msg.Error); ok && m.syncGitRefusal == "" {
+		m.syncGitRefusal = why
+	}
 
 	// The summary is an event, not a state, so it is a footer message with the
 	// three seconds Rule 128 gives one — unlike the progress line, which is
@@ -116,16 +123,24 @@ func (m Model) handleWorkspaceSyncComplete(msg WorkspaceSyncCompleteMsg) (tea.Mo
 	// function while both came from the same struct; they no longer do.
 	run, ok := m.settledSyncRun(msg.RepoPath)
 	if !ok {
+		if why, refused := git.SyncRefusal(msg.Error); refused {
+			return m, m.footer.Warn(why)
+		}
 		if msg.Error != nil {
 			return m, m.footer.Error(failureEvent(msg.Transition(), msg.RepoPath))
 		}
 		return m, nil
 	}
 	summary := m.syncSummary(run)
+	why := m.syncGitRefusal
+	m.syncGitRefusal = ""
 	m.syncUnreadable = 0
 	m.syncMovedTags, m.syncFirstMovedTag = 0, ""
 	withheld := m.syncTokenWithheld > 0
 	m.syncTokenWithheld = 0
+	if why != "" {
+		return m, m.footer.Warn(why)
+	}
 	if slices.ContainsFunc(run.Items, func(it jobs.Item) bool { return it.State == jobs.ItemFailed }) {
 		return m, m.footer.Error(summary)
 	}

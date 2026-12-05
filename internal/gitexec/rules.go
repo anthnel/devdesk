@@ -1,8 +1,11 @@
 package gitexec
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/anthnel/devdesk/internal/gitversion"
 )
 
 // subRule is what a profile allows of one subcommand: a closed list of options, how many
@@ -19,6 +22,9 @@ type subRule struct {
 	minRevs, maxRevs int
 	// needOne lists option names of which at least one must be given.
 	needOne []string
+	// since is the release that added the subcommand, when it is newer than the minimum; the
+	// zero value is "the minimum has it". No subcommand of the lists needs one today.
+	since gitversion.Version
 }
 
 // optKind says how an option takes its value. It is what keeps a value from being the
@@ -36,6 +42,10 @@ const (
 type optSpec struct {
 	kind   optKind
 	values []string // for optValued: the allowed values, nil when any
+	// since is the release that added the option, when it is newer than the minimum
+	// (gitversion.Minimum); the zero value is "the minimum has it". A git older than that is
+	// refused by Run (ErrUnsupportedByGit) before anything starts.
+	since gitversion.Version
 }
 
 // valuedNames take a value, whatever the subcommand: `--name=value` and nothing else.
@@ -53,25 +63,44 @@ var optionalNames = set("--abbrev", "--porcelain", "--short", "--decorate", "--f
 
 // o builds the option table of a rule. A bare "--name" is classified by valuedNames and
 // optionalNames; "--name=" is a value of any kind, "--name=a|b" one of a list. The numeric
-// forms of a count are spelled "-<n>", "-n<n>" and "-U<n>".
+// forms of a count are spelled "-<n>", "-n<n>" and "-U<n>". An option that a git newer than the
+// minimum added ends in the release that did, "-z@2.36": the executor refuses it on an older
+// git, and a git that does not know an option the lists do not date fails
+// TestEveryFormAboveTheMinimumDeclaresItsVersion.
 func o(items ...string) map[string]optSpec {
 	m := make(map[string]optSpec, len(items))
 	for _, it := range items {
+		var since gitversion.Version
+		if i := strings.LastIndex(it, "@"); i >= 0 {
+			since = parseSince(it[i+1:])
+			it = it[:i]
+		}
 		name, vals, hasEq := strings.Cut(it, "=")
+		spec := optSpec{kind: optFlag}
 		switch {
 		case hasEq && vals == "":
-			m[name] = optSpec{kind: optValued}
+			spec = optSpec{kind: optValued}
 		case hasEq:
-			m[name] = optSpec{kind: optValued, values: strings.Split(vals, "|")}
+			spec = optSpec{kind: optValued, values: strings.Split(vals, "|")}
 		case valuedNames[name]:
-			m[name] = optSpec{kind: optValued}
+			spec = optSpec{kind: optValued}
 		case optionalNames[name]:
-			m[name] = optSpec{kind: optOptional}
-		default:
-			m[name] = optSpec{kind: optFlag}
+			spec = optSpec{kind: optOptional}
 		}
+		spec.since = since
+		m[name] = spec
 	}
 	return m
+}
+
+// parseSince reads the "X.Y" of a dated option. The table is code, so a date that cannot be
+// read is a mistake in the code and stops the program at start-up.
+func parseSince(s string) gitversion.Version {
+	v, err := gitversion.Parse(s)
+	if err != nil || strings.Count(s, ".") != 1 {
+		panic(fmt.Sprintf("gitexec: %q is not a release written X.Y", s))
+	}
+	return v
 }
 
 func rule(opts map[string]optSpec) subRule { return subRule{opts: opts, maxRevs: -1} }
@@ -112,14 +141,14 @@ var rules = map[Profile]map[string]subRule{
 		"status": rule(o("--porcelain", "-z", "--branch", "-b", "--short", "-s", "--untracked-files=no|normal|all",
 			"--ignored", "--no-renames", "--renames", "--show-stash", "--ahead-behind", "--no-ahead-behind")),
 		"stash list":    rule(with(diffOpts, "--format", "--pretty", "-n<n>", "--max-count", "-z", "--date")),
-		"worktree list": rule(o("--porcelain", "-z")).revs(0, 0),
+		"worktree list": rule(o("--porcelain", "-z@2.36")).revs(0, 0),
 		"ls-files": rule(o("-z", "--cached", "-c", "--others", "--modified", "-m", "--deleted", "-d",
 			"--exclude-standard", "--stage", "-s", "--full-name", "--ignored", "--error-unmatch", "--eol",
 			"--directory", "--no-empty-directory")),
 		"ls-tree": rule(o("-z", "-r", "-t", "-d", "--name-only", "--long", "-l", "--full-name", "--full-tree",
-			"--abbrev", "--object-only")),
+			"--abbrev")),
 		"cat-file": rule(o("-t", "-s", "-p", "-e", "--batch", "--batch-check", "--batch-all-objects",
-			"--follow-symlinks", "--allow-unknown-type", "--buffer", "-Z")),
+			"--follow-symlinks", "--allow-unknown-type", "--buffer")),
 		"merge-base":   rule(o("--is-ancestor", "--all", "--octopus", "--fork-point", "--independent")),
 		"symbolic-ref": rule(o("--short", "--quiet", "-q")).revs(1, 1),
 		"show-ref": rule(o("--heads", "--tags", "--head", "--verify", "--quiet", "-q", "--dereference", "-d",

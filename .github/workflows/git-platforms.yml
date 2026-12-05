@@ -249,6 +249,9 @@ jobs:
               echo "Git: $(cat "$RUNNER_TEMP/git-version.txt" 2>/dev/null || echo unknown)."
               # A skipped test proves nothing about 2.32: count and name them.
               echo "Tests skipped: $(awk '/^[ \t]*--- SKIP/ { n++ } END { print n + 0 }' "$log")."
+              # Of those, the forms and the settings this git does not have (D216): each is proven
+              # absent or refused, never assumed, and the rest are traps that proved nothing.
+              echo "Skipped because this git predates the form or the setting: $(awk '/absent before git|is a setting of git/ { n++ } END { print n + 0 }' "$log")."
               awk '/^[ \t]*--- SKIP/ && n++ < 20' "$log" | tr -c 'A-Za-z0-9_./ :()\n-' '_' | sed 's/^/- /'
             fi
           } >> "$GITHUB_STEP_SUMMARY"

@@ -47,7 +47,7 @@ reason when git is absent, older than 2.32 or unreadable, never a silent failure
 - `Repo.Git` and `Repo.Try` are raw: only the isolation protects them. A trap armed on the
   repository fires, which is what a test that proves a defence wants.
 - Every other method (`CommitFile`, `Clone`, `Head`, `Config`, the trap helpers, the factories) is a
-  command of the harness's own. What is guaranteed of it, exactly: it puts `core.fsmonitor=false`,
+  command of the harness's own. What is guaranteed of it, exactly: it puts an empty `core.fsmonitor`,
   `core.hooksPath=<an empty directory of the build>`, `commit.gpgsign=false`, `tag.gpgsign=false`,
   `gc.auto=0` and `maintenance.auto=false` on the command line, which beats the repository's
   configuration, and it runs no command that applies a clean or smudge filter. `CommitFile` builds
@@ -153,9 +153,11 @@ forgotten by the `Registrar` that was told of it, whatever was installed since.
 
 - Run on Linux only so far: the Windows build is checked by `GOOS=windows go vet`, never
   executed. The hook and marker tests skip on Windows, and so does every sentinel trap.
-- The traps were observed on git 2.47 only. The oldest git the harness accepts (2.32) was not
-  available to run them; a vector that starts differently there shows as a failure of
-  `TestEveryTrapIsArmedAndFiresOnRawGit` on that git, which is the point of the control.
+- The traps were observed on git 2.47 and, by the weekly job, on git 2.32.7. A vector whose key a git
+  added later (`Vector.Since`: `gpg.ssh.program`, 2.34) is skipped by `Arm` on an older git, with the
+  reason, and `TestAVectorAbsentFromThisGitIsProvenInert` shows that the raw command runs nothing there; a
+  vector that starts differently on a git that has its key still fails `TestEveryTrapIsArmedAndFiresOnRawGit`,
+  which is the point of the control.
 - The pager trap needs a pseudo-terminal (git pages only on one) and the helper is Linux only
   (`pty_linux.go`), so it is skipped on macOS with the reason. A `Run` has no terminal, so the
   executor's `GIT_PAGER=cat` cannot be shown by a sentinel, only by its environment.
@@ -323,16 +325,16 @@ The order, first match wins:
 |---|---|---|
 | git is not on the `PATH` | `Git is not installed or not on the PATH` | Warn |
 | git is older than the minimum | `Git 2.30.2 is too old: DevDesk needs 2.32 or later` | Warn |
+| git's answer to `--version` cannot be read (D216) | `Cannot read the git version — DevDesk needs 2.32 or later` | Warn |
 | the folder of the row is gone (`Facts.FolderGone`, set by whoever stats it, off the update loop) | `Folder no longer exists` | Warn |
 | the folder is not a repository | `Not a git repository` | Warn |
 
-Git's answer that cannot be read (`Cannot read the git version — git actions stay available`) is
-**not** a problem: the entry stays lit, `Verdict.Notice()` returns it at Info, and the view says
-it as a derived state with no timer (`Refusal.Status()`). It fails open, like the cluster
-prerequisites (D14): a version taken for older than it is would refuse a working git, and one
-taken for newer would let a write start on a git that cannot isolate it. Greying the entry in
-this one case instead is a decision that can be taken the other way: it is one line in `Assess`
-and the table in `availability_test.go`.
+Git's answer that cannot be read is a problem like an old git (D216, `ProblemGitVersionUnreadable`, right after
+`ProblemGitTooOld`): the executor refuses a git it cannot place at the minimum, so a lit entry would open a view
+whose every read fails. It was a fail-open Info notice (D14, `Cannot read the git version — git actions stay
+available`); `Verdict.Notice()` stays, and says nothing today. What an unreadable text is: `git version banana`, an
+empty line, `2.50.GIT` (`gitversion.Parse` refuses a guess). A detection that has not answered yet is not an
+unreadable answer (next paragraph).
 
 A report that has not answered yet (`FactsOf(nil, ...)`, `shared.State.Tools` is nil until the
 router's detection lands) says nothing about git: not knowing is not knowing that not, so only
@@ -344,8 +346,7 @@ the binary and reads `--version` (`Report.GitAvailable`, `Report.GitVersion`, bo
 request, in a `Cmd`, and keeps the answer in `shared.State.Tools` (`app-shell.md`, "The scanners
 are detected once, by the router"). The entry reads that report and starts nothing; the test
 seam is the `scan.Report` value itself, so the four cases (absent, too old, unreadable, fine)
-run without another git. `ws` `F` does not read this minimum, so two minimums coexist and neither
-reads the other.
+run without another git. `ws` `F` runs on the executor since GX-5, so it stands on the same floor (below).
 
 ### The version of git
 
@@ -370,6 +371,19 @@ WSL1, macOS, Windows and any other. It is a pure function of two values, so the 
 cases are tested on Linux and are not observations of those machines. Reading is never greyed by
 it, and `EntryAvailability` does not read the platform.
 
+### A function that a git older than its form cannot do
+
+The one function of the view that depends on the release is the list of worktrees: `gitread.ReadWorktrees` runs
+`worktree list --porcelain -z`, and `-z` is dated 2.36 in `rules.go`. On an older git (Ubuntu 22.04 has 2.34.1) the
+read is a `*gitread.ReadError` whose class is the executor's `ErrUnsupportedByGit`: `gitread.NeedsNewerGit(err)`
+returns the release it needs and the version that is there, and the view greys the list with
+`gitgraph.WorktreesNeedNewerGit(needs, have)` (`Listing worktrees needs git 2.36 or later — this git is 2.34.1`,
+Warn, listed by `Read again`, the action that repeats the read). There is **no fallback** to the form without `-z`:
+before 2.36 git quotes a path with a dangerous byte, which would make the list ambiguous. Nothing else is lost:
+the branches checked out elsewhere come from `%(worktreepath)` of `for-each-ref` (2.23), so a switch is refused on
+them as on any git. The entry sentence does not change: a git of 2.32 to 2.35 opens the view. The version in the
+sentence is the one the executor knows (the probe or the Spec's), `Have.String()`, three numbers.
+
 ### The registry
 
 `gitgraph.Entries()` is the list of the reasons: a `Code`, the `components.Level` it is posted
@@ -384,7 +398,8 @@ imports neither lipgloss nor the theme (`TestTheRegistryDrawsNothing`).
 |---|---|---|
 | `git-absent` | Warn | `Git is not installed or not on the PATH` |
 | `git-too-old` | Warn | `Git <version> is too old: DevDesk needs <minimum> or later` |
-| `git-version-unreadable` | Info | `Cannot read the git version — git actions stay available` |
+| `git-version-unreadable` | Warn | `Cannot read the git version — DevDesk needs <minimum> or later` |
+| `worktrees-need-newer-git` | Warn | `Listing worktrees needs git <release> or later — this git is <version>` |
 | `writes-need-linux` | Warn | `Git writes are available on Linux and WSL2 only for now` |
 | `not-a-repository` | Warn | `Not a git repository` |
 | `folder-gone` | Warn | `Folder no longer exists` |
@@ -747,6 +762,66 @@ Three functions start git without a `Spec`, because there is no repository at th
 
 All three call the run-time guard on their directory like `Run` does.
 
+### The version of git
+
+`gitexec` does not start a command on a git it cannot place at `gitversion.Minimum` (2.32, the one constant
+of the floor; D216). The settings of every profile are `GIT_CONFIG_COUNT`, which a git older than 2.31 ignores
+without a word, and the user's files are cut off by `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_SYSTEM`, which one
+older than 2.32 ignores too: a command started there would run with none of its hardening and nothing would
+say so. A read is no exception, since it is what a `core.fsmonitor`, a filter driver or a `diff.external` of
+the repository would run under, as much as a write.
+
+- **Where the version comes from: the probe, and nothing else.** No field of a `Spec` or a `CloneSpec` carries a
+  version (`TestNoSpecCarriesAVersionOfGit`): a caller that is wrong, stale or lying (a git of 2.20 on the `PATH` and
+  a `Spec` that said 2.45, in the first version of this change) would disarm the floor and the dating of the forms.
+  `Run`, `Clone`, `Locate` and `Init` ask git: ONE `git --version`, started through `gitCommand` (so the one place
+  that names the program stays the one place, and the static guard has no new exception), in the temporary
+  directory, with the environment of a read, bounded at 10 s inside the timeout of `Run`, read by
+  `gitversion.Parse`. The answer is kept per binary (the resolved path, its size and its date, so a git replaced on
+  the disk is asked again); only a version that was read is kept, never a failure. `gitexec.Version(ctx)` is the
+  same answer for a caller that wants it (the availability of the view, `gitread.LazyFetchRisk`): a read-only view of
+  what the executor judges on.
+- **Below the minimum: `ErrGitTooOld{Have}`.** Fixed text (`gitexec: git 2.30.2 is too old: git 2.32 or
+  later is needed`), nothing started. It is the same for the four profiles.
+- **A version that cannot be read: `ErrGitVersionUnreadable`, for every profile (fail closed).** `git` that
+  cannot be started, or that says something that is not a version (`git version banana`, a build of git that
+  prints `2.50.GIT`), is refused, and the text quotes nothing git said. The alternative, taking an unreadable
+  version for the minimum, would run a `Read` on a git that may be older than 2.31 with none of the
+  settings that keep the repository's programs from running; the cost of refusing is a git that nobody has
+  seen print an unreadable version, so it is a rare one and it is told at the entry of the view
+  ("Availability and refusals") and at `F` of `ws`. D14's fail-open stance (an unreadable answer stops
+  nothing) stays for the cluster prerequisites, where nothing is run on a repository.
+- **A form newer than the minimum: `ErrUnsupportedByGit{Form, Needs, Have}`.** Each option (and, by `subRule.since`,
+  each subcommand) of `rules.go` that a git newer than 2.32 added carries its release: `"-z@2.36"` in the
+  option list. Run takes the newest date among the subcommand and the options a Spec uses and refuses before
+  anything starts when the git is older (text `gitexec: worktree list -z needs git 2.36 or later (this git is
+  2.34.1)`: the form is spelled by the code, never by a repository). It is not an `ErrInvalidSpec`: the Spec is
+  fine and a view greys what this git cannot do. Dated today: `worktree list -z` (2.36). `cat-file -Z` (2.42)
+  and `ls-tree --object-only` (2.36) had no caller and were **removed**: a story that needs a form adds it
+  with its date.
+- **`F` of `ws` stands on the same floor** (GX-5 moved it onto the executor; its own, older minimum of
+  2.17, implicit and never checked, went with its own way of starting git). On a git below 2.32 every command
+  of a sync is refused, and `git.SyncRefusal(err)` gives the footer of `ws` a fixed sentence at Warn, said once
+  for the whole sync and not once per repository: `Git 2.30.2 is too old to sync: DevDesk needs 2.32 or later`, or
+  `Cannot read the git version — DevDesk needs 2.32 or later to sync`; the generic `N failed — check logs` is
+  what the user would otherwise read. Debian 11 (2.30.2) and Ubuntu 20.04 (2.25.1), both out of standard
+  support, lose `F` by this decision (D216); nothing else of `ws` starts git for a write. Not measured: how
+  the listing of `ws` (the git status of each row, read through the same executor) looks on such a git.
+- **Outside the threat model, written down.** Three ways to make the probe say something false, all of which need
+  the right to write in a directory of the `PATH` (or of the working directory when `PATH` holds `.`), and whoever has
+  it replaces `git` itself and needs no trick: a binary replaced with the same size and the same modification time
+  (the cache keeps the first answer), a `PATH` that changes between the probe and the command (the probe reads the
+  git `exec.Command` resolves, the command resolves it again), and a fake git that prints `99.0.0`. The probe asks
+  the git that will run, no more.
+- **What holds it.** `TestEveryFormAboveTheMinimumDeclaresItsVersion` checks the table `knownSince` (release
+  notes) against `rules.go`, then asks the git on `PATH` about every listed option: one it does not know and
+  that `rules.go` does not date fails with "declare its version"; a dated one skips with `absent before git
+  X.Y`. On the `Git 2.32 (minimum)` job this is the proof that nothing newer than 2.32 is admitted by mistake;
+  on a recent git it proves the dated forms are the only ones. `TestEveryDatedFormIsNewerThanTheMinimum` refuses
+  a date the minimum already has. Limits: only 2.32 and the git of the day are ever run (a date such as 2.36
+  rests on the release notes), and an option that a git reads as the abbreviation of an older one would not
+  be reported by git; the `since` is what keeps it from being sent.
+
 ### Environment
 
 The environment is built from the process's, minus every `GIT_*` variable (`GIT_DIR`,
@@ -756,7 +831,7 @@ The environment is built from the process's, minus every `GIT_*` variable (`GIT_
 `GCM_INTERACTIVE=never`, `GIT_ASKPASS=` (empty: it beats `core.askPass`), `SSH_ASKPASS=`,
 `GIT_EDITOR=false`, `GIT_SEQUENCE_EDITOR=false`, `GIT_PAGER=cat` (it beats `core.pager` and
 `pager.<cmd>`), `GIT_ALLOW_PROTOCOL=file:git:http:https:ssh` (it beats `protocol.<name>.allow`, so
-`ext::` is out), `GIT_PROXY_COMMAND=` (it beats `core.gitProxy`) and `GIT_SSH_COMMAND` (below). `Read`
+`ext::` is out; `none` for `Read`, which talks to no remote: a read of a partial clone cannot download a missing object even on a git without `GIT_NO_LAZY_FETCH`, `TestAReadOfAPartialCloneDownloadsNothingOnAnyGit`, checked on 2.32.7 by the minimum job), `GIT_PROXY_COMMAND=` (it beats `core.gitProxy`) and `GIT_SSH_COMMAND` (below). `Read`
 adds `GIT_OPTIONAL_LOCKS=0`; every profile but `Network` adds `GIT_NO_LAZY_FETCH=1` (git 2.44 and
 later: a partial clone does not fetch the missing object of a local command). The agents
 (`SSH_AUTH_SOCK`), the home variables, `PATH` and the proxy variables stay: they are the user's. The
@@ -777,7 +852,7 @@ arms a submodule's `core.fsmonitor` and shows a status of the superproject does 
 | Default timeout | 30 s | 1 min | 5 min | none (the context) |
 | Index lock | not taken (`GIT_OPTIONAL_LOCKS=0` stops the refresh of a `status`; a `git diff` refreshes the index by itself, takes `index.lock` and rewrites the index, a split index's shared file included, whatever that variable says, so `diff.autoRefreshIndex=false` is set too) | taken | taken | taken |
 | Hooks | `core.hooksPath` is an empty directory the executor made (never the null device, which is `NUL` on Windows) | same | same | **the repository's run** |
-| Every profile | `core.fsmonitor=false`, `core.alternateRefsCommand=` (empty), `log.showSignature=false`, `merge.verifySignatures=false`, `gc.auto=0`, `maintenance.auto=false`, `tag.gpgSign=false`, `tag.forceSignAnnotated=false`, `push.gpgSign=false`, the submodule recursion off (`submodule.recurse`, `fetch.recurseSubmodules`, `push.recurseSubmodules`, `diff.submodule=short`, `status.submoduleSummary=false`), `credential.helper=` (empty: clears the helpers of every file, the repository's URL-scoped ones too) |||
+| Every profile | `core.fsmonitor=` (empty: before git 2.36 the key is a hook program and `false` is a program git would start, in the work tree, through the shell, which only happens to do nothing; an empty value disables it on every version), `core.alternateRefsCommand=` (empty), `log.showSignature=false`, `merge.verifySignatures=false`, `gc.auto=0`, `maintenance.auto=false`, `tag.gpgSign=false`, `tag.forceSignAnnotated=false`, `push.gpgSign=false`, the submodule recursion off (`submodule.recurse`, `fetch.recurseSubmodules`, `push.recurseSubmodules`, `diff.submodule=short`, `status.submoduleSummary=false`), `credential.helper=` (empty: clears the helpers of every file, the repository's URL-scoped ones too) |||
 | Signing | `commit.gpgSign=false` and `gpg.program`, `gpg.openpgp.program`, `gpg.x509.program`, `gpg.ssh.program` set to `false` (a program that fails: `%G?`, `%(signature)` and `--show-signature`-like reads say "no signature" instead of running the repository's program; `--show-signature` is refused) | same | same | **untouched** (`commit.gpgSign` and the programs are the user's) |
 | Log encoding | `i18n.logOutputEncoding=UTF-8` (a repository that sets UTF-16 would turn every record the readers parse into another shape) | untouched | untouched | untouched |
 | Filter drivers | every driver the configuration defines, in any file, has `clean`, `smudge` and `process` emptied and `required=false` (git-lfs's too: a read shows what git sees without it) | untouched | untouched | untouched |
@@ -841,8 +916,11 @@ Not covered, and why:
   repository with that repository's own configuration: git hands it no `GIT_CONFIG_COUNT`.
 - **`remote.<r>.vcs`, `url.<x>.insteadOf`** (the protocol allow list bounds where it can lead),
   `core.sshCommand` set by an inherited `GIT_SSH` (dropped), `GIT_SSH_VARIANT`.
-- **git older than 2.44** has no `GIT_NO_LAZY_FETCH`: a partial clone may fetch during a local command.
-  Nothing older than 2.47 was run (the harness's minimum, 2.32, was not available).
+- **git older than 2.44** has no `GIT_NO_LAZY_FETCH`: a partial clone may fetch during a local command of `WriteLocal`
+  or `Commit` (a `switch` or a `merge` that needs a blob). A `Read` cannot: it allows no protocol, so the fetch of a
+  missing object fails on every git. That is a limit of the two other profiles on a git before 2.44, not of the reads.
+  The `Git 2.32 (minimum)` job runs this package on git 2.32.7 ("Platforms"); nothing between 2.33 and 2.46
+  was run.
 - **A configuration read between its listing and the command** (a filter driver defined in that
   window is not seen), and a repository moved between the check of `Repo` and the command: the windows
   are written down, not closed. A way to close the first from git 2.40 is `GIT_ATTR_SOURCE`, which
@@ -1244,15 +1322,17 @@ not use, keys a cache on something a fork controls, or reaches `ci.yml` or `mise
 |---|---|---|---|
 | the git packages, `-race` | `ubuntu`, `Test` job of `ci.yml` (required) | every pull request | `mise run test-race` |
 | the git packages, no `-race` | `Git (ubuntu-latest)`, `Git (macos-latest)`, `Git (windows-latest)` | pull request or push to main touching `internal/git*`, `internal/testutil/gitrepo`, `internal/ui/gitgraph`, the workflow, `mise.toml` or the summary script; every night at 03:00 UTC on main; by hand | `mise run test-git` |
-| the traps and the audit on git 2.32.7 | `Git 2.32 (minimum)` (ubuntu) | every Monday at 04:00 UTC; by hand; the same paths as above | `mise run test-git-minimum` |
+| the traps, the audit and the reads on git 2.32.7 | `Git 2.32 (minimum)` (ubuntu) | every Monday at 04:00 UTC; by hand; the same paths as above | `mise run test-git-minimum` |
 
 `mise run test-git` is the one list of packages (`gitexec`, `gitaudit`, `gitread`, `gitgraph`, `gitversion`,
 `testutil/gitrepo`, `ui/gitgraph`). The Windows job `Test (Windows)` also runs `gitexec`, `gitaudit` and `gitread`
 through `test-windows`. The git 2.32 job builds git 2.32.7 from the official tarball
 on kernel.org, checks it against a SHA-256 pinned in the workflow (the sum kernel.org publishes), caches the
 installation (saved only from main after a passing run, key: runner OS, version, sum), puts it first on `PATH`,
-fails if `git --version` is not `git version 2.32.7`, and runs `internal/gitexec` and `internal/gitaudit`
-verbose. Its summary counts the skipped tests: a skipped trap proves nothing about 2.32. A bump of the version
+fails if `git --version` is not `git version 2.32.7`, and runs `internal/gitexec`, `internal/gitaudit` and
+`internal/gitread` verbose (`mise run test-git-minimum`). Its summary counts the skipped tests, and among them the ones that
+say this git lacks a form or a setting (`absent before git X.Y`, `is a setting of git X.Y and later`: D216): those are
+proven absent or refused before they skip, and every other skip is a trap that proved nothing about 2.32. A bump of the version
 edits `GIT_VERSION` and `GIT_SHA256` together.
 
 The questions this job answers, and that no run had answered before it (read them in the job summary, never
@@ -1317,16 +1397,56 @@ runs it in a WSL2 distribution, and says what they saw:
 
 A hosted macOS queue or a runner image change can fail a run for a reason that is not the code. The git 2.32 build is Linux only (macOS and Windows run the git their image ships, whose version is each summary's last line). No self-hosted runner is used, on purpose.
 
-### Real failures on git 2.32.7 (first runs)
+### What git 2.32.7 showed
 
-Read from [run 47534154499](https://github.com/anthnel/devdesk/actions/runs/47534154499), job `Git 2.32 (minimum)`,
-git 2.32.7 built with libcurl (`git-remote-http` exists; no `is not a git command` left). Product decisions, not
-fixed by the workflow: `gpg.ssh.program` appears in git 2.34, so its sentinel never runs
-(`TestEveryVectorOfTheHarnessIsRefusedAndNothingRuns` for `.git/config`, `include.path` and `includeIf`;
-`TestProfilesNeutraliseTheVectorsTheyMean/read/gpg.ssh.program/log.showSignature`); the sentinel of `gpg.program` with
-`for-each-ref %(signature)` does not run either; and `TestGitReadsNoValueAfterAFlag` meets options 2.32 does not know
-(`worktree list -z`, `cat-file -Z`, `ls-tree --object-only`, `diff --quiet`, `diff --exit-code`). The `ls-remote`
-rows and the credential tests pass once libcurl is there. The native Windows failure of `internal/gitaudit` `TestIncludes` seen in the first runs was a test defect (a hand-written `C:\U...` path in a git config file, whose `\` opens an escape), fixed by #645, not a defect of the repository-top check; the Windows job is green for `gitexec` and `gitaudit`.
+The first runs ([run 47534154499](https://github.com/anthnel/devdesk/actions/runs/47534154499), `gitexec` and `gitaudit`
+only, git 2.32.7 built with libcurl) failed on seven things, and the run of the change that dated the forms
+(`gitread` included) on three more. Each is explained and decided (D216); none hid a defence that does not hold.
+
+| What failed | Why | Decision |
+|---|---|---|
+| the sentinel of `gpg.ssh.program` (three variants in the audit, one in the matrix) | the key exists from git 2.34: there is nothing to run | `Vector.Since`: `Arm` skips with the reason, and `TestAVectorAbsentFromThisGitIsProvenInert` shows the raw command runs nothing |
+| the sentinel of `gpg.program` with `for-each-ref %(signature)` | the atom exists from git 2.42 | the matrix row carries `since`: it shows the raw command runs nothing, then skips |
+| `worktree list -z` (`TestGitReadsNoValueAfterAFlag`, and `ReadWorktrees` in `gitread`) | the option exists from git 2.36 | dated in `rules.go`; `ErrUnsupportedByGit`; the view greys the list ("A function that a git older than its form cannot do") |
+| `ls-tree --object-only`, `cat-file -Z` | 2.36 and 2.42, and no caller | removed |
+| `diff --exit-code`, `diff --quiet` (the probe) | a probe artefact: git 2.32.7 reports an unknown option that follows them and ends with the status of the diff (0), where later gits end with a usage error. The executor never sends an unknown option, its lists are closed | `exitStatusIsTheDiff`: the probe reads the message and not the status for these two |
+| `TestATokenIsNotSentOverAForgedResolution` | `http.curloptResolve` exists from git 2.37, so the forged resolution cannot be written; the witness's own control shows it | skips with `absent before git 2.37` after the control |
+| `TestAnErrorOfAReadNamesNothingOfTheRepository`, the `commits` read | git 2.32.7 skips a branch whose object is missing, with a warning, and lists the others (git 2.47 refuses to list anything) | the read is git's; the page of the readable commits is checked on a git before 2.33 (limit below) |
+| `TestReadRefsOfAHundredThousandBranches` | 100,000 references do not fit the 30 s of the `Read` profile on 2.32.7 (git 2.47: about 1 s) | the test uses 20,000 there; the limit is below |
+
+The `ls-remote` rows and the credential tests pass once libcurl is there. The native Windows failure of `internal/gitaudit` `TestIncludes` seen in the first runs was a test defect (a hand-written `C:\U...` path in a git config file, whose `\` opens an escape), fixed by #645, not a defect of the repository-top check; the Windows job is green for `gitexec` and `gitaudit`.
+
+The two matrix rows that read the signature status of a commit (`%G?`, with `gpg.program` and `gpg.ssh.program`) had
+**never run**, on any git: the `%` and `?` of their names ended in the name of the temporary directory, which the
+sentinel refuses (a character a shell reads differently), so they skipped everywhere. They are renamed and run, and the
+neutralisation they claim holds. The job now ends with no failure and 16 skips, which the log names: the gpg.ssh.program
+vector (5), `%(signature)`, `-z`, the forged resolution, the two worktree reads, the partial clone (no
+`GIT_NO_LAZY_FETCH` before 2.44, the read refuses) and the helper process of the tests.
+
+One of them is a **finding on macOS, not explained**: `read/gpg.ssh.program/signature status format` (`log -1 --format=%G?`
+of a commit that carries an SSH signature, under `gpg.format=ssh`) ended once with git killed by a signal (`exit -1`,
+nothing on the standard error) on the `macos-latest` runner. It never ran before its name was fixed, and it passed on the
+next three runs of that job (the push, and two reruns of the same commit) and on Linux. `ExitError.Signal` now says which
+signal ended a command (the failure of the matrix prints it), so the next occurrence names it. The hypothesis of the
+security review is SIGPIPE: the neutralised program (`false`) leaves without reading the signature that git writes to its
+standard input, and a pipe buffer hides the race on Linux; it is **not confirmed** (no occurrence since the message was
+added), so nothing tolerates it yet. It would not concern the reads of the view, which never ask for a signature, and it
+blocks the ungreying of the writes on macOS (D211) only as an unexplained intermittent failure. The other failures of the
+macOS and Windows jobs (`TestReadStatusKeepsEveryNameExact`, `TestReadCommitsIsNotMisledByNamesOfTheRepository`,
+`TestNoReadChangesAnythingUnderTheGitDirectory`) are the ones `main` already had before this change.
+
+Limits found there, written down and not fixed:
+
+- **A history read on git 2.32.7 can be shorter, silently.** With a branch whose object is missing, `git log --branches`
+  skips it with a warning on the standard error and lists the others, so `ReadCommits` returns a page without the
+  commits only that branch held and says nothing; git 2.47 refuses the whole listing, which the read makes an
+  `ErrUnreadableRepository` ("Reading", "Limits"). The warning is in `Result.Stderr`, which `gitread` does not keep. Measured
+  on one version; the release between 2.32 and 2.47 that changed it is not known.
+- **A hundred thousand references time out on 2.32.7.** The cap of `MaxRefs` bounds what is kept, not what is read, and
+  on this git the read of that many does not end in 30 s (`gitread.ErrTimeout`, which the view says). The cause is not
+  established (`%(worktreepath)` is the suspect: it is the one atom of the format that asks for the worktrees); a
+  repository with a few thousand references is not concerned.
+- Only 2.32 and the git of the day are ever run. A form dated 2.36 rests on the release notes.
 
 ### Debt
 
@@ -1475,7 +1595,7 @@ included: a repository that uses LFS can show a touched file as modified).
 read; `ReadStatus` is git's own refusal, an error), linked worktree (`Linked`, and `Ref.Worktree` gives the path of
 every branch checked out elsewhere) and partial clone. `LazyFetchRisk(state, version)` is true for a partial clone on a
 git older than 2.44, which has no `GIT_NO_LAZY_FETCH`; the caller gives it to `ReadDiff`, which then refuses with
-`ErrWouldFetch` before starting anything. **`ErrWouldFetch` is given for git older than 2.44 only.** From 2.44 the
+`ErrWouldFetch` before starting anything (defence in depth since `Read` allows no protocol, `GIT_ALLOW_PROTOCOL=none`, so a read cannot download on any git, the 2.32 of the minimum included). **`ErrWouldFetch` is given for git older than 2.44 only.** From 2.44 the
 executor's `GIT_NO_LAZY_FETCH=1` makes a diff that needs a missing object fail with git's own error ("could not fetch ...
 from promisor remote", an `ErrUnreadableRepository`), without touching the network:
 `TestAReadOfAPartialCloneDownloadsNothing` counts the missing objects (`rev-list --objects --missing=print`) before and
@@ -1485,15 +1605,12 @@ and a version that could not be read counts as the old one.
 
 ### Limits, and what is left for GG-4
 
-- **Never run on git 2.32** (the minimum of the view; 2.47 was the only git available) **nor on macOS** (`go vet`
-  only). Windows: the package is in `mise run test-windows`, so the job `Test (Windows)` runs it and it passes there,
+- **Run on git 2.32.7** by the weekly job of GG-4 (D216, "Platforms") **and not on macOS by hand**. Windows: the package is in `mise run test-windows`, so the job `Test (Windows)` runs it and it passes there,
   where the tests that need a file name with a line feed, a control character or a `*` are skipped (`skip.OnWindows`)
   and the sentinels are skipped by the harness: what each vector does under the shell of Git for Windows is not
-  measured. To check on 2.32 (GG-4): `worktree list --porcelain -z` (added in 2.36: on
-  2.32 to 2.35 `ReadWorktrees` is git's usage error and the view must say the worktrees cannot be listed),
-  `show -m --first-parent --format=` and `log --end-of-options HEAD --` (measured on 2.47 only), `%(worktreepath)`
-  (2.23), `status --porcelain=v2 --renames --untracked-files=`, `%<(n,trunc)`, and what `rev-parse --git-common-dir`
-  prints (a relative path is resolved against the repository).
+  measured. On 2.32.7 the reads pass but `ReadWorktrees` (`worktree list --porcelain -z` is a form of git 2.36, so
+  the read is `NeedsNewerGit` and the view greys the list), a history with a bad reference (shorter, silently) and a
+  hundred thousand references (30 s): "What git 2.32.7 showed".
 - **One element of a repository can make a whole read fail (fail closed).** A branch whose object is missing, a
   reference with a name git does not accept, or a tag of `packed-refs` that points to an object that is not there makes
   `git log --branches ...` refuse to list anything (`fatal: bad object`, which `--ignore-missing` does not skip for a

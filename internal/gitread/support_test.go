@@ -9,8 +9,55 @@ import (
 	"testing"
 
 	"github.com/anthnel/devdesk/internal/gitexec"
+	"github.com/anthnel/devdesk/internal/gitversion"
 	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 )
+
+// worktreesSince is the release that has `worktree list -z`.
+var worktreesSince = gitversion.Version{Major: 2, Minor: 36}
+
+// oldGitCannotListWorktrees reports whether err is the answer of a git older than 2.36 to the
+// list of worktrees, and fails the test when it is that answer from a git that has the form, or
+// the wrong release: it is the only error a read of the worktrees may answer for a reason of version.
+func oldGitCannotListWorktrees(t *testing.T, err error) bool {
+	t.Helper()
+	needs, have, ok := NeedsNewerGit(err)
+	if !ok {
+		return false
+	}
+	if needs != worktreesSince {
+		t.Errorf("the list of worktrees needs %v, want %v", needs, worktreesSince)
+	}
+	if local := gitrepo.GitVersion(t); !local.Less(worktreesSince) {
+		t.Errorf("git %v has `worktree list -z` and the read says it needs a newer git (%v)", local, have)
+	}
+	return true
+}
+
+// worktreesOrSkip reads the worktrees; a git older than 2.36 skips the test with the reason,
+// after the read said so with the typed error.
+func worktreesOrSkip(t *testing.T, repo string) WorktreeList {
+	t.Helper()
+	l, err := ReadWorktrees(t.Context(), repo)
+	if oldGitCannotListWorktrees(t, err) {
+		t.Skipf("absent before git %s: this git is %s, the read says it needs 2.36", worktreesSince.MajorMinor(), gitrepo.GitVersion(t))
+	}
+	if err != nil {
+		t.Fatalf("ReadWorktrees: %v", err)
+	}
+	return l
+}
+
+// readWorktreesIfThereIsTheForm is the read of the worktrees inside a sweep of every read: a
+// git older than 2.36 answers its typed error and the sweep goes on without it.
+func readWorktreesIfThereIsTheForm(t *testing.T, ctx context.Context, repo string) error {
+	t.Helper()
+	_, err := ReadWorktrees(ctx, repo)
+	if oldGitCannotListWorktrees(t, err) {
+		return nil
+	}
+	return err
+}
 
 // identity is the environment of a raw git command that records an identity (the harness's own
 // commands add it themselves; a raw `commit-tree`, `merge` or `tag -a` needs it).

@@ -2,6 +2,7 @@ package git
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/anthnel/devdesk/internal/gitexec"
+	"github.com/anthnel/devdesk/internal/gitversion"
 )
 
 // Sync brings one repository up to date with its upstream (§3.17).
@@ -90,6 +92,21 @@ func Sync(repoPath string, opts SyncOptions) (SyncResult, error) {
 	result.MovedTags = moved
 	result.TokenWithheld = withheld
 	return result, err
+}
+
+// SyncRefusal says, in a fixed sentence, that the executor would not start the sync because of
+// the git itself: older than gitversion.Minimum, or a version that cannot be read (D216). It is
+// false for any other failure, which keeps its own handling. The sentence holds a version and the
+// minimum, never a path or a word git said.
+func SyncRefusal(err error) (string, bool) {
+	var old gitexec.ErrGitTooOld
+	switch {
+	case errors.As(err, &old):
+		return fmt.Sprintf("Git %s is too old to sync: DevDesk needs %s or later", old.Have, gitversion.Minimum.MajorMinor()), true
+	case errors.Is(err, gitexec.ErrGitVersionUnreadable):
+		return fmt.Sprintf("Cannot read the git version — DevDesk needs %s or later to sync", gitversion.Minimum.MajorMinor()), true
+	}
+	return "", false
 }
 
 // isHTTP says a URL is an http or https one: the only kind a token is for.

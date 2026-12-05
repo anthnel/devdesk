@@ -64,7 +64,7 @@ func TestTheFixedVariablesAreSet(t *testing.T) {
 	want := map[string]string{
 		"LC_ALL": "C", "GIT_LITERAL_PATHSPECS": "1", "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never",
 		"GIT_ASKPASS": "", "SSH_ASKPASS": "", "GIT_EDITOR": "false", "GIT_SEQUENCE_EDITOR": "false",
-		"GIT_PAGER": "cat", "GIT_ALLOW_PROTOCOL": "file:git:http:https:ssh", "GIT_PROXY_COMMAND": "",
+		"GIT_PAGER": "cat", "GIT_PROXY_COMMAND": "",
 	}
 	// the inherited values that would have won are placed before, so they must be overridden
 	base := []string{"GCM_INTERACTIVE=always", "LC_ALL=de_DE", "SSH_ASKPASS=/x", "GIT_ASKPASS=/x"}
@@ -74,6 +74,15 @@ func TestTheFixedVariablesAreSet(t *testing.T) {
 			if got, ok := envValue(env, k); !ok || got != v {
 				t.Errorf("%s: %s = %q (set %v), want %q", p, k, got, ok, v)
 			}
+		}
+		// ext:: and the other remote helpers are not transports of ours; and a read talks to no
+		// remote at all (below)
+		wantProtocols := "file:git:http:https:ssh"
+		if p == Read {
+			wantProtocols = "none"
+		}
+		if got, ok := envValue(env, "GIT_ALLOW_PROTOCOL"); !ok || got != wantProtocols {
+			t.Errorf("%s: GIT_ALLOW_PROTOCOL = %q (set %v), want %q", p, got, ok, wantProtocols)
 		}
 	}
 }
@@ -149,7 +158,7 @@ func TestGitSeesTheSettingsOfTheProfile(t *testing.T) {
 	r.SetConfig("log.showSignature", "true")
 	r.SetConfig("credential.helper", "/evil")
 	r.SetConfig("core.hooksPath", "/evil")
-	for key, want := range map[string]string{"core.fsmonitor": "false", "log.showSignature": "false", "credential.helper": ""} {
+	for key, want := range map[string]string{"core.fsmonitor": "", "log.showSignature": "false", "credential.helper": ""} {
 		s := Spec{Repo: r.Root, Profile: Read, Sub: "config", Opts: []string{"--get"}, Revs: []string{key}}
 		res, err := Run(t.Context(), s)
 		if err != nil || res.Stdout != want+"\n" {
