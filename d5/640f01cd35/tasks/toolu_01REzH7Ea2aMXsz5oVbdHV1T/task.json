@@ -1,0 +1,7 @@
+{
+  "tool_use_id": "toolu_01REzH7Ea2aMXsz5oVbdHV1T",
+  "agent_id": "a7c816c6b24aee06a",
+  "subagent_type": "dev-team:reviewer",
+  "task_description": "Review PR 641 availability and refusals",
+  "started_at": "2026-12-05T15:07:19.107768508+01:00"
+}
