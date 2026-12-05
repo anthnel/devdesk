@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
+	"github.com/anthnel/devdesk/internal/testutil/skip"
 )
 
 func TestRunReturnsWhatGitWrote(t *testing.T) {
@@ -44,15 +45,17 @@ func TestAFailureIsAnExitErrorWithTheLastLine(t *testing.T) {
 func TestRunRefusesADirectoryThatIsNotTheTopOfARepository(t *testing.T) {
 	r := newRepo(t)
 	sub := r.Path("src")
-	neighbour := filepath.Join(filepath.Dir(r.Root), "neighbour")
+	// not a neighbour of the checkout: a directory the harness did not make is refused by the
+	// run-time guard before git sees it (guard_test.go)
+	neighbour := filepath.Join(r.Root, "neighbour")
 	if err := os.Mkdir(neighbour, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	for name, dir := range map[string]string{
-		"a subdirectory":      sub,
-		"the git directory":   r.GitDir,
-		"a directory outside": neighbour,
-		"a missing directory": filepath.Join(r.Root, "missing"),
+		"a subdirectory":                            sub,
+		"the git directory":                         r.GitDir,
+		"a directory with no repository of its own": neighbour,
+		"a missing directory":                       filepath.Join(r.Root, "missing"),
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := Run(t.Context(), Spec{Repo: dir, Profile: Read, Sub: "status"})
@@ -226,7 +229,15 @@ func TestPathsAreLiteral(t *testing.T) {
 			t.Errorf("the path %q matched %q: it must be a file name", p, got)
 		}
 	}
-	// a file whose name is an option or a pathspec is found by that name
+}
+
+// a file whose name is an option or a pathspec is found by that name
+func TestAFileNamedLikeAnOptionOrAPathspecIsFoundByItsName(t *testing.T) {
+	skip.OnWindows(t, "a file name cannot hold a *")
+	r := newRepo(t)
+	list := func(p string) string {
+		return mustRun(t, Spec{Repo: r.Root, Profile: Read, Sub: "ls-files", Paths: []string{p}}).Stdout
+	}
 	r.CommitFile("-p", "dash\n", "a file called -p")
 	r.CommitFile("*", "star\n", "a file called *")
 	for _, p := range []string{"-p", "*"} {
@@ -402,8 +413,9 @@ func TestTheDetailOfAFailureHasNoControlCharacter(t *testing.T) {
 
 // A hook that leaves a child holding the output pipes would hold Run for as long as the
 // child lives; WaitDelay lets go of them after two seconds. (Ending the child is the
-// process-control story's.)
+// process-control story's, and a child left after a normal exit is not stopped.)
 func TestAGrandchildHoldingThePipesDoesNotHoldRun(t *testing.T) {
+	skip.OnWindows(t, "the hook is a POSIX shell script")
 	useGlobalConfig(t, "[user]\n\tname = DevDesk Test\n\temail = devdesk-test@example.invalid\n")
 	r := newRepo(t)
 	r.WriteHook("pre-commit", "#!/bin/sh\nsleep 6 &\nexit 0\n")

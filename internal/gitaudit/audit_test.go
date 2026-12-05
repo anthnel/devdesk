@@ -426,7 +426,7 @@ func TestAHostileSubsectionNeverReachesTheVerdict(t *testing.T) {
 
 func TestAnUnreadableConfigurationRefuses(t *testing.T) {
 	t.Run("not a repository", func(t *testing.T) {
-		_, err := Audit(context.Background(), t.TempDir())
+		_, err := Audit(context.Background(), gitrepo.NotARepository(t))
 		if !errors.Is(err, gitexec.ErrWrongRepository) {
 			t.Fatalf("err = %v", err)
 		}

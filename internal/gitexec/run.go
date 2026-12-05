@@ -6,7 +6,8 @@
 // Network and Commit; docs/architecture/git-graph.md lists what each switches off and
 // what it leaves.
 //
-// The package is a leaf: it imports nothing of DevDesk but the log redaction.
+// The package is a leaf: it imports nothing of DevDesk but the log redaction and the
+// run-time guard of the tests (rootguard, itself a leaf).
 package gitexec
 
 import (
@@ -19,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/anthnel/devdesk/internal/gitexec/rootguard"
 	"github.com/anthnel/devdesk/internal/logredact"
 )
 
@@ -37,6 +39,9 @@ func run(ctx context.Context, s Spec) (Result, error) {
 	if err := s.validate(); err != nil {
 		return Result{}, err
 	}
+	// In a test binary, a repository the harness did not make panics here, before any process
+	// starts (GX-2); outside one this is a no-op.
+	rootguard.Check(s.Repo)
 	timeout := s.Timeout
 	if timeout == 0 {
 		timeout = DefaultTimeout(s.Profile)
@@ -80,6 +85,8 @@ func run(ctx context.Context, s Spec) (Result, error) {
 	switch {
 	case errors.Is(err, ErrOutputTooLarge):
 		return res, err
+	case errors.Is(err, errPipesHeld) && ctx.Err() == nil:
+		res.PipesHeld = true
 	case ctx.Err() != nil:
 		return res, deadline(ctx, ctx.Err())
 	case err != nil:
@@ -117,13 +124,26 @@ func readConfig(ctx context.Context, repo string, env []string) ([]configEntry, 
 	return parseConfigList(out)
 }
 
+// gitCommand builds the command that starts git. It is the one place the program is named,
+// and the seam of the tests of the process control, which start a helper process of their
+// own in its place; a test never changes it to run another program on a repository.
+var gitCommand = func(ctx context.Context, args ...string) *exec.Cmd {
+	return exec.CommandContext(ctx, "git", args...) //nolint:gosec // a constant program; the argv is built by buildArgv
+}
+
+// errPipesHeld is returned by execute for a command that exited with success while a
+// descendant kept its output open past waitDelay: what was read is what git and the
+// descendant had written by then.
+var errPipesHeld = errors.New("gitexec: a descendant of the command kept its output open")
+
 // execute starts git with the arguments and returns its output. A command that exits
 // with a failure returns its code and a non-nil error; one that wrote more than maxOut is
-// stopped and returns ErrOutputTooLarge.
+// stopped and returns ErrOutputTooLarge. git runs in a process group of its own, with no
+// terminal, and the end of ctx stops the whole group (process.go and its files).
 func execute(ctx context.Context, dir string, env []string, stdin io.Reader, maxOut int64, args ...string) (stdout, stderr string, code int, err error) {
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	cmd := exec.CommandContext(runCtx, "git", args...)
+	cmd := gitCommand(runCtx, args...)
 	cmd.Dir = dir
 	cmd.Env = env
 	cmd.Stdin = stdin
@@ -131,10 +151,26 @@ func execute(ctx context.Context, dir string, env []string, stdin io.Reader, max
 	out := &capWriter{max: maxOut, stop: cancel}
 	errw := &capWriter{max: maxStderr, truncate: true}
 	cmd.Stdout, cmd.Stderr = out, errw
-	err = cmd.Run()
+	group, err := startCommand(cmd)
+	if err != nil {
+		if cmd.Process != nil {
+			// Started and never placed in its group (Windows: it is still suspended and ran
+			// nothing): the context ends it and it is waited for, so none is left behind.
+			cancel()
+			_ = cmd.Wait()
+		}
+		return "", "", -1, err
+	}
+	stop := context.AfterFunc(runCtx, group.interrupt)
+	err = cmd.Wait()
+	stop()
+	group.release()
 	stdout, stderr = out.buf.String(), errw.buf.String()
 	if out.exceeded {
 		return stdout, stderr, -1, ErrOutputTooLarge
+	}
+	if errors.Is(err, exec.ErrWaitDelay) {
+		return stdout, stderr, 0, errPipesHeld
 	}
 	if err != nil {
 		code = -1

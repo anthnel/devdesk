@@ -134,17 +134,14 @@ Every repository a factory or `Clone` creates has its root registered until the 
 (`gitrepo.Allowed(path)`, `gitrepo.Roots()`). A path is allowed when, once its links are
 resolved (its nearest existing parent is, for a path that does not exist yet), it is a registered
 root or below one; a relative path never is. This is the whole of what the harness provides for the
-guard that makes a test fail when it starts git on a repository the harness did not create (the
-DevDesk repository included): the guard itself belongs to the single git executor, which does not
-exist yet.
+guard that makes a test fail when it starts git on a repository the harness did not create (the DevDesk
+repository included): the guard itself belongs to the single git executor ("Guards", below).
 
-The hook point is `gitrepo.Registrar` (`Allow(root)`, `Forget(root)`) installed with
-`gitrepo.SetRegistrar`, which returns the function that restores the previous one. The executor is
-production code and cannot import `gitrepo`, so the guard has two ways in, to be chosen when it is
-written: a `_test.go` file (a `TestMain`) installs a `Registrar` that feeds the executor's own list
-of allowed roots, or `gitrepo` calls a test-only setter of the executor from its `init`
-(the way `fakecli.AllowFakeCLIDir` feeds `engineguard`). A repository is forgotten by the
-`Registrar` that was told of it, whatever was installed since.
+The harness feeds it from an `init`: `rootguard.SetSource(Allowed)`, a leaf package both sides import
+because neither can import the other (see "Guards"). `gitrepo.Registrar` (`Allow(root)`, `Forget(root)`,
+installed with `gitrepo.SetRegistrar`, which returns the function that restores the previous one) stays
+for a test that wants to watch the roots come and go; the execution guard does not use it. A repository is
+forgotten by the `Registrar` that was told of it, whatever was installed since.
 
 ### Limits
 
@@ -157,7 +154,7 @@ of allowed roots, or `gitrepo` calls a test-only setter of the executor from its
   (`pty_linux.go`), so it is skipped on macOS with the reason. A `Run` has no terminal, so the
   executor's `GIT_PAGER=cat` cannot be shown by a sentinel, only by its environment.
 - The harness starts git itself (`exec.CommandContext("git", ...)`), so the static guard of the
-  single git executor must list `internal/testutil/gitrepo` among its exceptions.
+  single git executor lists `internal/testutil/gitrepo` among its exceptions ("Guards").
 - `Allowed` hands the path to the file system as written, without cleaning it first, so a `..`
   after a link is followed through the link's target. A path it cannot judge is refused: a link
   that cannot be resolved (dangling, or in a loop) at any level, and a `..` after a component that
@@ -472,9 +469,10 @@ the budget are in `docs/measurements/2026-12-05-git-graph-layout.md`.
 ## Executor
 
 `internal/gitexec` is the one place DevDesk starts git (DEVDESK-897, D212). It is a leaf: its only
-import of DevDesk is `internal/logredact`. The audit of the local configuration (`internal/gitaudit`,
-below) is its first caller; the migration of `internal/git`, the guards that make it the only way and
-the process control are later stories, and this section says what it does today.
+imports of DevDesk are `internal/logredact` and `internal/gitexec/rootguard` (itself a leaf). The audit of
+the local configuration (`internal/gitaudit`, below) is its first caller; the migration of `internal/git` is a
+later story. The guards that make it the only way and the control of the processes it starts are the sections
+"Guards" and "Process control", and this section says what the executor does today.
 
 ```go
 res, err := gitexec.Run(ctx, gitexec.Spec{
@@ -639,19 +637,19 @@ Not covered, and why:
   is given, and `check-ref-format` refuses it on the git measured: `check-ref-format` is therefore not
   on the list of `Read` until its form is measured on 2.32 (GG-4), and a reader of `rev-parse` uses
   `--verify`.
-- **The children of a hook.** A hook (`Commit`) or an ssh a timeout leaves behind is not killed before
-  the process control exists (GX-3).
+- **The children of a hook** are stopped when the context ends or the timeout runs out, and are not when
+  git ended by itself ("Process control").
 - **Windows.** `GOOS=windows go vet` only. The traps are skipped there (above); the executor itself
-  builds, and what the shell of Git for Windows does with each vector is not measured.
+  builds, the job object and `CREATE_NO_WINDOW` were never run on a Windows machine ("Process control"),
+  and what the shell of Git for Windows does with each vector is not measured.
 
 ### Limits of a run
 
 `MaxOut` (16 MiB by default) stops the command that writes more, with `ErrOutputTooLarge`; the standard
 error keeps its first 64 KiB. `Timeout` (or the profile's default) bounds the whole `Run`, checks
 included, and ends in `ErrTimeout` (which is also `context.DeadlineExceeded`); a cancelled context
-returns its own error. `exec.CommandContext` ends `git` and not its children: a hook or an ssh a
-timeout leaves behind is the process-control story's, and `WaitDelay` (2 s) only stops a grandchild that
-keeps the pipes from holding `Run`. The standard error of a failure has the credentials of every URL
+returns its own error. The end of the context ends the whole process group, not `git` alone, and
+`WaitDelay` (2 s) keeps a grandchild that holds the pipes from holding `Run` ("Process control"). The standard error of a failure has the credentials of every URL
 masked (`logredact`), in `Result.Stderr` and in the `ExitError`, and the secrets of the URLs the caller
 gave in `Revs` are masked wherever git echoes them, as written and percent-decoded
 (`unable to look up user:p%40ss@host`). The empty hooks directory is judged at each use (`Lstat`: a
@@ -794,3 +792,147 @@ holding each (`merge.<name>.driver  3`): that list is what completes the safe ta
 sections the user's tools wrote. The 20 repositories are the user's to choose and run; nothing was
 measured on them here.
 
+## Guards
+
+Three guards keep git behind the executor. They are the family of G2, G3, G6 and G9 (a static test that
+reads every non-test `.go` file of the module with `go/parser`, a register of exceptions keyed by file and
+function with the exact count and a reason, a detector that must still see its own synthetic sources) and of
+`engineguard.Check` and `ports` (a run-time check in a test binary that panics with a named identifier).
+
+### The static guard (`TestGitExecGuard*`, `internal/engineguard/git_launch_guard_test.go`)
+
+It fails, with file, line and function, on a place outside `internal/gitexec` that starts git or looks it up.
+A site is, once constants are folded (file-level constants and variables, the local ones of the declaration,
+concatenations, a path whose last element is `git` or `git.exe`, any case):
+
+| kind | what |
+|---|---|
+| `named` | `exec.Command` or `exec.CommandContext` of git |
+| `variable` | the same of a variable, field or call named after git (`gitPath`, `cfg.GitBinary`, `pathToGit`): the binary a `LookPath("git")` found, started later |
+| `lookup` | a call named `LookPath` given git |
+| `field` | a composite literal key naming a program (`Name`, `Binary`, `Bin`, `Path`, `Cmd`, `Command`, `Program`, `Exe`, `Executable`, `Tool`) whose value is git: `toolCmd{Name: "git"}` |
+| `literal` | any other call given the string `git` or `git.exe` (lower case) as an argument: `locateBinary("", "git")` |
+
+`internal/gitexec` (every directory below it) is exempt as a whole; the guard requires that `run.go` still
+carries a site. The exceptions, `gitExceptions`, each with `Sites` exact and a reason, are:
+
+| file | function | |
+|---|---|---|
+| `internal/credentials/git_exec.go` | `gitCommand` | permanent: git from an empty directory made for the call, with `GIT_CEILING_DIRECTORIES`, so it finds no repository at all (DEVDESK-745) |
+| `internal/nexusbench/secrets.go` | package level | permanent: `git check-ignore -q` on a secret file of the bench, a development tool |
+| `internal/scan/kubeconform_render.go` | `resolveRenderScope` | permanent: which repository holds the directory a scan targets, to size a container mount. It runs `rev-parse` and `config` through the scanners' runner **without the profiles of gitexec**: none runs a program of the repository, and `gitEnviron` drops `GIT_DIR`, `GIT_WORK_TREE` and `GIT_CONFIG*`, but it is not the hardened path |
+| `internal/scan/toolbox.go` | `Detect` | permanent for now: the one detection of the binary and its version (`Report.GitVersion`), which the configuration screen shows and the git view reads (GG-7 reads it, it does not write another). `git --version` opens no repository, so the executor's hardening has nothing to act on; it runs with DevDesk's own environment and is bounded by a 5 s timeout (`versionTimeout`, which every version probe of `Detect` shares) |
+| `internal/testutil/gitrepo/repo.go`, `version.go` | `(*world).runWith`, package level | permanent: the harness makes the repositories and asks `git --version` once |
+| `internal/git/sync.go`, `ops.go` | `runGit`, `Clone` | **temporary**: GX-5 (DEVDESK-906) migrates `internal/git` and deletes both entries |
+
+The first three of the table are the three the story declared; the harness, the detection and `internal/git`
+are named here because the code starts git there today. A fourth permanent site is a decision: the test that
+lists the permanent files fails. `internal/gitaudit` needs no exception: it imports only gitexec and starts nothing itself. The configuration screen (`internal/ui/configuration`) starts nothing: it
+shows `scan.Report.GitVersion`, so there is no site there.
+
+What it does not see (limits, the neighbouring guards say the same of themselves):
+
+- A program name built at run time (a function result, a field, a parameter, a configured path) and a
+  constant defined in another file of the package. A variable is read by its name, not by where it came from,
+  so a binary returned by a helper and kept under another name is a miss; the look-up helper that was given
+  `"git"` is the usual way it is caught.
+- Flow is followed inside one top-level declaration, by name and without scopes.
+- A renamed `os/exec` import is seen; a dot import, a function value (`start := exec.Command`),
+  `syscall.Exec`, `os.StartProcess`, a plugin and cgo are not.
+- An external program is not seen: a shell line (`sh -c "git ..."`), a program that starts another by name (`exec.Command("env", "git", ...)`, `xargs`, `nice`: git is an argument there), a script, a Makefile or mise task, a
+  workflow, a hook, an alias, and every program that itself starts git (an editor, a credential helper, the
+  scanners).
+- A `"git"` passed to a call for another reason (a package name, a URL scheme) is reported like a launch; the
+  way out is an exception with a reason.
+- `_test.go` files are not scanned: a test that starts git on its own is the run-time guard's only when it
+  goes through `Run`. The tests of `internal/git` that run git directly are not covered until GX-5.
+- The exempt directory is exempt as a whole: the guard does not check what the executor does with git.
+
+### The run-time guard (`DEVDESK-GG`, `internal/gitexec/rootguard`)
+
+In a test binary, `gitexec.Run` panics before it starts any process when the directory is not a repository a
+factory of `internal/testutil/gitrepo` made, or lies in one: the DevDesk checkout, a repository of the
+developer, a directory that merely exists. The panic names `DEVDESK-GG` and the path. The check comes after
+the check of the `Spec` (an invalid spec is still `ErrInvalidSpec`) and before the first `git` (the check of
+the repository is one). A test of a command that must fail on a directory that is not a repository uses
+`gitrepo.NotARepository(t)`, an empty directory the harness made and registered; a bare `t.TempDir()` panics.
+A panic, not an error, so a test that expects a failure cannot pass on it.
+
+The registry is the harness's (`gitrepo.Allowed`); the two sides meet in a leaf package because they cannot
+import each other (gitexec is production code, and the tests of gitexec import the harness, which would
+import gitexec back). `rootguard.SetSource` installs the registry (the harness does it from an `init`, so
+importing the harness is enough) and panics outside a test binary; `rootguard.Check` does nothing outside
+one. With no registry installed, a test binary that does not import the harness, every path is refused: the
+guard fails closed. `SetSource` is called only from the harness (`TestGitExecGuardOnlyTheHarnessInstallsTheRegistry` reads every file, tests included, so no `_test.go` can disarm the guard), and `SetSource(nil)` panics with `DEVDESK-GG`. Limits: a test that starts git itself (`exec.Command` in a `_test.go`) is not seen; the
+registry is global and does not combine with `t.Parallel` across tests that swap it; a symbolic link that
+leads out of a root is refused and a path that cannot be judged is refused (the safe direction).
+
+## Process control
+
+GX-3 (DEVDESK-901). `exec.CommandContext` ends `git` and nothing it started, and a process with a terminal can
+write on the screen of the TUI, so every command runs in a group of its own with no terminal and no window,
+and the end of its context ends the group (`internal/gitexec/process*.go`).
+
+| | Unix (Linux, macOS, WSL) | Windows |
+|---|---|---|
+| Start | `Setsid`: a new session, so the command is the leader of a process group of its own and has **no controlling terminal** | `CREATE_SUSPENDED \| CREATE_NO_WINDOW`, placed in a job object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`), then its one thread is resumed |
+| The context ends | `SIGTERM` to the group (git removes its lock files), then up to `termGrace` (2 s) for the group to be empty, then `SIGKILL` to the group | `TerminateJobObject`, at once: no polite signal |
+| The command ends by itself | nothing is signalled: the group may be gone and its number reused | the job is closed, which ends what a hook left behind |
+| Stdin | none (the null device) unless the `Spec` gives one | same |
+
+Run returns `context.Canceled` for a cancelled context and `ErrTimeout` (also `context.DeadlineExceeded`) for
+its own timeout; `Result.Elapsed` is the time Run took, checks included. `WaitDelay` (2 s) bounds the wait for
+the pipes after the command was stopped **and** after it exited with success: a grandchild that keeps them open
+returns Run with `Result.PipesHeld` set and the output read so far, and the command is a success (a commit whose
+hook backgrounds a process did commit). The process itself is not stopped at that point.
+
+**Timeouts per profile** (`DefaultTimeout`, a `Spec.Timeout` overrides): `Read` 30 s, `WriteLocal` 1 min,
+`Network` 5 min, `Commit` none. They are the starting values of the executor, confirmed here and kept:
+
+- `Read`, 30 s: a read of a repository that is not on a slow share takes a fraction of a second and the view
+  shows its own load; the value is a ceiling for a pathological history or a network file system, not a
+  budget. The measures of the graph (GG-2b) set the per-read values that need more.
+- `WriteLocal`, 1 min: bounded by the disk, no network.
+- `Network`, 5 min: a large fetch or push on a slow link; a stalled transfer does not wait that long, since
+  `http.lowSpeedTime=60` ends it after a minute without data and ssh runs with `BatchMode`.
+- `Commit`, none: its hooks are the user's own (a test suite, a linter) and an automatic stop would leave a
+  half-run hook. The caller cancels the context (esc), and `WarnAfter(Commit)` is one minute, the threshold the
+  view reads to say it is still working; Run never acts on it.
+
+**The signal guard.** G6 (`TestNoProcessIsKilledByHand`, `internal/engineguard/kill_guard_test.go`) was
+extended, not duplicated (decision D213): `internal/gitexec` is a Required scope, and the places that may
+signal or place a process are named: `confine` and `signalGroup` of `process_unix.go` (the `Setsid` and `Cancel`
+of a command, and the one `syscall.Kill`), `startInJob` and `closeJob` of `process_windows.go` (a second home of
+the job object, `jobHomes`: each home has exactly one `TerminateJobObject`, in `closeJob`). Nothing else in the
+package may call `Kill` or `Signal`, assign a `Cancel` or a `SysProcAttr`, or start a command without a context.
+At run time `signalGroup` refuses what is not the group of a command this package started (pid 1 and below,
+which would be `kill(-1)`, DevDesk, its own group): an error in production, a panic naming `DEVDESK-GG` in a test
+binary. The test seam is `gitCommand` (a helper process, the test binary started by its path, in place of git),
+never a script and never a copy of the binary (F2).
+
+Limits, written down:
+
+- A process a hook starts that leaves the session (`setsid` in the hook, a daemon, `git gc --auto`, which
+  detaches) is not in the group and is not stopped. `gc.auto=0` and `maintenance.auto=false` are set by every
+  profile; a hook that daemonises on purpose is the user's.
+- On Unix the group is signalled by its number, from the cancellation of the command, while it is waited for. The
+  kernel does not give a number to a new process while a group of that number has a member, so the number stays
+  the command's own until the group is empty; the window that is not closed is the one after it: the poll that
+  asks whether the group is empty runs every 10 ms, and a number reused by an unrelated process that became a
+  group leader between two polls would be signalled (`SIGKILL` only after the whole grace has run with the group
+  still non-empty, so it takes a group that outlived its leader and then a reuse inside the grace). Nothing is
+  signalled after the command was waited for.
+- `SIGKILL` of git (after the grace, or on Windows at once) can leave `.git/index.lock` or another lock file; the
+  next write says so. Nothing removes a lock file.
+- Windows: `TerminateJobObject` gives git no chance to clean up, and the whole of `process_windows.go` and its
+  test were cross-compiled (`GOOS=windows go vet`) and never executed on a Windows machine. The first run is the
+  job `Test (Windows)` of the git graph work; `process_windows_test.go` checks `CREATE_NO_WINDOW` and that
+  terminating the job ends the command. `internal/gitexec` is in the packages of `mise run test-windows`, so the job runs it.
+- macOS: `Setsid` and the group signal are the same calls, but nothing was run there; the pseudo-terminal test
+  (`process_tty_linux_test.go`) is Linux only.
+- The pseudo-terminal test needs a process with a controlling terminal, which the test binary gets as a supervisor
+  (`Setsid` + `Setctty` on a pty slave); where the pty cannot be made the test skips, and where the control
+  (the same child run with no process control) cannot open the terminal it skips too: a test that passed without
+  being able to fail would prove nothing.
+- Stdin is closed to a hook (the null device), so a hook that reads it sees an end of file; an ssh or an askpass
+  that needs a terminal fails with its own message, which GG-21 reads.

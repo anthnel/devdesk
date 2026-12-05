@@ -83,6 +83,10 @@ type Result struct {
 	ExitCode int
 	// Elapsed is the time Run took, the checks of the repository included.
 	Elapsed time.Duration
+	// PipesHeld is true when git exited with success but a process it started (a hook, an
+	// ssh) kept the output open past a short delay: Stdout and Stderr hold what had been
+	// written by then and may be cut. The process is not stopped.
+	PipesHeld bool
 }
 
 var (

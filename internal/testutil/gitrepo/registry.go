@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/anthnel/devdesk/internal/gitexec/rootguard"
 )
 
 // Registrar is the hook a runtime guard plugs into. The harness tells it the
@@ -33,6 +35,13 @@ var separators = func() string {
 	}
 	return "/\\"
 }()
+
+// init hands the registry to the run-time guard of the single git executor
+// (internal/gitexec/rootguard): in a test binary that imports this package, gitexec.Run
+// refuses, with a panic naming DEVDESK-GG, a repository no factory below created. The two
+// meet in a leaf package because gitexec cannot import the harness and the harness cannot
+// import gitexec (its own tests import the harness).
+func init() { rootguard.SetSource(Allowed) }
 
 var registry struct {
 	mu        sync.Mutex

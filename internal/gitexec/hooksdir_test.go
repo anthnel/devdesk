@@ -3,8 +3,9 @@ package gitexec
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
+
+	"github.com/anthnel/devdesk/internal/testutil/skip"
 )
 
 func TestTheEmptyHooksDirectoryIsARealEmptyDirectory(t *testing.T) {
@@ -51,9 +52,7 @@ func TestTheEmptyHooksDirectoryIsMadeAgainWhenItIsNotEmpty(t *testing.T) {
 // A directory that was replaced by a link (to a directory that holds hooks, or that
 // someone else can write in) or that lost its privacy is not used again.
 func TestTheEmptyHooksDirectoryIsNotReusedAfterBeingReplacedOrOpened(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the mode bits and the links of the unix judgement")
-	}
+	skip.OnWindows(t, "the mode bits and the links of the unix judgement")
 	first, _ := emptyHooksDir()
 	other := t.TempDir() // empty, a normal directory: only the link makes it unfit
 	if err := os.Remove(first); err != nil {

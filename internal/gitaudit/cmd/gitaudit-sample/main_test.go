@@ -31,7 +31,7 @@ func TestTheReportHoldsCountsAndNothingElse(t *testing.T) {
 	refused := gitrepo.New(t)
 	refused.SetConfig("core.sshCommand", "SECRETVALUE")
 	refused.SetConfig("merge.SECRETNAME.driver", "SECRETVALUE")
-	notARepo := t.TempDir()
+	notARepo := gitrepo.NotARepository(t)
 
 	out, errText, code := sample(t, clean.Root, unknown.Root, refused.Root, notARepo)
 	if code != 0 || errText != "" {
@@ -94,7 +94,7 @@ func TestUsageAndFolderErrorsPrintNoPath(t *testing.T) {
 	if _, _, code := sample(t); code != 2 {
 		t.Errorf("no argument: code %d", code)
 	}
-	missing := filepath.Join(t.TempDir(), "SECRETDIR", "gone")
+	missing := filepath.Join(gitrepo.NotARepository(t), "SECRETDIR", "gone")
 	_, errText, code := sample(t, "-scan", missing)
 	if code != 2 || strings.Contains(errText, "SECRETDIR") {
 		t.Errorf("code %d, stderr %q", code, errText)
