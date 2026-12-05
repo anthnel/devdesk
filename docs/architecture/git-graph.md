@@ -1406,6 +1406,13 @@ only, git 2.32.7 built with libcurl) failed on seven things, and the run of the 
 
 The `ls-remote` rows and the credential tests pass once libcurl is there. The native Windows failure of `internal/gitaudit` `TestIncludes` seen in the first runs was a test defect (a hand-written `C:\U...` path in a git config file, whose `\` opens an escape), fixed by #645, not a defect of the repository-top check; the Windows job is green for `gitexec` and `gitaudit`.
 
+The two matrix rows that read the signature status of a commit (`%G?`, with `gpg.program` and `gpg.ssh.program`) had
+**never run**, on any git: the `%` and `?` of their names ended in the name of the temporary directory, which the
+sentinel refuses (a character a shell reads differently), so they skipped everywhere. They are renamed and run, and the
+neutralisation they claim holds. The job now ends with no failure and 16 skips, which the log names: the gpg.ssh.program
+vector (5), `%(signature)`, `-z`, the forged resolution, the two worktree reads, the partial clone (no
+`GIT_NO_LAZY_FETCH` before 2.44, the read refuses) and the helper process of the tests.
+
 Limits found there, written down and not fixed:
 
 - **A history read on git 2.32.7 can be shorter, silently.** With a branch whose object is missing, `git log --branches`

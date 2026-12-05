@@ -194,12 +194,12 @@ func rows() []row {
 			spec: diffs("diff")},
 		// What a signature format reads runs the program of the format: it is switched off,
 		// so the answer is "no signature".
-		{name: "read/gpg.program/%G?", vector: gitrepo.GPGProgram, profile: Read, spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
+		{name: "read/gpg.program/signature status format", vector: gitrepo.GPGProgram, profile: Read, spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
 			s := at(r, Read, "log", "-1", "--format=%G?")
 			s.Revs = []string{"trap-signed"}
 			return s
 		}},
-		{name: "read/gpg.ssh.program/%G?", vector: gitrepo.GPGSSHProgram, profile: Read, spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
+		{name: "read/gpg.ssh.program/signature status format", vector: gitrepo.GPGSSHProgram, profile: Read, spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
 			s := at(r, Read, "log", "-1", "--format=%G?")
 			s.Revs = []string{"trap-signed"}
 			return s
