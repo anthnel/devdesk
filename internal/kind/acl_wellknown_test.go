@@ -82,7 +82,7 @@ func TestWellKnownSIDsAndMasks(t *testing.T) {
 
 // The trust of a user: Owners and Trusted do not depend on the token (an elevated token's
 // default owner is Administrators, a non-elevated one's is the user, and the same file must be
-// judged the same way), SYSTEM is never an owner, TrustedInstaller is a parent's owner only.
+// judged the same way), SYSTEM owns the profile and the parents only, TrustedInstaller the parents only.
 func TestNewTrust(t *testing.T) {
 	tr := newTrust(testUser)
 	if tr.User != testUser {
@@ -95,6 +95,7 @@ func TestNewTrust(t *testing.T) {
 	}{
 		{"Owners", tr.Owners, []sid{testUser, sidAdministrators}},
 		{"Trusted", tr.Trusted, []sid{testUser, sidSystem, sidAdministrators}},
+		{"HomeOwners", tr.HomeOwners, []sid{testUser, sidAdministrators, sidSystem}},
 		{"Ancestors", tr.Ancestors, []sid{testUser, sidSystem, sidAdministrators, sidTrustedInstaller}},
 	} {
 		got := slices.Clone([]sid(tc.set))
