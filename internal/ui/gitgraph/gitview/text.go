@@ -3,7 +3,7 @@ package gitview
 import (
 	"strings"
 
-	"github.com/mattn/go-runewidth"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/anthnel/devdesk/internal/gitversion"
 	"github.com/anthnel/devdesk/internal/ui/theme"
@@ -18,7 +18,7 @@ func cutCells(s string, width int) string {
 	if width <= 0 {
 		return ""
 	}
-	return runewidth.Truncate(s, width, "…")
+	return ansi.Truncate(s, width, "…")
 }
 
 // versionOrZero is the version read, or the zero version when it could not be: gitread counts a

@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
-	"github.com/mattn/go-runewidth"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/anthnel/devdesk/internal/gitread"
 	"github.com/anthnel/devdesk/internal/ui/components"
@@ -83,7 +83,7 @@ func (d decorator) names(hash string) []string {
 
 // refsLabel joins the names with commas in at most budget cells. When they do not all fit, the
 // last ones are replaced by ` +N`, N being how many are left out; the first name is always
-// there, cut with an ellipsis if it alone is too wide. Widths are the table's (runewidth), so a
+// there, cut with an ellipsis if it alone is too wide. Widths are the table's (x/ansi, by grapheme), so a
 // name in a wide script is counted as the terminal draws it.
 func refsLabel(names []string, budget int) string {
 	if len(names) == 0 {
@@ -91,12 +91,12 @@ func refsLabel(names []string, budget int) string {
 	}
 	for k := len(names); k >= 1; k-- {
 		s := strings.Join(names[:k], ", ") + moreSuffix(len(names)-k)
-		if runewidth.StringWidth(s) <= budget {
+		if ansi.StringWidth(s) <= budget {
 			return s
 		}
 	}
 	suffix := moreSuffix(len(names) - 1)
-	return cutCells(names[0], budget-runewidth.StringWidth(suffix)) + suffix
+	return cutCells(names[0], budget-ansi.StringWidth(suffix)) + suffix
 }
 
 func moreSuffix(n int) string {

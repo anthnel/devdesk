@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
-	"github.com/mattn/go-runewidth"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -75,7 +74,7 @@ func TestACommitShowsItsBranchesItsTagsAndHead(t *testing.T) {
 		t.Errorf("the checked out branch is said twice or not at all: %q", row.refNames)
 	}
 	// every name is short enough, and the cell says how many it left out
-	if w := runewidth.StringWidth(row.refs); w > maxRefsCells {
+	if w := ansi.StringWidth(row.refs); w > maxRefsCells {
 		t.Errorf("the cell is %d cells wide, the cap is %d", w, maxRefsCells)
 	}
 	if !strings.Contains(row.refs, " +") {
@@ -145,12 +144,39 @@ func TestADetachedHeadIsLabelledAndNoBranchTakesIt(t *testing.T) {
 	}
 }
 
-func TestAnUnbornBranchLabelsNoCommitWithHead(t *testing.T) {
-	m := opened(t, gitrepo.Unborn(t).Root)
-	for _, row := range m.graph.Items() {
-		if strings.Contains(row.refs, "HEAD") {
-			t.Errorf("an unborn HEAD labels %q", row.refs)
+func TestAnUnbornHeadLabelsNoCommit(t *testing.T) {
+	h := strings.Repeat("a", 40)
+	d := decorator{
+		byCommit:   map[string][]gitread.Ref{h: {{Kind: gitread.RefBranch, Name: "other", Commit: h}}},
+		headBranch: "main", // unborn: a branch name and no commit
+	}
+	for _, hash := range []string{"", h} {
+		for _, n := range d.names(hash) {
+			if strings.Contains(n, "HEAD") {
+				t.Errorf("an unborn HEAD labels commit %q with %q", hash, n)
+			}
 		}
+	}
+	if got := d.names(h); len(got) != 1 || got[0] != "other" {
+		t.Errorf("names = %q", got)
+	}
+}
+
+// A symbolic reference is an alias of a name that is listed itself: it is not a name of the commit.
+func TestASymbolicReferenceIsNotANameOfTheCommit(t *testing.T) {
+	h := strings.Repeat("a", 40)
+	refs := gitread.RefList{Remotes: []gitread.Ref{
+		{Kind: gitread.RefRemote, Name: "origin/HEAD", Full: "refs/remotes/origin/HEAD", Symbolic: "refs/remotes/origin/main", Commit: h},
+		{Kind: gitread.RefRemote, Name: "origin/main", Full: "refs/remotes/origin/main", Commit: h},
+	}}
+	isolate(t)
+	m := sized(New("/repo"))
+	m, _ = feed(t, m, enteredMsg{})
+	m, _ = feed(t, m, CommitsReadMsg{gen: m.gen, Page: gitread.CommitPage{Commits: []gitread.Commit{{Hash: h, Subject: "s"}}}})
+	m, _ = feed(t, m, RefsReadMsg{gen: m.gen, Refs: refs})
+	row := m.graph.Items()[0]
+	if row.refs != "origin/main" || strings.Contains(row.refNames, "origin/HEAD") {
+		t.Errorf("the commit shows %q (names %q), want origin/main alone", row.refs, row.refNames)
 	}
 }
 
@@ -169,8 +195,8 @@ func TestEveryKindOfRepositoryListsItsCommitsWithoutFailing(t *testing.T) {
 				t.Error("no commit listed")
 			}
 			for _, row := range m.graph.Items() {
-				if len(row.refs) > 0 && runewidth.StringWidth(row.refs) > maxRefsCells {
-					t.Errorf("a cell of %d cells", runewidth.StringWidth(row.refs))
+				if len(row.refs) > 0 && ansi.StringWidth(row.refs) > maxRefsCells {
+					t.Errorf("a cell of %d cells", ansi.StringWidth(row.refs))
 				}
 			}
 		})
@@ -287,6 +313,7 @@ func TestRefsLabel(t *testing.T) {
 		{"the first alone is cut", []string{"feature/" + strings.Repeat("x", 60), "main"}, 20, "feature/xxxxxxxx… +1"},
 		{"the first alone is cut and nothing follows", []string{strings.Repeat("y", 60)}, 10, "yyyyyyyyy…"},
 		{"wide characters count two cells", []string{"ブランチ", "ブランチ2"}, 20, "ブランチ, ブランチ2"},
+		{"an emoji with a variation selector is two cells", []string{"feature/❤️❤️❤️❤️❤️❤️", "main"}, 20, "feature/❤️❤️❤️❤️… +1"},
 		{"wide characters are cut by cells", []string{"ブランチ", "ブランチ2"}, 15, "ブランチ +1"},
 	}
 	for _, c := range cases {
@@ -295,7 +322,7 @@ func TestRefsLabel(t *testing.T) {
 			if got != c.want {
 				t.Errorf("refsLabel = %q, want %q", got, c.want)
 			}
-			if w := runewidth.StringWidth(got); w > c.budget {
+			if w := ansi.StringWidth(got); w > c.budget {
 				t.Errorf("%d cells wide for a budget of %d", w, c.budget)
 			}
 		})
@@ -331,8 +358,8 @@ func TestASubjectIsMadeDrawableAndCut(t *testing.T) {
 			t.Errorf("%q reached the frame", bad)
 		}
 	}
-	if got := items[1].subject; !strings.HasSuffix(got, "…") || runewidth.StringWidth(got) != maxSubjectCells {
-		t.Errorf("a subject of 201 characters is %q (%d cells)", got[len(got)-8:], runewidth.StringWidth(got))
+	if got := items[1].subject; !strings.HasSuffix(got, "…") || ansi.StringWidth(got) != maxSubjectCells {
+		t.Errorf("a subject of 201 characters is %q (%d cells)", got[len(got)-8:], ansi.StringWidth(got))
 	}
 	if got := items[2].subject; strings.HasSuffix(got, "…") || got != strings.Repeat("é", 200) {
 		t.Error("a subject of exactly 200 characters was cut")
@@ -555,7 +582,7 @@ func TestNamesThatAreNotASCIIKeepTheColumnsWide(t *testing.T) {
 		refs := gitread.RefList{
 			Branches: []gitread.Ref{{Kind: gitread.RefBranch, Name: "ブランチ/機能", Commit: h('a'), Current: true}},
 			Remotes:  []gitread.Ref{{Kind: gitread.RefRemote, Name: "origin/ブランチ/機能", Commit: h('a')}},
-			Tags:     []gitread.Ref{{Kind: gitread.RefTag, Name: "版本-1.0-ça", Commit: h('b')}},
+			Tags:     []gitread.Ref{{Kind: gitread.RefTag, Name: "版本-1.0-ça", Commit: h('b')}, {Kind: gitread.RefTag, Name: "feature/❤️❤️❤️❤️❤️❤️❤️❤️", Commit: h('c')}},
 		}
 		m, _ = feed(t, m, CommitsReadMsg{gen: m.gen, Page: page})
 		m, _ = feed(t, m, RefsReadMsg{gen: m.gen, Refs: refs})
@@ -574,8 +601,8 @@ func TestNamesThatAreNotASCIIKeepTheColumnsWide(t *testing.T) {
 		if bare := testutil.BareCells(frame); len(bare) != 0 {
 			t.Errorf("width %d: %d bare cells", width, len(bare))
 		}
-		if got := m.graph.Items()[0].refs; runewidth.StringWidth(got) > maxRefsCells {
-			t.Errorf("a cell of %d cells for a cap of %d: %q", runewidth.StringWidth(got), maxRefsCells, got)
+		if got := m.graph.Items()[0].refs; ansi.StringWidth(got) > maxRefsCells {
+			t.Errorf("a cell of %d cells for a cap of %d: %q", ansi.StringWidth(got), maxRefsCells, got)
 		}
 	}
 }
