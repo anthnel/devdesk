@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/anthnel/devdesk/internal/gitexec/rootguard"
-	"github.com/anthnel/devdesk/internal/gitversion"
 )
 
 // ErrNotARepository is returned by Locate for a directory that is in no repository: the
@@ -43,7 +42,7 @@ func Locate(ctx context.Context, dir string) (Location, error) {
 	rootguard.Check(dir)
 	ctx, cancel := context.WithTimeout(ctx, DefaultTimeout(Read))
 	defer cancel()
-	if _, err := checkFloor(ctx, gitversion.Version{}); err != nil {
+	if _, err := checkFloor(ctx); err != nil {
 		return Location{}, err
 	}
 	hooks, err := emptyHooksDir()
@@ -97,7 +96,7 @@ func Init(ctx context.Context, dir string) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, DefaultTimeout(Read))
 	defer cancel()
-	if _, err := checkFloor(ctx, gitversion.Version{}); err != nil {
+	if _, err := checkFloor(ctx); err != nil {
 		return err
 	}
 	hooks, err := emptyHooksDir()

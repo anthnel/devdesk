@@ -20,7 +20,7 @@
 // is the point of a test that proves a defence. Every other method (CommitFile,
 // Clone, Head, Config, the trap helpers, the factories) is a command of the
 // harness's own, and what is guaranteed of it is exactly this: it carries
-// core.fsmonitor=false, an empty core.hooksPath, no signing and no automatic
+// an empty core.fsmonitor, an empty core.hooksPath, no signing and no automatic
 // gc on the command line, which beats the repository's configuration, and it
 // runs only commands that apply no clean or smudge filter (CommitFile commits
 // with plumbing, never `add` or `commit`). Clone reads a repository through
@@ -123,7 +123,7 @@ func newWorld(t testing.TB) *world {
 // null device, which does not exist on Windows), signing and maintenance.
 func (w *world) harness(args ...string) []string {
 	return append([]string{
-		"-c", "core.fsmonitor=false",
+		"-c", "core.fsmonitor=", // empty: "false" is a hook program before git 2.36
 		"-c", "core.hooksPath=" + w.noHooks,
 		"-c", "commit.gpgsign=false",
 		"-c", "tag.gpgsign=false",

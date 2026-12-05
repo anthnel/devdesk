@@ -173,7 +173,8 @@ func TestWhatASpecNeedsIsTheNewestOfItsForms(t *testing.T) {
 // The check is on the form a caller wrote, so the error says which: and it names no value.
 func TestTheRefusedFormIsNamedByTheCodeAndNeverByARepository(t *testing.T) {
 	r := newRepo(t)
-	s := Spec{Repo: r.Root, Profile: Read, Sub: "worktree list", Opts: []string{"-z"}, Git: v(2, 35, 0)}
+	recordGit(t, saying(t, "git version 2.35.0\n"))
+	s := Spec{Repo: r.Root, Profile: Read, Sub: "worktree list", Opts: []string{"-z"}}
 	_, err := Run(t.Context(), s)
 	var unsupported ErrUnsupportedByGit
 	if !errors.As(err, &unsupported) {

@@ -37,12 +37,19 @@ const (
 	modeSuperviseControl  = "supervise-control"
 )
 
+// extraModes are the modes only some platforms have (a process that kills itself with a signal).
+var extraModes = map[string]func(){}
+
 // TestGitexecHelper is not a test: it is the child the tests of this file start in place of git.
 // Without the variable it is skipped, so a plain `go test` runs it for nothing.
 func TestGitexecHelper(t *testing.T) {
 	mode := os.Getenv(helperModeEnv)
 	if mode == "" {
 		t.Skip("the child process of the tests of the process control")
+	}
+	if f := extraModes[mode]; f != nil {
+		f()
+		return
 	}
 	switch mode {
 	case modeSleep:

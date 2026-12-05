@@ -46,8 +46,8 @@ func environment(base []string, p Profile, cfg []kv, sshCmd string) []string {
 		// GIT_PAGER beats core.pager and pager.<command> of the repository
 		"GIT_PAGER=cat",
 		// ext:: and the other remote helpers are not transports of ours, whatever the
-		// repository's protocol.<name>.allow says
-		"GIT_ALLOW_PROTOCOL=file:git:http:https:ssh",
+		// repository's protocol.<name>.allow says; and a read allows no protocol at all
+		"GIT_ALLOW_PROTOCOL="+allowedProtocols(p),
 		// an empty proxy command beats core.gitProxy, which git reads first-value-wins
 		"GIT_PROXY_COMMAND=",
 		"GIT_SSH_COMMAND="+sshCommand(p, sshCmd, inherited),
@@ -68,6 +68,17 @@ func environment(base []string, p Profile, cfg []kv, sshCmd string) []string {
 			fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", i, c.value))
 	}
 	return out
+}
+
+// allowedProtocols is GIT_ALLOW_PROTOCOL of a profile. A read never needs a remote, and a
+// partial clone makes git fetch the object a local command lacks, which GIT_NO_LAZY_FETCH
+// stops only from git 2.44: with no protocol allowed that fetch fails on every git, and the
+// read fails with git's own error instead of downloading. "none" is a name no transport has.
+func allowedProtocols(p Profile) string {
+	if p == Read {
+		return "none"
+	}
+	return "file:git:http:https:ssh"
 }
 
 // sshCommand is the command git runs for an ssh remote. With BatchMode it never asks:

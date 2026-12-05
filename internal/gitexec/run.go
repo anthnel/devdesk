@@ -66,7 +66,7 @@ func run(ctx context.Context, s Spec) (Result, error) {
 
 	// What the command runs on is known before anything of it starts: the settings of every
 	// profile reach a git of 2.32 or later only (version.go).
-	have, err := checkFloor(ctx, s.Git)
+	have, err := checkFloor(ctx)
 	if err != nil {
 		return Result{}, err
 	}
@@ -128,7 +128,7 @@ func finish(ctx context.Context, sub string, res Result, err error) (Result, err
 	case ctx.Err() != nil:
 		return res, deadline(ctx, ctx.Err())
 	case err != nil:
-		return res, &ExitError{Sub: sub, Code: res.ExitCode, Detail: lastLine(res.Stderr)}
+		return res, &ExitError{Sub: sub, Code: res.ExitCode, Detail: lastLine(res.Stderr), Signal: killedBy(err)}
 	}
 	return res, nil
 }
@@ -221,6 +221,21 @@ func executeCmd(runCtx context.Context, cancel context.CancelFunc, cmd *exec.Cmd
 		}
 	}
 	return stdout, stderr, code, err
+}
+
+// killedBy is the signal that ended a command, in the words of the standard library, or "" when
+// none did (the command exited, or could not be started). Go says "signal: broken pipe" for it,
+// and the exit code of such a command is -1.
+func killedBy(err error) string {
+	var ee *exec.ExitError
+	if !errors.As(err, &ee) || ee.ExitCode() != -1 {
+		return ""
+	}
+	sig, _ := strings.CutPrefix(ee.Error(), "signal: ")
+	if sig == ee.Error() {
+		return ""
+	}
+	return sig
 }
 
 // capWriter keeps at most max bytes. Past it, a writer that truncates drops the rest and

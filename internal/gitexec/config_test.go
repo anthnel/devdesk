@@ -47,7 +47,7 @@ func TestParseConfigListReadsScopesKeysAndValues(t *testing.T) {
 // is the list, so dropping one is a test failure of its own.
 func TestEveryProfileSwitchesOffTheCommonVectors(t *testing.T) {
 	common := map[string]string{
-		"core.fsmonitor":            "false",
+		"core.fsmonitor":            "",
 		"core.alternateRefsCommand": "",
 		"log.showSignature":         "false",
 		"merge.verifySignatures":    "false",

@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"io"
 	"time"
-
-	"github.com/anthnel/devdesk/internal/gitversion"
 )
 
 // Profile says what a command is allowed to do and what is switched off around it. Each
@@ -88,11 +86,6 @@ type Spec struct {
 	// TokenOrigin is the origin (or any URL of it: scheme, host and port count, a path does
 	// not) the token was chosen for: the forge's URL. It is required with a Token.
 	TokenOrigin string
-	// Git is the version of git the caller detected. The zero value is "not known": Run then
-	// asks git (`git --version`, once per binary, bounded) and refuses when it cannot read the
-	// answer. Whatever the source, a git older than gitversion.Minimum is refused
-	// (ErrGitTooOld) and so is a form that only a newer git has (ErrUnsupportedByGit).
-	Git gitversion.Version
 }
 
 // Result is what a command did.
@@ -138,9 +131,15 @@ type ExitError struct {
 	Sub    string
 	Code   int
 	Detail string
+	// Signal says, in the words of the standard library ("broken pipe", "terminated"), which
+	// signal ended the command when one did (Code is then -1). It is never a word of git's.
+	Signal string
 }
 
 func (e *ExitError) Error() string {
+	if e.Signal != "" {
+		return fmt.Sprintf("git %s was ended by a signal (%s)", e.Sub, e.Signal)
+	}
 	if e.Detail == "" {
 		return fmt.Sprintf("git %s failed (exit %d)", e.Sub, e.Code)
 	}

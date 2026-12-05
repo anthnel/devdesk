@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -109,24 +110,65 @@ func TestRunRefusesAGitOlderThanTheMinimumBeforeStartingAnything(t *testing.T) {
 	for _, have := range []gitversion.Version{v(2, 31, 1), v(2, 30, 2), v(2, 17, 0), v(1, 9, 9), v(2, 31, 9)} {
 		for _, p := range []Profile{Read, WriteLocal, Network, Commit} {
 			t.Run(have.String()+"/"+p.String(), func(t *testing.T) {
-				calls := recordGit(t, nil)
-				s := Spec{Repo: r.Root, Profile: p, Sub: map[Profile]string{Read: "log", WriteLocal: "add", Network: "ls-remote", Commit: "commit"}[p], Git: have}
+				calls := recordGit(t, saying(t, "git version "+have.String()+"\n"))
+				s := Spec{Repo: r.Root, Profile: p, Sub: map[Profile]string{Read: "log", WriteLocal: "add", Network: "ls-remote", Commit: "commit"}[p]}
 				_, err := Run(t.Context(), s)
 				var tooOld ErrGitTooOld
 				if !errors.As(err, &tooOld) || tooOld.Have != have {
 					t.Fatalf("err = %v, want ErrGitTooOld{%v}", err, have)
 				}
-				if n := calls.started(); n != 0 {
-					t.Errorf("%d processes were started", n)
+				if n := calls.started(); n != 1 {
+					t.Errorf("%d processes were started, want the probe alone", n)
 				}
 			})
 		}
 	}
 }
 
+// What git says about itself is the only source of the version: no field of a Spec carries one,
+// so a caller that is wrong, stale or lying cannot disarm the floor or the dating of the forms
+// (a git of 2.20 on the PATH and a Spec that says 2.45 was a bypass of the first version of this
+// check). A field of the type gitversion.Version on either is what this test refuses.
+func TestNoSpecCarriesAVersionOfGit(t *testing.T) {
+	version := reflect.TypeOf(gitversion.Version{})
+	for _, typ := range []reflect.Type{reflect.TypeOf(Spec{}), reflect.TypeOf(CloneSpec{})} {
+		for i := 0; i < typ.NumField(); i++ {
+			f := typ.Field(i)
+			if f.Type == version || f.Type == reflect.PointerTo(version) || strings.EqualFold(f.Name, "Git") {
+				t.Errorf("%s.%s lets the caller say which git runs: the version is the probe's alone", typ.Name(), f.Name)
+			}
+		}
+	}
+}
+
+// Version is the probe's answer, for the callers that want to show or use it (the availability of
+// the view, gitread.LazyFetchRisk): the same one the executor judges on, asked once per binary.
+func TestVersionIsWhatTheProbeRead(t *testing.T) {
+	calls := recordGit(t, saying(t, "git version 2.39.5 (Apple Git-154)\n"))
+	for range 2 {
+		got, err := Version(t.Context())
+		if err != nil || got != v(2, 39, 5) {
+			t.Fatalf("Version = %v, %v", got, err)
+		}
+	}
+	if n := calls.versionCalls(); n != 1 {
+		t.Errorf("%d probes, want one", n)
+	}
+	recordGit(t, saying(t, "git version banana"))
+	if _, err := Version(t.Context()); !errors.Is(err, ErrGitVersionUnreadable) {
+		t.Errorf("Version of an unreadable answer: %v", err)
+	}
+	// a version below the minimum is still a version: the floor is the executor's to enforce
+	recordGit(t, saying(t, "git version 2.20.0\n"))
+	if got, err := Version(t.Context()); err != nil || got != v(2, 20, 0) {
+		t.Errorf("Version = %v, %v", got, err)
+	}
+}
+
 func TestTheFloorIsTheMinimumOfTheVersionPackageAndTheSentenceIsFixed(t *testing.T) {
 	r := newRepo(t)
-	_, err := Run(t.Context(), Spec{Repo: r.Root, Profile: Read, Sub: "log", Git: v(2, 30, 2)})
+	recordGit(t, saying(t, "git version 2.30.2\n"))
+	_, err := Run(t.Context(), Spec{Repo: r.Root, Profile: Read, Sub: "log"})
 	want := "gitexec: git 2.30.2 is too old: git " + gitversion.Minimum.MajorMinor() + " or later is needed"
 	if err == nil || err.Error() != want {
 		t.Fatalf("err = %v, want %q", err, want)
@@ -134,12 +176,10 @@ func TestTheFloorIsTheMinimumOfTheVersionPackageAndTheSentenceIsFixed(t *testing
 	if strings.Contains(err.Error(), r.Root) {
 		t.Errorf("the refusal names the repository: %v", err)
 	}
-	// the floor is the minimum and not a number of this file: a git of exactly the minimum runs
-	if _, err := Run(t.Context(), Spec{Repo: r.Root, Profile: Read, Sub: "log", Git: gitversion.Minimum, Opts: []string{"-n1"}}); err != nil {
-		var tooOld ErrGitTooOld
-		if errors.As(err, &tooOld) {
-			t.Errorf("the minimum itself is refused: %v", err)
-		}
+	// the floor is the minimum and not a number of this file: a git of exactly the minimum passes it
+	recordGit(t, saying(t, "git version "+gitversion.Minimum.String()+"\n"))
+	if have, err := checkFloor(t.Context()); err != nil || have != gitversion.Minimum {
+		t.Errorf("the minimum itself is refused: %v, %v", have, err)
 	}
 }
 
@@ -148,8 +188,8 @@ func TestTheFloorIsTheMinimumOfTheVersionPackageAndTheSentenceIsFixed(t *testing
 // an abbreviation of another could be read as that one.
 func TestAFormNewerThanTheGitIsRefusedBeforeStarting(t *testing.T) {
 	r := newRepo(t)
-	calls := recordGit(t, nil)
-	s := Spec{Repo: r.Root, Profile: Read, Sub: "worktree list", Opts: []string{"--porcelain", "-z"}, Git: v(2, 34, 1)}
+	calls := recordGit(t, saying(t, "git version 2.34.1\n"))
+	s := Spec{Repo: r.Root, Profile: Read, Sub: "worktree list", Opts: []string{"--porcelain", "-z"}}
 	_, err := Run(t.Context(), s)
 	var unsupported ErrUnsupportedByGit
 	if !errors.As(err, &unsupported) {
@@ -158,8 +198,8 @@ func TestAFormNewerThanTheGitIsRefusedBeforeStarting(t *testing.T) {
 	if unsupported.Needs != v(2, 36, 0) || unsupported.Have != v(2, 34, 1) || unsupported.Form != "worktree list -z" {
 		t.Errorf("error = %+v", unsupported)
 	}
-	if n := calls.started(); n != 0 {
-		t.Errorf("%d processes were started", n)
+	if n := calls.started(); n != 1 {
+		t.Errorf("%d processes were started, want the probe alone", n)
 	}
 	want := "gitexec: worktree list -z needs git 2.36 or later (this git is 2.34.1)"
 	if err.Error() != want {
@@ -171,31 +211,29 @@ func TestAFormNewerThanTheGitIsRefusedBeforeStarting(t *testing.T) {
 }
 
 func TestAFormIsAdmittedFromTheVersionThatHasIt(t *testing.T) {
-	r := newRepo(t)
+	zList := Spec{Profile: Read, Sub: "worktree list", Opts: []string{"--porcelain", "-z"}}
 	for _, have := range []gitversion.Version{v(2, 36, 0), v(2, 36, 1), v(2, 47, 3)} {
-		res, err := Run(t.Context(), Spec{Repo: r.Root, Profile: Read, Sub: "worktree list", Opts: []string{"--porcelain", "-z"}, Git: have})
-		var unsupported ErrUnsupportedByGit
-		if errors.As(err, &unsupported) {
+		if err := zList.judge(have); err != nil {
 			t.Errorf("git %v: refused: %v", have, err)
 		}
-		_ = res
 	}
-	// the plain form is older and runs on the minimum
-	if _, err := Run(t.Context(), Spec{Repo: r.Root, Profile: Read, Sub: "worktree list", Opts: []string{"--porcelain"}, Git: gitversion.Minimum}); err != nil {
+	for _, have := range []gitversion.Version{v(2, 32, 0), v(2, 35, 9)} {
 		var unsupported ErrUnsupportedByGit
-		if errors.As(err, &unsupported) {
-			t.Errorf("the form without -z is refused on the minimum: %v", err)
+		if err := zList.judge(have); !errors.As(err, &unsupported) {
+			t.Errorf("git %v: err = %v, want ErrUnsupportedByGit", have, err)
 		}
 	}
-}
-
-// A Spec that carries the version the caller detected starts no probe.
-func TestASpecThatCarriesItsVersionStartsNoProbe(t *testing.T) {
+	// the plain form is older and runs on the minimum
+	plain := Spec{Profile: Read, Sub: "worktree list", Opts: []string{"--porcelain"}}
+	if err := plain.judge(gitversion.Minimum); err != nil {
+		t.Errorf("the form without -z is refused on the minimum: %v", err)
+	}
+	// and on the real git of the machine, which is what the probe says
 	r := newRepo(t)
-	calls := recordGit(t, nil)
-	mustRun(t, Spec{Repo: r.Root, Profile: Read, Sub: "log", Opts: []string{"-n1"}, Git: v(2, 47, 3)})
-	if n := calls.versionCalls(); n != 0 {
-		t.Errorf("%d probes of the version for a Spec that had it", n)
+	if have := gitrepo.GitVersion(t); have.AtLeast(v(2, 36, 0)) {
+		if _, err := Run(t.Context(), Spec{Repo: r.Root, Profile: Read, Sub: "worktree list", Opts: []string{"--porcelain", "-z"}}); err != nil {
+			t.Errorf("git %v: %v", have, err)
+		}
 	}
 }
 
@@ -340,17 +378,6 @@ func TestLocateInitAndCloneAreRefusedOnAGitBelowTheMinimum(t *testing.T) {
 			}
 		})
 	}
-	t.Run("Clone with the version of the caller", func(t *testing.T) {
-		calls := recordGit(t, nil)
-		_, err := Clone(t.Context(), CloneSpec{URL: r.Root, Dir: cloneTarget(t), Git: v(2, 31, 0)})
-		var tooOld ErrGitTooOld
-		if !errors.As(err, &tooOld) {
-			t.Fatalf("err = %v", err)
-		}
-		if n := calls.started(); n != 0 {
-			t.Errorf("%d processes started", n)
-		}
-	})
 	t.Run("an unreadable version", func(t *testing.T) {
 		recordGit(t, saying(t, "git version banana"))
 		if _, err := Locate(t.Context(), r.Root); !errors.Is(err, ErrGitVersionUnreadable) {
@@ -368,7 +395,7 @@ func TestAnEndedContextIsAnsweredBeforeTheVersionIsJudged(t *testing.T) {
 	calls := recordGit(t, nil)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, err := Run(ctx, Spec{Repo: r.Root, Profile: Read, Sub: "worktree list", Opts: []string{"-z"}, Git: v(2, 34, 0)})
+	_, err := Run(ctx, Spec{Repo: r.Root, Profile: Read, Sub: "worktree list", Opts: []string{"-z"}})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled", err)
 	}

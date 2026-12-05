@@ -82,20 +82,20 @@ func (s Spec) requires() (gitversion.Version, string) {
 	return requiredVersion(sub, r, names)
 }
 
-// versionOf is the version a command is judged on: the one the caller detected (Spec.Git,
-// CloneSpec.Git) or, when it gave none, the one `git --version` says.
-func versionOf(ctx context.Context, given gitversion.Version) (gitversion.Version, error) {
-	if !given.IsZero() {
-		return given, nil
-	}
-	return probeVersion(ctx)
-}
+// Version is the version of the git DevDesk runs: the answer of `git --version`, asked once per
+// binary and kept (see probeVersion). It is the one source the executor judges on, and what a
+// caller that wants the version (the availability of the view, gitread.LazyFetchRisk) reads. A
+// version below gitversion.Minimum is returned as it is: refusing it is Run's. An error is
+// ErrGitVersionUnreadable, the cancellation of ctx, or its deadline.
+func Version(ctx context.Context) (gitversion.Version, error) { return probeVersion(ctx) }
 
-// checkFloor refuses a git older than the minimum, or one whose version cannot be told. It is
-// the whole check of the entry points that are not a Run (Locate, Init, Clone), which set the
-// same switches up.
-func checkFloor(ctx context.Context, given gitversion.Version) (gitversion.Version, error) {
-	have, err := versionOf(ctx, given)
+// checkFloor refuses a git older than the minimum, or one whose version cannot be read, and
+// returns the version otherwise. It is the whole check of the entry points that are not a Run
+// (Locate, Init, Clone), which set the same switches up. The version is never an input: no
+// field of a Spec says which git runs, since a caller that is wrong, stale or lying would then
+// disarm the floor and the dating of the forms.
+func checkFloor(ctx context.Context) (gitversion.Version, error) {
+	have, err := probeVersion(ctx)
 	if err != nil {
 		return have, deadline(ctx, err)
 	}
