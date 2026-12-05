@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_0169xXzpiyWsiCyCDBQVsBZP",
+  "agent_id": "a6794916da90afbd1",
+  "subagent_type": "product-team:pm",
+  "task_description": "Export git-graph stories to files",
+  "token_usage": {
+    "input_tokens": 20,
+    "cache_creation_tokens": 252270,
+    "cache_read_tokens": 1529586,
+    "output_tokens": 67869,
+    "api_call_count": 10
+  },
+  "started_at": "2026-12-05T09:28:54.232064586+01:00",
+  "completed_at": "2026-12-05T09:34:47.503858648+01:00"
+}
