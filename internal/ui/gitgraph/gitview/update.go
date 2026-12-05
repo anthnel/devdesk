@@ -47,6 +47,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case StashesReadMsg:
 		return m.handleStashes(msg)
 
+	case shared.TerminalFocusMsg:
+		return m.handleTerminalFocus(msg)
+
 	case shared.ScanToolsMsg:
 		m.tools = msg.Report
 		return m, nil
@@ -238,6 +241,19 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.refuse(a.Publish)
 	}
 	return m, nil
+}
+
+// handleTerminalFocus reads the repository again when the terminal gets the focus back after a
+// blur: another program may have changed it meanwhile. A read under way is replaced rather than
+// refused (the router sends this message with no footer to carry a refusal, and the answer of the
+// older generation would be as old as the blur). The entry of the view, a blur and a focus with
+// no blur before it read nothing, and nothing reads the repository on a timer.
+func (m Model) handleTerminalFocus(msg shared.TerminalFocusMsg) (tea.Model, tea.Cmd) {
+	if !msg.Resume || !msg.Focused || m.repo == "" {
+		return m, nil
+	}
+	cmd := m.startRead()
+	return m, cmd
 }
 
 // handleRefresh reads the repository again, unless a read is under way: a second one would only

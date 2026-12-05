@@ -31,14 +31,41 @@ under the table.
 | Level | What it lists |
 |---|---|
 | Graph | the first 500 commits, newest first, with their short hash, subject, author and date. The lanes of the graph are not drawn yet |
-| Changes | the files of the working tree: staged, unstaged, untracked and in conflict. A file changed in the index and in the working tree is listed twice |
+| Changes | the files of the working tree: staged, unstaged, untracked and in conflict, each with what changed. A file changed in the index and in the working tree is listed twice. See [The status](#the-status) |
 | Branches | the local branches, the remote branches and the tags, with the commit each points at |
 | Stash | the stash entries |
 
 `/` filters the rows of the level you are on, and `ctrl+r` reads the repository again.
-Nothing reads it on a timer, so what you see is as old as the last time you opened the
-view or pressed `ctrl+r`. Every name a repository holds is drawn as plain text: escape
+The view also reads it again when your terminal gets the focus back, so what another
+program did meanwhile shows up. Nothing reads it on a timer: what you see is as old as the
+last time you opened the view, pressed `ctrl+r` or came back to the terminal. Every name a repository holds is drawn as plain text: escape
 sequences and control characters in a commit subject or a branch name are replaced.
+
+## The status
+
+The header names the repository, the branch, the upstream the branch tracks and how far
+the branch is from it:
+
+| Header line | Says |
+|---|---|
+| `Branch` | the current branch, or `HEAD detached at <short hash>` in the warning colour when no branch is checked out. No branch is marked current then |
+| `Upstream` | the branch it tracks (`origin/main`), `none` when it tracks nothing, `origin/main (gone)` when that branch was deleted |
+| `Tracking` | `⇡n ⇣m`: `n` commits ahead of the upstream and `m` behind it, as in the Git Status column of Workspaces. A dash when there is nothing to count against |
+
+The counts are those of the last fetch: the view never contacts a remote to read. The
+header's column is a quarter of the terminal, so a detached HEAD is worded in a shorter
+form on a narrow one, down to `(detached)`; the footer always says it whole.
+
+Changes lists one row per file and per area, with what changed (`modified`, `added`,
+`deleted`, `renamed`, `copied`, `type changed`). A renamed file shows `old → new`. A
+conflict says the two sides (`both modified`, `deleted by us`, `added by them`...). A
+submodule is a row of its own, compared by the commit it points at (`submodule: new
+commits`): the view never looks inside it. Names are exact (spaces, accents, a line feed or
+a leading `-` included) and drawn as plain text.
+
+The list stops at 5000 files and says `and N more files not shown`. A directory of untracked
+files counts as one entry. The status is read without taking git's index lock, so it works
+while another git command runs.
 
 ## Repositories that are not ordinary
 
@@ -50,7 +77,7 @@ sequences and control characters in a commit subject or a branch name are replac
 | bare repository | `Bare repository: no working tree`. Changes is empty |
 | linked worktree | `Linked worktree of '<main repository>'` |
 | partial clone | `Partial clone: missing objects are never downloaded from here`. The view never downloads an object by itself |
-| detached HEAD | `HEAD detached at <short hash>` |
+| detached HEAD | `HEAD detached at <short hash>`, also in the header |
 | a folder that belongs to another user | `Git refuses this repository: it belongs to another user (safe.directory)`. DevDesk never changes git's safe directories: do it yourself if you trust the folder |
 | anything else git cannot read | `Cannot read this repository`, then the first line of the error |
 

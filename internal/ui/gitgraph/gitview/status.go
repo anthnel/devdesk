@@ -62,7 +62,7 @@ func (m Model) notes() (string, components.Level) {
 	}
 	if f.Head.Detached {
 		level = components.LevelWarning
-		add("HEAD detached at " + shortHash(f.Head.Commit))
+		add(m.detachedSentence())
 	}
 	if f.State.Shallow && m.level == keymap.GitGraph {
 		add(noteShallow)

@@ -1,6 +1,9 @@
 package gitview
 
 import (
+	"strconv"
+
+	"github.com/anthnel/devdesk/internal/gitread"
 	"github.com/anthnel/devdesk/internal/ui/gitgraph"
 	"github.com/anthnel/devdesk/internal/ui/help"
 )
@@ -21,6 +24,14 @@ func (m Model) GetHelpContent() help.Content {
 				Title: "Levels",
 				Body: "Graph lists the commits, newest first, Changes the files of the working tree, Branches the local and remote branches and the tags, " +
 					"and Stash the stash entries. Press tab to go to the next level and shift+tab to the previous one; esc goes back to the workspaces list on the same repository.",
+			},
+			{
+				Title: "Status",
+				Body: "The header names the branch, the upstream it tracks and how far the branch is from it: ⇡n commits ahead, ⇣n behind. " +
+					"A detached HEAD says 'HEAD detached at <short hash>' in warning colour, and no branch is marked as the current one. " +
+					"Changes lists every changed file with its state: a file changed in the index and in the working tree is listed twice, a rename shows the old and the new path, " +
+					"a conflict says which side changed it, and a submodule is shown by the commit it points at. A list of more than " + strconv.Itoa(gitread.MaxFiles) + " files says how many more there are. " +
+					"The repository is read when the view opens, on ctrl+r and when the terminal gets the focus back, never on a timer.",
 			},
 			{
 				Title: "Repositories that are not ordinary",
