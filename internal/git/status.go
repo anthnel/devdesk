@@ -1,6 +1,9 @@
 package git
 
-import "strings"
+import (
+	"context"
+	"strings"
+)
 
 // RepoStatus is what a working copy says about itself without touching the
 // network.
@@ -72,7 +75,9 @@ func ReadStatus(repoPath string) (RepoStatus, error) {
 		status.Remote = remote
 	}
 
-	if out, err := run(repoPath, "", "status", "--porcelain"); err == nil {
+	// The one question that consults the repository's own core.fsmonitor, so it
+	// runs hardened: a listed repository is not a trusted one (GX-0, DEVDESK-890).
+	if out, err := runReadOnly(context.Background(), repoPath, "status", "--porcelain"); err == nil {
 		status.Modified, status.Untracked = countPorcelain(out)
 	}
 
