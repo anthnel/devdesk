@@ -1207,8 +1207,7 @@ fixed by the workflow: `gpg.ssh.program` appears in git 2.34, so its sentinel ne
 `TestProfilesNeutraliseTheVectorsTheyMean/read/gpg.ssh.program/log.showSignature`); the sentinel of `gpg.program` with
 `for-each-ref %(signature)` does not run either; and `TestGitReadsNoValueAfterAFlag` meets options 2.32 does not know
 (`worktree list -z`, `cat-file -Z`, `ls-tree --object-only`, `diff --quiet`, `diff --exit-code`). The `ls-remote`
-rows and the credential tests pass once libcurl is there. On native Windows, `internal/gitaudit` `TestIncludes`
-fails (`the folder is not the top of a repository`).
+rows and the credential tests pass once libcurl is there. The native Windows failure of `internal/gitaudit` `TestIncludes` seen in the first runs was a test defect (a hand-written `C:\U...` path in a git config file, whose `\` opens an escape), fixed by #645, not a defect of the repository-top check; the Windows job is green for `gitexec` and `gitaudit`.
 
 ### Debt
 
