@@ -103,6 +103,8 @@ var viewsWithATableBody = []string{
 	"netdiag/forward_model.go",
 	// The sessions table of :agent-usage; its load belongs to the footer.
 	"agentusageview/view.go",
+	// The git view: the body is the table of the level, and its load is the footer's.
+	"gitgraph/gitview/view.go",
 }
 
 // TestEveryGuardedFileExists rejects a suffix in viewsWithATableBody that

@@ -575,3 +575,12 @@ for the same reason: the jump takes an argument, which is not a role
 `home`/`end`/an uppercase action could cover. Uppercase `G` already means
 "pull" elsewhere in the application (`oci_resources`) and stays that; this
 is a different letter's case, not a second meaning for the same one.
+
+## `J`: the git view of a repository (GG-13, DEVDESK-908)
+
+`J` (`keymap.Jump`) on a git repository opens the git view (`git-graph.md`, "The view"). The key is greyed on any other row and when git is missing
+or older than 2.32, with the registry's reason: `actions().Git` is `gitgraph.EntryAvailability(FactsOf(m.deps, entry.IsGitRepo))`, so the header and the
+key read one computation, and `m.deps` is the router's detection of git (`shared.ScanToolsMsg`), not a second one. Not knowing is not knowing that not: until the detection
+answers, `J` is offered. The key returns `OpenGitGraphMsg{Repo}` and sets `pendingSelectPath` to the row's path, which `EntriesLoadedMsg` already resolves: when `esc`
+brings the user back the router enters `ws` again, the list is read again (the Git Status column shows the state the view left), and the cursor is on the repository, whatever
+order the listing came in. The `F` of `ws` and the git view's `F` share a key and, one day, an action; the minimum git of `F` stays `ws`'s own.

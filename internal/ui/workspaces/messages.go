@@ -28,6 +28,14 @@ type LoadErrorMsg struct {
 	Error error
 }
 
+// OpenGitGraphMsg asks the router to open the git view on a repository: J on a row that is one.
+// The router is the one place that builds the view, and esc there comes back to this list on the
+// same row, which is why the row is already marked to be selected again (pendingSelectPath).
+type OpenGitGraphMsg struct {
+	// Repo is the absolute path of the repository.
+	Repo string
+}
+
 // WorkspaceCreatedMsg is sent when a workspace is created
 type WorkspaceCreatedMsg struct {
 	Path  string

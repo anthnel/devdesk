@@ -1,0 +1,153 @@
+package gitview
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"os"
+	"runtime"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/anthnel/devdesk/internal/gitread"
+	"github.com/anthnel/devdesk/internal/wslenv"
+)
+
+// reader is what the view reads a repository with. The production value calls gitread; a test
+// replaces a function to count the reads or to make one fail. Every function takes the context
+// of the generation, so leaving the view ends the processes it started.
+type reader struct {
+	state     func(ctx context.Context, repo string) (gitread.RepoState, error)
+	head      func(ctx context.Context, repo string) (gitread.HeadInfo, error)
+	worktrees func(ctx context.Context, repo string) (gitread.WorktreeList, error)
+	commits   func(ctx context.Context, repo string, req gitread.CommitsRequest) (gitread.CommitPage, error)
+	status    func(ctx context.Context, repo string, req gitread.StatusRequest) (gitread.Status, error)
+	refs      func(ctx context.Context, repo string, req gitread.RefsRequest) (gitread.RefList, error)
+	stashes   func(ctx context.Context, repo string) (gitread.StashList, error)
+	// folder says whether the folder of the repository is still there: a stat and nothing else.
+	folder func(repo string) error
+	// foreign says whether the folder belongs to another user than the one DevDesk runs as, which
+	// is what git's safe.directory check refuses.
+	foreign func(repo string) bool
+	// platform is the operating system and, on Linux, which WSL it is.
+	platform func() (string, wslenv.Kind)
+}
+
+// gitReads is the reader of production.
+var gitReads = reader{
+	state:     gitread.ReadState,
+	head:      gitread.ReadHead,
+	worktrees: gitread.ReadWorktrees,
+	commits:   gitread.ReadCommits,
+	status:    gitread.ReadStatus,
+	refs:      gitread.ReadRefs,
+	stashes:   gitread.ReadStashes,
+	folder:    statFolder,
+	foreign:   ownedByAnotherUser,
+	platform:  detectPlatform,
+}
+
+func statFolder(repo string) error {
+	info, err := os.Stat(repo)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fs.ErrNotExist
+	}
+	return nil
+}
+
+func detectPlatform() (string, wslenv.Kind) {
+	if runtime.GOOS != "linux" {
+		return runtime.GOOS, wslenv.KindNone
+	}
+	return runtime.GOOS, wslenv.DetectKind()
+}
+
+// repoFacts is what the first read learns: whether the folder is there, what kind of repository
+// it is, where HEAD is, where the main work tree is when this one is linked, and the platform.
+type repoFacts struct {
+	// Gone says the folder no longer exists.
+	Gone bool
+	// Foreign says the folder belongs to another user.
+	Foreign bool
+	State   gitread.RepoState
+	Head    gitread.HeadInfo
+	// Main is the path of the main work tree of a linked one, "" when it is not linked or the
+	// list of the work trees could not be read.
+	Main string
+	GOOS string
+	WSL  wslenv.Kind
+}
+
+// readFactsCmd is the first read of a generation. It copies what it needs (Rule 110) and
+// returns one message; the model is not touched.
+func readFactsCmd(ctx context.Context, gen int, repo string, r reader) tea.Cmd {
+	return func() tea.Msg {
+		facts, err := readFacts(ctx, repo, r)
+		return FactsReadMsg{gen: gen, Facts: facts, Err: err}
+	}
+}
+
+// readFacts stats the folder, then reads the state and HEAD of the repository, then, for a
+// linked work tree, the list of the work trees to name the main one. A folder that is gone
+// ends the read without starting git. The list of the work trees is a courtesy: a git that
+// cannot list them (before 2.36) leaves Main empty and fails nothing.
+func readFacts(ctx context.Context, repo string, r reader) (repoFacts, error) {
+	var f repoFacts
+	f.GOOS, f.WSL = r.platform()
+	if err := r.folder(repo); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			f.Gone = true
+			return f, nil
+		}
+		return f, err
+	}
+	f.Foreign = r.foreign(repo)
+	var err error
+	if f.State, err = r.state(ctx, repo); err != nil {
+		return f, err
+	}
+	if f.Head, err = r.head(ctx, repo); err != nil {
+		return f, err
+	}
+	if f.State.Linked {
+		if list, werr := r.worktrees(ctx, repo); werr == nil && len(list.Entries) > 0 {
+			f.Main = list.Entries[0].Path
+		}
+	}
+	return f, nil
+}
+
+// readCommitsCmd reads the first page of the history.
+func readCommitsCmd(ctx context.Context, gen int, repo string, r reader) tea.Cmd {
+	return func() tea.Msg {
+		page, err := r.commits(ctx, repo, gitread.CommitsRequest{})
+		return CommitsReadMsg{gen: gen, Page: page, Err: err}
+	}
+}
+
+// readStatusCmd reads the status of the work tree.
+func readStatusCmd(ctx context.Context, gen int, repo string, r reader) tea.Cmd {
+	return func() tea.Msg {
+		st, err := r.status(ctx, repo, gitread.StatusRequest{})
+		return StatusReadMsg{gen: gen, Status: st, Err: err}
+	}
+}
+
+// readRefsCmd reads the branches, the remote branches and the tags.
+func readRefsCmd(ctx context.Context, gen int, repo string, r reader) tea.Cmd {
+	return func() tea.Msg {
+		refs, err := r.refs(ctx, repo, gitread.RefsRequest{})
+		return RefsReadMsg{gen: gen, Refs: refs, Err: err}
+	}
+}
+
+// readStashesCmd reads the stash list.
+func readStashesCmd(ctx context.Context, gen int, repo string, r reader) tea.Cmd {
+	return func() tea.Msg {
+		list, err := r.stashes(ctx, repo)
+		return StashesReadMsg{gen: gen, List: list, Err: err}
+	}
+}

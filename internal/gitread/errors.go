@@ -9,16 +9,17 @@ import (
 )
 
 // ErrUnreadableRepository is the class of a read that git started and could not finish: an object a
-// reference names is missing, a reference has a name git does not accept, a pack is damaged. The
-// view says "Some references or objects of this repository could not be read". It is the answer
-// of a read that fails closed: one such element makes git refuse to list the rest, and nothing
+// reference names is missing, a reference has a name git does not accept, a pack is damaged. It is
+// also the class of every other failure of git that has no class of its own, so it says nothing
+// finer than "the repository could not be read": the view adds the first line of LogText. It is
+// the answer of a read that fails closed: one such element makes git refuse to list the rest, and nothing
 // here lists the rest without it (see the limits in docs/architecture/git-graph.md, "Reading").
 var ErrUnreadableRepository = errors.New("gitread: the repository could not be read")
 
 // ReadError is the error of a read. Its text is fixed: the name of the read and a sentence that
 // says what class of failure it was. It holds nothing of git's own words, since the last line of
 // git's standard error names a branch, a tag or a path of the repository; those words are in
-// LogText, which the view writes to its log after making them drawable, and nowhere else.
+// LogText, which the view writes to its log after making them drawable.
 //
 // errors.Is finds the class: ErrUnreadableRepository, context.Canceled, context.DeadlineExceeded
 // (gitexec.ErrTimeout is one), gitexec.ErrWrongRepository, gitexec.ErrGitVersionUnreadable. Unwrap
@@ -61,7 +62,8 @@ func (e *ReadError) Unwrap() error { return e.class }
 
 // LogText is the text of the cause, as git and gitexec worded it: it may name a branch, a tag or a
 // path of the repository, and bytes that are not fit for a terminal. A caller that shows it makes
-// it drawable first; the one place it belongs is the log.
+// it drawable first (components.Printable, a mask for credentials, a cut). It belongs in the log,
+// and the view puts its first line in the footer, in that form, after a fixed phrase.
 func (e *ReadError) LogText() string {
 	if e.cause == nil {
 		return e.Error()

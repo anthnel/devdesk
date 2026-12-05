@@ -178,7 +178,7 @@ forgotten by the `Registrar` that was told of it, whatever was installed since.
 
 The keys of the git view, level by level. The view is opened from `ws` and has four levels, switched with `tab`: **Graph** (the commits), **Changes** (the status of the working tree), **Branches** (local and remote branches and tags) and **Stash**. A diff is not a level: it opens in the existing viewer (`docs/architecture/viewer.md`), which keeps its own keys, and `esc` there comes back to the level it left.
 
-The table is declared in `internal/ui/keymap/gitgraph.go` and held by `internal/ui/keymap/gitgraph_test.go`, which also reads the tables below and fails when this document and the declaration differ by one cell. The tables are generated from the declaration: change `gitgraph.go`, then the document. No view binds these keys yet; each story that delivers an action binds its row, spells it through the constants of `keymap` (`keymap.Publish`, `keymap.Delete`, `keymap.Space`...) and adds nothing to the vocabulary without a row here.
+The table is declared in `internal/ui/keymap/gitgraph.go` and held by `internal/ui/keymap/gitgraph_test.go`, which also reads the tables below and fails when this document and the declaration differ by one cell. The tables are generated from the declaration: change `gitgraph.go`, then the document. The view ("The view") binds `esc`, `tab`, `shift+tab`, `/` and `ctrl+r` and greys every other key of the table until the story that delivers its action; each such story binds its row, spells it through the constants of `keymap` (`keymap.Publish`, `keymap.Delete`, `keymap.Space`...) and adds nothing to the vocabulary without a row here.
 
 The wording of a greyed reason or a refusal that a story quotes is the story's; the others are proposals the owning story may reword. The sentences of the greyed cells are constants of `keymap` (`GitReason...`) that the registry of refusals takes ("Availability and refusals"), so rewording one is one edit and a test fails on a cell the registry does not know. What is fixed is the key, the kind of row it acts on and whether it is lit or greyed there.
 
@@ -304,8 +304,8 @@ Keys reserved for an action no story delivers are kept apart. A reserved key is 
 ## Availability and refusals
 
 Whether the view may be opened from `ws`, and why a key is greyed or an action refused. Nothing
-here draws, starts a process or reads a file: the view that reads it does not exist yet, and
-what it will do with it is fixed here so that no level says the same thing in its own words.
+here draws, starts a process or reads a file: the view reads it ("The view"), and
+what it does with it is fixed here so that no level says the same thing in its own words.
 Three small packages carry it: `internal/gitversion` (the version of git), `internal/ui/gitgraph`
 (availability, registry, help rows) and `internal/ui/gitgraph/gitgraphtest` (the model test of a
 level's help).
@@ -1511,10 +1511,12 @@ A failure of git is a `*ReadError{Op}`; `errors.Is` finds its class (`ErrUnreada
 `context.DeadlineExceeded`, `gitexec.ErrWrongRepository`) and `errors.As` never reaches the `*gitexec.ExitError`, whose
 `Detail` is the last line of git's standard error (`fatal: bad object <name of a branch>`, `missing object ... for
 refs/tags/<name>`). That line is in `ReadError.LogText()`, which is the only place it is, and the view writes it to its
-log after making it drawable (it holds names of the repository and may hold control characters). The errors of the
+log after making it drawable (it holds names of the repository and may hold control characters) and puts the first line of it, drawable and cut, in the
+footer after a fixed phrase (GG-14: `Cannot read this repository — <line>`). The errors of the
 package itself (`ErrStaleCursor`, `ErrInvalidCursor`, `ErrUnexpectedOutput`, `ErrRecordTooLarge`, `ErrWouldFetch`,
-`ErrInvalidRequest`) are fixed already and pass as they are. `ErrUnreadableRepository` is what the view says as "Some
-references or objects of this repository could not be read".
+`ErrInvalidRequest`) are fixed already and pass as they are. `ErrUnreadableRepository` is the class of every failure of git
+that has no class of its own, so it says nothing finer than "the repository could not be read": the view says `Cannot read this
+repository — ` and the first line of `LogText()`, made drawable and cut ("The view").
 
 ### Pages and cursors
 
@@ -1635,3 +1637,130 @@ and a version that could not be read counts as the old one.
   view reads again, it never merges two reads.
 - Every read keeps the timeout of the profile (30 s) and the context of the caller: a cancelled context is
   `context.Canceled`, a timeout is `gitexec.ErrTimeout`.
+
+## The view
+
+`internal/ui/gitgraph/gitview` (DEVDESK-908, GG-13; the atypical repositories, DEVDESK-910, GG-14) is the screen `J`
+opens from `ws`. It is a package of its own, and not part of `internal/ui/gitgraph`, because the registry of
+`internal/ui/gitgraph` must import neither lipgloss nor the theme (`TestTheRegistryDrawsNothing` reads every file
+of that directory): the view draws, so it sits next to it. It holds a repository at a time, has the four levels of
+the key table (Graph, Changes, Branches, Stash) and **reads only**: every level is a table filled from one read of
+`internal/gitread`, and the keys of the actions are in the header, greyed, until their story delivers them.
+
+| File | What it holds |
+|---|---|
+| `model.go`, `update.go`, `view.go`, `help.go` | the Bubble Tea model, `Update` (no I/O), the header, the footer, the help |
+| `read.go`, `messages.go` | the reads as `Cmd`s over a `reader` seam, the generation counter, the messages |
+| `availability.go`, `reasons.go`, `status.go` | the one availability of the keys, the reasons the registry does not hold yet, the derived line of the footer |
+| `level_graph.go`, `level_changes.go`, `level_branches.go`, `level_stash.go` | one file per level: its rows, its columns, how a read fills it |
+| `owner_unix.go`, `owner_other.go` | the owner of the folder, for the one refusal of git that carries no words of its own |
+
+### Opening and leaving
+
+`J` in `ws` is lit on a git repository (a bare one and a linked work tree included) and greyed otherwise with the
+registry's reason, from `gitgraph.EntryAvailability(FactsOf(deps, isRepository))`: `Not a git repository`, `Git is not
+installed or not on the PATH`, `Git 2.30.2 is too old: DevDesk needs 2.32 or later`; an answer of the detection that
+has not landed, or a version that cannot be read, greys nothing. `ws` returns `OpenGitGraphMsg{Repo}` and marks the row
+to be selected again; the router builds the view and hands it the detection of git it already holds
+(`app-shell.md`, "The git view is opened from ws"). The view has no palette entry: it needs a repository.
+`esc` is the router's `LeaveMsg`: the filter closes first, then the reads are cancelled and `ws` is entered again,
+which reads its list (the status of the row) and puts the cursor back on the repository by its path.
+
+### Reading
+
+The view reads when it is entered and on `ctrl+r`, never on a timer, and **`Update` reads nothing**
+(`TestUpdateReadsNothingAndTheCmdsDo` counts the reads that reach `gitread`). A *generation* of reads starts in `Update`: the
+previous one is cancelled (its context ends the git processes), a number is taken from a counter of the package
+(`nextGen`, moved only in `Update`, and the package's rather than the model's: a view built again by a context switch
+never takes a late answer of the old one for its own), and the first `Cmd` goes out with copies of what it needs. Its
+answer (`FactsReadMsg`) says what the folder and the repository are; from it the view starts the four level reads
+(`ReadCommits` first page, `ReadStatus` unless the repository is bare, `ReadRefs`, `ReadStashes`), each with the same number. An
+answer with another number is dropped. A second `ctrl+r` while a read runs posts `An operation is already running`
+(the registry's reason) and starts nothing. The reads go through the `reader` struct of function values (gitread in
+production), which is what a test counts or makes fail.
+
+| First read | What it does |
+|---|---|
+| the folder | a stat. A folder that is gone ends the generation with `Folder no longer exists` (Warn), and git is not started |
+| `ReadState`, `ReadHead` | bare, shallow, linked, partial; the branch, a detached HEAD, an unborn branch |
+| `ReadWorktrees` | only for a linked work tree, to name the main one; a git that cannot list them (before 2.36) leaves the name out and fails nothing |
+| the platform | the operating system and the WSL kind, for `gitgraph.WritesAvailability` |
+| the owner | whether the folder belongs to another user (`owner_unix.go`: a `stat`, `false` where the owner is not read) |
+
+Every value a repository gives goes through `components.Printable` when a row is built (a subject is also cut at 200 cells), so
+nothing a commit, a file or a reference is named reaches a cell with an escape sequence or a bidirectional control in it
+(`TestHostileTextNeverReachesACell`); the exact value stays in the row for the action that needs it. The cell is plain text and the
+table colours it (Rule 122).
+
+### The four levels
+
+| Level | Read | Columns | Notes |
+|---|---|---|---|
+| Graph | first page of `ReadCommits` | Commit (8 digits), Subject, Author, Date | no sort (`.` is not bound), no lanes yet: a column for them is added to `graphColumns` |
+| Changes | `ReadStatus` | Area, Change, Path | a file changed in the index and in the work tree is **two rows**; a rename shows `old → new`; empty for a bare repository |
+| Branches | `ReadRefs` | (current mark), Type, Name, Commit, Upstream | local branches, remote branches, then tags |
+| Stash | `ReadStashes` | Entry, Message, Date | every entry is another's until DevDesk makes one |
+
+The body is always the table (Rule 139). What a level does not show is in the footer: `Showing the first N commits`, `and N more files not shown`,
+`and N more references not shown`. Each level has its own filter bar. The tab row of the levels is under the table (Rule 123).
+
+### The keys
+
+The keys that act are `esc`, `tab`, `shift+tab`, `/`, `ctrl+r`, `?` and the cursor keys of the table. Every other key of the
+table (`enter`, `N`, `D`, `space`, `F`, `Z`) is in the header at every level and **greyed**: `availability()` computes it once for the header and for the
+handler (Rule 130), and pressing it says the reason in the footer at Warn, and starts nothing. The reason is the first that applies, in this order: the
+greyed cell of the key table for the kind of row under the cursor (`Commits cannot be deleted here`, `Tags have no action here`,
+`Not created by DevDesk`...); what the state of the repository says (a bare one: `This is a bare repository`, an unborn
+branch: `This repository has no commit yet`, a detached HEAD, no upstream, a branch checked out in another worktree: `Branch 'main' is checked out in another worktree`);
+a partial clone on a git before 2.44, for a diff: `Diff needs objects from the remote: not downloaded from a read-only view` (`gitread.LazyFetchRisk`);
+the platform, for a write (`Git writes are available on Linux and WSL2 only for now`, D211); and last
+`Not available yet`. The registry's reasons are used as they are; `Nothing is selected` and `Not available yet` are the
+view's own (`reasons.go`) and move to the registry with the first story that needs them in it. A story that delivers an action makes the end of
+its function return the zero `Availability` where the action applies and keeps every reason before it; the audit of the local configuration
+(`audit-refused`, `audit-unreadable`) and `operation-running` for a write are that story's too.
+
+### The footer
+
+`status()` is derived on every frame (no timer, Rule 128), in this order: the load of an empty table (`Reading the repository...` with the
+activity dot, which the router animates because the view answers `WantsBlink`), why the repository cannot be read, why the level cannot be read,
+what stops git from being used at all (`Assess`), what the repository is, a notice that blocks nothing (a version of git that cannot be read).
+A message a key posts takes precedence and expires.
+
+### Atypical repositories
+
+Each is a repository of the harness (`internal/testutil/gitrepo`) in `atypical_test.go`; none is made by hand.
+
+| Repository | What the footer says | What changes |
+|---|---|---|
+| empty (no commit) | `No commits yet` | untracked files are listed in Changes; `N`, `F`, `Z` grey with `This repository has no commit yet` |
+| unborn branch, history elsewhere | `This branch has no commits yet` | the commits of the other branches are listed; the header says `<branch> (no commits)` |
+| shallow | `History is shallow: older commits are not available` (Graph only) | the graph ends at the boundary; `F` and `Z` are not blocked by it |
+| bare | `Bare repository: no working tree` | the status is not read, Changes is empty; what needs a work tree greys with `This is a bare repository` |
+| linked work tree | `Linked worktree of '<main>'` (`Linked worktree` when the list could not be read) | an ordinary repository; a branch checked out in the main tree is known by `Ref.Worktree` |
+| partial clone | `Partial clone: missing objects are never downloaded from here` | a diff that would download is greyed (git before 2.44) |
+| detached HEAD (Warn) | `HEAD detached at <short sha>` | `F` and `Z` grey with `HEAD is detached: no branch is checked out` |
+| a folder that is gone | `Folder no longer exists` (Warn) | no git is started, the tables are empty, `esc` goes back |
+| another user's folder (Error) | `Git refuses this repository: it belongs to another user (safe.directory)` | the view never runs `git config` and never adds the folder to the safe directories |
+| any other failure (Error) | `Cannot read this repository — <first line of the error>` | the first line is `gitread`'s `LogText`, made drawable and cut at 100 cells; the rest is in the log |
+
+Git's words are not kept for a read that fails because it dubiously owns the folder: `gitexec` answers `ErrWrongRepository`, and the view tells
+this one from a folder that is not a repository by the owner of the folder (`ownedByAnotherUser`, a `stat`).
+A failure of one level (`Cannot read this repository`) keeps the others: only the level that failed says so.
+
+### What the next stories find
+
+The level files and `Answer` are the seams: a story of a level changes its file and the `availability` function of its action, adds its messages to
+`gitview` (they implement `Answer` and reach the view without a case in the router), and adds its reasons to the registry. The Changes level has no
+`All changes` row yet (it comes with staging); the status header (`⇡n ⇣m`) and the refresh on the focus of the terminal are the status story's; the lanes of
+the graph are `gitgraph.Layout`'s, called with the `LaneState` of the page before.
+
+### Limits
+
+- Not run on Windows, macOS or WSL: the view's tests run on Linux, and the Windows, macOS and git 2.32 jobs run the package (`internal/ui/gitgraph/...`)
+  without any observation of what the view looks like there. Its writes are greyed there (D211) and none exists yet.
+- `ownedByAnotherUser` reads the owner on Unix only; on Windows a folder git refuses reads as `Cannot read this repository — git does not find a repository there` (`gitexec.ErrWrongRepository`, which `causeOf` words with a fixed phrase: no line of git's is kept).
+- For a failure git reports itself, the first line of the error is git's own (masked, drawable, cut): a repository can put its own words there. `ErrWrongRepository`, `ErrTimeout`, `ErrUnexpectedOutput` and `ErrRecordTooLarge` have a fixed phrase instead (`causeOf`).
+- A bare repository greys with the registry's sentence (`This is a bare repository`), and the footer says `Bare repository: no working tree`: two
+  sentences for one fact, until the registry takes the second.
+- The page of commits is the first one (500). A history that goes on says so and offers no more yet.
+- A read that fails for one level leaves that level empty on a first read, or as it was on a refresh.

@@ -27,6 +27,7 @@ import (
 	"github.com/anthnel/devdesk/internal/ui/filebrowser"
 	"github.com/anthnel/devdesk/internal/ui/forge/auth"
 	"github.com/anthnel/devdesk/internal/ui/forge/explorer"
+	"github.com/anthnel/devdesk/internal/ui/gitgraph/gitview"
 	"github.com/anthnel/devdesk/internal/ui/netdiag"
 	ociresources "github.com/anthnel/devdesk/internal/ui/oci_resources"
 	"github.com/anthnel/devdesk/internal/ui/security"
@@ -443,6 +444,7 @@ func (a *App) getFooterHeight() int {
 func (a *App) reinitializeViews() tea.Cmd {
 	log.Printf("Reinitializing views with new config")
 	abandoned := a.abandonBatches()
+	a.dropGitView() // its reads end with it
 	a.views = make(map[command.ViewType]Screen)
 	a.createView(a.currentView)
 
@@ -849,6 +851,18 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case filebrowser.PickCancelledMsg:
 		return a.handlePickAnswer(msg)
+
+	// ── The git view, opened on a repository from workspaces ─────────────
+	// J is the producer. Everything the view starts answers with a gitview.Answer, which comes
+	// back to it wherever the user is: a story that adds an answer touches nothing here.
+	case workspaces.OpenGitGraphMsg:
+		return a.handleGitGraphOpen(msg)
+
+	case gitview.Answer:
+		return a.routeAnswer(command.ViewGit, msg)
+
+	case gitview.LeaveMsg:
+		return a.handleGitGraphLeave(msg)
 
 	// ── The document viewer ──────────────────────────────────────────────
 	// One message, three producers: a file in workspaces, an inspect and a log
