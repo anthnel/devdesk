@@ -226,12 +226,13 @@ func build(c Code, subjects ...string) Refusal {
 // maxSubjectCells bounds a name (a branch, a remote) in a sentence of the footer.
 const maxSubjectCells = 60
 
-// subject makes a name a repository or a remote gave drawable and safe to show: a URL loses
-// its credentials, query and fragment, escape sequences are stripped, the control and
-// bidirectional characters that remain are replaced, and the name is cut.
+// subject makes a name a repository or a remote gave drawable and safe to show: escape
+// sequences are stripped and the control and bidirectional characters that remain are
+// replaced, then a URL loses its credentials, query and fragment, then the name is cut. The
+// order is the point: masking first would let an escape sequence or a NUL inside the userinfo
+// hide a password from the masking, and printing keeps nothing a mask could miss.
 func subject(s string) string {
-	s = logredact.URLs(s)
-	return ansi.Truncate(components.Printable(s), maxSubjectCells, "…")
+	return ansi.Truncate(logredact.URLs(components.Printable(s)), maxSubjectCells, "…")
 }
 
 // sentence makes a sentence another package wrote drawable, bounded and free of credentials:

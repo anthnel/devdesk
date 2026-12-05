@@ -59,10 +59,50 @@ func TestTheEntryIsGreyedWithTheReasonOfTheFirstProblem(t *testing.T) {
 
 // Rule 130: one computation, two readers. The header greys the key from the verdict and the
 // handler refuses with the verdict's reason; there is no second place that decides.
+// The folder of a row that is gone is a fact the router reads (a stat, off the update loop) and
+// hands over; it refuses with its own sentence, after git's own problems and before the one of a
+// folder that is not a repository.
+func TestAFolderThatIsGoneIsItsOwnProblem(t *testing.T) {
+	tests := []struct {
+		name  string
+		tools *scan.Report
+		repo  bool
+		gone  bool
+		want  string
+	}{
+		{"gone", report(true, "git version 2.47.3"), true, true, "Folder no longer exists"},
+		{"gone and no longer a repository", report(true, "git version 2.47.3"), false, true, "Folder no longer exists"},
+		{"there", report(true, "git version 2.47.3"), true, false, ""},
+		{"git absent comes first", report(false, ""), true, true, "Git is not installed or not on the PATH"},
+		{"git too old comes first", report(true, "git version 2.30.2"), true, true, "Git 2.30.2 is too old: DevDesk needs 2.32 or later"},
+		{"no detection yet", nil, true, true, "Folder no longer exists"},
+		{"an unreadable version does not hide it", report(true, "git version banana"), true, true, "Folder no longer exists"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			f := FactsOf(tc.tools, tc.repo)
+			f.FolderGone = tc.gone
+			v := Assess(f)
+			if got := EntryAvailability(f).Reason; got != tc.want {
+				t.Errorf("reason = %q, want %q", got, tc.want)
+			}
+			if tc.want == "Folder no longer exists" {
+				if v.Problem != ProblemFolderGone {
+					t.Errorf("problem = %v", v.Problem)
+				}
+				if r, _ := v.Refusal(); r.Code != CodeFolderGone {
+					t.Errorf("code = %q", r.Code)
+				}
+			}
+		})
+	}
+}
+
 func TestTheHeaderAndTheHandlerReadOneVerdict(t *testing.T) {
 	for _, tools := range []*scan.Report{nil, report(false, ""), report(true, "git version 2.30.2"), report(true, "git version 2.47.3"), report(true, "git version ?")} {
 		for _, repo := range []bool{true, false} {
 			f := FactsOf(tools, repo)
+			f.FolderGone = !repo
 			v := Assess(f)
 			header := EntryAvailability(f)
 			refusal, blocked := v.Refusal()

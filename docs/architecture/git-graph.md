@@ -317,15 +317,16 @@ The order, first match wins:
 |---|---|---|
 | git is not on the `PATH` | `Git is not installed or not on the PATH` | Warn |
 | git is older than the minimum | `Git 2.30.2 is too old: DevDesk needs 2.32 or later` | Warn |
+| the folder of the row is gone (`Facts.FolderGone`, set by whoever stats it, off the update loop) | `Folder no longer exists` | Warn |
 | the folder is not a repository | `Not a git repository` | Warn |
 
 Git's answer that cannot be read (`Cannot read the git version — git actions stay available`) is
 **not** a problem: the entry stays lit, `Verdict.Notice()` returns it at Info, and the view says
 it as a derived state with no timer (`Refusal.Status()`). It fails open, like the cluster
 prerequisites (D14): a version taken for older than it is would refuse a working git, and one
-taken for newer would let a write start on a git that cannot isolate it. The story that asked
-for the entry said the opposite for this one case (grey it); that is a decision to overrule, and
-flipping it is one line in `Assess` and the table in `availability_test.go`.
+taken for newer would let a write start on a git that cannot isolate it. Greying the entry in
+this one case instead is a decision that can be taken the other way: it is one line in `Assess`
+and the table in `availability_test.go`.
 
 A report that has not answered yet (`FactsOf(nil, ...)`, `shared.State.Tools` is nil until the
 router's detection lands) says nothing about git: not knowing is not knowing that not, so only
@@ -347,9 +348,11 @@ preamble: `2.47.3`, `2.39.5 (Apple Git-154)`, `2.51.0.windows.1`, `2.50.0-rc1`, 
 and `2.32` all read; the first two numbers must be plain digits and the third may be followed by
 `-` or `+` and a suffix or by more dotted words. Anything else (`2.3x`, `v2.32.0`, an empty line,
 a number of ten digits, a version on the second line) is `ErrUnreadable`, never a guess.
-`Minimum` is 2.32.0, the first git whose `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_SYSTEM` isolate a
-command from the machine's configuration (the harness's own minimum, `gitrepo.Require`, is the
-same number and is held separately: it is a test helper and imports no production package).
+A release candidate reads as the release it announces (`2.50.0-rc1` is 2.50.0): `rc` is not
+ordered before the release. A suffix or a dotted word that is empty (`2.40.0-`, `2.40.0.`) is
+unreadable. `Minimum` is 2.32.0, the first git whose `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_SYSTEM`
+isolate a command from the machine's configuration; the test harness reads the same value
+(`gitrepo.Require` uses `gitversion.Minimum`), so there is one number.
 `FuzzParse` holds that what is read reads back as itself.
 
 ### Writes outside Linux and WSL2
@@ -390,10 +393,13 @@ imports neither lipgloss nor the theme (`TestTheRegistryDrawsNothing`).
 | `operation-running` | Warn | `An operation is already running` |
 | eight cell reasons | Warn | the sentences of the greyed cells of the key table |
 
-A name a repository or a remote supplies goes through one function (`subject`): a URL loses its
-credentials, query and fragment (`logredact.URLs`, so `https://user:secret@host/x.git?token=1`
-reads `https://***@host/x.git`), escape sequences are stripped and the control and bidirectional
-characters that remain are replaced (`components.Printable`), and it is cut at 60 cells. A
+A name a repository or a remote supplies goes through one function (`subject`), in this order:
+escape sequences are stripped and the control and bidirectional characters that remain are
+replaced (`components.Printable`), then a URL loses its credentials, query and fragment
+(`logredact.URLs`, so `https://user:secret@host/x.git?token=1` reads `https://***@host/x.git`),
+then it is cut at 60 cells. The order is the point: masking first let an escape sequence, a NUL or
+a bidirectional mark inside the userinfo hide a password from the mask
+(`TestACredentialIsMaskedWhateverHidesIt`). A
 sentence another package wrote (the audit's) goes through `sentence`, the same treatment over a
 whole line with a bound of 200 bytes. The sentence of a reason is a `Format` with `%s` verbs for
 these subjects only, so a name that holds `%s` is shown as it is. A new reason is a row of the

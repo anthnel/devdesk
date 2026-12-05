@@ -15,6 +15,9 @@ func TestParseReadsTheAnswersGitGives(t *testing.T) {
 		{"Windows build", "git version 2.51.0.windows.1", Version{2, 51, 0}},
 		{"Windows build with a fourth number", "git version 2.45.1.windows.2", Version{2, 45, 1}},
 		{"release candidate", "git version 2.50.0-rc1", Version{2, 50, 0}},
+		// A release candidate reads as the release it announces: rc is not ordered before it, so a
+		// 2.32.0-rc1 is taken for 2.32.0.
+		{"a release candidate is not ordered before its release", "git version 2.32.0-rc1", Version{2, 32, 0}},
 		{"release candidate git style", "git version 2.50.0.rc1", Version{2, 50, 0}},
 		{"no patch", "git version 2.32", Version{2, 32, 0}},
 		{"only the first line counts", "git version 2.40.1\nsomething else 9.9.9", Version{2, 40, 1}},
@@ -59,6 +62,11 @@ func TestParseRefusesWhatItCannotReadWithCertainty(t *testing.T) {
 		"git version 2.32.x",
 		"git version 99999999999999999999.1.0",
 		"git version 2.99999999999999999999.0",
+		"git version 2.40.0-",
+		"git version 2.40.0+",
+		"git version 2.40.0.",
+		"git version 2.40.0.windows.",
+		"git version 2.40.0..1",
 		"git version 2.9999999999.0",
 		"git version 2.32.9999999999",
 		"git version \n2.47.3",

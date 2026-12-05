@@ -420,3 +420,40 @@ func TestTheReturnedListsAreCopies(t *testing.T) {
 		t.Error("Lookup finds a code that is not registered")
 	}
 }
+
+// A credential is masked whatever is wedged into the userinfo: the name is made drawable
+// BEFORE the URL is masked, since an escape sequence, a NUL or a bidirectional mark inside
+// the userinfo would otherwise keep the masking from seeing the whole of it.
+func TestACredentialIsMaskedWhateverHidesIt(t *testing.T) {
+	tests := []struct {
+		name   string
+		remote string
+		leaks  []string
+	}{
+		{"an SGR sequence in the user", "https://us\x1b[31mer:pw@host/x.git", []string{"pw", "user"}},
+		{"an OSC link in the password", "https://user:pw\x1b]8;;http://e\a@host/x", []string{"pw", "user"}},
+		{"a NUL in the user", "https://us\x00er:pw@host/x.git", []string{"pw", "us"}},
+		{"a newline in the password", "https://user:p\nw@host/x.git", []string{"user", "p?w", "pw"}},
+		{"a bidi mark in the user", "https://us\u202eer:pw@host/x.git", []string{"pw", "user"}},
+		{"an encoded at sign in the password", "https://user:p%40ss@host/x.git", []string{"user", "p%40ss", "ss@"}},
+		{"a user and no password", "https://alice@host/x.git", []string{"alice"}},
+		{"a token alone", "https://ghp_SECRETTOKEN123@host/x.git", []string{"SECRETTOKEN", "ghp_"}},
+		{"a query token", "https://host/x.git?access_token=SECRETTOKEN", []string{"SECRETTOKEN"}},
+		{"a password with a slash", "https://user:pa/ss@host/x.git", []string{"pa/ss", "user"}},
+		{"a password with a tab", "https://user:pa\tss@host/x.git", []string{"user", "pa\tss", "ss@"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, r := range []Refusal{RemoteFailed(tc.remote), BranchElsewhere(tc.remote)} {
+				for _, leak := range tc.leaks {
+					if strings.Contains(r.Text, leak) {
+						t.Errorf("%s leaks %q: %q", r.Code, leak, r.Text)
+					}
+				}
+				if !strings.Contains(r.Text, "host") && !strings.Contains(r.Text, "***") {
+					t.Errorf("%s names nothing of the remote: %q", r.Code, r.Text)
+				}
+			}
+		})
+	}
+}

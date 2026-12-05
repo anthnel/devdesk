@@ -7,6 +7,7 @@ package gitversion
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -31,8 +32,8 @@ const maxDigits = 9
 // Parse reads the first line of `git --version`: "git version 2.47.3", the same without its
 // preamble ("2.47.3", which is what scan.CleanVersion returns), "git version 2.39.5 (Apple
 // Git-154)", "git version 2.51.0.windows.1". The first two numbers must be plain and the
-// third may be followed by a suffix that starts with '-' or '+' ("0-rc1") or by more dotted
-// words; anything else is an error, because a guess would make "2.3x" too old or "2.99" fine.
+// third may be followed by a suffix that starts with '-' or '+' and is not empty ("0-rc1") or
+// by more dotted words, none of them empty; anything else is an error, because a guess would make "2.3x" too old or "2.99" fine.
 func Parse(out string) (Version, error) {
 	line, _, _ := strings.Cut(out, "\n")
 	line = strings.TrimSpace(line)
@@ -44,7 +45,7 @@ func Parse(out string) (Version, error) {
 		return Version{}, ErrUnreadable
 	}
 	parts := strings.Split(fields[0], ".")
-	if len(parts) < 2 {
+	if len(parts) < 2 || slices.Contains(parts, "") {
 		return Version{}, ErrUnreadable
 	}
 	major, ok := plainNumber(parts[0])
@@ -78,7 +79,8 @@ func patchNumber(s string) (int, bool) {
 	if !ok {
 		return 0, false
 	}
-	if rest != "" && rest[0] != '-' && rest[0] != '+' {
+	// A suffix says something: a bare '-' or '+' is a text cut short.
+	if rest != "" && (len(rest) < 2 || (rest[0] != '-' && rest[0] != '+')) {
 		return 0, false
 	}
 	return n, true

@@ -2,8 +2,11 @@ package gitrepo
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/anthnel/devdesk/internal/gitversion"
 )
 
 func TestParseVersion(t *testing.T) {
@@ -107,5 +110,19 @@ func TestRequireSkipsWithTheReasonAndNeverFails(t *testing.T) {
 	}
 	if got := run("git version 2.47.3", nil); got != "" {
 		t.Errorf("a usable git must not skip, got %q", got)
+	}
+}
+
+// The harness and the git view share one minimum: the harness reads gitversion.Minimum, so
+// there are not two numbers to keep equal.
+func TestTheHarnessMinimumIsTheMinimumOfTheGitView(t *testing.T) {
+	min := gitversion.Minimum
+	below := fmt.Sprintf("git version %d.%d.9", min.Major, min.Minor-1)
+	at := fmt.Sprintf("git version %d.%d.0", min.Major, min.Minor)
+	if got := unusable(below, nil); got == "" {
+		t.Errorf("%q is below the minimum and the harness accepts it", below)
+	}
+	if got := unusable(at, nil); got != "" {
+		t.Errorf("%q is the minimum and the harness refuses it: %s", at, got)
 	}
 }

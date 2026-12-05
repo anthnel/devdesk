@@ -21,6 +21,9 @@ type Facts struct {
 	GitVersion   string
 	// IsRepository is whether the folder of the row is a git repository.
 	IsRepository bool
+	// FolderGone is set by whoever finds that the folder of the row no longer exists (a stat,
+	// read off the update loop and handed over). It is not read by FactsOf.
+	FolderGone bool
 }
 
 // FactsOf copies the detection and the row's own fact. A nil report is a detection that has
@@ -42,6 +45,7 @@ const (
 	ProblemNone Problem = iota
 	ProblemGitAbsent
 	ProblemGitTooOld
+	ProblemFolderGone
 	ProblemNotARepository
 )
 
@@ -52,6 +56,8 @@ func (p Problem) String() string {
 		return "git absent"
 	case ProblemGitTooOld:
 		return "git too old"
+	case ProblemFolderGone:
+		return "folder gone"
 	case ProblemNotARepository:
 		return "not a repository"
 	}
@@ -70,7 +76,7 @@ type Verdict struct {
 }
 
 // Assess judges whether the view may be opened on a row, in this order: git is missing, git
-// is older than the minimum, the folder is not a repository. A version that cannot be read
+// is older than the minimum, the folder is gone, the folder is not a repository. A version that cannot be read
 // is no problem: the entry stays lit and the view says so.
 func Assess(f Facts) Verdict {
 	var v Verdict
@@ -94,7 +100,11 @@ func Assess(f Facts) Verdict {
 
 // withRow adds the one problem of the row itself, when nothing before it blocks.
 func (v Verdict) withRow(f Facts) Verdict {
-	if v.Problem == ProblemNone && !f.IsRepository {
+	switch {
+	case v.Problem != ProblemNone:
+	case f.FolderGone:
+		v.Problem = ProblemFolderGone
+	case !f.IsRepository:
 		v.Problem = ProblemNotARepository
 	}
 	return v
@@ -110,6 +120,8 @@ func (v Verdict) Refusal() (Refusal, bool) {
 		return ReasonGitAbsent, true
 	case ProblemGitTooOld:
 		return GitTooOld(v.Version), true
+	case ProblemFolderGone:
+		return ReasonFolderGone, true
 	case ProblemNotARepository:
 		return ReasonNotARepository, true
 	}
