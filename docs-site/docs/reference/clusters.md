@@ -45,9 +45,15 @@ Containers view and the create key is greyed until it answers.
 
 ### On Windows
 
-Clusters on native Windows are declared supported, **but this has not been run on a Windows machine
-yet**: every rule below is written from what Windows documents and tested on Linux with the Windows
-parts simulated, and nothing here is promised until it has been measured on a real machine.
+Clusters on native Windows are declared supported. The whole chain was run once, on one native
+Windows machine with Docker Desktop in Linux containers mode, on 2026-12-05: a creation, the nodes
+level, `Use this cluster only` and `Add to KUBECONFIG` from PowerShell, the access list of the
+kubeconfig the tool wrote, and a deletion. The first creation was refused by DevDesk because of the
+access list of the profile folder, and a fix followed; the second one worked (see
+`docs/measurements/2026-12-05-cluster-windows-native.md`). That is **one machine, one run**: the
+versions of Windows, Docker Desktop and the cluster tool were not recorded, and the rules below that
+that run did not exercise stay written from what Windows documents and tested on Linux with the
+Windows parts simulated.
 
 - **Engine: Docker Desktop in Linux containers mode.** The cluster nodes are Linux containers. If
   Docker Desktop is in Windows containers mode, `N` is greyed with `Docker is in Windows containers
@@ -62,9 +68,14 @@ parts simulated, and nothing here is promised until it has been measured on a re
   writes with exactly those three entries, and it refuses a file or a folder that names anyone else.
   A false refusal is possible (for example a profile redirected by OneDrive, an entry added by a
   policy, a FAT volume or a network share); the repair is to remove the extra entry, then try again.
-- **Not validated yet:** the real access lists of `C:\` and your profile, a creation and a deletion
-  end to end, the cancellation of a creation (the tool and everything it started are ended with a
-  job object), the antivirus and the `.kube` folder, and the shell detection of `Y`.
+- **Validated once:** a creation (one control-plane node, `Ready` in 73 seconds), the nodes level, a
+  deletion with the name typed again, the PowerShell lines of `Y`, and the access list DevDesk leaves
+  on the kubeconfig (you, SYSTEM and Administrators with full control, no inherited entry).
+- **Not validated yet:** the cmd line of `Y`, Docker Desktop in Windows containers mode (the refusal
+  is written from the documentation), Podman (refused by construction), a domain account, a profile
+  redirected to OneDrive or another share, an antivirus holding the file, the cancellation of a
+  creation (the tool and everything it started are ended with a job object), and any Windows or
+  tool version other than the one run.
 
 ### Podman without root
 
@@ -361,7 +372,7 @@ yourself, for example `set -gx KUBECONFIG "$HOME/.kube/config:$HOME/.kube/devdes
 
 ### On native Windows: PowerShell and cmd
 
-Native Windows is a platform DevDesk's cluster backend declares, and none of this has been run on a Windows machine yet. What `Y` does on it is
+Native Windows is a platform DevDesk's cluster backend declares. The PowerShell lines were run on one Windows machine on 2026-12-05 (`Use this cluster only` checked with `kubectl config get-contexts`, `Add to KUBECONFIG` accepted by the person who ran it); the cmd line has not been run on a Windows machine. What `Y` does on it is
 write a PowerShell or a cmd line instead of a POSIX one. The shell is **read from the program that started DevDesk**: `pwsh.exe` or `powershell.exe` gives PowerShell,
 `cmd.exe` gives cmd. It is not a setting and nothing is saved. The choice is then the one above, and its first sentence names the shell
 (`Copies a PowerShell line; paste it in your terminal. No file changes.`); the footer after a copy says `paste it in PowerShell` or `paste it in cmd`.
@@ -485,4 +496,4 @@ When it ends the footer says `Deleted cluster 'dev'` and the list is read again:
 
 #### Windows
 
-On Windows DevDesk judges the kubeconfig by its access list instead of a mode and an owner, and this has not been run on a Windows machine. Administrators and SYSTEM can read the kubeconfig, and DevDesk accepts the access list the cluster tool leaves on it. Your profile folder may belong to SYSTEM, as Windows creates it, and may let other accounts or apps pass through it, but not list it, add to it or change it. When DevDesk refuses a folder or the file, the log says which one (`profile`, `kube directory`, `file`, or a parent counted from the root of the drive) and, when the owner is the problem, who owns it (`SYSTEM`, `Users`, `other`...), never a path or an account. `The cluster is deleted, but its kubeconfig is in use by another program — delete it again later to remove it` means another program holds the file open; close it and delete the cluster again. `The kubeconfig of the cluster is in use by another program — nothing was changed` means the same before the cluster was touched: close the program and try again.
+On Windows DevDesk judges the kubeconfig by its access list instead of a mode and an owner, and this was checked on one Windows machine only (2026-12-05). Administrators and SYSTEM can read the kubeconfig, and DevDesk accepts the access list the cluster tool leaves on it. Your profile folder may belong to SYSTEM, as Windows creates it, and may let other accounts or apps pass through it, but not list it, add to it or change it. When DevDesk refuses a folder or the file, the log says which one (`profile`, `kube directory`, `file`, or a parent counted from the root of the drive) and, when the owner is the problem, who owns it (`SYSTEM`, `Users`, `other`...), never a path or an account. `The cluster is deleted, but its kubeconfig is in use by another program — delete it again later to remove it` means another program holds the file open; close it and delete the cluster again. `The kubeconfig of the cluster is in use by another program — nothing was changed` means the same before the cluster was touched: close the program and try again.
