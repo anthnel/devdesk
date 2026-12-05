@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01WKYavcK4E6oJCtr8ncrVXB",
+  "agent_id": "ac3381ddbbbf1fba6",
+  "subagent_type": "dev-team:reviewer",
+  "task_description": "Review PR 649 git status level",
+  "token_usage": {
+    "input_tokens": 46,
+    "cache_creation_tokens": 182117,
+    "cache_read_tokens": 3420530,
+    "output_tokens": 14775,
+    "api_call_count": 23
+  },
+  "started_at": "2026-12-05T20:19:13.229855485+01:00",
+  "completed_at": "2026-12-05T20:21:46.018536266+01:00"
+}

@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_016Q1hkYyziPAwQXbfvN6cKn",
+  "agent_id": "a4dbc83f0df2b1db7",
+  "subagent_type": "dev-team:debugger",
+  "task_description": "Measure why entering the git view is slow",
+  "token_usage": {
+    "input_tokens": 92,
+    "cache_creation_tokens": 298951,
+    "cache_read_tokens": 11204347,
+    "output_tokens": 30195,
+    "api_call_count": 45
+  },
+  "started_at": "2026-12-05T20:38:07.065738132+01:00",
+  "completed_at": "2026-12-05T20:45:05.240953225+01:00"
+}
