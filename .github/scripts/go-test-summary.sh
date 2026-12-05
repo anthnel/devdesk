@@ -26,7 +26,8 @@ cap=${GO_TEST_SUMMARY_CAP:-150}
 # The outcome comes from the workflow; it is made harmless all the same.
 outcome=$(printf '%s' "$outcome" | tr -c 'A-Za-z0-9._ -' '_' | cut -c1-40)
 
-echo "### Tests on Windows: ${outcome}"
+title=$(printf '%s' "${GO_TEST_SUMMARY_TITLE:-Tests on Windows}" | tr -c 'A-Za-z0-9._ -' '_' | cut -c1-60)
+echo "### ${title}: ${outcome}"
 echo
 
 if [ ! -s "$log" ]; then

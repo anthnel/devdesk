@@ -944,8 +944,8 @@ Reads: a local `filter.<x>.clean`, `smudge` or `process` is emptied by the `Read
 `required=false` (`filterOverrides`), which the matrix of the executor shows disables the driver on git
 2.47. Writes: a driver is neither emptied (a switch or an add would store the wrong content) nor run
 without the user's knowledge: the audit refuses every local `filter.*`, and the user's own (global)
-drivers run. **Not measured: git 2.32**, the minimum the harness accepts, which was not available. What
-to run there (GG-4): `go test ./internal/gitaudit/... ./internal/gitexec/...` on a git 2.32 build, in
+drivers run. **Measured on git 2.32 by the weekly job of `Platforms` (read its summary; until the first run it is not measured).** What
+that job runs (GG-4): `go test ./internal/gitaudit/... ./internal/gitexec/...` on a git 2.32 build, in
 particular the filter rows of `TestProfilesNeutraliseTheVectorsTheyMean` (does an empty `process`
 disable the driver, does `required=false` stop a missing program from failing the command) and
 `TestEveryVectorOfTheHarnessIsRefusedAndNothingRuns`; the form of the listing (`--show-scope` since git
@@ -1108,3 +1108,92 @@ Limits, written down:
   being able to fail would prove nothing.
 - Stdin is closed to a hook (the null device), so a hook that reads it sees an end of file; an ssh or an askpass
   that needs a terminal fails with its own message, which GG-21 reads.
+
+## Platforms
+
+The git packages are tested on Linux by the required `Test` job (`-race`, in `ci.yml`), and since GG-4
+(DEVDESK-903) also by a separate workflow, `.github/workflows/git-platforms.yml`. It is **informative and
+never required** (D211, the same precedent as `windows.yml`, D206): it is filtered by paths, and a required
+check that a pull request does not trigger stays pending, so it cannot be one; a guard
+(`internal/ui/testutil/git_platforms_guard_test.go`) fails if a job takes a required name, loses
+`continue-on-error` (job and every step), gets a secret or a write permission, uses an action `ci.yml` does
+not use, keys a cache on something a fork controls, or reaches `ci.yml` or `mise run ci`.
+
+### What runs where
+
+| What | Where | When | Command |
+|---|---|---|---|
+| the git packages, `-race` | `ubuntu`, `Test` job of `ci.yml` (required) | every pull request | `mise run test-race` |
+| the git packages, no `-race` | `Git (ubuntu-latest)`, `Git (macos-latest)`, `Git (windows-latest)` | pull request or push to main touching `internal/git*`, `internal/testutil/gitrepo`, `internal/ui/gitgraph`, the workflow, `mise.toml` or the summary script; every night at 03:00 UTC on main; by hand | `mise run test-git` |
+| the traps and the audit on git 2.32.7 | `Git 2.32 (minimum)` (ubuntu) | every Monday at 04:00 UTC; by hand; the same paths as above | `mise run test-git-minimum` |
+
+`mise run test-git` is the one list of packages (`gitexec`, `gitaudit`, `gitgraph`, `gitversion`,
+`testutil/gitrepo`, `ui/gitgraph`; `internal/gitread` joins it when it exists). The Windows job `Test (Windows)`
+also runs `gitexec` through `test-windows`. The git 2.32 job builds git 2.32.7 from the official tarball
+on kernel.org, checks it against a SHA-256 pinned in the workflow (the sum kernel.org publishes), caches the
+installation (saved only from main after a passing run, key: runner OS, version, sum), puts it first on `PATH`,
+fails if `git --version` is not `git version 2.32.7`, and runs `internal/gitexec` and `internal/gitaudit`
+verbose. Its summary counts the skipped tests: a skipped trap proves nothing about 2.32. A bump of the version
+edits `GIT_VERSION` and `GIT_SHA256` together.
+
+The questions this job answers, and that no run had answered before it (read them in the job summary, never
+assume): does an empty `filter.<x>.process` and `required=false` neutralise a filter on 2.32 (the filter rows of
+`TestProfilesNeutraliseTheVectorsTheyMean`, GG-8 if not), do the 26 vectors of the harness fire and get refused
+(`TestEveryTrapIsArmedAndFiresOnRawGit`, `TestEveryVectorOfTheHarnessIsRefusedAndNothingRuns`), does the listing
+of the audit parse (`TestAuditReadsTheListing`), and does each subcommand the executor lists accept
+`--end-of-options` (`rev-parse` prints it back without `--verify`, section Executor). A subcommand that does not
+is reported by a failing test, not assumed.
+
+### What has never run
+
+Nothing in the git packages had run on macOS, native Windows or git 2.32 before this workflow; the first runs
+are the evidence, and a failure there is a finding. WSL has no job (below). Windows and macOS are "not
+measured" until a run exists; a green run on a hosted runner is not a run on a user's machine (antivirus,
+filter drivers, a real `core.autocrlf`, a network share).
+
+### Ungreying rule (D211)
+
+A `[P]` criterion does not block the merge of a story. It blocks the **ungreying of the git view's writes on its
+platform**: the writes stay greyed outside Linux and WSL2 until 20 consecutive runs of that platform's job show
+no failure that is not explained and fixed.
+
+### Measuring the stability period
+
+Not measured yet. The rule is at most 2 % of intermittent failures over 20 runs, which at that size is zero
+unexplained failures. The runs are read from GitHub, for example:
+
+```bash
+gh -R anthnel/devdesk run list --workflow git-platforms.yml --branch main --limit 40 \
+  --json databaseId,event,conclusion,createdAt
+gh -R anthnel/devdesk run view <id> --json jobs --jq '.jobs[] | {name, conclusion}'
+```
+
+The run's `conclusion` is green by construction (`continue-on-error`), so read the **job summary** or the
+step conclusions, not the run's: a run counts as a failure when the `tests` step of that platform's job did not
+succeed. Count the last 20 runs on `main` (push, nightly, dispatch) of that job, and every failure must be
+explained (a real regression, a runner image change, a flake fixed) before it is discounted. The duration of each
+job is on the same view; the measure goes in `docs/measurements/` when it has been taken.
+
+### WSL: a manual checklist
+
+There is no WSL2 job (D211: a third-party WSL action on a Windows runner would add an unpinned dependency to a
+workflow that runs a pull request's code). Whoever touches the git view copies this list into the pull request,
+runs it in a WSL2 distribution, and says what they saw:
+
+- [ ] `git --version` is 2.32 or later inside the distribution; the view says so when it is older.
+- [ ] A repository on ext4 (`~/work/x`): open the view, stage, commit, switch branch, read the graph. It is the
+      supported case.
+- [ ] A repository under `/mnt/c/...` (drvfs): the same, and note the time to open (the status of a large
+      tree is slow there) and any refusal or error text.
+- [ ] Line endings: a file with CRLF checked out with `core.autocrlf=true`, then `false`; the status and a stage
+      do not show every line changed, and nothing is rewritten.
+- [ ] A path longer than 260 characters inside the repository, on ext4 and on `/mnt/c`.
+- [ ] The lock: hold `.git/index.lock` (`touch`), start a write; the view says so and does not delete it, and
+      keeps working after the lock is removed.
+- [ ] A `.git` that is a file (a worktree and a submodule), opened from the view.
+- [ ] A branch whose name differs from another only by case, on `/mnt/c`.
+- [ ] Windows `git.exe` on `PATH` ahead of the Linux git: the view runs the Linux one, or says which it found.
+
+### Limits
+
+A hosted macOS queue or a runner image change can fail a run for a reason that is not the code. The git 2.32 build is Linux only (macOS and Windows run the git their image ships, whose version is each summary's last line). No self-hosted runner is used, on purpose.
