@@ -1,6 +1,8 @@
 package app
 
 import (
+	"log"
+
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/anthnel/devdesk/internal/command"
@@ -30,8 +32,19 @@ func (a *App) handleGitGraphOpen(msg workspaces.OpenGitGraphMsg) (tea.Model, tea
 
 // handleGitGraphLeave goes back to the workspaces list and drops the view. The list reads
 // itself again when it is entered, which is what refreshes the status of the row, and it
-// selects the row of the repository again (workspaces marked it when J was pressed).
+// selects the row of the repository again (workspaces marked it when J was pressed, so
+// LeaveMsg.Repo is not what finds the row: it says which repository was left, for the log and
+// for a test).
+//
+// The message is a Cmd's answer, so it can land after the user went elsewhere (esc, then a
+// command of the palette): the view is dropped all the same, but the screen is not taken back
+// to workspaces, which would undo the user's own move.
 func (a *App) handleGitGraphLeave(_ gitview.LeaveMsg) (tea.Model, tea.Cmd) {
+	if a.currentView != command.ViewGit {
+		log.Printf("INFO [app/git] left the git view while another view was on screen: not going back to workspaces")
+		a.dropGitView()
+		return a, nil
+	}
 	cmd := a.switchView(command.ViewWorkspaces)
 	a.dropGitView()
 	return a, cmd

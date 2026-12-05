@@ -104,6 +104,10 @@ func (m Model) Cancel() {
 	}
 }
 
+// Cancelled reports whether the reads of the current generation were ended: by a refresh that
+// replaced them, by esc, or by the router dropping the view.
+func (m Model) Cancelled() bool { return m.ctx != nil && m.ctx.Err() != nil }
+
 // levelIndex is the position of a level in the tab row.
 func levelIndex(l keymap.GitLevel) int {
 	for i, x := range keymap.GitLevels() {

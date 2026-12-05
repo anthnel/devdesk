@@ -1391,10 +1391,12 @@ A failure of git is a `*ReadError{Op}`; `errors.Is` finds its class (`ErrUnreada
 `context.DeadlineExceeded`, `gitexec.ErrWrongRepository`) and `errors.As` never reaches the `*gitexec.ExitError`, whose
 `Detail` is the last line of git's standard error (`fatal: bad object <name of a branch>`, `missing object ... for
 refs/tags/<name>`). That line is in `ReadError.LogText()`, which is the only place it is, and the view writes it to its
-log after making it drawable (it holds names of the repository and may hold control characters). The errors of the
+log after making it drawable (it holds names of the repository and may hold control characters) and puts the first line of it, drawable and cut, in the
+footer after a fixed phrase (GG-14: `Cannot read this repository — <line>`). The errors of the
 package itself (`ErrStaleCursor`, `ErrInvalidCursor`, `ErrUnexpectedOutput`, `ErrRecordTooLarge`, `ErrWouldFetch`,
-`ErrInvalidRequest`) are fixed already and pass as they are. `ErrUnreadableRepository` is what the view says as "Some
-references or objects of this repository could not be read".
+`ErrInvalidRequest`) are fixed already and pass as they are. `ErrUnreadableRepository` is the class of every failure of git
+that has no class of its own, so it says nothing finer than "the repository could not be read": the view says `Cannot read this
+repository — ` and the first line of `LogText()`, made drawable and cut ("The view").
 
 ### Pages and cursors
 
@@ -1639,8 +1641,8 @@ the graph are `gitgraph.Layout`'s, called with the `LaneState` of the page befor
 
 - Not run on Windows, macOS or WSL: the view's tests run on Linux, and the Windows, macOS and git 2.32 jobs run the package (`internal/ui/gitgraph/...`)
   without any observation of what the view looks like there. Its writes are greyed there (D211) and none exists yet.
-- `ownedByAnotherUser` reads the owner on Unix only; on Windows a folder git refuses reads as `Cannot read this repository` with git's first line.
-- The first line of an error is git's own (masked, drawable, cut): a repository can put its own words there.
+- `ownedByAnotherUser` reads the owner on Unix only; on Windows a folder git refuses reads as `Cannot read this repository — git does not find a repository there` (`gitexec.ErrWrongRepository`, which `causeOf` words with a fixed phrase: no line of git's is kept).
+- For a failure git reports itself, the first line of the error is git's own (masked, drawable, cut): a repository can put its own words there. `ErrWrongRepository`, `ErrTimeout`, `ErrUnexpectedOutput` and `ErrRecordTooLarge` have a fixed phrase instead (`causeOf`).
 - A bare repository greys with the registry's sentence (`This is a bare repository`), and the footer says `Bare repository: no working tree`: two
   sentences for one fact, until the registry takes the second.
 - The page of commits is the first one (500). A history that goes on says so and offers no more yet.

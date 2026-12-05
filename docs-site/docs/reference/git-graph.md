@@ -72,6 +72,7 @@ Not checked, and said plainly:
   development was done on a more recent git. Listing the worktrees needs git 2.36: before
   that a linked worktree does not name its main repository.
 - **A repository another user owns** is recognized by its owner on Linux and macOS only. On
-  Windows it reads as `Cannot read this repository`, with git's own first line.
-- The first line of an error is git's own words, made safe to draw but written by whoever made
-  the repository.
+  Windows it reads as `Cannot read this repository — git does not find a repository there`.
+- For a failure git reports itself (a damaged reference, for example), the footer carries the first
+  line of the error, made safe to draw and cut, but written by whoever made the repository. A folder
+  git does not find a repository in has a fixed phrase instead.
