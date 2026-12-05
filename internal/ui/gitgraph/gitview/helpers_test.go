@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -25,9 +26,14 @@ const (
 	testHeight = 30
 )
 
-// isolate keeps a test off the machine's home and shortens the footer timer.
+// isolate keeps a test off the machine's home and shortens the footer timer and the wait that says
+// the status is slow: Msgs runs a Cmd to its end, so the real 500 ms would be waited for at every
+// opening.
 func isolate(t *testing.T) {
 	t.Helper()
+	old := statusSlowAfter
+	statusSlowAfter = time.Millisecond
+	t.Cleanup(func() { statusSlowAfter = old })
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
@@ -49,6 +55,16 @@ func feed(t *testing.T, m Model, msg tea.Msg) (Model, tea.Cmd) {
 		t.Fatalf("Update returned %T", next)
 	}
 	return got, cmd
+}
+
+// feedFacts delivers what the first read, the read of the state and the read of HEAD would have
+// said for these facts, as the reads answer one by one.
+func feedFacts(t *testing.T, m Model, f repoFacts) Model {
+	t.Helper()
+	m, _ = feed(t, m, FactsReadMsg{gen: m.gen, Facts: f})
+	m, _ = feed(t, m, StateReadMsg{gen: m.gen, State: f.State})
+	m, _ = feed(t, m, HeadReadMsg{gen: m.gen, Head: f.Head})
+	return m
 }
 
 // drive runs a Cmd and every Cmd its answers return, feeding each answer to the view, until
@@ -159,3 +175,41 @@ func newRepo(t *testing.T) *gitrepo.Repo { t.Helper(); return gitrepo.New(t) }
 func missingFolder(t *testing.T) string { return filepath.Join(t.TempDir(), "gone") }
 
 func stripANSI(s string) string { return ansi.Strip(s) }
+
+// live runs a Cmd and every Cmd its answers return the way the runtime does: each in a goroutine of
+// its own, so the reads overlap, and every answer fed to the view one at a time, here. It returns
+// when nothing is left to run. A LeaveMsg is not fed: it is the router's.
+func live(t *testing.T, m Model, cmd tea.Cmd) Model {
+	t.Helper()
+	results := make(chan tea.Msg)
+	running := 0
+	spawn := func(c tea.Cmd) {
+		if c == nil {
+			return
+		}
+		running++
+		go func() { results <- c() }()
+	}
+	spawn(cmd)
+	deadline := time.After(2 * time.Minute)
+	for running > 0 {
+		select {
+		case msg := <-results:
+			running--
+			switch x := msg.(type) {
+			case nil, LeaveMsg:
+			case tea.BatchMsg:
+				for _, c := range x {
+					spawn(c)
+				}
+			default:
+				var next tea.Cmd
+				m, next = feed(t, m, msg)
+				spawn(next)
+			}
+		case <-deadline:
+			t.Fatal("the reads did not end")
+		}
+	}
+	return m
+}

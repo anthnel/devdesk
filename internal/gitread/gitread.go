@@ -38,7 +38,6 @@ import (
 	"errors"
 	"time"
 
-	"github.com/anthnel/devdesk/internal/gitexec"
 	"github.com/anthnel/devdesk/internal/gitgraph"
 )
 
@@ -78,10 +77,6 @@ var (
 	maxWorktreeOutput int64 = 1 << 20
 	maxConfigOutput   int64 = 64 << 10
 )
-
-// run starts one git command. It is gitexec.Run and a variable only so that a test sees every
-// Spec a read builds; a test never replaces it with something that starts another program.
-var run = gitexec.Run
 
 var (
 	// ErrStaleCursor is returned when the history is no longer the one the cursor was made
