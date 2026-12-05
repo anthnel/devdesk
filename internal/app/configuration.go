@@ -73,6 +73,7 @@ func (a *App) handleConfigSaved(msg configuration.ConfigSavedMsg) (tea.Model, te
 func (a *App) rebuildViews() tea.Cmd {
 	current := a.views[command.ViewConfiguration]
 	abandoned := a.abandonBatches()
+	a.dropGitView() // its reads end with it
 	a.views = make(map[command.ViewType]Screen)
 	if current != nil {
 		a.setView(command.ViewConfiguration, current)

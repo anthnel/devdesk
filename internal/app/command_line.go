@@ -16,6 +16,7 @@ import (
 	"github.com/anthnel/devdesk/internal/ui/filebrowser"
 	"github.com/anthnel/devdesk/internal/ui/forge/auth"
 	"github.com/anthnel/devdesk/internal/ui/forge/explorer"
+	"github.com/anthnel/devdesk/internal/ui/gitgraph/gitview"
 	"github.com/anthnel/devdesk/internal/ui/jobsview"
 	"github.com/anthnel/devdesk/internal/ui/netdiag"
 	ociresources "github.com/anthnel/devdesk/internal/ui/oci_resources"
@@ -266,6 +267,10 @@ func (a *App) createView(view command.ViewType) {
 		// handleViewerOpenRequest, and this case exists so the router can build
 		// one like any other view — which is what the contract test does.
 		a.setView(view, uiviewer.New(a.config))
+	case command.ViewGit:
+		// Empty, for the same reason: the view is normally installed on a repository by
+		// handleGitGraphOpen. Entered with none, it goes back to the workspaces list.
+		a.setView(view, gitview.New(""))
 	}
 	// Built after the detection landed, it was not there to receive it.
 	a.sendScanToolsTo(view)

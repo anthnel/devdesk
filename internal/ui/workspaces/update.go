@@ -314,6 +314,8 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.guard(a.All, m.confirmScanAll)
 	case keymap.Copy:
 		return m.guard(a.Copy, m.copyPath)
+	case keymap.Jump:
+		return m.guard(a.Git, m.openGitGraph)
 	case "left":
 		return m.navigateUp()
 	case "right":

@@ -1,0 +1,69 @@
+package gitview
+
+import (
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/anthnel/devdesk/internal/gitversion"
+	"github.com/anthnel/devdesk/internal/ui/gitgraph"
+	"github.com/anthnel/devdesk/internal/ui/keymap"
+)
+
+// The user page of the view says what is checked and what has never run, and the navigation lists
+// it. A sentence of the footer that the page quotes must be the one the view says.
+
+const (
+	docsPage   = "../../../../docs-site/docs/reference/git-graph.md"
+	docsMkdocs = "../../../../docs-site/mkdocs.yml"
+)
+
+func readDoc(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("the Git view page of the documentation is missing or unreadable: %v", err)
+	}
+	return string(b)
+}
+
+func TestTheGitViewPageIsInTheNavigationAndTitled(t *testing.T) {
+	page := readDoc(t, docsPage)
+	if !strings.HasPrefix(page, "# Git view\n") {
+		t.Error("the page is not titled `Git view`")
+	}
+	if !strings.Contains(readDoc(t, docsMkdocs), "reference/git-graph.md") {
+		t.Error("mkdocs.yml does not list the page under Reference")
+	}
+}
+
+func TestTheGitViewPageQuotesTheSentencesTheViewSays(t *testing.T) {
+	page := readDoc(t, docsPage)
+	for _, sentence := range []string{
+		gitgraph.ReasonNotARepository.Text,
+		gitgraph.ReasonGitAbsent.Text,
+		gitgraph.ReasonFolderGone.Text,
+		"Git 2.30.2 is too old: DevDesk needs " + gitversion.Minimum.MajorMinor() + " or later",
+		noteBare, noteNoCommits, noteBranchNone, noteShallow, notePartial,
+		reasonRefused.Text,
+		"Cannot read this repository",
+	} {
+		if !strings.Contains(page, sentence) {
+			t.Errorf("the page does not quote %q", sentence)
+		}
+	}
+}
+
+func TestTheGitViewPageSaysWhatNeverRan(t *testing.T) {
+	page := strings.ToLower(readDoc(t, docsPage))
+	for _, word := range []string{"windows", "macos", "wsl", "git 2.32", "only reads", "greyed"} {
+		if !strings.Contains(page, word) {
+			t.Errorf("the page does not mention %q", word)
+		}
+	}
+	for _, l := range keymap.GitLevels() {
+		if !strings.Contains(page, strings.ToLower(string(l))) {
+			t.Errorf("the page does not name the level %s", l)
+		}
+	}
+}
