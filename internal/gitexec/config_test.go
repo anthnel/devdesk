@@ -91,6 +91,21 @@ func TestOnlyCommitLeavesTheHooksAlone(t *testing.T) {
 	}
 }
 
+// What a read must not do to the index or to the text it parses is set by the Read profile alone:
+// `git diff` does not refresh the index (it would take index.lock and rewrite the file), and the
+// log is written in UTF-8 whatever i18n.logOutputEncoding says.
+func TestOnlyReadSwitchesOffTheDiffRefreshAndFixesTheLogEncoding(t *testing.T) {
+	for p := Read; p <= Commit; p++ {
+		cfg, _ := profileConfig(p, "/h", nil)
+		for key, want := range map[string]string{"diff.autoRefreshIndex": "false", "i18n.logOutputEncoding": "UTF-8"} {
+			got := lookup(cfg, key)
+			if (p == Read) != slices.Equal(got, []string{want}) || (p != Read && len(got) != 0) {
+				t.Errorf("%s: %s = %q", p, key, got)
+			}
+		}
+	}
+}
+
 func TestOnlyNetworkHasTransportLimits(t *testing.T) {
 	for p := Read; p <= Commit; p++ {
 		cfg, _ := profileConfig(p, "/h", nil)
