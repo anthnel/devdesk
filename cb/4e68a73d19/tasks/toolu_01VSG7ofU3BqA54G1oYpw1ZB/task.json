@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01VSG7ofU3BqA54G1oYpw1ZB",
+  "agent_id": "a849a57e25a4811be",
+  "subagent_type": "dev-team:architect",
+  "task_description": "Estimate cost of cluster topology and air-gap options",
+  "token_usage": {
+    "input_tokens": 46,
+    "cache_creation_tokens": 201095,
+    "cache_read_tokens": 3591028,
+    "output_tokens": 16161,
+    "api_call_count": 22
+  },
+  "started_at": "2026-12-05T18:00:00.712504728+01:00",
+  "completed_at": "2026-12-05T18:03:10.266347473+01:00"
+}

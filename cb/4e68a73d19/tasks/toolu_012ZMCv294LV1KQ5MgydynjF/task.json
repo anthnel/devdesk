@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_012ZMCv294LV1KQ5MgydynjF",
+  "agent_id": "aa3c3d04a9db925af",
+  "subagent_type": "dev-team:reviewer",
+  "task_description": "Review PR 647 git view shell",
+  "token_usage": {
+    "input_tokens": 62,
+    "cache_creation_tokens": 200043,
+    "cache_read_tokens": 4606553,
+    "output_tokens": 24824,
+    "api_call_count": 30
+  },
+  "started_at": "2026-12-05T17:55:22.624593201+01:00",
+  "completed_at": "2026-12-05T18:01:55.633134157+01:00"
+}
