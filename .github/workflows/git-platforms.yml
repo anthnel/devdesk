@@ -191,7 +191,9 @@ jobs:
           echo "$GIT_SHA256  git-$GIT_VERSION.tar.xz" | sha256sum --check --strict
           tar -xJf "git-$GIT_VERSION.tar.xz"
           cd "git-$GIT_VERSION"
-          make -j"$(nproc)" prefix="$GIT_PREFIX" NO_GETTEXT=1 NO_TCLTK=1 NO_PERL=1 NO_PYTHON=1 \
+          # git 2.32 uses `thread_local` as an identifier, which a C23 compiler (the default of gcc 15) reads as a
+          # keyword: build it as C99, the language it was written in.
+          make -j"$(nproc)" CFLAGS="-g -O2 -std=gnu99" prefix="$GIT_PREFIX" NO_GETTEXT=1 NO_TCLTK=1 NO_PERL=1 NO_PYTHON=1 \
             NO_EXPAT=1 NO_CURL=1 NO_OPENSSL=1 NO_INSTALL_HARDLINKS=1 install
       - id: goenv
         continue-on-error: true
