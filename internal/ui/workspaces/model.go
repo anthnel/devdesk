@@ -167,7 +167,7 @@ type Entry struct {
 	// above are zero because there is nothing to count against. Negative on
 	// purpose: an Entry that was never asked reads as "no opinion".
 	GitNoUpstream bool
-	GitLastTags   []string // tags on the nearest tagged commit, highest first; nil if none
+	GitLastTags   []string // every tag on the nearest tagged commit; the column shows one; nil if none
 }
 
 // New creates a new instance of the workspaces model.
