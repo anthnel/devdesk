@@ -20,7 +20,11 @@ type LeaveMsg struct{ Repo string }
 type part uint8
 
 const (
+	// partFacts is the stat of the folder: what git needs nothing for.
 	partFacts part = 1 << iota
+	partState
+	partHead
+	partWorktrees
 	partCommits
 	partStatus
 	partRefs
@@ -35,13 +39,41 @@ var readGen atomic.Int64
 
 func nextGen() int { return int(readGen.Add(1)) }
 
-// FactsReadMsg is the answer of the first read of a generation: what the folder and the
-// repository are. The other reads start from it.
+// FactsReadMsg is the answer of the first read of a generation: whether the folder is there,
+// whose it is and what the platform is. It needs no git, and the reads of git start from it,
+// so a folder that is gone starts none.
 type FactsReadMsg struct {
 	gen   int
 	Facts repoFacts
 	Err   error
 }
+
+// StateReadMsg is the answer of the read of the kind of the repository. The status and the list
+// of the work trees start from it. Foreign is read only when the read failed.
+type StateReadMsg struct {
+	gen     int
+	State   gitread.RepoState
+	Foreign bool
+	Err     error
+}
+
+// HeadReadMsg is the answer of the read of where HEAD is.
+type HeadReadMsg struct {
+	gen     int
+	Head    gitread.HeadInfo
+	Foreign bool
+	Err     error
+}
+
+// WorktreesReadMsg is the answer of the read of the work trees of a linked one: the path of the
+// main one, empty when the list could not be read.
+type WorktreesReadMsg struct {
+	gen  int
+	Main string
+}
+
+// StatusSlowMsg says the read of the status was still under way when its time ran out.
+type StatusSlowMsg struct{ gen int }
 
 // CommitsReadMsg is the answer of the read of the first page of the history.
 type CommitsReadMsg struct {
@@ -75,9 +107,13 @@ type StashesReadMsg struct {
 // returns it as a Cmd and Update starts the reads.
 type enteredMsg struct{}
 
-func (FactsReadMsg) gitviewAnswer()   {}
-func (CommitsReadMsg) gitviewAnswer() {}
-func (StatusReadMsg) gitviewAnswer()  {}
-func (RefsReadMsg) gitviewAnswer()    {}
-func (StashesReadMsg) gitviewAnswer() {}
-func (enteredMsg) gitviewAnswer()     {}
+func (FactsReadMsg) gitviewAnswer()     {}
+func (StateReadMsg) gitviewAnswer()     {}
+func (HeadReadMsg) gitviewAnswer()      {}
+func (WorktreesReadMsg) gitviewAnswer() {}
+func (StatusSlowMsg) gitviewAnswer()    {}
+func (CommitsReadMsg) gitviewAnswer()   {}
+func (StatusReadMsg) gitviewAnswer()    {}
+func (RefsReadMsg) gitviewAnswer()      {}
+func (StashesReadMsg) gitviewAnswer()   {}
+func (enteredMsg) gitviewAnswer()       {}

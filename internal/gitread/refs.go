@@ -117,7 +117,7 @@ func (k RefKind) namespace() string {
 
 // ReadRefs reads the local branches, the remote branches and the tags, each kind with its own
 // `for-each-ref` over its own namespace (never `--all`: the references of other tools, such
-// as refs/pull/ or refs/stash, are not read). Each kind keeps at most MaxPerKind references,
+// as refs/pull/ or refs/stash, are not read), the three started together. Each kind keeps at most MaxPerKind references,
 // sorted by name; when a kind has more, one more command counts them, so the view can say
 // "and n more" even for a repository with a hundred thousand branches.
 func ReadRefs(ctx context.Context, repo string, req RefsRequest) (RefList, error) {
@@ -127,22 +127,40 @@ func ReadRefs(ctx context.Context, repo string, req RefsRequest) (RefList, error
 
 func doRefs(ctx context.Context, repo string, req RefsRequest) (RefList, error) {
 	keep := capOr(req.MaxPerKind, MaxRefs)
+	kinds := []RefKind{RefBranch, RefRemote, RefTag}
+	type kindRead struct {
+		refs    []Ref
+		total   int
+		exact   bool
+		skipped int
+		err     error
+	}
+	reads := make([]kindRead, len(kinds))
+	fns := make([]func(), len(kinds))
+	for i, kind := range kinds {
+		fns[i] = func() {
+			r := &reads[i]
+			r.refs, r.total, r.exact, r.skipped, r.err = readKind(ctx, repo, kind, keep)
+		}
+	}
+	together(fns...)
+
 	var l RefList
 	l.TotalExact = true
-	for _, kind := range []RefKind{RefBranch, RefRemote, RefTag} {
-		refs, total, exact, skipped, err := readKind(ctx, repo, kind, keep)
-		if err != nil {
-			return RefList{}, err
+	for i, kind := range kinds {
+		r := reads[i]
+		if r.err != nil {
+			return RefList{}, r.err
 		}
-		l.Skipped += skipped
-		l.TotalExact = l.TotalExact && exact
+		l.Skipped += r.skipped
+		l.TotalExact = l.TotalExact && r.exact
 		switch kind {
 		case RefBranch:
-			l.Branches, l.TotalBranches = refs, total
+			l.Branches, l.TotalBranches = r.refs, r.total
 		case RefRemote:
-			l.Remotes, l.TotalRemotes = refs, total
+			l.Remotes, l.TotalRemotes = r.refs, r.total
 		default:
-			l.Tags, l.TotalTags = refs, total
+			l.Tags, l.TotalTags = r.refs, r.total
 		}
 	}
 	return l, nil

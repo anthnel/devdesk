@@ -23,7 +23,7 @@ import (
 // allowedImports is the whole list: a new import is a decision made here.
 var allowedImports = map[string]bool{
 	"context": true, "errors": true, "os": true, "path/filepath": true, "strconv": true, "strings": true,
-	"time": true, "unicode/utf8": true,
+	"sync": true, "sync/atomic": true, "testing": true, "time": true, "unicode/utf8": true,
 	"github.com/anthnel/devdesk/internal/gitexec":    true,
 	"github.com/anthnel/devdesk/internal/gitgraph":   true,
 	"github.com/anthnel/devdesk/internal/gitversion": true,

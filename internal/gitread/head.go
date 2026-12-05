@@ -23,18 +23,31 @@ type HeadInfo struct {
 }
 
 // ReadHead reads where HEAD points: `symbolic-ref --quiet HEAD` (exit 1 when HEAD is detached)
-// and `rev-parse --verify --quiet HEAD^{commit}` (exit 1 when the branch has no commit yet).
+// and `rev-parse --verify --quiet HEAD^{commit}` (exit 1 when the branch has no commit yet),
+// started together: the second does not depend on the first.
 func ReadHead(ctx context.Context, repo string) (HeadInfo, error) {
 	v, err := doHead(ctx, repo)
 	return v, fail("head", err)
 }
 
 func doHead(ctx context.Context, repo string) (HeadInfo, error) {
-	var h HeadInfo
-	res, err := run(ctx, gitexec.Spec{
-		Repo: repo, Profile: gitexec.Read, Sub: "symbolic-ref",
-		Opts: []string{"--quiet"}, Revs: []string{"HEAD"}, MaxOut: maxConfigOutput,
-	})
+	var (
+		h      HeadInfo
+		res    gitexec.Result
+		err    error
+		commit string
+		ok     bool
+		rerr   error
+	)
+	together(
+		func() {
+			res, err = run(ctx, gitexec.Spec{
+				Repo: repo, Profile: gitexec.Read, Sub: "symbolic-ref",
+				Opts: []string{"--quiet"}, Revs: []string{"HEAD"}, MaxOut: maxConfigOutput,
+			})
+		},
+		func() { commit, ok, rerr = resolveHead(ctx, repo) },
+	)
 	switch {
 	case err == nil:
 		h.Full = strings.TrimRight(res.Stdout, "\n")
@@ -47,9 +60,8 @@ func doHead(ctx context.Context, repo string) (HeadInfo, error) {
 	default:
 		return HeadInfo{}, err
 	}
-	commit, ok, err := resolveHead(ctx, repo)
-	if err != nil {
-		return HeadInfo{}, err
+	if rerr != nil {
+		return HeadInfo{}, rerr
 	}
 	switch {
 	case ok:

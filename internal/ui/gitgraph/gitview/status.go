@@ -8,13 +8,23 @@ import (
 	"github.com/anthnel/devdesk/internal/ui/keymap"
 )
 
-// status is the derived line of the footer, with no timer (Rule 128). In this order: the load of
-// an empty table (the dot, never a body: Rule 139), why the repository cannot be read, why the
-// level could not be read, what stops git from being used at all (a git that is absent, too old or
-// whose version cannot be read), what the repository is, and a notice that blocks nothing. A message a key posted takes precedence over all of it, and
-// expires.
+// noteStatusSlow is what the footer says when the read of the status has run past
+// statusSlowAfter. A fixed sentence: it names nothing of the repository.
+const noteStatusSlow = "Reading the status is slow — run git status once in a terminal"
+
+// status is the derived line of the footer, with no timer for its text (Rule 128). In this order: the
+// load of the level on screen while its table is empty (the dot, never a body: Rule 139), why the
+// repository cannot be read, why the level could not be read, what stops git from being used at all
+// (a git that is absent, too old or whose version cannot be read), what the repository is, and a
+// notice that blocks nothing. A message a key posted takes precedence over all of it, and expires.
+//
+// The load is the load of THIS level: the reads answer one by one, so a level that has its answer
+// (or its rows) does not say "Reading" because another is still under way.
 func (m Model) status() components.Status {
-	if m.reading() && m.activeRows(m.level) == 0 {
+	if m.levelLoading() {
+		if m.level == keymap.GitChanges && m.statusSlow {
+			return components.Status{Text: noteStatusSlow, Activity: true}
+		}
 		return components.Status{Text: "Reading the repository...", Activity: true}
 	}
 	if m.repoFail != nil {
@@ -27,7 +37,11 @@ func (m Model) status() components.Status {
 	if r, blocked := verdict.Refusal(); blocked {
 		return r.Status()
 	}
-	if text, level := m.notes(); text != "" {
+	text, level := m.notes()
+	if m.statusSlow && (m.level == keymap.GitChanges || text == "") {
+		return components.Status{Text: noteStatusSlow, Level: components.LevelInfo}
+	}
+	if text != "" {
 		return components.Status{Text: text, Level: level}
 	}
 	if r, ok := verdict.Notice(); ok {
@@ -39,9 +53,6 @@ func (m Model) status() components.Status {
 // notes says what the repository is when it is not an ordinary one, and what the level does not
 // show, joined in one line. The line is a Warn when HEAD is detached and an Info otherwise.
 func (m Model) notes() (string, components.Level) {
-	if !m.haveFacts {
-		return "", components.LevelInfo
-	}
 	var out []string
 	level := components.LevelInfo
 	add := func(s string) {
@@ -50,27 +61,27 @@ func (m Model) notes() (string, components.Level) {
 		}
 	}
 	f := m.facts
-	if f.State.Bare {
+	if m.haveState && f.State.Bare {
 		add(noteBare)
 	}
-	if f.Head.Unborn && !f.State.Bare {
+	if m.haveHead && f.Head.Unborn && (!m.haveState || !f.State.Bare) {
 		if m.activeRows(keymap.GitGraph) == 0 {
 			add(noteNoCommits)
 		} else {
 			add(noteBranchNone)
 		}
 	}
-	if f.Head.Detached {
+	if m.haveHead && f.Head.Detached {
 		level = components.LevelWarning
 		add(m.detachedSentence())
 	}
-	if f.State.Shallow && m.level == keymap.GitGraph {
+	if m.haveState && f.State.Shallow && m.level == keymap.GitGraph {
 		add(noteShallow)
 	}
-	if f.State.Partial {
+	if m.haveState && f.State.Partial {
 		add(notePartial)
 	}
-	if f.State.Linked {
+	if m.haveState && f.State.Linked {
 		add(m.linkedNote())
 	}
 	add(m.levelNote())
@@ -105,3 +116,24 @@ func (m Model) levelNote() string {
 // WantsBlink reports whether the activity dot of the footer is on screen, so the router keeps
 // its animation going (Rule 128).
 func (m Model) WantsBlink() bool { return m.status().Activity }
+
+// levelLoading reports whether the level on screen is waiting for a read and has no row to show:
+// that is the one case the footer says "Reading" for, with the dot. A level whose read answered
+// with nothing says what the repository is instead.
+func (m Model) levelLoading() bool {
+	return m.activeRows(m.level) == 0 && m.pending&m.levelParts() != 0
+}
+
+// levelParts is the reads whose answer fills the level on screen. The status waits for the kind
+// of the repository, which says whether there is a status to read, so Changes waits for both.
+func (m Model) levelParts() part {
+	switch m.level {
+	case keymap.GitChanges:
+		return partFacts | partState | partStatus
+	case keymap.GitBranches:
+		return partFacts | partRefs
+	case keymap.GitStash:
+		return partFacts | partStashes
+	}
+	return partFacts | partCommits
+}

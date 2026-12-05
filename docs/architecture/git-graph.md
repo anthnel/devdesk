@@ -1457,7 +1457,7 @@ both files to SHAs is one change to make for both together.
 
 `internal/gitread` (DEVDESK-907, GG-8) is what the git view reads from a repository, as plain values with no input
 or output of their own besides git's: a view calls it from a `Cmd` and keeps the result in `Update` (Rule 110).
-Every read is a few `gitexec.Run` of the `Read` profile (two at most for one fact, one a kind for the references) and nothing else starts git: no hook, filter,
+Every read is a few `gitexec.Run` of the `Read` profile (two at most for one fact, one a kind for the references, started together, see "Commands in parallel and the bound") and nothing else starts git: no hook, filter,
 diff driver, `core.fsmonitor`, pager, credential helper or signing program of the repository runs, no index lock
 is taken and nothing is fetched. It imports `gitexec`, `gitgraph` (for `CommitPage.GraphCommits`) and `gitversion`,
 and no view and no `os/exec` (`TestThePackageStartsGitOnlyThroughTheReadProfile` reads its source: the allowed
@@ -1546,6 +1546,27 @@ path of another file), and a record that is not in the shape asked for, on an ou
 `ErrUnexpectedOutput` with nothing returned. The caps are variables only so that a test lowers one instead of filling
 it (`maxLogOutput`, `maxStatusOutput`, ...); the parsers are fuzzed (`FuzzParseLog`, `FuzzParseStatus`,
 `FuzzParseRefs`, `FuzzParseWorktrees`, `FuzzParseStashes`, `FuzzBoundDiff`).
+
+### Commands in parallel and the bound
+
+(DEVDESK-1000, GG-37.) A read that needs several commands starts them together: `ReadState` (`rev-parse` and the `config --get-regexp`
+of the partial clone), `ReadHead` (`symbolic-ref` and `rev-parse --verify`) and `ReadRefs` (one `for-each-ref` a kind) each wait for all their
+commands (`together`, which returns only when every function has: no goroutine outlives the read) and then judge the results in the order the
+commands used to run in, so the error a caller gets is the same. `ReadCommits` keeps its two commands in a row, because the second (`log`) is built
+from the answer of the first. Nothing is cancelled when a sibling fails: `symbolic-ref` exits 1 for a detached HEAD, which is an answer.
+
+**The bound.** At most `MaxInFlight` = 4 `gitexec.Run` are in flight at any time, for every read of the package at once (`internal/gitread/limit.go`,
+a slot in a channel, taken before the command and given back after it). A `Run` starts its processes one after another (the check of the
+repository, the reading of its configuration, then the command: `LaunchesPerRun` = 3, pinned by `TestARunOfTheReadProfileStartsThreeProcessesOneAfterAnother`
+in `internal/gitexec`), so **at most 4 git processes run at once**. The slot is held for the whole `Run` and never while waiting for another read, so two
+reads can never wait for each other; the wait for a slot ends with the context of the read (`TestACancelledReadKeepsNoSlotAndNoGoroutine`), and a context that
+already ended starts nothing. `gitexec` is not changed: the bound is gitread's, in front of `gitexec.Run`.
+
+**What the tests see.** `Observe(f)` reports the start and the end of each command (`Event{ID, Sub, Done, Elapsed, Failed}`: a subcommand word the code wrote,
+never a path, a name or a value) and `Depth(events)` is the longest chain of commands where each started after the one before it ended: a count of order, not
+a clock. `SwapForTest(Seams{Latency, Limit})` (panics outside a test binary) gives each command a delay inside its slot and replaces the bound; with it the
+tests prove that the three commands of `ReadRefs` and the two of `ReadState` and of `ReadHead` overlap (`TestTheCommandsOfOneReadStartTogether`), that exactly
+4 and never 5 run when many reads ask (`TestNoMoreThanMaxInFlightRunAtOnce`), and that with one slot they run one after another.
 
 ### Hostile data
 
@@ -1651,7 +1672,7 @@ the key table (Graph, Changes, Branches, Stash) and **reads only**: every level 
 |---|---|
 | `model.go`, `update.go`, `view.go`, `help.go` | the Bubble Tea model, `Update` (no I/O), the header, the footer, the help |
 | `header.go` | the branch part of the header: the branch, the upstream, `⇡n ⇣m`, the detached HEAD (GG-15) |
-| `read.go`, `messages.go` | the reads as `Cmd`s over a `reader` seam, the generation counter, the messages |
+| `read.go`, `messages.go` | the reads as `Cmd`s over a `reader` seam, the generation counter, the messages (one per read: facts, state, HEAD, work trees, the four levels, the slow status) |
 | `availability.go`, `reasons.go`, `status.go` | the one availability of the keys, the reasons the registry does not hold yet, the derived line of the footer |
 | `level_graph.go`, `level_changes.go`, `level_branches.go`, `level_stash.go` | one file per level: its rows, its columns, how a read fills it |
 | `owner_unix.go`, `owner_other.go` | the owner of the folder, for the one refusal of git that carries no words of its own |
@@ -1674,20 +1695,40 @@ The view reads when it is entered and on `ctrl+r` and when the terminal gets the
 (`TestUpdateReadsNothingAndTheCmdsDo` counts the reads that reach `gitread`). A *generation* of reads starts in `Update`: the
 previous one is cancelled (its context ends the git processes), a number is taken from a counter of the package
 (`nextGen`, moved only in `Update`, and the package's rather than the model's: a view built again by a context switch
-never takes a late answer of the old one for its own), and the first `Cmd` goes out with copies of what it needs. Its
-answer (`FactsReadMsg`) says what the folder and the repository are; from it the view starts the four level reads
-(`ReadCommits` first page, `ReadStatus` unless the repository is bare, `ReadRefs`, `ReadStashes`), each with the same number. An
-answer with another number is dropped. A second `ctrl+r` while a read runs posts `An operation is already running`
+never takes a late answer of the old one for its own), and the first `Cmd` goes out with copies of what it needs. Every
+`Cmd` returns one message with the number of its generation, and an answer with another number is dropped, whatever it answers
+(`TestAnAnswerOfAnotherGenerationIsDroppedWhateverItAnswers`). A second `ctrl+r` while a read runs posts `An operation is already running`
 (the registry's reason) and starts nothing. The reads go through the `reader` struct of function values (gitread in
 production), which is what a test counts or makes fail.
 
-| First read | What it does |
-|---|---|
-| the folder | a stat. A folder that is gone ends the generation with `Folder no longer exists` (Warn), and git is not started |
-| `ReadState`, `ReadHead` | bare, shallow, linked, partial; the branch, a detached HEAD, an unborn branch |
-| `ReadWorktrees` | only for a linked work tree, to name the main one; a git that cannot list them (before 2.36) leaves the name out and fails nothing |
-| the platform | the operating system and the WSL kind, for `gitgraph.WritesAvailability` |
-| the owner | whether the folder belongs to another user (`owner_unix.go`: a `stat`, `false` where the owner is not read) |
+**The order of the reads (GG-37).** The first read (`FactsReadMsg`) is a stat of the folder, the platform and the owner: it starts no git, so a folder that is
+gone ends the generation with `Folder no longer exists` and git is not started. From a folder that is there, **every read that needs nothing another will say
+starts at once**: `ReadState`, `ReadHead`, the first page of `ReadCommits`, `ReadRefs` and `ReadStashes`. Each answers on its own message
+(`StateReadMsg`, `HeadReadMsg`, `CommitsReadMsg`, `RefsReadMsg`, `StashesReadMsg`) and fills what it is for as it arrives: the header names the branch when HEAD
+answers, a level fills when its read does. Two reads start from the answer about the kind of repository: `ReadStatus` unless it is bare, and `ReadWorktrees` for
+a linked work tree (`WorktreesReadMsg`). **The status waits for the state, and that was chosen on purpose:** the other choice, starting it with the others and
+ignoring its failure on a bare repository, would ask git for a status of a repository that has none (`git status` fails there) and would make the failure
+visible between the two answers; the price is one `Run` (three processes) of delay on a read that is not the first to be needed. A repository git cannot read
+(the state or HEAD fail) ends the generation with the reason as before: the first reason stays, and what the other reads answer meanwhile is dropped
+(`TestARepositoryThatCannotBeReadIsNotRescuedByTheOtherAnswers`). No more than `gitread.MaxInFlight` git processes run, whatever the number of reads.
+
+| Read | Starts | Fills |
+|---|---|---|
+| the folder | with the generation; a stat, no git | `Folder no longer exists`; the platform for `WritesAvailability`; the owner (`owner_unix.go`: a `stat`, `false` where the owner is not read) |
+| `ReadState` | with the folder's answer | bare, shallow, linked, partial: the notes of the footer, and what starts next |
+| `ReadHead` | with the folder's answer | the branch, a detached HEAD, an unborn branch: the header |
+| `ReadCommits`, `ReadRefs`, `ReadStashes` | with the folder's answer | the Graph, Branches and Stash levels; the references also the header's upstream |
+| `ReadStatus` | with the state's answer, unless bare | the Changes level and the header's second source of the upstream |
+| `ReadWorktrees` | with the state's answer, for a linked work tree only | the name of the main one; a git that cannot list them (before 2.36) leaves the name out and fails nothing |
+
+**What waits for what, counted** (`TestOpeningARepositoryWaitsForSixProcessesInARowAtMost`, real reads on a real repository with a delay inside each command, the
+order read from `gitread.Observe` and `gitread.Depth`, not from a clock): an opening is 11 commands (12 for a linked work tree), 33 processes. Without the bound,
+the longest chain is 2 commands, the state then the status (or the work trees), **6 processes in a row instead of 21** (the state, HEAD and the three
+`for-each-ref` used to run one after another before the level reads started). With the bound the 11 commands go through 4 slots, so the longest chain is 3 or 4
+commands (9 to 12 processes) depending on who gets a slot first (`TestOpeningARepositoryRunsNoMoreThanFourGitCommandsAtOnce`): the bound is what a machine
+where starting a process is slow pays to not start 11 at once. Each command is still three processes, two of them the executor's checks of the repository (GG-38,
+a separate story: it concerns the executor's security checks and is not done here). The first command of a DevDesk session also asks git for its version, once per
+binary (`gitexec.Version`); commands that start together before it is known each ask, so the first opening of a session may run up to 4 more processes.
 
 Every value a repository gives goes through `components.Printable` when a row is built (a subject is also cut at 200 cells), so
 nothing a commit, a file or a reference is named reaches a cell with an escape sequence or a bidirectional control in it
@@ -1762,10 +1803,44 @@ footer, since the message must not set one. A blur, a focus with no blur before 
 
 ### The footer
 
-`status()` is derived on every frame (no timer, Rule 128), in this order: the load of an empty table (`Reading the repository...` with the
-activity dot, which the router animates because the view answers `WantsBlink`), why the repository cannot be read, why the level cannot be read,
+`status()` is derived on every frame (no timer for its text, Rule 128), in this order: the load of the level on screen while its table is empty
+(`Reading the repository...` with the activity dot, which the router animates because the view answers `WantsBlink`), why the repository cannot be read, why the level cannot be read,
 what stops git from being used at all (`Assess`: absent, too old, a version that cannot be read), what the repository is, and a notice that blocks nothing (`Verdict.Notice()`, none today: an unreadable version was one until D216).
 A message a key posts takes precedence and expires.
+
+**The load is the load of the level on screen (GG-37).** The reads answer one by one, so "Reading" is said while the read that fills THIS level has not
+answered and its table is empty (`levelLoading`, `levelParts`: Graph waits for the commits, Changes for the state and the status, Branches for the references,
+Stash for the stashes, all of them for the folder). A level that has rows, or whose read answered with nothing, says what the repository is instead, though another
+read is still under way (`TestEveryAnswerFillsWhatItIsForAsItArrives`, `TestALevelThatAnsweredEmptyDoesNotSayReading`). The body is still the table (Rule 139).
+
+**A slow status says so (GG-37).** When the read of the status has run for more than `statusSlowAfter` (500 ms) the footer says the fixed sentence
+`Reading the status is slow — run git status once in a terminal` at Info. The time is a numbered state, not a timer for the text: `startStatus` (in `Update`) returns
+the read and `slowStatusCmd`, a wait on a timer that answers `StatusSlowMsg{gen}` and ends early with its context (the generation's, or the one cancelled
+when the status answers: no goroutine outlives the read it watches, `TestTheWaitForASlowStatusEndsWithItsContext`); `handleStatusSlow` sets `statusSlow` only for the current
+generation and a status still pending, and the answer of the status, a new generation or a failed repository clears it. The sentence replaces the notes of the repository
+on Changes and wherever there is no note, and is the text of the dot while Changes is loading. Why the advice: the view reads the status without touching the index (GG-8,
+`--no-optional-locks`, no refresh), and git keeps what it learned about every file in the index, so a work tree that git has not scanned since it was cloned is slow to read
+until a `git status` in a terminal has written it; the user page says the same. The text has no timer to expire and nothing in the view writes anything to make it faster.
+
+### Measuring the opening
+
+`go run ./internal/gitread/cmd/gitread-timing [-n RUNS] <repository>` (any platform; on Windows, from a checkout, in PowerShell or cmd) prints, for the repository it is
+given and the git on the `PATH`:
+
+1. the git version, the kind of repository (`ordinary work tree`, `bare repository`, `linked work tree`), `gitread.MaxInFlight` and `gitread.LaunchesPerRun`;
+2. each read alone (state, head, commits, refs, stashes, status, and worktrees for a linked one): the commands it started, the processes they are
+   (`LaunchesPerRun` a command), and the median and largest duration over `-n` runs (3 by default);
+3. the opening as the view starts it (the state, HEAD, commits, refs and stashes together, the status and the work trees from the answer about the state): the commands and processes,
+   the longest chain of them (`Depth`, in commands and processes), the most that ran at once, and when each read answered, from the start of the opening, ending with the whole.
+
+It prints durations, counts and the kind of repository and **nothing else**: no path (the one it is given is read to open the repository and never
+printed, not even in an error), no branch, no subject, no hash, no value (`TestTheReportHoldsDurationsAndCountsAndNothingOfTheRepository`). Every command is a read of
+`internal/gitread`, so it starts git through the executor's `Read` profile, runs no program of the repository and writes nothing, the index included. The first run of a
+repository that git has not scanned for a while is the cold one: measure it alone with `-n 1`, then with the default; a repository just cloned is the case the footer's
+`git status` advice is for, so measuring it before and after a `git status` in a terminal is the comparison that shows what the advice is worth. The processes are
+counted as `LaunchesPerRun` a command, not observed one by one (the executor starts them, and the tool cannot see them without changing the executor). **No measure of the opening on native
+Windows has been taken yet**; it belongs in `docs/measurements/` when the user has run this tool there. On a Linux machine (a work tree of this repository, git 2.47) the opening takes about 26 ms
+for 12 commands, to compare with the 63 ms the same reads add up to one after another; those are the figures of a fast machine with a warm cache, and they are not a measure of the problem.
 
 ### Atypical repositories
 

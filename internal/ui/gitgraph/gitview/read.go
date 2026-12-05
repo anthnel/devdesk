@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"runtime"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -32,6 +33,10 @@ type reader struct {
 	// platform is the operating system and, on Linux, which WSL it is.
 	platform func() (string, wslenv.Kind)
 }
+
+// statusSlowAfter is how long the read of the status may run before the footer says it is slow.
+// It is a variable so that a test shortens it.
+var statusSlowAfter = 500 * time.Millisecond
 
 // gitReads is the reader of production.
 var gitReads = reader{
@@ -65,8 +70,9 @@ func detectPlatform() (string, wslenv.Kind) {
 	return runtime.GOOS, wslenv.DetectKind()
 }
 
-// repoFacts is what the first read learns: whether the folder is there, what kind of repository
-// it is, where HEAD is, where the main work tree is when this one is linked, and the platform.
+// repoFacts is what the reads of a generation learn about the repository: whether the folder is
+// there, whose it is and the platform (the first read), what kind of repository it is, where HEAD
+// is, and where the main work tree is when this one is linked. They arrive one by one.
 type repoFacts struct {
 	// Gone says the folder no longer exists.
 	Gone bool
@@ -81,20 +87,19 @@ type repoFacts struct {
 	WSL  wslenv.Kind
 }
 
-// readFactsCmd is the first read of a generation. It copies what it needs (Rule 110) and
-// returns one message; the model is not touched.
-func readFactsCmd(ctx context.Context, gen int, repo string, r reader) tea.Cmd {
+// readFactsCmd is the first read of a generation: the platform and a stat of the folder. It
+// starts no git, and the reads that do start from its answer. It copies what it needs (Rule 110)
+// and returns one message; the model is not touched.
+func readFactsCmd(gen int, repo string, r reader) tea.Cmd {
 	return func() tea.Msg {
-		facts, err := readFacts(ctx, repo, r)
+		facts, err := readFacts(repo, r)
 		return FactsReadMsg{gen: gen, Facts: facts, Err: err}
 	}
 }
 
-// readFacts stats the folder, then reads the state and HEAD of the repository, then, for a
-// linked work tree, the list of the work trees to name the main one. A folder that is gone
-// ends the read without starting git. The list of the work trees is a courtesy: a git that
-// cannot list them (before 2.36) leaves Main empty and fails nothing.
-func readFacts(ctx context.Context, repo string, r reader) (repoFacts, error) {
+// readFacts stats the folder and reads the platform and the owner. A folder that is gone ends the
+// generation without starting git.
+func readFacts(repo string, r reader) (repoFacts, error) {
 	var f repoFacts
 	f.GOOS, f.WSL = r.platform()
 	if err := r.folder(repo); err != nil {
@@ -105,19 +110,60 @@ func readFacts(ctx context.Context, repo string, r reader) (repoFacts, error) {
 		return f, err
 	}
 	f.Foreign = r.foreign(repo)
-	var err error
-	if f.State, err = r.state(ctx, repo); err != nil {
-		return f, err
+	return f, nil
+}
+
+// readStateCmd reads the kind of the repository. On a failure it also says whether the folder
+// belongs to another user, which is how git's refusal of it is told from the others.
+func readStateCmd(ctx context.Context, gen int, repo string, r reader) tea.Cmd {
+	return func() tea.Msg {
+		st, err := r.state(ctx, repo)
+		msg := StateReadMsg{gen: gen, State: st, Err: err}
+		if err != nil {
+			msg.Foreign = r.foreign(repo)
+		}
+		return msg
 	}
-	if f.Head, err = r.head(ctx, repo); err != nil {
-		return f, err
+}
+
+// readHeadCmd reads where HEAD is.
+func readHeadCmd(ctx context.Context, gen int, repo string, r reader) tea.Cmd {
+	return func() tea.Msg {
+		h, err := r.head(ctx, repo)
+		msg := HeadReadMsg{gen: gen, Head: h, Err: err}
+		if err != nil {
+			msg.Foreign = r.foreign(repo)
+		}
+		return msg
 	}
-	if f.State.Linked {
-		if list, werr := r.worktrees(ctx, repo); werr == nil && len(list.Entries) > 0 {
-			f.Main = list.Entries[0].Path
+}
+
+// readWorktreesCmd lists the work trees of a linked one to name the main one. The list is a
+// courtesy: a git that cannot list them (before 2.36) leaves the name out and fails nothing.
+func readWorktreesCmd(ctx context.Context, gen int, repo string, r reader) tea.Cmd {
+	return func() tea.Msg {
+		msg := WorktreesReadMsg{gen: gen}
+		if list, err := r.worktrees(ctx, repo); err == nil && len(list.Entries) > 0 {
+			msg.Main = list.Entries[0].Path
+		}
+		return msg
+	}
+}
+
+// slowStatusCmd answers StatusSlowMsg once the read of the status has run for d, unless the read
+// answers first or the generation ends: ctx is cancelled by either, so the wait never outlives
+// the read it watches.
+func slowStatusCmd(ctx context.Context, gen int, d time.Duration) tea.Cmd {
+	return func() tea.Msg {
+		t := time.NewTimer(d)
+		defer t.Stop()
+		select {
+		case <-t.C:
+			return StatusSlowMsg{gen: gen}
+		case <-ctx.Done():
+			return nil
 		}
 	}
-	return f, nil
 }
 
 // readCommitsCmd reads the first page of the history.

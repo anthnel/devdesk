@@ -46,6 +46,8 @@ func TestTheGitViewPageQuotesTheSentencesTheViewSays(t *testing.T) {
 		"Git 2.30.2 is too old: DevDesk needs " + gitversion.Minimum.MajorMinor() + " or later",
 		noteBare, noteNoCommits, noteBranchNone, noteShallow, notePartial,
 		reasonRefused.Text,
+		noteStatusSlow,
+		"Reading the repository...",
 		"Cannot read this repository",
 	} {
 		if !strings.Contains(page, sentence) {
