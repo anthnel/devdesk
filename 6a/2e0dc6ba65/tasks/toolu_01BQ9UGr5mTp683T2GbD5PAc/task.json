@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01BQ9UGr5mTp683T2GbD5PAc",
+  "agent_id": "a21902f2caa098bb5",
+  "subagent_type": "project-coder",
+  "task_description": "ws view: show one tag with (+) marker",
+  "token_usage": {
+    "input_tokens": 74,
+    "cache_creation_tokens": 621000,
+    "cache_read_tokens": 4669035,
+    "output_tokens": 25184,
+    "api_call_count": 37
+  },
+  "started_at": "2026-12-05T21:47:07.065962465+01:00",
+  "completed_at": "2026-12-05T22:23:08.017512109+01:00"
+}
