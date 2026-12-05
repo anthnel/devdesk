@@ -1200,15 +1200,15 @@ A hosted macOS queue or a runner image change can fail a run for a reason that i
 
 ### Real failures on git 2.32.7 (first runs)
 
-Read from [run 47531799488](https://github.com/anthnel/devdesk/actions/runs/47531799488), job `Git 2.32 (minimum)`,
-git 2.32.7 built without libcurl (the build now has it, so `git-remote-http` exists; re-read the job summary of the
-next run). Product decisions, not fixed by the workflow: `gpg.ssh.program` appears in git 2.34, so its sentinel never
-runs (`TestEveryVectorOfTheHarnessIsRefusedAndNothingRuns`, `TestProfilesNeutraliseTheVectorsTheyMean/read/gpg.ssh.program`);
-options unknown to 2.32 in `options_test.go` (`worktree list -z`, `cat-file -Z`, `ls-tree --object-only`,
-`diff --quiet`, `diff --exit-code`); and `TestGitReadsNoValueAfterAFlag`. The `ls-remote` rows
-(`credential.helper`, `core.askPass`), `TestCredentialsOfAURLAreMaskedInErrors` and
-`TestNetworkStartsTheUsersCredentialHelperAndNotTheRepositorys` failed with `'remote-http' is not a git command`, a
-build artefact. On native Windows, `internal/gitaudit` `TestIncludes` fails (`the folder is not the top of a repository`).
+Read from [run 47534154499](https://github.com/anthnel/devdesk/actions/runs/47534154499), job `Git 2.32 (minimum)`,
+git 2.32.7 built with libcurl (`git-remote-http` exists; no `is not a git command` left). Product decisions, not
+fixed by the workflow: `gpg.ssh.program` appears in git 2.34, so its sentinel never runs
+(`TestEveryVectorOfTheHarnessIsRefusedAndNothingRuns` for `.git/config`, `include.path` and `includeIf`;
+`TestProfilesNeutraliseTheVectorsTheyMean/read/gpg.ssh.program/log.showSignature`); the sentinel of `gpg.program` with
+`for-each-ref %(signature)` does not run either; and `TestGitReadsNoValueAfterAFlag` meets options 2.32 does not know
+(`worktree list -z`, `cat-file -Z`, `ls-tree --object-only`, `diff --quiet`, `diff --exit-code`). The `ls-remote`
+rows and the credential tests pass once libcurl is there. On native Windows, `internal/gitaudit` `TestIncludes`
+fails (`the folder is not the top of a repository`).
 
 ### Debt
 
