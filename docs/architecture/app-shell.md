@@ -707,9 +707,11 @@ and `==`/`!=` only, so it does **not** see:
 The `!=`/`==` check applies only in files importing bubbletea. Review these
 four by hand.
 
-**Free letters are declared too** (`Q Z` — `J` went to `Jump`, §3.89). A new action takes one of them;
+**Free letters are declared too** (`Q` alone — `J` went to `Jump`, §3.89, and `Z` to `Publish`, the push of the git view; `Q` is kept out of every write because it sits next to `q`, which quits). A new action takes one of them;
 it does not invent a key, and `TestFreeLettersAreActuallyFree` stops the list
 going stale.
+
+**The git view's key table** (`internal/ui/keymap/gitgraph.go`, readable form in `docs/architecture/git-graph.md`, "Key table") declares, before the view exists, every key it will bind: per level, per kind of row, with its effect, its confirmation and the reason it is greyed. `gitgraph_test.go` holds it (no cell claimed twice, every action key lit or greyed on every row, 0 exceptions, the document equal to the declaration). The one change to the vocabulary is `keymap.Publish` (`Z`).
 
 Three actions were dissolved rather than given a letter, and each fixed a defect
 on the way out:
