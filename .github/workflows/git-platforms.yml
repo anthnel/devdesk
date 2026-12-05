@@ -1,0 +1,263 @@
+# Runs the git packages on the platforms the main CI does not cover, and on the
+# oldest git the git view accepts (GG-4, DEVDESK-903, D211).
+#
+# INFORMATIVE, like windows.yml (D206): never a required check, and it cannot be
+# one, since it is filtered by paths and a required check that a pull request does
+# not trigger stays "pending" forever. `main-protection` requires `Lint and build`
+# and `Test` from ci.yml and nothing else; a job named here must not take either
+# name, and this workflow must not be merged into ci.yml (a guard reads both).
+# What a red run means is D211: it does not block a merge, it blocks ungreying
+# the git view's writes on that platform.
+#
+# Two jobs:
+#
+#   - `Git (<os>)`: `mise run test-git` on ubuntu, macos and windows hosted runners,
+#     without -race. Runs for the paths below, every night on main and by hand.
+#   - `Git 2.32 (minimum)`: builds git 2.32.7 from the official tarball (checked
+#     against a pinned SHA-256, which is the one kernel.org publishes), caches the
+#     build, puts it first on PATH and runs `mise run test-git-minimum`. Runs every
+#     Monday, by hand, and for the paths below (the build is cached after a run on
+#     main; a pull request builds it again and never saves it).
+#
+# Informative the way windows.yml is: `continue-on-error` on each job AND on every
+# step, the test step has its own timeout shorter than the job's, and the summary
+# step always runs and says what ran and what failed. Nothing here writes or
+# reads a secret: `contents: read` is the whole permission set, the triggers are
+# pull_request and push (never pull_request_target or workflow_run), the actions
+# are the ones ci.yml already uses, and no cache key holds anything a fork
+# controls (runner OS, Go version, go.sum hash, the pinned git version and sum).
+# A cache is saved only from main, after a passing run.
+#
+# Not verified until the first runs are read: the exact conclusion GitHub gives a
+# cancelled or expired job (see windows.yml), and that the git build needs nothing
+# more than the runner image has (the build step installs zlib's header when it is
+# missing).
+name: CI (git platforms)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "internal/git*/**"
+      - "internal/testutil/gitrepo/**"
+      - "internal/ui/gitgraph/**"
+      - ".github/scripts/go-test-summary.sh"
+      - ".github/workflows/git-platforms.yml"
+      - "mise.toml"
+  pull_request:
+    paths:
+      - "internal/git*/**"
+      - "internal/testutil/gitrepo/**"
+      - "internal/ui/gitgraph/**"
+      - ".github/scripts/go-test-summary.sh"
+      - ".github/workflows/git-platforms.yml"
+      - "mise.toml"
+  schedule:
+    - cron: "0 3 * * *"
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One group per event and schedule, so the nightly matrix, the weekly git 2.32 run and
+# a push to main never cancel one another; only a newer push to a pull request
+# cancels the older run of that pull request.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.schedule }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  git-platforms:
+    name: Git (${{ matrix.os }})
+    # The weekly schedule runs the minimum-git job only.
+    if: github.event_name != 'schedule' || github.event.schedule == '0 3 * * *'
+    runs-on: ${{ matrix.os }}
+    continue-on-error: true
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+        continue-on-error: true
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v4
+        continue-on-error: true
+        with:
+          install_args: go
+      - id: goenv
+        continue-on-error: true
+        run: |
+          {
+            echo "gocache=$(go env GOCACHE)"
+            echo "gomodcache=$(go env GOMODCACHE)"
+            echo "goversion=$(go env GOVERSION)"
+          } >> "$GITHUB_OUTPUT"
+      - id: gocache
+        uses: actions/cache/restore@v5
+        continue-on-error: true
+        with:
+          path: |
+            ${{ steps.goenv.outputs.gocache }}
+            ${{ steps.goenv.outputs.gomodcache }}
+          key: ${{ runner.os }}-go-${{ steps.goenv.outputs.goversion }}-${{ hashFiles('**/go.sum') }}-gitplatforms
+          restore-keys: |
+            ${{ runner.os }}-go-${{ steps.goenv.outputs.goversion }}-
+      - name: Note the git in use
+        continue-on-error: true
+        run: |
+          echo "TEST_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+          git --version
+      - id: tests
+        continue-on-error: true
+        timeout-minutes: 25
+        run: mise run test-git 2>&1 | tee "$RUNNER_TEMP/test-git.log"
+      - name: Summary
+        if: always()
+        continue-on-error: true
+        env:
+          TEST_OUTCOME: ${{ steps.tests.outcome }}
+          GO_TEST_SUMMARY_TITLE: Git tests on ${{ matrix.os }}
+        run: |
+          seconds=0
+          [ -z "${TEST_STARTED:-}" ] || seconds=$(( $(date +%s) - TEST_STARTED ))
+          {
+            bash .github/scripts/go-test-summary.sh "$RUNNER_TEMP/test-git.log" "$TEST_OUTCOME"
+            echo
+            echo "$(git --version). The step started $((seconds / 60)) min $((seconds % 60)) s ago."
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$TEST_OUTCOME" != "success" ]; then
+            echo "::warning title=Git tests did not pass on ${{ matrix.os }}::This job is informative and not required; see the job summary for the failing packages and tests"
+          fi
+      - if: github.ref == 'refs/heads/main' && steps.gocache.outputs.cache-hit != 'true' && steps.tests.outcome == 'success'
+        uses: actions/cache/save@v5
+        continue-on-error: true
+        with:
+          path: |
+            ${{ steps.goenv.outputs.gocache }}
+            ${{ steps.goenv.outputs.gomodcache }}
+          key: ${{ runner.os }}-go-${{ steps.goenv.outputs.goversion }}-${{ hashFiles('**/go.sum') }}-gitplatforms
+
+  git-minimum:
+    name: Git 2.32 (minimum)
+    # The nightly schedule runs the platform matrix only.
+    if: github.event_name != 'schedule' || github.event.schedule == '0 4 * * 1'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      # The official source tarball and the SHA-256 kernel.org publishes for it
+      # (https://mirrors.edge.kernel.org/pub/software/scm/git/sha256sums.asc).
+      # A bump edits both together.
+      GIT_VERSION: 2.32.7
+      GIT_SHA256: 1ea175f21b766c1cbc05b8391e9aaf6a18b0bbbf7c2382449b635dc66bf1c4d0
+      GIT_PREFIX: ${{ github.workspace }}/../git-minimum/2.32.7
+    steps:
+      - uses: actions/checkout@v5
+        continue-on-error: true
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v4
+        continue-on-error: true
+        with:
+          install_args: go
+      - id: gitbuild
+        uses: actions/cache/restore@v5
+        continue-on-error: true
+        with:
+          path: ${{ env.GIT_PREFIX }}
+          key: git-${{ runner.os }}-${{ env.GIT_VERSION }}-${{ env.GIT_SHA256 }}
+      - name: Build git from the official source
+        id: build
+        if: steps.gitbuild.outputs.cache-hit != 'true'
+        continue-on-error: true
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          # libcurl gives git-remote-http, which the ls-remote vectors of the traps need.
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq zlib1g-dev libcurl4-openssl-dev libssl-dev
+          dir=$(mktemp -d)
+          cd "$dir"
+          curl --fail --silent --show-error --location --retry 3 \
+            --proto =https --tlsv1.2 --proto-redir =https \
+            -o "git-$GIT_VERSION.tar.xz" \
+            "https://mirrors.edge.kernel.org/pub/software/scm/git/git-$GIT_VERSION.tar.xz"
+          echo "$GIT_SHA256  git-$GIT_VERSION.tar.xz" | sha256sum --check --strict
+          tar -xJf "git-$GIT_VERSION.tar.xz"
+          cd "git-$GIT_VERSION"
+          # git 2.32 uses `thread_local` as an identifier, which a C23 compiler (the default of gcc 15) reads as a
+          # keyword: build it as C99, the language it was written in. A recent libcurl declares
+          # CURLOPT_USE_SSL as an enum, which git 2.32's `#if !defined(CURLOPT_USE_SSL)` cannot see: define it.
+          make -j"$(nproc)" CFLAGS="-g -O2 -std=gnu99 -DCURLOPT_USE_SSL=CURLOPT_USE_SSL" prefix="$GIT_PREFIX" NO_GETTEXT=1 NO_TCLTK=1 NO_PERL=1 NO_PYTHON=1 \
+            NO_EXPAT=1 NO_INSTALL_HARDLINKS=1 install
+          test -x "$GIT_PREFIX/libexec/git-core/git-remote-http"
+          "$GIT_PREFIX/bin/git" --exec-path >/dev/null
+      - id: goenv
+        continue-on-error: true
+        run: |
+          {
+            echo "gocache=$(go env GOCACHE)"
+            echo "gomodcache=$(go env GOMODCACHE)"
+            echo "goversion=$(go env GOVERSION)"
+          } >> "$GITHUB_OUTPUT"
+      - id: gocache
+        uses: actions/cache/restore@v5
+        continue-on-error: true
+        with:
+          path: |
+            ${{ steps.goenv.outputs.gocache }}
+            ${{ steps.goenv.outputs.gomodcache }}
+          key: ${{ runner.os }}-go-${{ steps.goenv.outputs.goversion }}-${{ hashFiles('**/go.sum') }}-gitminimum
+          restore-keys: |
+            ${{ runner.os }}-go-${{ steps.goenv.outputs.goversion }}-
+      - id: tests
+        continue-on-error: true
+        timeout-minutes: 25
+        run: |
+          export PATH="$GIT_PREFIX/bin:$PATH"
+          echo "TEST_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+          echo "git in use: $(command -v git)"
+          git --version | tee "$RUNNER_TEMP/git-version.txt"
+          if [ "$(cat "$RUNNER_TEMP/git-version.txt")" != "git version $GIT_VERSION" ]; then
+            echo "the git on PATH is not $GIT_VERSION: refusing to run the suite on another one"
+            exit 1
+          fi
+          mise run test-git-minimum 2>&1 | tee "$RUNNER_TEMP/test-git-minimum.log"
+      - name: Summary
+        if: always()
+        continue-on-error: true
+        env:
+          TEST_OUTCOME: ${{ steps.tests.outcome }}
+          GO_TEST_SUMMARY_TITLE: Git tests on git 2.32
+        run: |
+          log="$RUNNER_TEMP/test-git-minimum.log"
+          {
+            bash .github/scripts/go-test-summary.sh "$log" "$TEST_OUTCOME"
+            echo
+            echo "Built: ${{ steps.build.outcome }}. Binary from the cache: ${{ steps.gitbuild.outputs.cache-hit == 'true' }}."
+            if [ -s "$log" ]; then
+              echo "Git: $(cat "$RUNNER_TEMP/git-version.txt" 2>/dev/null || echo unknown)."
+              # A skipped test proves nothing about 2.32: count and name them.
+              echo "Tests skipped: $(awk '/^[ \t]*--- SKIP/ { n++ } END { print n + 0 }' "$log")."
+              awk '/^[ \t]*--- SKIP/ && n++ < 20' "$log" | tr -c 'A-Za-z0-9_./ :()\n-' '_' | sed 's/^/- /'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$TEST_OUTCOME" != "success" ]; then
+            echo "::warning title=Git 2.32 tests did not pass::This job is informative and not required; see the job summary"
+          fi
+      - if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && steps.gitbuild.outputs.cache-hit != 'true' && steps.build.outcome == 'success' && steps.tests.outcome == 'success'
+        uses: actions/cache/save@v5
+        continue-on-error: true
+        with:
+          path: ${{ env.GIT_PREFIX }}
+          key: git-${{ runner.os }}-${{ env.GIT_VERSION }}-${{ env.GIT_SHA256 }}
