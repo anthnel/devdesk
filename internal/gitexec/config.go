@@ -47,8 +47,11 @@ func trusted(scope string) bool { return scope == "system" || scope == "global" 
 // configuration (nil for a profile that does not read it).
 func profileConfig(p Profile, hooksDir string, entries []configEntry) (cfg []kv, sshCmd string) {
 	cfg = []kv{
-		// the file system monitor is a program the repository names
-		{"core.fsmonitor", "false"},
+		// the file system monitor is a program the repository names. The value is EMPTY and not
+		// "false": before git 2.36 the key is the path of a hook, so "false" is a program git
+		// starts (in the work tree, through the shell) and only happens to do nothing; from 2.36
+		// the key is also a boolean. An empty value disables it on every version.
+		{"core.fsmonitor", ""},
 		// the program that lists the refs of an alternate object store: empty runs nothing
 		{"core.alternateRefsCommand", ""},
 		// a log that verifies signatures starts gpg.program

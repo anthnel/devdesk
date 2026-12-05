@@ -3,6 +3,7 @@
 package gitexec
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"strings"
@@ -66,3 +67,39 @@ func TestAGroupThatIsGoneIsNotAFailure(t *testing.T) {
 }
 
 func isDone(err error) bool { return err == os.ErrProcessDone }
+
+// modeKillSelf is a child that is ended by a signal, as a git is when it writes to a program that
+// has already left (SIGPIPE).
+const modeKillSelf = "kill-self"
+
+func init() {
+	extraModes[modeKillSelf] = func() {
+		_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
+		select {} // the signal ends the process before this is reached
+	}
+}
+
+// A command that a signal ended is said so: "exit -1" alone, with nothing on the standard error,
+// left a failure of the macOS job unexplained. The text is the one of the standard library for the
+// signal ("broken pipe", "terminated"), never a word of git's.
+func TestACommandEndedByASignalSaysWhich(t *testing.T) {
+	env, _ := useHelper(t, modeKillSelf)
+	_, _, code, err := execute(t.Context(), t.TempDir(), env, nil, 1<<20)
+	if err == nil || code != -1 {
+		t.Fatalf("code %d, err %v: the child was not ended by a signal", code, err)
+	}
+	if got := killedBy(err); got != "terminated" {
+		t.Errorf("killedBy = %q, want terminated", got)
+	}
+	if got := killedBy(errors.New("exit status 1")); got != "" {
+		t.Errorf("killedBy of another error = %q", got)
+	}
+	e := &ExitError{Sub: "log", Code: -1, Signal: "broken pipe"}
+	if want := "git log was ended by a signal (broken pipe)"; e.Error() != want {
+		t.Errorf("Error() = %q, want %q", e.Error(), want)
+	}
+	e = &ExitError{Sub: "log", Code: 128, Detail: "fatal: x"}
+	if want := "git log failed (exit 128): fatal: x"; e.Error() != want {
+		t.Errorf("Error() = %q, want %q", e.Error(), want)
+	}
+}

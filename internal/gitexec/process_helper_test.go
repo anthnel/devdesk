@@ -20,6 +20,7 @@ const (
 	helperModeEnv = "GITEXEC_HELPER_MODE"
 	helperPIDEnv  = "GITEXEC_HELPER_PID_FILE" // where the child writes the pid of its own child
 	helperTTYEnv  = "GITEXEC_HELPER_TTY"      // "write": write on the terminal if it can be opened
+	helperOutEnv  = "GITEXEC_HELPER_OUT"      // what modePrint writes on its standard output
 )
 
 const (
@@ -28,6 +29,7 @@ const (
 	modeIgnoreTerm      = "ignore-term"       // as grandchild, and neither it nor its child leaves on SIGTERM
 	modeLeavesPipe      = "leaves-pipe"       // starts a grandchild that keeps the output open, then exits 0
 	modeOpenTerminal    = "open-terminal"     // tries to open the controlling terminal and says what happened
+	modePrint           = "print"             // writes helperOutEnv and exits 0: what `git --version` would say
 	modeSleepIgnoreTerm = "sleep-ignore-term" // the grandchild of modeIgnoreTerm
 	// the two supervisors of the terminal test: the test binary, started with a controlling
 	// terminal, that runs the open-terminal child through execute (confined) or directly (control)
@@ -35,12 +37,19 @@ const (
 	modeSuperviseControl  = "supervise-control"
 )
 
+// extraModes are the modes only some platforms have (a process that kills itself with a signal).
+var extraModes = map[string]func(){}
+
 // TestGitexecHelper is not a test: it is the child the tests of this file start in place of git.
 // Without the variable it is skipped, so a plain `go test` runs it for nothing.
 func TestGitexecHelper(t *testing.T) {
 	mode := os.Getenv(helperModeEnv)
 	if mode == "" {
 		t.Skip("the child process of the tests of the process control")
+	}
+	if f := extraModes[mode]; f != nil {
+		f()
+		return
 	}
 	switch mode {
 	case modeSleep:
@@ -69,6 +78,8 @@ func TestGitexecHelper(t *testing.T) {
 		writePID(t, gc.Process.Pid)
 	case modeOpenTerminal:
 		openTerminal()
+	case modePrint:
+		_, _ = os.Stdout.WriteString(os.Getenv(helperOutEnv))
 	case modeSuperviseConfined, modeSuperviseControl:
 		supervise(t, mode)
 	}

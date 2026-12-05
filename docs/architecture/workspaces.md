@@ -373,6 +373,15 @@ What else changed for the user, each with its test:
   `TestSyncDoesNotSendTheTokenToTheRemoteTheBranchNames`,
   `TestSyncDoesNotSendTheTokenThroughAProxyTheRepositoryNames`,
   `TestATokenIsNotSentOverAForgedResolution`, `TestTheSummarySaysWhenTheForgeTokenWasNotSent`.
+- **A git older than 2.32 does not sync, and the footer says so (D216).** The executor refuses to start
+  a command on a git below `gitversion.Minimum` (the settings of the profiles reach nothing older) or whose
+  version it cannot read, so `F` fails on such a git whatever the repository. `git.SyncRefusal(err)` turns
+  that refusal into a fixed sentence and `handleWorkspaceSyncComplete` keeps the first one in
+  `syncGitRefusal`: the summary of the sync is replaced by `Git 2.30.2 is too old to sync: DevDesk needs
+  2.32 or later` (or `Cannot read the git version — DevDesk needs 2.32 or later to sync`) at level Warn, once,
+  and a single repository outside a run says it too, instead of `N failed — check logs`
+  (`TestASyncOnAGitBelowTheMinimumSaysSo`). The `F` key is not greyed for it: the version is read by the
+  executor when the command starts, and `ws` holds no copy of the detection.
 - **A command is bounded.** A fetch ends after five minutes (the Network profile; a
   stalled transfer ends after one minute without data), a read after thirty seconds, a
   clone after thirty minutes. They were unbounded.

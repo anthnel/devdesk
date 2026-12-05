@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/anthnel/devdesk/internal/gitversion"
 	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 )
 
@@ -135,14 +136,22 @@ func TestReadRefsOfAHundredThousandBranches(t *testing.T) {
 	var sb strings.Builder
 	sb.WriteString("# pack-refs with: peeled fully-peeled sorted \n")
 	head := r.Head()
-	for i := 0; i < 100000; i++ {
+	n := 100000
+	if gitrepo.GitVersion(t).Less(gitversion.Version{Major: 2, Minor: 33}) {
+		// measured on git 2.32.7 (the `Git 2.32 (minimum)` job): a hundred thousand references
+		// do not fit the 30 s of the profile there (ErrTimeout, which the view says; the cause is
+		// not established, `%(worktreepath)` is the suspect) where git 2.47 takes about 1 s; the
+		// cap holds on a fifth of them and the limit is written in docs/architecture/git-graph.md.
+		n = 20000
+	}
+	for i := 0; i < n; i++ {
 		fmt.Fprintf(&sb, "%s refs/heads/branch-%06d\n", head, i)
 	}
 	if err := os.WriteFile(r.Path(".git", "packed-refs"), []byte(sb.String()), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	l := readRefs(t, r, RefsRequest{})
-	if len(l.Branches) != MaxRefs || l.TotalBranches != 100001 || !l.TotalExact {
+	if len(l.Branches) != MaxRefs || l.TotalBranches != n+1 || !l.TotalExact {
 		t.Errorf("kept %d of %d, exact=%v", len(l.Branches), l.TotalBranches, l.TotalExact)
 	}
 }

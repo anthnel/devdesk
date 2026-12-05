@@ -42,6 +42,9 @@ func Locate(ctx context.Context, dir string) (Location, error) {
 	rootguard.Check(dir)
 	ctx, cancel := context.WithTimeout(ctx, DefaultTimeout(Read))
 	defer cancel()
+	if _, err := checkFloor(ctx); err != nil {
+		return Location{}, err
+	}
 	hooks, err := emptyHooksDir()
 	if err != nil {
 		return Location{}, err
@@ -93,6 +96,9 @@ func Init(ctx context.Context, dir string) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, DefaultTimeout(Read))
 	defer cancel()
+	if _, err := checkFloor(ctx); err != nil {
+		return err
+	}
 	hooks, err := emptyHooksDir()
 	if err != nil {
 		return err

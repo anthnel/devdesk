@@ -112,7 +112,9 @@ type WorktreeList struct {
 
 // ReadWorktrees reads `worktree list --porcelain -z`: every attribute is NUL-terminated and a
 // worktree ends with an empty one, so a path with a line feed is exact. The `-z` form needs
-// git 2.36; an older git answers with an error and the view says it cannot list the worktrees.
+// git 2.36, and there is no fallback to the form without it (before 2.36 git quotes a dangerous
+// byte of a path, which makes the list ambiguous): on an older git the read is NeedsNewerGit,
+// and the view greys the list and says which version it needs.
 func ReadWorktrees(ctx context.Context, repo string) (WorktreeList, error) {
 	v, err := doWorktrees(ctx, repo)
 	return v, fail("worktrees", err)

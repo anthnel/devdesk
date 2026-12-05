@@ -214,12 +214,13 @@ func TestWhatALevelDoesNotShowIsSaid(t *testing.T) {
 	}
 }
 
-// A detection of git that cannot be read is an Info that blocks nothing; one that says git is gone
-// is a Warn.
+// A detection of git that cannot be read is a Warn, like one that says git is gone: the executor
+// does not run on a git whose version it cannot read (D216), so the footer says why instead of
+// leaving the reads to fail.
 func TestTheDetectionOfGitIsRead(t *testing.T) {
 	m := opened(t, newRepo(t).Root)
 	m, _ = feed(t, m, shared.ScanToolsMsg{Report: &scan.Report{GitAvailable: true, GitVersion: "not a version"}})
-	if got := m.status(); got.Text != gitgraph.ReasonGitVersionUnreadable.Text || got.Level != components.LevelInfo {
+	if got := m.status(); got.Text != gitgraph.ReasonGitVersionUnreadable.Text || got.Level != components.LevelWarning {
 		t.Errorf("status = %+v", got)
 	}
 	m, _ = feed(t, m, shared.ScanToolsMsg{Report: &scan.Report{}})

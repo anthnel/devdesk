@@ -112,6 +112,11 @@ type Model struct {
 	// syncTokenWithheld counts the repositories of the current sync that were fetched without
 	// the forge token although one was given. Not an outcome either: the summary says it.
 	syncTokenWithheld int
+	// syncGitRefusal is the sentence of the first repository of the current sync that the
+	// executor refused because of the git itself (older than the minimum, or its version
+	// unreadable), set in Update and reset when the sync is summarized or started: every
+	// repository would say the same thing, so the summary says it once.
+	syncGitRefusal string
 
 	// secrets is the context's secret store, the one the router resolved. A
 	// sync fetches, and a fetch against the configured GitLab needs the token —
