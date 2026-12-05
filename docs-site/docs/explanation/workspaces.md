@@ -37,6 +37,19 @@ While an item is running, the Scanned cell reads `scanning` and the Git Status c
 
 The **Last Tag** column shows the nearest tag reachable from `HEAD`, lightweight or annotated, next to the Git Status column. A repository with no tag shows a dimmed placeholder, so an untagged repository doesn't look like a tagged one. Like other optional columns, it is the first to be dropped when the terminal is too narrow.
 
+## Going back up
+
+`ws` keeps the rows of every directory it has read while it stays open. Going
+back up with `←` or `esc`, or into a directory already seen, shows its rows at
+once, with the cursor on the folder you came from: no git command runs. Reading a
+directory is what costs (several git commands per repository, which is slow on
+Windows), so it happens when you first enter a directory, on `ctrl+r`, after a
+terminal opened in place, and after you create, rename or delete something there.
+
+The kept rows are as fresh as their last read. A change made outside DevDesk (a
+commit in another terminal) shows after `ctrl+r`, which reads every directory
+again. A sync (`F`) updates the rows it read, wherever you are.
+
 ## Fuzzy find (`g`)
 
 `g` opens a prompt: type at least 3 characters and a ranked list of

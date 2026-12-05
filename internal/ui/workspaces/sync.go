@@ -102,6 +102,7 @@ func (m Model) handleWorkspaceSyncComplete(msg WorkspaceSyncCompleteMsg) (tea.Mo
 	// ran. Re-reading the row still applies either way — it is about the
 	// repository, not about what is on screen.
 	m.applyGitStatus(msg.RepoPath, msg.Status)
+	m.rememberGitStatus(msg.RepoPath, msg.Status)
 
 	if msg.Error != nil {
 		log.Printf("ERROR [workspaces] sync %s: %v", msg.RepoPath, msg.Error)

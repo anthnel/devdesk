@@ -111,20 +111,37 @@ func TestDrillDownAndBackRestoresTheCursor(t *testing.T) {
 	if m.currentPath != "" {
 		t.Errorf("currentPath = %q after drilling up, want the root", m.currentPath)
 	}
-	if cmd == nil {
-		t.Error("drilling up did not reload the entries")
+	// The parent was read already: its rows come back in the same Update,
+	// with the cursor where the user left it, and nothing is read again.
+	if cmd != nil {
+		t.Error("drilling up read the parent again")
 	}
-	// The cursor is restored once the parent's entries arrive, not before.
-	if m.pendingCursor != 2 {
-		t.Errorf("pendingCursor = %d, want the cursor the user left at (2)", m.pendingCursor)
-	}
-
-	m = feed(t, m, EntriesLoadedMsg{Entries: entryFixtures()})
 	if got := m.table.Cursor(); got != 2 {
-		t.Errorf("cursor = %d after the parent reloaded, want it restored to 2", got)
+		t.Errorf("cursor = %d after drilling up, want it restored to 2", got)
 	}
 	if m.pendingCursor != -1 {
 		t.Error("pendingCursor was not consumed")
+	}
+}
+
+// A parent that was never read (a load still in flight when the user went in)
+// is read on the way back, and the cursor waits for its rows.
+func TestDrillUpToAParentNeverReadRestoresTheCursorWhenItArrives(t *testing.T) {
+	m := loadedModel(t)
+	m.table.SetCursor(2)
+	m, _ = step(t, m, testutil.Key("right"))
+	m.forgetListings()
+
+	m, cmd := step(t, m, testutil.Key("left"))
+	if cmd == nil {
+		t.Fatal("drilling up to a parent never read did not read it")
+	}
+	if m.pendingCursor != 2 {
+		t.Errorf("pendingCursor = %d, want the cursor the user left at (2)", m.pendingCursor)
+	}
+	m = feed(t, m, EntriesLoadedMsg{Entries: entryFixtures()})
+	if got := m.table.Cursor(); got != 2 {
+		t.Errorf("cursor = %d after the parent arrived, want it restored to 2", got)
 	}
 }
 

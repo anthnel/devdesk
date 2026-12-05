@@ -75,6 +75,11 @@ type Model struct {
 	// Scan cache: keyed by absolute repo path
 	scanCache map[string]cache.WorkspaceScanEntry
 
+	// listings keeps the rows already read, by absolute directory, for the life
+	// of the view (listings.go): going back to a directory shows them at once
+	// instead of reading every repository in it again. nil until the first read.
+	listings map[string][]Entry
+
 	// pendingRequests holds what an agent asked for before this view had read
 	// the directory (§3.61). Building a view is not filling it, and a request
 	// served against an empty model would refuse with a sentence about the disk
