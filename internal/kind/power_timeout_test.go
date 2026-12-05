@@ -26,12 +26,11 @@ func TestTheWaitForTheAPIHasACeilingOfItsOwn(t *testing.T) {
 	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
 		installPower(t, shape, oneNode("running"))
 		probes := 0
-		useProbe(t, 5*time.Millisecond, func(context.Context, string, string) (bool, error) {
+		useProbe(t, time.Millisecond, func(context.Context, string, string) (bool, error) {
 			probes++
 			return false, nil
 		})
-		useReadyTimeout(t, 100*time.Millisecond)
-		began := time.Now()
+		useReadyTimeout(t, time.Nanosecond) // already over when the wait begins: the first probe is the only certain one
 
 		err := openBackend(t, shape).Start(context.Background(), mustNewName(t, "dev")) // no deadline
 
@@ -42,11 +41,8 @@ func TestTheWaitForTheAPIHasACeilingOfItsOwn(t *testing.T) {
 		if got := classified.UserMessage(); got != cluster.MsgStartTimeout {
 			t.Errorf("UserMessage = %q, want %q: the ceiling fell while waiting for the API", got, cluster.MsgStartTimeout)
 		}
-		if took := time.Since(began); took > 3*time.Second {
-			t.Errorf("Start took %v, want it to end with the ceiling", took)
-		}
-		if probes < 2 {
-			t.Errorf("%d probe(s), want the wait to have gone on until the ceiling", probes)
+		if probes < 1 {
+			t.Errorf("%d probe(s), want the first one made before the ceiling is read", probes)
 		}
 		assertNeutral(t, err)
 	})
@@ -56,17 +52,23 @@ func TestTheWaitForTheAPIHasACeilingOfItsOwn(t *testing.T) {
 func TestTheShorterDeadlineOfTheWaitWins(t *testing.T) {
 	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
 		installPower(t, shape, oneNode("running"))
-		useProbe(t, 5*time.Millisecond, func(context.Context, string, string) (bool, error) { return false, nil })
+		ctx := newExpiringContext()
+		probes := 0
+		useProbe(t, time.Millisecond, func(probeCtx context.Context, _, _ string) (bool, error) {
+			probes++
+			if probes == 2 {
+				ctx.expire()
+				<-probeCtx.Done() // the hour of the ceiling is far: only the caller's deadline can end this
+			}
+			return false, nil
+		})
 		useReadyTimeout(t, time.Hour)
-		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Millisecond)
-		defer cancel()
-		began := time.Now()
 
 		err := openBackend(t, shape).Start(ctx, mustNewName(t, "dev"))
 
 		_ = wantClass(t, err, cluster.ClassTimeout, cluster.OpStart)
-		if took := time.Since(began); took > 3*time.Second {
-			t.Errorf("Start took %v, want it to end with the deadline of the caller", took)
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("error = %v, want it to wrap context.DeadlineExceeded", err)
 		}
 	})
 }

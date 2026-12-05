@@ -1216,20 +1216,21 @@ func TestCreateNeverLeaksACredential(t *testing.T) {
 // ── Cancellation: a helper process stands in for the tool (criterion 4, guard G6) ──
 
 // createAgainstTheHelper runs Create against a helper process that sleeps 30 s in place of the CREATION
-// (the reads go to the fake tool, which answers them at once), with ctx. onTool is called when the
-// creation is about to be started, so a cancel can be timed from there. It returns how long Create took
+// (the reads go to the fake tool, which answers them at once), with ctx. onTool is called with the helper that will
+// stand in for it before Create starts, so a cancel can be tied to the moment the helper really runs
+// (helperCommand.cancelWhenRunning). It returns how long Create took
 // from the start of the call, the command exec.CommandContext built, the fake and the error.
-func createAgainstTheHelper(t *testing.T, ctx context.Context, w dedicatedWorld, onTool func()) (time.Duration, *helperCommand, *fakecli.Fake, error) {
+func createAgainstTheHelper(t *testing.T, ctx context.Context, w dedicatedWorld, onTool func(h *helperCommand)) (time.Duration, *helperCommand, *fakecli.Fake, error) {
 	t.Helper()
 	shape := useEngine(t, engine.Docker)
 	fake := install(t, shape, append(engineReads(shape, nil), getClusters(shape, "")))
 	h := &helperCommand{}
+	if onTool != nil {
+		onTool(h)
+	}
 	previous := commandContext
 	commandContext = func(ctx context.Context, name string, args ...string) *exec.Cmd {
 		if len(args) > 0 && args[0] == "create" {
-			if onTool != nil {
-				onTool()
-			}
 			return h.command(ctx, name, args...)
 		}
 		return previous(ctx, name, args...)
@@ -1257,10 +1258,10 @@ func TestCreateIsKilledWhenCancelledAndDoesNotCompensate(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	elapsed, h, fake, err := createAgainstTheHelper(t, ctx, w, func() { time.AfterFunc(100*time.Millisecond, cancel) })
+	elapsed, h, fake, err := createAgainstTheHelper(t, ctx, w, func(h *helperCommand) { h.cancelWhenRunning(t, cancel) })
 
 	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("Create after a cancel = %v, want an error that matches context.Canceled", err)
+		t.Fatalf("Create after a cancel = %v (%s), want an error that matches context.Canceled", err, cluster.LogText(err))
 	}
 	if errors.As(err, new(*cluster.Error)) {
 		t.Errorf("a cancel is classified (%v): it is the caller's decision, not a failure", err)
