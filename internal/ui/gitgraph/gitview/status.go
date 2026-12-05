@@ -10,8 +10,8 @@ import (
 
 // status is the derived line of the footer, with no timer (Rule 128). In this order: the load of
 // an empty table (the dot, never a body: Rule 139), why the repository cannot be read, why the
-// level could not be read, what stops git from being used at all, what the repository is, and a
-// notice that blocks nothing. A message a key posted takes precedence over all of it, and
+// level could not be read, what stops git from being used at all (a git that is absent, too old or
+// whose version cannot be read), what the repository is, and a notice that blocks nothing. A message a key posted takes precedence over all of it, and
 // expires.
 func (m Model) status() components.Status {
 	if m.reading() && m.activeRows(m.level) == 0 {

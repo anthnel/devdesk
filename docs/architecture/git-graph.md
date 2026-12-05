@@ -1659,8 +1659,9 @@ the key table (Graph, Changes, Branches, Stash) and **reads only**: every level 
 
 `J` in `ws` is lit on a git repository (a bare one and a linked work tree included) and greyed otherwise with the
 registry's reason, from `gitgraph.EntryAvailability(FactsOf(deps, isRepository))`: `Not a git repository`, `Git is not
-installed or not on the PATH`, `Git 2.30.2 is too old: DevDesk needs 2.32 or later`; an answer of the detection that
-has not landed, or a version that cannot be read, greys nothing. `ws` returns `OpenGitGraphMsg{Repo}` and marks the row
+installed or not on the PATH`, `Git 2.30.2 is too old: DevDesk needs 2.32 or later`, `Cannot read the git version — DevDesk
+needs 2.32 or later` (D216: the executor refuses a version it cannot read); an answer of the detection that
+has not landed greys nothing. `ws` returns `OpenGitGraphMsg{Repo}` and marks the row
 to be selected again; the router builds the view and hands it the detection of git it already holds
 (`app-shell.md`, "The git view is opened from ws"). The view has no palette entry: it needs a repository.
 `esc` is the router's `LeaveMsg`: the filter closes first, then the reads are cancelled and `ws` is entered again,
@@ -1723,7 +1724,7 @@ its function return the zero `Availability` where the action applies and keeps e
 
 `status()` is derived on every frame (no timer, Rule 128), in this order: the load of an empty table (`Reading the repository...` with the
 activity dot, which the router animates because the view answers `WantsBlink`), why the repository cannot be read, why the level cannot be read,
-what stops git from being used at all (`Assess`), what the repository is, a notice that blocks nothing (a version of git that cannot be read).
+what stops git from being used at all (`Assess`: absent, too old, a version that cannot be read), what the repository is, and a notice that blocks nothing (`Verdict.Notice()`, none today: an unreadable version was one until D216).
 A message a key posts takes precedence and expires.
 
 ### Atypical repositories
