@@ -5,6 +5,7 @@ import (
 
 	"github.com/anthnel/devdesk/internal/scan"
 	sharedcomponents "github.com/anthnel/devdesk/internal/ui/components"
+	"github.com/anthnel/devdesk/internal/ui/gitgraph"
 	"github.com/anthnel/devdesk/internal/ui/shortcut"
 )
 
@@ -47,6 +48,9 @@ type actionSet struct {
 	Rename actionState
 	Delete actionState
 	Copy   actionState
+	// Git is J: open the git view on the repository of the row. It is the registry's entry
+	// availability, read from the router's detection of git and from the row.
+	Git actionState
 }
 
 // The reasons, written once so the header, the footer and the tests cannot
@@ -82,6 +86,7 @@ func (m Model) actions() actionSet {
 		Rename: unavailable(reasonNoRow),
 		Delete: unavailable(reasonNoRow),
 		Copy:   unavailable(reasonNoRow),
+		Git:    unavailable(reasonNoRow),
 		All:    m.scannerState(),
 	}
 
@@ -95,6 +100,7 @@ func (m Model) actions() actionSet {
 	a.Rename = available
 	a.Delete = available
 	a.Copy = available
+	a.Git = gitgraph.EntryAvailability(gitgraph.FactsOf(m.deps, entry.IsDir && entry.IsGitRepo))
 
 	switch {
 	case !entry.IsDir:

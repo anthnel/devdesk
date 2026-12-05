@@ -414,6 +414,19 @@ func (m Model) deleteEntry(path string) tea.Cmd {
 	}
 }
 
+// openGitGraph is what J does on a git repository: it asks the router to open the git view on
+// it.
+func (m Model) openGitGraph() (tea.Model, tea.Cmd) {
+	entry, ok := m.selectedEntry()
+	if !ok {
+		return m, nil
+	}
+	// The row is selected again by its path when the list is read on the way back: the status of
+	// the repository is read again then, and the cursor is where the user left it.
+	m.pendingSelectPath = entry.Path
+	return m, func() tea.Msg { return OpenGitGraphMsg{Repo: entry.Path} }
+}
+
 // openScanDetails is what `enter` does: it opens a file in the document viewer,
 // or a scanned repository's findings.
 //

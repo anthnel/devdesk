@@ -36,7 +36,8 @@ App (Router)
     ├── templates       - Catalog of repository templates: git, local or OCI sources
     ├── files           - Whole-filesystem browser, and the path picker forms borrow
     ├── about           - Which build is running, and where it keeps its files
-    └── viewer          - One document, read-only (router-only: no `:viewer`)
+    ├── viewer          - One document, read-only (router-only: no `:viewer`)
+    └── git-graph       - One repository's commits, changes, branches and stash (router-only: `J` in workspaces)
 ```
 
 **Render and View (Bubble Tea v2, DEVDESK-201).** A top-level view keeps
@@ -828,7 +829,9 @@ view's `default_view` field offered `quit` as a landing view until they were
 separated. `AllViewNames()` adds the **router-only** views: `viewer` is opened on
 another view's request and `:viewer` resolves to nothing, but it renders in the
 same viewport as the rest and fails in the same silence, so the contract has to
-reach it.
+reach it. `git-graph` (`command.ViewGit`) is the second one: the git view needs a
+repository, which only a row of `ws` can name, so `J` there opens it and nothing a user
+types does (`TestTheGitViewIsNotReachedByName`).
 
 ## A shortcut that does not apply is greyed, not dropped
 
@@ -1089,6 +1092,27 @@ Key messages in `internal/app/messages.go`:
 - `SwitchViewMsg` — navigate to another view
 - `SelectionRequestMsg` / `SelectionResultMsg` — selection mode (e.g., workspaces opened from security view to pick a repo)
 - `ImageScanResultLoadedMsg` / `WorkspaceScanResultLoadedMsg` — cached results ready
+
+### The git view is opened from `ws` and answers wherever the user is (GG-13, DEVDESK-908)
+
+`J` on a git repository of `ws` (`gitgraph.EntryAvailability`, one availability read by the header and by
+the key, see `git-graph.md`) returns `workspaces.OpenGitGraphMsg{Repo}` and marks the row to be selected
+again (`pendingSelectPath`). The router (`internal/app/git_view.go`) builds `gitview.New(repo)`, hands it
+the scanners' detection (`shared.State.Tools`, which carries `GitAvailable` and `GitVersion`: there is no
+second detection of git) and switches to it; the view's `Init` is the signal that starts its reads. One view
+exists at a time: opening on another repository replaces it and ends its reads (`Cancel`), and a context
+switch drops it with every other view (its rebuilt, empty form goes back to `ws` by itself).
+
+The router has **three cases for the view and no more**: `workspaces.OpenGitGraphMsg` (open),
+`gitview.Answer` (an interface the view's own messages implement: the answer of a read now, the outcome
+of a write or a diff in the stories to come) and `gitview.LeaveMsg` (esc). An `Answer` goes through
+`routeAnswer`, so a read that lands after the user went elsewhere reaches the view that asked and never the
+view on screen. A story that adds a message to a level adds it to `gitview` with the marker method and
+touches nothing here. `LeaveMsg` switches to `ws` and drops the view: `ws` reads its list again when it is
+entered (that is what refreshes the status of the row) and selects the row of the repository again by its
+path. The window title is `dk · git-graph · <context>`. In the activity-column guard the view is exempt
+(a row of it is a value read from a repository, and an operation acts on the whole repository, so the
+only activity is the table's own load, in the footer); its loading is in `footerLoadingSeeds`.
 
 ### Long-running work reports without taking the screen
 
@@ -1882,7 +1906,7 @@ closed it) and no exception to shrink:
 | List | Meaning |
 |---|---|
 | `migratedTables` | the view's tables are on the activity column (`:jobs`: `jobs/runs`, `jobs/targets`; ws: `ws`; `:sec`: `sec/inventory`; OCI: `oci/images`, `oci/networks`, `oci/volumes`, `oci/registries`, `oci/registry-browser`, `oci/registry-search` (6 tables for `:oci`; the guard also scans `browser_flow.go` and `browser_images.go`); explorer: `explorer/tree`, `explorer/clone-list`; templates: `templates`; netdiag: `netdiag/ports`; `:agent-usage`: `agent-usage/agents`; containers: `containers`; `:clusters`: `clusters`, `clusters/nodes`) |
-| `exemptViews` | views with no activity to show (dashboard, status, git-auth, configuration, about, files, viewer), each with its reason |
+| `exemptViews` | views with no activity to show (dashboard, status, git-auth, configuration, about, files, viewer, git-graph), each with its reason |
 
 A view in neither list, or an exempt view that is also migrated, fails by name (`classificationProblems`, unit-tested on fictitious classifications). A migrated view
 exposes `ActivityTables() map[string]datatable.ActivityTable` (a read-only face:

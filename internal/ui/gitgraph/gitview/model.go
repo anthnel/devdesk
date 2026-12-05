@@ -1,0 +1,167 @@
+// Package gitview is the git view: the screen `J` opens from `ws` on a repository. It has four
+// levels, switched with tab (Graph, Changes, Branches, Stash), and each is a table filled from
+// one read of internal/gitread.
+//
+// The view reads and acts on nothing else. A read is a Cmd with a copy of what it needs and a
+// context that ends the git processes when the view is left; every answer carries the number of
+// the generation of reads it belongs to, and one that is not the current is dropped (Rule 110).
+// Nothing is read on a timer: the view reads when it is entered and on ctrl+r.
+//
+// Every value a repository gives (a subject, a name, a path) is untrusted text and goes through
+// components.Printable before it is drawn. The reasons a key is greyed or an action refused are
+// the registry's (internal/ui/gitgraph); the few the registry does not hold are in reasons.go.
+// No sentence of this package names the cluster tool (guard G10), and nothing here starts a
+// process: git is started by gitread, which starts it through the executor.
+//
+// Each level has a file (level_graph.go, level_changes.go, level_branches.go, level_stash.go), so
+// the stories of the levels do not touch each other. The actions of the key table are in the
+// header, greyed with their reason, until their story delivers them.
+package gitview
+
+import (
+	"context"
+	"path/filepath"
+
+	"github.com/anthnel/devdesk/internal/gitread"
+	"github.com/anthnel/devdesk/internal/gitversion"
+	"github.com/anthnel/devdesk/internal/scan"
+	"github.com/anthnel/devdesk/internal/ui/components"
+	"github.com/anthnel/devdesk/internal/ui/datatable"
+	"github.com/anthnel/devdesk/internal/ui/gitgraph"
+	"github.com/anthnel/devdesk/internal/ui/keymap"
+)
+
+// Model is the git view.
+type Model struct {
+	// reads is what the view reads a repository with: gitread in production.
+	reads reader
+	// repo is the absolute path of the repository, name its folder name made drawable.
+	repo string
+	name string
+	// level is the table on screen.
+	level keymap.GitLevel
+
+	graph    datatable.Model[commitRow]
+	changes  datatable.Model[changeRow]
+	branches datatable.Model[refRow]
+	stashes  datatable.Model[stashRow]
+	footer   components.FooterMessage
+
+	// tools is the router's detection of git, nil until it answers.
+	tools *scan.Report
+
+	// gen numbers the generation of reads whose answers are current, pending says which of its
+	// reads have not answered, and cancel ends the processes of the generation.
+	gen     int
+	pending part
+	ctx     context.Context
+	cancel  context.CancelFunc
+
+	// facts is what the first read of the generation learned, haveFacts says it did.
+	facts     repoFacts
+	haveFacts bool
+	// repoFail is why the repository cannot be read at all, levelFail why one level could not be.
+	repoFail  *gitgraph.Refusal
+	levelFail [4]*gitgraph.Refusal
+
+	// What the last read of each level says about what it does not show.
+	page           pageInfo
+	statusInfo     statusInfo
+	refs           gitread.RefList
+	refsRead       bool
+	stashTruncated bool
+
+	width, height int
+}
+
+// New builds the view of the repository at repo, an absolute path. It reads nothing: the reads
+// start when the view is entered. A view built with no repository (the router builds one to
+// check its contract) goes back to the workspaces list as soon as it is entered.
+func New(repo string) Model {
+	return Model{
+		reads:    gitReads,
+		repo:     repo,
+		name:     components.Printable(filepath.Base(repo)),
+		level:    keymap.GitGraph,
+		graph:    newGraphTable(),
+		changes:  newChangesTable(),
+		branches: newBranchesTable(),
+		stashes:  newStashTable(),
+	}
+}
+
+// Repo is the repository the view shows.
+func (m Model) Repo() string { return m.repo }
+
+// Level is the level on screen.
+func (m Model) Level() keymap.GitLevel { return m.level }
+
+// Cancel ends the git processes of the reads under way. The router calls it when it replaces or
+// drops the view.
+func (m Model) Cancel() {
+	if m.cancel != nil {
+		m.cancel()
+	}
+}
+
+// levelIndex is the position of a level in the tab row.
+func levelIndex(l keymap.GitLevel) int {
+	for i, x := range keymap.GitLevels() {
+		if x == l {
+			return i
+		}
+	}
+	return 0
+}
+
+// shift is the level n places after the current one, wrapping around the row.
+func (m Model) shift(n int) keymap.GitLevel {
+	levels := keymap.GitLevels()
+	return levels[(levelIndex(m.level)+n+len(levels))%len(levels)]
+}
+
+// reading reports whether a read of the current generation has not answered.
+func (m Model) reading() bool { return m.pending != 0 }
+
+// activeRows is the number of rows the table of the level holds, filter included.
+func (m *Model) activeRows(l keymap.GitLevel) int {
+	switch l {
+	case keymap.GitChanges:
+		return len(m.changes.Items())
+	case keymap.GitBranches:
+		return len(m.branches.Items())
+	case keymap.GitStash:
+		return len(m.stashes.Items())
+	}
+	return len(m.graph.Items())
+}
+
+// filterBar is the filter bar of the level on screen: each level has its own (Rule 136). It
+// points into the model, so it has a pointer receiver.
+func (m *Model) filterBar() *components.FilterBar {
+	switch m.level {
+	case keymap.GitChanges:
+		return m.changes.FilterBar()
+	case keymap.GitBranches:
+		return m.branches.FilterBar()
+	case keymap.GitStash:
+		return m.stashes.FilterBar()
+	}
+	return m.graph.FilterBar()
+}
+
+// InEditMode tells the router the filter has the keyboard: a letter is text, and ? and q are not
+// keys of the router.
+func (m Model) InEditMode() bool { return m.filterBar().InEditMode() }
+
+// gitVersion is the version the detection read, and whether it could be.
+func (m Model) gitVersion() (gitversion.Version, bool) {
+	if m.tools == nil {
+		return gitversion.Version{}, false
+	}
+	v, err := gitversion.Parse(m.tools.GitVersion)
+	return v, err == nil
+}
+
+// facts of the router's detection and of the row, as the registry's availability reads them.
+func (m Model) entryFacts() gitgraph.Facts { return gitgraph.FactsOf(m.tools, true) }

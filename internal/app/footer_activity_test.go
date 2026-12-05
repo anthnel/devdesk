@@ -109,6 +109,9 @@ var footerLoadingSeeds = map[command.ViewType][]loadingSeed{
 	// OC-62 (DEVDESK-879): the Clusters view says Loading clusters... while its table is empty and the router
 	// has not answered; a verdict that blocks ends it.
 	command.ViewClusters: {{"first answer", seedClustersLoading, clustersLoadEnd, nil}},
+	// GG-13 (DEVDESK-908): the git view says Reading the repository... while its first read has not
+	// answered; the answer of that read ends it.
+	command.ViewGit: {{"first read", seedGitViewLoading, nil, gitViewLoadEnd}},
 	command.ViewOCIResources: {
 		{"images tab", seedOCIImagesLoading, func() tea.Msg { return ociresources.ImagesListMsg{} }, nil},
 		{"networks tab", seedOCINetworksLoading, func() tea.Msg { return ociresources.NetworksListMsg{} }, nil},
@@ -391,20 +394,21 @@ func TestActivityGuardFooterHasNoBraille(t *testing.T) {
 // A package that starts handling jobs.FrameMsg fails the test below until it is
 // written down here (DEVDESK-341, plan section 3).
 var footerFrameConsumers = map[string]command.ViewType{
-	"ui/dashboard":      command.ViewDashboard,
-	"ui/jobsview":       command.ViewJobs,
-	"ui/workspaces":     command.ViewWorkspaces,
-	"ui/templates":      command.ViewTemplates,
-	"ui/security":       command.ViewSecurity,
-	"ui/oci_resources":  command.ViewOCIResources,
-	"ui/forge/explorer": command.ViewGitExplorer,
-	"ui/status":         command.ViewStatus,
-	"ui/viewer":         command.ViewViewer,
-	"ui/containers":     command.ViewContainers,
-	"ui/agentusageview": command.ViewAgentUsage,
-	"ui/clusters":       command.ViewClusters,
-	"ui/netdiag":        command.ViewNetdiag,
-	"ui/forge/auth":     command.ViewGitAuth,
+	"ui/dashboard":        command.ViewDashboard,
+	"ui/jobsview":         command.ViewJobs,
+	"ui/workspaces":       command.ViewWorkspaces,
+	"ui/templates":        command.ViewTemplates,
+	"ui/security":         command.ViewSecurity,
+	"ui/oci_resources":    command.ViewOCIResources,
+	"ui/forge/explorer":   command.ViewGitExplorer,
+	"ui/status":           command.ViewStatus,
+	"ui/viewer":           command.ViewViewer,
+	"ui/containers":       command.ViewContainers,
+	"ui/agentusageview":   command.ViewAgentUsage,
+	"ui/clusters":         command.ViewClusters,
+	"ui/gitgraph/gitview": command.ViewGit,
+	"ui/netdiag":          command.ViewNetdiag,
+	"ui/forge/auth":       command.ViewGitAuth,
 }
 
 // footerFrameConsumerProblems compares the packages found handling a

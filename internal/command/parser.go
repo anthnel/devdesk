@@ -61,12 +61,19 @@ const (
 	// there is nothing in it, and app.default_view would offer it as a landing
 	// view, which is the defect ViewNames() was split from FullNames() to fix.
 	ViewViewer ViewType = "viewer"
+
+	// ViewGit is the git view of one repository: its commits, changes, branches and stash. It is
+	// opened by the router on `J` in workspaces (the repository is the selected row's) and never
+	// by name, for the reason ViewViewer is not: `:git-graph` would have no repository to show,
+	// and app.default_view would offer a landing view that has nothing in it. The name is the view's
+	// own: a history drawn as a graph, with its levels.
+	ViewGit ViewType = "git-graph"
 )
 
 // routerViews are the views the router opens itself. They are real views with
 // real headers and help, so the contract tests have to reach them — see
 // AllViewNames — but nothing a user can type resolves to one.
-var routerViews = []ViewType{ViewViewer}
+var routerViews = []ViewType{ViewViewer, ViewGit}
 
 // CommandType represents the command type
 type CommandType string

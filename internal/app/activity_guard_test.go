@@ -69,6 +69,7 @@ var exemptViews = map[command.ViewType]string{
 	command.ViewAbout:         "static facts, no table",
 	command.ViewFiles:         "out of the batch, candidate for a later S story (the delete goes through the registry, no story covers it)",
 	command.ViewViewer:        "a document pane, no table",
+	command.ViewGit:           "its rows are values read from a repository (commits, files, references, stashes) and nothing runs on a row: a read is the table's own load, in the footer, and an operation acts on the whole repository",
 }
 
 // builtView returns the view the router builds for vt, laid out at 60x30.
