@@ -2,15 +2,14 @@ package workspaces
 
 import (
 	"errors"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/anthnel/devdesk/internal/command"
 	"github.com/anthnel/devdesk/internal/git"
 	"github.com/anthnel/devdesk/internal/jobs"
+	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
+	sharedcomponents "github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/keymap"
 	"github.com/anthnel/devdesk/internal/ui/testutil"
 )
@@ -224,6 +223,40 @@ func TestTheSummaryNamesATagTheSyncMoved(t *testing.T) {
 	}
 }
 
+// A forge token held back is not an outcome of the sync, so the summary says it on its own and at
+// the Warn level (Rule 128): the user would otherwise see only an authentication failure. The phrase
+// is fixed: no remote, path or host in it.
+func TestTheSummarySaysWhenTheForgeTokenWasNotSent(t *testing.T) {
+	targets := []string{devdeskPath, "/tmp/workspaces/clean-repo"}
+	run := jobs.NewRun(jobs.KindSync, command.ViewWorkspaces, "default", "~/work", targets...)
+	run.Items[0].State = jobs.ItemRunning
+	run.Items[1].State = jobs.ItemRunning
+	m := withJobs(t, loadedModel(t), run)
+
+	run.Items[0].State = jobs.ItemDone
+	m = withJobs(t, m, run)
+	m = feed(t, m, WorkspaceSyncCompleteMsg{RepoPath: devdeskPath, TokenWithheld: true})
+	run.Items[1].State = jobs.ItemDone
+	m = withJobs(t, m, run)
+	m = feed(t, m, WorkspaceSyncCompleteMsg{RepoPath: "/tmp/workspaces/clean-repo", TokenWithheld: true})
+
+	footer := m.RenderFooter(160)
+	if !strings.Contains(footer, "2 repositories fetched without the forge token — check logs") {
+		t.Errorf("the summary does not say the token was held back:\n%s", footer)
+	}
+	if m.footer.Level() != sharedcomponents.LevelWarning {
+		t.Errorf("level = %v, want Warn", m.footer.Level())
+	}
+	for _, leak := range []string{devdeskPath, "clean-repo", "github", "gitlab"} {
+		if idx := strings.Index(footer, "without the forge token"); idx >= 0 && strings.Contains(footer[idx:], leak) {
+			t.Errorf("the phrase names %q", leak)
+		}
+	}
+	if m.syncTokenWithheld != 0 {
+		t.Errorf("syncTokenWithheld = %d after the summary, want it reset for the next run", m.syncTokenWithheld)
+	}
+}
+
 // A failure is a failure, not a skip: the difference is whether the repository
 // is in the state its owner left it in, or whether DevDesk could not find out.
 func TestAFailedSyncIsNamedAndPointsAtTheLog(t *testing.T) {
@@ -297,32 +330,10 @@ func TestReadGitStatusReturnsTheGitFieldsAndNothingElse(t *testing.T) {
 // gitRepoFixture builds a repository with a remote and one commit.
 func gitRepoFixture(t *testing.T) string {
 	t.Helper()
-	bin := gitOrSkip(t)
-	repo := t.TempDir()
-
-	run := func(args ...string) {
-		t.Helper()
-		cmd := exec.Command(bin, args...)
-		cmd.Dir = repo
-		cmd.Env = append(os.Environ(),
-			"GIT_CONFIG_GLOBAL="+filepath.Join(t.TempDir(), "gitconfig"),
-			"GIT_CONFIG_NOSYSTEM=1",
-			"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com",
-			"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com",
-		)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
-
-	run("init", "--initial-branch=main")
-	run("remote", "add", "origin", "git@gitlab.com:group/project.git")
-	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("# x\n"), 0o600); err != nil {
-		t.Fatalf("writing README: %v", err)
-	}
-	run("add", "README.md")
-	run("commit", "-m", "initial")
-	return repo
+	r := gitrepo.Empty(t)
+	r.Git("remote", "add", "origin", "git@gitlab.com:group/project.git")
+	r.CommitFile("README.md", "# x\n", "initial")
+	return r.Root
 }
 
 // ── The credential ───────────────────────────────────────────────────────────

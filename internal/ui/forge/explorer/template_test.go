@@ -6,8 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -18,37 +16,22 @@ import (
 	"github.com/anthnel/devdesk/internal/jobs"
 	"github.com/anthnel/devdesk/internal/shared"
 	"github.com/anthnel/devdesk/internal/template"
+	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 	"github.com/anthnel/devdesk/internal/ui/testutil"
 )
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 
-// gitRepo commits the given files in a fresh repository and returns its path.
+// gitRepo commits the given files in a fresh repository and returns its path. The harness
+// commits the content as written: no line-ending conversion, whatever the host's
+// core.autocrlf says.
 func gitRepo(t *testing.T, files map[string]string) string {
 	t.Helper()
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git is not installed")
-	}
-	dir := t.TempDir()
-	run := func(args ...string) {
-		t.Helper()
-		cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)...)
-		cmd.Dir = dir
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
-	run("init", "--quiet", "--initial-branch=main")
-	// No line-ending conversion, whatever the host's core.autocrlf says.
-	files[".gitattributes"] = "* -text\n"
+	r := gitrepo.Empty(t)
 	for name, body := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		r.CommitFile(name, body, "add "+name)
 	}
-	run("add", ".")
-	run("commit", "--quiet", "-m", "init")
-	return dir
+	return r.Root
 }
 
 // catalog writes a catalog holding one local template and returns its path.
@@ -163,7 +146,7 @@ func TestATemplateFillsTheNewRepositoryInOneCommit(t *testing.T) {
 // template that cannot be fetched creates nothing.
 func TestAnUnavailableTemplateCreatesNothing(t *testing.T) {
 	g := newRecordingGitLab(t, http.StatusCreated)
-	missing := filepath.Join(t.TempDir(), "gone")
+	missing := filepath.Join(gitrepo.NotARepository(t), "gone")
 	m := modelFor(t, g, catalog(t, "fixture", missing))
 
 	sub := creationSubmit("svc")
@@ -180,7 +163,7 @@ func TestAnUnavailableTemplateCreatesNothing(t *testing.T) {
 
 func TestATemplateNoLongerInTheCatalogCreatesNothing(t *testing.T) {
 	g := newRecordingGitLab(t, http.StatusCreated)
-	m := modelFor(t, g, catalog(t, "other", t.TempDir()))
+	m := modelFor(t, g, catalog(t, "other", gitrepo.NotARepository(t)))
 
 	sub := creationSubmit("svc")
 	sub.Template = "removed"

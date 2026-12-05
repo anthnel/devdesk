@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 	sharedcomponents "github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/testutil"
 )
@@ -93,7 +94,7 @@ func TestAFileWrittenAfterTheScanDeclinesTheFix(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			dir := t.TempDir()
+			dir := gitrepo.NotARepository(t)
 			writeTree(t, dir, fx.files, tt.mtime)
 			msg := computeMisconfigFix(dir, fx.finding, scannedAtFixed)
 			if tt.stale {
@@ -111,7 +112,7 @@ func TestAFileWrittenAfterTheScanDeclinesTheFix(t *testing.T) {
 // it was before this check existed.
 func TestAResultWithNoEndTimeNeverMakesAFileStale(t *testing.T) {
 	fx := fixtureFor(t, "AVD-DS-0021")
-	dir := t.TempDir()
+	dir := gitrepo.NotARepository(t)
 	writeTree(t, dir, fx.files, scannedAtFixed.Add(100*24*time.Hour))
 	msg := computeMisconfigFix(dir, fx.finding, time.Time{})
 	if msg.Err != nil || len(msg.Lines) == 0 {
@@ -136,7 +137,7 @@ func TestBothTheEditedFileAndTheFindingsFileAreCheckedForStaleness(t *testing.T)
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			dir := t.TempDir()
+			dir := gitrepo.NotARepository(t)
 			writeTree(t, dir, fx.files, before)
 			touch(t, filepath.Join(dir, "Dockerfile"), tt.dockerfile)
 			touch(t, filepath.Join(dir, ".dockerignore"), tt.ignore)
@@ -157,7 +158,7 @@ func TestCtrlOOnAFileWrittenAfterTheScanWarnsAndWritesNothing(t *testing.T) {
 	for _, from := range []string{"the Misconfigurations tab", "the detail"} {
 		t.Run(from, func(t *testing.T) {
 			fx := fixtureFor(t, "AVD-DS-0002")
-			dir := t.TempDir()
+			dir := gitrepo.NotARepository(t)
 			writeTree(t, dir, fx.files, scannedAtFixed.Add(time.Minute))
 			m := changeModel(t, dir, fx.finding, scannedAtFixed)
 			if from == "the detail" {
@@ -184,7 +185,7 @@ func TestCtrlOOnAFileWrittenAfterTheScanWarnsAndWritesNothing(t *testing.T) {
 // check refuses a stale file, not every file of a result that has an EndTime.
 func TestCtrlOOnAFileWrittenBeforeTheScanEndedStillOpensTheConfirmation(t *testing.T) {
 	fx := fixtureFor(t, "AVD-DS-0002")
-	dir := t.TempDir()
+	dir := gitrepo.NotARepository(t)
 	writeTree(t, dir, fx.files, scannedAtFixed.Add(-time.Minute))
 	m, msg := previewed(t, changeModel(t, dir, fx.finding, scannedAtFixed))
 	if msg.Err != nil || m.confirmModal == nil {
@@ -212,7 +213,7 @@ func TestAMissingFileIsAnErrorNotADecline(t *testing.T) {
 // Dockerfile the fix would happily rewrite.
 func outsideTree(t *testing.T) (target, outside string) {
 	t.Helper()
-	base := t.TempDir()
+	base := gitrepo.NotARepository(t)
 	target, outside = filepath.Join(base, "target"), filepath.Join(base, "outside")
 	for _, d := range []string{target, outside} {
 		if err := os.Mkdir(d, 0o755); err != nil {
@@ -330,7 +331,7 @@ func TestTheLinkIsRefusedBeforeTheFileIsMeasured(t *testing.T) {
 // leaving the link a link.
 func TestALinkThatStaysInsideTheTargetStillWorks(t *testing.T) {
 	fx := fixtureFor(t, "AVD-DS-0021")
-	dir := t.TempDir()
+	dir := gitrepo.NotARepository(t)
 	writeTree(t, dir, map[string]string{"real/Dockerfile.prod": fx.files["Dockerfile"]}, scannedAtFixed.Add(-time.Hour))
 	symlink(t, filepath.Join("real", "Dockerfile.prod"), filepath.Join(dir, "Dockerfile"))
 

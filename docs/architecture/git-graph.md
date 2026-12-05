@@ -81,6 +81,12 @@ from `2020-01-01T00:00:00Z`; two builds of the same factory have the same histor
 
 `Repo.Clone(name)` clones any repository, bare or not, into a sibling directory.
 
+Two helpers make a directory that is not a repository but that the guard accepts: `NotARepository(t)` is an
+empty registered directory (the directory a command must fail on, or the parent a `Clone` is aimed under),
+and `ScratchTemp(t)` makes such a directory the temporary directory of the process (`TMPDIR`, `TMP`, `TEMP`)
+for the rest of the test, for code that makes a throwaway repository there (the fetch of a remote template);
+it sets the environment, so it does not combine with `t.Parallel`.
+
 ### Trap helpers
 
 `SetConfig`, `AddConfig`, `UnsetConfig`, `Config` (the repository's own file only) and `WriteHook`
@@ -633,9 +639,10 @@ the budget are in `docs/measurements/2026-12-05-git-graph-layout.md`.
 ## Executor
 
 `internal/gitexec` is the one place DevDesk starts git (DEVDESK-897, D212). It is a leaf: its only
-imports of DevDesk are `internal/logredact` and `internal/gitexec/rootguard` (itself a leaf). The audit of
-the local configuration (`internal/gitaudit`, below) and the reads of the view (`internal/gitread`, "Reading") are
-its callers; the migration of `internal/git` is a later story. The guards that make it the only way and the control of the processes it starts are the sections
+imports of DevDesk are `internal/logredact` and `internal/gitexec/rootguard` (itself a leaf). `internal/git`
+(the status, sync, archive and clone of `ws`) goes through it since GX-5 ("Migration of `internal/git`", below), and so
+do the audit of the local configuration (`internal/gitaudit`, below) and the reads of the view (`internal/gitread`,
+"Reading"). The guards that make it the only way and the control of the processes it starts are the sections
 "Guards" and "Process control", and this section says what the executor does today.
 
 ```go
@@ -688,6 +695,24 @@ path a file name. `rev-parse` prints `--end-of-options` back unless `--verify` i
   `remote.<name>.uploadpack`, `receivepack` and `core.gitProxy` it reads, so a value from the command
   line cannot replace the one in `.git/config`, and because `submodule.<name>.ignore` of `.git/config`
   beats a `-c diff.ignoreSubmodules` while the option of the command beats it.
+- **A forge token** (`Spec.Token` with `Spec.TokenOrigin`, `Network` `fetch` and `ls-remote` only, a remote named as the
+  first Rev) is offered as a Basic header of the environment, never in the argument list, scoped to the origin
+  (`http.<origin>/.extraHeader`, origin = scheme, host, port). `tokenFor` asks git for the URL it would contact
+  (`ls-remote --get-url <remote>`: every rewrite applied, a legacy `.git/remotes` file read) and sends the token
+  only when that URL is an http(s) URL **of the origin the token was chosen for**, the repository's own configuration
+  (anything but the system and global files) holds no `url.<base>.insteadOf` or `pushInsteadOf` whose prefix starts the
+  remote's URL (`rewrittenLocally`, any matching local rule counts) and no setting that shapes the connection
+  (`redirectsConnection`, `connection.go`: `http.proxy`, `http.<url>.proxy`, `remote.<name>.proxy`,
+  `http.curloptResolve`, `http.sslVerify` or `proxySSLVerify` not true, `http.sslCAInfo`, `sslCAPath`, `sslCert`,
+  `cookieFile`, `extraHeader`, `followRedirects`, `proactiveAuth`, `pinnedPubKey`, `sslBackend`...). Otherwise no
+  token is sent and `Result.TokenWithheld` is true when the remote is http(s); an ssh remote has no use for it, and
+  nothing is said. Measured (git 2.47, the curl of this machine, `TestTheHeaderIsScopedToItsOriginAndFollowsNoRedirect`):
+  a 302 to another port does not carry the header, scoped or not, and a header scoped to one origin is not offered to
+  another; the scope is a second line, the withholding above is the first (a scoped key does not protect from a proxy or
+  a forged resolution of the same origin). The list of connection settings belongs to gitexec and `internal/gitaudit`
+  builds its network refusals from it (`gitexec.ConnectionShapes`): one list, kept equal by
+  `TestTheAuditAndTheTokenRuleShareTheirConnectionList`, since gitexec cannot import the audit. A global rewrite of the
+  user's that sends the forge to another origin withholds the token too: the token is for the forge.
 - **For the callers (GG-8, GG-15, GX-5):** the executor imposes `--ignore-submodules=dirty` on `status`,
   `diff`, `show`, `log` and `stash list`, so a caller does not pass `--ignore-submodules` (it is not on
   the lists and is refused); the view then reads the commit a submodule points at and not its content.
@@ -701,6 +726,26 @@ path a file name. `rev-parse` prints `--end-of-options` back unless `--verify` i
 starts with `rev-parse --is-bare-repository --absolute-git-dir --show-toplevel` and compares the answer
 with `Repo` by file identity (links, `..` and case do not matter). A subdirectory, a neighbour, the
 `.git` directory itself, or a directory a gitfile or `core.worktree` redirects is `ErrWrongRepository`.
+
+Three functions start git without a `Spec`, because there is no repository at the top yet:
+
+- `Locate(ctx, dir) (Location, error)` finds the repository a directory belongs to: `Top` (what `Spec.Repo` must
+  be), `Prefix` (the way from the top to the directory, git's own spelling, slash-separated, empty at the top)
+  and `Bare`. It runs `rev-parse` under the `Read` switches (it starts no program), and answers
+  `ErrNotARepository` for a directory in no repository (git's "not a git repository" and "Stopping at filesystem
+  boundary"), which is a different fact from a repository git refuses to open (an `*ExitError`).
+- `Init(ctx, dir)` makes an existing **empty** directory a repository, with no template (`--template=`: no hook a
+  configured `init.templateDir` would copy). A directory that holds anything, a file and a relative path are
+  `ErrInvalidSpec`. It is how a throwaway repository to fetch into is made.
+- `Clone(ctx, CloneSpec{URL, Dir, Token, Timeout})` is `git clone --end-of-options <URL> <Dir>` under the `Network`
+  switches (the repository's settings do not exist yet; the user's credential helpers and ssh command are kept, and
+  the hooks a template put in the new repository do not run because `core.hooksPath` is an empty directory), run
+  in a directory of its own with `GIT_CEILING_DIRECTORIES` on its parent so the configuration of whatever
+  repository `Dir` lies in is not read. The default timeout is thirty minutes. There is no `clone` profile: the
+  profiles describe what a command may do to a repository, and a clone has none to protect, so it is a function and
+  not a row of `rules`.
+
+All three call the run-time guard on their directory like `Run` does.
 
 ### Environment
 
@@ -825,6 +870,73 @@ gave in `Revs` are masked wherever git echoes them, as written and percent-decod
 directory, not a link; mode 0700 and the user's own on unix; empty) and made again under a new name
 when it is not.
 
+## Migration of `internal/git`
+
+GX-5 (DEVDESK-906, D209, D215). The package `internal/git` (what `ws`, `:sec`, the scanners and the templates
+ask git about a working copy) starts nothing itself: every command is a `gitexec.Run` and the clone is
+`gitexec.Clone` (`exec.go`: `call`, `run`, `read`, `reason`). The static guard has no exception for it.
+
+| Function | Commands | Profile |
+|---|---|---|
+| `ReadStatus` | `Locate`, `symbolic-ref --short`, `rev-parse --verify --abbrev-ref`, `remote get-url`, `status --porcelain`, `rev-list --count --left-right`, `describe`, `for-each-ref --points-at` | `Read` |
+| `StateOf` | `Locate`, `ls-files --error-unmatch -- <path>`, `status --porcelain -- <path>` | `Read` |
+| `ArchiveLocal` | `Locate`, `ls-tree -r`, `archive --format=tar` | `Read` |
+| `ArchiveRemote` | `Init` (empty directory, no template), `fetch --depth=1 <url> <ref>`, `ls-tree`, `archive` | `Network`, then `Read` |
+| `Sync` (`F`) | `symbolic-ref`, `config --get`, `remote`, `for-each-ref`, `fetch` (tags, then branches), `rev-list`, `status`, `merge --ff-only` | `Read`, `Network`, `WriteLocal` |
+| `Clone` | `clone --end-of-options <url> <dir>` | `gitexec.Clone` |
+
+What the migration decided:
+
+- **`F` keeps the forced tags and the pruning** (D74, D209): the story as first written removed both, and the user
+  corrected it, since neither runs a program. It loses the hooks of the repository (the revision of DEVDESK-753), the
+  file system monitor and every program the repository's configuration names; it keeps the repository's configuration
+  for its remotes and its upstream, and the user's own credential helpers and ssh command. The audit of the local
+  configuration does not gate it (D209).
+- **`Clone` is a function of the executor and not a profile** (D215). A `Spec` acts on the top of an existing
+  repository, and a clone has none: there is no local configuration to switch off, only the user's own files, the
+  repository it brings in and the template it copies. `gitexec.Clone` has the `Network` switches (settings, environment,
+  the empty hooks directory) and is the only other way to start git besides `Run`, `Locate` and `Init`, all in the one
+  package the static guard exempts. A permanent exception for `internal/git` was rejected: it would leave a second
+  launcher with a hand-kept copy of the neutralisation.
+- **A fetch names its remote.** `Sync` fetches the remote a plain `git fetch` would use (`branch.<b>.remote`, else `origin`) and
+  does nothing when it does not exist, since the executor refuses `--all` and a group; `fetch.all` is not followed.
+- **The reads use the forms the `Read` profile has.** `rev-parse` takes `--verify` (it prints `--end-of-options` back
+  otherwise), the tags of a commit come from `for-each-ref --points-at=<tag>^{commit} --sort=-v:refname` (the porcelain
+  `tag` is a `WriteLocal` command; the filter is the same code), a path is a `Paths` element read literally, a reference is
+  a `Revs` element read after `--end-of-options`. The options spelled by the code carry a tag name only as the glued value of
+  a name the code fixed (`--points-at=`). One option was added to a rule, `fetch --depth=<n>` (`Network`), for the fetch of
+  a template.
+- **A folder of a repository is the repository.** The executor refuses a directory that is not the top, so `ReadStatus`,
+  `RemoteURL`, `StateOf` and `ArchiveLocal` call `Locate` first and run at `Top`; the archive keeps `Prefix` as the root of
+  the tree, as `git archive` did when run in the folder.
+- **The error text is git's.** `reason` keeps the last line of the standard error (the rule of `lastLine`, transport
+  failures included) with the URL credentials masked, so the Detail column and the footers read what they always read.
+  `ErrOutputTooLarge` is the executor's.
+
+Tests: the migrated paths are tested with a sentinel trap each, a raw control on a second repository and the code
+under test on the first (`internal/git`: `read_hardening_test.go`, `migration_test.go`, `filestate_test.go`,
+`archive_test.go`, `sync_test.go`), the token and the clone in `internal/gitexec` (`token_test.go`, `clone_test.go`,
+`init_test.go`, `locate_test.go`). The tests of the packages that call `internal/git` (`ws`, MCP, the scanners, the
+templates, the explorer, `:sec`) build their repositories with the harness; a repository made by hand panics.
+
+Limits, besides those of "What is covered, what is not":
+
+- The `WriteLocal` profile leaves the **local filter drivers** alone, so the checkout of the fast-forward runs a
+  `filter.<x>.smudge` of `.git/config` (git-lfs after `git lfs install --local`); emptying it would write pointers. The
+  audit refuses such a driver for the writes it gates, and `F` is not one of them (D209).
+- The token goes only to the origin it was chosen for (above); a **local rule that matches counts**, not only the one git
+  would pick, and a repository whose own configuration sets any connection key is fetched without it. What stays: a
+  `remote.<name>.fetch` the repository sets, with the pruning of `F`, can overwrite or delete local branches (it always
+  could; the audit is the place to refuse it); a local filter driver still runs on the checkout of the fast-forward; and
+  the filters of the user's own configuration (git-lfs's `smudge`, usually) run on a clone, since a clone does not
+  empty the drivers (they would write pointers).
+- A **relative source path** given to `Clone` is no longer read from the working directory of DevDesk (the clone runs
+  elsewhere); the callers pass forge URLs.
+- Every command costs the check of the repository and, for `Read` and `Network`, the listing of the configuration:
+  `ReadStatus` took about 20 ms instead of 7 ms on a small repository (Linux, git 2.47).
+- A fetch is bounded by five minutes, a read by thirty seconds, a clone by thirty minutes; none was.
+- Not run: git 2.32, Windows, macOS.
+
 ## Config audit
 
 `internal/gitaudit` (DEVDESK-902, GX-4; D209 and D210) says whether DevDesk may write to a
@@ -899,7 +1011,7 @@ one (the policy today); `RefuseUnknownKeys` also refuses on an Unknown finding, 
 .git/config includes: ...` for an included file). A refusal reads `This repository's .git/config sets
 gpg.program, which names a program git would run`. The decision to go strict is the user's (D209): when,
 on 20 of their repositories, it would refuse at most one (5 % or less) and none of those synced each
-week. `F` of `ws` is **not** gated by the audit; GX-5 hardens it with the profiles instead. A verdict
+week. `F` of `ws` is **not** gated by the audit; it runs under the profiles instead ("Migration of `internal/git`"). A verdict
 that was never read (the zero value) and an error refuse: `*gitaudit.ReadError` has a fixed text and
 keeps its cause for `errors.Is` (`gitexec.ErrWrongRepository`, `ErrTimeout`, a cancelled context).
 
@@ -916,7 +1028,7 @@ keeps its cause for `errors.Is` (`gitexec.ErrWrongRepository`, `ErrTimeout`, a c
   the configuration is read (`gitexec.ErrWrongRepository`), so the audit returns an error and not a
   finding that names the key; one that points back at the repository gives the finding.
 - **A URL rewrite to an ordinary host is Safe** (`url.<base>.insteadOf`): where a fetch goes is the
-  remote the user set, and the forge token that must not follow a rewrite is GX-5's. Only a `<helper>::`
+  remote the user set, and the forge token that must not follow a rewrite is withheld by the executor (`Spec.Token`, "Executor"). Only a `<helper>::`
   base, which hands the URL to a program, is refused.
 - **Hooks are files, not settings.** The audit does not look at `.git/hooks`: the profiles neutralise them,
   and a commit announces the ones it runs (GG-33a).
@@ -1000,10 +1112,11 @@ carries a site. The exceptions, `gitExceptions`, each with `Sites` exact and a r
 | `internal/scan/kubeconform_render.go` | `resolveRenderScope` | permanent: which repository holds the directory a scan targets, to size a container mount. It runs `rev-parse` and `config` through the scanners' runner **without the profiles of gitexec**: none runs a program of the repository, and `gitEnviron` drops `GIT_DIR`, `GIT_WORK_TREE` and `GIT_CONFIG*`, but it is not the hardened path |
 | `internal/scan/toolbox.go` | `Detect` | permanent for now: the one detection of the binary and its version (`Report.GitVersion`), which the configuration screen shows and the git view reads (GG-7 reads it, it does not write another). `git --version` opens no repository, so the executor's hardening has nothing to act on; it runs with DevDesk's own environment and is bounded by a 5 s timeout (`versionTimeout`, which every version probe of `Detect` shares) |
 | `internal/testutil/gitrepo/repo.go`, `version.go` | `(*world).runWith`, package level | permanent: the harness makes the repositories and asks `git --version` once |
-| `internal/git/sync.go`, `ops.go` | `runGit`, `Clone` | **temporary**: GX-5 (DEVDESK-906) migrates `internal/git` and deletes both entries |
 
-The first three of the table are the three the story declared; the harness, the detection and `internal/git`
-are named here because the code starts git there today. A fourth permanent site is a decision: the test that
+The first three of the table are the three the story declared; the harness and the detection are named here because
+the code starts git there today. `internal/git` had two **temporary** entries until GX-5 (DEVDESK-906) moved it behind the
+executor and deleted them: the register has no temporary entry left, and `TestGitExecGuardInternalGitHasNoException` fails
+on any new one under `internal/git/`. A fourth permanent site is a decision: the test that
 lists the permanent files fails. `internal/gitaudit` needs no exception: it imports only gitexec and starts nothing itself. The configuration screen (`internal/ui/configuration`) starts nothing: it
 shows `scan.Report.GitVersion`, so there is no site there.
 
@@ -1022,7 +1135,8 @@ What it does not see (limits, the neighbouring guards say the same of themselves
 - A `"git"` passed to a call for another reason (a package name, a URL scheme) is reported like a launch; the
   way out is an exception with a reason.
 - `_test.go` files are not scanned: a test that starts git on its own is the run-time guard's only when it
-  goes through `Run`. The tests of `internal/git` that run git directly are not covered until GX-5.
+  goes through `Run`, `Locate`, `Init` or `Clone`. A test that makes a repository by hand and hands it to the code under
+  test panics there (`DEVDESK-GG`), which is what moved the tests of `internal/git` and of its callers onto the harness.
 - The exempt directory is exempt as a whole: the guard does not check what the executor does with git.
 
 ### The run-time guard (`DEVDESK-GG`, `internal/gitexec/rootguard`)

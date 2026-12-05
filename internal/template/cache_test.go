@@ -4,30 +4,22 @@ import (
 	"bytes"
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 )
 
 // committedRepo is a local repository holding one committed file.
-func committedRepo(t *testing.T, content string) string {
+func committedRepo(t *testing.T, content string) *gitrepo.Repo {
 	t.Helper()
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git is not installed")
-	}
-	dir := t.TempDir()
-	run(t, dir, "init", "--quiet", "--initial-branch=main")
-	commitFile(t, dir, content)
-	return dir
+	r := gitrepo.Empty(t)
+	commitFile(r, content)
+	return r
 }
 
-func commitFile(t *testing.T, dir, content string) {
-	t.Helper()
-	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	run(t, dir, "add", "README.md")
-	run(t, dir, "commit", "--quiet", "-m", content)
+func commitFile(r *gitrepo.Repo, content string) {
+	r.CommitFile("README.md", content, content)
 }
 
 func readme(t *testing.T, files []File) string {
@@ -43,7 +35,7 @@ func readme(t *testing.T, files []File) string {
 // moved on is not noticed by a read, and is by a sync.
 func TestCacheServesTheFirstReadUntilSync(t *testing.T) {
 	repo := committedRepo(t, "one")
-	src := Source{Kind: KindLocal, Path: repo}
+	src := Source{Kind: KindLocal, Path: repo.Root}
 	c := NewCacheAt(t.TempDir())
 	ctx := context.Background()
 
@@ -55,7 +47,7 @@ func TestCacheServesTheFirstReadUntilSync(t *testing.T) {
 		t.Fatalf("first read = %q", got)
 	}
 
-	commitFile(t, repo, "two")
+	commitFile(repo, "two")
 
 	files, err = c.Fetch(ctx, "demo", src, Credentials{})
 	if err != nil {
@@ -86,13 +78,13 @@ func TestCacheDoesNotAnswerForAnotherSource(t *testing.T) {
 	c := NewCacheAt(t.TempDir())
 	ctx := context.Background()
 
-	if _, err := c.Fetch(ctx, "demo", Source{Kind: KindLocal, Path: a}, Credentials{}); err != nil {
+	if _, err := c.Fetch(ctx, "demo", Source{Kind: KindLocal, Path: a.Root}, Credentials{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := c.FetchedAt("demo", Source{Kind: KindLocal, Path: b}); ok {
+	if _, ok := c.FetchedAt("demo", Source{Kind: KindLocal, Path: b.Root}); ok {
 		t.Error("FetchedAt answered for a source that was never read")
 	}
-	files, err := c.Fetch(ctx, "demo", Source{Kind: KindLocal, Path: b}, Credentials{})
+	files, err := c.Fetch(ctx, "demo", Source{Kind: KindLocal, Path: b.Root}, Credentials{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,14 +97,14 @@ func TestCacheDoesNotAnswerForAnotherSource(t *testing.T) {
 // last managed to read.
 func TestFailedSyncKeepsThePreviousCopy(t *testing.T) {
 	repo := committedRepo(t, "one")
-	src := Source{Kind: KindLocal, Path: repo}
+	src := Source{Kind: KindLocal, Path: repo.Root}
 	c := NewCacheAt(t.TempDir())
 	ctx := context.Background()
 
 	if _, err := c.Sync(ctx, "demo", src, Credentials{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.RemoveAll(repo); err != nil {
+	if err := os.RemoveAll(repo.Root); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := c.Sync(ctx, "demo", src, Credentials{}); err == nil {
@@ -129,7 +121,7 @@ func TestFailedSyncKeepsThePreviousCopy(t *testing.T) {
 
 func TestCacheTreatsACorruptFileAsAMiss(t *testing.T) {
 	repo := committedRepo(t, "one")
-	src := Source{Kind: KindLocal, Path: repo}
+	src := Source{Kind: KindLocal, Path: repo.Root}
 	dir := t.TempDir()
 	c := NewCacheAt(dir)
 
@@ -157,7 +149,7 @@ func TestCacheRefusesASlugThatIsNotOne(t *testing.T) {
 
 func TestForgetDropsTheCopy(t *testing.T) {
 	repo := committedRepo(t, "one")
-	src := Source{Kind: KindLocal, Path: repo}
+	src := Source{Kind: KindLocal, Path: repo.Root}
 	c := NewCacheAt(t.TempDir())
 
 	if _, err := c.Sync(context.Background(), "demo", src, Credentials{}); err != nil {
@@ -176,7 +168,7 @@ func TestForgetDropsTheCopy(t *testing.T) {
 
 func TestAnEmptyCacheAlwaysFetches(t *testing.T) {
 	repo := committedRepo(t, "one")
-	files, err := Cache{}.Fetch(context.Background(), "demo", Source{Kind: KindLocal, Path: repo}, Credentials{})
+	files, err := Cache{}.Fetch(context.Background(), "demo", Source{Kind: KindLocal, Path: repo.Root}, Credentials{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +182,7 @@ func TestAnEmptyCacheAlwaysFetches(t *testing.T) {
 // size of the files behind it.
 func TestFetchedAtReadsOnlyTheHeader(t *testing.T) {
 	repo := committedRepo(t, "one")
-	src := Source{Kind: KindLocal, Path: repo}
+	src := Source{Kind: KindLocal, Path: repo.Root}
 	dir := t.TempDir()
 	c := NewCacheAt(dir)
 	ctx := context.Background()
@@ -226,8 +218,8 @@ func TestFetchedAtAllAnswersOnlyForCopiesOfTheCurrentSource(t *testing.T) {
 	b := committedRepo(t, "b")
 	c := NewCacheAt(t.TempDir())
 	ctx := context.Background()
-	srcA := Source{Kind: KindLocal, Path: a}
-	srcB := Source{Kind: KindLocal, Path: b}
+	srcA := Source{Kind: KindLocal, Path: a.Root}
+	srcB := Source{Kind: KindLocal, Path: b.Root}
 
 	for slug, src := range map[string]Source{"has-copy": srcA, "was-edited": srcA} {
 		if _, err := c.Sync(ctx, slug, src, Credentials{}); err != nil {

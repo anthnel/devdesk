@@ -9,6 +9,7 @@ import (
 
 	"github.com/anthnel/devdesk/internal/remediation"
 	"github.com/anthnel/devdesk/internal/scan"
+	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 	"github.com/anthnel/devdesk/internal/ui/testutil"
 )
 
@@ -19,7 +20,7 @@ const contextDockerfile = "FROM node:22\nCOPY . /app\nCMD [\"node\", \"/app\"]\n
 // read from the check itself, so the test does not restate its wording.
 func buildContextModel(t *testing.T, ignore *string) (Model, string) {
 	t.Helper()
-	dir := t.TempDir()
+	dir := gitrepo.NotARepository(t)
 	write := func(name, content string) {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
 			t.Fatal(err)

@@ -4,7 +4,9 @@
 // option, and no setting of the repository (a hook, a filter, a program named in its
 // configuration) can run a program of its choosing. The profiles are Read, WriteLocal,
 // Network and Commit; docs/architecture/git-graph.md lists what each switches off and
-// what it leaves.
+// what it leaves. Three functions start git where there is no repository at the top to run
+// a Spec in: Locate finds the repository a directory belongs to, Init makes an empty
+// directory one, and Clone makes one from a remote.
 //
 // The package is a leaf: it imports nothing of DevDesk but the log redaction and the
 // run-time guard of the tests (rootguard, itself a leaf).
@@ -78,10 +80,30 @@ func run(ctx context.Context, s Spec) (Result, error) {
 		return Result{}, err
 	}
 	cfg, ssh := profileConfig(s.Profile, hooks, entries)
+	withheld := false
+	if s.Token != "" {
+		// the remote is asked about under the switches of the profile, without the token
+		probe := environment(base, s.Profile, cfg, ssh)
+		set, w, err := tokenFor(ctx, s.Repo, probe, entries, s.Revs, s.Token, tokenOrigin(s))
+		if err != nil {
+			return Result{}, deadline(ctx, err)
+		}
+		withheld = w
+		if set != nil {
+			cfg = append(cfg, *set)
+		}
+	}
 	env := environment(base, s.Profile, cfg, ssh)
 
 	stdout, stderr, code, err := execute(ctx, s.Repo, env, s.Stdin, maxOut, buildArgv(s)...)
-	res := Result{Stdout: stdout, Stderr: maskStderr(stderr, s.Revs), ExitCode: code}
+	res := Result{Stdout: stdout, Stderr: maskStderr(stderr, s.Revs), ExitCode: code, TokenWithheld: withheld}
+	sub, _ := cleanSub(s.Sub)
+	return finish(ctx, sub, res, err)
+}
+
+// finish turns what execute reported into the error of Run: the output cap, a descendant
+// that kept the pipes (a success), the end of the context, or the failure of the command.
+func finish(ctx context.Context, sub string, res Result, err error) (Result, error) {
 	switch {
 	case errors.Is(err, ErrOutputTooLarge):
 		return res, err
@@ -90,8 +112,7 @@ func run(ctx context.Context, s Spec) (Result, error) {
 	case ctx.Err() != nil:
 		return res, deadline(ctx, ctx.Err())
 	case err != nil:
-		sub, _ := cleanSub(s.Sub)
-		return res, &ExitError{Sub: sub, Code: code, Detail: lastLine(res.Stderr)}
+		return res, &ExitError{Sub: sub, Code: res.ExitCode, Detail: lastLine(res.Stderr)}
 	}
 	return res, nil
 }

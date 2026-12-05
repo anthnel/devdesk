@@ -12,11 +12,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 )
 
 func byPath(files []File) map[string]File {
@@ -27,36 +26,20 @@ func byPath(files []File) map[string]File {
 	return m
 }
 
-func run(t *testing.T, dir string, args ...string) {
-	t.Helper()
-	cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)...)
-	cmd.Dir = dir
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git %v: %v\n%s", args, err, out)
-	}
-}
-
 // TestFetchLocalKeepsBinariesAndTheExecuteBit is the whole point of carrying
 // bytes and a mode: a wrapper jar and mvnw must reach the new repository as
 // they were committed.
 func TestFetchLocalKeepsBinariesAndTheExecuteBit(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git is not installed")
-	}
-	dir := t.TempDir()
-	run(t, dir, "init", "--quiet", "--initial-branch=main")
+	r := gitrepo.Empty(t)
+	dir := r.Root
 	binary := []byte{0x00, 0xff, 0xfe, 0x80, 'P', 'K'}
-	if err := os.WriteFile(filepath.Join(dir, "wrapper.jar"), binary, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "mvnw"), []byte("#!/bin/sh\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	run(t, dir, "add", "wrapper.jar")
+	r.WriteFile("wrapper.jar", string(binary))
+	r.WriteFile("mvnw", "#!/bin/sh\n")
+	r.Git("add", "wrapper.jar")
 	// --chmod rather than os.Chmod: the mode git records must not depend on the
 	// filesystem the test happens to run on (Windows has no execute bit).
-	run(t, dir, "add", "--chmod=+x", "mvnw")
-	run(t, dir, "commit", "--quiet", "-m", "init")
+	r.Git("add", "--chmod=+x", "mvnw")
+	r.Git("commit", "--quiet", "-m", "init")
 
 	files, err := Fetch(context.Background(), Source{Kind: KindLocal, Path: dir}, Credentials{})
 	if err != nil {
@@ -231,6 +214,7 @@ func archiveOf(t *testing.T, files, size int) []byte {
 // DEVDESK-412 final audit: the error of a git fetch names the source without the
 // password of its URL.
 func TestFetchGitErrorNamesTheSourceWithoutItsPassword(t *testing.T) {
+	gitrepo.ScratchTemp(t) // the throwaway repository of a remote fetch is made in the temporary directory
 	src := Source{Kind: KindGit, URL: "https://alice:S3CRETPW@127.0.0.1:1/x.git", Ref: "main"}
 
 	_, err := fetch(context.Background(), src, Credentials{})

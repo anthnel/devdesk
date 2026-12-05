@@ -73,6 +73,20 @@ func NotARepository(t testing.TB) string {
 	return dir
 }
 
+// ScratchTemp makes a directory the harness registered the temporary directory of the
+// process for the rest of the test (TMPDIR, TMP and TEMP) and returns it: for code under
+// test that makes a throwaway repository there (the archive of a remote template), which the
+// guard of the git executor would otherwise refuse as a directory no factory made. It
+// changes the environment of the process, so it does not combine with t.Parallel.
+func ScratchTemp(t testing.TB) string {
+	t.Helper()
+	dir := NotARepository(t)
+	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(name, dir)
+	}
+	return dir
+}
+
 // Empty is a repository that was just initialised: branch main, no commit, no
 // file, no ref.
 func Empty(t testing.TB) *Repo {

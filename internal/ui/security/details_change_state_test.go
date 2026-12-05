@@ -13,6 +13,7 @@ import (
 
 	"github.com/anthnel/devdesk/internal/remediation"
 	"github.com/anthnel/devdesk/internal/scan"
+	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 	"github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/keymap"
 	"github.com/anthnel/devdesk/internal/ui/testutil"
@@ -43,7 +44,7 @@ type previewScene struct {
 // the scan, and opens the detail of its finding. Nothing is answered yet.
 func openPreview(t *testing.T, fx changeFixture, stamp time.Duration) previewScene {
 	t.Helper()
-	dir := t.TempDir()
+	dir := gitrepo.NotARepository(t)
 	writeTree(t, dir, fx.files, scannedAtFixed.Add(stamp))
 	m, cmd := step(t, changeModel(t, dir, fx.finding, scannedAtFixed), testutil.Key("enter"))
 	if m.state != StateDetails || m.selectedFinding == nil {

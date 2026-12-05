@@ -13,6 +13,7 @@ import (
 	"github.com/anthnel/devdesk/internal/git"
 	"github.com/anthnel/devdesk/internal/remediation"
 	"github.com/anthnel/devdesk/internal/scan"
+	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 	sharedcomponents "github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/keymap"
 	"github.com/anthnel/devdesk/internal/ui/shortcut"
@@ -31,7 +32,7 @@ import (
 // a scanner: the Cmds the tab returns are dropped unless a test runs one.
 func repoModel(t *testing.T, content string, candidates map[int][]string, scanned ...string) (Model, string) {
 	t.Helper()
-	dir := t.TempDir()
+	dir := gitrepo.NotARepository(t)
 	if err := os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}

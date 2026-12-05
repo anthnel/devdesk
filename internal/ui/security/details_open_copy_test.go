@@ -11,6 +11,7 @@ import (
 
 	"github.com/anthnel/devdesk/internal/clipboard"
 	"github.com/anthnel/devdesk/internal/scan"
+	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 	"github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/keymap"
 	"github.com/anthnel/devdesk/internal/ui/testutil"
@@ -57,7 +58,7 @@ func TestEnterOpensTheFindingFileInTheViewer(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			dir := t.TempDir()
+			dir := gitrepo.NotARepository(t)
 			m := openDetailOn(t, gitleaksSecret(tc.file, 12), dir, scan.TargetDirectory, 160, 30)
 
 			next, cmd := step(t, m, testutil.Key("enter"))
@@ -81,7 +82,7 @@ func TestEnterOpensTheFindingFileInTheViewer(t *testing.T) {
 
 // Rule 110: the Cmd takes a copy of the path, not a view of the model.
 func TestTheViewerRequestKeepsThePathItWasBuiltWith(t *testing.T) {
-	dir := t.TempDir()
+	dir := gitrepo.NotARepository(t)
 	m := openDetailOn(t, gitleaksSecret("config/prod.env", 12), dir, scan.TargetDirectory, 160, 30)
 	_, cmd := step(t, m, testutil.Key("enter"))
 	*m.selectedFinding = scan.Finding{File: "elsewhere/other.env"}

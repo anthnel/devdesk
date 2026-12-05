@@ -16,6 +16,7 @@ import (
 
 	"github.com/anthnel/devdesk/internal/remediation"
 	"github.com/anthnel/devdesk/internal/scan"
+	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 	"github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/keymap"
 	"github.com/anthnel/devdesk/internal/ui/testutil"
@@ -40,7 +41,7 @@ import (
 // mgDir is a scanned directory holding the Dockerfile the built-in fix writes.
 func mgDir(t *testing.T) string {
 	t.Helper()
-	dir := t.TempDir()
+	dir := gitrepo.NotARepository(t)
 	if err := os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte(fixableDockerfile), 0o600); err != nil {
 		t.Fatal(err)
 	}

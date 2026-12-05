@@ -17,6 +17,7 @@ import (
 	"github.com/anthnel/devdesk/internal/patch"
 	"github.com/anthnel/devdesk/internal/remediation"
 	"github.com/anthnel/devdesk/internal/scan"
+	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 	"github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/testutil"
 )
@@ -44,7 +45,7 @@ func padded(src string, n int) string {
 
 func TestAFileLargerThanTheCapIsDeclinedWithoutBeingRead(t *testing.T) {
 	fx := fixtureFor(t, "AVD-DS-0021")
-	dir := t.TempDir()
+	dir := gitrepo.NotARepository(t)
 	writeTree(t, dir, map[string]string{"Dockerfile": padded(fx.files["Dockerfile"], maxFixFileBytes+1)}, scannedAtFixed.Add(-time.Hour))
 
 	msg := computeMisconfigFix(dir, fx.finding, scannedAtFixed)
@@ -56,7 +57,7 @@ func TestAFileLargerThanTheCapIsDeclinedWithoutBeingRead(t *testing.T) {
 
 func TestAFileExactlyAtTheCapIsStillFixed(t *testing.T) {
 	fx := fixtureFor(t, "AVD-DS-0021")
-	dir := t.TempDir()
+	dir := gitrepo.NotARepository(t)
 	writeTree(t, dir, map[string]string{"Dockerfile": padded(fx.files["Dockerfile"], maxFixFileBytes)}, scannedAtFixed.Add(-time.Hour))
 
 	msg := computeMisconfigFix(dir, fx.finding, scannedAtFixed)
@@ -77,7 +78,7 @@ func TestTheFindingsFileAndTheEditedFileAreBothBounded(t *testing.T) {
 	}
 	for _, big := range []string{fx.finding.File, fx.edited} {
 		t.Run(big, func(t *testing.T) {
-			dir := t.TempDir()
+			dir := gitrepo.NotARepository(t)
 			writeTree(t, dir, fx.files, scannedAtFixed.Add(-time.Hour))
 			writeTree(t, dir, map[string]string{big: padded(fx.files[big], maxFixFileBytes+1)}, scannedAtFixed.Add(-time.Hour))
 
@@ -88,7 +89,7 @@ func TestTheFindingsFileAndTheEditedFileAreBothBounded(t *testing.T) {
 
 func TestADirectoryWhereTheFileShouldBeIsDeclined(t *testing.T) {
 	fx := fixtureFor(t, "AVD-DS-0021")
-	dir := t.TempDir()
+	dir := gitrepo.NotARepository(t)
 	if err := os.Mkdir(filepath.Join(dir, "Dockerfile"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +114,7 @@ func TestTheBoundedReadStopsAtTheCapWhateverTheFileDoes(t *testing.T) {
 // A path that does not resolve is not proven to stay inside: only "does not
 // exist" is treated as a path to be created.
 func TestAPathThatCannotBeResolvedIsRefused(t *testing.T) {
-	dir := t.TempDir()
+	dir := gitrepo.NotARepository(t)
 	symlink(t, filepath.Join(dir, "b"), filepath.Join(dir, "a"))
 	symlink(t, filepath.Join(dir, "a"), filepath.Join(dir, "b"))
 
@@ -130,7 +131,7 @@ func TestAPathThatCannotBeResolvedIsRefused(t *testing.T) {
 
 func TestAPathBehindAnUnreadableDirectoryIsRefused(t *testing.T) {
 	requireUnreadableFiles(t)
-	dir := t.TempDir()
+	dir := gitrepo.NotARepository(t)
 	sealed := filepath.Join(dir, "sealed")
 	if err := os.MkdirAll(filepath.Join(sealed, "sub"), 0o755); err != nil {
 		t.Fatal(err)
@@ -248,7 +249,7 @@ func TestTheLogOfAFailedPreviewHasNoAbsolutePath(t *testing.T) {
 
 func TestTheLogOfAFailedWriteHasNoAbsolutePath(t *testing.T) {
 	buf := captureLog(t)
-	dir := t.TempDir()
+	dir := gitrepo.NotARepository(t)
 	m := feed(t, NewWithPreloadedResult(testConfig(), nil, &scan.Result{Target: dir}), tea.WindowSizeMsg{Width: 160, Height: 30})
 	cause := &fs.PathError{Op: "open", Path: filepath.Join(dir, "Dockerfile"), Err: fs.ErrPermission}
 	_ = m.reportFailedFix(MisconfigFixWrittenMsg{File: "Dockerfile", Err: cause})

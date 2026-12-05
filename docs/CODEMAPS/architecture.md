@@ -135,7 +135,7 @@ view.Update(msg) → (tea.Model, tea.Cmd)
 | `internal/docker/` | Docker CLI wrapper, network diag tools |
 | `internal/oci/` | OCI registry HTTP client |
 | `internal/gitlab/` | GitLab API client wrapper, auth, stats |
-| `internal/git/` | The git binary: clone, sync, and the non-interactive environment both run under |
+| `internal/git/` | Status, sync, archive and clone of a working copy, through `internal/gitexec` (the one executor) |
 | `internal/status/` | Health checker (HTTP/ICMP/DNS) |
 | `internal/credentials/` | Storage interface: File/Memory/GitCredential |
 

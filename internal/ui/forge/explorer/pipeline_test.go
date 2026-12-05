@@ -10,6 +10,7 @@ import (
 
 	"github.com/anthnel/devdesk/internal/forge"
 	gitlabforge "github.com/anthnel/devdesk/internal/forge/gitlab"
+	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 )
 
 // The pipeline is run for real against throwaway git repositories and a
@@ -106,7 +107,7 @@ func baseSpec(remotes, target string) cloneSpec {
 
 func TestThePipelineClonesASelectedProject(t *testing.T) {
 	requireGit(t)
-	remotes, target := t.TempDir(), t.TempDir()
+	remotes, target := t.TempDir(), gitrepo.NotARepository(t)
 	seedRemote(t, remotes, "acme/api")
 
 	spec := baseSpec(remotes, target)
@@ -133,7 +134,7 @@ func TestThePipelineClonesASelectedProject(t *testing.T) {
 // that several roots are confirmed at once.
 func TestTwoRootsSharingALeafNameDoNotCollide(t *testing.T) {
 	requireGit(t)
-	remotes, target := t.TempDir(), t.TempDir()
+	remotes, target := t.TempDir(), gitrepo.NotARepository(t)
 	seedRemote(t, remotes, "acme/platform")
 	seedRemote(t, remotes, "other/platform")
 
@@ -156,7 +157,7 @@ func TestTwoRootsSharingALeafNameDoNotCollide(t *testing.T) {
 // Decision 1: what is already on disk is skipped untouched. Updating it is the
 // workspaces view's job (§3.17).
 func TestAnExistingCheckoutIsSkipped(t *testing.T) {
-	target := t.TempDir()
+	target := gitrepo.NotARepository(t)
 	if err := os.MkdirAll(filepath.Join(target, "acme", "api"), 0o755); err != nil {
 		t.Fatalf("seeding the destination: %v", err)
 	}
@@ -178,7 +179,7 @@ func TestAnExistingCheckoutIsSkipped(t *testing.T) {
 
 func TestAFailedCloneIsReportedAndTheRunGoesOn(t *testing.T) {
 	requireGit(t)
-	remotes, target := t.TempDir(), t.TempDir()
+	remotes, target := t.TempDir(), gitrepo.NotARepository(t)
 	seedRemote(t, remotes, "acme/api")
 
 	spec := baseSpec(remotes, target)
@@ -203,7 +204,7 @@ func TestAFailedCloneIsReportedAndTheRunGoesOn(t *testing.T) {
 // makes the list fill while the work happens rather than after it (decision 7).
 func TestARepositoryIsAnnouncedBeforeItIsCloned(t *testing.T) {
 	requireGit(t)
-	remotes, target := t.TempDir(), t.TempDir()
+	remotes, target := t.TempDir(), gitrepo.NotARepository(t)
 	seedRemote(t, remotes, "acme/api")
 
 	spec := baseSpec(remotes, target)
@@ -232,7 +233,7 @@ func TestARepositoryIsAnnouncedBeforeItIsCloned(t *testing.T) {
 // A ticked group is walked through the API, and its tree is mirrored on disk.
 func TestThePipelineWalksAGroupAndMirrorsIt(t *testing.T) {
 	requireGit(t)
-	remotes, target := t.TempDir(), t.TempDir()
+	remotes, target := t.TempDir(), gitrepo.NotARepository(t)
 	seedRemote(t, remotes, "infra/api")
 	seedRemote(t, remotes, "infra/tools/cli")
 
@@ -267,7 +268,7 @@ func TestThePipelineWalksAGroupAndMirrorsIt(t *testing.T) {
 // these" cheap enough to be the representation (decision 11).
 func TestAnExcludedSubtreeIsNeverWalked(t *testing.T) {
 	requireGit(t)
-	remotes, target := t.TempDir(), t.TempDir()
+	remotes, target := t.TempDir(), gitrepo.NotARepository(t)
 	seedRemote(t, remotes, "infra/api")
 
 	f := newFakeGitLab(t, map[string]string{
@@ -308,7 +309,7 @@ func TestAnExcludedSubtreeIsNeverWalked(t *testing.T) {
 func TestAFailedWalkIsReported(t *testing.T) {
 	m := serverModel(t, newFakeGitLab(t, nil)) // everything 404s
 
-	spec := baseSpec("https://gl", t.TempDir())
+	spec := baseSpec("https://gl", gitrepo.NotARepository(t))
 	spec.backend = m.shared.Forge
 	spec.selection = selecting("infra")
 	spec.roots = []*TreeNode{{ID: "1", FullPath: "infra", Type: NodeTypeGroup}}
@@ -333,7 +334,7 @@ func TestTheWalkLeavesTheTreeAlone(t *testing.T) {
 	m := serverModel(t, f)
 
 	root := &TreeNode{ID: "1", FullPath: "infra", Type: NodeTypeGroup} // Children nil
-	spec := baseSpec(t.TempDir(), t.TempDir())
+	spec := baseSpec(t.TempDir(), gitrepo.NotARepository(t))
 	spec.backend = m.shared.Forge
 	spec.selection = selecting("infra")
 	spec.roots = []*TreeNode{root}
@@ -352,7 +353,7 @@ func TestTheWalkLeavesTheTreeAlone(t *testing.T) {
 func TestCancellingEndsTheRun(t *testing.T) {
 	m := serverModel(t, newFakeGitLab(t, nil))
 
-	spec := baseSpec("https://gl", t.TempDir())
+	spec := baseSpec("https://gl", gitrepo.NotARepository(t))
 	spec.backend = m.shared.Forge
 	spec.selection = selecting("infra")
 	spec.roots = []*TreeNode{{ID: "1", FullPath: "infra", Type: NodeTypeGroup}}

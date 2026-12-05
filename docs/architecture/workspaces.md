@@ -297,14 +297,13 @@ upstream leaves its remote-tracking ref behind), and that prune must not reach
 the tags either: `fetch.pruneTags = true`, a common global setting, extends it
 to `refs/tags/*` and deleted every local-only tag on each sync (DEVDESK-135).
 It therefore passes `--no-prune-tags` (git 2.17). The binary's minimum is
-**git 2.31**, set by `nonInteractiveEnv` (`internal/git/ops.go`): it passes
-`http.extraHeader` (the token) and `http.lowSpeed*` through `GIT_CONFIG_COUNT` /
-`GIT_CONFIG_KEY_n` / `GIT_CONFIG_VALUE_n`, which older git ignores silently, so
-an HTTPS clone or sync of a private repository fails to authenticate. The
-version is not checked at startup. `TestSyncKeepsALocalTagEvenWhenFetchPruneTagsIsOn` sets the option on
-the repository; the package's `TestMain` cuts git off from the machine's global
-and system config, so no other test passes or fails on the developer's own
-`~/.gitconfig`.
+**git 2.31**, set by the executor (`internal/gitexec`): it passes `http.extraHeader`
+(the token) and `http.lowSpeed*` through `GIT_CONFIG_COUNT` / `GIT_CONFIG_KEY_n` /
+`GIT_CONFIG_VALUE_n`, which older git ignores silently, so an HTTPS clone or sync of a
+private repository fails to authenticate. The version is not checked at startup.
+`TestSyncKeepsALocalTagEvenWhenFetchPruneTagsIsOn` sets the option on the repository;
+the package's `TestMain` cuts git off from the machine's global and system config, so no
+other test passes or fails on the developer's own `~/.gitconfig`.
 
 No merge commit, no rebase, no stash, and **never a push**. A divergence is a
 decision about someone's unpublished work, and a tool that guesses at it
@@ -319,23 +318,98 @@ comes out of it knowing how far behind it is, because the fetch happened either
 way. `readGitStatus` re-reads the repository on every completion, refusal
 included, and `applyGitStatus` puts the fresh counts on the row.
 
-**Reading a repository's state runs partly hardened.** A listed repository is
-not a trusted one, and `git status` consults its own `core.fsmonitor`. The
-`status --porcelain` of `git.ReadStatus` and of `isDirty` therefore goes through
-`runReadOnly` (`core.fsmonitor=false`, `core.hooksPath` off, no index lock), like
-`StateOf`; the sync's fetch and merge keep the repository's configuration, since
-they are what the user asked for (DEVDESK-890). That neutralizes the monitor and
-the hooks and nothing else: the `filter.<driver>.clean` and `process` commands of
-a booby-trapped repository still run during `status`, and its `smudge` and
-`process` commands during `archive`. The other reads of `internal/git`
-(`rev-parse`, `rev-list`, `describe`, `tag`, `remote`) still go through `run`.
-Moving all of `internal/git` onto a single executor with one hardened profile is
-the follow-up that closes the filter drivers. The tests
-`TestReadStatusDoesNotRunTheTrapsOfTheRepository` and
-`TestIsDirtyDoesNotRunTheTrapsOfTheRepository` use two traps with one marker
-each (the monitor and a hook), and
-`TestAnUnhardenedStatusRunsTheFsmonitorOfTheRepository` proves the monitor trap
-fires without the hardening.
+**Everything `internal/git` asks git goes through the single executor** (GX-5,
+DEVDESK-906, D209, D212): `internal/gitexec`, the one place DevDesk starts git, with a
+profile per kind of command (`docs/architecture/git-graph.md`, "Executor"). Nothing in the
+package builds an argument list or an environment any more, and the static guard has no
+exception left for it (`TestGitExecGuardInternalGitHasNoException`).
+
+| What | Profile |
+|---|---|
+| `ReadStatus` (branch, remote, status, divergence, tags), `isDirty`, `StateOf`, the `tag`/`describe`/`ls-tree` reads, the `archive` of a template | `Read`: no hook, no file system monitor, no filter driver of the repository (git-lfs's included: a read shows what git sees without it), no index lock, no lazy fetch, `--ignore-submodules=dirty` |
+| the tag fetch and the branch fetch of `F`, the fetch of a remote template | `Network`: the repository's credential helpers, ssh command, upload-pack and proxy are switched off, the user's own are kept |
+| the fast-forward (`merge --ff-only`) of `F` | `WriteLocal`: no hook, no signing |
+| `Clone` | `gitexec.Clone`: the Network switches, in a directory of its own outside any repository (no repository exists yet to name a program) |
+
+**DEVDESK-753 is revised by the user's decision of 2026-11-26 (D209): `F` runs no hook of
+the repository.** DEVDESK-753 had kept them on purpose, because the `post-merge` hook of
+git-lfs is "part of what the user asked for"; the `post-merge`, `reference-transaction`,
+`post-checkout` and every other hook of the repository no longer run on a sync, nor does
+the file system monitor, nor any program the repository's configuration names for the
+transport (`remote.<name>.uploadpack`, `core.sshCommand`, `core.gitProxy`, a credential
+helper). `TestSyncRunsNoHookOfTheRepository` (post-merge and reference-transaction, each
+with a raw control that proves the trap fires) replaces
+`TestSyncStillRunsThePostMergeHookOfTheRepository`. What does **not** change: the
+fast-forward itself, the tags forced to follow the remote and the pruning of the
+remote-tracking branches the remote deleted (both run no program, D74, D209), the refusals
+of the table above, the messages, the configuration of the repository for its remotes and
+its upstream, and the user's own credential helpers and ssh command.
+
+What else changed for the user, each with its test:
+
+- **`F` fetches the remote a plain `git fetch` would use, named.** The executor refuses a
+  fetch that names no remote (`--all` and the groups of remotes fetch each member in a child
+  process that does not get its options), so `Sync` fetches `branch.<b>.remote`, else
+  `origin`, and does nothing when that remote does not exist (what `git fetch` did in a
+  repository with no remote). `fetch.all` and a group are no longer followed
+  (`TestSyncFetchesTheRemoteTheBranchTracks`).
+- **No submodule is fetched or read.** `submodule.recurse` and `fetch.recurseSubmodules` are
+  switched off, and a status compares a submodule by the commit it points at: a modified
+  file inside one is no longer a "modified" of the row, nor an "uncommitted changes" refusal
+  (`TestASubmoduleIsReadByItsCommitAndNotByItsContent`).
+- **The token of the forge is sent only to a remote of the forge's own origin, over a connection the
+  repository does not shape.** `SyncOptions.TokenURL` is the forge the caller chose the token for;
+  `Sync` fetches the branch's remote, which is not always the `origin` the caller looked at, so the
+  executor asks git for the URL it would contact (rewrites applied) and offers the token, scoped to its
+  origin (scheme, host, port), only when that URL is the forge's. It is held back when the repository's
+  own configuration holds a `url.<base>.insteadOf` or `pushInsteadOf` whose prefix starts the remote's
+  URL, or a setting that shapes the connection (`http.proxy`, `remote.<name>.proxy`,
+  `http.curloptResolve`, `http.sslVerify` not true, `http.sslCAInfo`, a local `http.extraHeader` or
+  `http.cookieFile`...). The fetch then runs without it (a private repository fails with git's
+  authentication error), `SyncResult.TokenWithheld` says so, the log names the repository and the **footer
+  says it in fixed words** (`N repositories fetched without the forge token — check logs`, level Warn:
+  no remote, path or host). An ssh remote gets no token and no warning. The user's own global rewrites
+  inside the forge's origin change nothing; one that sends the forge elsewhere withholds the token too.
+  `TestSyncDoesNotSendTheTokenToTheRemoteTheBranchNames`,
+  `TestSyncDoesNotSendTheTokenThroughAProxyTheRepositoryNames`,
+  `TestATokenIsNotSentOverAForgedResolution`, `TestTheSummarySaysWhenTheForgeTokenWasNotSent`.
+- **A command is bounded.** A fetch ends after five minutes (the Network profile; a
+  stalled transfer ends after one minute without data), a read after thirty seconds, a
+  clone after thirty minutes. They were unbounded.
+- **`GIT_DIR` and its family are ignored** (finding C4): DevDesk started from a hook or an
+  alias of git reads and syncs the repository it was asked about
+  (`TestAStatusAndASyncActOnTheRepositoryAskedAboutWhenGitDirIsSet`).
+- **A reference or a path of a repository is never an option.** The refusal of a `-` prefix
+  in the archives is gone: the value goes after `--end-of-options` and is read literally
+  (`TestAReferenceThatLooksLikeAnOptionIsLiteral`); a file name given to `StateOf` is a
+  path, not a pattern.
+- **`ReadStatus`, `RemoteURL` and the local archive accept a folder of a repository** (a
+  scan target often is one) as they did: the executor acts on the top of a repository, so
+  `gitexec.Locate` finds it first and the archive keeps the folder as its root.
+- **git's reason is still what the row shows**: the last line of its standard error, with
+  the credentials of any URL in it masked.
+
+Limits, written down:
+
+- A **local filter driver still runs on the fast-forward's checkout** (`filter.<x>.smudge`
+  of `.git/config`, git-lfs's after `git lfs install --local` included): emptying it would
+  check a pointer out where the content belongs, so the `WriteLocal` profile leaves drivers
+  to the audit of the local configuration (`internal/gitaudit`), which does not gate `F`
+  (D209, an MVP that refuses programs and not for `F`). A `merge.<x>.driver` does not run
+  (a fast-forward merges nothing).
+- A remote that is a local path runs its `upload-pack` with the other repository's own
+  configuration (the executor cannot hand it its settings).
+- A `remote.<name>.fetch` refspec the repository sets, with the pruning `F` does, can overwrite or
+  delete local branches (`+refs/heads/*:refs/heads/*`): it always could, and the profile does not
+  look at refspecs. The filters of the user's own configuration (git-lfs's `smudge`) run on a
+  clone as they do on `git clone`.
+- Nothing older than git 2.47 was run here (2.32 is the harness's minimum), and Windows
+  and macOS never.
+- Each command costs two more processes (the check of the top of the repository and, for
+  `Read` and `Network`, the listing of the configuration). `ReadStatus` of a small repository
+  went from about 7 ms to about 20 ms (Linux, git 2.47, `go test -bench`, one run): a listing
+  of a hundred repositories takes about three times as long. Not measured on a large
+  workspace, nor on Windows or macOS.
 
 **A repository is never scanned and synced at once, and neither runs on one
 being deleted.** A scan reads the working tree while a fast-forward rewrites

@@ -273,6 +273,9 @@ func (m Model) syncSummary(run jobs.Run) string {
 	if m.syncMovedTags > 0 {
 		parts = append(parts, sharedcomponents.Plural(m.syncMovedTags, "tag", "tags")+" moved ("+m.syncFirstMovedTag+")")
 	}
+	if m.syncTokenWithheld > 0 {
+		parts = append(parts, sharedcomponents.Plural(m.syncTokenWithheld, "repository", "repositories")+" fetched without the forge token — check logs")
+	}
 	if m.syncUnreadable > 0 {
 		parts = append(parts, sharedcomponents.Plural(m.syncUnreadable, "directory", "directories")+" unreadable — check logs")
 	}

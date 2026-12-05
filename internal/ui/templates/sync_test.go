@@ -2,8 +2,6 @@ package templates
 
 import (
 	"errors"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
@@ -12,6 +10,7 @@ import (
 	"github.com/anthnel/devdesk/internal/config"
 	"github.com/anthnel/devdesk/internal/jobs"
 	"github.com/anthnel/devdesk/internal/template"
+	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 	"github.com/anthnel/devdesk/internal/ui/testutil"
 )
 
@@ -52,7 +51,7 @@ func TestFRegistersASyncOfTheTemplate(t *testing.T) {
 // The whole path: the source is read, the copy is kept, and a second sync picks
 // up what the source gained since.
 func TestASyncReadsTheSourceAgainAndKeepsTheCopy(t *testing.T) {
-	e := localTemplate(t, "fixture", map[string]string{"one.txt": "1\n"})
+	e, repo := localTemplateRepo(t, "fixture", map[string]string{"one.txt": "1\n"})
 	m := synced(t, e)
 
 	start, _ := pressF(t, m)
@@ -72,19 +71,7 @@ func TestASyncReadsTheSourceAgainAndKeepsTheCopy(t *testing.T) {
 		t.Error("the sync did not keep a copy")
 	}
 
-	commit := func(args ...string) {
-		t.Helper()
-		cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)...)
-		cmd.Dir = e.Source.Path
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
-	if err := os.WriteFile(filepath.Join(e.Source.Path, "two.txt"), []byte("2\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	commit("add", ".")
-	commit("commit", "--quiet", "-m", "two")
+	repo.CommitFile("two.txt", "2\n", "two")
 
 	msgs = testutil.Msgs(syncTemplateCmd(syncJob{entry: e, cache: m.cache}))
 	done = msgs[len(msgs)-1].(SyncCompleteMsg)
@@ -95,7 +82,7 @@ func TestASyncReadsTheSourceAgainAndKeepsTheCopy(t *testing.T) {
 
 func TestASyncThatFailsSaysSoAndKeepsNothing(t *testing.T) {
 	e := entry("api", "API")
-	e.Source = template.Source{Kind: template.KindLocal, Path: filepath.Join(t.TempDir(), "missing")}
+	e.Source = template.Source{Kind: template.KindLocal, Path: filepath.Join(gitrepo.NotARepository(t), "missing")}
 	m := synced(t, e)
 
 	msgs := testutil.Msgs(syncTemplateCmd(syncJob{entry: e, cache: m.cache}))

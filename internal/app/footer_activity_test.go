@@ -22,6 +22,7 @@ import (
 	"github.com/anthnel/devdesk/internal/forgeindex"
 	"github.com/anthnel/devdesk/internal/jobs"
 	"github.com/anthnel/devdesk/internal/template"
+	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 	"github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/containers"
 	"github.com/anthnel/devdesk/internal/ui/forge/auth"
@@ -206,7 +207,7 @@ func seedJobsActivity(t *testing.T, a *App) {
 
 func seedWorkspacesActivity(t *testing.T, a *App) {
 	t.Helper()
-	dir := t.TempDir()
+	dir := gitrepo.NotARepository(t)
 	for _, name := range []string{"api", "web"} {
 		if err := os.MkdirAll(filepath.Join(dir, name, ".git"), 0o755); err != nil {
 			t.Fatal(err)

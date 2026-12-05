@@ -2,9 +2,12 @@ package git
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/anthnel/devdesk/internal/gitexec"
 )
 
 // FileState is what git knows about one file: whether an edit to it can be
@@ -41,24 +44,39 @@ func StateOf(path string) (FileState, error) {
 	if dir == "" {
 		dir = "."
 	}
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return FileOutsideRepo, err
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), stateTimeout)
 	defer cancel()
 
-	if _, err := runReadOnly(ctx, dir, "rev-parse", "--git-dir"); err != nil {
-		if isNotARepository(err) {
+	loc, err := gitexec.Locate(ctx, dir)
+	if err != nil {
+		if errors.Is(err, gitexec.ErrNotARepository) {
 			return FileOutsideRepo, nil
 		}
 		return FileOutsideRepo, err
 	}
-	if _, err := runReadOnly(ctx, dir, "ls-files", "--error-unmatch", "--", name); err != nil {
+	if name == "" {
+		// a directory: git has no file to track here
+		return FileUntracked, nil
+	}
+	// The file as the repository's top knows it: the command runs there, not in the directory
+	// of the file, and the prefix is how git itself spelled the way from one to the other
+	// (links and all). The name is a path, read literally: `*` and `:(top)` are file names.
+	paths := []string{loc.Prefix + name}
+	if _, err := run(ctx, call{repo: loc.Top, profile: gitexec.Read, sub: "ls-files",
+		opts: []string{"--error-unmatch"}, paths: paths}); err != nil {
 		if ctx.Err() != nil {
 			return FileOutsideRepo, ctx.Err()
 		}
 		// A path git does not track is a failure of the command, by design.
 		return FileUntracked, nil
 	}
-	out, err := runReadOnly(ctx, dir, "status", "--porcelain", "--", name)
+	out, err := run(ctx, call{repo: loc.Top, profile: gitexec.Read, sub: "status",
+		opts: []string{"--porcelain"}, paths: paths})
 	if err != nil {
 		return FileClean, err
 	}
@@ -66,16 +84,4 @@ func StateOf(path string) (FileState, error) {
 		return FileModified, nil
 	}
 	return FileClean, nil
-}
-
-// isNotARepository reports whether err is git saying the directory is not in a
-// working copy. run keeps only git's last line, and a directory on another
-// filesystem than its parents gets two — "not a git repository (or any parent
-// up to mount point /)" and then "Stopping at filesystem boundary" — so both
-// spellings count. The text is English because nonInteractiveEnv forces
-// LC_ALL=C.
-func isNotARepository(err error) bool {
-	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "not a git repository") ||
-		strings.Contains(msg, "stopping at filesystem boundary")
 }

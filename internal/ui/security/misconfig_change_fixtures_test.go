@@ -10,6 +10,7 @@ import (
 
 	"github.com/anthnel/devdesk/internal/remediation"
 	"github.com/anthnel/devdesk/internal/scan"
+	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 	"github.com/anthnel/devdesk/internal/ui/testutil"
 )
 
@@ -211,7 +212,7 @@ func previewed(t *testing.T, m Model) (Model, MisconfigFixPreparedMsg) {
 // before the scan, and returns the directory.
 func fixtureOnDisk(t *testing.T, fx changeFixture) string {
 	t.Helper()
-	dir := t.TempDir()
+	dir := gitrepo.NotARepository(t)
 	writeTree(t, dir, fx.files, scannedAtFixed.Add(-time.Hour))
 	return dir
 }

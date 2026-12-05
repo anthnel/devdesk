@@ -7,11 +7,13 @@ import (
 	"testing"
 
 	"github.com/anthnel/devdesk/internal/cache"
+	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 )
 
 func TestWorkspacesListReportsEveryRepositoryUnderTheRoot(t *testing.T) {
-	home := fakeCacheHome(t)
-	root := filepath.Join(home, "work")
+	fakeCacheHome(t)
+	// a directory the harness registered: the executor refuses git in any other one
+	root := gitrepo.NotARepository(t)
 	makeRepo(t, filepath.Join(root, "alpha"))
 	makeRepo(t, filepath.Join(root, "team", "beta"))
 	mkdirs(t, filepath.Join(root, "notes"))
@@ -37,8 +39,9 @@ func TestWorkspacesListReportsEveryRepositoryUnderTheRoot(t *testing.T) {
 // directories: an agent asking what is checked out wants the repositories, not a
 // tree it would then walk a call at a time.
 func TestANestedRepositoryIsListedAndNotDescendedInto(t *testing.T) {
-	home := fakeCacheHome(t)
-	root := filepath.Join(home, "work")
+	fakeCacheHome(t)
+	// a directory the harness registered: the executor refuses git in any other one
+	root := gitrepo.NotARepository(t)
 	outer := filepath.Join(root, "outer")
 	makeRepo(t, outer)
 	// A repository inside a repository is a submodule or a vendored copy, and
@@ -59,8 +62,9 @@ func TestANestedRepositoryIsListedAndNotDescendedInto(t *testing.T) {
 // The same rule the view follows: without it the walk descends into .venv and
 // .terraform and reports whatever they vendor as the user's own work.
 func TestAHiddenDirectoryIsSkippedUnlessTheContextAsksForIt(t *testing.T) {
-	home := fakeCacheHome(t)
-	root := filepath.Join(home, "work")
+	fakeCacheHome(t)
+	// a directory the harness registered: the executor refuses git in any other one
+	root := gitrepo.NotARepository(t)
 	makeRepo(t, filepath.Join(root, "visible"))
 	makeRepo(t, filepath.Join(root, ".cache", "vendored"))
 
@@ -82,8 +86,9 @@ func TestAHiddenDirectoryIsSkippedUnlessTheContextAsksForIt(t *testing.T) {
 }
 
 func TestARepositoryCarriesItsGitStateAndItsScan(t *testing.T) {
-	home := fakeCacheHome(t)
-	root := filepath.Join(home, "work")
+	fakeCacheHome(t)
+	// a directory the harness registered: the executor refuses git in any other one
+	root := gitrepo.NotARepository(t)
 	repo := filepath.Join(root, "alpha")
 	makeRepo(t, repo)
 	writeFile(t, filepath.Join(repo, "go.mod"), "module alpha\n")
@@ -117,8 +122,9 @@ func TestARepositoryCarriesItsGitStateAndItsScan(t *testing.T) {
 // nothing here fetches, so the staleness is a field rather than a line of
 // documentation — that is the only form an agent reads.
 func TestTheBehindCountIsDeclaredStale(t *testing.T) {
-	home := fakeCacheHome(t)
-	root := filepath.Join(home, "work")
+	fakeCacheHome(t)
+	// a directory the harness registered: the executor refuses git in any other one
+	root := gitrepo.NotARepository(t)
 	makeRepo(t, filepath.Join(root, "alpha"))
 
 	env := testEnv(nil)

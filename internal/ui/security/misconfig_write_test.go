@@ -10,6 +10,7 @@ import (
 
 	"github.com/anthnel/devdesk/internal/remediation"
 	"github.com/anthnel/devdesk/internal/scan"
+	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 	sharedcomponents "github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/shortcut"
 	"github.com/anthnel/devdesk/internal/ui/testutil"
@@ -27,7 +28,7 @@ const fixableDockerfile = "FROM debian:12\nRUN apt-get install -y curl\nENTRYPOI
 // disk it cannot reach.
 func misconfigModel(t *testing.T, content, ruleID string) (Model, string) {
 	t.Helper()
-	dir := t.TempDir()
+	dir := gitrepo.NotARepository(t)
 	if err := os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}

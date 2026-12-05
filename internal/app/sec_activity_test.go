@@ -19,6 +19,7 @@ import (
 	"github.com/anthnel/devdesk/internal/config"
 	"github.com/anthnel/devdesk/internal/docker"
 	"github.com/anthnel/devdesk/internal/jobs"
+	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 	"github.com/anthnel/devdesk/internal/ui/indicator"
 	ociresources "github.com/anthnel/devdesk/internal/ui/oci_resources"
 	"github.com/anthnel/devdesk/internal/ui/security"
@@ -57,7 +58,7 @@ func seedSecCaches(t *testing.T) string {
 	if got := config.CurrentContextName(); got != "default" {
 		t.Fatalf("config.CurrentContextName() = %q under the isolated HOME, the seed assumes \"default\"", got)
 	}
-	repo := filepath.Join(t.TempDir(), secRepoName)
+	repo := filepath.Join(gitrepo.NotARepository(t), secRepoName)
 	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
 		t.Fatal(err)
 	}

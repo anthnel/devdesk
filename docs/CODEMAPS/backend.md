@@ -174,25 +174,28 @@ and nothing else (see `internal/scan/category.go`).
 
 ## Git (`internal/git/`)
 
-Runs the `git` binary. It sits outside `internal/gitlab` on purpose: cloning was
-a GitLab operation and could assume the configured token, syncing is not — the
-workspaces view reconciles whatever is on disk, and those repositories may have
-any remote at all. Deciding which host a credential may go to is the **caller's**
-job (`workspaces.tokenForRemote`), and a package named after one forge is the
-wrong place to be tempted into a default.
+Asks git about a working copy and acts on one; it starts git **only through `internal/gitexec`**
+(GX-5): a profile per command, a reference or a path never an option, no hook or program of the
+repository. It sits outside `internal/gitlab` on purpose: cloning was a GitLab operation and could
+assume the configured token, syncing is not — the workspaces view reconciles whatever is on disk, and
+those repositories may have any remote at all. Deciding which host a credential may go to is the
+**caller's** job (`workspaces.tokenForRemote`), and a package named after one forge is the wrong place
+to be tempted into a default.
+
+`exec.go`: `call`, `run`, `read`, `reason` — the one way the package runs a command, and the reason git
+gave (the last line of its standard error) as the error.
 
 `ops.go`:
-- `Clone(repoURL, targetPath, CloneOptions) error` — shells out to `git clone`
+- `Clone(repoURL, targetPath, CloneOptions) error` — `gitexec.Clone`
 - `DirExists(path) bool` — what makes an existing checkout skippable
-- `nonInteractiveEnv(token)` — the environment **both** operations run under: no
-  git prompt, no credential-helper browser flow, no askpass, ssh in batch mode,
-  a bounded low-speed abort, and the token as an `http.extraHeader` passed
-  through the environment rather than argv or the URL.
 
 `sync.go`:
-- `Sync(repoPath, SyncOptions) (SyncResult, error)` — fetch, then fast-forward
-  or refuse. Never merges, rebases, stashes or pushes.
+- `Sync(repoPath, SyncOptions) (SyncResult, error)` — fetch (tags, then branches, of the remote a plain
+  fetch would use), then fast-forward or refuse. Never merges, rebases, stashes or pushes; runs no hook.
 - `RemoteURL(repoPath) (string, error)` — what the caller needs to pick a token
+
+`status.go` (`ReadStatus`), `filestate.go` (`StateOf`) and `archive.go` (`ArchiveLocal`,
+`ArchiveRemote`) read under the `Read` profile.
 
 The URL is built by the caller (`explorer.cloneURL`), and the parallelism lives
 in the explorer's clone pipeline and the workspaces sync batch, not here.
