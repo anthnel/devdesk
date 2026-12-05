@@ -159,7 +159,7 @@ var rules = map[Profile]map[string]subRule{
 	},
 	Network: {
 		"fetch": rule(o("--prune", "--no-prune", "--prune-tags", "--no-prune-tags", "--tags", "--no-tags",
-			"--quiet", "-q", "--no-recurse-submodules", "--dry-run")).revs(1, -1),
+			"--quiet", "-q", "--no-recurse-submodules", "--dry-run", "--depth=")).revs(1, -1),
 		"push": rule(o("--porcelain", "--set-upstream", "-u", "--quiet", "-q", "--dry-run", "-n",
 			"--no-follow-tags", "--no-recurse-submodules", "--atomic")).revs(2, -1),
 		"ls-remote": rule(o("--heads", "--tags", "--refs", "--quiet", "-q", "--symref", "--sort")),

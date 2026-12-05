@@ -61,6 +61,9 @@ func (s Spec) validate() error {
 	if s.Timeout < 0 || s.MaxOut < 0 {
 		return invalid("Timeout and MaxOut cannot be negative")
 	}
+	if s.Token != "" && s.Profile != Network {
+		return invalid("a token is for the %s profile only", Network)
+	}
 	return nil
 }
 

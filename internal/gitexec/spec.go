@@ -73,6 +73,13 @@ type Spec struct {
 	// MaxOut caps the standard output; the command is stopped past it. Zero is
 	// DefaultMaxOut.
 	MaxOut int64
+	// Token is a forge access token for the remote the command names (Network only). It is
+	// offered as a Basic authorization header of the environment, never in the argument
+	// list, and only when the repository's own configuration does not rewrite the URL of
+	// that remote (url.<base>.insteadOf or pushInsteadOf): then no token is sent and
+	// Result.TokenWithheld says so. The caller decides which host may have it; the header
+	// is not scoped to one.
+	Token string
 }
 
 // Result is what a command did.
@@ -87,6 +94,9 @@ type Result struct {
 	// ssh) kept the output open past a short delay: Stdout and Stderr hold what had been
 	// written by then and may be cut. The process is not stopped.
 	PipesHeld bool
+	// TokenWithheld is true when the Spec carried a Token and none was sent, because the
+	// configuration of the repository rewrites the URL of the remote.
+	TokenWithheld bool
 }
 
 var (

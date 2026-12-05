@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -74,4 +75,25 @@ func mustRun(t *testing.T, s Spec) Result {
 func newRepo(t *testing.T) *gitrepo.Repo {
 	t.Helper()
 	return gitrepo.New(t)
+}
+
+// rawGit runs git the way a user's shell would: with the environment of the test (the home
+// useGlobalConfig made, so their configuration applies) and without the GIT_ variables the
+// harness isolates the process with, which would name another global file. It is the control
+// of a test that proves Run does not start what git started on its own.
+func rawGit(t *testing.T, args ...string) error {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	for _, e := range os.Environ() {
+		if name, _, _ := strings.Cut(e, "="); !strings.HasPrefix(strings.ToUpper(name), "GIT_") {
+			cmd.Env = append(cmd.Env, e)
+		}
+	}
+	cmd.Env = append(cmd.Env, "LC_ALL=C", "GIT_TERMINAL_PROMPT=0")
+	cmd.Dir = t.TempDir()
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Logf("raw git %v: %v\n%s", args, err, out)
+	}
+	return err
 }
