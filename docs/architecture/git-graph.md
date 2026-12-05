@@ -1197,3 +1197,20 @@ runs it in a WSL2 distribution, and says what they saw:
 ### Limits
 
 A hosted macOS queue or a runner image change can fail a run for a reason that is not the code. The git 2.32 build is Linux only (macOS and Windows run the git their image ships, whose version is each summary's last line). No self-hosted runner is used, on purpose.
+
+### Real failures on git 2.32.7 (first runs)
+
+Read from [run 47531799488](https://github.com/anthnel/devdesk/actions/runs/47531799488), job `Git 2.32 (minimum)`,
+git 2.32.7 built without libcurl (the build now has it, so `git-remote-http` exists; re-read the job summary of the
+next run). Product decisions, not fixed by the workflow: `gpg.ssh.program` appears in git 2.34, so its sentinel never
+runs (`TestEveryVectorOfTheHarnessIsRefusedAndNothingRuns`, `TestProfilesNeutraliseTheVectorsTheyMean/read/gpg.ssh.program`);
+options unknown to 2.32 in `options_test.go` (`worktree list -z`, `cat-file -Z`, `ls-tree --object-only`,
+`diff --quiet`, `diff --exit-code`); and `TestGitReadsNoValueAfterAFlag`. The `ls-remote` rows
+(`credential.helper`, `core.askPass`), `TestCredentialsOfAURLAreMaskedInErrors` and
+`TestNetworkStartsTheUsersCredentialHelperAndNotTheRepositorys` failed with `'remote-http' is not a git command`, a
+build artefact. On native Windows, `internal/gitaudit` `TestIncludes` fails (`the folder is not the top of a repository`).
+
+### Debt
+
+The actions are pinned by tag (`@v5`, `@v4`), as in `ci.yml`, not by commit SHA, `jdx/mise-action` included; moving
+both files to SHAs is one change to make for both together.

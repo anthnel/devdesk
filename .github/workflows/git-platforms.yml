@@ -60,9 +60,12 @@ on:
 permissions:
   contents: read
 
+# One group per event and schedule, so the nightly matrix, the weekly git 2.32 run and
+# a push to main never cancel one another; only a newer push to a pull request
+# cancels the older run of that pull request.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.schedule }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   git-platforms:
@@ -180,12 +183,13 @@ jobs:
         timeout-minutes: 15
         run: |
           set -euo pipefail
-          if [ ! -f /usr/include/zlib.h ]; then
-            sudo apt-get update -qq && sudo apt-get install -y -qq zlib1g-dev
-          fi
+          # libcurl gives git-remote-http, which the ls-remote vectors of the traps need.
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq zlib1g-dev libcurl4-openssl-dev libssl-dev
           dir=$(mktemp -d)
           cd "$dir"
           curl --fail --silent --show-error --location --retry 3 \
+            --proto =https --tlsv1.2 --proto-redir =https \
             -o "git-$GIT_VERSION.tar.xz" \
             "https://mirrors.edge.kernel.org/pub/software/scm/git/git-$GIT_VERSION.tar.xz"
           echo "$GIT_SHA256  git-$GIT_VERSION.tar.xz" | sha256sum --check --strict
@@ -194,7 +198,9 @@ jobs:
           # git 2.32 uses `thread_local` as an identifier, which a C23 compiler (the default of gcc 15) reads as a
           # keyword: build it as C99, the language it was written in.
           make -j"$(nproc)" CFLAGS="-g -O2 -std=gnu99" prefix="$GIT_PREFIX" NO_GETTEXT=1 NO_TCLTK=1 NO_PERL=1 NO_PYTHON=1 \
-            NO_EXPAT=1 NO_CURL=1 NO_OPENSSL=1 NO_INSTALL_HARDLINKS=1 install
+            NO_EXPAT=1 NO_INSTALL_HARDLINKS=1 install
+          test -x "$GIT_PREFIX/libexec/git-core/git-remote-http"
+          "$GIT_PREFIX/bin/git" --exec-path >/dev/null
       - id: goenv
         continue-on-error: true
         run: |
@@ -242,7 +248,7 @@ jobs:
               echo "Git: $(cat "$RUNNER_TEMP/git-version.txt" 2>/dev/null || echo unknown)."
               # A skipped test proves nothing about 2.32: count and name them.
               echo "Tests skipped: $(awk '/^[ \t]*--- SKIP/ { n++ } END { print n + 0 }' "$log")."
-              awk '/^[ \t]*--- SKIP/ && n++ < 20' "$log" | tr -c 'A-Za-z0-9_./ :()-\n' '_' | sed 's/^/- /'
+              awk '/^[ \t]*--- SKIP/ && n++ < 20' "$log" | tr -c 'A-Za-z0-9_./ :()\n-' '_' | sed 's/^/- /'
             fi
           } >> "$GITHUB_STEP_SUMMARY"
           if [ "$TEST_OUTCOME" != "success" ]; then

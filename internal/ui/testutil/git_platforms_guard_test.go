@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -165,8 +166,12 @@ func TestGitPlatformsWorkflowIsReadOnlyAndSecretFree(t *testing.T) {
 	if !strings.Contains(string(raw), "persist-credentials: false") {
 		t.Error("checkout must set persist-credentials: false")
 	}
-	if g := wf.Concurrency.Group; !strings.Contains(g, "github.workflow") || !strings.Contains(g, "github.ref") || !isTrue(wf.Concurrency.CancelInProgress) {
-		t.Errorf("concurrency = %+v, want a workflow and ref group that cancels the older run", wf.Concurrency)
+	g := wf.Concurrency.Group
+	if !strings.Contains(g, "github.workflow") || !strings.Contains(g, "github.ref") || !strings.Contains(g, "github.event_name") || !strings.Contains(g, "github.event.schedule") {
+		t.Errorf("concurrency group %q must hold the workflow, event, schedule and ref, so the crons and a push never cancel each other", g)
+	}
+	if c := strings.Join(strings.Fields(strings.TrimSpace(strings.Trim(strings.TrimSpace(wf.Concurrency.CancelInProgress.(string)), "${}"))), " "); c != "github.event_name == 'pull_request'" {
+		t.Errorf("cancel-in-progress = %q, want it only for pull_request", c)
 	}
 }
 
@@ -325,5 +330,40 @@ func TestGitPlatformsCacheKeysHoldNothingAForkControls(t *testing.T) {
 				t.Errorf("job %s: cache key %q holds something a fork controls", key, k)
 			}
 		}
+	}
+}
+
+// Nothing an attacker writes (a title, a branch name, a secret) is interpolated
+// into a shell script.
+func TestGitPlatformsRunFieldsInterpolateNothingUntrusted(t *testing.T) {
+	wf, _ := readGitPlatforms(t)
+	for key, j := range wf.Jobs {
+		for i, s := range j.Steps {
+			for _, bad := range []string{"github.event", "head_ref", "secrets[", "secrets."} {
+				if strings.Contains(s.Run, bad) {
+					t.Errorf("job %s step %d: run holds %q", key, i, bad)
+				}
+			}
+		}
+	}
+}
+
+// The sanitizing `tr` of the summary must run: GNU tr refuses a reversed range, and
+// the step would die silently under pipefail.
+func TestGitPlatformsSummaryTrCommandRuns(t *testing.T) {
+	_, raw := readGitPlatforms(t)
+	m := regexp.MustCompile(`tr -c ('[^']*') '_'`).FindStringSubmatch(string(raw))
+	if m == nil {
+		t.Fatal("no `tr -c '<set>' '_'` in the workflow")
+	}
+	set := strings.Trim(m[1], "'")
+	cmd := exec.Command("tr", "-c", set, "_")
+	cmd.Stdin = strings.NewReader("a)-b é\nc\n")
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("tr -c %q: %v", set, err)
+	}
+	if got := string(out); got != "a)-b __\nc\n" {
+		t.Errorf("tr output = %q", got)
 	}
 }
