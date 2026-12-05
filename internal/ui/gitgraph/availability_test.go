@@ -4,7 +4,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/anthnel/devdesk/internal/gitversion"
 	"github.com/anthnel/devdesk/internal/scan"
+	"github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/wslenv"
 )
 
@@ -36,10 +38,13 @@ func TestTheEntryIsGreyedWithTheReasonOfTheFirstProblem(t *testing.T) {
 		{"not a repository", report(true, "git version 2.47.3"), false, "Not a git repository"},
 		{"git absent beats not a repository", report(false, ""), false, "Git is not installed or not on the PATH"},
 		{"too old beats not a repository", report(true, "git version 2.30.2"), false, "Git 2.30.2 is too old: DevDesk needs 2.32 or later"},
-		// D14: not knowing is not knowing that not. An answer that cannot be read stops nothing.
-		{"an unreadable version stops nothing", report(true, "git version banana"), true, ""},
-		{"an empty version stops nothing", report(true, ""), true, ""},
-		{"an unreadable version on a folder", report(true, "git version banana"), false, "Not a git repository"},
+		// D216: the executor does not run on a git whose version it cannot read (the settings that
+		// keep a repository's programs from running reach a git of 2.32 or later only), so the view
+		// that is built on it is not offered either. Not having detected git at all is another thing.
+		{"an unreadable version refuses like an old one", report(true, "git version banana"), true, "Cannot read the git version — DevDesk needs 2.32 or later"},
+		{"an empty version refuses", report(true, ""), true, "Cannot read the git version — DevDesk needs 2.32 or later"},
+		{"an unreadable version beats a folder that is no repository", report(true, "git version banana"), false, "Cannot read the git version — DevDesk needs 2.32 or later"},
+		{"an absent git beats an unreadable version", report(false, "git version banana"), true, "Git is not installed or not on the PATH"},
 		// The router has not answered yet: the detection is not in, so nothing is known.
 		{"no detection yet", nil, true, ""},
 		{"no detection yet, not a repository", nil, false, "Not a git repository"},
@@ -76,7 +81,7 @@ func TestAFolderThatIsGoneIsItsOwnProblem(t *testing.T) {
 		{"git absent comes first", report(false, ""), true, true, "Git is not installed or not on the PATH"},
 		{"git too old comes first", report(true, "git version 2.30.2"), true, true, "Git 2.30.2 is too old: DevDesk needs 2.32 or later"},
 		{"no detection yet", nil, true, true, "Folder no longer exists"},
-		{"an unreadable version does not hide it", report(true, "git version banana"), true, true, "Folder no longer exists"},
+		{"an unreadable version comes first", report(true, "git version banana"), true, true, "Cannot read the git version — DevDesk needs 2.32 or later"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -119,35 +124,25 @@ func TestTheHeaderAndTheHandlerReadOneVerdict(t *testing.T) {
 	}
 }
 
-func TestAnUnreadableVersionIsANoticeAndNeverARefusal(t *testing.T) {
+// A version that cannot be read is a refusal, at Warn, and no longer a notice: the executor
+// refuses it too, so a lit entry would open a view whose every read fails.
+func TestAnUnreadableVersionIsARefusalAndNeverANotice(t *testing.T) {
 	v := Assess(FactsOf(report(true, "git version banana"), true))
-	if v.Blocks() {
-		t.Fatal("an unreadable version blocks the entry")
+	if !v.Blocks() || v.Problem != ProblemGitVersionUnreadable {
+		t.Fatalf("an unreadable version does not block the entry: %+v", v)
 	}
-	n, ok := v.Notice()
-	if !ok {
-		t.Fatal("no notice for an unreadable version")
+	r, ok := v.Refusal()
+	if !ok || r.Code != CodeGitVersionUnread || r.Level != components.LevelWarning {
+		t.Errorf("refusal = %+v, %v", r, ok)
 	}
-	if !strings.HasPrefix(n.Text, "Cannot read the git version") {
-		t.Errorf("notice = %q", n.Text)
+	if !strings.HasPrefix(r.Text, "Cannot read the git version") || !strings.HasSuffix(r.Text, gitversion.Minimum.MajorMinor()+" or later") {
+		t.Errorf("text = %q", r.Text)
 	}
-	for _, tc := range []struct {
-		name  string
-		tools *scan.Report
-		repo  bool
-	}{
-		{"readable", report(true, "git version 2.47.3"), true},
-		{"too old", report(true, "git version 2.30.2"), true},
-		{"absent", report(false, ""), true},
-		{"no detection", nil, true},
-	} {
-		if n, ok := Assess(FactsOf(tc.tools, tc.repo)).Notice(); ok {
-			t.Errorf("%s: unexpected notice %q", tc.name, n.Text)
-		}
+	if n, ok := v.Notice(); ok {
+		t.Errorf("a refusal is not also a notice: %q", n.Text)
 	}
-	// The notice stays whatever else is true of the row.
-	if _, ok := Assess(FactsOf(report(true, "git version banana"), false)).Notice(); !ok {
-		t.Error("the notice goes away on a folder that is not a repository")
+	if v.Problem.String() != "git version unreadable" {
+		t.Errorf("String() = %q", v.Problem.String())
 	}
 }
 
@@ -161,7 +156,8 @@ func TestTheVerdictNamesItsProblem(t *testing.T) {
 		{report(true, "git version 2.30.2"), true, ProblemGitTooOld},
 		{report(true, "git version 2.47.3"), false, ProblemNotARepository},
 		{report(true, "git version 2.47.3"), true, ProblemNone},
-		{report(true, "git version banana"), true, ProblemNone},
+		{report(true, "git version banana"), true, ProblemGitVersionUnreadable},
+		{report(true, ""), true, ProblemGitVersionUnreadable},
 		{nil, true, ProblemNone},
 	}
 	for _, tc := range tests {

@@ -31,6 +31,28 @@ func Require(t testing.TB) {
 	requireWith(t, out, err)
 }
 
+// localGit is the version of the git the harness runs: a variable only so that a test stands
+// on another one.
+var localGit = func(testing.TB) gitversion.Version {
+	out, err := gitVersion()
+	if err != nil {
+		return gitversion.Version{}
+	}
+	v, err := gitversion.Parse(out)
+	if err != nil {
+		return gitversion.Version{}
+	}
+	return v
+}
+
+// GitVersion is the version of the git the harness runs, or the zero value when it cannot be
+// read. A test that depends on the release (a form or a setting a later git added) reads it
+// here, never from a second `git --version`.
+func GitVersion(t testing.TB) gitversion.Version {
+	t.Helper()
+	return localGit(t)
+}
+
 func requireWith(t testing.TB, out string, err error) {
 	t.Helper()
 	if reason := unusable(out, err); reason != "" {

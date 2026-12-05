@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"time"
+
+	"github.com/anthnel/devdesk/internal/gitversion"
 )
 
 // Profile says what a command is allowed to do and what is switched off around it. Each
@@ -86,6 +88,11 @@ type Spec struct {
 	// TokenOrigin is the origin (or any URL of it: scheme, host and port count, a path does
 	// not) the token was chosen for: the forge's URL. It is required with a Token.
 	TokenOrigin string
+	// Git is the version of git the caller detected. The zero value is "not known": Run then
+	// asks git (`git --version`, once per binary, bounded) and refuses when it cannot read the
+	// answer. Whatever the source, a git older than gitversion.Minimum is refused
+	// (ErrGitTooOld) and so is a form that only a newer git has (ErrUnsupportedByGit).
+	Git gitversion.Version
 }
 
 // Result is what a command did.

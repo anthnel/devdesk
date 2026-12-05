@@ -32,17 +32,19 @@ const (
 	CodeGitTooOld        Code = "git-too-old"
 	CodeGitVersionUnread Code = "git-version-unreadable"
 	CodeWritesNeedLinux  Code = "writes-need-linux"
-	CodeNotARepository   Code = "not-a-repository"
-	CodeFolderGone       Code = "folder-gone"
-	CodeAuditRefused     Code = "audit-refused"
-	CodeAuditUnread      Code = "audit-unreadable"
-	CodeHeadDetached     Code = "head-detached"
-	CodeNoUpstream       Code = "no-upstream"
-	CodeNoCommit         Code = "no-commit"
-	CodeBareRepository   Code = "bare-repository"
-	CodeBranchElsewhere  Code = "branch-elsewhere"
-	CodeRemoteFailed     Code = "remote-failed"
-	CodeOperationRunning Code = "operation-running"
+	// CodeWorktreesNeedNewerGit is the list of worktrees on a git that lacks `worktree list -z`.
+	CodeWorktreesNeedNewerGit Code = "worktrees-need-newer-git"
+	CodeNotARepository        Code = "not-a-repository"
+	CodeFolderGone            Code = "folder-gone"
+	CodeAuditRefused          Code = "audit-refused"
+	CodeAuditUnread           Code = "audit-unreadable"
+	CodeHeadDetached          Code = "head-detached"
+	CodeNoUpstream            Code = "no-upstream"
+	CodeNoCommit              Code = "no-commit"
+	CodeBareRepository        Code = "bare-repository"
+	CodeBranchElsewhere       Code = "branch-elsewhere"
+	CodeRemoteFailed          Code = "remote-failed"
+	CodeOperationRunning      Code = "operation-running"
 
 	// The reasons of the greyed cells of the key table; their sentences are the table's own.
 	CodeCommitsNotDeleted Code = "commits-not-deletable"
@@ -132,10 +134,13 @@ var registry = []Entry{
 		Format: "Git is not installed or not on the PATH"},
 	{Code: CodeGitTooOld, Level: components.LevelWarning, Scope: ScopeMachine,
 		Format: "Git %s is too old: DevDesk needs %s or later", samples: []string{"2.30.2", "2.32"}},
-	{Code: CodeGitVersionUnread, Level: components.LevelInfo, Scope: ScopeMachine,
-		Format: "Cannot read the git version — git actions stay available"},
+	{Code: CodeGitVersionUnread, Level: components.LevelWarning, Scope: ScopeMachine,
+		Format: "Cannot read the git version — DevDesk needs %s or later", samples: []string{"2.32"}},
 	{Code: CodeWritesNeedLinux, Level: components.LevelWarning, Scope: ScopeMachine,
 		Format: "Git writes are available on Linux and WSL2 only for now"},
+
+	{Code: CodeWorktreesNeedNewerGit, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "Listing worktrees needs git %s or later — this git is %s", samples: []string{"2.36", "2.34.1"}},
 
 	{Code: CodeNotARepository, Level: components.LevelWarning, Scope: ScopeRepository,
 		Format: "Not a git repository"},
@@ -202,16 +207,15 @@ func fixed(c Code) Refusal {
 
 // The reasons with a sentence that is always the same.
 var (
-	ReasonGitAbsent            = fixed(CodeGitAbsent)
-	ReasonGitVersionUnreadable = fixed(CodeGitVersionUnread)
-	ReasonWritesNeedLinux      = fixed(CodeWritesNeedLinux)
-	ReasonNotARepository       = fixed(CodeNotARepository)
-	ReasonFolderGone           = fixed(CodeFolderGone)
-	ReasonHeadDetached         = fixed(CodeHeadDetached)
-	ReasonNoUpstream           = fixed(CodeNoUpstream)
-	ReasonNoCommit             = fixed(CodeNoCommit)
-	ReasonBareRepository       = fixed(CodeBareRepository)
-	ReasonOperationRunning     = fixed(CodeOperationRunning)
+	ReasonGitAbsent        = fixed(CodeGitAbsent)
+	ReasonWritesNeedLinux  = fixed(CodeWritesNeedLinux)
+	ReasonNotARepository   = fixed(CodeNotARepository)
+	ReasonFolderGone       = fixed(CodeFolderGone)
+	ReasonHeadDetached     = fixed(CodeHeadDetached)
+	ReasonNoUpstream       = fixed(CodeNoUpstream)
+	ReasonNoCommit         = fixed(CodeNoCommit)
+	ReasonBareRepository   = fixed(CodeBareRepository)
+	ReasonOperationRunning = fixed(CodeOperationRunning)
 )
 
 // build is the refusal of a code with the subjects its sentence holds.
@@ -245,6 +249,17 @@ func sentence(s string) string {
 // needs 2.32 or later".
 func GitTooOld(v gitversion.Version) Refusal {
 	return build(CodeGitTooOld, v.String(), gitversion.Minimum.MajorMinor())
+}
+
+// ReasonGitVersionUnreadable is the refusal of a git whose version could not be read: the
+// executor does not run on it, so neither does the view (D216).
+var ReasonGitVersionUnreadable = build(CodeGitVersionUnread, gitversion.Minimum.MajorMinor())
+
+// WorktreesNeedNewerGit is the refusal of the list of worktrees on a git older than the release
+// that has `worktree list -z`: "Listing worktrees needs git 2.36 or later — this git is 2.34.1".
+// The view builds it from what gitread.NeedsNewerGit read.
+func WorktreesNeedNewerGit(needs, have gitversion.Version) Refusal {
+	return build(CodeWorktreesNeedNewerGit, needs.MajorMinor(), have.String())
 }
 
 // AuditRefused is the refusal of a write because of what the audit found in the repository's

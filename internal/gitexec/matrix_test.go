@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/anthnel/devdesk/internal/gitversion"
 	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 )
 
@@ -34,6 +35,11 @@ type row struct {
 	// submodule arms the vector in the submodule of a repository and runs the command on
 	// the repository that holds it.
 	submodule bool
+	// since is the release that added what the command reads (a format atom, not the vector's
+	// key: that is Vector.Since). On an older git the raw command cannot reach the vector, which
+	// the row shows (the sentinel stays silent) before it skips, so a trap that never worked
+	// cannot hide behind the skip; from that release on the control is required as ever.
+	since gitversion.Version
 }
 
 func at(r *gitrepo.Repo, p Profile, sub string, opts ...string) Spec {
@@ -60,6 +66,13 @@ func armed(t *testing.T, rw row) (*gitrepo.Repo, *gitrepo.Trap) {
 
 func (rw row) check(t *testing.T) {
 	t.Helper()
+	if have := gitrepo.GitVersion(t); !rw.since.IsZero() && !have.IsZero() && have.Less(rw.since) {
+		r, tr := armed(t, rw)
+		s := rw.spec(t, r, tr)
+		r.TryWith(r.EnvWithout(rw.dropEnv...), callerArgs(s)...)
+		tr.NoSentinel(t)
+		t.Skipf("absent before git %s: this git is %s and cannot read what the command asks, so the vector is out of reach (shown: the raw command runs nothing)", rw.since.MajorMinor(), have)
+	}
 	// Run does not inherit GIT_AUTHOR_* and GIT_COMMITTER_*, so a commit needs its identity
 	// from the configuration, as it does for a user; a machine that can guess one (a host
 	// with a domain) must not be the only one where the test passes.
@@ -191,7 +204,7 @@ func rows() []row {
 			s.Revs = []string{"trap-signed"}
 			return s
 		}},
-		{name: "read/gpg.program/for-each-ref %(signature)", vector: gitrepo.GPGProgram, profile: Read, spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
+		{name: "read/gpg.program/for-each-ref %(signature)", vector: gitrepo.GPGProgram, profile: Read, since: gitversion.Version{Major: 2, Minor: 42}, spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
 			s := at(r, Read, "for-each-ref", "--format=%(signature:grade)")
 			s.Revs = []string{"refs/heads/trap-signed"}
 			return s

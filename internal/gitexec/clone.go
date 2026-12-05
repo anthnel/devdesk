@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/anthnel/devdesk/internal/gitexec/rootguard"
+	"github.com/anthnel/devdesk/internal/gitversion"
 )
 
 // CloneSpec describes one `git clone`. A clone has no repository to run in, so it is not a
@@ -25,6 +26,9 @@ type CloneSpec struct {
 	Token string
 	// Timeout bounds the whole clone; zero is thirty minutes.
 	Timeout time.Duration
+	// Git is the version of git the caller detected, as Spec.Git: zero asks git, and a git
+	// older than gitversion.Minimum is refused.
+	Git gitversion.Version
 }
 
 // Clone runs `git clone` under the Network switches: the repository does not exist yet, so
@@ -61,6 +65,9 @@ func cloneIn(ctx context.Context, c CloneSpec) (Result, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	if _, err := checkFloor(ctx, c.Git); err != nil {
+		return Result{}, err
+	}
 
 	hooks, err := emptyHooksDir()
 	if err != nil {

@@ -62,9 +62,9 @@ func TestParseStashesRefusesAnOutputThatIsNotTheFormat(t *testing.T) {
 func TestReadWorktrees(t *testing.T) {
 	w := gitrepo.Worktree(t)
 	rawGit(t, w, "worktree", "lock", "--reason", "on a usb stick", w.Root)
-	l, err := ReadWorktrees(t.Context(), w.Root)
-	if err != nil || len(l.Entries) != 2 || l.Truncated {
-		t.Fatalf("%+v %v", l, err)
+	l := worktreesOrSkip(t, w.Root)
+	if len(l.Entries) != 2 || l.Truncated {
+		t.Fatalf("%+v", l)
 	}
 	var main, linked Worktree
 	for _, e := range l.Entries {
@@ -84,22 +84,19 @@ func TestReadWorktrees(t *testing.T) {
 
 func TestReadWorktreesOfOtherShapes(t *testing.T) {
 	d := gitrepo.Detached(t)
-	if l, err := ReadWorktrees(t.Context(), d.Root); err != nil || len(l.Entries) != 1 || !l.Entries[0].Detached || l.Entries[0].Branch != "" {
-		t.Errorf("detached: %+v %v", l, err)
+	if l := worktreesOrSkip(t, d.Root); len(l.Entries) != 1 || !l.Entries[0].Detached || l.Entries[0].Branch != "" {
+		t.Errorf("detached: %+v", l)
 	}
 	b := gitrepo.Bare(t)
-	if l, err := ReadWorktrees(t.Context(), b.Root); err != nil || len(l.Entries) != 1 || !l.Entries[0].Bare {
-		t.Errorf("bare: %+v %v", l, err)
+	if l := worktreesOrSkip(t, b.Root); len(l.Entries) != 1 || !l.Entries[0].Bare {
+		t.Errorf("bare: %+v", l)
 	}
 	// a worktree whose folder was removed is prunable
 	w := gitrepo.Worktree(t)
 	if err := removeAll(w.Root); err != nil {
 		t.Fatal(err)
 	}
-	l, err := ReadWorktrees(t.Context(), w.Main.Root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	l := worktreesOrSkip(t, w.Main.Root)
 	found := false
 	for _, e := range l.Entries {
 		found = found || e.Prunable

@@ -36,7 +36,7 @@ func readEverything(t *testing.T, r *gitrepo.Repo) {
 	if _, err := ReadStashes(ctx, r.Root); err != nil {
 		t.Fatalf("ReadStashes: %v", err)
 	}
-	if _, err := ReadWorktrees(ctx, r.Root); err != nil {
+	if err := readWorktreesIfThereIsTheForm(t, ctx, r.Root); err != nil {
 		t.Fatalf("ReadWorktrees: %v", err)
 	}
 	for _, req := range []DiffRequest{

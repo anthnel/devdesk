@@ -6,6 +6,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"testing"
+
+	"github.com/anthnel/devdesk/internal/gitversion"
 )
 
 // A Vector is a way git is made to run a program of the repository's choosing:
@@ -53,6 +56,38 @@ var vectorOrder = []Vector{
 	AlternateRefsCommand, AskPass, GitProxy, ProtocolExt, TarCommand,
 }
 
+// vectorSince holds the vectors whose setting a git newer than the minimum added: before that
+// release the key does not exist, so nothing can run the program it names. The dates are the
+// release notes' (2.34: signing with SSH keys, `gpg.ssh.program`).
+var vectorSince = map[Vector]gitversion.Version{
+	GPGSSHProgram: {Major: 2, Minor: 34},
+}
+
+// Since is the first release of git that has the setting of the vector, or the zero value when
+// the minimum already has it. A git older than that cannot run the program: Arm skips the test
+// with the reason on such a git, and TestAVectorAbsentFromThisGitIsProvenInert shows it is
+// inert there instead of assuming it.
+func (v Vector) Since() gitversion.Version { return vectorSince[v] }
+
+// absentFrom says, as a reason, why a git of this version cannot have the vector, or "" when it
+// can or when the version is not known (a version that cannot be read skips nothing).
+func absentFrom(v Vector, have gitversion.Version) string {
+	since := v.Since()
+	if since.IsZero() || have.IsZero() || !have.Less(since) {
+		return ""
+	}
+	return fmt.Sprintf("%s is a setting of git %s and later; this git is %s and has no such key, so nothing can run it",
+		v, since.MajorMinor(), have)
+}
+
+// armCheck skips the test when this git cannot have the vector.
+func armCheck(t testing.TB, v Vector) {
+	t.Helper()
+	if reason := absentFrom(v, GitVersion(t)); reason != "" {
+		t.Skip(reason)
+	}
+}
+
 // Vectors returns every vector a trap exists for.
 func Vectors() []Vector { return append([]Vector(nil), vectorOrder...) }
 
@@ -90,9 +125,18 @@ type vectorSpec struct {
 // Arm puts the vector into the repository, which must have a work tree and history (New,
 // WithRemotes, ...): it writes the configuration, the hook or the files that make git
 // start the sentinel script, and runs nothing of it (the harness's own commands never
-// fire a trap). Fire starts it with raw git. On a platform that cannot run the script
-// the test is skipped with the reason.
+// fire a trap). Fire starts it with raw git. On a platform that cannot run the script, and on
+// a git that does not have the setting of the vector (Vector.Since), the test is skipped with
+// the reason.
 func (r *Repo) Arm(v Vector, opts ...ArmOption) *Trap {
+	t := r.w.t
+	t.Helper()
+	armCheck(t, v)
+	return r.arm(v, opts...)
+}
+
+// arm is Arm without the skip for a git that lacks the vector's key.
+func (r *Repo) arm(v Vector, opts ...ArmOption) *Trap {
 	t := r.w.t
 	t.Helper()
 	spec, ok := specs[v]

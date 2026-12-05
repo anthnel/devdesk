@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/anthnel/devdesk/internal/gitexec"
+	"github.com/anthnel/devdesk/internal/gitversion"
 )
 
 // ErrUnreadableRepository is the class of a read that git started and could not finish: an object a
@@ -20,8 +21,10 @@ var ErrUnreadableRepository = errors.New("gitread: the repository could not be r
 // LogText, which the view writes to its log after making them drawable, and nowhere else.
 //
 // errors.Is finds the class: ErrUnreadableRepository, context.Canceled, context.DeadlineExceeded
-// (gitexec.ErrTimeout is one), gitexec.ErrWrongRepository. Unwrap gives that class and never the
-// *gitexec.ExitError that carries git's line.
+// (gitexec.ErrTimeout is one), gitexec.ErrWrongRepository, gitexec.ErrGitVersionUnreadable. Unwrap
+// gives that class and never the *gitexec.ExitError that carries git's line. The refusals that
+// are about the git and not the repository (gitexec.ErrGitTooOld and gitexec.ErrUnsupportedByGit,
+// whose text is fixed) are the class itself, so errors.As finds them and NeedsNewerGit reads one.
 type ReadError struct {
 	// Op is the read: "commits", "status", "references", "head", "state", "stashes", "worktrees", "diff".
 	Op    string
@@ -39,6 +42,16 @@ func (e *ReadError) sentence() string {
 		return "timed out"
 	case errors.Is(e.class, gitexec.ErrWrongRepository):
 		return "not the top of a repository"
+	case errors.Is(e.class, gitexec.ErrGitVersionUnreadable):
+		return "the version of git could not be read"
+	}
+	var tooOld gitexec.ErrGitTooOld
+	var newer gitexec.ErrUnsupportedByGit
+	switch {
+	case errors.As(e.class, &tooOld):
+		return "this git is too old"
+	case errors.As(e.class, &newer):
+		return "this git is too old for this read"
 	}
 	return "the repository could not be read"
 }
@@ -67,13 +80,32 @@ func fail(op string, err error) error {
 		return err
 	}
 	class := ErrUnreadableRepository
-	for _, known := range []error{context.Canceled, context.DeadlineExceeded, gitexec.ErrWrongRepository} {
+	for _, known := range []error{context.Canceled, context.DeadlineExceeded, gitexec.ErrWrongRepository, gitexec.ErrGitVersionUnreadable} {
 		if errors.Is(err, known) {
 			class = known
 			break
 		}
 	}
+	var tooOld gitexec.ErrGitTooOld
+	var newer gitexec.ErrUnsupportedByGit
+	switch {
+	case errors.As(err, &tooOld):
+		class = tooOld
+	case errors.As(err, &newer):
+		class = newer
+	}
 	return &ReadError{Op: op, class: class, cause: err}
+}
+
+// NeedsNewerGit reports whether a read failed because it exists only on a newer git than the
+// one that is there, and from which release: the view greys what it cannot do and says which
+// version it needs (a worktree list is 2.36).
+func NeedsNewerGit(err error) (needs, have gitversion.Version, ok bool) {
+	var newer gitexec.ErrUnsupportedByGit
+	if errors.As(err, &newer) {
+		return newer.Needs, newer.Have, true
+	}
+	return gitversion.Version{}, gitversion.Version{}, false
 }
 
 func isOwn(err error) bool {
