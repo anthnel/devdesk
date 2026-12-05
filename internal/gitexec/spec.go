@@ -1,0 +1,120 @@
+package gitexec
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"time"
+)
+
+// Profile says what a command is allowed to do and what is switched off around it. Each
+// action of the git view has one; the zero value is not a profile.
+type Profile int
+
+const (
+	// Read looks at a repository and changes nothing: everything that could run a program
+	// of the repository is switched off, no index lock is taken, no lazy fetch is made.
+	Read Profile = iota + 1
+	// WriteLocal changes the repository and never the network: the locks are taken, hooks
+	// and the other programs of the repository stay switched off.
+	WriteLocal
+	// Network talks to a remote: WriteLocal's switches, plus the credential helpers and the
+	// transport programs of the repository switched off, the ones of the user's own
+	// configuration kept.
+	Network
+	// Commit is the one profile where the hooks of the repository run, because a commit
+	// that skips them is not the commit the user asked for; the rest is switched off.
+	Commit
+)
+
+func (p Profile) String() string {
+	switch p {
+	case Read:
+		return "read"
+	case WriteLocal:
+		return "write-local"
+	case Network:
+		return "network"
+	case Commit:
+		return "commit"
+	}
+	return "invalid"
+}
+
+// Spec describes one git command. The argv is built from it by structure, never by
+// concatenation: git <Sub> <forced options> <Opts> --end-of-options <Revs> -- <Paths>
+// (the delimiters only when there is something after them), with the configuration of
+// the profile carried by the environment.
+type Spec struct {
+	// Repo is the absolute path of the work tree (the git directory of a bare
+	// repository). The command is refused unless `git rev-parse --show-toplevel` answers
+	// that very directory: never a parent, a neighbour or a repository GIT_DIR names.
+	Repo string
+	// Profile is what the command may do.
+	Profile Profile
+	// Sub is the subcommand, written by the code: "log", or "stash push" for a
+	// subcommand of a subcommand. It must be one the profile lists.
+	Sub string
+	// Opts are options, written by the code. Each starts with "-" and carries its value
+	// in the same element ("--format=%H"), so none can be taken for the value of the
+	// previous one. A few options that run a program or write a file are refused.
+	Opts []string
+	// Revs are what git reads as revisions, references, remotes or URLs, whatever their
+	// source: they go after --end-of-options and are never options.
+	Revs []string
+	// Paths are file names: after "--", with GIT_LITERAL_PATHSPECS=1 so a name that looks
+	// like a pathspec magic or a glob is read literally.
+	Paths []string
+	// Stdin is the standard input of the command, or nil for none.
+	Stdin io.Reader
+	// Timeout bounds the whole of Run. Zero is the profile's default (DefaultTimeout).
+	Timeout time.Duration
+	// MaxOut caps the standard output; the command is stopped past it. Zero is
+	// DefaultMaxOut.
+	MaxOut int64
+}
+
+// Result is what a command did.
+type Result struct {
+	Stdout string
+	// Stderr has the credentials of every URL it names masked.
+	Stderr   string
+	ExitCode int
+	// Elapsed is the time Run took, the checks of the repository included.
+	Elapsed time.Duration
+}
+
+var (
+	// ErrInvalidSpec wraps every refusal of a Spec: nothing was started.
+	ErrInvalidSpec = errors.New("gitexec: invalid spec")
+	// ErrWrongRepository is returned when the directory is not the top of a work tree (or
+	// the git directory of a bare repository): nothing of the command was run.
+	ErrWrongRepository = errors.New("gitexec: not the top of a repository")
+	// ErrOutputTooLarge is returned when the command wrote more than MaxOut.
+	ErrOutputTooLarge = errors.New("gitexec: output is larger than allowed")
+	// ErrTimeout is returned when the timeout of the Spec ran out; it is also
+	// context.DeadlineExceeded.
+	ErrTimeout = timeoutError{}
+)
+
+type timeoutError struct{}
+
+func (timeoutError) Error() string        { return "gitexec: the command timed out" }
+func (timeoutError) Is(target error) bool { return target == context.DeadlineExceeded }
+
+// ExitError is the error of a command that ran and failed. Detail is the last line git
+// wrote to its standard error, with the credentials of any URL in it masked and the
+// control characters dropped; Result.Stderr has the whole text, masked.
+type ExitError struct {
+	Sub    string
+	Code   int
+	Detail string
+}
+
+func (e *ExitError) Error() string {
+	if e.Detail == "" {
+		return fmt.Sprintf("git %s failed (exit %d)", e.Sub, e.Code)
+	}
+	return fmt.Sprintf("git %s failed (exit %d): %s", e.Sub, e.Code, e.Detail)
+}

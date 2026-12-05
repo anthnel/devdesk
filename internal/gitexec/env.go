@@ -1,0 +1,102 @@
+package gitexec
+
+import (
+	"fmt"
+	"strings"
+)
+
+// sshVariable names the one GIT_* variable that is read before the others are dropped: the
+// ssh command the user's own environment names is theirs, and the transport keeps it.
+const sshVariable = "GIT_SSH_COMMAND"
+
+// environment builds the environment of a git command from the process environment and
+// nothing else: every GIT_* variable is dropped (GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE
+// would aim the command at another repository when DevDesk runs from a hook or an alias;
+// GIT_CONFIG_*, GIT_EXEC_PATH, GIT_EXTERNAL_DIFF, GIT_TRACE... say what to run or what
+// to write), then the variables below are set and the settings of the profile follow as
+// GIT_CONFIG_COUNT, GIT_CONFIG_KEY_n and GIT_CONFIG_VALUE_n.
+func environment(base []string, p Profile, cfg []kv, sshCmd string) []string {
+	out := make([]string, 0, len(base)+16+3*len(cfg))
+	inherited := ""
+	for _, e := range base {
+		name, value, _ := strings.Cut(e, "=")
+		upper := strings.ToUpper(name)
+		if upper == sshVariable {
+			inherited = value
+		}
+		if dropped(upper) {
+			continue
+		}
+		out = append(out, e)
+	}
+	out = append(out,
+		// git's messages are parsed by DevDesk: they are English, whatever the locale
+		"LC_ALL=C",
+		// a pathspec is a file name, never magic or a glob
+		"GIT_LITERAL_PATHSPECS=1",
+		// no prompt, no browser, no askpass: nothing a child could take the terminal with.
+		// An empty GIT_ASKPASS also beats core.askPass of the repository.
+		"GIT_TERMINAL_PROMPT=0",
+		"GCM_INTERACTIVE=never",
+		"GIT_ASKPASS=",
+		"SSH_ASKPASS=",
+		// no editor, whatever core.editor says
+		"GIT_EDITOR=false",
+		"GIT_SEQUENCE_EDITOR=false",
+		// GIT_PAGER beats core.pager and pager.<command> of the repository
+		"GIT_PAGER=cat",
+		// ext:: and the other remote helpers are not transports of ours, whatever the
+		// repository's protocol.<name>.allow says
+		"GIT_ALLOW_PROTOCOL=file:git:http:https:ssh",
+		// an empty proxy command beats core.gitProxy, which git reads first-value-wins
+		"GIT_PROXY_COMMAND=",
+		"GIT_SSH_COMMAND="+sshCommand(p, sshCmd, inherited),
+	)
+	if p == Read {
+		// the refresh of the index is an optional write, and a status must not take the lock
+		out = append(out, "GIT_OPTIONAL_LOCKS=0")
+	}
+	if p != Network {
+		// a partial clone fetches the missing object from its remote while a local command
+		// runs; this git (2.44 and later) does not
+		out = append(out, "GIT_NO_LAZY_FETCH=1")
+	}
+	out = append(out, fmt.Sprintf("GIT_CONFIG_COUNT=%d", len(cfg)))
+	for i, c := range cfg {
+		out = append(out,
+			fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", i, c.key),
+			fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", i, c.value))
+	}
+	return out
+}
+
+// sshCommand is the command git runs for an ssh remote. With BatchMode it never asks:
+// a passphrase or an unknown host key is a failure, not a prompt. The Network profile
+// takes the user's own command (the environment's, then the global or system
+// configuration's) and adds BatchMode to it; the repository's core.sshCommand is
+// never used, since GIT_SSH_COMMAND beats it.
+func sshCommand(p Profile, fromConfig, fromEnvironment string) string {
+	cmd := "ssh"
+	if p == Network {
+		switch {
+		case fromEnvironment != "":
+			cmd = fromEnvironment
+		case fromConfig != "":
+			cmd = fromConfig
+		}
+	}
+	return cmd + " -o BatchMode=yes"
+}
+
+// dropped says whether an inherited variable (its name in capitals) must not reach git.
+func dropped(upper string) bool {
+	switch {
+	case strings.HasPrefix(upper, "GIT_"):
+		return true
+	}
+	switch upper {
+	case "GCM_INTERACTIVE", "GPG_TTY", "SSH_ASKPASS", "LC_ALL":
+		return true
+	}
+	return false
+}

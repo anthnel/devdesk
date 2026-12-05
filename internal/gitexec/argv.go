@@ -1,0 +1,136 @@
+package gitexec
+
+import (
+	"fmt"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+var subToken = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+
+func invalid(format string, args ...any) error {
+	return fmt.Errorf("%w: %s", ErrInvalidSpec, fmt.Sprintf(format, args...))
+}
+
+// validate refuses a Spec before anything starts. A value that came from a repository
+// (a Rev, a Path) is never quoted in the message: only its position is.
+func (s Spec) validate() error {
+	if !s.Profile.valid() {
+		return invalid("unknown profile %d", int(s.Profile))
+	}
+	if !filepath.IsAbs(s.Repo) {
+		return invalid("the repository path must be absolute")
+	}
+	if strings.ContainsRune(s.Repo, 0) {
+		return invalid("the repository path holds a NUL")
+	}
+	sub, err := cleanSub(s.Sub)
+	if err != nil {
+		return err
+	}
+	r, ok := rules[s.Profile][sub]
+	if !ok {
+		return invalid("%q is not a subcommand of the %s profile", sub, s.Profile)
+	}
+	given := map[string]bool{}
+	for i, o := range s.Opts {
+		name, err := checkOpt(r, o)
+		if err != nil {
+			return invalid("Opts[%d] of %q: %v", i, sub, err)
+		}
+		given[name] = true
+	}
+	if len(r.needOne) > 0 && !slices.ContainsFunc(r.needOne, func(n string) bool { return given[n] }) {
+		return invalid("%q needs one of %s", sub, strings.Join(r.needOne, ", "))
+	}
+	if len(s.Revs) < r.minRevs || (r.maxRevs >= 0 && len(s.Revs) > r.maxRevs) {
+		return invalid("%q takes %d to %d revisions, %d given", sub, r.minRevs, r.maxRevs, len(s.Revs))
+	}
+	for i, r := range s.Revs {
+		if r == "" || r == "--" || strings.ContainsRune(r, 0) {
+			return invalid("Revs[%d] is empty, \"--\" or holds a NUL", i)
+		}
+	}
+	for i, p := range s.Paths {
+		if p == "" || strings.ContainsRune(p, 0) {
+			return invalid("Paths[%d] is empty or holds a NUL", i)
+		}
+	}
+	if s.Timeout < 0 || s.MaxOut < 0 {
+		return invalid("Timeout and MaxOut cannot be negative")
+	}
+	return nil
+}
+
+// cleanSub returns the subcommand as one space between tokens, each a plain lowercase
+// word: no option, no path, no value.
+func cleanSub(sub string) (string, error) {
+	fields := strings.Split(sub, " ")
+	for _, f := range fields {
+		if !subToken.MatchString(f) {
+			return "", invalid("Sub %q is not a subcommand", sub)
+		}
+	}
+	return strings.Join(fields, " "), nil
+}
+
+// checkOpt judges one option against the rule of its subcommand and returns the name it
+// is known by. Only the exact names of the rule pass: an abbreviation, a short form or a
+// bundle of short options that git would resolve is refused.
+func checkOpt(r subRule, o string) (string, error) {
+	switch {
+	case len(o) < 2 || o[0] != '-':
+		return "", fmt.Errorf("%q does not start with a dash", o)
+	case o == "--" || o == "--end-of-options":
+		return "", fmt.Errorf("%q ends the options", o)
+	case strings.ContainsRune(o, 0):
+		return "", fmt.Errorf("holds a NUL")
+	}
+	name := optName(o)
+	if refusedOpt(name) {
+		return "", fmt.Errorf("%q is refused: it runs a program, reaches a remote, signs or writes a file", name)
+	}
+	numeric := false
+	for _, n := range numericOpt {
+		if n.re.MatchString(o) {
+			name, numeric = n.token, true
+		}
+	}
+	spec, ok := r.opts[name]
+	if !ok {
+		return "", fmt.Errorf("%q is not an option this command takes here", name)
+	}
+	glued := strings.Contains(o, "=")
+	switch {
+	case numeric:
+		// a count is the whole option
+	case spec.kind == optFlag && glued:
+		return "", fmt.Errorf("%q takes no value", name)
+	case spec.kind == optValued && !glued:
+		return "", fmt.Errorf("%q takes a value, written %s=<value> in the same element", name, name)
+	case spec.values != nil && !slices.Contains(spec.values, strings.TrimPrefix(o, name+"=")):
+		return "", fmt.Errorf("%q takes one of %s", name, strings.Join(spec.values, ", "))
+	}
+	return name, nil
+}
+
+// buildArgv is the argument list after "git": the subcommand, the options the executor
+// forces, the caller's options, --end-of-options and the revisions, then "--" and the
+// paths. Each delimiter is there only when something follows it. The Spec is validated.
+func buildArgv(s Spec) []string {
+	sub, _ := cleanSub(s.Sub)
+	args := strings.Split(sub, " ")
+	args = append(args, forcedOpts(s.Profile, sub)...)
+	args = append(args, s.Opts...)
+	if len(s.Revs) > 0 {
+		args = append(args, "--end-of-options")
+		args = append(args, s.Revs...)
+	}
+	if len(s.Paths) > 0 {
+		args = append(args, "--")
+		args = append(args, s.Paths...)
+	}
+	return args
+}

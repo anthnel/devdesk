@@ -42,9 +42,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -138,14 +140,28 @@ func (w *world) datedEnv() []string {
 }
 
 func (w *world) run(dir string, env []string, args ...string) Result {
+	return w.runWith(dir, env, nil, nil, args...)
+}
+
+// runWith is run with a standard input, and with a hook that may rewire the command
+// (the pseudo-terminal of a pager trap) before it starts.
+func (w *world) runWith(dir string, env []string, stdin io.Reader, prepare func(*exec.Cmd) (func(), error), args ...string) Result {
 	ctx, cancel := context.WithTimeout(context.Background(), cmdTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = dir
 	cmd.Env = env
+	cmd.Stdin = stdin
 	cmd.WaitDelay = 5 * time.Second
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if prepare != nil {
+		done, perr := prepare(cmd)
+		if perr != nil {
+			return Result{ExitCode: -1, Err: perr}
+		}
+		defer done()
+	}
 	err := cmd.Run()
 	res := Result{
 		Stdout: strings.TrimRight(stdout.String(), "\r\n"),
@@ -196,6 +212,26 @@ func (r *Repo) Git(args ...string) string {
 func (r *Repo) Try(args ...string) Result {
 	r.w.t.Helper()
 	return r.w.run(r.Root, r.w.env, args...)
+}
+
+// TryWith is Try with another environment (start from Env and change it): for a raw
+// command that needs a variable the harness sets to be absent, such as the pager of a
+// pager trap.
+func (r *Repo) TryWith(env []string, args ...string) Result {
+	r.w.t.Helper()
+	return r.w.run(r.Root, env, args...)
+}
+
+// EnvWithout returns Env without the named variables.
+func (r *Repo) EnvWithout(names ...string) []string {
+	var out []string
+	for _, kv := range r.w.env {
+		k, _, _ := strings.Cut(kv, "=")
+		if !slices.Contains(names, k) {
+			out = append(out, kv)
+		}
+	}
+	return out
 }
 
 // Env returns a copy of the environment the commands of this repository run
