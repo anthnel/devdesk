@@ -1640,7 +1640,7 @@ and a version that could not be read counts as the old one.
 
 ## The view
 
-`internal/ui/gitgraph/gitview` (DEVDESK-908, GG-13; the atypical repositories, DEVDESK-910, GG-14) is the screen `J`
+`internal/ui/gitgraph/gitview` (DEVDESK-908, GG-13; the atypical repositories, DEVDESK-910, GG-14; the status, DEVDESK-911, GG-15) is the screen `J`
 opens from `ws`. It is a package of its own, and not part of `internal/ui/gitgraph`, because the registry of
 `internal/ui/gitgraph` must import neither lipgloss nor the theme (`TestTheRegistryDrawsNothing` reads every file
 of that directory): the view draws, so it sits next to it. It holds a repository at a time, has the four levels of
@@ -1650,6 +1650,7 @@ the key table (Graph, Changes, Branches, Stash) and **reads only**: every level 
 | File | What it holds |
 |---|---|
 | `model.go`, `update.go`, `view.go`, `help.go` | the Bubble Tea model, `Update` (no I/O), the header, the footer, the help |
+| `header.go` | the branch part of the header: the branch, the upstream, `⇡n ⇣m`, the detached HEAD (GG-15) |
 | `read.go`, `messages.go` | the reads as `Cmd`s over a `reader` seam, the generation counter, the messages |
 | `availability.go`, `reasons.go`, `status.go` | the one availability of the keys, the reasons the registry does not hold yet, the derived line of the footer |
 | `level_graph.go`, `level_changes.go`, `level_branches.go`, `level_stash.go` | one file per level: its rows, its columns, how a read fills it |
@@ -1669,7 +1670,7 @@ which reads its list (the status of the row) and puts the cursor back on the rep
 
 ### Reading
 
-The view reads when it is entered and on `ctrl+r`, never on a timer, and **`Update` reads nothing**
+The view reads when it is entered and on `ctrl+r` and when the terminal gets the focus back (GG-15), never on a timer, and **`Update` reads nothing**
 (`TestUpdateReadsNothingAndTheCmdsDo` counts the reads that reach `gitread`). A *generation* of reads starts in `Update`: the
 previous one is cancelled (its context ends the git processes), a number is taken from a counter of the package
 (`nextGen`, moved only in `Update`, and the package's rather than the model's: a view built again by a context switch
@@ -1698,7 +1699,7 @@ table colours it (Rule 122).
 | Level | Read | Columns | Notes |
 |---|---|---|---|
 | Graph | first page of `ReadCommits` | Commit (8 digits), Subject, Author, Date | no sort (`.` is not bound), no lanes yet: a column for them is added to `graphColumns` |
-| Changes | `ReadStatus` | Area, Change, Path | a file changed in the index and in the work tree is **two rows**; a rename shows `old → new`; empty for a bare repository |
+| Changes | `ReadStatus` | Area, Change, Path | a file changed in the index and in the work tree is **two rows**; a rename shows `old → new`; a conflict says the two sides (`both modified`, `deleted by us`...); a submodule is a row of its own (`submodule: new commits`); empty for a bare repository. See "The status" |
 | Branches | `ReadRefs` | (current mark), Type, Name, Commit, Upstream | local branches, remote branches, then tags |
 | Stash | `ReadStashes` | Entry, Message, Date | every entry is another's until DevDesk makes one |
 
@@ -1719,6 +1720,45 @@ the platform, for a write (`Git writes are available on Linux and WSL2 only for 
 view's own (`reasons.go`) and move to the registry with the first story that needs them in it. A story that delivers an action makes the end of
 its function return the zero `Availability` where the action applies and keeps every reason before it; the audit of the local configuration
 (`audit-refused`, `audit-unreadable`) and `operation-running` for a write are that story's too.
+
+### The status
+
+GG-15 is the Changes level and the branch part of the header, read from `ReadStatus` (`--porcelain=v2 -z --branch`, the whole record shape of
+`internal/gitread`) and `ReadRefs`. Nothing reads for it that GG-13 did not already read.
+
+**The header** has five lines at every level, with a dash until the first read answers: `Repository`, `Branch`, `Upstream`, `Tracking` and the
+count of the level. `Upstream` is the name of the branch the current one tracks, `none` when it tracks nothing and `<name> (gone)` when the
+upstream was deleted; `Tracking` is `⇡n ⇣m`, **both numbers always** (a branch level with its upstream reads `⇡0 ⇣0`; only the marks are those of the Git
+Status column of `ws`, which prints `⇕⇡2⇣5` for both sides, only the non-zero side otherwise, and nothing when level), and a dash when there is nothing to count against (no upstream, a gone
+one, a detached or unborn HEAD). The counts are `%(upstream:track)` of the current branch in `ReadRefs`, never `%(ahead-behind:)` (git 2.41). When the
+list of references does not name HEAD's branch as its current one (a list cut at `MaxRefs`, or one left over from before a switch whose re-read failed) the header of the status read
+(`branch.upstream`, `branch.ab`) is the second source: it counts the same way, and an upstream named with no counts is read as gone, as `[gone]` is. The names go through `Printable`.
+
+**A detached HEAD** is `HEAD detached at <short sha>` in the header's `Branch` line, in the warning colour (`theme.HeaderWarnValueStyle`), and the
+footer says the same sentence at Warn (derived, no timer). The header's column is a quarter of the terminal, so the value is the first of
+`HEAD detached at <sha>`, `detached at <sha>`, `detached <sha>`, `(detached)` that fits (`Model.fit`, with `shortcut.HeaderValueWidth`): at 80 cells only the
+last fits, and the footer is then the one that says it whole. No branch of the Branches level is marked current (`%(HEAD)` marks none).
+
+**The files.** One row per file and per area (Staged, Unstaged, Untracked, Conflict), in the order of git for each area, staged first. The `Change`
+column says what changed in plain words: `modified`, `added`, `deleted`, `renamed`, `copied`, `type changed`; for an unmerged entry the two letters
+of the status in words (`both modified`, `both added`, `both deleted`, `added by us`, `added by them`, `deleted by us`, `deleted by them`); for a
+submodule `submodule: new commits` (the commit it points at is not the one of the index; `--ignore-submodules=dirty` makes content and untracked
+files of a submodule invisible, so those two words only appear for a status the executor does not produce) and `submodule modified` or `submodule
+added` for the area of the index. The column is `SizingContent` (12 to 36 cells). The `Path` cell is `Printable` text, cut at its head; the row keeps
+the exact path (`row.File.Path`, from the NUL-separated output) for the actions to come.
+
+**The cap.** `ReadStatus` keeps `MaxFiles` (5 000) entries and counts the others; the view says `and N more files not shown`, or `The status is
+incomplete: too many files` when git was stopped at the cap on its output (8 MiB). Measured with 10 000 untracked files at the root of a repository
+whose index was locked: the whole read, with the creation of the files, is under 0.2 s, and drawing 5 000 rows (`setStatus` and one render of the table,
+`BenchmarkTheChangesLevelWithTheCapOfRows`) takes about 10 ms and 4.5 MB on the development machine; the starting hypothesis of 5 000 stays. An
+untracked directory is one entry (`--untracked-files=normal`): the cap counts entries, not files.
+
+**When it is read.** On entry (`Init`), on `ctrl+r` (refused with the registry's reason while a read is under way), and when the terminal gets the focus
+back after a blur (`shared.TerminalFocusMsg{Focused, Resume}`, DEVDESK-210: `Resume` is true only on that edge, and the router sends it to the view
+on screen only; with `app.when_unfocused: run` it sends nothing, so there is no read at that moment). The focus read **replaces** a read under way (the older generation's answers are dropped by their number) and says nothing in the
+footer, since the message must not set one. A blur, a focus with no blur before it, the animation frame and a resize read nothing
+(`TestTheStatusIsReadOnEntryOnCtrlRAndOnTheReturnOfTheFocusOnly`). "After each action" is for the stories that act: every action ends by calling `startRead`, as
+`ctrl+r` does; none exists yet.
 
 ### The footer
 
@@ -1752,7 +1792,7 @@ A failure of one level (`Cannot read this repository`) keeps the others: only th
 
 The level files and `Answer` are the seams: a story of a level changes its file and the `availability` function of its action, adds its messages to
 `gitview` (they implement `Answer` and reach the view without a case in the router), and adds its reasons to the registry. The Changes level has no
-`All changes` row yet (it comes with staging); the status header (`⇡n ⇣m`) and the refresh on the focus of the terminal are the status story's; the lanes of
+`All changes` row yet (it comes with staging); a story that acts ends its action with `startRead` so the status is read again; the lanes of
 the graph are `gitgraph.Layout`'s, called with the `LaneState` of the page before.
 
 ### Limits
@@ -1765,3 +1805,8 @@ the graph are `gitgraph.Layout`'s, called with the `LaneState` of the page befor
   sentences for one fact, until the registry takes the second.
 - The page of commits is the first one (500). A history that goes on says so and offers no more yet.
 - A read that fails for one level leaves that level empty on a first read, or as it was on a refresh.
+- The status keeps the order git prints (staged first, then the rest); a record `ReadStatus` does not know (`Status.Skipped`) is left out and not said.
+- The `Tracking` line counts against the upstream as the last fetch left it: DevDesk never fetches to read.
+- A repository with more than `MaxRefs` (5 000) local branches may not hold the current one in the list: the header and the availability of `F` and `Z`
+  (`currentUpstream`) then read the status header.
+- The header's detached sentence gives way to a shorter wording below about 146 cells (a quarter of the terminal, less the longest key). Nobody looked at it on a terminal other than the tests' 100-cell one.

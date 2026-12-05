@@ -2,6 +2,7 @@ package gitview
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/anthnel/devdesk/internal/gitread"
 	"github.com/anthnel/devdesk/internal/ui/components"
@@ -56,19 +57,61 @@ func changeRows(files []gitread.StatusFile) []changeRow {
 		}
 		switch {
 		case f.Conflicted():
-			others = append(others, changeRow{File: f, Area: areaConflict, what: "conflict", path: path})
+			others = append(others, changeRow{File: f, Area: areaConflict, what: conflictWord(f), path: path})
 		case f.Kind == gitread.FileUntracked:
 			others = append(others, changeRow{File: f, Area: areaUntracked, what: "new file", path: path})
 		default:
 			if f.Staged() {
-				staged = append(staged, changeRow{File: f, Area: areaStaged, what: wordOf(f.Index), path: path})
+				staged = append(staged, changeRow{File: f, Area: areaStaged, what: changeWord(f, areaStaged), path: path})
 			}
 			if f.Unstaged() {
-				others = append(others, changeRow{File: f, Area: areaUnstaged, what: wordOf(f.Worktree), path: path})
+				others = append(others, changeRow{File: f, Area: areaUnstaged, what: changeWord(f, areaUnstaged), path: path})
 			}
 		}
 	}
 	return append(staged, others...)
+}
+
+// conflictWords says in words what the two letters of an unmerged entry are.
+var conflictWords = map[string]string{
+	"DD": "both deleted", "AU": "added by us", "UD": "deleted by them", "UA": "added by them",
+	"DU": "deleted by us", "AA": "both added", "UU": "both modified",
+}
+
+func conflictWord(f gitread.StatusFile) string {
+	if w, ok := conflictWords[string([]byte{f.Index, f.Worktree})]; ok {
+		return w
+	}
+	return "conflict"
+}
+
+// changeWord says what changed in the area of a row. A submodule is said as one: the status only
+// compares the commit it points at, so an unstaged change is "new commits" and a staged one is
+// the entry of the index that moved.
+func changeWord(f gitread.StatusFile, a area) string {
+	letter := f.Index
+	if a == areaUnstaged {
+		letter = f.Worktree
+	}
+	if !f.Submodule.Is {
+		return wordOf(letter)
+	}
+	if a == areaUnstaged && letter == 'M' {
+		var parts []string
+		if f.Submodule.CommitChanged {
+			parts = append(parts, "new commits")
+		}
+		if f.Submodule.ModifiedContent {
+			parts = append(parts, "modified content")
+		}
+		if f.Submodule.Untracked {
+			parts = append(parts, "untracked content")
+		}
+		if len(parts) > 0 {
+			return "submodule: " + strings.Join(parts, ", ")
+		}
+	}
+	return "submodule " + wordOf(letter)
 }
 
 func wordOf(letter byte) string {
@@ -86,7 +129,7 @@ func changeColumns() []datatable.Column[changeRow] {
 			Search: func(r changeRow) string { return r.Area.String() },
 		},
 		{
-			Title: "Change", Sizing: datatable.SizingFixed, MinWidth: 12,
+			Title: "Change", Sizing: datatable.SizingContent, MinWidth: 12, MaxWidth: 36,
 			Cell:   func(r changeRow) string { return r.what },
 			Search: func(r changeRow) string { return r.what },
 		},

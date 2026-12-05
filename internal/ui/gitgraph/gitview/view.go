@@ -28,14 +28,20 @@ func (m Model) GetTitle() string {
 // GetIcon returns the view icon. The title carries it, as everywhere else.
 func (m Model) GetIcon() string { return "" }
 
-// GetHeaderInfo says which repository and branch this is and how many rows the level on screen
-// holds, the filter included. The entries are always there, with a dash until the first read
-// answers: a header that moves is unreadable.
+// GetHeaderInfo says which repository and branch this is, the upstream it tracks and how far it
+// is from it (`⇡n ⇣m`), and how many rows the level on screen holds, the filter included. The
+// entries are always there, with a dash until the first read answers: a header that moves is
+// unreadable.
 func (m Model) GetHeaderInfo(_ string) []shortcut.HeaderInfo {
+	t := m.tracking()
+	count := m.countLabel()
+	keys := []string{"Repository", "Branch", "Upstream", "Tracking", count}
 	return []shortcut.HeaderInfo{
 		{Key: "Repository", Value: theme.TruncateWidth(m.name, maxNameCells), Style: theme.HeaderValueStyle},
-		{Key: "Branch", Value: m.branchLabel(), Style: theme.HeaderValueStyle},
-		{Key: m.countLabel(), Value: strconv.Itoa(m.visibleRows()), Style: theme.HeaderValueStyle},
+		m.branchInfo(keys),
+		{Key: "Upstream", Value: t.upstreamLabel(), Style: theme.HeaderValueStyle},
+		{Key: "Tracking", Value: t.countsLabel(), Style: theme.HeaderValueStyle},
+		{Key: count, Value: strconv.Itoa(m.visibleRows()), Style: theme.HeaderValueStyle},
 	}
 }
 

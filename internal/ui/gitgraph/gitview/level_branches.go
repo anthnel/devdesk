@@ -110,16 +110,10 @@ func refsNote(l gitread.RefList) string {
 	return "and " + strconv.Itoa(hidden) + " more references not shown"
 }
 
-// currentUpstream is the upstream of the checked out branch, "" when there is none or the
-// references were not read.
+// currentUpstream is the upstream of the checked out branch, "" when there is none, and whether
+// it is known: the references say it, and the status header when the list of references does not
+// hold the branch.
 func (m Model) currentUpstream() (upstream string, known bool) {
-	if !m.refsRead {
-		return "", false
-	}
-	for _, r := range m.refs.Branches {
-		if r.Current {
-			return r.Upstream, true
-		}
-	}
-	return "", true
+	t := m.tracking()
+	return t.Upstream, t.Known
 }
