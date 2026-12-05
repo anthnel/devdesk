@@ -1,0 +1,187 @@
+// Package gitexec is the one place DevDesk starts git. A command is a Spec: a repository,
+// a profile that says what the command may do, and an argv built from separate parts, so
+// no value that came from a repository (a branch, a tag, a file name) can become an
+// option, and no setting of the repository (a hook, a filter, a program named in its
+// configuration) can run a program of its choosing. The profiles are Read, WriteLocal,
+// Network and Commit; docs/architecture/git-graph.md lists what each switches off and
+// what it leaves.
+//
+// The package is a leaf: it imports nothing of DevDesk but the log redaction.
+package gitexec
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"strings"
+	"time"
+
+	"github.com/anthnel/devdesk/internal/logredact"
+)
+
+// Run starts the command a Spec describes, waits for it and returns what it wrote. The
+// whole of Run (the checks of the repository included) is bounded by the Spec's timeout
+// and by ctx. An error before the command started wraps ErrInvalidSpec or
+// ErrWrongRepository; a command that ran and failed is an *ExitError, with the Result.
+func Run(ctx context.Context, s Spec) (Result, error) {
+	started := time.Now()
+	res, err := run(ctx, s)
+	res.Elapsed = time.Since(started)
+	return res, err
+}
+
+func run(ctx context.Context, s Spec) (Result, error) {
+	if err := s.validate(); err != nil {
+		return Result{}, err
+	}
+	timeout := s.Timeout
+	if timeout == 0 {
+		timeout = DefaultTimeout(s.Profile)
+	}
+	if timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
+	maxOut := s.MaxOut
+	if maxOut == 0 {
+		maxOut = DefaultMaxOut
+	}
+
+	hooks, err := emptyHooksDir()
+	if err != nil {
+		return Result{}, err
+	}
+	base := os.Environ()
+	// The checks of the repository and the reading of its configuration run under the Read
+	// profile's switches without the filter drivers (they are not known yet): they start
+	// no program of the repository, since `rev-parse` and `config` run none.
+	bootstrap := environment(base, Read, mustProfileConfig(Read, hooks, nil), "")
+	if err := verifyRepo(ctx, s.Repo, bootstrap); err != nil {
+		return Result{}, deadline(ctx, err)
+	}
+	var entries []configEntry
+	if needsListing(s.Profile) {
+		if entries, err = readConfig(ctx, s.Repo, bootstrap); err != nil {
+			return Result{}, deadline(ctx, err)
+		}
+	}
+	cfg, ssh := profileConfig(s.Profile, hooks, entries)
+	env := environment(base, s.Profile, cfg, ssh)
+
+	stdout, stderr, code, err := execute(ctx, s.Repo, env, s.Stdin, maxOut, buildArgv(s)...)
+	res := Result{Stdout: stdout, Stderr: maskStderr(stderr, s.Revs), ExitCode: code}
+	switch {
+	case errors.Is(err, ErrOutputTooLarge):
+		return res, err
+	case ctx.Err() != nil:
+		return res, deadline(ctx, ctx.Err())
+	case err != nil:
+		sub, _ := cleanSub(s.Sub)
+		return res, &ExitError{Sub: sub, Code: code, Detail: lastLine(res.Stderr)}
+	}
+	return res, nil
+}
+
+// mustProfileConfig is profileConfig for a caller that has no listing and wants no ssh
+// command: the settings alone.
+func mustProfileConfig(p Profile, hooks string, entries []configEntry) []kv {
+	cfg, _ := profileConfig(p, hooks, entries)
+	return cfg
+}
+
+// deadline names the timeout of Run's own context ErrTimeout and leaves a cancellation of
+// the caller's context as it is.
+func deadline(ctx context.Context, err error) error {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return ErrTimeout
+	}
+	return err
+}
+
+// readConfig lists the configuration git applies to the repository, scope by scope.
+func readConfig(ctx context.Context, repo string, env []string) ([]configEntry, error) {
+	out, _, _, err := execute(ctx, repo, env, nil, 4<<20, "config", "--list", "--show-scope", "-z")
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, errors.New("gitexec: cannot read the configuration of the repository")
+	}
+	return parseConfigList(out)
+}
+
+// execute starts git with the arguments and returns its output. A command that exits
+// with a failure returns its code and a non-nil error; one that wrote more than maxOut is
+// stopped and returns ErrOutputTooLarge.
+func execute(ctx context.Context, dir string, env []string, stdin io.Reader, maxOut int64, args ...string) (stdout, stderr string, code int, err error) {
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	cmd := exec.CommandContext(runCtx, "git", args...)
+	cmd.Dir = dir
+	cmd.Env = env
+	cmd.Stdin = stdin
+	cmd.WaitDelay = waitDelay
+	out := &capWriter{max: maxOut, stop: cancel}
+	errw := &capWriter{max: maxStderr, truncate: true}
+	cmd.Stdout, cmd.Stderr = out, errw
+	err = cmd.Run()
+	stdout, stderr = out.buf.String(), errw.buf.String()
+	if out.exceeded {
+		return stdout, stderr, -1, ErrOutputTooLarge
+	}
+	if err != nil {
+		code = -1
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			code = ee.ExitCode()
+		}
+	}
+	return stdout, stderr, code, err
+}
+
+// capWriter keeps at most max bytes. Past it, a writer that truncates drops the rest and
+// reports success; the other stops the command, since a command that talks past its
+// allowance is not worth waiting for.
+type capWriter struct {
+	buf      bytes.Buffer
+	max      int64
+	truncate bool
+	stop     context.CancelFunc
+	exceeded bool
+}
+
+func (w *capWriter) Write(p []byte) (int, error) {
+	room := w.max - int64(w.buf.Len())
+	if int64(len(p)) <= room {
+		return w.buf.Write(p)
+	}
+	if w.truncate {
+		if room > 0 {
+			w.buf.Write(p[:room])
+		}
+		return len(p), nil
+	}
+	if room > 0 {
+		w.buf.Write(p[:room])
+	}
+	w.exceeded = true
+	if w.stop != nil {
+		w.stop()
+	}
+	return 0, ErrOutputTooLarge
+}
+
+// lastLine is the last non-empty line of git's standard error, fit to show.
+func lastLine(stderr string) string {
+	lines := strings.Split(strings.ReplaceAll(stderr, "\r", "\n"), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if l := strings.TrimSpace(lines[i]); l != "" {
+			return logredact.Line(l)
+		}
+	}
+	return ""
+}

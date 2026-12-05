@@ -85,8 +85,47 @@ from `2020-01-01T00:00:00Z`; two builds of the same factory have the same histor
 
 `SetConfig`, `AddConfig`, `UnsetConfig`, `Config` (the repository's own file only) and `WriteHook`
 (the default hooks directory, the common one for a worktree) write what a hostile repository would
-carry. They run nothing. The scripts that write a sentinel file, one per execution vector, are
-the next part's.
+carry. They run nothing. `TryWith(env, args...)` and `EnvWithout(names...)` run raw git with the
+harness's environment changed, for a trap that needs one of its variables absent.
+
+### Sentinel traps
+
+A trap is a vector armed on a repository with a witness script behind it (DEVDESK-898). The
+`Sentinel` is an executable that appends a line to a marker file each time it is started and does
+nothing else (it succeeds and prints nothing, so no command fails for its sake). `SentinelExists(t)`
+and `NoSentinel(t)` assert on the marker without the test knowing a path; `Calls()` says what ran
+(the script's name, so a hook names itself, and its arguments), `Reset()` forgets it.
+
+`repo.Arm(vector, options...)` writes the configuration, hook or files that make git start the
+sentinel, and runs nothing of it; `trap.Fire()` runs the raw git command that starts it (isolation
+only, no executor). The pair is how a test proves a defence: arm two identical repositories, fire the
+raw command of the row on the first (the positive control, without which a silent sentinel could mean
+a dead trap or a command that never reaches the vector), run the code under test on the second. The
+suite checks every vector against `Fire` (`TestEveryTrapIsArmedAndFiresOnRawGit`) and that arming
+alone runs nothing.
+
+| Vector | Armed as | Raw trigger |
+|---|---|---|
+| `core.fsmonitor` | the key, the script | `status` |
+| `core.hooksPath` | the key, a directory with a `post-checkout` | `switch --create` |
+| `diff.external`, `diff.<driver>.command`, `diff.<driver>.textconv` | the key, a committed `.gitattributes` for the last two, a committed and an uncommitted change of `README.md` | `diff` |
+| `filter.<x>.clean`, `.smudge`, `.process` | the key, a committed `.gitattributes` | `status`, `archive HEAD`, `status` |
+| `gpg.program`, `gpg.ssh.program` | the key (SSH: `gpg.format`, an empty `allowedSignersFile`), a commit object with a signature header the harness wrote | `log -1 --show-signature` |
+| `credential.helper`, `core.askPass` | the key | `credential fill` (askpass: without `GIT_ASKPASS`, which the harness empties) |
+| `core.pager` | the key | `--paginate log -1` on a pseudo-terminal, without `GIT_PAGER`: Linux only |
+| `core.sshCommand`, `core.gitProxy` | the key | `ls-remote` of an `ssh://` or `git://` URL that does not exist |
+| `protocol.ext` | `protocol.ext.allow=always` | `ls-remote "ext::<script> %S"` |
+| `remote.<r>.uploadpack`, `remote.<r>.receivepack` | the key, a bare repository as the remote | `ls-remote`, `push` |
+| `core.alternateRefsCommand` | the key, an `objects/info/alternates` file, a clone as the source | `fetch <the clone> main` |
+| hooks `pre-commit`, `post-checkout`, `post-merge`, `pre-push`, `reference-transaction`, `post-index-change` | `WriteHook` with the sentinel's text | `add` and `commit`, `switch --create`, `merge --ff-only`, `push`, `update-ref`, `status` |
+
+`ViaInclude()` and `ViaIncludeIf()` write the configuration keys into a file the repository
+includes (`include.path`, or an `includeIf "gitdir:"`) instead of `.git/config`, so a test can show
+that a defence does not care where a key was written. A script path with a space, a quote or another
+character a shell reads differently skips the test with the reason (the paths go into settings a
+shell reads). On Windows no trap is armed: the scripts are POSIX shell, and how each vector starts
+them through the shell of Git for Windows is not measured, so every test of a trap skips with that
+reason (`windowsReason`), never silently; the vector is not dropped from `Vectors()`.
 
 ### The registry the execution guard reads
 
@@ -109,7 +148,13 @@ of allowed roots, or `gitrepo` calls a test-only setter of the executor from its
 ### Limits
 
 - Run on Linux only so far: the Windows build is checked by `GOOS=windows go vet`, never
-  executed. The hook and marker tests skip on Windows.
+  executed. The hook and marker tests skip on Windows, and so does every sentinel trap.
+- The traps were observed on git 2.47 only. The oldest git the harness accepts (2.32) was not
+  available to run them; a vector that starts differently there shows as a failure of
+  `TestEveryTrapIsArmedAndFiresOnRawGit` on that git, which is the point of the control.
+- The pager trap needs a pseudo-terminal (git pages only on one) and the helper is Linux only
+  (`pty_linux.go`), so it is skipped on macOS with the reason. A `Run` has no terminal, so the
+  executor's `GIT_PAGER=cat` cannot be shown by a sentinel, only by its environment.
 - The harness starts git itself (`exec.CommandContext("git", ...)`), so the static guard of the
   single git executor must list `internal/testutil/gitrepo` among its exceptions.
 - `Allowed` hands the path to the file system as written, without cleaning it first, so a `..`
@@ -422,3 +467,139 @@ The graph cell of the `datatable` benchmarks is a stand-in drawn with box
 characters from `gitgraph.Row`, because the renderer is not written yet:
 re-measure when it lands. The results, the conditions and the comparison with
 the budget are in `docs/measurements/2026-12-05-git-graph-layout.md`.
+
+## Executor
+
+`internal/gitexec` is the one place DevDesk starts git (DEVDESK-897, D212). It is a leaf: its only
+import of DevDesk is `internal/logredact`. It is not used by anything yet: the migration of
+`internal/git`, the guards that make it the only way, the process control and the audit of the local
+configuration are later stories, and this section says what it does today.
+
+```go
+res, err := gitexec.Run(ctx, gitexec.Spec{
+    Repo: root, Profile: gitexec.Read, Sub: "log",
+    Opts: []string{"--format=%H", "-n500"}, Revs: []string{"refs/heads/main"}, Paths: []string{"src"},
+})
+```
+
+### The command
+
+The argv is built from the parts of the `Spec`, never from a string: `git <Sub> <forced options>
+<Opts> --end-of-options <Revs> -- <Paths>`, each delimiter only when something follows it. A value that
+came from a repository (a branch, a tag, a file name) goes in `Revs` or `Paths` and is never an option
+(`TestHostileRevisionsAndPathsAreLiteral`: `--output=/tmp/x`, `-p`, `:(top)x`, `*`, `:/`, `-` and
+`--help` create nothing and act literally, on twenty subcommands); `GIT_LITERAL_PATHSPECS=1` makes a
+path a file name. `rev-parse` prints `--end-of-options` back unless `--verify` is among the options.
+
+- `Sub` is one or more lowercase words (`stash push`), and must be on the closed list of its profile
+  (`allowedSubs`): a subcommand is added by the story that needs it, with the profile it belongs to,
+  which is when its vectors get looked at. Nothing there starts a configured tool (`difftool`,
+  `mergetool`, `submodule foreach`, `bisect run`, `rebase --exec`, `credential`, `help`).
+- `Opts` each start with `-` and carry their value glued (`--format=%H`, `--create=name`), so none
+  can be the value of the previous. `--`, `--end-of-options` and a lone `-` are refused, and so are
+  `--upload-pack`, `--receive-pack`, `--exec`, `--remote`, `--output`, `--ext-diff`, `--textconv`,
+  `--open-files-in-pager` and `--paginate`: they run a program, reach a remote from a local command or
+  write a file.
+- `diff`, `show`, `log` and `stash list` get `--no-ext-diff --no-textconv`; `fetch` and `ls-remote` get
+  `--upload-pack=git-upload-pack`, `push` gets `--receive-pack=git-receive-pack`. These are options
+  because git keeps the first `remote.<name>.uploadpack`, `receivepack` and `core.gitProxy` it reads,
+  so a value from the command line cannot replace the one in `.git/config`.
+- An invalid `Spec` is `ErrInvalidSpec` before anything is touched, and its message never quotes a
+  value of a repository.
+
+`Repo` must be absolute and the top of a work tree, or the git directory of a bare repository: `Run`
+starts with `rev-parse --is-bare-repository --absolute-git-dir --show-toplevel` and compares the answer
+with `Repo` by file identity (links, `..` and case do not matter). A subdirectory, a neighbour, the
+`.git` directory itself, or a directory a gitfile or `core.worktree` redirects is `ErrWrongRepository`.
+
+### Environment
+
+The environment is built from the process's, minus every `GIT_*` variable (`GIT_DIR`,
+`GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`, `GIT_CONFIG*`, `GIT_EXEC_PATH`,
+`GIT_EXTERNAL_DIFF`, `GIT_SSH`, `GIT_TRACE*`...), `GCM_INTERACTIVE`, `GPG_TTY`, `SSH_ASKPASS` and
+`LC_ALL`, then these are set: `LC_ALL=C`, `GIT_LITERAL_PATHSPECS=1`, `GIT_TERMINAL_PROMPT=0`,
+`GCM_INTERACTIVE=never`, `GIT_ASKPASS=` (empty: it beats `core.askPass`), `SSH_ASKPASS=`,
+`GIT_EDITOR=false`, `GIT_SEQUENCE_EDITOR=false`, `GIT_PAGER=cat` (it beats `core.pager` and
+`pager.<cmd>`), `GIT_ALLOW_PROTOCOL=file:git:http:https:ssh` (it beats `protocol.<name>.allow`, so
+`ext::` is out), `GIT_PROXY_COMMAND=` (it beats `core.gitProxy`) and `GIT_SSH_COMMAND` (below). `Read`
+adds `GIT_OPTIONAL_LOCKS=0`; every profile but `Network` adds `GIT_NO_LAZY_FETCH=1` (git 2.44 and
+later: a partial clone does not fetch the missing object of a local command). The agents
+(`SSH_AUTH_SOCK`), the home variables, `PATH` and the proxy variables stay: they are the user's.
+
+The settings of the profile are `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_n` and `GIT_CONFIG_VALUE_n`, which
+git reads after every file, so they beat `.git/config`, a file it includes and the global file, and
+which the processes git starts (hooks, submodules) inherit: `TestTheSettingsReachTheProcessesGitStarts`
+arms a submodule's `core.fsmonitor` and shows a status of the superproject does not start it.
+
+### Profiles
+
+| | `Read` | `WriteLocal` | `Network` | `Commit` |
+|---|---|---|---|---|
+| Subcommands | `rev-parse rev-list log show diff for-each-ref status "stash list" "worktree list" ls-files ls-tree cat-file merge-base symbolic-ref show-ref describe check-ref-format check-attr archive config remote` | `switch branch add restore rm merge update-ref tag "stash push\|apply\|pop\|drop" symbolic-ref` | `fetch push ls-remote` | `commit` |
+| Default timeout | 30 s | 1 min | 5 min | none (the context) |
+| Index lock | not taken (`GIT_OPTIONAL_LOCKS=0`) | taken | taken | taken |
+| Hooks | `core.hooksPath` is an empty directory the executor made (never the null device, which is `NUL` on Windows) | same | same | **the repository's run** |
+| Every profile | `core.fsmonitor=false`, `core.alternateRefsCommand=` (empty), `log.showSignature=false`, `merge.verifySignatures=false`, `gc.auto=0`, `maintenance.auto=false`, the submodule recursion off (`submodule.recurse`, `fetch.recurseSubmodules`, `push.recurseSubmodules`, `diff.submodule=short`, `status.submoduleSummary=false`), `credential.helper=` (empty: clears the helpers of every file, the repository's URL-scoped ones too) |||
+| Filter drivers | every driver the configuration defines, in any file, has `clean`, `smudge` and `process` emptied and `required=false` (git-lfs's too: a read shows what git sees without it) | untouched | untouched | untouched |
+| Credentials | none | none | the helpers of the **system and global** files are put back after the empty value, in order, URL-scoped ones included | none |
+| ssh | `ssh -o BatchMode=yes` | same | the user's own command (`GIT_SSH_COMMAND` of the process, else `core.sshCommand` of the global or system file) with `-o BatchMode=yes` added; the repository's is never used | same as `Read` |
+| Transport | | | `http.lowSpeedLimit=1000`, `http.lowSpeedTime=60`, the program options above | |
+
+The filter listing and the helper reinjection read `git config --list --show-scope -z`, one more
+process, for `Read` and `Network` only. A driver defined between that read and the command is not seen.
+
+### What is covered, what is not
+
+`TestProfilesNeutraliseTheVectorsTheyMean` is the matrix: each row arms two identical repositories,
+fires the raw command of the row on the first and requires the sentinel, then runs the same `Spec`
+through `Run` on the second and requires it silent (or, for the commit's hooks, requires it to run). It
+covers, per profile: `core.fsmonitor` (also through an included file and an `includeIf`), the
+`post-index-change` hook of a status, `diff.external`, `diff.<driver>.command` and `textconv` through
+`diff`, `show` and `log -p`, the three filter drivers through `status` and `archive`, `gpg.program`
+and `gpg.ssh.program` with a local `log.showSignature=true`, in `WriteLocal` `core.fsmonitor`,
+`core.hooksPath`, the `post-checkout`, `post-merge`, `reference-transaction` and `post-index-change`
+hooks, in `Network` `credential.helper`, `core.askPass`, `core.sshCommand`, `core.gitProxy`,
+`protocol.ext`, `remote.<r>.uploadpack` (`ls-remote` and `fetch`), `receivepack`, the `pre-push` hook
+and `core.alternateRefsCommand`, in `Commit` the `pre-commit` hook (which runs) and `core.fsmonitor`.
+Other tests cover the user's own helper and ssh command running while the repository's do not, a
+global filter driver skipped by a read and kept by a write, the inherited variables, the repository
+check, the limits and the masking of URLs.
+
+Not covered, and why:
+
+- **Signing in `Commit`.** `commit.gpgsign`, `gpg.program`, `gpg.ssh.program` and
+  `gpg.ssh.defaultKeyCommand` are not touched by this profile: a commit signed with the user's
+  program is what the user asked for, and a local program key is for the audit of the local
+  configuration to refuse. Nothing signs in the other profiles, and `Read` forces
+  `log.showSignature=false`, but `%G?` or `--show-signature` in the options of a caller would start
+  `gpg.program`.
+- **Local filter drivers in `WriteLocal`, `Network` and `Commit`.** Emptying a driver on a write would
+  store or check out the wrong content (a git-lfs pointer for a large file), so the drivers are left
+  to the audit, which refuses the local ones. A write in a repository with a local driver runs it today.
+- **`merge.<x>.driver`, `core.worktree`, `http.proxy`, `http.sslVerify`, `http.sslCAInfo`,
+  `gpg.ssh.defaultKeyCommand`**: the same reason; a value the user's own file may legitimately hold
+  cannot be overridden blind.
+- **A pager.** A command started by `Run` has no terminal, so git never pages and no sentinel can show
+  `GIT_PAGER=cat`; `TestEveryInheritedGitVariableIsDropped` and `TestTheFixedVariablesAreSet` check the
+  environment, and the pager trap's own control (a pseudo-terminal, Linux) shows the variable is what
+  stops a pager.
+- **A remote that is a local path.** The `upload-pack` of such a remote runs inside the other
+  repository with that repository's own configuration: git hands it no `GIT_CONFIG_COUNT`.
+- **`remote.<r>.vcs`, `url.<x>.insteadOf`** (the protocol allow list bounds where it can lead),
+  `core.sshCommand` set by an inherited `GIT_SSH` (dropped), `GIT_SSH_VARIANT`.
+- **git older than 2.44** has no `GIT_NO_LAZY_FETCH`: a partial clone may fetch during a local command.
+  Nothing older than 2.47 was run (the harness's minimum, 2.32, was not available).
+- **A configuration read between its listing and the command**, and a repository moved between the
+  check of `Repo` and the command: the windows are written down, not closed.
+- **Windows.** `GOOS=windows go vet` only. The traps are skipped there (above); the executor itself
+  builds, and what the shell of Git for Windows does with each vector is not measured.
+
+### Limits of a run
+
+`MaxOut` (16 MiB by default) stops the command that writes more, with `ErrOutputTooLarge`; the standard
+error keeps its first 64 KiB. `Timeout` (or the profile's default) bounds the whole `Run`, checks
+included, and ends in `ErrTimeout` (which is also `context.DeadlineExceeded`); a cancelled context
+returns its own error. `exec.CommandContext` ends `git` and not its children: a hook or an ssh a
+timeout leaves behind is the process-control story's, and `WaitDelay` (2 s) only stops a grandchild that
+keeps the pipes from holding `Run`. The standard error of a failure has the credentials of every URL
+masked (`logredact`), in `Result.Stderr` and in the `ExitError`.

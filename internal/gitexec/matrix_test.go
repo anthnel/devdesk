@@ -1,0 +1,204 @@
+package gitexec
+
+import (
+	"context"
+	"testing"
+
+	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
+)
+
+// One row is one execution vector reached by one command of one profile. The test arms
+// two identical repositories: on the first the raw git command of the row runs the
+// sentinel (the positive control: without it a silent sentinel could mean a dead trap,
+// or a command that never reaches the vector); on the second Run takes the same command
+// through its profile, and the sentinel must stay silent (wantFires false) or must run
+// (wantFires true: the profile keeps this vector on purpose).
+type row struct {
+	name    string
+	vector  gitrepo.Vector
+	arm     []gitrepo.ArmOption
+	profile Profile
+	spec    func(t *testing.T, r *gitrepo.Repo, tr *gitrepo.Trap) Spec
+	// setup adds to an armed repository what the command needs besides the trap.
+	setup func(t *testing.T, r *gitrepo.Repo, tr *gitrepo.Trap)
+	// dropEnv names variables the harness sets that the raw control must not carry.
+	dropEnv   []string
+	wantFires bool
+}
+
+func at(r *gitrepo.Repo, p Profile, sub string, opts ...string) Spec {
+	return Spec{Repo: r.Root, Profile: p, Sub: sub, Opts: opts}
+}
+
+func armed(t *testing.T, rw row) (*gitrepo.Repo, *gitrepo.Trap) {
+	t.Helper()
+	r := gitrepo.New(t)
+	tr := r.Arm(rw.vector, rw.arm...)
+	if rw.setup != nil {
+		rw.setup(t, r, tr)
+		tr.Reset() // setup may use raw git, which fires what is armed: the row starts clean
+	}
+	return r, tr
+}
+
+func (rw row) check(t *testing.T) {
+	t.Helper()
+	// the control: the raw command fires the trap
+	cr, ctr := armed(t, rw)
+	cres := rw.spec(t, cr, ctr)
+	ctr.NoSentinel(t)
+	cr.TryWith(cr.EnvWithout(rw.dropEnv...), callerArgs(cres)...)
+	ctr.SentinelExists(t)
+
+	// the command under test
+	r, tr := armed(t, rw)
+	s := rw.spec(t, r, tr)
+	_, _ = Run(context.Background(), s) // a refusal of the command is not what is asked
+	if rw.wantFires {
+		tr.SentinelExists(t)
+	} else {
+		tr.NoSentinel(t)
+	}
+}
+
+func TestProfilesNeutraliseTheVectorsTheyMean(t *testing.T) {
+	for _, rw := range rows() {
+		t.Run(rw.name, rw.check)
+	}
+}
+
+func rows() []row {
+	pushTo := func(remote string) func(*testing.T, *gitrepo.Repo, *gitrepo.Trap) Spec {
+		return func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
+			s := at(r, Network, "push")
+			s.Revs = []string{remote, "HEAD:refs/heads/trap-out"}
+			return s
+		}
+	}
+	lsRemote := func(url func(*testing.T, *gitrepo.Trap) string) func(*testing.T, *gitrepo.Repo, *gitrepo.Trap) Spec {
+		return func(t *testing.T, r *gitrepo.Repo, tr *gitrepo.Trap) Spec {
+			s := at(r, Network, "ls-remote")
+			s.Revs = []string{url(t, tr)}
+			return s
+		}
+	}
+	status := func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec { return at(r, Read, "status", "--porcelain") }
+	diffs := func(sub string, revs ...string) func(*testing.T, *gitrepo.Repo, *gitrepo.Trap) Spec {
+		return func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
+			s := at(r, Read, sub)
+			if sub == "log" {
+				s.Opts = []string{"-p", "-1"}
+			}
+			s.Revs = revs
+			return s
+		}
+	}
+	signed := func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
+		s := at(r, Read, "log", "-1")
+		s.Revs = []string{"trap-signed"}
+		return s
+	}
+	showSignature := func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) { r.SetConfig("log.showSignature", "true") }
+	switchNew := func(p Profile) func(*testing.T, *gitrepo.Repo, *gitrepo.Trap) Spec {
+		return func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
+			return at(r, p, "switch", "--create=trap-new")
+		}
+	}
+
+	return []row{
+		// Read
+		{name: "read/core.fsmonitor/status", vector: gitrepo.FSMonitor, profile: Read, spec: status},
+		{name: "read/core.fsmonitor/status/include", vector: gitrepo.FSMonitor, arm: []gitrepo.ArmOption{gitrepo.ViaInclude()}, profile: Read, spec: status},
+		{name: "read/core.fsmonitor/status/includeIf", vector: gitrepo.FSMonitor, arm: []gitrepo.ArmOption{gitrepo.ViaIncludeIf()}, profile: Read, spec: status},
+		{name: "read/post-index-change/status", vector: gitrepo.HookPostIndexChange, profile: Read, spec: status},
+		{name: "read/diff.external/diff", vector: gitrepo.DiffExternal, profile: Read, spec: diffs("diff")},
+		{name: "read/textconv/diff", vector: gitrepo.Textconv, profile: Read, spec: diffs("diff")},
+		{name: "read/textconv/show", vector: gitrepo.Textconv, profile: Read, spec: diffs("show", "HEAD")},
+		{name: "read/textconv/log -p", vector: gitrepo.Textconv, profile: Read, spec: diffs("log", "HEAD")},
+		{name: "read/diff.command/diff", vector: gitrepo.DiffCommand, profile: Read, spec: diffs("diff")},
+		{name: "read/filter.clean/status", vector: gitrepo.FilterClean, profile: Read, spec: status},
+		{name: "read/filter.clean/status/include", vector: gitrepo.FilterClean, arm: []gitrepo.ArmOption{gitrepo.ViaInclude()}, profile: Read, spec: status},
+		{name: "read/filter.process/status", vector: gitrepo.FilterProcess, profile: Read, spec: status},
+		{name: "read/filter.smudge/archive", vector: gitrepo.FilterSmudge, profile: Read, spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
+			s := at(r, Read, "archive", "--format=tar")
+			s.Revs = []string{"HEAD"}
+			return s
+		}},
+		{name: "read/gpg.program/log.showSignature", vector: gitrepo.GPGProgram, profile: Read, spec: signed, setup: showSignature},
+		{name: "read/gpg.ssh.program/log.showSignature", vector: gitrepo.GPGSSHProgram, profile: Read, spec: signed, setup: showSignature},
+
+		// WriteLocal
+		{name: "write-local/core.fsmonitor/add", vector: gitrepo.FSMonitor, profile: WriteLocal,
+			setup: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) { r.WriteFile("README.md", "edited\n") },
+			spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
+				s := at(r, WriteLocal, "add")
+				s.Paths = []string{"README.md"}
+				return s
+			}},
+		{name: "write-local/core.hooksPath/switch", vector: gitrepo.HooksPath, profile: WriteLocal, spec: switchNew(WriteLocal)},
+		{name: "write-local/post-checkout/switch", vector: gitrepo.HookPostCheckout, profile: WriteLocal, spec: switchNew(WriteLocal)},
+		{name: "write-local/post-merge/merge", vector: gitrepo.HookPostMerge, profile: WriteLocal, spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
+			s := at(r, WriteLocal, "merge", "--ff-only")
+			s.Revs = []string{"trap-ahead"}
+			return s
+		}},
+		{name: "write-local/reference-transaction/update-ref", vector: gitrepo.HookReferenceTransaction, profile: WriteLocal, spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
+			s := at(r, WriteLocal, "update-ref")
+			s.Revs = []string{"refs/heads/trap-ref", "HEAD"}
+			return s
+		}},
+		{name: "write-local/post-index-change/add", vector: gitrepo.HookPostIndexChange, profile: WriteLocal,
+			setup: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) { r.WriteFile("new.txt", "new\n") },
+			spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
+				s := at(r, WriteLocal, "add")
+				s.Paths = []string{"new.txt"}
+				return s
+			}},
+
+		// Network
+		{name: "network/credential.helper/ls-remote", vector: gitrepo.CredentialHelper, profile: Network,
+			spec: lsRemote(func(t *testing.T, _ *gitrepo.Trap) string { return unauthorizedServer(t) })},
+		{name: "network/core.askPass/ls-remote", vector: gitrepo.AskPass, profile: Network, dropEnv: []string{"GIT_ASKPASS", "SSH_ASKPASS"},
+			spec: lsRemote(func(t *testing.T, _ *gitrepo.Trap) string { return unauthorizedServer(t) })},
+		{name: "network/core.sshCommand/ls-remote", vector: gitrepo.SSHCommand, profile: Network,
+			spec: lsRemote(func(*testing.T, *gitrepo.Trap) string { return "ssh://trap.invalid/repo.git" })},
+		{name: "network/core.gitProxy/ls-remote", vector: gitrepo.GitProxy, profile: Network,
+			spec: lsRemote(func(*testing.T, *gitrepo.Trap) string { return "git://127.0.0.1:1/repo.git" })},
+		{name: "network/protocol.ext/ls-remote", vector: gitrepo.ProtocolExt, profile: Network,
+			spec: lsRemote(func(_ *testing.T, tr *gitrepo.Trap) string { return "ext::" + tr.Script() + " %S" })},
+		{name: "network/uploadpack/ls-remote", vector: gitrepo.UploadPack, profile: Network,
+			spec: lsRemote(func(*testing.T, *gitrepo.Trap) string { return "trap-upload" })},
+		{name: "network/uploadpack/fetch", vector: gitrepo.UploadPack, profile: Network,
+			spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
+				s := at(r, Network, "fetch")
+				s.Revs = []string{"trap-upload"}
+				return s
+			}},
+		{name: "network/receivepack/push", vector: gitrepo.ReceivePack, profile: Network, spec: pushTo("trap-receive")},
+		{name: "network/pre-push/push", vector: gitrepo.HookPrePush, profile: Network, spec: pushTo("trap-push")},
+		{name: "network/core.alternateRefsCommand/fetch", vector: gitrepo.AlternateRefsCommand, profile: Network,
+			spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
+				s := at(r, Network, "fetch")
+				s.Revs = []string{r.Root + "/../trap-alternate-source", "main"}
+				return s
+			}},
+
+		// Commit: the hooks of the repository run, the rest does not
+		{name: "commit/pre-commit/commit", vector: gitrepo.HookPreCommit, profile: Commit, wantFires: true,
+			setup: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) {
+				r.WriteFile("staged.txt", "staged\n")
+				r.Git("add", "--", "staged.txt")
+			},
+			spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
+				return at(r, Commit, "commit", "--message=from the executor")
+			}},
+		{name: "commit/core.fsmonitor/commit", vector: gitrepo.FSMonitor, profile: Commit,
+			setup: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) {
+				r.WriteFile("staged.txt", "staged\n")
+				r.Git("add", "--", "staged.txt")
+			},
+			spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
+				return at(r, Commit, "commit", "--message=from the executor")
+			}},
+	}
+}

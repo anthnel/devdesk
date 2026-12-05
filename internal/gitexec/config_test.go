@@ -1,0 +1,214 @@
+package gitexec
+
+import (
+	"slices"
+	"strings"
+	"testing"
+)
+
+func lookup(cfg []kv, key string) (values []string) {
+	for _, c := range cfg {
+		if c.key == key {
+			values = append(values, c.value)
+		}
+	}
+	return values
+}
+
+func TestParseConfigListReadsScopesKeysAndValues(t *testing.T) {
+	out := "system\x00credential.helper\nsys\x00" +
+		"global\x00credential.https://h.example.helper\nglob\x00" +
+		"local\x00core.bare\nfalse\x00" +
+		"local\x00core.ignorecase\x00" + // a key with no value
+		"local\x00alias.x\nline one\nline two\x00"
+	got, err := parseConfigList(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []configEntry{
+		{"system", "credential.helper", "sys"},
+		{"global", "credential.https://h.example.helper", "glob"},
+		{"local", "core.bare", "false"},
+		{"local", "core.ignorecase", ""},
+		{"local", "alias.x", "line one\nline two"},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q\nwant %q", got, want)
+	}
+	if none, err := parseConfigList(""); err != nil || len(none) != 0 {
+		t.Errorf("an empty listing: %v %v", none, err)
+	}
+	if _, err := parseConfigList("local\x00core.bare\nfalse\x00local"); err == nil {
+		t.Error("a listing cut in the middle of a pair must be an error")
+	}
+}
+
+// What every profile switches off, key by key. The behaviour of each is in the matrix; this
+// is the list, so dropping one is a test failure of its own.
+func TestEveryProfileSwitchesOffTheCommonVectors(t *testing.T) {
+	common := map[string]string{
+		"core.fsmonitor":            "false",
+		"core.alternateRefsCommand": "",
+		"log.showSignature":         "false",
+		"merge.verifySignatures":    "false",
+		"gc.auto":                   "0",
+		"maintenance.auto":          "false",
+		"submodule.recurse":         "false",
+		"fetch.recurseSubmodules":   "no",
+		"push.recurseSubmodules":    "no",
+		"diff.submodule":            "short",
+		"status.submoduleSummary":   "false",
+	}
+	for p := Read; p <= Commit; p++ {
+		cfg, _ := profileConfig(p, "/hooks", nil)
+		for k, v := range common {
+			if got := lookup(cfg, k); !slices.Equal(got, []string{v}) {
+				t.Errorf("%s: %s = %q, want %q", p, k, got, v)
+			}
+		}
+		// the first credential.helper is the empty one that clears the lists of the files
+		if got := lookup(cfg, "credential.helper"); len(got) == 0 || got[0] != "" {
+			t.Errorf("%s: credential.helper = %q, must start with an empty value", p, got)
+		}
+	}
+}
+
+// Every profile but Commit points the hooks at the empty directory; a commit runs the
+// hooks of the repository, so it sets nothing.
+func TestOnlyCommitLeavesTheHooksAlone(t *testing.T) {
+	for p := Read; p <= Commit; p++ {
+		cfg, _ := profileConfig(p, "/hooks", nil)
+		got := lookup(cfg, "core.hooksPath")
+		if p == Commit {
+			if len(got) != 0 {
+				t.Errorf("commit sets core.hooksPath = %q", got)
+			}
+			continue
+		}
+		if !slices.Equal(got, []string{"/hooks"}) {
+			t.Errorf("%s: core.hooksPath = %q", p, got)
+		}
+	}
+}
+
+func TestOnlyNetworkHasTransportLimits(t *testing.T) {
+	for p := Read; p <= Commit; p++ {
+		cfg, _ := profileConfig(p, "/h", nil)
+		got := lookup(cfg, "http.lowSpeedLimit")
+		if (p == Network) != (len(got) == 1 && got[0] == "1000") {
+			t.Errorf("%s: http.lowSpeedLimit = %q", p, got)
+		}
+	}
+}
+
+// The credential helpers of the user's own files are put back after the empty value, in
+// order, with the ones the repository defines left out; and only for the Network profile.
+func TestNetworkPutsBackTheHelpersOfTheUsersFilesOnly(t *testing.T) {
+	entries := []configEntry{
+		{"system", "credential.helper", "sys"},
+		{"global", "credential.helper", "glob-a"},
+		{"global", "credential.https://git.example.helper", "glob-url"},
+		{"global", "credential.helper", ""}, // the user's own reset stays in order
+		{"global", "credential.helper", "glob-b"},
+		{"local", "credential.helper", "evil-local"},
+		{"worktree", "credential.https://git.example.helper", "evil-worktree"},
+		{"local", "credential.username", "x"},
+		{"global", "credential.useHttpPath", "true"},
+	}
+	cfg, _ := profileConfig(Network, "/h", entries)
+	var helpers []kv
+	for _, c := range cfg {
+		if isHelperKey(c.key) {
+			helpers = append(helpers, c)
+		}
+	}
+	want := []kv{
+		{"credential.helper", ""},
+		{"credential.helper", "sys"},
+		{"credential.helper", "glob-a"},
+		{"credential.https://git.example.helper", "glob-url"},
+		{"credential.helper", ""},
+		{"credential.helper", "glob-b"},
+	}
+	if !slices.Equal(helpers, want) {
+		t.Errorf("helpers = %q\nwant      %q", helpers, want)
+	}
+	for _, p := range []Profile{Read, WriteLocal, Commit} {
+		cfg, _ := profileConfig(p, "/h", entries)
+		if got := lookup(cfg, "credential.helper"); !slices.Equal(got, []string{""}) {
+			t.Errorf("%s: credential.helper = %q: only Network gets the user's helpers back", p, got)
+		}
+	}
+}
+
+func TestNetworkTakesTheSSHCommandOfTheUsersFilesOnly(t *testing.T) {
+	entries := []configEntry{
+		{"system", "core.sshcommand", "ssh -o A"},
+		{"global", "core.sshcommand", "ssh -i global"},
+		{"local", "core.sshcommand", "/evil"},
+	}
+	if _, got := profileConfig(Network, "/h", entries); got != "ssh -i global" {
+		t.Errorf("ssh command = %q", got)
+	}
+	if _, got := profileConfig(Network, "/h", entries[2:]); got != "" {
+		t.Errorf("a repository's ssh command was taken: %q", got)
+	}
+	if _, got := profileConfig(Read, "/h", entries); got != "" {
+		t.Errorf("a read has no transport: %q", got)
+	}
+}
+
+func TestFilterDriverIsTheMiddleOfTheKey(t *testing.T) {
+	tests := map[string]struct {
+		driver string
+		ok     bool
+	}{
+		"filter.lfs.clean":       {"lfs", true},
+		"filter.lfs.process":     {"lfs", true},
+		"filter.a.b.c.smudge":    {"a.b.c", true},
+		"filter.x.required":      {"x", true},
+		"filter.clean":           {"", false},
+		"filter.":                {"", false},
+		"filter..clean":          {"", false},
+		"filters.lfs.clean":      {"", false},
+		"diff.lfs.textconv":      {"", false},
+		"remote.filter.x.smudge": {"", false},
+	}
+	for key, want := range tests {
+		d, ok := filterDriver(key)
+		if d != want.driver || ok != want.ok {
+			t.Errorf("filterDriver(%q) = %q, %v; want %q, %v", key, d, ok, want.driver, want.ok)
+		}
+	}
+}
+
+// Every driver the configuration defines, in any scope and whatever variable defined it,
+// gets its three programs emptied and required switched off; only Read does that.
+func TestReadEmptiesEveryFilterDriver(t *testing.T) {
+	entries := []configEntry{
+		{"global", "filter.lfs.clean", "git-lfs clean -- %f"},
+		{"global", "filter.lfs.required", "true"},
+		{"local", "filter.evil.process", "/evil"},
+		{"local", "filter.a.b.smudge", "/evil"},
+		{"local", "filter.only-required.required", "true"},
+	}
+	cfg, _ := profileConfig(Read, "/h", entries)
+	for _, d := range []string{"lfs", "evil", "a.b", "only-required"} {
+		for _, v := range []string{"clean", "smudge", "process"} {
+			if got := lookup(cfg, "filter."+d+"."+v); !slices.Equal(got, []string{""}) {
+				t.Errorf("filter.%s.%s = %q", d, v, got)
+			}
+		}
+		if got := lookup(cfg, "filter."+d+".required"); !slices.Equal(got, []string{"false"}) {
+			t.Errorf("filter.%s.required = %q", d, got)
+		}
+	}
+	for _, p := range []Profile{WriteLocal, Network, Commit} {
+		cfg, _ := profileConfig(p, "/h", entries)
+		for _, c := range cfg {
+			if strings.HasPrefix(c.key, "filter.") {
+				t.Errorf("%s sets %s: a write keeps the drivers of the user's files (git-lfs), the audit refuses the repository's", p, c.key)
+			}
+		}
+	}
+}
