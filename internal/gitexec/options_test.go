@@ -101,14 +101,14 @@ func TestAValueIsWrittenGlued(t *testing.T) {
 					continue
 				}
 				for _, bare := range [][]string{{name}} {
-					s := Spec{Repo: "/does/not/exist", Profile: p, Sub: sub, Opts: bare}
+					s := Spec{Repo: absentRepo, Profile: p, Sub: sub, Opts: bare}
 					err := s.validate()
 					if spec.kind == optValued && !errors.Is(err, ErrInvalidSpec) {
 						t.Errorf("%s %s: the bare %s was accepted, it takes a value: %v", p, sub, name, err)
 					}
 				}
 				if spec.kind == optFlag {
-					s := Spec{Repo: "/does/not/exist", Profile: p, Sub: sub, Opts: []string{name + "=x"}}
+					s := Spec{Repo: absentRepo, Profile: p, Sub: sub, Opts: []string{name + "=x"}}
 					if err := s.validate(); !errors.Is(err, ErrInvalidSpec) {
 						t.Errorf("%s %s: %s=x was accepted, it takes no value: %v", p, sub, name, err)
 					}

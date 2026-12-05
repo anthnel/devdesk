@@ -53,8 +53,13 @@ import (
 // for the pipes after the kill, it signals nothing), reading cmd.Cancel, cancel functions of a
 // context (cancel()), a _test.go file, and any file outside killScopes.
 //
-// killScopes starts with internal/kind (its runner is internal/kind/runner.go, guard G2). OC-76a
-// will add internal/docker with its runner as a named exception once it streams stderr. A Required
+// killScopes holds internal/kind (its runner is internal/kind/runner.go, guard G2) and, since GX-3
+// (DEVDESK-901), internal/gitexec, whose git commands run in a process group of their own with no
+// terminal (Setsid), stopped as a group on Unix (confine and signalGroup of process_unix.go) and through
+// the same job object on Windows (startInJob and closeJob of process_windows.go, one more home of it:
+// jobHomes). The decision was to extend this guard rather than write another: one vocabulary of what
+// signals a process, one list of the places that may, and a third home has to be added here, where the
+// others are. OC-76a will add internal/docker with its runner as a named exception once it streams stderr. A Required
 // scope must exist, hold at least one non-test .go file and at least one exec.CommandContext
 // call: a scope that reads nothing would pass for the wrong reason.
 //
@@ -75,6 +80,7 @@ type killScope struct {
 
 var killScopes = []killScope{
 	{Dir: "internal/kind", Required: true},
+	{Dir: "internal/gitexec", Required: true},
 }
 
 // killException is a function inside a scope that may signal or cancel by hand, and why. Same
@@ -88,8 +94,18 @@ type killException struct {
 	Reason string
 }
 
-// jobFile is the one file that may spell the job object, and the two functions of it that may.
-const jobFile = "internal/kind/runner_windows.go"
+// jobFile is the file of the Windows job object of the cluster tool, and gitJobFile and gitSignalFile
+// the two files of internal/gitexec (GX-3, DEVDESK-901): the same job object for the git commands, and
+// the Unix process group. Each home names its functions; nothing else spells them.
+const (
+	jobFile       = "internal/kind/runner_windows.go"
+	gitJobFile    = "internal/gitexec/process_windows.go"
+	gitSignalFile = "internal/gitexec/process_unix.go"
+)
+
+// jobHomes are the files that may create and terminate a job object, each with exactly one terminating
+// site (TerminateJobObject in closeJob). A third home is a decision, so the list is closed.
+var jobHomes = []string{jobFile, gitJobFile}
 
 var killExceptions = []killException{
 	{
@@ -103,6 +119,30 @@ var killExceptions = []killException{
 		File: jobFile, Func: "closeJob", Sites: 1,
 		Reason: "the one place that terminates the job object (TerminateJobObject) before it closes the handle: it is how " +
 			"the cancellation of a creation reaches the descendants of the tool; Process.Kill and Cancel stay forbidden",
+	},
+	{
+		File: gitJobFile, Func: "startInJob", Sites: 8,
+		Reason: "the same job object for a git command (GX-3, DEVDESK-901): git starts hooks, ssh and credential helpers, and under " +
+			"Windows exec.CommandContext ends git alone. The command starts suspended (CREATE_SUSPENDED and CREATE_NO_WINDOW in " +
+			"SysProcAttr), is placed in a job that kills on close, and its one thread is resumed; a failure ends the process " +
+			"through the context of the command, never by hand",
+	},
+	{
+		File: gitJobFile, Func: "closeJob", Sites: 1,
+		Reason: "the one place of the package that terminates the job object (TerminateJobObject) before it closes the handle: the end " +
+			"of a context, and the end of a command, reach the descendants of git through it",
+	},
+	{
+		File: gitSignalFile, Func: "confine", Sites: 2,
+		Reason: "Unix counterpart of the job object (GX-3, DEVDESK-901): puts git in a session of its own (SysProcAttr.Setsid: a " +
+			"process group that is the command's own, and no controlling terminal) and replaces the cancellation of " +
+			"exec.CommandContext, which would signal git alone, by one that ends the whole group (Cancel -> terminateGroup)",
+	},
+	{
+		File: gitSignalFile, Func: "signalGroup", Sites: 1,
+		Reason: "the one place of the package that signals (syscall.Kill with a negative pid: the group of a command it started): " +
+			"SIGTERM so git removes its lock files, signal 0 to see the group empty, SIGKILL after the grace. It refuses pid 1 and " +
+			"below, DevDesk and its own group, and panics with DEVDESK-GG in a test binary",
 	},
 }
 
@@ -399,6 +439,27 @@ func run(cmd *exec.Cmd) { cmd.Cancel = func() error { return nil } }
 import "os/exec"
 func run() { _ = exec.Command("kind", "version") }
 `,
+		// GX-3: internal/gitexec is a scope too, and its one signalling function is named
+		"internal/gitexec/cancel.go": `package gitexec
+import "os/exec"
+func stop(cmd *exec.Cmd) { _ = cmd.Process.Kill() }
+`,
+		"internal/gitexec/second.go": `package gitexec
+import "syscall"
+func more(pid int) { _ = syscall.Kill(-pid, 9) }
+`,
+		gitSignalFile: `package gitexec
+import "syscall"
+func another(pid int) { _ = syscall.Kill(-pid, 15) }
+`,
+		"internal/gitexec/second_windows.go": `package gitexec
+import "golang.org/x/sys/windows"
+func closeJob2(h windows.Handle) { _ = windows.TerminateJobObject(h, 1) }
+`,
+		"internal/gitexec/nocontext.go": `package gitexec
+import "os/exec"
+func run() { _ = exec.Command("git", "status") }
+`,
 	}
 	for file, src := range added {
 		t.Run(file, func(t *testing.T) {
@@ -424,7 +485,7 @@ func run() { _ = exec.Command("kind", "version") }
 func TestKillScopesAreWellFormed(t *testing.T) {
 	scan := scanKillRepo(t)
 	seen := map[string]bool{}
-	hasKind := false
+	hasKind, hasGit := false, false
 	for _, s := range killScopes {
 		switch {
 		case s.Dir == "" || strings.HasSuffix(s.Dir, "/") || strings.Contains(s.Dir, `\`) || filepath.IsAbs(s.Dir):
@@ -435,6 +496,9 @@ func TestKillScopesAreWellFormed(t *testing.T) {
 		seen[s.Dir] = true
 		if s.Dir == "internal/kind" {
 			hasKind = s.Required
+		}
+		if s.Dir == "internal/gitexec" {
+			hasGit = s.Required
 		}
 		if !s.Required {
 			continue
@@ -448,6 +512,9 @@ func TestKillScopesAreWellFormed(t *testing.T) {
 	}
 	if !hasKind {
 		t.Error("internal/kind must be a Required scope of the kill guard (OC-59b, DEVDESK-970)")
+	}
+	if !hasGit {
+		t.Error("internal/gitexec must be a Required scope of the kill guard (GX-3, DEVDESK-901)")
 	}
 }
 
@@ -665,34 +732,48 @@ func countNonBreakaway(sites []killSite) int {
 	return n
 }
 
-// OC-87f (DEVDESK-985): a job object has ONE place that terminates it, named, in the one file of the
-// Windows runner. On the real module: every TerminateJobObject or TerminateProcess is closeJob's, once; every
-// other job API is startInJob's; the two exceptions name that file and no other.
+// OC-87f (DEVDESK-985), GX-3 (DEVDESK-901): a job object has ONE place that terminates it per home, named,
+// in the one file of that home (the Windows runner of the cluster tool, and the Windows process control of
+// git). On the real module: every job API is in a home; every TerminateJobObject or TerminateProcess is
+// closeJob's, once per home; every other API is startInJob's; the Unix signals are signalGroup's and the
+// Unix start-up is confine's, in the one file of internal/gitexec; the exceptions name those files and no
+// other.
 func TestTheJobObjectHasOneSite(t *testing.T) {
 	scan := scanKillRepo(t)
-	var terminating []killSite
+	terminating := map[string][]killSite{}
 	for _, s := range scan.sites {
-		if (slices.Contains(jobWords, s.Word) || slices.Contains(jobFields, s.Word) || s.Word == killWordSysProcAttr) && s.File != jobFile {
-			t.Errorf("%s: the job object is spelled in %s only (killExceptions)", s, jobFile)
+		inJobWord := slices.Contains(jobWords, s.Word) || slices.Contains(jobFields, s.Word) || s.Word == killWordSysProcAttr
+		if inJobWord && !slices.Contains(jobHomes, s.File) && s.File != gitSignalFile {
+			t.Errorf("%s: the job object is spelled in %q only (killExceptions)", s, jobHomes)
 		}
 		if slices.Contains(killsJob, s.Word) {
-			terminating = append(terminating, s)
+			terminating[s.File] = append(terminating[s.File], s)
 		}
 	}
-	if len(terminating) != 1 || terminating[0].File != jobFile || terminating[0].Func != "closeJob" || terminating[0].Word != "TerminateJobObject" {
-		t.Errorf("the sites that terminate a job or a process = %v, want exactly one: TerminateJobObject in closeJob of %s", terminating, jobFile)
+	for _, home := range jobHomes {
+		got := terminating[home]
+		if len(got) != 1 || got[0].Func != "closeJob" || got[0].Word != "TerminateJobObject" {
+			t.Errorf("the sites that terminate a job or a process in %s = %v, want exactly one: TerminateJobObject in closeJob", home, got)
+		}
+		if _, ok := killScopeOf(home); !ok { // read although it builds on Windows alone: the guard has no constraint of its own
+			t.Errorf("%s is outside the scopes of the guard", home)
+		}
 	}
-	if len(killExceptions) != 2 {
-		t.Fatalf("killExceptions has %d entries, want the two of the job object (startInJob and closeJob)", len(killExceptions))
+	if len(terminating) != len(jobHomes) {
+		t.Errorf("terminating sites are in %d files, want the %d job homes", len(terminating), len(jobHomes))
+	}
+	want := map[string]bool{}
+	for _, home := range jobHomes {
+		want[home+" startInJob"], want[home+" closeJob"] = true, true
+	}
+	want[gitSignalFile+" confine"], want[gitSignalFile+" signalGroup"] = true, true
+	if len(killExceptions) != len(want) {
+		t.Fatalf("killExceptions has %d entries, want the %d of the job objects and of the Unix process group", len(killExceptions), len(want))
 	}
 	for _, e := range killExceptions {
-		if e.File != jobFile || (e.Func != "startInJob" && e.Func != "closeJob") {
-			t.Errorf("exception %s %s: the only exceptions are startInJob and closeJob of %s", e.File, e.Func, jobFile)
+		if !want[e.File+" "+e.Func] {
+			t.Errorf("exception %s %s: the only exceptions are startInJob and closeJob of the job homes, confine and signalGroup of %s", e.File, e.Func, gitSignalFile)
 		}
-	}
-	// The file is read although it builds on Windows alone: the guard has no constraint of its own.
-	if _, ok := killScopeOf(jobFile); !ok {
-		t.Errorf("%s is outside the scopes of the guard", jobFile)
 	}
 }
 

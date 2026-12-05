@@ -944,7 +944,7 @@ stays red in that job, since mapping what is missing is its purpose. Only `_test
 keeps it on Linux), on `internal/cluster`, `internal/kind`, `internal/ui/clusters` (the cluster stack),
 `internal/docker`, `internal/engine`, `internal/netproxy` (what it reads from the engine and inherits) and
 `internal/testutil`, `internal/engineguard`, `internal/enginefixture` (the test machinery and the guards
-that walk the module). The job is **informative and not required**: it has its own workflow so `ci.yml`
+that walk the module) and `internal/gitexec` (the git executor: its job object and `CREATE_NO_WINDOW`, GX-3). The job is **informative and not required**: it has its own workflow so `ci.yml`
 keeps the two jobs `main-protection` names, `continue-on-error` is set on the job, and the
 test step has its own 25 minute `timeout-minutes` (the job's is 30, `go test`'s 20), every step carries
 `continue-on-error` (setup and cache included), the cache is saved only on main after a passing run, the

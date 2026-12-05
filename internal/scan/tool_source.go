@@ -1,9 +1,11 @@
 package scan
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
+	"time"
 
 	"github.com/anthnel/devdesk/internal/config"
 	"github.com/anthnel/devdesk/internal/engine"
@@ -145,10 +147,16 @@ func locateBinary(configuredPath, name string) (string, bool) {
 	return path, true
 }
 
+// versionTimeout bounds a version probe: Detect runs at start-up and on a context switch, and a
+// tool that hangs on `--version` must not hold it. A variable only for the test.
+var versionTimeout = 5 * time.Second
+
 // toolVersion asks the binary what it is. A tool that will not answer is still
-// usable, so the version is best-effort.
+// usable, so the version is best-effort, and bounded by versionTimeout.
 func toolVersion(path string, args ...string) string {
-	out, err := exec.Command(path, args...).Output()
+	ctx, cancel := context.WithTimeout(context.Background(), versionTimeout)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, path, args...).Output() //nolint:gosec // the binary is a resolved tool or a configured path
 	if err != nil {
 		return ""
 	}

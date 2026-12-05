@@ -58,6 +58,21 @@ func New(t testing.TB) *Repo {
 	return newWorld(t).committed("repo")
 }
 
+// NotARepository is an empty directory the harness made, registered like a repository
+// root (so the guard of the git executor lets git be aimed at it) and holding no
+// repository: the case of a command that must fail on a directory that is not one. Git
+// is not run in it; the build still needs git, so it skips like the factories do.
+func NotARepository(t testing.TB) string {
+	t.Helper()
+	w := newWorld(t)
+	dir := filepath.Join(w.dir, "plain")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("gitrepo: %v", err)
+	}
+	t.Cleanup(register(dir))
+	return dir
+}
+
 // Empty is a repository that was just initialised: branch main, no commit, no
 // file, no ref.
 func Empty(t testing.TB) *Repo {

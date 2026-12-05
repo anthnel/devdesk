@@ -11,25 +11,11 @@ const DefaultMaxOut int64 = 16 << 20
 // maxStderr is how much of the standard error is kept; the rest is read and dropped.
 const maxStderr = 64 << 10
 
-// waitDelay is how long Run waits for the output pipes after the command was stopped: a
-// grandchild that keeps them open cannot hold Run.
-const waitDelay = 2 * time.Second
-
-// DefaultTimeout is what Run gives a command whose Spec set none: a short read, a longer
-// write, a network call that may be slow, and for a commit no automatic stop at all (its
-// hooks are the user's own and can legitimately run long: the caller cancels the
-// context). These are assumed values, to be confirmed with the process control.
-func DefaultTimeout(p Profile) time.Duration {
-	switch p {
-	case Read:
-		return 30 * time.Second
-	case WriteLocal:
-		return time.Minute
-	case Network:
-		return 5 * time.Minute
-	}
-	return 0
-}
+// waitDelay is how long Run waits for the output pipes after the command was stopped, or
+// after it exited, when a descendant still holds them: a grandchild that keeps them open
+// cannot hold Run longer. It is a variable only so that a test of the process control does not
+// really wait.
+var waitDelay = 2 * time.Second
 
 func (p Profile) valid() bool { return p >= Read && p <= Commit }
 

@@ -3,13 +3,19 @@ package gitexec
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 )
 
-func spec(p Profile, sub string) Spec { return Spec{Repo: "/does/not/exist", Profile: p, Sub: sub} }
+// absentRepo is an absolute path, on every platform, where nothing exists: a Spec that is refused
+// before git runs never reaches it.
+var absentRepo = filepath.Join(os.TempDir(), "devdesk-no-repository")
+
+func spec(p Profile, sub string) Spec { return Spec{Repo: absentRepo, Profile: p, Sub: sub} }
 
 func TestBuildArgvIsBuiltByStructure(t *testing.T) {
 	tests := []struct {
@@ -90,7 +96,7 @@ func TestTransportProgramsAreForcedByOption(t *testing.T) {
 }
 
 func TestRunRefusesAnInvalidSpecBeforeTouchingAnything(t *testing.T) {
-	ok := Spec{Repo: "/does/not/exist", Profile: Read, Sub: "log"}
+	ok := Spec{Repo: absentRepo, Profile: Read, Sub: "log"}
 	with := func(f func(*Spec)) Spec { s := ok; f(&s); return s }
 	tests := map[string]Spec{
 		"no profile":                   with(func(s *Spec) { s.Profile = 0 }),
@@ -169,8 +175,8 @@ func TestRunRefusesAnInvalidSpecBeforeTouchingAnything(t *testing.T) {
 func TestARefusalNeverQuotesARepositoryValue(t *testing.T) {
 	hostile := "\x1b]0;pwned\x07"
 	for _, s := range []Spec{
-		{Repo: "/x", Profile: Read, Sub: "log", Revs: []string{hostile, "--", ""}},
-		{Repo: "/x", Profile: Read, Sub: "log", Revs: []string{"a"}, Paths: []string{hostile + "\x00"}},
+		{Repo: absentRepo, Profile: Read, Sub: "log", Revs: []string{hostile, "--", ""}},
+		{Repo: absentRepo, Profile: Read, Sub: "log", Revs: []string{"a"}, Paths: []string{hostile + "\x00"}},
 	} {
 		_, err := Run(context.Background(), s)
 		if err == nil || strings.Contains(err.Error(), "pwned") {
@@ -200,7 +206,7 @@ func TestNoOptionOfARuleIsRefusedOrAbbreviated(t *testing.T) {
 // The explicit refusal answers before the closed list does, so the reason is the right one.
 func TestAnExplicitlyRefusedOptionSaysSo(t *testing.T) {
 	for _, o := range []string{"--upload-pac=x", "--output=/tmp/x", "-o", "--show-signature", "--exe=x"} {
-		_, err := Run(t.Context(), Spec{Repo: "/does/not/exist", Profile: Read, Sub: "archive", Opts: []string{o}})
+		_, err := Run(t.Context(), Spec{Repo: absentRepo, Profile: Read, Sub: "archive", Opts: []string{o}})
 		if err == nil || !strings.Contains(err.Error(), "refused") {
 			t.Errorf("%s: %v", o, err)
 		}
@@ -224,7 +230,7 @@ func TestRefusedOptionsIncludeTheShortFormsAndTheAbbreviations(t *testing.T) {
 func TestTheOptionsTheViewNeedsPass(t *testing.T) {
 	ok := func(p Profile, sub string, opts ...string) {
 		t.Helper()
-		s := Spec{Repo: "/does/not/exist", Profile: p, Sub: sub, Opts: opts}
+		s := Spec{Repo: absentRepo, Profile: p, Sub: sub, Opts: opts}
 		for i := 0; i < rules[p][sub].minRevs; i++ {
 			s.Revs = append(s.Revs, "x")
 		}
