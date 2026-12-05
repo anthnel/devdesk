@@ -472,9 +472,9 @@ the budget are in `docs/measurements/2026-12-05-git-graph-layout.md`.
 ## Executor
 
 `internal/gitexec` is the one place DevDesk starts git (DEVDESK-897, D212). It is a leaf: its only
-import of DevDesk is `internal/logredact`. It is not used by anything yet: the migration of
-`internal/git`, the guards that make it the only way, the process control and the audit of the local
-configuration are later stories, and this section says what it does today.
+import of DevDesk is `internal/logredact`. The audit of the local configuration (`internal/gitaudit`,
+below) is its first caller; the migration of `internal/git`, the guards that make it the only way and
+the process control are later stories, and this section says what it does today.
 
 ```go
 res, err := gitexec.Run(ctx, gitexec.Spec{
@@ -614,7 +614,7 @@ Not covered, and why:
 - **`merge.<x>.driver` runs in `WriteLocal`**, through `merge` and also through `stash apply` and
   `stash pop` (they merge): a driver is a program of the repository that git starts on a conflict
   for a path a `.gitattributes` names, and it cannot be overridden blind. **The audit of the local
-  configuration (GX-4) must refuse it before any write, `stash` included.** The same goes for
+  configuration refuses it before any write, `stash` included** (next section), and so it does
   `core.worktree`, `http.proxy`, `http.sslVerify`, `http.sslCAInfo` and `gpg.ssh.defaultKeyCommand`.
 - **What a submodule shows in `Read`.** `--ignore-submodules=dirty` makes the status and the diffs read
   the commit a submodule points at and nothing inside it: the content of a submodule (modified or
@@ -657,3 +657,131 @@ gave in `Revs` are masked wherever git echoes them, as written and percent-decod
 (`unable to look up user:p%40ss@host`). The empty hooks directory is judged at each use (`Lstat`: a
 directory, not a link; mode 0700 and the user's own on unix; empty) and made again under a new name
 when it is not.
+
+## Config audit
+
+`internal/gitaudit` (DEVDESK-902, GX-4; D209 and D210) says whether DevDesk may write to a
+repository, from the configuration the repository carries in itself. `.git/config`, `config.worktree`
+and every file they include are written by whoever made the repository, so a key there can name a
+program git starts, move the work tree or redirect the network; the user's global and system files are
+the user's own and are not audited. Reads need no audit: the `Read` profile switches off what could
+run, and the view stays readable on a repository the audit refuses.
+
+```go
+v, err := gitaudit.Audit(ctx, root)                   // an error is a refusal: there is no verdict
+if f, refused := v.Refusal(gitaudit.RefuseProgramKeys); refused { footer.Error(f.Message()) }
+```
+
+`Audit` is one `gitexec.Run` (profile `Read`, `config --list --show-scope --show-origin -z`, 1 MiB cap).
+Git follows `include.path` and a matching `includeIf` and gives their entries the scope of the file that
+includes them, so the audit judges the **effective** local configuration and keeps the **origin** of each
+entry as one of three values, with no path: `.git/config`, `config.worktree`, or an included file. An
+entry whose scope is neither `system`, `global` nor `command` (the executor's own settings) is judged,
+a scope a later git adds included. The origin is read from the listing: the first local entry of a file
+is its own (git lists an include's entries after the `include.path` entry of the including file), so the
+origin it prints is `.git/config`, and any other origin is an included file.
+
+### The table
+
+Each key is reduced to its **shape**: section and variable in lower case (git compares them without
+regard to case; the audit does the same and rejects a name that is not letters, digits and dashes, or
+that is longer than 64 characters) and `<name>` where the subsection was (`merge.<name>.driver`). The
+subsection is the repository's own text (a path, a URL that may carry a password, a driver name), so it
+is **never kept**: a finding holds the shape, a class, a fixed reason and the origin, and its `Message()`
+is fit for the footer and for the log. A rule may read the subsection or the value to decide (`url.<base>`
+and `remote.<r>.url` for a transport helper, `core.hooksPath` for the folder) and never keeps either.
+
+| Class | Meaning | Examples |
+|---|---|---|
+| Refused | a write on this repository is refused | `core.fsmonitor` (a program), `core.sshCommand`, `core.gitProxy`, `core.askPass`, `core.alternateRefsCommand`, `core.pager`, `core.editor`, `sequence.editor`, `credential.helper` and `credential.<url>.helper`, `gpg.program`, `gpg.<fmt>.program`, `gpg.<fmt>.defaultKeyCommand`, `diff.external`, `diff.<d>.command` and `textconv`, `difftool` and `mergetool` `cmd` and `path`, `merge.<d>.driver`, every `filter.*` (git-lfs's local `filter.lfs.*` included), `remote.<r>.uploadpack`, `receivepack`, `vcs`, `proxy`, `uploadpack.packObjectsHook`, `tar.<f>.command`, `trailer.<t>.command`, `interactive.diffFilter`, `browser`, `man` and `guitool` `cmd`, `web.browser`, a `pager.<cmd>` that is not a boolean, a `submodule.<s>.update` that starts with `!`, `lfs.customtransfer.*`; `core.worktree`; `http.proxy`, `http.sslCAInfo`, `sslCAPath`, `sslCert`, `sslKey`, `cookieFile`, `extraHeader`, `curloptResolve`, `followRedirects`, `pinnedPubkey`, `proxyAuthMethod`, `sslBackend`, the per-URL forms of each, and `http.sslVerify` or `http.proxySSLVerify` that is not true; `protocol.allow` and `protocol.<p>.allow` other than `never`; `url.<base>.insteadOf` or `pushInsteadOf` with a `<helper>::` base, and a `remote.<r>.url`, `pushurl` or `submodule.<s>.url` that starts `<helper>::`; `core.hooksPath` outside the repository or that cannot be judged; a key git would not print |
+| Neutralized | present, and it changes nothing | the settings the executor sets itself in every profile (`gc.auto`, `maintenance.auto`, `log.showSignature`, `merge.verifySignatures`, the submodule recursion keys, `diff.submodule`, `status.submoduleSummary`, `tag.gpgSign`, `tag.forceSignAnnotated`, `push.gpgSign`), a boolean word as `core.fsmonitor` (the built-in daemon, switched off; a number is a program name before git 2.37 and is refused), an empty `credential.helper` (the documented way to empty the list), `alias.*` (the executor starts built-in subcommands, which no alias overrides), `lfs.*` other than a custom transfer (read only by git-lfs, which a filter or a hook starts) |
+| Safe | git reads it and it starts nothing | `core.repositoryformatversion`, `filemode`, `bare`, `autocrlf`..., `remote.<r>.url`, `fetch`, `push`, `branch.<b>.*`, `user.*`, `include.path`, `includeIf.<c>.path`, `submodule.<s>.path`..., `color.*`, `advice.*`, `extensions.*`, `gc.*` and `maintenance.*` (but `gc.auto`, `maintenance.auto`), and the closed list in `table.go` |
+| Unknown | not in the table | everything else |
+
+Some of what the table refuses the executor already neutralises (`core.sshCommand`, `credential.helper`,
+`remote.<r>.uploadpack`, `core.fsmonitor`...): the audit is the second line, and the list the security
+review of the executor asked for is refused before any write whatever the profile, so a repository that
+sets one of them is refused even for a write that would not start it. The story text said
+`core.sshCommand` and `remote.<r>.uploadpack` were to be neutralised rather than refused; the review's
+list wins, and the executor still neutralises them for the git the audit does not see.
+
+**Empty and valueless keys.** A program key is refused whatever its value, empty included: only the two
+documented no-program values are accepted (`credential.helper=` empty, a boolean `core.fsmonitor`), and a
+key with no `=` is a boolean true, which for a string key is what git refuses.
+
+**Duplicates.** Every entry is judged, so it does not matter which one git keeps: the experiment
+(`TestDuplicateKeysAreAllJudged`) shows git keeps the **first** `remote.<r>.uploadpack` (the program runs
+even when a benign value follows) and the **last** `core.fsmonitor` (a program followed by `false` does
+not run, and one preceded by `false` does), and the audit refuses both orders, counting the entries
+(`Finding.Count`).
+
+**`core.hooksPath`.** The value is read against the work tree (where git runs a hook), every link is
+resolved, a missing folder is resolved through its nearest existing parent, and it passes only inside the
+repository (`Verdict.HooksInRepo` says one was accepted: husky's `.husky/_` is the common case, and whoever
+runs hooks announces and re-reads them). `~`, `%(prefix)/`, an element `..` (cleaning `link/..` lexically
+gives the parent of the link, the system gives the parent of its target), an empty value, a dangling link
+and a path that cannot be resolved are refused: an empty value is read by git as the root, and the other
+three cannot be judged. Case-insensitive file systems that spell the root differently are refused (the
+safe direction).
+
+### Policy
+
+`Verdict.Refusal(policy)`: `RefuseProgramKeys` refuses on a Refused finding and only reports an Unknown
+one (the policy today); `RefuseUnknownKeys` also refuses on an Unknown finding, with the sentence
+`Unknown setting in this repository's .git/config: foo.bar` (and `... in a file this repository's
+.git/config includes: ...` for an included file). A refusal reads `This repository's .git/config sets
+gpg.program, which names a program git would run`. The decision to go strict is the user's (D209): when,
+on 20 of their repositories, it would refuse at most one (5 % or less) and none of those synced each
+week. `F` of `ws` is **not** gated by the audit; GX-5 hardens it with the profiles instead. A verdict
+that was never read (the zero value) and an error refuse: `*gitaudit.ReadError` has a fixed text and
+keeps its cause for `errors.Is` (`gitexec.ErrWrongRepository`, `ErrTimeout`, a cancelled context).
+
+### Limits
+
+- **A snapshot.** A key written between the read and the command is not seen. The caller of a write
+  reads the audit again right before it (GG-9, GG-10); a multi-step action that changes the branch
+  between two commands (a switch, then a stash) audits again between them, since an `includeIf "onbranch:"`
+  can start to apply after the first.
+- **An `includeIf` that does not hold is not read**, by git or by the audit
+  (`TestIncludes`: git does not run it either). `Verdict.Includes` counts the include entries that
+  were followed.
+- **`core.worktree` that points elsewhere** is stopped by the executor's check of the repository before
+  the configuration is read (`gitexec.ErrWrongRepository`), so the audit returns an error and not a
+  finding that names the key; one that points back at the repository gives the finding.
+- **A URL rewrite to an ordinary host is Safe** (`url.<base>.insteadOf`): where a fetch goes is the
+  remote the user set, and the forge token that must not follow a rewrite is GX-5's. Only a `<helper>::`
+  base, which hands the URL to a program, is refused.
+- **Hooks are files, not settings.** The audit does not look at `.git/hooks`: the profiles neutralise them,
+  and a commit announces the ones it runs (GG-33a).
+- **Unknown is not safe.** A key the table does not list may start a program in a later git; today it is
+  reported and does not refuse. A section of the safe table (`color`, `advice`, `extensions`, `gc`,
+  `maintenance`, `pretty`, `remotes`) is accepted whole, so a program key a later git adds there would be
+  accepted too.
+- **Windows and git 2.32.** Not run (below). The sentinel traps are skipped on Windows.
+
+### The filter drivers (the spike of the story)
+
+Reads: a local `filter.<x>.clean`, `smudge` or `process` is emptied by the `Read` profile with
+`required=false` (`filterOverrides`), which the matrix of the executor shows disables the driver on git
+2.47. Writes: a driver is neither emptied (a switch or an add would store the wrong content) nor run
+without the user's knowledge: the audit refuses every local `filter.*`, and the user's own (global)
+drivers run. **Not measured: git 2.32**, the minimum the harness accepts, which was not available. What
+to run there (GG-4): `go test ./internal/gitaudit/... ./internal/gitexec/...` on a git 2.32 build, in
+particular the filter rows of `TestProfilesNeutraliseTheVectorsTheyMean` (does an empty `process`
+disable the driver, does `required=false` stop a missing program from failing the command) and
+`TestEveryVectorOfTheHarnessIsRefusedAndNothingRuns`; the form of the listing (`--show-scope` since git
+2.26, `--show-origin` with `-z`) is read by `TestAuditReadsTheListing`. If the empty override does not
+disable the filter at 2.32, the read must refuse a repository with a local filter instead (GG-8).
+
+### The sample
+
+`go run ./internal/gitaudit/cmd/gitaudit-sample [-shapes] [-scan DIR] [REPOSITORY...]` runs the audit
+on the user's repositories and prints counts: how many were read, how many hold only known settings, an
+unknown one or a refused one, the share outside the safe list (a warning in the first line above 20 %),
+and whether the strict audit's threshold (at most one repository and 5 %) is met; a sample under 20
+repositories says so. It reads only, prints no path, no value and no key name, not even in an error.
+`-shapes` is opt-in and adds the shapes of the refused and unknown keys with the number of repositories
+holding each (`merge.<name>.driver  3`): that list is what completes the safe table, and it names
+sections the user's tools wrote. The 20 repositories are the user's to choose and run; nothing was
+measured on them here.
+
