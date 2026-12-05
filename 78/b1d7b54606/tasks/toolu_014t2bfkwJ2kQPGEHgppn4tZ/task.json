@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_014t2bfkwJ2kQPGEHgppn4tZ",
+  "agent_id": "a5628a2b7480eaa14",
+  "subagent_type": "dev-team:security-reviewer",
+  "task_description": "Re-review security fixes of PR 646",
+  "token_usage": {
+    "input_tokens": 26,
+    "cache_creation_tokens": 214210,
+    "cache_read_tokens": 2014269,
+    "output_tokens": 8225,
+    "api_call_count": 12
+  },
+  "started_at": "2026-12-05T19:47:13.802181944+01:00",
+  "completed_at": "2026-12-05T19:50:00.119339658+01:00"
+}
