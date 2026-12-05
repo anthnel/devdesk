@@ -319,6 +319,17 @@ comes out of it knowing how far behind it is, because the fetch happened either
 way. `readGitStatus` re-reads the repository on every completion, refusal
 included, and `applyGitStatus` puts the fresh counts on the row.
 
+**Reading a repository's state runs hardened.** A listed repository is not a
+trusted one, and `git status` consults its own `core.fsmonitor`. The `status
+--porcelain` of `git.ReadStatus` and of `isDirty` therefore goes through
+`runReadOnly` (`core.fsmonitor=false`, `core.hooksPath` off, no index lock), like
+`StateOf`; the sync's fetch and merge keep the repository's configuration, since
+they are what the user asked for (DEVDESK-890). The other reads of `internal/git`
+(`rev-parse`, `rev-list`, `describe`, `tag`, `remote`) still go through `run`.
+`TestReadStatusDoesNotRunTheFsmonitorOfTheRepository` and its `isDirty` twin
+need `TestAnUnhardenedStatusRunsTheFsmonitorOfTheRepository`, which proves the
+trap fires without the hardening.
+
 **A repository is never scanned and synced at once, and neither runs on one
 being deleted.** A scan reads the working tree while a fast-forward rewrites
 it; the visible result is a report describing a tree that no longer exists. A
