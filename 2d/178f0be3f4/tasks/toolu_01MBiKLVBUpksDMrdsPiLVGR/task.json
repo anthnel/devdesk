@@ -1,0 +1,7 @@
+{
+  "tool_use_id": "toolu_01MBiKLVBUpksDMrdsPiLVGR",
+  "agent_id": "a708b23bca160d590",
+  "subagent_type": "project-coder",
+  "task_description": "GX-0 harden ReadStatus and isDirty",
+  "started_at": "2026-12-05T09:02:51.25911199+01:00"
+}
