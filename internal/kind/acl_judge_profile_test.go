@@ -278,3 +278,33 @@ func TestEveryRightOutsideTheProfileWhitelistIsRefused(t *testing.T) {
 		}
 	}
 }
+
+// splitRefusalCause, which the native Windows tests use on the cause of a real refusal, reads every
+// cause refusalCause can build and refuses a bare reason, an unknown category or an owner label
+// outside the fixed list.
+func TestSplitRefusalCauseReadsEveryCause(t *testing.T) {
+	tr := newTrust(testUser)
+	objects := []string{objectProfile, objectKubeDir, objectFile, objectAncestor(0), objectAncestor(12)}
+	for _, object := range objects {
+		for _, reason := range aclReasons {
+			for _, owner := range []sid{sidSystem, testOther, ""} {
+				gotObject, gotReason := splitRefusalCause(t, refusalCause(object, reason, owner, tr))
+				if gotObject != object || gotReason != reason {
+					t.Errorf("split(%q, %q) = (%q, %q)", object, reason, gotObject, gotReason)
+				}
+			}
+		}
+	}
+	for _, bad := range []string{
+		reasonNotRegular,
+		"home: " + reasonNotRegular,
+		"ancestor x from the root: " + reasonNotRegular,
+		objectFile + ": " + reasonOwner + " (owner: " + string(testOther) + ")",
+		objectFile + ": " + reasonNotRegular + " (owner: SYSTEM)",
+		objectFile + ": not a reason of the list",
+	} {
+		if _, _, problem := parseRefusalCause(bad); problem == "" {
+			t.Errorf("parseRefusalCause accepted %q", bad)
+		}
+	}
+}
