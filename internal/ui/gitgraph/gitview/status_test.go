@@ -89,7 +89,7 @@ func TestTheStatusHeaderIsTheSecondSourceOfTheUpstream(t *testing.T) {
 	isolate(t)
 	m := sized(New("/repo"))
 	m, _ = feed(t, m, enteredMsg{})
-	m, _ = feed(t, m, FactsReadMsg{gen: m.gen, Facts: repoFacts{Head: gitread.HeadInfo{Branch: "main", Commit: strings.Repeat("a", 40)}}})
+	m = feedFacts(t, m, repoFacts{Head: gitread.HeadInfo{Branch: "main", Commit: strings.Repeat("a", 40)}})
 	m, _ = feed(t, m, StatusReadMsg{gen: m.gen, Status: gitread.Status{Branch: gitread.BranchStatus{
 		Head: "main", Upstream: "origin/main", HasCounts: true, Ahead: 3, Behind: 4}}})
 	if h := headerOf(m); h["Upstream"] != "origin/main" || h["Tracking"] != "⇡3 ⇣4" {
@@ -108,7 +108,7 @@ func TestTheUpstreamNameIsMadeDrawable(t *testing.T) {
 	isolate(t)
 	m := sized(New("/repo"))
 	m, _ = feed(t, m, enteredMsg{})
-	m, _ = feed(t, m, FactsReadMsg{gen: m.gen, Facts: repoFacts{Head: gitread.HeadInfo{Branch: "main", Commit: strings.Repeat("a", 40)}}})
+	m = feedFacts(t, m, repoFacts{Head: gitread.HeadInfo{Branch: "main", Commit: strings.Repeat("a", 40)}})
 	m, _ = feed(t, m, RefsReadMsg{gen: m.gen, Refs: gitread.RefList{Branches: []gitread.Ref{
 		{Kind: gitread.RefBranch, Name: "main", Full: "refs/heads/main", Current: true, Upstream: "o/\x1b[31mred\x1b[0m\u202e"}}}})
 	got := headerOf(m)["Upstream"]
@@ -488,7 +488,7 @@ func TestAListOlderThanHeadDoesNotSpeakForTheNewBranch(t *testing.T) {
 	isolate(t)
 	m := sized(New("/repo"))
 	m, _ = feed(t, m, enteredMsg{})
-	m, _ = feed(t, m, FactsReadMsg{gen: m.gen, Facts: repoFacts{Head: gitread.HeadInfo{Branch: "main", Commit: strings.Repeat("a", 40)}}})
+	m = feedFacts(t, m, repoFacts{Head: gitread.HeadInfo{Branch: "main", Commit: strings.Repeat("a", 40)}})
 	m, _ = feed(t, m, RefsReadMsg{gen: m.gen, Refs: gitread.RefList{Branches: []gitread.Ref{
 		{Kind: gitread.RefBranch, Name: "main", Full: "refs/heads/main", Current: true, Upstream: "origin/main", Track: gitread.Track{Ahead: 2}}}}})
 	if h := headerOf(m); h["Upstream"] != "origin/main" || h["Tracking"] != "⇡2 ⇣0" {
@@ -516,7 +516,7 @@ func TestAListThatDoesNotHoldTheCurrentBranchFallsBackToTheStatus(t *testing.T) 
 	isolate(t)
 	m := sized(New("/repo"))
 	m, _ = feed(t, m, enteredMsg{})
-	m, _ = feed(t, m, FactsReadMsg{gen: m.gen, Facts: repoFacts{Head: gitread.HeadInfo{Branch: "zeta", Commit: strings.Repeat("a", 40)}}})
+	m = feedFacts(t, m, repoFacts{Head: gitread.HeadInfo{Branch: "zeta", Commit: strings.Repeat("a", 40)}})
 	m, _ = feed(t, m, RefsReadMsg{gen: m.gen, Refs: gitread.RefList{TotalBranches: 9000, Branches: []gitread.Ref{
 		{Kind: gitread.RefBranch, Name: "alpha", Full: "refs/heads/alpha"}}}})
 	if up, known := m.currentUpstream(); known {

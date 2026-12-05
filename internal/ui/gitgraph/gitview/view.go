@@ -48,7 +48,7 @@ func (m Model) GetHeaderInfo(_ string) []shortcut.HeaderInfo {
 // branchLabel is the branch HEAD is on, in words that tell the unusual states apart.
 func (m Model) branchLabel() string {
 	switch {
-	case !m.haveFacts || m.repoFail != nil:
+	case !m.haveHead || m.repoFail != nil:
 		return "-"
 	case m.facts.Head.Detached:
 		return "(detached)"

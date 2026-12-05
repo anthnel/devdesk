@@ -93,9 +93,9 @@ func (m Model) cell(key string, s selection) (shortcut.Availability, bool) {
 
 // The reasons of the state of the repository. Not knowing it yet is not knowing it is a no: until
 // the first read answers, none of them applies.
-func (m Model) bare() bool     { return m.haveFacts && m.facts.State.Bare }
-func (m Model) unborn() bool   { return m.haveFacts && m.facts.Head.Unborn }
-func (m Model) detached() bool { return m.haveFacts && m.facts.Head.Detached }
+func (m Model) bare() bool     { return m.haveState && m.facts.State.Bare }
+func (m Model) unborn() bool   { return m.haveHead && m.facts.Head.Unborn }
+func (m Model) detached() bool { return m.haveHead && m.facts.Head.Detached }
 
 // writesRefusal is the reason a write is greyed on this platform (D211).
 func (m Model) writesRefusal() (shortcut.Availability, bool) {
@@ -144,7 +144,7 @@ func (m Model) enterAvailability() shortcut.Availability {
 // diffAvailability is the diff of a commit or of a file. A partial clone on a git that would
 // download a missing object to show it is refused with its own sentence: a read never fetches.
 func (m Model) diffAvailability() shortcut.Availability {
-	if v, ok := m.gitVersion(); m.haveFacts && gitread.LazyFetchRisk(m.facts.State, versionOrZero(v, ok)) {
+	if v, ok := m.gitVersion(); m.haveState && gitread.LazyFetchRisk(m.facts.State, versionOrZero(v, ok)) {
 		return reasonDiffNeedsRemote.Availability()
 	}
 	return reasonNotYet.Availability()

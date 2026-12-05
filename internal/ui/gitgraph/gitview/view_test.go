@@ -195,7 +195,7 @@ func TestWhatALevelDoesNotShowIsSaid(t *testing.T) {
 	isolate(t)
 	m := sized(New("/repo"))
 	m, _ = feed(t, m, enteredMsg{})
-	m, _ = feed(t, m, FactsReadMsg{gen: m.gen, Facts: repoFacts{}})
+	m = feedFacts(t, m, repoFacts{})
 	m, _ = feed(t, m, StatusReadMsg{gen: m.gen, Status: gitread.Status{Total: 12, Files: []gitread.StatusFile{{Kind: gitread.FileUntracked, Path: "a"}}}})
 	m, _ = feed(t, m, RefsReadMsg{gen: m.gen, Refs: gitread.RefList{TotalTags: 9}})
 	m, _ = feed(t, m, CommitsReadMsg{gen: m.gen, Page: gitread.CommitPage{More: true, Commits: []gitread.Commit{{Hash: strings.Repeat("a", 40)}}}})

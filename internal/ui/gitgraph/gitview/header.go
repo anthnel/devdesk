@@ -41,7 +41,7 @@ type tracking struct {
 // before HEAD moved names another one: the header of the status, which names HEAD's branch with
 // its counts, is the second source then.
 func (m Model) tracking() tracking {
-	if !m.haveFacts || m.repoFail != nil || m.facts.Head.Detached || m.facts.Head.Unborn {
+	if !m.haveHead || m.repoFail != nil || m.facts.Head.Detached || m.facts.Head.Unborn {
 		return tracking{}
 	}
 	if m.refsRead {
@@ -100,7 +100,7 @@ func (m Model) detachedSentence() string {
 // branch is named; the header's column is a quarter of the terminal, so the sentence gives way to
 // a shorter wording when it does not fit, and the footer keeps the whole of it.
 func (m Model) branchInfo(keys []string) shortcut.HeaderInfo {
-	if m.haveFacts && m.repoFail == nil && m.facts.Head.Detached {
+	if m.haveHead && m.repoFail == nil && m.facts.Head.Detached {
 		short := shortHash(m.facts.Head.Commit)
 		return shortcut.HeaderInfo{
 			Key:   "Branch",

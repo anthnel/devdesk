@@ -57,9 +57,16 @@ type Model struct {
 	ctx     context.Context
 	cancel  context.CancelFunc
 
-	// facts is what the first read of the generation learned, haveFacts says it did.
-	facts     repoFacts
-	haveFacts bool
+	// facts is what the reads of the generation have learned so far. haveFacts says the folder and
+	// the platform are known, haveState and haveHead that the kind of repository and where HEAD
+	// is are: they arrive one by one, and what an older generation read stays until its answer.
+	facts      repoFacts
+	haveFacts  bool
+	haveState  bool
+	haveHead   bool
+	statusSlow bool
+	// stopSlow ends the wait that says the status is slow, when the status answers first.
+	stopSlow context.CancelFunc
 	// repoFail is why the repository cannot be read at all, levelFail why one level could not be.
 	repoFail  *gitgraph.Refusal
 	levelFail [4]*gitgraph.Refusal

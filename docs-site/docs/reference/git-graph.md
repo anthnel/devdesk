@@ -23,6 +23,27 @@ says why when you press one. They are delivered one by one.
 If the folder was deleted after the list was drawn, the view opens and says
 `Folder no longer exists`.
 
+## How it opens
+
+The view reads the repository when you open it, and the reads answer one by one: the header
+names the branch as soon as git has said where HEAD is, and each level fills as its own read
+answers, so the level you are on shows its rows without waiting for the others. While the
+level you are on is empty and its read is still under way the footer says
+`Reading the repository...`; once it has its rows, or its answer was empty, it does not.
+DevDesk never has more than 4 git commands running at once for these reads, so opening a
+repository does not start a dozen processes.
+
+The status is the one read that can take long, on a big working tree and on Windows most of
+all, because git has to look at every file. When it has been running for more than half a
+second the footer says `Reading the status is slow — run git status once in a terminal`.
+The view reads without touching git's index, so it cannot make that faster itself: git keeps
+what it learned about the files in the index, and a first `git status` after a clone is the
+one that writes it. Run `git status` once in that repository, then open the view again.
+
+To measure the opening on your machine, from a checkout of DevDesk,
+`go run ./internal/gitread/cmd/gitread-timing <repository>` prints the duration of each step
+and how many git processes ran, and nothing of the repository: no path, no branch name.
+
 ## The levels
 
 `tab` goes to the next level and `shift+tab` to the previous one; the row of levels is

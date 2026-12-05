@@ -35,6 +35,18 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case FactsReadMsg:
 		return m.handleFacts(msg)
 
+	case StateReadMsg:
+		return m.handleState(msg)
+
+	case HeadReadMsg:
+		return m.handleHead(msg)
+
+	case WorktreesReadMsg:
+		return m.handleWorktrees(msg)
+
+	case StatusSlowMsg:
+		return m.handleStatusSlow(msg)
+
 	case CommitsReadMsg:
 		return m.handleCommits(msg)
 
@@ -78,21 +90,24 @@ func (m Model) handleEntered() (tea.Model, tea.Cmd) {
 }
 
 // startRead begins a generation of reads: the previous one is cancelled, the number moves, and
-// the first read goes out. The others start from its answer, which says what kind of repository
-// it is.
+// the first read goes out. It starts no git: the reads of git all start from its answer, at once
+// (startOpeningReads), so none waits for another that it does not need.
 func (m *Model) startRead() tea.Cmd {
 	m.Cancel()
 	m.gen = nextGen()
 	m.ctx, m.cancel = context.WithCancel(context.Background())
 	m.pending = partFacts
-	return readFactsCmd(m.ctx, m.gen, m.repo, m.reads)
+	m.repoFail = nil
+	m.endSlowStatus()
+	return readFactsCmd(m.gen, m.repo, m.reads)
 }
 
 // current says whether an answer belongs to the generation on screen.
 func (m Model) current(gen int) bool { return gen != 0 && gen == m.gen }
 
 // handleFacts takes the answer of the first read. A folder that is gone and a failure end the
-// generation with the reason as the state of the view; a repository starts the other reads.
+// generation with the reason as the state of the view; a folder that is there starts the reads of
+// git, all of them that need nothing the others will say.
 func (m Model) handleFacts(msg FactsReadMsg) (tea.Model, tea.Cmd) {
 	if !m.current(msg.gen) {
 		return m, nil
@@ -102,23 +117,35 @@ func (m Model) handleFacts(msg FactsReadMsg) (tea.Model, tea.Cmd) {
 	case msg.Err != nil && errors.Is(msg.Err, context.Canceled):
 		return m, nil
 	case msg.Facts.Gone:
-		m.facts, m.haveFacts = msg.Facts, true
+		m.setFolderFacts(msg.Facts)
 		return m.failRepository(gitgraph.ReasonFolderGone)
 	case msg.Err != nil:
 		log.Printf("ERROR [ui/gitgraph] read repository: %s", gitgraph.Drawable(logText(msg.Err)))
-		m.facts, m.haveFacts = msg.Facts, true
+		m.setFolderFacts(msg.Facts)
 		return m.failRepository(failureOf(msg.Err, msg.Facts.Foreign))
 	}
-	m.facts, m.haveFacts, m.repoFail = msg.Facts, true, nil
-	return m, m.startLevelReads()
+	m.facts.Gone, m.facts.Foreign, m.facts.GOOS, m.facts.WSL = false, msg.Facts.Foreign, msg.Facts.GOOS, msg.Facts.WSL
+	m.haveFacts = true
+	return m, m.startOpeningReads()
+}
+
+// setFolderFacts keeps what the stat said and forgets what an older generation read of git: a
+// repository that cannot be read shows nothing of an older reading.
+func (m *Model) setFolderFacts(f repoFacts) {
+	m.facts, m.haveFacts, m.haveState, m.haveHead = f, true, false, false
 }
 
 // failRepository empties every level and keeps the reason: nothing of an older reading is shown
-// for a repository that cannot be read now.
+// for a repository that cannot be read now. The first reason of a generation stays: the reads
+// that fail after it fail for the same cause.
 func (m Model) failRepository(r gitgraph.Refusal) (tea.Model, tea.Cmd) {
+	if m.repoFail != nil && r.Code != gitgraph.ReasonFolderGone.Code {
+		return m, nil
+	}
 	m.repoFail = &r
 	m.levelFail = [4]*gitgraph.Refusal{}
 	m.clearTables()
+	m.endSlowStatus()
 	return m, nil
 }
 
@@ -130,24 +157,114 @@ func (m *Model) clearTables() {
 	m.stashes.SetItems(nil)
 }
 
-// startLevelReads starts the reads of the four levels: the status only when there is a work
-// tree to read it from.
-func (m *Model) startLevelReads() tea.Cmd {
-	cmds := []tea.Cmd{
+// startOpeningReads starts, at the same time, every read that needs nothing another read will
+// say: the kind of the repository, HEAD, and the commits, the references and the stashes of the
+// levels. The status and the list of the work trees start from the answer about the kind of
+// repository (handleState): a bare repository has no status, and git is never asked for one.
+// The reads share the bound of internal/gitread, so no more than gitread.MaxInFlight git
+// processes run at once; each answers on its own and fills what it is for as it arrives.
+func (m *Model) startOpeningReads() tea.Cmd {
+	m.pending |= partState | partHead | partCommits | partRefs | partStashes
+	return tea.Batch(
+		readStateCmd(m.ctx, m.gen, m.repo, m.reads),
+		readHeadCmd(m.ctx, m.gen, m.repo, m.reads),
 		readCommitsCmd(m.ctx, m.gen, m.repo, m.reads),
 		readRefsCmd(m.ctx, m.gen, m.repo, m.reads),
 		readStashesCmd(m.ctx, m.gen, m.repo, m.reads),
+	)
+}
+
+// handleState takes the kind of the repository and starts what depends on it: the status unless
+// the repository is bare, and the list of the work trees for a linked one.
+func (m Model) handleState(msg StateReadMsg) (tea.Model, tea.Cmd) {
+	if !m.current(msg.gen) {
+		return m, nil
 	}
-	m.pending |= partCommits | partRefs | partStashes
-	if m.facts.State.Bare {
+	m.pending &^= partState
+	switch {
+	case msg.Err != nil && errors.Is(msg.Err, context.Canceled):
+		return m, nil
+	case msg.Err != nil:
+		log.Printf("ERROR [ui/gitgraph] read repository: %s", gitgraph.Drawable(logText(msg.Err)))
+		return m.failRepository(failureOf(msg.Err, msg.Foreign))
+	case m.repoFail != nil:
+		return m, nil
+	}
+	m.facts.State, m.haveState, m.facts.Main = msg.State, true, ""
+	var cmds []tea.Cmd
+	if msg.State.Bare {
 		m.changes.SetItems(nil)
 		m.statusInfo = statusInfo{}
 		m.levelFail[levelIndex(keymap.GitChanges)] = nil
 	} else {
-		cmds = append(cmds, readStatusCmd(m.ctx, m.gen, m.repo, m.reads))
-		m.pending |= partStatus
+		cmds = append(cmds, m.startStatus())
 	}
-	return tea.Batch(cmds...)
+	if msg.State.Linked {
+		m.pending |= partWorktrees
+		cmds = append(cmds, readWorktreesCmd(m.ctx, m.gen, m.repo, m.reads))
+	}
+	return m, tea.Batch(cmds...)
+}
+
+// startStatus starts the read of the status, and the wait that says so when it takes long.
+func (m *Model) startStatus() tea.Cmd {
+	m.pending |= partStatus
+	m.endSlowStatus()
+	slow, stop := context.WithCancel(m.ctx)
+	m.stopSlow = stop
+	return tea.Batch(
+		readStatusCmd(m.ctx, m.gen, m.repo, m.reads),
+		slowStatusCmd(slow, m.gen, statusSlowAfter),
+	)
+}
+
+// endSlowStatus ends the wait for a slow status and forgets that it was said.
+func (m *Model) endSlowStatus() {
+	if m.stopSlow != nil {
+		m.stopSlow()
+		m.stopSlow = nil
+	}
+	m.statusSlow = false
+}
+
+// handleStatusSlow records that the status has taken longer than statusSlowAfter. The footer says
+// it for as long as the read is under way; nothing says it again for an answer that arrives.
+func (m Model) handleStatusSlow(msg StatusSlowMsg) (tea.Model, tea.Cmd) {
+	if m.current(msg.gen) && m.pending&partStatus != 0 {
+		m.statusSlow = true
+	}
+	return m, nil
+}
+
+// handleHead takes where HEAD is.
+func (m Model) handleHead(msg HeadReadMsg) (tea.Model, tea.Cmd) {
+	if !m.current(msg.gen) {
+		return m, nil
+	}
+	m.pending &^= partHead
+	switch {
+	case msg.Err != nil && errors.Is(msg.Err, context.Canceled):
+		return m, nil
+	case msg.Err != nil:
+		log.Printf("ERROR [ui/gitgraph] read repository: %s", gitgraph.Drawable(logText(msg.Err)))
+		return m.failRepository(failureOf(msg.Err, msg.Foreign))
+	case m.repoFail != nil:
+		return m, nil
+	}
+	m.facts.Head, m.haveHead = msg.Head, true
+	return m, nil
+}
+
+// handleWorktrees names the main work tree of a linked one.
+func (m Model) handleWorktrees(msg WorktreesReadMsg) (tea.Model, tea.Cmd) {
+	if !m.current(msg.gen) {
+		return m, nil
+	}
+	m.pending &^= partWorktrees
+	if m.repoFail == nil {
+		m.facts.Main = msg.Main
+	}
+	return m, nil
 }
 
 // answered settles a read of the current generation and reports whether the answer is to be
@@ -155,6 +272,9 @@ func (m *Model) startLevelReads() tea.Cmd {
 func (m *Model) answered(p part, l keymap.GitLevel, op string, err error) bool {
 	m.pending &^= p
 	switch {
+	case m.repoFail != nil:
+		// the repository cannot be read: what a level read before or after says is of no use
+		return false
 	case err == nil:
 		m.levelFail[levelIndex(l)] = nil
 		return true
@@ -175,7 +295,11 @@ func (m Model) handleCommits(msg CommitsReadMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) handleStatus(msg StatusReadMsg) (tea.Model, tea.Cmd) {
-	if m.current(msg.gen) && m.answered(partStatus, keymap.GitChanges, "status", msg.Err) {
+	if !m.current(msg.gen) {
+		return m, nil
+	}
+	m.endSlowStatus()
+	if m.answered(partStatus, keymap.GitChanges, "status", msg.Err) {
 		m.setStatus(msg.Status)
 	}
 	return m, nil
