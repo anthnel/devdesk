@@ -227,7 +227,7 @@ func TestOnlyTestsImportTheGenerator(t *testing.T) {
 			return err
 		}
 		for _, spec := range f.Imports {
-			if got, _ := strconv.Unquote(spec.Path.Value); got == path && filepath.Dir(p) != "." {
+			if got, _ := strconv.Unquote(spec.Path.Value); got == path {
 				t.Errorf("%s imports the synthetic generator: it is for tests", p)
 			}
 		}

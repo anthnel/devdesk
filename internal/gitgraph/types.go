@@ -86,7 +86,9 @@ type Row struct {
 	// (Width less len(Cells)). It is 0 on a row that is not grouped.
 	Hidden int
 	// Dropped is the number of parent links not drawn nor tracked because
-	// LaneCap was reached. It is 0 on any history that is not hostile.
+	// LaneCap was reached, or because the commit has more than 2*LaneCap
+	// parents (the ones past that are counted, not looked at). It is 0 on any
+	// history that is not hostile.
 	Dropped int
 	// Cells holds the first MaxLanes columns of the row at most.
 	Cells []Cell

@@ -19,13 +19,19 @@ package gitgraph
 //     hash left out. A parent that a lane already waits for is linked to that
 //     lane by a connector on this row; a lane never waits for the same commit
 //     twice.
-//   - The first parent that no lane waits for continues the commit's lane in
-//     its column. Each other new parent opens a lane in the first free column
-//     to the right of the commit, else in the first free one on its left, else
-//     in a new column: holes are filled, so the width follows the lanes that
-//     are open and does not creep.
+//   - The first parent, when no lane waits for it, continues the commit's lane
+//     in its column. Only the first parent does: when a lane already waits for
+//     it, it is linked and the commit's lane ends, and a later parent that no
+//     lane waits for opens a lane of its own (T waits for B, then C has
+//     parents B and X: C links to B's lane and X opens a new one). Each such
+//     parent opens its lane in the first free column to the right of the
+//     commit, else in the first free one on its left, else in a new column:
+//     holes are filled, so the width follows the lanes that are open and does
+//     not creep.
 //   - A commit with no parent, or whose first parent was linked, ends its
 //     lane. A column freed on a row is not taken again on that row.
+//   - Only the first 2*LaneCap parents are looked at; the others are counted
+//     in Row.Dropped.
 //   - A lane never changes column while it lives.
 func Layout(commits []Commit, state LaneState) ([]Row, LaneState) {
 	w := worker{
@@ -40,6 +46,12 @@ func Layout(commits []Commit, state LaneState) ([]Row, LaneState) {
 	}
 	return rows, LaneState{slots: w.slots, next: w.next}
 }
+
+// maxParents is how many parents of one commit are looked at. A parent past it
+// is counted in Row.Dropped and read no further: with LaneCap lanes at most,
+// twice that is room for every parent that can be drawn and for the repeats and
+// empty hashes between them.
+const maxParents = 2 * LaneCap
 
 // target is a column a commit connects to on its own row.
 type target struct {
@@ -120,16 +132,6 @@ func (w *worker) alloc(n int) []Cell {
 	return w.arena[start : start+n : start+n]
 }
 
-// repeated reports whether parents[:k] already holds p.
-func repeated(parents []string, k int, p string) bool {
-	for _, q := range parents[:k] {
-		if q == p {
-			return true
-		}
-	}
-	return false
-}
-
 // row draws one commit and moves the lanes past it.
 func (w *worker) row(r *Row, com *Commit) {
 	col := -1
@@ -155,8 +157,15 @@ func (w *worker) row(r *Row, com *Commit) {
 	dropped := 0
 	continued := false
 	first := true
-	for k, p := range com.Parents {
-		if p == "" || p == com.Hash || repeated(com.Parents, k, p) {
+	parents := com.Parents
+	if len(parents) > maxParents {
+		// Nothing past the cap is looked at, only counted: a commit with a
+		// million parents costs what one with 512 does.
+		dropped = len(parents) - maxParents
+		parents = parents[:maxParents]
+	}
+	for _, p := range parents {
+		if p == "" || p == com.Hash {
 			continue
 		}
 		if !tracked {
@@ -164,6 +173,13 @@ func (w *worker) row(r *Row, com *Commit) {
 			continue
 		}
 		q := w.find(p)
+		// A lane that waits for p in this commit's own column is the one the
+		// first parent just continued: a repeat, left out. A repeat of a parent
+		// linked or opened by this row meets the same lane again and draws the
+		// same connector over itself.
+		if q == col {
+			continue
+		}
 		switch {
 		case q >= 0:
 			targets = append(targets, target{col: q})

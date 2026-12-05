@@ -53,8 +53,10 @@ branches, the same work as one call plus the copy of the state, 40 to 90 allocat
 One frame (`BenchmarkGraphView`, 120x40, a page of 500 commits, the cursor on row 3): 0.615 ms on 2 branches, 0.637 ms on 10, 0.650 ms on 40, about
 5 300 allocations.
 
-Memory (`BenchmarkGraphMemory`, the heap alive after a GC, counting the commits, their layout, the items and the table): **0.377 MB after one page of
-500 commits and 3.37 MB after ten pages (5 000 commits)**, on ten branches.
+Memory (`BenchmarkGraphMemory`, the heap alive after a GC, counting the hashes of the commits, their layout, the items and the table): **0.377 MB
+after one page of 500 commits and 3.37 MB after ten pages (5 000 commits)**, on ten branches. Only the hashes of the commits survive (the rows and the
+items point into them); their `Parents` do not, so a view that kept the parsed commits would hold more. "Ten pages" is one `Layout` call over 5 000
+commits, not ten calls on a carried state.
 
 ## Against the proposed budget
 

@@ -286,10 +286,14 @@ a table with one row per commit cannot hold).
    hash left out. A parent that a lane already waits for is **linked** to that
    lane by a connector on this row: a lane never waits for the same commit
    twice, so the width follows the lanes that are really open.
-3. The first parent that no lane waits for **continues** the commit's lane in
-   its column. Each other new parent opens a lane in the first free column to
-   the right of the commit, else the first free one on its left, else a new one.
-   Free columns are filled, so the width does not creep.
+3. Only the first parent can **continue** the commit's lane in its column, and
+   only when no lane waits for it. When one does, it is linked and the commit's
+   lane ends; a later parent does not take the lane over. Every other parent
+   that no lane waits for **opens** a lane in the first free column to the right
+   of the commit, else the first free one on its left, else a new one. Free
+   columns are filled, so the width does not creep. (A lane waits for B; C has
+   parents B and X: C links to B's lane and X opens a new lane, though X is the
+   first parent no lane waits for.)
 4. A commit with no parent, or whose first parent was linked, ends its lane. A
    column freed on a row is not taken again on that row.
 5. A lane never changes column while it lives. Trailing free columns are
@@ -329,8 +333,15 @@ allocates a handful of times, not once per row.
 
 Past `LaneCap` a commit still gets a row, in column `LaneCap`, but nothing more
 is tracked for it and the row counts the links it could not keep in `Dropped`.
+Only the first 2 x `LaneCap` parents of a commit are looked at (a repeat is
+found through the lanes, not by comparing parents with each other): the others
+are counted in `Dropped` and read no further, so a commit with a hundred
+thousand parents costs what one with 512 does (`TestAHugeMergeIsBoundedWork`).
 The fuzz target holds the invariants below on histories that stay under the
-cap; a test holds the cap itself.
+cap; `FuzzLayoutHostile` feeds input no git would print (loops, repeated and
+empty hashes, parents anywhere) and holds that nothing panics, that the output
+is the same twice and across pages, that every row keeps its shape and that
+the state waits for no commit twice.
 
 ### Shallow and partial histories
 
@@ -357,6 +368,9 @@ histories on every `mise run test`) holds, on valid histories:
 - every parent is linked exactly once: the `Join` cells of the row, plus the
   commit's own `Down`, number the commit's parents;
 - no lane is left open after the root;
+- the width of a row is its node's column or its last open lane, the
+  horizontal strokes run from the node to the farthest `Join` and nowhere else,
+  and each takes the lane of the first `Join` it reaches (`checkGeometry`);
 - two pages give what one call gives.
 
 The golden tests draw each history in ASCII, two characters a column: a linear

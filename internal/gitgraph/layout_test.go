@@ -103,6 +103,12 @@ var goldens = []struct {
 		want: []string{"*", "| *", "| | *", "* | |", `/-|-*`, "| | *", "* |", "  *"},
 	},
 	{
+		name:    "only the first parent can carry the lane on, and a linked one does not",
+		commits: []Commit{c("T", "B"), c("C", "B", "X"), c("B")},
+		want:    []string{"*", `+-*-\`, "*   |"},
+		pending: []string{"X"},
+	},
+	{
 		name:    "a shallow boundary leaves the missing parent open",
 		commits: []Commit{c("C", "B"), c("B", "A")},
 		want:    []string{"*", "*"},
@@ -118,6 +124,11 @@ var goldens = []struct {
 		name:    "a repeated parent counts once",
 		commits: []Commit{c("M", "B", "B"), c("B")},
 		want:    []string{"*", "*"},
+	},
+	{
+		name:    "a repeat of a linked or opened parent draws one connector",
+		commits: []Commit{c("T", "B"), c("M", "X", "Y", "Y", "B", "B"), c("B"), c("X"), c("Y")},
+		want:    []string{"*", `+-*-\`, "* | |", "  * |", "    *"},
 	},
 	{
 		name:    "a commit that lists itself as its parent is a root",
@@ -149,6 +160,9 @@ func TestLayoutGoldens(t *testing.T) {
 			if got := state.Pending(); !slices.Equal(got, tt.pending) {
 				t.Errorf("pending = %q, want %q", got, tt.pending)
 			}
+			if err := checkGeometry(rows); err != nil {
+				t.Error(err)
+			}
 		})
 	}
 }
@@ -176,15 +190,15 @@ func TestLayoutPagesEqualOneCall(t *testing.T) {
 
 func TestLayoutDoesNotChangeItsInputState(t *testing.T) {
 	_, mid := Layout([]Commit{c("M", "B", "F"), c("B", "A")}, LaneState{})
-	before := slices.Clone(mid.Pending())
+	before := LaneState{slots: slices.Clone(mid.slots), next: mid.next}
 	rest := []Commit{c("F", "A"), c("A")}
 	one, _ := Layout(rest, mid)
 	two, _ := Layout(rest, mid)
 	if !reflect.DeepEqual(one, two) {
 		t.Errorf("the same page on the same state drew two ways: %v and %v", drawn(one), drawn(two))
 	}
-	if got := mid.Pending(); !slices.Equal(got, before) {
-		t.Errorf("the state given to Layout changed: %q, was %q", got, before)
+	if !reflect.DeepEqual(mid, before) {
+		t.Errorf("the state given to Layout changed: %+v, was %+v", mid, before)
 	}
 }
 

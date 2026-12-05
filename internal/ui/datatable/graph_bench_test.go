@@ -193,7 +193,8 @@ func BenchmarkGraphView(b *testing.B) {
 }
 
 // heapMB returns the megabytes of heap that what build returns keeps alive:
-// the commits, their layout, the items and the table built over them.
+// the hashes of the commits, their layout, the items and the table built over
+// them (the Parents of the commits do not survive).
 func heapMB(build func() any) float64 {
 	var before, after runtime.MemStats
 	runtime.GC()
@@ -202,7 +203,8 @@ func heapMB(build func() any) float64 {
 	runtime.GC()
 	runtime.ReadMemStats(&after)
 	runtime.KeepAlive(kept)
-	return float64(after.HeapAlloc-before.HeapAlloc) / (1 << 20)
+	// A signed difference: a GC between the two reads can leave the heap smaller.
+	return float64(int64(after.HeapAlloc)-int64(before.HeapAlloc)) / (1 << 20)
 }
 
 // BenchmarkGraphMemory reports the heap held after one page of 500 commits
