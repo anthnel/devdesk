@@ -1,0 +1,46 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "77ac09204246",
+  "strategy": "manual-commit",
+  "branch": "feat/gx-1-executor",
+  "checkpoints_count": 8,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/77/ac09204246/0/metadata.json",
+      "transcript": "/77/ac09204246/0/full.jsonl",
+      "compact_transcript": "/77/ac09204246/0/transcript.jsonl",
+      "content_hash": "/77/ac09204246/0/content_hash.txt",
+      "prompt": "/77/ac09204246/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 58,
+    "cache_creation_tokens": 33525,
+    "cache_read_tokens": 10345976,
+    "output_tokens": 14360,
+    "api_call_count": 21,
+    "subagent_tokens": {
+      "input_tokens": 310,
+      "cache_creation_tokens": 3732454,
+      "cache_read_tokens": 42835680,
+      "output_tokens": 275976,
+      "api_call_count": 151
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 571,
+    "layers": {
+      "betterleaks": 194,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 160,
+      "credentialed_uri": 68,
+      "entropy": 102,
+      "key_context": 105,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
