@@ -344,3 +344,46 @@ func TestReadCommitsRefusesARepositoryThatIsNotOne(t *testing.T) {
 		t.Error("no error")
 	}
 }
+
+// A repository that sets the output encoding of the log to UTF-16, or a commit that declares one, does
+// not change the shape of the records: the text is UTF-8, so a NUL in a subject can neither end a field nor
+// forge a record.
+func TestReadCommitsIsNotMisledByAnEncoding(t *testing.T) {
+	r := gitrepo.New(t)
+	r.SetConfig("i18n.logOutputEncoding", "UTF-16")
+	p := readCommits(t, r, CommitsRequest{})
+	if len(p.Commits) != 3 || p.Commits[0].Subject != "third" {
+		t.Errorf("logOutputEncoding=UTF-16: %+v", p.Commits)
+	}
+	if st, err := ReadStashes(t.Context(), r.Root); err != nil || len(st.Entries) != 0 {
+		t.Errorf("stashes: %+v %v", st, err)
+	}
+
+	// a commit that declares UTF-16LE and whose message, read as UTF-16, holds NULs and a forged record
+	r2 := gitrepo.New(t)
+	forged := strings.Repeat("f", 40)
+	injected := "X\x00" + forged + "\x00\x00EVIL\x001\x00FORGED"
+	var msg []byte
+	for _, c := range injected {
+		msg = append(msg, byte(c), 0)
+	}
+	body := "tree " + rawGit(t, r2, "rev-parse", "HEAD^{tree}") + "\nparent " + r2.Head() +
+		"\nauthor A <a@b> 1 +0000\ncommitter A <a@b> 1 +0000\nencoding UTF-16LE\n\n"
+	file := filepath.Join(t.TempDir(), "commit")
+	if err := os.WriteFile(file, append([]byte(body), msg...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	setRef(t, r2, "refs/heads/encoded", rawGit(t, r2, "hash-object", "-t", "commit", "-w", "--literally", file))
+	page, err := ReadCommits(t.Context(), r2.Root, CommitsRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range page.Commits {
+		if c.Hash == forged {
+			t.Error("a record was forged through the encoding of a commit")
+		}
+	}
+	if len(page.Commits) != 4 {
+		t.Errorf("commits = %d, want 4", len(page.Commits))
+	}
+}

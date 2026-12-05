@@ -121,6 +121,11 @@ func (k RefKind) namespace() string {
 // sorted by name; when a kind has more, one more command counts them, so the view can say
 // "and n more" even for a repository with a hundred thousand branches.
 func ReadRefs(ctx context.Context, repo string, req RefsRequest) (RefList, error) {
+	v, err := doRefs(ctx, repo, req)
+	return v, fail("references", err)
+}
+
+func doRefs(ctx context.Context, repo string, req RefsRequest) (RefList, error) {
 	keep := capOr(req.MaxPerKind, MaxRefs)
 	var l RefList
 	l.TotalExact = true

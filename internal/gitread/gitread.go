@@ -17,9 +17,14 @@
 // that are not UTF-8 or a very long line. The values keep them **as git printed them**,
 // because an action needs the exact name (a path to stage, a branch to switch to), and the
 // view makes them drawable at the moment it draws them (components.Printable, a cut at the
-// width of the column). Nothing here is fit for a terminal, and nothing here is quoted in an
-// error: an error holds a fixed sentence or the fixed text of gitexec, never a value of the
-// repository.
+// width of the column). Nothing here is fit for a terminal.
+//
+// # Errors
+//
+// The text of an error is a fixed sentence (the read and a class) and holds no word of git's:
+// git's last line names a branch, a tag or a path of the repository. It is kept in
+// ReadError.LogText, for the log of the view, which makes it drawable first. errors.Is finds
+// the class (ErrUnreadableRepository, context.Canceled, context.DeadlineExceeded).
 //
 // # Bounds
 //
@@ -92,7 +97,8 @@ var (
 	// cap on the output.
 	ErrRecordTooLarge = errors.New("gitread: a single record is larger than allowed")
 	// ErrWouldFetch is returned by ReadDiff when the caller says the repository is a partial
-	// clone on a git that would download a missing object while reading.
+	// clone on a git that would download a missing object while reading: git older than 2.44.
+	// From 2.44 GIT_NO_LAZY_FETCH makes such a diff fail with git's own error instead.
 	ErrWouldFetch = errors.New("gitread: the diff needs objects that are not downloaded")
 	// ErrInvalidRequest is returned for a request no read can answer (an empty commit, a
 	// commit that is not a full hash). Nothing was started.

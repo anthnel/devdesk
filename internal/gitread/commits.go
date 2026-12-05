@@ -33,6 +33,11 @@ type CommitsRequest struct {
 // (there is no cursor that stays true while the history changes; one that says so is the safe
 // one). No more than MaxCommits are ever read: the page that reaches it says Capped.
 func ReadCommits(ctx context.Context, repo string, req CommitsRequest) (CommitPage, error) {
+	v, err := doCommits(ctx, repo, req)
+	return v, fail("commits", err)
+}
+
+func doCommits(ctx context.Context, repo string, req CommitsRequest) (CommitPage, error) {
 	c := req.Cursor
 	if c.Skip < 0 || (c.Skip > 0) != (c.Last != "") || (c.Last != "" && !isHash(c.Last)) {
 		return CommitPage{}, ErrInvalidCursor

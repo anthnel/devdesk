@@ -730,10 +730,11 @@ arms a submodule's `core.fsmonitor` and shows a status of the superproject does 
 |---|---|---|---|---|
 | Subcommands | `rev-parse rev-list log show diff for-each-ref status "stash list" "worktree list" ls-files ls-tree cat-file merge-base symbolic-ref show-ref describe check-attr archive config remote "remote get-url"`, each with its options | `switch branch add restore rm merge update-ref tag "stash push\|apply\|pop\|drop" symbolic-ref` | `fetch push ls-remote` | `commit` |
 | Default timeout | 30 s | 1 min | 5 min | none (the context) |
-| Index lock | not taken (`GIT_OPTIONAL_LOCKS=0`) | taken | taken | taken |
+| Index lock | not taken (`GIT_OPTIONAL_LOCKS=0` stops the refresh of a `status`; a `git diff` refreshes the index by itself, takes `index.lock` and rewrites the index, a split index's shared file included, whatever that variable says, so `diff.autoRefreshIndex=false` is set too) | taken | taken | taken |
 | Hooks | `core.hooksPath` is an empty directory the executor made (never the null device, which is `NUL` on Windows) | same | same | **the repository's run** |
 | Every profile | `core.fsmonitor=false`, `core.alternateRefsCommand=` (empty), `log.showSignature=false`, `merge.verifySignatures=false`, `gc.auto=0`, `maintenance.auto=false`, `tag.gpgSign=false`, `tag.forceSignAnnotated=false`, `push.gpgSign=false`, the submodule recursion off (`submodule.recurse`, `fetch.recurseSubmodules`, `push.recurseSubmodules`, `diff.submodule=short`, `status.submoduleSummary=false`), `credential.helper=` (empty: clears the helpers of every file, the repository's URL-scoped ones too) |||
 | Signing | `commit.gpgSign=false` and `gpg.program`, `gpg.openpgp.program`, `gpg.x509.program`, `gpg.ssh.program` set to `false` (a program that fails: `%G?`, `%(signature)` and `--show-signature`-like reads say "no signature" instead of running the repository's program; `--show-signature` is refused) | same | same | **untouched** (`commit.gpgSign` and the programs are the user's) |
+| Log encoding | `i18n.logOutputEncoding=UTF-8` (a repository that sets UTF-16 would turn every record the readers parse into another shape) | untouched | untouched | untouched |
 | Filter drivers | every driver the configuration defines, in any file, has `clean`, `smudge` and `process` emptied and `required=false` (git-lfs's too: a read shows what git sees without it) | untouched | untouched | untouched |
 | Credentials | none | none | the helpers of the **system and global** files are put back after the empty value, in order, URL-scoped ones included | none |
 | ssh | `ssh -o BatchMode=yes` | same | the user's own command (`GIT_SSH_COMMAND` of the process, else `core.sshCommand` of the global or system file) with `-o BatchMode=yes` added; the repository's is never used | same as `Read` |
@@ -1269,6 +1270,19 @@ a file name, a commit subject with a separator in it or a branch called `-p` can
   `--no-ext-diff --no-textconv`, so the text is the diff of the raw content (the viewer says so). An untracked
   file has no diff.
 
+### Errors
+
+What is guaranteed, exactly: the **text** of an error of `gitread` (`Error()`, `%v`, `%s`, `%+v`) is a fixed sentence,
+the name of the read and a class (`gitread: commits: the repository could not be read`), and holds no word of git's.
+A failure of git is a `*ReadError{Op}`; `errors.Is` finds its class (`ErrUnreadableRepository`, `context.Canceled`,
+`context.DeadlineExceeded`, `gitexec.ErrWrongRepository`) and `errors.As` never reaches the `*gitexec.ExitError`, whose
+`Detail` is the last line of git's standard error (`fatal: bad object <name of a branch>`, `missing object ... for
+refs/tags/<name>`). That line is in `ReadError.LogText()`, which is the only place it is, and the view writes it to its
+log after making it drawable (it holds names of the repository and may hold control characters). The errors of the
+package itself (`ErrStaleCursor`, `ErrInvalidCursor`, `ErrUnexpectedOutput`, `ErrRecordTooLarge`, `ErrWouldFetch`,
+`ErrInvalidRequest`) are fixed already and pass as they are. `ErrUnreadableRepository` is what the view says as "Some
+references or objects of this repository could not be read".
+
 ### Pages and cursors
 
 `PageSize` is 500 and `MaxCommits` 5 000 (provisional: the budget of the measured layout). A page reads one commit
@@ -1305,8 +1319,7 @@ whatever the author of the repository wrote: escape sequences, bidirectional con
 very long lines, names that read as options or pathspecs. **The values are kept as git printed them**, because an
 action needs the exact name (a path to stage, a branch to switch to), and **the view makes them drawable where it
 draws them** (`components.Printable`, a cut at the width of a column; a diff goes through the viewer's own
-neutralisation, GG-19). Nothing in `gitread` is fit for a terminal, and no error quotes a value of the repository:
-the errors are the fixed ones of the package and of `gitexec`. A hash is validated (`isHash`: 40 or 64 lower-case
+neutralisation, GG-19). Nothing in `gitread` is fit for a terminal. A hash is validated (`isHash`: 40 or 64 lower-case
 hexadecimal digits) before it reaches a `gitgraph.Commit`, a cursor or a diff request. A value of the repository goes to
 git as a revision or a path only (`TestNamesOfTheRepositoryNeverReachTheOptionsOfARead`); `-p`, `--output=x`, `*`,
 `:(top)x` and a file called `HEAD` act literally and write nothing (`TestReadCommitsIsNotMisledByNamesOfTheRepository`,
@@ -1323,11 +1336,18 @@ worktree, a shallow clone, a locked index and an LFS repository. Mutations check
 directly instead of through `gitexec` fails the sweep and the source guard; dropping `--no-color`, `--first-parent`,
 `--renames`, `GIT_OPTIONAL_LOCKS` or the closing `--` each fails a named test.
 
-**No index lock (GG-8 criterion 2, the twin of GG-10 criterion 4).** `GIT_OPTIONAL_LOCKS=0` is the executor's, and
-two tests hold it: `TestReadStatusDoesNotRewriteTheIndex` makes a tracked file need a refresh (same content, new
+**No index lock (GG-8 criterion 2, the twin of GG-10 criterion 4).** `GIT_OPTIONAL_LOCKS=0` stops the refresh of a
+status, but not the one of `git diff` (`diff.autoRefreshIndex`, on by default), which took `index.lock` and rewrote
+`.git/index` at every diff of the work tree; the `Read` profile sets `diff.autoRefreshIndex=false` for that, and
+`status` does not depend on it. `TestNoReadChangesAnythingUnderTheGitDirectory` is the proof: a repository with
+`core.splitIndex=true` and a stale index (files with a new date, a modified file, a staged one, an untracked one), the
+whole git directory (names, kinds, sizes, modes, dates and the hash of every file) before and after **each** read,
+and the same for all of them together, and a control (a plain `git diff` changes it). The one difference allowed is
+the **date** of a shared index file (`sharedindex.*`): git sets it to now whenever it reads a split index so that a gc
+keeps the file; its name, size and bytes are compared and it takes no lock. Two other tests hold the rest: `TestReadStatusDoesNotRewriteTheIndex` makes a tracked file need a refresh (same content, new
 date), shows that a plain `git status` rewrites the index file (the control) and that `ReadStatus` leaves it byte for
 byte, and `TestReadsGoOnWhileTheIndexLockIsHeld` reads status, commits, references, stashes and a diff on a `Locked`
-repository whose `index.lock` stays as it was. A read leaves no `index.lock`.
+repository whose `index.lock` stays as it was.
 
 **Not read in `Read`.** The validity of a signature (`%G?`, `%(signature)` read as "no signature" and
 `--show-signature` is refused: the program of the format would run), the content of a submodule (modified or untracked
@@ -1342,19 +1362,37 @@ included: a repository that uses LFS can show a touched file as modified).
 read; `ReadStatus` is git's own refusal, an error), linked worktree (`Linked`, and `Ref.Worktree` gives the path of
 every branch checked out elsewhere) and partial clone. `LazyFetchRisk(state, version)` is true for a partial clone on a
 git older than 2.44, which has no `GIT_NO_LAZY_FETCH`; the caller gives it to `ReadDiff`, which then refuses with
-`ErrWouldFetch` before starting anything. The version is the fact already detected (`gitversion`), never asked again,
+`ErrWouldFetch` before starting anything. **`ErrWouldFetch` is given for git older than 2.44 only.** From 2.44 the
+executor's `GIT_NO_LAZY_FETCH=1` makes a diff that needs a missing object fail with git's own error ("could not fetch ...
+from promisor remote", an `ErrUnreadableRepository`), without touching the network:
+`TestAReadOfAPartialCloneDownloadsNothing` counts the missing objects (`rev-list --objects --missing=print`) before and
+after every read and a diff of a commit whose blob is not there, and shows that a plain `git show` of the same commit
+does download. The version is the fact already detected (`gitversion`), never asked again,
 and a version that could not be read counts as the old one.
 
 ### Limits, and what is left for GG-4
 
-- **Never run on git 2.32** (the minimum of the view; 2.47 was the only git available) **nor on Windows or macOS**:
-  `GOOS=windows` and `GOOS=darwin` `go vet` and the Windows lint only; the package is in `mise run test-windows`, where
-  the tests that need a file name with a line feed, a control character or a `*` are skipped (`skip.OnWindows`) and
-  the sentinels are skipped by the harness. To check on 2.32 (GG-4): `worktree list --porcelain -z` (added in 2.36: on
+- **Never run on git 2.32** (the minimum of the view; 2.47 was the only git available) **nor on macOS** (`go vet`
+  only). Windows: the package is in `mise run test-windows`, so the job `Test (Windows)` runs it and it passes there,
+  where the tests that need a file name with a line feed, a control character or a `*` are skipped (`skip.OnWindows`)
+  and the sentinels are skipped by the harness: what each vector does under the shell of Git for Windows is not
+  measured. To check on 2.32 (GG-4): `worktree list --porcelain -z` (added in 2.36: on
   2.32 to 2.35 `ReadWorktrees` is git's usage error and the view must say the worktrees cannot be listed),
   `show -m --first-parent --format=` and `log --end-of-options HEAD --` (measured on 2.47 only), `%(worktreepath)`
   (2.23), `status --porcelain=v2 --renames --untracked-files=`, `%<(n,trunc)`, and what `rev-parse --git-common-dir`
   prints (a relative path is resolved against the repository).
+- **One element of a repository can make a whole read fail (fail closed).** A branch whose object is missing, a
+  reference with a name git does not accept, or a tag of `packed-refs` that points to an object that is not there makes
+  `git log --branches ...` refuse to list anything (`fatal: bad object`, which `--ignore-missing` does not skip for a
+  wildcard), and a tag whose object is missing makes `for-each-ref` refuse the namespace; a loose branch with a missing
+  object is the exception, `for-each-ref` skips it with a warning. The read is `ErrUnreadableRepository`, never a
+  shorter list taken for the whole, and the view keeps what it already has and says so. Nothing isolates the bad element
+  today (a read of every reference one at a time would cost a process each); a repository damaged on purpose can
+  therefore blank the list of commits or of tags, and nothing else, and git itself shows the same refusal.
+- **Time bounds, not size bounds.** A `diff.<driver>.xfuncname` that is an exponential regular expression, a
+  `diff.orderFile` or an `include.path` that names a FIFO or a slow file can make git run or wait for as long as it
+  likes; the profile's timeout of 30 s stops the command and its whole process group (`ErrTimeout`), and nothing else
+  bounds it. A path that names a FIFO is never opened by `gitread` itself.
 - `status.aheadBehind=false` (git 2.35) in the configuration of the repository removes the `# branch.ab` line:
   `HasCounts` is false and the view shows no arrows. `--ahead-behind` is not passed, since an older git does not know it.
 - A shallow clone's boundary commits are not marked in the page (the list shows them as parentless); marking them needs

@@ -25,6 +25,11 @@ type HeadInfo struct {
 // ReadHead reads where HEAD points: `symbolic-ref --quiet HEAD` (exit 1 when HEAD is detached)
 // and `rev-parse --verify --quiet HEAD^{commit}` (exit 1 when the branch has no commit yet).
 func ReadHead(ctx context.Context, repo string) (HeadInfo, error) {
+	v, err := doHead(ctx, repo)
+	return v, fail("head", err)
+}
+
+func doHead(ctx context.Context, repo string) (HeadInfo, error) {
 	var h HeadInfo
 	res, err := run(ctx, gitexec.Spec{
 		Repo: repo, Profile: gitexec.Read, Sub: "symbolic-ref",

@@ -37,6 +37,11 @@ const stashFields = 3
 // ReadStashes reads the stash list, newest first: `stash list -z`, which is a `log` of the
 // stash reflog and so gets the options the executor puts on every diff command.
 func ReadStashes(ctx context.Context, repo string) (StashList, error) {
+	v, err := doStashes(ctx, repo)
+	return v, fail("stashes", err)
+}
+
+func doStashes(ctx context.Context, repo string) (StashList, error) {
 	res, err := run(ctx, gitexec.Spec{
 		Repo: repo, Profile: gitexec.Read, Sub: "stash list",
 		Opts:   []string{"-z", stashFormat, "--max-count=" + strconv.Itoa(MaxStashes+1)},
@@ -109,6 +114,11 @@ type WorktreeList struct {
 // worktree ends with an empty one, so a path with a line feed is exact. The `-z` form needs
 // git 2.36; an older git answers with an error and the view says it cannot list the worktrees.
 func ReadWorktrees(ctx context.Context, repo string) (WorktreeList, error) {
+	v, err := doWorktrees(ctx, repo)
+	return v, fail("worktrees", err)
+}
+
+func doWorktrees(ctx context.Context, repo string) (WorktreeList, error) {
 	res, err := run(ctx, gitexec.Spec{
 		Repo: repo, Profile: gitexec.Read, Sub: "worktree list",
 		Opts: []string{"--porcelain", "-z"}, MaxOut: maxWorktreeOutput,

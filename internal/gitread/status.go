@@ -133,6 +133,11 @@ type StatusRequest struct {
 // The index is not refreshed on disk and its lock is not taken (GIT_OPTIONAL_LOCKS=0), so a
 // status can be read while another git command holds the lock.
 func ReadStatus(ctx context.Context, repo string, req StatusRequest) (Status, error) {
+	v, err := doStatus(ctx, repo, req)
+	return v, fail("status", err)
+}
+
+func doStatus(ctx context.Context, repo string, req StatusRequest) (Status, error) {
 	res, err := run(ctx, gitexec.Spec{
 		Repo: repo, Profile: gitexec.Read, Sub: "status",
 		Opts:   []string{"--porcelain=v2", "-z", "--branch", "--renames", "--untracked-files=" + req.Untracked.option()},

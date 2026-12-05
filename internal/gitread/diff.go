@@ -63,6 +63,11 @@ const maxContext = 1000
 // refused before anything starts (LazyFetchRisk), and on a git that has GIT_NO_LAZY_FETCH the
 // read fails instead of fetching.
 func ReadDiff(ctx context.Context, repo string, req DiffRequest) (Diff, error) {
+	v, err := doDiff(ctx, repo, req)
+	return v, fail("diff", err)
+}
+
+func doDiff(ctx context.Context, repo string, req DiffRequest) (Diff, error) {
 	spec, err := diffSpec(repo, req)
 	if err != nil {
 		return Diff{}, err

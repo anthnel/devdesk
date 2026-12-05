@@ -26,6 +26,11 @@ type RepoState struct {
 // linked-worktree facts, and one `config --get-regexp` for the partial clone. The promisor is
 // read as a key of the configuration and is never run.
 func ReadState(ctx context.Context, repo string) (RepoState, error) {
+	v, err := doState(ctx, repo)
+	return v, fail("state", err)
+}
+
+func doState(ctx context.Context, repo string) (RepoState, error) {
 	res, err := run(ctx, gitexec.Spec{
 		Repo: repo, Profile: gitexec.Read, Sub: "rev-parse",
 		Opts:   []string{"--is-bare-repository", "--is-shallow-repository", "--absolute-git-dir", "--git-common-dir"},
