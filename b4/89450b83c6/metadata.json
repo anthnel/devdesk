@@ -1,0 +1,51 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "b489450b83c6",
+  "strategy": "manual-commit",
+  "branch": "docs/cluster-windows-validation",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "docs-site/docs/reference/clusters.md",
+    "docs/architecture/clusters.md",
+    "docs/architecture/configuration.md",
+    "docs/backlog.md"
+  ],
+  "sessions": [
+    {
+      "metadata": "/b4/89450b83c6/0/metadata.json",
+      "transcript": "/b4/89450b83c6/0/full.jsonl",
+      "compact_transcript": "/b4/89450b83c6/0/transcript.jsonl",
+      "content_hash": "/b4/89450b83c6/0/content_hash.txt",
+      "prompt": "/b4/89450b83c6/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 8,
+    "cache_creation_tokens": 145078,
+    "cache_read_tokens": 1924746,
+    "output_tokens": 5517,
+    "api_call_count": 3,
+    "subagent_tokens": {
+      "input_tokens": 54,
+      "cache_creation_tokens": 220531,
+      "cache_read_tokens": 4184857,
+      "output_tokens": 16039,
+      "api_call_count": 25
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 615,
+    "layers": {
+      "betterleaks": 226,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 160,
+      "credentialed_uri": 86,
+      "entropy": 102,
+      "key_context": 117,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
