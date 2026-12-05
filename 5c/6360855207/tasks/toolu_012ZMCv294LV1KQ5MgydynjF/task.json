@@ -1,0 +1,7 @@
+{
+  "tool_use_id": "toolu_012ZMCv294LV1KQ5MgydynjF",
+  "agent_id": "aa3c3d04a9db925af",
+  "subagent_type": "dev-team:reviewer",
+  "task_description": "Review PR 647 git view shell",
+  "started_at": "2026-12-05T17:55:22.624593201+01:00"
+}
