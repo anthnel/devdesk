@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01DPMesJS5UaLDZh6UFcnx36",
+  "agent_id": "a413be52bdab3775e",
+  "subagent_type": "project-coder",
+  "task_description": "GG-1 spike key table",
+  "token_usage": {
+    "input_tokens": 114,
+    "cache_creation_tokens": 417939,
+    "cache_read_tokens": 16494561,
+    "output_tokens": 83465,
+    "api_call_count": 53
+  },
+  "started_at": "2026-12-05T09:35:19.611727098+01:00",
+  "completed_at": "2026-12-05T09:58:55.817674056+01:00"
+}

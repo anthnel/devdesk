@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01S5twuMxvjqQ89oK12RTDAw",
+  "agent_id": "ad6af5f4e2ed1b794",
+  "subagent_type": "dev-team:reviewer",
+  "task_description": "Review PR 633 key table",
+  "token_usage": {
+    "input_tokens": 42,
+    "cache_creation_tokens": 315070,
+    "cache_read_tokens": 5001459,
+    "output_tokens": 21349,
+    "api_call_count": 20
+  },
+  "started_at": "2026-12-05T09:59:05.56499364+01:00",
+  "completed_at": "2026-12-05T10:04:17.609329194+01:00"
+}
