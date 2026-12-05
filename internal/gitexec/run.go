@@ -69,6 +69,9 @@ func run(ctx context.Context, s Spec) (Result, error) {
 			return Result{}, deadline(ctx, err)
 		}
 	}
+	if err := checkNetwork(s, entries); err != nil {
+		return Result{}, err
+	}
 	cfg, ssh := profileConfig(s.Profile, hooks, entries)
 	env := environment(base, s.Profile, cfg, ssh)
 

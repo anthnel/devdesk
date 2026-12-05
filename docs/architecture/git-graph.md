@@ -117,6 +117,7 @@ alone runs nothing.
 | `protocol.ext` | `protocol.ext.allow=always` | `ls-remote "ext::<script> %S"` |
 | `remote.<r>.uploadpack`, `remote.<r>.receivepack` | the key, a bare repository as the remote | `ls-remote`, `push` |
 | `core.alternateRefsCommand` | the key, an `objects/info/alternates` file, a clone as the source | `fetch <the clone> main` |
+| `tar.<format>.command` | the key for `tgz` and `tar.gz` | `archive --format=tgz HEAD` |
 | hooks `pre-commit`, `post-checkout`, `post-merge`, `pre-push`, `reference-transaction`, `post-index-change` | `WriteHook` with the sentinel's text | `add` and `commit`, `switch --create`, `merge --ff-only`, `push`, `update-ref`, `status` |
 
 `ViaInclude()` and `ViaIncludeIf()` write the configuration keys into a file the repository
@@ -491,19 +492,32 @@ came from a repository (a branch, a tag, a file name) goes in `Revs` or `Paths` 
 `--help` create nothing and act literally, on twenty subcommands); `GIT_LITERAL_PATHSPECS=1` makes a
 path a file name. `rev-parse` prints `--end-of-options` back unless `--verify` is among the options.
 
-- `Sub` is one or more lowercase words (`stash push`), and must be on the closed list of its profile
-  (`allowedSubs`): a subcommand is added by the story that needs it, with the profile it belongs to,
-  which is when its vectors get looked at. Nothing there starts a configured tool (`difftool`,
+- `Sub` is one or more lowercase words (`stash push`) and must be on the closed list of its profile
+  (`rules`, `rules.go`): a subcommand is added by the story that needs it, with the profile it belongs
+  to, which is when its vectors get looked at. Nothing there starts a configured tool (`difftool`,
   `mergetool`, `submodule foreach`, `bisect run`, `rebase --exec`, `credential`, `help`).
-- `Opts` each start with `-` and carry their value glued (`--format=%H`, `--create=name`), so none
-  can be the value of the previous. `--`, `--end-of-options` and a lone `-` are refused, and so are
+- `Opts` are a **closed list per subcommand and profile**, spelled in full: each starts with `-`, carries
+  its value glued (`--format=%H`, `--create=name`) and is on the list of its subcommand, so an
+  abbreviation git would resolve (`--upload-pac` is `--upload-pack`), a short form (`archive -o` writes a
+  file, `-S` signs) and a bundle (`-zc`) are `ErrInvalidSpec`, as is any option a later git adds. A few
+  are also refused by name whatever the list says, and so is any prefix of one of them:
   `--upload-pack`, `--receive-pack`, `--exec`, `--remote`, `--output`, `--ext-diff`, `--textconv`,
-  `--open-files-in-pager` and `--paginate`: they run a program, reach a remote from a local command or
-  write a file.
-- `diff`, `show`, `log` and `stash list` get `--no-ext-diff --no-textconv`; `fetch` and `ls-remote` get
-  `--upload-pack=git-upload-pack`, `push` gets `--receive-pack=git-receive-pack`. These are options
-  because git keeps the first `remote.<name>.uploadpack`, `receivepack` and `core.gitProxy` it reads,
-  so a value from the command line cannot replace the one in `.git/config`.
+  `--open-files-in-pager`, `--paginate`, `--show-signature`, `--gpg-sign`, `--sign`, `--submodule`,
+  `--recurse-submodules`, `--force`, `--multiple`, `-o`, `-O`, `-S`, `-f`, `-D`, `-C`. A value is
+  restricted where it matters (`archive` takes `--format=tar` or `--format=zip` only, since any other
+  name may be a `tar.<format>.command` the repository defines). Some forms are closed to the one that
+  reads: `config` needs `--get`, `--get-all`, `--get-regexp` or `--list`; `symbolic-ref` of `Read`
+  takes the one name; `remote` takes no revision and `remote get-url` one; `commit` takes none; a
+  `push` names a remote and a refspec.
+- `diff`, `show`, `log` and `stash list` get `--no-ext-diff --no-textconv`; `status` and the same four
+  get `--ignore-submodules=dirty`; `fetch` and `ls-remote` get `--upload-pack=git-upload-pack`, `push`
+  gets `--receive-pack=git-receive-pack`. These are options because git keeps the first
+  `remote.<name>.uploadpack`, `receivepack` and `core.gitProxy` it reads, so a value from the command
+  line cannot replace the one in `.git/config`, and because `submodule.<name>.ignore` of `.git/config`
+  beats a `-c diff.ignoreSubmodules` while the option of the command beats it.
+- A `fetch` names one remote that is not a group (`remotes.<group>`): `--all`, `--multiple` and a group
+  fetch each member in a child process that does not get `--upload-pack`, so they are refused
+  (`checkNetwork`).
 - An invalid `Spec` is `ErrInvalidSpec` before anything is touched, and its message never quotes a
   value of a repository.
 
@@ -538,11 +552,12 @@ arms a submodule's `core.fsmonitor` and shows a status of the superproject does 
 
 | | `Read` | `WriteLocal` | `Network` | `Commit` |
 |---|---|---|---|---|
-| Subcommands | `rev-parse rev-list log show diff for-each-ref status "stash list" "worktree list" ls-files ls-tree cat-file merge-base symbolic-ref show-ref describe check-ref-format check-attr archive config remote` | `switch branch add restore rm merge update-ref tag "stash push\|apply\|pop\|drop" symbolic-ref` | `fetch push ls-remote` | `commit` |
+| Subcommands | `rev-parse rev-list log show diff for-each-ref status "stash list" "worktree list" ls-files ls-tree cat-file merge-base symbolic-ref show-ref describe check-attr archive config remote "remote get-url"`, each with its options | `switch branch add restore rm merge update-ref tag "stash push\|apply\|pop\|drop" symbolic-ref` | `fetch push ls-remote` | `commit` |
 | Default timeout | 30 s | 1 min | 5 min | none (the context) |
 | Index lock | not taken (`GIT_OPTIONAL_LOCKS=0`) | taken | taken | taken |
 | Hooks | `core.hooksPath` is an empty directory the executor made (never the null device, which is `NUL` on Windows) | same | same | **the repository's run** |
-| Every profile | `core.fsmonitor=false`, `core.alternateRefsCommand=` (empty), `log.showSignature=false`, `merge.verifySignatures=false`, `gc.auto=0`, `maintenance.auto=false`, the submodule recursion off (`submodule.recurse`, `fetch.recurseSubmodules`, `push.recurseSubmodules`, `diff.submodule=short`, `status.submoduleSummary=false`), `credential.helper=` (empty: clears the helpers of every file, the repository's URL-scoped ones too) |||
+| Every profile | `core.fsmonitor=false`, `core.alternateRefsCommand=` (empty), `log.showSignature=false`, `merge.verifySignatures=false`, `gc.auto=0`, `maintenance.auto=false`, `tag.gpgSign=false`, `push.gpgSign=false`, the submodule recursion off (`submodule.recurse`, `fetch.recurseSubmodules`, `push.recurseSubmodules`, `diff.submodule=short`, `status.submoduleSummary=false`), `credential.helper=` (empty: clears the helpers of every file, the repository's URL-scoped ones too) |||
+| Signing | `commit.gpgSign=false` and `gpg.program`, `gpg.openpgp.program`, `gpg.x509.program`, `gpg.ssh.program` set to `false` (a program that fails: `%G?`, `%(signature)` and `--show-signature`-like reads say "no signature" instead of running the repository's program; `--show-signature` is refused) | same | same | **untouched** (`commit.gpgSign` and the programs are the user's) |
 | Filter drivers | every driver the configuration defines, in any file, has `clean`, `smudge` and `process` emptied and `required=false` (git-lfs's too: a read shows what git sees without it) | untouched | untouched | untouched |
 | Credentials | none | none | the helpers of the **system and global** files are put back after the empty value, in order, URL-scoped ones included | none |
 | ssh | `ssh -o BatchMode=yes` | same | the user's own command (`GIT_SSH_COMMAND` of the process, else `core.sshCommand` of the global or system file) with `-o BatchMode=yes` added; the repository's is never used | same as `Read` |
@@ -564,24 +579,38 @@ and `gpg.ssh.program` with a local `log.showSignature=true`, in `WriteLocal` `co
 hooks, in `Network` `credential.helper`, `core.askPass`, `core.sshCommand`, `core.gitProxy`,
 `protocol.ext`, `remote.<r>.uploadpack` (`ls-remote` and `fetch`), `receivepack`, the `pre-push` hook
 and `core.alternateRefsCommand`, in `Commit` the `pre-commit` hook (which runs) and `core.fsmonitor`.
-Other tests cover the user's own helper and ssh command running while the repository's do not, a
+After the security review the matrix also holds: a **submodule's** `filter.clean` and `filter.process`
+(through `status` and `diff` of the superproject), `%G?` and `for-each-ref` of a signed commit for
+`gpg.program` and `gpg.ssh.program`, `--show-signature` refused, `archive --format=tgz` and `tar.gz`
+refused (`tar.<format>.command`), in `WriteLocal` a merge commit under `commit.gpgSign=true` and an
+annotated tag under `tag.gpgSign=true`, in `Network` `fetch --all`, `--multiple` and the name of a
+two-member group refused, and an abbreviated `--upload-pack` and `--receive-pack` refused (the raw
+command of each reaches its vector; a row that must be refused requires `ErrInvalidSpec` and a silent
+sentinel). Other tests cover the user's own helper and ssh command running while the repository's do not, a
 global filter driver skipped by a read and kept by a write, the inherited variables, the repository
 check, the limits and the masking of URLs.
 
 Not covered, and why:
 
-- **Signing in `Commit`.** `commit.gpgsign`, `gpg.program`, `gpg.ssh.program` and
+- **Signing in `Commit`.** `commit.gpgSign`, `gpg.program`, `gpg.ssh.program` and
   `gpg.ssh.defaultKeyCommand` are not touched by this profile: a commit signed with the user's
   program is what the user asked for, and a local program key is for the audit of the local
-  configuration to refuse. Nothing signs in the other profiles, and `Read` forces
-  `log.showSignature=false`, but `%G?` or `--show-signature` in the options of a caller would start
-  `gpg.program`.
+  configuration to refuse (GG-34 refuses the signature). The other profiles never sign and no
+  signature program runs in them; what the view loses is the **validity of a signature**: `%G?`,
+  `%(signature)` and the like read as "no signature" in `Read`, and `--show-signature` is refused.
 - **Local filter drivers in `WriteLocal`, `Network` and `Commit`.** Emptying a driver on a write would
   store or check out the wrong content (a git-lfs pointer for a large file), so the drivers are left
   to the audit, which refuses the local ones. A write in a repository with a local driver runs it today.
-- **`merge.<x>.driver`, `core.worktree`, `http.proxy`, `http.sslVerify`, `http.sslCAInfo`,
-  `gpg.ssh.defaultKeyCommand`**: the same reason; a value the user's own file may legitimately hold
-  cannot be overridden blind.
+- **`merge.<x>.driver` runs in `WriteLocal`**, through `merge` and also through `stash apply` and
+  `stash pop` (they merge): a driver is a program of the repository that git starts on a conflict
+  for a path a `.gitattributes` names, and it cannot be overridden blind. **The audit of the local
+  configuration (GX-4) must refuse it before any write, `stash` included.** The same goes for
+  `core.worktree`, `http.proxy`, `http.sslVerify`, `http.sslCAInfo` and `gpg.ssh.defaultKeyCommand`.
+- **What a submodule shows in `Read`.** `--ignore-submodules=dirty` makes the status and the diffs read
+  the commit a submodule points at and nothing inside it: the content of a submodule (modified or
+  untracked files) is not read, since that would run its own filter drivers, from a configuration
+  nobody audited. The status level of the view (GG-15) and the reads of GG-8 show a submodule as
+  "new commits" or "unchanged", never as "modified content".
 - **A pager.** A command started by `Run` has no terminal, so git never pages and no sentinel can show
   `GIT_PAGER=cat`; `TestEveryInheritedGitVariableIsDropped` and `TestTheFixedVariablesAreSet` check the
   environment, and the pager trap's own control (a pseudo-terminal, Linux) shows the variable is what
@@ -592,8 +621,16 @@ Not covered, and why:
   `core.sshCommand` set by an inherited `GIT_SSH` (dropped), `GIT_SSH_VARIANT`.
 - **git older than 2.44** has no `GIT_NO_LAZY_FETCH`: a partial clone may fetch during a local command.
   Nothing older than 2.47 was run (the harness's minimum, 2.32, was not available).
-- **A configuration read between its listing and the command**, and a repository moved between the
-  check of `Repo` and the command: the windows are written down, not closed.
+- **A configuration read between its listing and the command** (a filter driver defined in that
+  window is not seen), and a repository moved between the check of `Repo` and the command: the windows
+  are written down, not closed. A way to close the first from git 2.40 is `GIT_ATTR_SOURCE`, which
+  fixes where the attributes come from (a lead for the stories that read: GG-8, GX-5).
+- **`rev-parse` and `check-ref-format`.** `rev-parse` prints `--end-of-options` back unless `--verify`
+  is given, and `check-ref-format` refuses it on the git measured: `check-ref-format` is therefore not
+  on the list of `Read` until its form is measured on 2.32 (GG-4), and a reader of `rev-parse` uses
+  `--verify`.
+- **The children of a hook.** A hook (`Commit`) or an ssh a timeout leaves behind is not killed before
+  the process control exists (GX-3).
 - **Windows.** `GOOS=windows go vet` only. The traps are skipped there (above); the executor itself
   builds, and what the shell of Git for Windows does with each vector is not measured.
 
@@ -605,4 +642,8 @@ included, and ends in `ErrTimeout` (which is also `context.DeadlineExceeded`); a
 returns its own error. `exec.CommandContext` ends `git` and not its children: a hook or an ssh a
 timeout leaves behind is the process-control story's, and `WaitDelay` (2 s) only stops a grandchild that
 keeps the pipes from holding `Run`. The standard error of a failure has the credentials of every URL
-masked (`logredact`), in `Result.Stderr` and in the `ExitError`.
+masked (`logredact`), in `Result.Stderr` and in the `ExitError`, and the secrets of the URLs the caller
+gave in `Revs` are masked wherever git echoes them, as written and percent-decoded
+(`unable to look up user:p%40ss@host`). The empty hooks directory is judged at each use (`Lstat`: a
+directory, not a link; mode 0700 and the user's own on unix; empty) and made again under a new name
+when it is not.

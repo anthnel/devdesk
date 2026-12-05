@@ -212,3 +212,45 @@ func TestReadEmptiesEveryFilterDriver(t *testing.T) {
 		}
 	}
 }
+
+// Only a commit runs a signing program, and it leaves commit.gpgSign to the user: the other
+// profiles switch off what asks for a signature and every program of every format.
+func TestOnlyCommitMaySign(t *testing.T) {
+	for p := Read; p <= Commit; p++ {
+		cfg, _ := profileConfig(p, "/h", nil)
+		for _, k := range []string{"tag.gpgSign", "push.gpgSign"} {
+			if got := lookup(cfg, k); !slices.Equal(got, []string{"false"}) {
+				t.Errorf("%s: %s = %q", p, k, got)
+			}
+		}
+		for _, k := range []string{"commit.gpgSign", "gpg.program", "gpg.openpgp.program", "gpg.x509.program", "gpg.ssh.program"} {
+			got := lookup(cfg, k)
+			switch {
+			case p == Commit && len(got) != 0:
+				t.Errorf("commit sets %s = %q: signing is what the user asked for", k, got)
+			case p != Commit && !slices.Equal(got, []string{"false"}):
+				t.Errorf("%s: %s = %q", p, k, got)
+			}
+		}
+	}
+}
+
+// git runs the group of remotes of a fetch in children that do not get --upload-pack.
+func TestCheckNetworkRefusesAFetchOfAGroupOrOfNothing(t *testing.T) {
+	groups := []configEntry{{"local", "remotes.both", "a b"}}
+	for name, tt := range map[string]struct {
+		s       Spec
+		entries []configEntry
+		refused bool
+	}{
+		"a remote":                {Spec{Profile: Network, Sub: "fetch", Revs: []string{"origin"}}, groups, false},
+		"a group":                 {Spec{Profile: Network, Sub: "fetch", Revs: []string{"both"}}, groups, true},
+		"nothing":                 {Spec{Profile: Network, Sub: "fetch"}, groups, true},
+		"a push":                  {Spec{Profile: Network, Sub: "push", Revs: []string{"both"}}, groups, false},
+		"a group of other config": {Spec{Profile: Network, Sub: "fetch", Revs: []string{"remotes"}}, []configEntry{{"local", "remote.remotes.url", "x"}}, false},
+	} {
+		if err := checkNetwork(tt.s, tt.entries); (err != nil) != tt.refused {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+}

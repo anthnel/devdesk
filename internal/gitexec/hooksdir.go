@@ -17,11 +17,22 @@ var emptyHooks struct {
 	dir string
 }
 
+// usableHooksDir says the directory is still what was made: a real directory (not a link
+// that was put in its place: Lstat does not follow it, so IsDir is false for one), private, ours and empty.
+func usableHooksDir(d string) bool {
+	fi, err := os.Lstat(d)
+	if err != nil || !fi.IsDir() || !privateAndOurs(fi) {
+		return false
+	}
+	entries, err := os.ReadDir(d)
+	return err == nil && len(entries) == 0
+}
+
 func emptyHooksDir() (string, error) {
 	emptyHooks.mu.Lock()
 	defer emptyHooks.mu.Unlock()
 	if d := emptyHooks.dir; d != "" {
-		if entries, err := os.ReadDir(d); err == nil && len(entries) == 0 {
+		if usableHooksDir(d) {
 			return d, nil
 		}
 	}

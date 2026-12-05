@@ -345,6 +345,20 @@ func TestCredentialsGitEchoesOutsideAURLAreMasked(t *testing.T) {
 	}
 }
 
+// git prints a password as it was written, and sometimes as it decoded it: both come out.
+func TestEncodedSecretsAreMaskedInBothForms(t *testing.T) {
+	revs := []string{"git://us%40er:p%40ss%2Fw0rd@host.example:1/r.git"}
+	got := maskStderr("fatal: unable to look up us%40er:p%40ss%2Fw0rd@host.example:1\nand us@er:p@ss/w0rd@host.example:1 again", revs)
+	for _, leaked := range []string{"p%40ss", "p@ss", "w0rd", "us%40er", "us@er"} {
+		if strings.Contains(got, leaked) {
+			t.Errorf("%q still holds %q", got, leaked)
+		}
+	}
+	if !strings.Contains(got, "host.example") {
+		t.Errorf("the host must stay readable: %q", got)
+	}
+}
+
 func TestMaskStderr(t *testing.T) {
 	tests := []struct {
 		name, in string

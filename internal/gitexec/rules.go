@@ -1,0 +1,184 @@
+package gitexec
+
+import (
+	"regexp"
+	"strings"
+)
+
+// subRule is what a profile allows of one subcommand: a closed list of options, how many
+// revisions it takes, and the option that must be there for the command to be the read
+// (or the write) it is meant to be.
+//
+// The list is closed because git resolves abbreviations (`--upload-pac` is
+// `--upload-pack`), has short forms (`-o` writes an archive, `-S` signs) and adds
+// options with each release: a deny list of names misses all three, an exact list of
+// the options a story needs misses none.
+type subRule struct {
+	opts map[string][]string // option name -> allowed values, nil when any or none
+	// minRevs and maxRevs bound len(Revs); maxRevs < 0 is unbounded.
+	minRevs, maxRevs int
+	// needOne lists option names of which at least one must be given.
+	needOne []string
+}
+
+// o builds the option table of a rule. "--name" takes no value or any; "--name=a|b"
+// takes exactly "--name=a" or "--name=b". The numeric forms of a count are spelled
+// "-<n>", "-n<n>" and "-U<n>".
+func o(items ...string) map[string][]string {
+	m := make(map[string][]string, len(items))
+	for _, it := range items {
+		name, vals, ok := strings.Cut(it, "=")
+		if ok {
+			m[name] = strings.Split(vals, "|")
+		} else {
+			m[name] = nil
+		}
+	}
+	return m
+}
+
+func rule(opts map[string][]string) subRule { return subRule{opts: opts, maxRevs: -1} }
+
+func (r subRule) revs(min, max int) subRule    { r.minRevs, r.maxRevs = min, max; return r }
+func (r subRule) need(names ...string) subRule { r.needOne = names; return r }
+
+// diffOpts are the options of a command that draws a diff. `--submodule` is not here: it
+// asks git to run `git log` in the submodule, whose configuration nobody read.
+var diffOpts = []string{"-p", "--patch", "--no-patch", "-s", "--stat", "--numstat", "--shortstat",
+	"--name-only", "--name-status", "--raw", "-z", "--no-color", "--binary", "--full-index",
+	"--no-renames", "-M", "--find-renames", "-U<n>", "--unified", "--abbrev", "--no-abbrev"}
+
+func with(base []string, more ...string) map[string][]string {
+	return o(append(append([]string(nil), base...), more...)...)
+}
+
+// rules is the closed list: a subcommand, with its options, is added by the story that
+// needs it, which is when its execution vectors get looked at.
+var rules = map[Profile]map[string]subRule{
+	Read: {
+		"rev-parse": rule(o("--verify", "--quiet", "-q", "--short", "--abbrev-ref", "--symbolic-full-name",
+			"--git-dir", "--absolute-git-dir", "--git-common-dir", "--show-toplevel", "--is-bare-repository",
+			"--is-inside-work-tree", "--is-shallow-repository")),
+		"rev-list": rule(o("--count", "--max-count", "-n<n>", "-<n>", "--skip", "--topo-order", "--date-order",
+			"--author-date-order", "--branches", "--remotes", "--tags", "--first-parent", "--parents",
+			"--reverse", "--no-walk", "--left-right", "--ancestry-path", "--merges", "--no-merges",
+			"--min-parents", "--max-parents", "--since", "--until", "--abbrev-commit", "--boundary", "--full-history")),
+		"log": rule(with(diffOpts, "--format", "--pretty", "--max-count", "-n<n>", "-<n>", "--skip", "-z",
+			"--topo-order", "--date-order", "--author-date-order", "--branches", "--remotes", "--tags",
+			"--parents", "--decorate", "--no-decorate", "--first-parent", "--date", "--abbrev-commit",
+			"--no-merges", "--merges", "--follow", "--reverse", "--left-right", "--since", "--until",
+			"--author", "--grep", "--full-history", "--no-notes")),
+		"show": rule(with(diffOpts, "--format", "--pretty", "--abbrev-commit", "--no-notes", "--first-parent", "-m")),
+		"diff": rule(with(diffOpts, "--cached", "--staged", "--exit-code", "--quiet")),
+		"for-each-ref": rule(o("--format", "--sort", "--count", "--merged", "--no-merged", "--contains",
+			"--no-contains", "--points-at", "--ignore-case")),
+		"status": rule(o("--porcelain", "-z", "--branch", "-b", "--short", "-s", "--untracked-files=no|normal|all",
+			"--ignored", "--no-renames", "--renames", "--show-stash", "--ahead-behind", "--no-ahead-behind")),
+		"stash list":    rule(with(diffOpts, "--format", "--pretty", "-n<n>", "--max-count", "-z", "--date")),
+		"worktree list": rule(o("--porcelain", "-z")).revs(0, 0),
+		"ls-files": rule(o("-z", "--cached", "-c", "--others", "--modified", "-m", "--deleted", "-d",
+			"--exclude-standard", "--stage", "-s", "--full-name", "--ignored", "--error-unmatch", "--eol",
+			"--directory", "--no-empty-directory")),
+		"ls-tree": rule(o("-z", "-r", "-t", "-d", "--name-only", "--long", "-l", "--full-name", "--full-tree",
+			"--abbrev", "--object-only")),
+		"cat-file": rule(o("-t", "-s", "-p", "-e", "--batch", "--batch-check", "--batch-all-objects",
+			"--follow-symlinks", "--allow-unknown-type", "--buffer", "-Z")),
+		"merge-base":   rule(o("--is-ancestor", "--all", "--octopus", "--fork-point", "--independent")),
+		"symbolic-ref": rule(o("--short", "--quiet", "-q")).revs(1, 1),
+		"show-ref": rule(o("--heads", "--tags", "--head", "--verify", "--quiet", "-q", "--dereference", "-d",
+			"--hash", "--abbrev")),
+		"describe": rule(o("--tags", "--always", "--abbrev", "--long", "--exact-match", "--match",
+			"--exclude", "--first-parent", "--candidates")),
+		"check-attr": rule(o("-a", "--all", "-z", "--cached", "--stdin")),
+		// the built-in formats only: any other is a `tar.<format>.command` the repository may define
+		"archive": rule(o("--format=tar|zip", "--prefix")),
+		// only the reading forms: one of the flags below, so `git config key value` (a write) is out
+		"config": rule(o("--get", "--get-all", "--get-regexp", "--list", "-l", "--name-only", "--show-scope",
+			"--show-origin", "-z", "--includes", "--no-includes", "--local", "--global", "--system", "--worktree",
+			"--default", "--type=bool|int|path")).need("--get", "--get-all", "--get-regexp", "--list", "-l"),
+		"remote":         rule(o("-v", "--verbose")).revs(0, 0),
+		"remote get-url": rule(o("--all", "--push")).revs(1, 1),
+	},
+	WriteLocal: {
+		"switch": rule(o("--create", "--detach", "-d", "--no-guess", "--no-recurse-submodules", "--track", "-t",
+			"--no-track", "--quiet", "-q")),
+		"branch": rule(o("--list", "--delete", "--all", "-a", "--remotes", "-r", "--show-current", "--format",
+			"--contains", "--merged", "--no-merged", "--track", "--no-track", "--set-upstream-to",
+			"--unset-upstream", "--quiet", "-q")),
+		"add": rule(o("--update", "-u", "--all", "-A", "--intent-to-add", "-N", "--verbose", "-v", "--dry-run", "-n")),
+		"restore": rule(o("--staged", "--worktree", "-W", "--source", "--quiet", "-q",
+			"--no-recurse-submodules")),
+		"rm": rule(o("--cached", "--quiet", "-q", "--dry-run", "-n", "-r", "--ignore-unmatch")),
+		"merge": rule(o("--ff-only", "--ff", "--no-ff", "--no-commit", "--squash", "--quiet", "-q", "--no-edit",
+			"--no-verify-signatures")),
+		"update-ref": rule(o("--no-deref", "-d", "--create-reflog", "--stdin", "-z")),
+		"tag": rule(o("--list", "-l", "--delete", "-d", "--annotate", "-a", "--message", "--no-sign", "--points-at",
+			"--contains", "--sort", "--format", "-n<n>", "--merged", "--no-merged")),
+		"stash push":   rule(o("--include-untracked", "-u", "--message", "--keep-index", "-k", "--no-keep-index", "--quiet", "-q")),
+		"stash apply":  rule(o("--index", "--quiet", "-q")),
+		"stash pop":    rule(o("--index", "--quiet", "-q")),
+		"stash drop":   rule(o("--quiet", "-q")),
+		"symbolic-ref": rule(o("--short", "--quiet", "-q")).revs(1, 2),
+	},
+	Network: {
+		"fetch": rule(o("--prune", "--no-prune", "--prune-tags", "--no-prune-tags", "--tags", "--no-tags",
+			"--quiet", "-q", "--no-recurse-submodules", "--dry-run")).revs(1, -1),
+		"push": rule(o("--porcelain", "--set-upstream", "-u", "--quiet", "-q", "--dry-run", "-n",
+			"--no-follow-tags", "--no-recurse-submodules", "--atomic")).revs(2, -1),
+		"ls-remote": rule(o("--heads", "--tags", "--refs", "--quiet", "-q", "--symref", "--sort")),
+	},
+	Commit: {
+		"commit": rule(o("--message", "--file", "--allow-empty", "--allow-empty-message", "--quiet", "-q",
+			"--cleanup=strip|whitespace|verbatim|default", "--no-status")).revs(0, 0),
+	},
+}
+
+// allowedSubs is the list of subcommands of each profile.
+var allowedSubs = func() map[Profile]map[string]bool {
+	m := map[Profile]map[string]bool{}
+	for p, subs := range rules {
+		m[p] = map[string]bool{}
+		for s := range subs {
+			m[p][s] = true
+		}
+	}
+	return m
+}()
+
+// refusedOpts are options no profile ever takes, named so the refusal says why and so a
+// shorter spelling of one is refused too (git resolves `--exe` to `--exec`): they run a
+// program, reach a remote from a local command, sign, or write a file.
+var refusedOpts = []string{"--upload-pack", "--receive-pack", "--exec", "--remote", "--output",
+	"--ext-diff", "--textconv", "--open-files-in-pager", "--paginate", "--show-signature",
+	"--gpg-sign", "--sign", "--submodule", "--recurse-submodules", "--force", "--force-create",
+	"--multiple", "-o", "-O", "-S", "-f", "-D", "-C"}
+
+var numericOpt = []struct {
+	re    *regexp.Regexp
+	token string
+}{
+	{regexp.MustCompile(`^-[0-9]+$`), "-<n>"},
+	{regexp.MustCompile(`^-n[0-9]+$`), "-n<n>"},
+	{regexp.MustCompile(`^-U[0-9]+$`), "-U<n>"},
+}
+
+// refusedOpt reports whether an option is one of refusedOpts or a prefix of a long one.
+func refusedOpt(name string) bool {
+	for _, r := range refusedOpts {
+		if name == r {
+			return true
+		}
+		if strings.HasPrefix(name, "--") && len(name) > 2 && strings.HasPrefix(r, name) {
+			return true
+		}
+	}
+	return false
+}
+
+func set(items ...string) map[string]bool {
+	m := make(map[string]bool, len(items))
+	for _, it := range items {
+		m[it] = true
+	}
+	return m
+}

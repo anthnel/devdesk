@@ -33,30 +33,6 @@ func DefaultTimeout(p Profile) time.Duration {
 
 func (p Profile) valid() bool { return p >= Read && p <= Commit }
 
-// allowedSubs is the closed list of subcommands each profile may run. A command is added
-// by the story that needs it, with the profile it belongs to: that is the moment its
-// execution vectors are looked at. Nothing here starts a program the user configured
-// as a tool (difftool, mergetool, submodule foreach, bisect run, rebase --exec, credential,
-// maintenance, help...).
-var allowedSubs = map[Profile]map[string]bool{
-	Read: set("rev-parse", "rev-list", "log", "show", "diff", "for-each-ref", "status",
-		"stash list", "worktree list", "ls-files", "ls-tree", "cat-file", "merge-base",
-		"symbolic-ref", "show-ref", "describe", "check-ref-format", "check-attr", "archive",
-		"config", "remote"),
-	WriteLocal: set("switch", "branch", "add", "restore", "rm", "merge", "update-ref", "tag",
-		"stash push", "stash apply", "stash pop", "stash drop", "symbolic-ref"),
-	Network: set("fetch", "push", "ls-remote"),
-	Commit:  set("commit"),
-}
-
-func set(items ...string) map[string]bool {
-	m := make(map[string]bool, len(items))
-	for _, it := range items {
-		m[it] = true
-	}
-	return m
-}
-
 // diffSubs are the subcommands that draw a diff: they get --no-ext-diff and --no-textconv,
 // so neither diff.external, a diff driver's command nor its textconv runs.
 var diffSubs = set("diff", "show", "log", "stash list")
@@ -70,6 +46,14 @@ func forcedOpts(p Profile, sub string) []string {
 	if diffSubs[sub] {
 		out = append(out, "--no-ext-diff", "--no-textconv")
 	}
+	if diffSubs[sub] || sub == "status" {
+		// A submodule is a repository with a configuration and attributes nobody read:
+		// a status or a diff of the work tree asks it for its own status, which runs its
+		// filter drivers. The option of the command beats submodule.<name>.ignore of
+		// .git/config, which a -c setting does not. The commit a submodule points at is
+		// still compared; what is changed inside it is not read.
+		out = append(out, "--ignore-submodules=dirty")
+	}
 	if p == Network {
 		switch sub {
 		case "fetch", "ls-remote":
@@ -80,11 +64,6 @@ func forcedOpts(p Profile, sub string) []string {
 	}
 	return out
 }
-
-// refusedOpts are options a caller may never pass: they run a program, reach a remote
-// from a command that is local, or write a file of the caller's choosing.
-var refusedOpts = set("--upload-pack", "--receive-pack", "--exec", "--remote", "--output",
-	"--ext-diff", "--textconv", "--open-files-in-pager", "--paginate")
 
 func optName(o string) string {
 	name, _, _ := strings.Cut(o, "=")

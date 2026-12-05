@@ -66,8 +66,17 @@ func profileConfig(p Profile, hooksDir string, entries []configEntry) (cfg []kv,
 		// an empty value empties the list of credential helpers every file made so far
 		{"credential.helper", ""},
 	}
+	// What signs is the user's to ask for, and a commit is the one place that does: the
+	// others never sign (a merge commit or an annotated tag would start gpg.program of the
+	// repository), and no program of a signature format runs at all, so a format that
+	// reads a signature (%G?, %(signature)) says there is none instead of running it.
+	cfg = append(cfg, kv{"tag.gpgSign", "false"}, kv{"push.gpgSign", "false"})
 	if p != Commit {
-		cfg = append(cfg, kv{"core.hooksPath", hooksDir})
+		cfg = append(cfg,
+			kv{"commit.gpgSign", "false"},
+			kv{"gpg.program", "false"}, kv{"gpg.openpgp.program", "false"},
+			kv{"gpg.x509.program", "false"}, kv{"gpg.ssh.program", "false"},
+			kv{"core.hooksPath", hooksDir})
 	}
 	if p == Network {
 		// a stalled transfer is stopped by git itself, which cleans up after it
@@ -141,4 +150,23 @@ func filterDriver(key string) (string, bool) {
 		return "", false
 	}
 	return rest[:i], true
+}
+
+// checkNetwork refuses a fetch that does not name one remote. `git fetch --all`,
+// `--multiple` and the name of a remote group (remotes.<group>) fetch each member in a
+// child process that does not get the --upload-pack option the executor forces, so the
+// program of a member remote would be the one .git/config names.
+func checkNetwork(s Spec, entries []configEntry) error {
+	if s.Profile != Network || s.Sub != "fetch" {
+		return nil
+	}
+	if len(s.Revs) == 0 {
+		return invalid("a fetch names its remote")
+	}
+	for _, e := range entries {
+		if group, ok := strings.CutPrefix(e.key, "remotes."); ok && group == s.Revs[0] {
+			return invalid("Revs[0] of a fetch is a remote group, not a remote")
+		}
+	}
+	return nil
 }

@@ -40,6 +40,7 @@ const (
 	AskPass                  Vector = "core.askPass"
 	GitProxy                 Vector = "core.gitProxy"
 	ProtocolExt              Vector = "protocol.ext"
+	TarCommand               Vector = "tar.<format>.command"
 )
 
 // vectorOrder is the list Vectors returns.
@@ -49,7 +50,7 @@ var vectorOrder = []Vector{
 	GPGProgram, GPGSSHProgram, CredentialHelper, CorePager, SSHCommand,
 	UploadPack, ReceivePack,
 	HookPreCommit, HookPostCheckout, HookPostMerge, HookPrePush, HookReferenceTransaction, HookPostIndexChange,
-	AlternateRefsCommand, AskPass, GitProxy, ProtocolExt,
+	AlternateRefsCommand, AskPass, GitProxy, ProtocolExt, TarCommand,
 }
 
 // Vectors returns every vector a trap exists for.
@@ -433,6 +434,13 @@ var specs = map[Vector]vectorSpec{
 	GitProxy: {setting("core.gitProxy"), func(tr *Trap) Result {
 		return tr.raw("ls-remote", "git://127.0.0.1:1/repo.git")
 	}},
+	TarCommand: {
+		func(tr *Trap) {
+			tr.set("tar.tgz.command", tr.Script())
+			tr.set("tar.tar.gz.command", tr.Script())
+		},
+		func(tr *Trap) Result { return tr.raw("archive", "--format=tgz", "HEAD") },
+	},
 	ProtocolExt: {
 		func(tr *Trap) { tr.set("protocol.ext.allow", "always") },
 		func(tr *Trap) Result { return tr.raw("ls-remote", "ext::"+tr.Script()+" %S") },

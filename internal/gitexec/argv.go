@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -29,13 +30,23 @@ func (s Spec) validate() error {
 	if err != nil {
 		return err
 	}
-	if !allowedSubs[s.Profile][sub] {
+	r, ok := rules[s.Profile][sub]
+	if !ok {
 		return invalid("%q is not a subcommand of the %s profile", sub, s.Profile)
 	}
+	given := map[string]bool{}
 	for i, o := range s.Opts {
-		if err := checkOpt(o); err != nil {
-			return invalid("Opts[%d]: %v", i, err)
+		name, err := checkOpt(r, o)
+		if err != nil {
+			return invalid("Opts[%d] of %q: %v", i, sub, err)
 		}
+		given[name] = true
+	}
+	if len(r.needOne) > 0 && !slices.ContainsFunc(r.needOne, func(n string) bool { return given[n] }) {
+		return invalid("%q needs one of %s", sub, strings.Join(r.needOne, ", "))
+	}
+	if len(s.Revs) < r.minRevs || (r.maxRevs >= 0 && len(s.Revs) > r.maxRevs) {
+		return invalid("%q takes %d to %d revisions, %d given", sub, r.minRevs, r.maxRevs, len(s.Revs))
 	}
 	for i, r := range s.Revs {
 		if r == "" || r == "--" || strings.ContainsRune(r, 0) {
@@ -65,18 +76,35 @@ func cleanSub(sub string) (string, error) {
 	return strings.Join(fields, " "), nil
 }
 
-func checkOpt(o string) error {
+// checkOpt judges one option against the rule of its subcommand and returns the name it
+// is known by. Only the exact names of the rule pass: an abbreviation, a short form or a
+// bundle of short options that git would resolve is refused.
+func checkOpt(r subRule, o string) (string, error) {
 	switch {
 	case len(o) < 2 || o[0] != '-':
-		return fmt.Errorf("%q does not start with a dash", o)
+		return "", fmt.Errorf("%q does not start with a dash", o)
 	case o == "--" || o == "--end-of-options":
-		return fmt.Errorf("%q ends the options", o)
+		return "", fmt.Errorf("%q ends the options", o)
 	case strings.ContainsRune(o, 0):
-		return fmt.Errorf("holds a NUL")
-	case refusedOpts[optName(o)]:
-		return fmt.Errorf("%q is refused: it runs a program, reaches a remote or writes a file", optName(o))
+		return "", fmt.Errorf("holds a NUL")
 	}
-	return nil
+	name := optName(o)
+	if refusedOpt(name) {
+		return "", fmt.Errorf("%q is refused: it runs a program, reaches a remote, signs or writes a file", name)
+	}
+	for _, n := range numericOpt {
+		if n.re.MatchString(o) {
+			name = n.token
+		}
+	}
+	values, ok := r.opts[name]
+	if !ok {
+		return "", fmt.Errorf("%q is not an option this command takes here", name)
+	}
+	if values != nil && !slices.Contains(values, strings.TrimPrefix(o, name+"=")) {
+		return "", fmt.Errorf("%q takes one of %s", name, strings.Join(values, ", "))
+	}
+	return name, nil
 }
 
 // buildArgv is the argument list after "git": the subcommand, the options the executor

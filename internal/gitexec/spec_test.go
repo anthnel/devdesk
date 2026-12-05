@@ -17,14 +17,14 @@ func TestBuildArgvIsBuiltByStructure(t *testing.T) {
 		s    Spec
 		want []string
 	}{
-		{"sub only", spec(Read, "status"), []string{"status"}},
-		{"options", Spec{Profile: Read, Sub: "status", Opts: []string{"--porcelain=v2", "-z"}}, []string{"status", "--porcelain=v2", "-z"}},
+		{"sub only", spec(Read, "status"), []string{"status", "--ignore-submodules=dirty"}},
+		{"options", Spec{Profile: Read, Sub: "status", Opts: []string{"--porcelain=v2", "-z"}}, []string{"status", "--ignore-submodules=dirty", "--porcelain=v2", "-z"}},
 		{"revs after --end-of-options", Spec{Profile: Read, Sub: "rev-list", Opts: []string{"--count"}, Revs: []string{"HEAD"}},
 			[]string{"rev-list", "--count", "--end-of-options", "HEAD"}},
 		{"paths after --", Spec{Profile: Read, Sub: "ls-files", Paths: []string{"a b", "-p"}},
 			[]string{"ls-files", "--", "a b", "-p"}},
 		{"all four parts in order", Spec{Profile: Read, Sub: "log", Opts: []string{"-1"}, Revs: []string{"main"}, Paths: []string{"x"}},
-			[]string{"log", "--no-ext-diff", "--no-textconv", "-1", "--end-of-options", "main", "--", "x"}},
+			[]string{"log", "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty", "-1", "--end-of-options", "main", "--", "x"}},
 		{"a subcommand of a subcommand", spec(WriteLocal, "stash push"), []string{"stash", "push"}},
 	}
 	for _, tt := range tests {
@@ -65,6 +65,17 @@ func TestDiffCommandsForceTheirSwitches(t *testing.T) {
 	}
 }
 
+// A submodule's status runs the filter drivers of a configuration nobody read; a -c setting
+// loses to submodule.<name>.ignore of .git/config, so the commands that ask for it are given
+// the option.
+func TestStatusAndDiffsNeverAskASubmoduleForItsOwnStatus(t *testing.T) {
+	for _, sub := range []string{"status", "diff", "show", "log", "stash list"} {
+		if argv := buildArgv(Spec{Profile: Read, Sub: sub}); !slices.Contains(argv, "--ignore-submodules=dirty") {
+			t.Errorf("%s: %q", sub, argv)
+		}
+	}
+}
+
 // git keeps the first remote.<name>.uploadpack it reads, so the programs of a transport
 // are forced by option on the commands that have one.
 func TestTransportProgramsAreForcedByOption(t *testing.T) {
@@ -82,38 +93,67 @@ func TestRunRefusesAnInvalidSpecBeforeTouchingAnything(t *testing.T) {
 	ok := Spec{Repo: "/does/not/exist", Profile: Read, Sub: "log"}
 	with := func(f func(*Spec)) Spec { s := ok; f(&s); return s }
 	tests := map[string]Spec{
-		"no profile":               with(func(s *Spec) { s.Profile = 0 }),
-		"a profile past the last":  with(func(s *Spec) { s.Profile = Commit + 1 }),
-		"a relative repository":    with(func(s *Spec) { s.Repo = "repo" }),
-		"an empty repository":      with(func(s *Spec) { s.Repo = "" }),
-		"a NUL in the repository":  with(func(s *Spec) { s.Repo = "/a\x00b" }),
-		"an option as subcommand":  with(func(s *Spec) { s.Sub = "--upload-pack=evil" }),
-		"two commands in Sub":      with(func(s *Spec) { s.Sub = "log -p" }),
-		"a capital":                with(func(s *Spec) { s.Sub = "Log" }),
-		"an empty Sub":             with(func(s *Spec) { s.Sub = "" }),
-		"a double space":           with(func(s *Spec) { s.Sub = "stash  list" }),
-		"a command of no profile":  with(func(s *Spec) { s.Sub = "difftool" }),
-		"a command of another one": with(func(s *Spec) { s.Sub = "push" }),
-		"an option without dash":   with(func(s *Spec) { s.Opts = []string{"main"} }),
-		"an empty option":          with(func(s *Spec) { s.Opts = []string{""} }),
-		"a lone dash":              with(func(s *Spec) { s.Opts = []string{"-"} }),
-		"the end of options":       with(func(s *Spec) { s.Opts = []string{"--"} }),
-		"--end-of-options":         with(func(s *Spec) { s.Opts = []string{"--end-of-options"} }),
-		"--output":                 with(func(s *Spec) { s.Opts = []string{"--output=/tmp/x"} }),
-		"--ext-diff":               with(func(s *Spec) { s.Opts = []string{"--ext-diff"} }),
-		"--textconv":               with(func(s *Spec) { s.Opts = []string{"--textconv"} }),
-		"--upload-pack":            with(func(s *Spec) { s.Sub, s.Profile, s.Opts = "fetch", Network, []string{"--upload-pack=evil"} }),
-		"--exec":                   with(func(s *Spec) { s.Sub, s.Profile, s.Opts = "push", Network, []string{"--exec=evil"} }),
-		"--receive-pack":           with(func(s *Spec) { s.Sub, s.Profile, s.Opts = "push", Network, []string{"--receive-pack", "x"} }),
-		"--remote":                 with(func(s *Spec) { s.Sub, s.Opts = "archive", []string{"--remote=ssh://x"} }),
-		"a NUL in an option":       with(func(s *Spec) { s.Opts = []string{"-a\x00"} }),
-		"an empty revision":        with(func(s *Spec) { s.Revs = []string{""} }),
-		"a lone -- as revision":    with(func(s *Spec) { s.Revs = []string{"--"} }),
-		"a NUL in a revision":      with(func(s *Spec) { s.Revs = []string{"a\x00b"} }),
-		"an empty path":            with(func(s *Spec) { s.Paths = []string{""} }),
-		"a NUL in a path":          with(func(s *Spec) { s.Paths = []string{"a\x00b"} }),
-		"a negative timeout":       with(func(s *Spec) { s.Timeout = -time.Second }),
-		"a negative cap":           with(func(s *Spec) { s.MaxOut = -1 }),
+		"no profile":                   with(func(s *Spec) { s.Profile = 0 }),
+		"a profile past the last":      with(func(s *Spec) { s.Profile = Commit + 1 }),
+		"a relative repository":        with(func(s *Spec) { s.Repo = "repo" }),
+		"an empty repository":          with(func(s *Spec) { s.Repo = "" }),
+		"a NUL in the repository":      with(func(s *Spec) { s.Repo = "/a\x00b" }),
+		"an option as subcommand":      with(func(s *Spec) { s.Sub = "--upload-pack=evil" }),
+		"two commands in Sub":          with(func(s *Spec) { s.Sub = "log -p" }),
+		"a capital":                    with(func(s *Spec) { s.Sub = "Log" }),
+		"an empty Sub":                 with(func(s *Spec) { s.Sub = "" }),
+		"a double space":               with(func(s *Spec) { s.Sub = "stash  list" }),
+		"a command of no profile":      with(func(s *Spec) { s.Sub = "difftool" }),
+		"a command of another one":     with(func(s *Spec) { s.Sub = "push" }),
+		"an option without dash":       with(func(s *Spec) { s.Opts = []string{"main"} }),
+		"an empty option":              with(func(s *Spec) { s.Opts = []string{""} }),
+		"a lone dash":                  with(func(s *Spec) { s.Opts = []string{"-"} }),
+		"the end of options":           with(func(s *Spec) { s.Opts = []string{"--"} }),
+		"--end-of-options":             with(func(s *Spec) { s.Opts = []string{"--end-of-options"} }),
+		"--output":                     with(func(s *Spec) { s.Opts = []string{"--output=/tmp/x"} }),
+		"--ext-diff":                   with(func(s *Spec) { s.Opts = []string{"--ext-diff"} }),
+		"--textconv":                   with(func(s *Spec) { s.Opts = []string{"--textconv"} }),
+		"--upload-pack":                with(func(s *Spec) { s.Sub, s.Profile, s.Opts = "fetch", Network, []string{"--upload-pack=evil"} }),
+		"--exec":                       with(func(s *Spec) { s.Sub, s.Profile, s.Opts = "push", Network, []string{"--exec=evil"} }),
+		"--receive-pack":               with(func(s *Spec) { s.Sub, s.Profile, s.Opts = "push", Network, []string{"--receive-pack", "x"} }),
+		"--remote":                     with(func(s *Spec) { s.Sub, s.Opts = "archive", []string{"--remote=ssh://x"} }),
+		"a NUL in an option":           with(func(s *Spec) { s.Opts = []string{"-a\x00"} }),
+		"an empty revision":            with(func(s *Spec) { s.Revs = []string{""} }),
+		"a lone -- as revision":        with(func(s *Spec) { s.Revs = []string{"--"} }),
+		"a NUL in a revision":          with(func(s *Spec) { s.Revs = []string{"a\x00b"} }),
+		"an empty path":                with(func(s *Spec) { s.Paths = []string{""} }),
+		"a NUL in a path":              with(func(s *Spec) { s.Paths = []string{"a\x00b"} }),
+		"an abbreviated --upload-pack": with(func(s *Spec) { s.Sub, s.Profile, s.Opts = "fetch", Network, []string{"--upload-pac=evil"} }),
+		"an abbreviated --exec":        with(func(s *Spec) { s.Sub, s.Profile, s.Opts = "push", Network, []string{"--ex=evil"} }),
+		"an abbreviated --output":      with(func(s *Spec) { s.Opts = []string{"--outp=/tmp/x"} }),
+		"archive -o":                   with(func(s *Spec) { s.Sub, s.Opts = "archive", []string{"-o"} }),
+		"archive --output":             with(func(s *Spec) { s.Sub, s.Opts = "archive", []string{"--output=/tmp/x"} }),
+		"a short option bundle":        with(func(s *Spec) { s.Sub, s.Opts = "ls-files", []string{"-zc"} }),
+		"-O":                           with(func(s *Spec) { s.Sub, s.Opts = "ls-files", []string{"-O"} }),
+		"--show-signature":             with(func(s *Spec) { s.Opts = []string{"--show-signature"} }),
+		"-S":                           with(func(s *Spec) { s.Sub, s.Profile, s.Opts = "commit", Commit, []string{"-S"} }),
+		"--gpg-sign":                   with(func(s *Spec) { s.Sub, s.Profile, s.Opts = "commit", Commit, []string{"--gpg-sign"} }),
+		"--force":                      with(func(s *Spec) { s.Sub, s.Profile, s.Opts = "switch", WriteLocal, []string{"--force"} }),
+		"--submodule":                  with(func(s *Spec) { s.Sub, s.Opts = "diff", []string{"--submodule=log"} }),
+		"--all of a fetch":             with(func(s *Spec) { s.Sub, s.Profile, s.Opts = "fetch", Network, []string{"--all"} }),
+		"--multiple of a fetch":        with(func(s *Spec) { s.Sub, s.Profile, s.Opts = "fetch", Network, []string{"--multiple"} }),
+		"a fetch with no remote":       with(func(s *Spec) { s.Sub, s.Profile = "fetch", Network }),
+		"a push with no refspec":       with(func(s *Spec) { s.Sub, s.Profile, s.Revs = "push", Network, []string{"origin"} }),
+		"an archive of another format": with(func(s *Spec) { s.Sub, s.Opts = "archive", []string{"--format=tgz"} }),
+		"an archive with no value":     with(func(s *Spec) { s.Sub, s.Opts = "archive", []string{"--format"} }),
+		"a config that writes":         with(func(s *Spec) { s.Sub, s.Revs = "config", []string{"core.fsmonitor", "/evil"} }),
+		"a config of another file":     with(func(s *Spec) { s.Sub, s.Opts = "config", []string{"--get", "--file=/tmp/x"} }),
+		"a config that adds":           with(func(s *Spec) { s.Sub, s.Opts = "config", []string{"--add"} }),
+		"a symbolic-ref that rewrites": with(func(s *Spec) { s.Sub, s.Revs = "symbolic-ref", []string{"HEAD", "refs/heads/x"} }),
+		"a symbolic-ref of nothing":    with(func(s *Spec) { s.Sub = "symbolic-ref" }),
+		"remote update":                with(func(s *Spec) { s.Sub = "remote update" }),
+		"a remote that adds":           with(func(s *Spec) { s.Sub, s.Revs = "remote", []string{"add", "x", "/y"} }),
+		"remote show":                  with(func(s *Spec) { s.Sub = "remote show" }),
+		"check-ref-format":             with(func(s *Spec) { s.Sub = "check-ref-format" }),
+		"remote get-url of two":        with(func(s *Spec) { s.Sub, s.Revs = "remote get-url", []string{"a", "b"} }),
+		"a commit with a revision":     with(func(s *Spec) { s.Sub, s.Profile, s.Revs = "commit", Commit, []string{"HEAD"} }),
+		"a negative timeout":           with(func(s *Spec) { s.Timeout = -time.Second }),
+		"a negative cap":               with(func(s *Spec) { s.MaxOut = -1 }),
 	}
 	for name, s := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -137,6 +177,79 @@ func TestARefusalNeverQuotesARepositoryValue(t *testing.T) {
 			t.Errorf("err = %v", err)
 		}
 	}
+}
+
+// A name of the lists must not be refused by the explicit refusals, or the rule it is in
+// could never be used; and every option of a rule is spelled out in full.
+func TestNoOptionOfARuleIsRefusedOrAbbreviated(t *testing.T) {
+	for p, subs := range rules {
+		for sub, r := range subs {
+			for name := range r.opts {
+				if refusedOpt(name) {
+					t.Errorf("%s %s: %s is in the rule and refused", p, sub, name)
+				}
+				if name == "" || name[0] != '-' {
+					t.Errorf("%s %s: %q is not an option", p, sub, name)
+				}
+			}
+		}
+	}
+}
+
+// The legitimate options of the stories that read the repository pass.
+// The explicit refusal answers before the closed list does, so the reason is the right one.
+func TestAnExplicitlyRefusedOptionSaysSo(t *testing.T) {
+	for _, o := range []string{"--upload-pac=x", "--output=/tmp/x", "-o", "--show-signature", "--exe=x"} {
+		_, err := Run(t.Context(), Spec{Repo: "/does/not/exist", Profile: Read, Sub: "archive", Opts: []string{o}})
+		if err == nil || !strings.Contains(err.Error(), "refused") {
+			t.Errorf("%s: %v", o, err)
+		}
+	}
+}
+
+func TestRefusedOptionsIncludeTheShortFormsAndTheAbbreviations(t *testing.T) {
+	for _, name := range []string{"--upload-pack", "--upload-pac", "--upload-p", "--exe", "--exec", "--outp", "--output",
+		"--show-sig", "--show-signature", "--gpg-sign", "--gpg", "-o", "-O", "-S", "-f", "-D", "--force", "--ext-d", "--text"} {
+		if !refusedOpt(name) {
+			t.Errorf("%s is not refused", name)
+		}
+	}
+	for _, name := range []string{"--stat", "--all", "--format", "--exit-code", "-p", "-s", "--no-ext", "--ff-only"} {
+		if refusedOpt(name) {
+			t.Errorf("%s is refused", name)
+		}
+	}
+}
+
+func TestTheOptionsTheViewNeedsPass(t *testing.T) {
+	ok := func(p Profile, sub string, opts ...string) {
+		t.Helper()
+		s := Spec{Repo: "/does/not/exist", Profile: p, Sub: sub, Opts: opts}
+		for i := 0; i < rules[p][sub].minRevs; i++ {
+			s.Revs = append(s.Revs, "x")
+		}
+		if err := s.validate(); err != nil {
+			t.Errorf("%s %s %q: %v", p, sub, opts, err)
+		}
+	}
+	ok(Read, "log", "--topo-order", "--branches", "--remotes", "--tags", "-n500", "--format=%H%x00%P", "-z")
+	ok(Read, "log", "-p", "-1")
+	ok(Read, "status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all")
+	ok(Read, "for-each-ref", "--format=%(refname)%00%(objectname)", "--sort=-committerdate", "--count=100")
+	ok(Read, "diff", "--cached", "--unified=3", "--no-color", "-U5")
+	ok(Read, "show", "--format=", "-p", "--no-color")
+	ok(Read, "worktree list", "--porcelain", "-z")
+	ok(Read, "ls-files", "-z", "--others", "--exclude-standard")
+	ok(Read, "rev-parse", "--verify", "--short=8")
+	ok(Read, "config", "--list", "--show-scope", "-z")
+	ok(Read, "config", "--get-regexp", "--name-only", "-z")
+	ok(Read, "archive", "--format=zip", "--prefix=x/")
+	ok(Read, "remote", "-v")
+	ok(Read, "remote get-url")
+	ok(WriteLocal, "switch", "--create=x", "--no-guess", "--no-recurse-submodules")
+	ok(WriteLocal, "branch", "--delete")
+	ok(Network, "fetch", "--prune", "--no-prune-tags")
+	ok(Commit, "commit", "--message=m", "--cleanup=strip")
 }
 
 func TestEveryProfileHasADocumentedTimeout(t *testing.T) {
