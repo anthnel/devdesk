@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"golang.org/x/sys/windows"
@@ -201,7 +202,8 @@ func TestSecureCreatedRefusesWhatIsNotAPlainFile(t *testing.T) {
 	}
 }
 
-// The log of a refusal holds no path, no SID, no name.
+// The log of a refusal holds no path, no SID, no name: the cause is the fixed object category, then
+// a fixed reason (refusalCause).
 func TestSecureCreatedLogsNoSIDOrPath(t *testing.T) {
 	dir := longTempDir(t)
 	err := secureCreated(dir)
@@ -209,7 +211,13 @@ func TestSecureCreatedLogsNoSIDOrPath(t *testing.T) {
 	if !errors.As(err, &classified) {
 		t.Fatalf("secureCreated of a directory = %v, want a *cluster.Error", err)
 	}
-	assertFixedReason(t, classified.Cause())
+	object, reason := splitRefusalCause(t, classified.Cause())
+	if object != objectFile || reason != reasonNotRegular {
+		t.Errorf("cause %q, want the object %q and the reason %q", classified.Cause(), objectFile, reasonNotRegular)
+	}
+	if strings.Contains(cluster.LogText(err), dir) {
+		t.Error("the log holds the path of the object")
+	}
 	assertNeutral(t, err)
 }
 
