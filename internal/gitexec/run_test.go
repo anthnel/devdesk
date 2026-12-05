@@ -390,6 +390,7 @@ func TestTheDetailOfAFailureHasNoControlCharacter(t *testing.T) {
 // child lives; WaitDelay lets go of them after two seconds. (Ending the child is the
 // process-control story's.)
 func TestAGrandchildHoldingThePipesDoesNotHoldRun(t *testing.T) {
+	useGlobalConfig(t, "[user]\n\tname = DevDesk Test\n\temail = devdesk-test@example.invalid\n")
 	r := newRepo(t)
 	r.WriteHook("pre-commit", "#!/bin/sh\nsleep 6 &\nexit 0\n")
 	r.WriteFile("staged.txt", "staged\n")
