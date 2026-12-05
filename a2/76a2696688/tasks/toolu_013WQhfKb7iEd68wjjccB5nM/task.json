@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_013WQhfKb7iEd68wjjccB5nM",
+  "agent_id": "ad8c89ebdd527356b",
+  "subagent_type": "dev-team:debugger",
+  "task_description": "Diagnose slow back navigation in ws",
+  "token_usage": {
+    "input_tokens": 112,
+    "cache_creation_tokens": 722252,
+    "cache_read_tokens": 13622258,
+    "output_tokens": 35981,
+    "api_call_count": 52
+  },
+  "started_at": "2026-12-05T22:12:19.577049228+01:00",
+  "completed_at": "2026-12-05T22:33:24.812464217+01:00"
+}
