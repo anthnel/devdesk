@@ -18,9 +18,10 @@ type CloneSpec struct {
 	URL string
 	// Dir is the absolute path to clone into. Git refuses one that holds anything.
 	Dir string
-	// Token is offered over HTTPS exactly as Spec.Token is. A clone reads no repository
-	// configuration (there is none yet), so nothing can rewrite the URL but the user's own
-	// files.
+	// Token is offered over HTTPS to the origin of URL, scoped to it, after the rewrites of the
+	// user's own configuration. A clone reads no repository configuration (there is none yet),
+	// so nothing can rewrite the URL but the user's own files; a URL that is not http(s) gets
+	// none.
 	Token string
 	// Timeout bounds the whole clone; zero is thirty minutes.
 	Timeout time.Duration
@@ -75,12 +76,24 @@ func cloneIn(ctx context.Context, c CloneSpec) (Result, error) {
 		return Result{}, deadline(ctx, err)
 	}
 	cfg, ssh := profileConfig(Network, hooks, entries)
+	ceiling := "GIT_CEILING_DIRECTORIES=" + filepath.Dir(cwd)
+	withheld := false
 	if c.Token != "" {
-		cfg = append(cfg, tokenSetting(c.Token))
+		// the token is for the URL being cloned: scoped to its origin, after every rewrite of
+		// the user's own configuration (a clone has no repository configuration yet)
+		probe := append(environment(base, Network, cfg, ssh), ceiling)
+		set, w, err := tokenFor(ctx, cwd, probe, nil, []string{c.URL}, c.Token, "")
+		if err != nil {
+			return Result{}, deadline(ctx, err)
+		}
+		withheld = w
+		if set != nil {
+			cfg = append(cfg, *set)
+		}
 	}
-	env := append(environment(base, Network, cfg, ssh), "GIT_CEILING_DIRECTORIES="+filepath.Dir(cwd))
+	env := append(environment(base, Network, cfg, ssh), ceiling)
 
 	stdout, stderr, code, err := execute(ctx, cwd, env, nil, 1<<20, "clone", "--end-of-options", c.URL, c.Dir)
-	res := Result{Stdout: stdout, Stderr: maskStderr(stderr, []string{c.URL}), ExitCode: code}
+	res := Result{Stdout: stdout, Stderr: maskStderr(stderr, []string{c.URL}), ExitCode: code, TokenWithheld: withheld}
 	return finish(ctx, "clone", res, err)
 }

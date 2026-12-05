@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/anthnel/devdesk/internal/gitexec"
 )
 
 // Class says what a setting of the repository's own configuration is to DevDesk.
@@ -226,19 +228,20 @@ func init() {
 	)...)
 	put(Refused, ReasonWorkTree, "core.worktree")
 	put(Refused, ReasonHelper, per("remote", "vcs")...)
+	// the settings that shape the connection are gitexec's list, which the rule that holds a forge
+	// token back reads too: one list, kept equal by TestTheAuditAndTheTokenRuleShareTheirConnectionList
 	put(Refused, ReasonNetwork, cat(
-		per("remote", "proxy", "proxyauthmethod", "lfsurl", "lfspushurl"),
+		per("remote", "lfsurl", "lfspushurl"),
+		per("remote", gitexec.RemoteConnectionVariables...),
 		plain("fetch", "bundleuri"), plain("transfer", "bundleuri"),
-		both("http", "proxy", "proxyauthmethod", "sslcainfo", "sslcapath", "sslcert", "sslkey",
-			"sslcertpasswordprotected", "proxysslcainfo", "proxysslcert", "proxysslkey", "cookiefile",
-			"extraheader", "curloptresolve", "followredirects", "pinnedpubkey", "sslbackend", "proactiveauth"),
+		both("http", gitexec.HTTPConnectionVariables...),
 	)...)
 
 	putRefined(pathProtection, "core.protectntfs", "core.protecthfs")
 	putRefined(fsmonitor, "core.fsmonitor")
 	putRefined(hooksPath, "core.hookspath")
 	putRefined(helperKey, "credential.helper", "credential.<name>.helper")
-	putRefined(sslVerify, cat(both("http", "sslverify", "proxysslverify"))...)
+	putRefined(sslVerify, cat(both("http", gitexec.HTTPVerifyVariables...))...)
 	putRefined(protocolAllow, "protocol.allow", "protocol.<name>.allow")
 	putRefined(insteadOf, per("url", "insteadof", "pushinsteadof")...)
 	putRefined(remoteURL, cat(per("remote", "url", "pushurl"), per("submodule", "url"))...)

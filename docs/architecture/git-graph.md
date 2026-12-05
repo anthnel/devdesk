@@ -695,12 +695,24 @@ path a file name. `rev-parse` prints `--end-of-options` back unless `--verify` i
   `remote.<name>.uploadpack`, `receivepack` and `core.gitProxy` it reads, so a value from the command
   line cannot replace the one in `.git/config`, and because `submodule.<name>.ignore` of `.git/config`
   beats a `-c diff.ignoreSubmodules` while the option of the command beats it.
-- **A forge token** (`Spec.Token`, `Network` only) is offered as a Basic `http.extraHeader` of the environment
-  and never in the argument list; when the repository's own configuration (anything but the system and global
-  files) holds a `url.<base>.insteadOf` or `pushInsteadOf` whose prefix starts a URL of the remote the command
-  names (`remote.<name>.url` as stored, or the argument when it is a URL), no token is sent, the command runs
-  without it and `Result.TokenWithheld` is true (`rewrittenLocally`, `token.go`). Any local rule that matches counts,
-  not only the one git would pick. The header is not scoped to a host.
+- **A forge token** (`Spec.Token` with `Spec.TokenOrigin`, `Network` `fetch` and `ls-remote` only, a remote named as the
+  first Rev) is offered as a Basic header of the environment, never in the argument list, scoped to the origin
+  (`http.<origin>/.extraHeader`, origin = scheme, host, port). `tokenFor` asks git for the URL it would contact
+  (`ls-remote --get-url <remote>`: every rewrite applied, a legacy `.git/remotes` file read) and sends the token
+  only when that URL is an http(s) URL **of the origin the token was chosen for**, the repository's own configuration
+  (anything but the system and global files) holds no `url.<base>.insteadOf` or `pushInsteadOf` whose prefix starts the
+  remote's URL (`rewrittenLocally`, any matching local rule counts) and no setting that shapes the connection
+  (`redirectsConnection`, `connection.go`: `http.proxy`, `http.<url>.proxy`, `remote.<name>.proxy`,
+  `http.curloptResolve`, `http.sslVerify` or `proxySSLVerify` not true, `http.sslCAInfo`, `sslCAPath`, `sslCert`,
+  `cookieFile`, `extraHeader`, `followRedirects`, `proactiveAuth`, `pinnedPubKey`, `sslBackend`...). Otherwise no
+  token is sent and `Result.TokenWithheld` is true when the remote is http(s); an ssh remote has no use for it, and
+  nothing is said. Measured (git 2.47, the curl of this machine, `TestTheHeaderIsScopedToItsOriginAndFollowsNoRedirect`):
+  a 302 to another port does not carry the header, scoped or not, and a header scoped to one origin is not offered to
+  another; the scope is a second line, the withholding above is the first (a scoped key does not protect from a proxy or
+  a forged resolution of the same origin). The list of connection settings belongs to gitexec and `internal/gitaudit`
+  builds its network refusals from it (`gitexec.ConnectionShapes`): one list, kept equal by
+  `TestTheAuditAndTheTokenRuleShareTheirConnectionList`, since gitexec cannot import the audit. A global rewrite of the
+  user's that sends the forge to another origin withholds the token too: the token is for the forge.
 - **For the callers (GG-8, GG-15, GX-5):** the executor imposes `--ignore-submodules=dirty` on `status`,
   `diff`, `show`, `log` and `stash list`, so a caller does not pass `--ignore-submodules` (it is not on
   the lists and is refused); the view then reads the commit a submodule points at and not its content.
@@ -860,7 +872,7 @@ when it is not.
 
 ## Migration of `internal/git`
 
-GX-5 (DEVDESK-906, D209, D214). The package `internal/git` (what `ws`, `:sec`, the scanners and the templates
+GX-5 (DEVDESK-906, D209, D215). The package `internal/git` (what `ws`, `:sec`, the scanners and the templates
 ask git about a working copy) starts nothing itself: every command is a `gitexec.Run` and the clone is
 `gitexec.Clone` (`exec.go`: `call`, `run`, `read`, `reason`). The static guard has no exception for it.
 
@@ -880,7 +892,7 @@ What the migration decided:
   file system monitor and every program the repository's configuration names; it keeps the repository's configuration
   for its remotes and its upstream, and the user's own credential helpers and ssh command. The audit of the local
   configuration does not gate it (D209).
-- **`Clone` is a function of the executor and not a profile** (D214). A `Spec` acts on the top of an existing
+- **`Clone` is a function of the executor and not a profile** (D215). A `Spec` acts on the top of an existing
   repository, and a clone has none: there is no local configuration to switch off, only the user's own files, the
   repository it brings in and the template it copies. `gitexec.Clone` has the `Network` switches (settings, environment,
   the empty hooks directory) and is the only other way to start git besides `Run`, `Locate` and `Init`, all in the one
@@ -912,8 +924,12 @@ Limits, besides those of "What is covered, what is not":
 - The `WriteLocal` profile leaves the **local filter drivers** alone, so the checkout of the fast-forward runs a
   `filter.<x>.smudge` of `.git/config` (git-lfs after `git lfs install --local`); emptying it would write pointers. The
   audit refuses such a driver for the writes it gates, and `F` is not one of them (D209).
-- The token's header is **not scoped to a host**, and a local rewrite is judged by the prefix of the stored URL, not by
-  what git would pick; a branch whose remote is not `origin` is fetched with the token the caller chose for `origin`.
+- The token goes only to the origin it was chosen for (above); a **local rule that matches counts**, not only the one git
+  would pick, and a repository whose own configuration sets any connection key is fetched without it. What stays: a
+  `remote.<name>.fetch` the repository sets, with the pruning of `F`, can overwrite or delete local branches (it always
+  could; the audit is the place to refuse it); a local filter driver still runs on the checkout of the fast-forward; and
+  the filters of the user's own configuration (git-lfs's `smudge`, usually) run on a clone, since a clone does not
+  empty the drivers (they would write pointers).
 - A **relative source path** given to `Clone` is no longer read from the working directory of DevDesk (the clone runs
   elsewhere); the callers pass forge URLs.
 - Every command costs the check of the repository and, for `Read` and `Network`, the listing of the configuration:

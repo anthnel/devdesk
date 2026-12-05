@@ -76,6 +76,7 @@ func (m Model) startSync() (tea.Model, tea.Cmd) {
 
 	m.syncUnreadable = entry.SubRepoSkipped
 	m.syncMovedTags, m.syncFirstMovedTag = 0, ""
+	m.syncTokenWithheld = 0
 	return m, jobs.Start(m.syncRun(toSync), batchSyncCmd(toSync, m.syncSpec()))
 }
 
@@ -105,6 +106,9 @@ func (m Model) handleWorkspaceSyncComplete(msg WorkspaceSyncCompleteMsg) (tea.Mo
 		log.Printf("ERROR [workspaces] sync %s: %v", msg.RepoPath, msg.Error)
 	}
 	m.recordMovedTags(msg.RepoPath, msg.MovedTags)
+	if msg.TokenWithheld {
+		m.syncTokenWithheld++
+	}
 
 	// The summary is an event, not a state, so it is a footer message with the
 	// three seconds Rule 128 gives one — unlike the progress line, which is
@@ -120,8 +124,13 @@ func (m Model) handleWorkspaceSyncComplete(msg WorkspaceSyncCompleteMsg) (tea.Mo
 	summary := m.syncSummary(run)
 	m.syncUnreadable = 0
 	m.syncMovedTags, m.syncFirstMovedTag = 0, ""
+	withheld := m.syncTokenWithheld > 0
+	m.syncTokenWithheld = 0
 	if slices.ContainsFunc(run.Items, func(it jobs.Item) bool { return it.State == jobs.ItemFailed }) {
 		return m, m.footer.Error(summary)
+	}
+	if withheld {
+		return m, m.footer.Warn(summary)
 	}
 	return m, m.footer.Info(summary)
 }

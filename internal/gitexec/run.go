@@ -82,10 +82,15 @@ func run(ctx context.Context, s Spec) (Result, error) {
 	cfg, ssh := profileConfig(s.Profile, hooks, entries)
 	withheld := false
 	if s.Token != "" {
-		if rewrittenLocally(entries, s.Revs) {
-			withheld = true
-		} else {
-			cfg = append(cfg, tokenSetting(s.Token))
+		// the remote is asked about under the switches of the profile, without the token
+		probe := environment(base, s.Profile, cfg, ssh)
+		set, w, err := tokenFor(ctx, s.Repo, probe, entries, s.Revs, s.Token, tokenOrigin(s))
+		if err != nil {
+			return Result{}, deadline(ctx, err)
+		}
+		withheld = w
+		if set != nil {
+			cfg = append(cfg, *set)
 		}
 	}
 	env := environment(base, s.Profile, cfg, ssh)

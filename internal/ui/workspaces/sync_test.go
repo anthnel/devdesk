@@ -9,6 +9,7 @@ import (
 	"github.com/anthnel/devdesk/internal/git"
 	"github.com/anthnel/devdesk/internal/jobs"
 	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
+	sharedcomponents "github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/keymap"
 	"github.com/anthnel/devdesk/internal/ui/testutil"
 )
@@ -219,6 +220,40 @@ func TestTheSummaryNamesATagTheSyncMoved(t *testing.T) {
 	}
 	if m.syncMovedTags != 0 {
 		t.Errorf("syncMovedTags = %d after the summary, want it reset for the next run", m.syncMovedTags)
+	}
+}
+
+// A forge token held back is not an outcome of the sync, so the summary says it on its own and at
+// the Warn level (Rule 128): the user would otherwise see only an authentication failure. The phrase
+// is fixed: no remote, path or host in it.
+func TestTheSummarySaysWhenTheForgeTokenWasNotSent(t *testing.T) {
+	targets := []string{devdeskPath, "/tmp/workspaces/clean-repo"}
+	run := jobs.NewRun(jobs.KindSync, command.ViewWorkspaces, "default", "~/work", targets...)
+	run.Items[0].State = jobs.ItemRunning
+	run.Items[1].State = jobs.ItemRunning
+	m := withJobs(t, loadedModel(t), run)
+
+	run.Items[0].State = jobs.ItemDone
+	m = withJobs(t, m, run)
+	m = feed(t, m, WorkspaceSyncCompleteMsg{RepoPath: devdeskPath, TokenWithheld: true})
+	run.Items[1].State = jobs.ItemDone
+	m = withJobs(t, m, run)
+	m = feed(t, m, WorkspaceSyncCompleteMsg{RepoPath: "/tmp/workspaces/clean-repo", TokenWithheld: true})
+
+	footer := m.RenderFooter(160)
+	if !strings.Contains(footer, "2 repositories fetched without the forge token — check logs") {
+		t.Errorf("the summary does not say the token was held back:\n%s", footer)
+	}
+	if m.footer.Level() != sharedcomponents.LevelWarning {
+		t.Errorf("level = %v, want Warn", m.footer.Level())
+	}
+	for _, leak := range []string{devdeskPath, "clean-repo", "github", "gitlab"} {
+		if idx := strings.Index(footer, "without the forge token"); idx >= 0 && strings.Contains(footer[idx:], leak) {
+			t.Errorf("the phrase names %q", leak)
+		}
+	}
+	if m.syncTokenWithheld != 0 {
+		t.Errorf("syncTokenWithheld = %d after the summary, want it reset for the next run", m.syncTokenWithheld)
 	}
 }
 

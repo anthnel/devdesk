@@ -357,16 +357,22 @@ What else changed for the user, each with its test:
   switched off, and a status compares a submodule by the commit it points at: a modified
   file inside one is no longer a "modified" of the row, nor an "uncommitted changes" refusal
   (`TestASubmoduleIsReadByItsCommitAndNotByItsContent`).
-- **The token of the forge is sent only when the repository does not rewrite its remote.**
-  When the repository's own configuration holds a `url.<base>.insteadOf` or
-  `pushInsteadOf` whose prefix starts a URL of the remote, no token is sent, the fetch
-  runs without it (a private repository then fails with git's authentication error),
-  `SyncResult.TokenWithheld` says so and the log line `WARN [workspaces] sync <path>: …`
-  names the repository. The user's own rewrites (global and system files) are theirs and
-  change nothing. The header is still offered to whatever host the fetch reaches (it is
-  not scoped to a host): the caller decides by the host of `origin`
-  (`tokenForRemote`), so a branch whose remote is not `origin` can send it to that other
-  remote. `TestSyncOffersTheTokenToTheRemoteAndWithholdsItWhenTheURLIsRewritten`.
+- **The token of the forge is sent only to a remote of the forge's own origin, over a connection the
+  repository does not shape.** `SyncOptions.TokenURL` is the forge the caller chose the token for;
+  `Sync` fetches the branch's remote, which is not always the `origin` the caller looked at, so the
+  executor asks git for the URL it would contact (rewrites applied) and offers the token, scoped to its
+  origin (scheme, host, port), only when that URL is the forge's. It is held back when the repository's
+  own configuration holds a `url.<base>.insteadOf` or `pushInsteadOf` whose prefix starts the remote's
+  URL, or a setting that shapes the connection (`http.proxy`, `remote.<name>.proxy`,
+  `http.curloptResolve`, `http.sslVerify` not true, `http.sslCAInfo`, a local `http.extraHeader` or
+  `http.cookieFile`...). The fetch then runs without it (a private repository fails with git's
+  authentication error), `SyncResult.TokenWithheld` says so, the log names the repository and the **footer
+  says it in fixed words** (`N repositories fetched without the forge token — check logs`, level Warn:
+  no remote, path or host). An ssh remote gets no token and no warning. The user's own global rewrites
+  inside the forge's origin change nothing; one that sends the forge elsewhere withholds the token too.
+  `TestSyncDoesNotSendTheTokenToTheRemoteTheBranchNames`,
+  `TestSyncDoesNotSendTheTokenThroughAProxyTheRepositoryNames`,
+  `TestATokenIsNotSentOverAForgedResolution`, `TestTheSummarySaysWhenTheForgeTokenWasNotSent`.
 - **A command is bounded.** A fetch ends after five minutes (the Network profile; a
   stalled transfer ends after one minute without data), a read after thirty seconds, a
   clone after thirty minutes. They were unbounded.
@@ -391,9 +397,12 @@ Limits, written down:
   to the audit of the local configuration (`internal/gitaudit`), which does not gate `F`
   (D209, an MVP that refuses programs and not for `F`). A `merge.<x>.driver` does not run
   (a fast-forward merges nothing).
-- The **header of the token is not scoped to a host** (above), and a remote that is a local
-  path runs its `upload-pack` with the other repository's own configuration (the executor
-  cannot hand it its settings).
+- A remote that is a local path runs its `upload-pack` with the other repository's own
+  configuration (the executor cannot hand it its settings).
+- A `remote.<name>.fetch` refspec the repository sets, with the pruning `F` does, can overwrite or
+  delete local branches (`+refs/heads/*:refs/heads/*`): it always could, and the profile does not
+  look at refspecs. The filters of the user's own configuration (git-lfs's `smudge`) run on a
+  clone as they do on `git clone`.
 - Nothing older than git 2.47 was run here (2.32 is the harness's minimum), and Windows
   and macOS never.
 - Each command costs two more processes (the check of the top of the repository and, for

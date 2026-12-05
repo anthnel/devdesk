@@ -114,6 +114,10 @@ type WorkspaceSyncCompleteMsg struct {
 	Reason   string
 	// MovedTags are the tags the remote rewrote and the sync moved to follow.
 	MovedTags []string
+	// TokenWithheld says the forge token was given and not sent: the repository's own
+	// configuration redirects or rewrites its remote, or the remote fetched is of another
+	// origin than the forge's.
+	TokenWithheld bool
 	// Status carries the repository re-read after the sync. Only its git fields
 	// are meaningful: it exists so the Git Status column stops describing the
 	// state before the fetch, which is the whole point of syncing (D35).

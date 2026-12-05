@@ -3,6 +3,7 @@ package git
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -74,12 +75,12 @@ func Sync(repoPath string, opts SyncOptions) (SyncResult, error) {
 		// Tags before branches: once the tags agree with the remote, a
 		// repository configured with `tagOpt = --tags` has nothing left for its
 		// own fetch to refuse.
-		if moved, withheld, err = syncTags(ctx, repoPath, remote, opts.Token); err != nil {
+		if moved, withheld, err = syncTags(ctx, repoPath, remote, opts); err != nil {
 			return SyncResult{TokenWithheld: withheld}, err
 		}
 		// --prune drops remote-tracking branches the remote deleted; --no-prune-tags
 		// keeps fetch.pruneTags from extending that to local tags (see syncTags).
-		res, err := fetch(ctx, repoPath, opts.Token, []string{"--quiet", "--prune", "--no-prune-tags"}, remote)
+		res, err := fetch(ctx, repoPath, opts.Token, opts.TokenURL, []string{"--quiet", "--prune", "--no-prune-tags"}, remote)
 		withheld = withheld || res.TokenWithheld
 		if err != nil {
 			return SyncResult{TokenWithheld: withheld}, err
@@ -91,10 +92,21 @@ func Sync(repoPath string, opts SyncOptions) (SyncResult, error) {
 	return result, err
 }
 
-// fetch is one command of the Network profile.
-func fetch(ctx context.Context, repoPath, token string, opts []string, revs ...string) (gitexec.Result, error) {
+// isHTTP says a URL is an http or https one: the only kind a token is for.
+func isHTTP(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	return err == nil && u.Host != "" && (strings.EqualFold(u.Scheme, "http") || strings.EqualFold(u.Scheme, "https"))
+}
+
+// fetch is one command of the Network profile. A token without the origin it was chosen for,
+// or for a remote the caller did not name, is no token.
+func fetch(ctx context.Context, repoPath, token, tokenURL string, opts []string, revs ...string) (gitexec.Result, error) {
+	if !isHTTP(tokenURL) {
+		token = ""
+	}
 	res, err := gitexec.Run(ctx, gitexec.Spec{
-		Repo: repoPath, Profile: gitexec.Network, Sub: "fetch", Opts: opts, Revs: revs, Token: token,
+		Repo: repoPath, Profile: gitexec.Network, Sub: "fetch", Opts: opts, Revs: revs,
+		Token: token, TokenOrigin: tokenURL,
 	})
 	if err != nil {
 		return res, reason(res, err)
@@ -199,13 +211,18 @@ var ErrNotARepository = gitexec.ErrNotARepository
 
 // SyncOptions is what a sync needs beyond the path.
 type SyncOptions struct {
-	// Token authenticates the fetch over HTTPS. It must be a credential for the
-	// repository's own remote host: the caller decides, because this package
-	// cannot know which forge a working copy on disk came from. Empty means the
-	// fetch is expected to succeed without one. It is withheld, and
-	// SyncResult.TokenWithheld says so, when the repository's own configuration
-	// rewrites the URL of its remote.
+	// Token authenticates the fetch over HTTPS. It must be a credential for the forge
+	// named by TokenURL: the caller decides, because this package cannot know which forge
+	// a working copy on disk came from. Empty means the fetch is expected to succeed
+	// without one.
 	Token string
+	// TokenURL is the forge the token was chosen for (its configured URL; the scheme, host
+	// and port count). The token is offered only to a remote whose URL, every rewrite applied,
+	// is of that origin, and never when the repository's own configuration rewrites that URL
+	// or shapes the connection (url.<base>.insteadOf, a proxy, a name resolved elsewhere, a
+	// certificate store, a verification off...): the remote a sync fetches is the branch's, which
+	// is not always the `origin` the caller looked at. SyncResult.TokenWithheld says so.
+	TokenURL string
 }
 
 // SyncOutcome is what a sync did to one repository.
@@ -261,12 +278,12 @@ func skipped(why string) SyncResult {
 // remote is the one tagRemote found. A repository with no such remote — a
 // local-only one, or a branch tracking "." — has no tags to follow, and Sync
 // does not call this: it has nothing to fetch either.
-func syncTags(ctx context.Context, repoPath, remote, token string) (moved []string, withheld bool, err error) {
+func syncTags(ctx context.Context, repoPath, remote string, opts SyncOptions) (moved []string, withheld bool, err error) {
 	before, err := tagTargets(ctx, repoPath)
 	if err != nil {
 		return nil, false, err
 	}
-	res, err := fetch(ctx, repoPath, token, []string{"--quiet", "--no-tags", "--no-prune"}, remote, "+refs/tags/*:refs/tags/*")
+	res, err := fetch(ctx, repoPath, opts.Token, opts.TokenURL, []string{"--quiet", "--no-tags", "--no-prune"}, remote, "+refs/tags/*:refs/tags/*")
 	if err != nil {
 		return nil, res.TokenWithheld, err
 	}

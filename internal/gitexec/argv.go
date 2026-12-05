@@ -61,8 +61,16 @@ func (s Spec) validate() error {
 	if s.Timeout < 0 || s.MaxOut < 0 {
 		return invalid("Timeout and MaxOut cannot be negative")
 	}
-	if s.Token != "" && s.Profile != Network {
-		return invalid("a token is for the %s profile only", Network)
+	if s.Token != "" {
+		if s.Profile != Network || (sub != "fetch" && sub != "ls-remote") {
+			return invalid("a token is for a fetch or an ls-remote of the %s profile only", Network)
+		}
+		if len(s.Revs) == 0 {
+			return invalid("a token needs the remote it is for")
+		}
+		if _, ok := originOf(s.TokenOrigin); !ok {
+			return invalid("a token needs the http(s) origin it was chosen for")
+		}
 	}
 	return nil
 }

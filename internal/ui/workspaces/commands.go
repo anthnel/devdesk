@@ -75,13 +75,16 @@ func syncOneRepoCmd(repoPath string, spec syncSpec, sem chan struct{}) tea.Cmd {
 			}
 
 			result, err := git.Sync(repoPath, git.SyncOptions{
-				Token: tokenForRemote(remote, spec.gitlabURL, spec.token),
+				Token:    tokenForRemote(remote, spec.gitlabURL, spec.token),
+				TokenURL: spec.gitlabURL,
 			})
 			if result.TokenWithheld {
-				// Not a failure of the sync: the repository rewrites the URL of its
-				// remote (url.<base>.insteadOf), so the token of the forge was not
-				// offered to a host it was not meant for (D209).
-				log.Printf("WARN [workspaces] sync %s: the repository rewrites the URL of its remote, the forge token was not sent", repoPath)
+				// Not a failure of the sync: the repository's own configuration redirects
+				// or rewrites its remote, or the remote is not the forge's, so the token
+				// was not offered to a host it was not meant for (D209). The footer says
+				// it too, in fixed words; the log names the repository.
+				log.Printf("WARN [workspaces] sync %s: the forge token was not sent: the repository redirects or rewrites its remote, or the remote is not the forge's", repoPath)
+				msg.TokenWithheld = true
 			}
 			msg.Error = err
 			msg.Outcome = result.Outcome

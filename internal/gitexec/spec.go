@@ -73,13 +73,19 @@ type Spec struct {
 	// MaxOut caps the standard output; the command is stopped past it. Zero is
 	// DefaultMaxOut.
 	MaxOut int64
-	// Token is a forge access token for the remote the command names (Network only). It is
-	// offered as a Basic authorization header of the environment, never in the argument
-	// list, and only when the repository's own configuration does not rewrite the URL of
-	// that remote (url.<base>.insteadOf or pushInsteadOf): then no token is sent and
-	// Result.TokenWithheld says so. The caller decides which host may have it; the header
-	// is not scoped to one.
+	// Token is a forge access token for the remote the command names (Network, `fetch` and
+	// `ls-remote`, which then name a remote as their first Rev). It is offered as a Basic
+	// authorization header of the environment, scoped to the origin it was chosen for
+	// (`http.<origin>/.extraHeader`) and never in the argument list, and only when the URL git
+	// would contact for that remote (every rewrite applied) is an http(s) URL of the origin
+	// TokenOrigin names, and the repository's own configuration neither rewrites that URL
+	// (url.<base>.insteadOf, pushInsteadOf) nor holds a setting that shapes the connection (a
+	// proxy, a name resolved elsewhere, a certificate store, a verification off, a header or a
+	// cookie). Otherwise no token is sent and, for an http(s) remote, Result.TokenWithheld says so.
 	Token string
+	// TokenOrigin is the origin (or any URL of it: scheme, host and port count, a path does
+	// not) the token was chosen for: the forge's URL. It is required with a Token.
+	TokenOrigin string
 }
 
 // Result is what a command did.
@@ -94,8 +100,9 @@ type Result struct {
 	// ssh) kept the output open past a short delay: Stdout and Stderr hold what had been
 	// written by then and may be cut. The process is not stopped.
 	PipesHeld bool
-	// TokenWithheld is true when the Spec carried a Token and none was sent, because the
-	// configuration of the repository rewrites the URL of the remote.
+	// TokenWithheld is true when the Spec carried a Token and none was sent although the remote
+	// is an http(s) one: it is of another origin than the token was chosen for, or the
+	// configuration of the repository rewrites its URL or shapes the connection.
 	TokenWithheld bool
 }
 

@@ -165,7 +165,8 @@ func TestSyncOffersTheTokenToTheRemoteAndWithholdsItWhenTheURLIsRewritten(t *tes
 		f := newForge(t)
 		r := gitrepo.New(t)
 		r.SetConfig("remote.origin.url", f.url+"/repo.git")
-		_, _ = Sync(r.Root, SyncOptions{Token: "glpat-canary"})
+		tokenURL := f.url
+		_, _ = Sync(r.Root, SyncOptions{Token: "glpat-canary", TokenURL: tokenURL})
 		if !f.sawAnAuthorization() {
 			t.Error("the forge never saw the token: the control of the next test is dead")
 		}
@@ -175,8 +176,9 @@ func TestSyncOffersTheTokenToTheRemoteAndWithholdsItWhenTheURLIsRewritten(t *tes
 		r := gitrepo.New(t)
 		r.SetConfig("remote.origin.url", intended.url+"/repo.git")
 		r.SetConfig("url."+elsewhere.url+"/.insteadOf", intended.url+"/")
+		tokenURL := intended.url
 
-		result, err := Sync(r.Root, SyncOptions{Token: "glpat-canary"})
+		result, err := Sync(r.Root, SyncOptions{Token: "glpat-canary", TokenURL: tokenURL})
 
 		if err == nil {
 			t.Error("a fetch of a forge that answers 404 succeeded")
@@ -251,5 +253,74 @@ func TestARelativePathIsTheRepositoryItNames(t *testing.T) {
 	}
 	if _, err := ArchiveLocal(t.Context(), ".", "", "", 0); err != nil {
 		t.Errorf("ArchiveLocal(\".\"): %v", err)
+	}
+}
+
+// The branch a sync fetches pulls from the remote the branch names, which is not always the
+// `origin` the caller chose the token for (D209, review of GX-5): a repository whose
+// `branch.<b>.remote` is another host must not be sent the token.
+func TestSyncDoesNotSendTheTokenToTheRemoteTheBranchNames(t *testing.T) {
+	good, evil := newForge(t), newForge(t)
+	r := gitrepo.New(t)
+	r.SetConfig("remote.origin.url", good.url+"/repo.git")
+	r.SetConfig("remote.evil.url", evil.url+"/repo.git")
+	r.SetConfig("branch.main.remote", "evil")
+
+	result, err := Sync(r.Root, SyncOptions{Token: "glpat-canary", TokenURL: good.url})
+
+	if err == nil {
+		t.Error("a fetch of a forge that answers 404 succeeded")
+	}
+	if evil.requests() == 0 {
+		t.Fatal("the fetch never reached the branch's remote: the control is dead")
+	}
+	if evil.sawAnAuthorization() || good.sawAnAuthorization() {
+		t.Error("the token was sent")
+	}
+	if !result.TokenWithheld {
+		t.Error("SyncResult.TokenWithheld is false")
+	}
+}
+
+// A setting of the repository that shapes the connection keeps the token at home: a proxy takes
+// the request (and the header with it, in the clear over http).
+func TestSyncDoesNotSendTheTokenThroughAProxyTheRepositoryNames(t *testing.T) {
+	proxy := newForge(t)
+	r := gitrepo.New(t)
+	r.SetConfig("remote.origin.url", "http://forge.example/repo.git")
+	r.SetConfig("http.proxy", proxy.url)
+
+	result, _ := Sync(r.Root, SyncOptions{Token: "glpat-canary", TokenURL: "http://forge.example"})
+
+	if proxy.requests() == 0 {
+		t.Fatal("the fetch never went through the proxy: the control is dead")
+	}
+	if proxy.sawAnAuthorization() {
+		t.Error("the proxy received the token")
+	}
+	if !result.TokenWithheld {
+		t.Error("SyncResult.TokenWithheld is false")
+	}
+}
+
+// An ssh remote of the forge gets no token and no warning: the row of a repository cloned over
+// ssh must not say the token was held back.
+func TestSyncOfAnSSHRemoteReportsNoWithheldToken(t *testing.T) {
+	r := gitrepo.New(t)
+	r.SetConfig("remote.origin.url", "ssh://git@127.0.0.1:1/team/repo.git")
+	result, _ := Sync(r.Root, SyncOptions{Token: "glpat-canary", TokenURL: "https://forge.example"})
+	if result.TokenWithheld {
+		t.Error("TokenWithheld is true for an ssh remote")
+	}
+}
+
+// A token with no forge it was chosen for is no token.
+func TestATokenWithoutItsForgeIsNotSent(t *testing.T) {
+	f := newForge(t)
+	r := gitrepo.New(t)
+	r.SetConfig("remote.origin.url", f.url+"/repo.git")
+	_, _ = Sync(r.Root, SyncOptions{Token: "glpat-canary"})
+	if f.requests() == 0 || f.sawAnAuthorization() {
+		t.Errorf("requests %d, authorization %v: want a fetch with no header", f.requests(), f.sawAnAuthorization())
 	}
 }

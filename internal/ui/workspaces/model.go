@@ -109,6 +109,10 @@ type Model struct {
 	syncMovedTags     int
 	syncFirstMovedTag string
 
+	// syncTokenWithheld counts the repositories of the current sync that were fetched without
+	// the forge token although one was given. Not an outcome either: the summary says it.
+	syncTokenWithheld int
+
 	// secrets is the context's secret store, the one the router resolved. A
 	// sync fetches, and a fetch against the configured GitLab needs the token —
 	// with the credential helper shut out, it is the only way in (§3.16).

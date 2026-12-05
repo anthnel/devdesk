@@ -59,7 +59,8 @@ func ArchiveRemote(ctx context.Context, repoURL, ref, subdir, token string, maxB
 	if ref == "" {
 		ref = "HEAD"
 	}
-	if _, err := fetch(ctx, dir, token, []string{"--quiet", "--depth=1"}, repoURL, ref); err != nil {
+	// the token is for the URL asked for: its own origin (an ssh URL has none and needs none)
+	if _, err := fetch(ctx, dir, token, repoURL, []string{"--quiet", "--depth=1"}, repoURL, ref); err != nil {
 		return nil, err
 	}
 	return archiveTree(ctx, dir, treeish("FETCH_HEAD", subdir), maxBytes)
