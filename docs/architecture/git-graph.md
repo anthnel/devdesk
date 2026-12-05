@@ -928,7 +928,15 @@ keeps its cause for `errors.Is` (`gitexec.ErrWrongRepository`, `ErrTimeout`, a c
 - **A file git cannot finish reading.** A `core.attributesFile`, `core.excludesFile` or `include.path` that
   names a FIFO or `/dev/zero` can stall or flood the read: the executor's timeout and output cap bound it
   (`ErrTimeout`, `ErrOutputTooLarge`), and the audit then errors, which refuses.
-- **Windows and git 2.32.** Not run (below). The sentinel traps are skipped on Windows.
+- **A configuration git cannot parse.** Git refuses a whole configuration file on a line it cannot read,
+  an unknown escape included, and then every command on the repository fails, the check of the top of the
+  repository first: the audit errors with `ErrWrongRepository` as its cause (`gitaudit: the folder is not the
+  top of a repository`, which here means "git did not find a repository it could read") and refuses
+  (`TestAConfigurationGitCannotParseIsRefused`). A backslash starts an escape in a configuration value, so
+  a test that writes a Windows path into a file by hand spells it with forward slashes (`configPath`, which
+  git accepts on Windows); `git config` (`AddConfig`, `SetConfig`) escapes its own value.
+- **Windows and git 2.32.** The package runs on Windows in the job `Test (Windows)` (`mise run
+  test-windows`); the sentinel traps are skipped there. Git 2.32: below.
 
 ### The filter drivers (the spike of the story)
 
