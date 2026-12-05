@@ -1413,6 +1413,14 @@ neutralisation they claim holds. The job now ends with no failure and 16 skips, 
 vector (5), `%(signature)`, `-z`, the forged resolution, the two worktree reads, the partial clone (no
 `GIT_NO_LAZY_FETCH` before 2.44, the read refuses) and the helper process of the tests.
 
+One of them is a **finding on macOS, not explained**: `read/gpg.ssh.program/signature status format` (`log -1 --format=%G?`
+of a commit that carries an SSH signature, under `gpg.format=ssh`) ends with git killed by a signal (`exit -1`, nothing on
+the standard error) on the `macos-latest` runner, where it passes on Linux and on git 2.32.7 (there the vector is absent). It
+never ran before its name was fixed. It blocks the ungreying of the writes on macOS (D211) until it is understood: the job
+summary of the `Git (macos-latest)` run holds the git version, and the signal is not known. The other failures of the macOS and
+Windows jobs (`TestReadStatusKeepsEveryNameExact`, `TestReadCommitsIsNotMisledByNamesOfTheRepository`,
+`TestNoReadChangesAnythingUnderTheGitDirectory`) are the ones `main` already had before this change.
+
 Limits found there, written down and not fixed:
 
 - **A history read on git 2.32.7 can be shorter, silently.** With a branch whose object is missing, `git log --branches`
