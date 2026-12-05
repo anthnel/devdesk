@@ -37,7 +37,9 @@ still load.
   refused, not copied raw. `.gitattributes export-ignore` is honoured, which is
   git's own answer to "what is part of a release".
 - **git remote** is `init` + `fetch --depth 1 <ref>` + `archive FETCH_HEAD`, in a
-  temp directory removed before returning. `clone --branch` would refuse a SHA,
+  temp directory removed before returning (the fetch under the executor's `Network`
+  profile, the archive under `Read`, which runs no filter driver of the fetched
+  repository; `git-graph.md`, "Migration of `internal/git`"). `clone --branch` would refuse a SHA,
   and a template pinned to a SHA is the reproducible kind. What comes back is cached
   (below).
 - **oci** reuses `oci.Client.DownloadTemplate`, which returns `Entries`
@@ -95,7 +97,8 @@ does not delete a hand-edited line:
   command and `file://` reads this machine; a checkout on this machine is the
   `local` kind precisely so neither is needed.
 - A URL or ref beginning with `-` is refused — git would read it as an option.
-  `internal/git` repeats that check, since it is the last stop before `exec`.
+  `internal/git` no longer repeats that check: the executor puts the URL and the
+  ref after `--end-of-options`, so they are operands whatever they start with.
 
 Writes go to a sibling file renamed over the catalog, and memory only changes if
 the write succeeded, so a failure leaves both agreeing.

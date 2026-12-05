@@ -74,6 +74,10 @@ role any uppercase action or the arrow keys can cover.
 
 The sync action (`F`) fetches a repository and fast-forwards it if it's safe to do so. It's the mirror image of cloning: the explorer creates repositories that don't exist yet, while workspaces reconciles ones that already do.
 
+### What a sync runs, and what it never does
+
+A sync runs `git fetch` for the tags and the branches, then a fast-forward, and nothing else of the repository's own: none of its hooks (the `post-merge` hook that git-lfs installs is one, and it no longer runs on `F`), no file system monitor, and no program its `.git/config` names for the transport. Your own git configuration still applies: your credential helpers and your ssh command are used. Tags follow the remote, forced, and the remote-tracking branches the remote deleted are pruned, as before. A repository whose own `.git/config` rewrites its remote URL (`url.<base>.insteadOf`) is fetched without DevDesk's forge token, so the token never goes to a host it was not meant for.
+
 ### No dedicated screen
 
 Unlike cloning, which opens a selection list because its rows don't exist until the clone runs, sync has nothing new to show — every repository is already a row on screen. So sync decorates existing rows instead of opening a new view: the row's dot blinks and its Git Status cell reads `syncing`, the same way a running scan shows `scanning` in the Scanned cell, and the row's data refreshes once the sync completes.
