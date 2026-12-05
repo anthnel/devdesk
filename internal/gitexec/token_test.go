@@ -417,10 +417,6 @@ func TestATokenIsNotSentWhenTheRepositoryShapesTheConnection(t *testing.T) {
 
 func portOf(u string) string { return u[strings.LastIndex(u, ":")+1:] }
 
-func hostPort(u string) string {
-	return strings.TrimPrefix(strings.TrimPrefix(u, "http://"), "https://")
-}
-
 // The forge name resolved to the attacker's address, with the verification of the certificate
 // switched off, all in the repository's own configuration: the token is for the forge and
 // would go over a connection the repository controls. The control is the same repository
