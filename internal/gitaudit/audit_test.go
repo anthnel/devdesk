@@ -326,7 +326,7 @@ func TestIncludes(t *testing.T) {
 		if err := os.WriteFile(inner, []byte("[core]\n\tsshCommand = x\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(outer, []byte("[include]\n\tpath = "+inner+"\n"), 0o644); err != nil {
+		if err := os.WriteFile(outer, []byte("[include]\n\tpath = "+configPath(inner)+"\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		r.AddConfig("include.path", outer)
@@ -346,7 +346,7 @@ func TestIncludes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(cfg, append([]byte("[include]\n\tpath = "+inc+"\n"), old...), 0o644); err != nil {
+		if err := os.WriteFile(cfg, append([]byte("[include]\n\tpath = "+configPath(inc)+"\n"), old...), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		v := audited1(t, r)
@@ -381,6 +381,13 @@ func TestIncludes(t *testing.T) {
 	})
 }
 
+// configPath spells a path as a value written by hand into a git configuration file. A
+// backslash starts an escape there and git refuses the whole file on an unknown one, so a
+// Windows path written as it is (C:\Users\...) makes every command on the repository fail
+// before it starts; git accepts forward slashes on Windows, as git config itself would
+// write them escaped. AddConfig needs none of this: git writes its own value.
+func configPath(p string) string { return filepath.ToSlash(p) }
+
 func TestACoreWorktreeIsRefused(t *testing.T) {
 	t.Run("pointing back at the repository", func(t *testing.T) {
 		r := gitrepo.New(t)
@@ -402,6 +409,24 @@ func TestACoreWorktreeIsRefused(t *testing.T) {
 			t.Error("a verdict that was not read accepted a write")
 		}
 	})
+}
+
+// A Windows path written by hand into .git/config without escaping its backslashes is a
+// file git refuses whole ("bad config line"): every command on the repository fails, the
+// check of the top of the repository included, and the audit refuses. This is what a test
+// that wrote such a line met on Windows; it holds on every platform, since the line is the
+// same bytes everywhere.
+func TestAConfigurationGitCannotParseIsRefused(t *testing.T) {
+	r := gitrepo.New(t)
+	appendConfig(t, r, "[include]\n\tpath = C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\first.cfg\n")
+	v, err := Audit(context.Background(), r.Root)
+	var re *ReadError
+	if !errors.As(err, &re) {
+		t.Fatalf("err = %v", err)
+	}
+	if v.Accepted(RefuseProgramKeys) || v.Accepted(RefuseUnknownKeys) {
+		t.Error("a configuration git could not read accepted a write")
+	}
 }
 
 func TestAHostileSubsectionNeverReachesTheVerdict(t *testing.T) {
