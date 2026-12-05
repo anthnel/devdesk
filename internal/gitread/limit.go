@@ -69,17 +69,36 @@ func wait(ctx context.Context, d time.Duration) {
 // together runs the functions at the same time and returns when every one has returned. The
 // number of git commands that run at once is bounded by `run`, not by the number of functions.
 // A function ends with the context of its read, so none outlives it.
+//
+// A function that panics does not end the process from a goroutine nobody can recover in: the
+// panic is caught there, the others are waited for (their slots are given back by `bounded`),
+// and the first panic, in the order of the functions, is raised again in the caller's goroutine,
+// where the Cmd of the view was before the commands started together.
 func together(fns ...func()) {
 	var wg sync.WaitGroup
 	wg.Add(len(fns))
-	for _, fn := range fns {
+	panics := make([]*caught, len(fns))
+	for i, fn := range fns {
 		go func() {
 			defer wg.Done()
+			defer func() {
+				if v := recover(); v != nil {
+					panics[i] = &caught{value: v}
+				}
+			}()
 			fn()
 		}()
 	}
 	wg.Wait()
+	for _, c := range panics {
+		if c != nil {
+			panic(c.value)
+		}
+	}
 }
+
+// caught is a recovered panic: a pointer tells "no panic" from a panic of nil-like value.
+type caught struct{ value any }
 
 // Event is what Observe reports about one command: it starts, then it is done. Sub is the
 // subcommand ("rev-parse", "for-each-ref"), a word the code wrote: no path, no name of a branch
@@ -109,8 +128,10 @@ var (
 // must return at once. One observer at a time: it is how the timing tool counts the commands
 // and how a test counts the order they ran in.
 func Observe(f func(Event)) (stop func()) {
-	observer.Store(&f)
-	return func() { observer.Store(nil) }
+	mine := &f
+	observer.Store(mine)
+	// a stop of an older observer does not remove the one that replaced it
+	return func() { observer.CompareAndSwap(mine, nil) }
 }
 
 func notify(e Event) {

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/anthnel/devdesk/internal/gitexec"
 	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 )
 
@@ -179,5 +180,65 @@ func TestDepthOfOverlappingAndSuccessiveCommands(t *testing.T) {
 	}
 	if got := Processes(11); got != 33 {
 		t.Errorf("Processes(11) = %d", got)
+	}
+}
+
+// A function that panics ends neither the process nor the others: they finish, their slots are
+// given back, and the panic is raised again in the caller, where a Cmd can be recovered.
+func TestAPanicInOneCommandOfARead(t *testing.T) {
+	defer SwapForTest(Seams{Limit: 2})()
+	finished := make(chan string, 2)
+	var got any
+	func() {
+		defer func() { got = recover() }()
+		together(
+			func() { panic("boom") },
+			func() {
+				// runs a command through the bound, with a slot to give back
+				_, _ = run(t.Context(), gitexec.Spec{})
+				finished <- "a"
+			},
+			func() { finished <- "b" },
+		)
+	}()
+	if got != "boom" {
+		t.Fatalf("recovered %v, want the panic of the function raised again", got)
+	}
+	if len(finished) != 2 {
+		t.Errorf("%d of the other functions finished, want 2", len(finished))
+	}
+	if n := len(slots); n != 0 {
+		t.Errorf("%d slots still held", n)
+	}
+}
+
+// A panic inside a command (here the observer's) gives its slot back too.
+func TestAPanicInsideACommandGivesItsSlotBack(t *testing.T) {
+	defer SwapForTest(Seams{Limit: 1})()
+	stop := Observe(func(Event) { panic("observer") })
+	defer stop()
+	func() {
+		defer func() { _ = recover() }()
+		_, _ = run(t.Context(), gitexec.Spec{})
+	}()
+	if n := len(slots); n != 0 {
+		t.Errorf("%d slots held after a panic", n)
+	}
+}
+
+// The stop of an older observer does not remove the one that replaced it.
+func TestTheStopOfAnOlderObserverKeepsTheNewOne(t *testing.T) {
+	var old, current int
+	stopOld := Observe(func(Event) { old++ })
+	stopNew := Observe(func(Event) { current++ })
+	stopOld()
+	notify(Event{})
+	if old != 0 || current != 1 {
+		t.Errorf("old %d, new %d: the old stop removed the new observer", old, current)
+	}
+	stopNew()
+	notify(Event{})
+	if current != 1 {
+		t.Error("the observer is still called after its own stop")
 	}
 }
