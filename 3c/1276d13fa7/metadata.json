@@ -1,0 +1,33 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "3c1276d13fa7",
+  "strategy": "manual-commit",
+  "branch": "feat/gx-1-executor",
+  "checkpoints_count": 8,
+  "files_touched": [
+    "docs/backlog.md"
+  ],
+  "sessions": [
+    {
+      "metadata": "/3c/1276d13fa7/0/metadata.json",
+      "transcript": "/3c/1276d13fa7/0/full.jsonl",
+      "compact_transcript": "/3c/1276d13fa7/0/transcript.jsonl",
+      "content_hash": "/3c/1276d13fa7/0/content_hash.txt",
+      "prompt": "/3c/1276d13fa7/0/prompt.txt"
+    }
+  ],
+  "redaction": {
+    "replacements": 571,
+    "layers": {
+      "betterleaks": 194,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 160,
+      "credentialed_uri": 68,
+      "entropy": 102,
+      "key_context": 105,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
