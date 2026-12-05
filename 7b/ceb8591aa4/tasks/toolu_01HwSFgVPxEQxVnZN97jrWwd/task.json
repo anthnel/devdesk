@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01HwSFgVPxEQxVnZN97jrWwd",
+  "agent_id": "a778106620b29647d",
+  "subagent_type": "project-coder",
+  "task_description": "Git version gating and executor floor",
+  "token_usage": {
+    "input_tokens": 352,
+    "cache_creation_tokens": 1370250,
+    "cache_read_tokens": 58172224,
+    "output_tokens": 171907,
+    "api_call_count": 173
+  },
+  "started_at": "2026-12-05T16:52:10.326625074+01:00",
+  "completed_at": "2026-12-05T17:34:52.089579675+01:00"
+}

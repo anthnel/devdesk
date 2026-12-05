@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01CeLXKfu9SqxvNLzfaihBV8",
+  "agent_id": "af7b94813d22b493b",
+  "subagent_type": "dev-team:security-reviewer",
+  "task_description": "Security review of PR 646 version floor",
+  "token_usage": {
+    "input_tokens": 64,
+    "cache_creation_tokens": 242832,
+    "cache_read_tokens": 6209901,
+    "output_tokens": 21877,
+    "api_call_count": 31
+  },
+  "started_at": "2026-12-05T17:36:00.834000902+01:00",
+  "completed_at": "2026-12-05T17:40:56.270409828+01:00"
+}
