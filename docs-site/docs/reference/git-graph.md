@@ -51,7 +51,7 @@ under the table.
 
 | Level | What it lists |
 |---|---|
-| Graph | the first 500 commits, newest first, with their short hash, subject, author and date. The lanes of the graph are not drawn yet |
+| Graph | the first 500 commits, newest first, with their short hash, references, subject, author and date. The lanes of the graph are not drawn yet: the `Graph` column is there and empty. See [The commits](#the-commits) |
 | Changes | the files of the working tree: staged, unstaged, untracked and in conflict, each with what changed. A file changed in the index and in the working tree is listed twice. See [The status](#the-status) |
 | Branches | the local branches, the remote branches and the tags, with the commit each points at |
 | Stash | the stash entries |
@@ -62,6 +62,29 @@ program did meanwhile shows up. With `app.when_unfocused: run` the router does n
 the view about the focus, so nothing is read again at that moment. Nothing reads it on a timer: what you see is as old as the
 last time you opened the view, pressed `ctrl+r` or came back to the terminal. Every name a repository holds is drawn as plain text: escape
 sequences and control characters in a commit subject or a branch name are replaced.
+
+## The commits
+
+The Graph level lists the commits of every local branch, remote branch and tag, and of `HEAD`, in
+git's topological order: a commit comes before its parents. One `git log` reads the first
+500. When the history goes on, the footer says `History truncated: older commits are not shown`.
+Older commits cannot be loaded yet.
+
+The `Refs` column names what ends at a commit:
+
+- `HEAD -> main` is the branch that is checked out, and `HEAD` alone means a detached HEAD;
+- then the other local branches, the remote branches (`origin/main`) and the tags, written
+  `tag: v1.0`.
+
+The column is at most 32 cells wide. When the names of a commit do not all fit, the last ones are
+replaced by `+N`, N being how many are left out: `HEAD -> main, origin/main +2`. `/` still finds a
+commit by a name that `+N` hides. `/` is also how you restrict the list to a branch or a tag:
+it is a text filter, so a name that starts with a dash is searched for as it is, and nothing
+is run or written.
+
+A commit subject is shown on one line: escape sequences, line breaks and control characters in it are
+replaced, and a subject longer than 200 cells ends in `…`. Names in any script keep their columns
+aligned; that has been checked on Linux only.
 
 ## The status
 

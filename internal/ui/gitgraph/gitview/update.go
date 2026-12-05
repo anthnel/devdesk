@@ -252,6 +252,7 @@ func (m Model) handleHead(msg HeadReadMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m.facts.Head, m.haveHead = msg.Head, true
+	m.relabelCommits()
 	return m, nil
 }
 
@@ -309,6 +310,7 @@ func (m Model) handleRefs(msg RefsReadMsg) (tea.Model, tea.Cmd) {
 	if m.current(msg.gen) && m.answered(partRefs, keymap.GitBranches, "references", msg.Err) {
 		m.refsRead = true
 		m.setRefs(msg.Refs)
+		m.relabelCommits()
 	}
 	return m, nil
 }
