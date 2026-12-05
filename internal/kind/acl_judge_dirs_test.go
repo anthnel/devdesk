@@ -17,7 +17,10 @@ import "testing"
 // rule that only trusted principals may add files there, and it holds only for the inheritable
 // entry. CREATOR GROUP and OWNER RIGHTS are refused.
 //
-// The owner is the user or Administrators: SYSTEM and TrustedInstaller own a parent, never these.
+// The owner of ~\.kube is the user or Administrators. The profile may also be owned by SYSTEM (the
+// User Profile Service creates it), and an entry that applies to it for a principal that is not
+// trusted passes when it grants traverse, read attributes and SYNCHRONIZE alone (DEVDESK-983, see
+// acl_judge_profile_test.go); the cases where the two judges differ say so with homeAccepts.
 
 var dirJudges = []struct {
 	name  string
@@ -32,6 +35,8 @@ func TestJudgeKubeDirAndHome(t *testing.T) {
 		name       string
 		facts      securityFacts
 		wantReason string // "": accepted
+		// homeAccepts: judgeHome accepts what judgeKubeDir refuses with wantReason.
+		homeAccepts bool
 	}{
 		{name: "~\\.kube and the profile as measured (three inherited entries)", facts: dirFacts(t, measuredKubeDir)},
 		{name: "a protected DACL of the three principals", facts: dirFacts(t, "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;{user})").mutated(func(f *securityFacts) { f.Protected = true })},
@@ -42,7 +47,7 @@ func TestJudgeKubeDirAndHome(t *testing.T) {
 		{name: "an allow entry for Users that applies here", facts: dirFacts(t, measuredKubeDir).plus(t, "(A;;FR;;;BU)"), wantReason: reasonForeignAccess},
 		{name: "an allow entry for Everyone that applies here, read only", facts: dirFacts(t, measuredKubeDir).plus(t, "(A;;FR;;;WD)"), wantReason: reasonForeignAccess},
 		{name: "CREATOR OWNER with no inherit flag is a literal SID here", facts: dirFacts(t, measuredKubeDir).plus(t, "(A;;FA;;;CO)"), wantReason: reasonForeignAccess},
-		{name: "an unknown SID with the mask 0", facts: dirFacts(t, measuredKubeDir).plus(t, "(A;;0x0;;;{other})"), wantReason: reasonForeignAccess},
+		{name: "an unknown SID with the mask 0", facts: dirFacts(t, measuredKubeDir).plus(t, "(A;;0x0;;;{other})"), wantReason: reasonForeignAccess, homeAccepts: true},
 
 		// ── what is inherited by what is created inside ──────────────────────
 		{name: "an object-inherit entry for Users", facts: dirFacts(t, measuredKubeDir).plus(t, "(A;OI;FR;;;BU)"), wantReason: reasonForeignInherit},
@@ -62,7 +67,7 @@ func TestJudgeKubeDirAndHome(t *testing.T) {
 
 		// ── the owner ────────────────────────────────────────────────────────
 		{name: "the owner is Administrators (elevated or not)", facts: dirFacts(t, measuredKubeDir).mutated(func(f *securityFacts) { f.Owner = sidAdministrators })},
-		{name: "the owner is SYSTEM", facts: dirFacts(t, measuredKubeDir).mutated(func(f *securityFacts) { f.Owner = sidSystem }), wantReason: reasonOwner},
+		{name: "the owner is SYSTEM", facts: dirFacts(t, measuredKubeDir).mutated(func(f *securityFacts) { f.Owner = sidSystem }), wantReason: reasonOwner, homeAccepts: true},
 		{name: "the owner is TrustedInstaller (a parent's owner, not this directory's)", facts: dirFacts(t, measuredKubeDir).mutated(func(f *securityFacts) { f.Owner = sidTrustedInstaller }), wantReason: reasonOwner},
 		{name: "the owner is another user", facts: dirFacts(t, measuredKubeDir).mutated(func(f *securityFacts) { f.Owner = testOther }), wantReason: reasonOwner},
 		{name: "the owner could not be read", facts: dirFacts(t, measuredKubeDir).mutated(func(f *securityFacts) { f.Owner = "" }), wantReason: reasonOwner},
@@ -78,6 +83,12 @@ func TestJudgeKubeDirAndHome(t *testing.T) {
 		for _, tc := range cases {
 			t.Run(judge.name+"/"+tc.name, func(t *testing.T) {
 				ok, reason := judge.judge(tc.facts, newTrust(testUser))
+				if tc.homeAccepts && judge.name == "judgeHome" {
+					if !ok {
+						t.Fatalf("judgeHome refuses it (reason %q), want accepted", reason)
+					}
+					return
+				}
 				if want := tc.wantReason == ""; ok != want {
 					t.Fatalf("ok = %v, want %v (reason %q)", ok, want, reason)
 				}

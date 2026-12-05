@@ -44,6 +44,9 @@ var sddlRights = map[string]uint32{
 	"FA": fileAllAccess, "FR": fileGenericRead, "FW": fileGenericWrite, "FX": fileGenericExecute,
 	"GA": maskGenericAll, "GR": maskGenericRead, "GW": maskGenericWrite, "GX": maskGenericExecute,
 	"SD": rightDelete, "RC": rightReadControl, "WD": rightWriteDAC, "WO": rightWriteOwner,
+	// LC is the directory-service "list children" bit, 0x4: on a file object it is FILE_APPEND_DATA,
+	// FILE_ADD_SUBDIRECTORY on a folder. Windows prints it for the stock entry of C:\.
+	"LC": fileAppendData,
 }
 
 // acesOf reads the entries of an SDDL DACL: "D:" and its flags are skipped, then each

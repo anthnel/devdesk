@@ -141,10 +141,11 @@ func (s sidSet) Has(x sid) bool {
 // trust is who the judge accepts. It depends on the user alone: not on the elevation of the process
 // nor on the default owner of its token, so the same file is judged the same way elevated or not.
 type trust struct {
-	User      sid
-	Owners    sidSet // User and BUILTIN\Administrators
-	Trusted   sidSet // User, SYSTEM and BUILTIN\Administrators
-	Ancestors sidSet // Trusted plus NT SERVICE\TrustedInstaller, who owns C:\ and C:\Users on a stock system
+	User       sid
+	Owners     sidSet // User and BUILTIN\Administrators
+	Trusted    sidSet // User, SYSTEM and BUILTIN\Administrators
+	HomeOwners sidSet // Owners plus SYSTEM, who owns the profile the User Profile Service made
+	Ancestors  sidSet // Trusted plus NT SERVICE\TrustedInstaller, who owns C:\ and C:\Users on a stock system
 }
 
 // newTrust builds the trust of a user.
@@ -156,10 +157,11 @@ func newTrust(user sid) trust {
 		owners, trusted = append(sidSet{user}, owners...), append(sidSet{user}, trusted...)
 	}
 	return trust{
-		User:      user,
-		Owners:    owners,
-		Trusted:   trusted,
-		Ancestors: append(append(sidSet{}, trusted...), sidTrustedInstaller),
+		User:       user,
+		Owners:     owners,
+		Trusted:    trusted,
+		HomeOwners: append(append(sidSet{}, owners...), sidSystem),
+		Ancestors:  append(append(sidSet{}, trusted...), sidTrustedInstaller),
 	}
 }
 
@@ -182,6 +184,61 @@ const (
 	reasonFinalPath      = "the object is not where its path says"
 	reasonSystemAccount  = "the process runs as a system account"
 )
+
+// The objects a refusal names in the log (DEVDESK-983): a fixed category, never a path. A parent of
+// the profile is named by its rank from the root of the volume (0 is the root, `C:\`), which tells
+// the depth of the profile and nothing of its name.
+const (
+	objectProfile = "profile"
+	objectKubeDir = "kube directory"
+	objectFile    = "file"
+)
+
+// objectAncestor names the parent of the profile at rank from the root of the volume.
+func objectAncestor(rank int) string { return "ancestor " + strconv.Itoa(rank) + " from the root" }
+
+// ownerLabel names the owner of a refused object for the log: the user, a well-known principal by
+// its English name, "unread" for an owner that could not be read, "other" for anything else. A SID
+// is never written: an unknown one could name a person.
+func ownerLabel(owner sid, t trust) string {
+	if owner == "" {
+		return "unread"
+	}
+	if owner == t.User {
+		return "user"
+	}
+	switch owner {
+	case sidSystem:
+		return "SYSTEM"
+	case sidTrustedInstaller:
+		return "TrustedInstaller"
+	case sidAdministrators:
+		return "Administrators"
+	case sidUsers:
+		return "Users"
+	case sidEveryone:
+		return "Everyone"
+	case sidAuthenticatedUsers:
+		return "Authenticated Users"
+	}
+	return "other"
+}
+
+// refusalCause is the cause a refusal of the Windows layer keeps for the log: the object, the fixed
+// reason and, for a refused owner, its label. Every part is a fixed phrase.
+func refusalCause(object, reason string, owner sid, t trust) string {
+	cause := object + ": " + reason
+	if reason == reasonOwner {
+		cause += " (owner: " + ownerLabel(owner, t) + ")"
+	}
+	return cause
+}
+
+// unsafeObject is the ClassKubeconfigUnsafe refusal of an object: Error() and the sentence are the
+// fixed ones of the class, the cause (refusalCause) reaches the log only.
+func unsafeObject(object, reason string, owner sid, t trust) error {
+	return unsafeFile(refusalCause(object, reason, owner, t))
+}
 
 // aclReasons is every reason the judges and the path rules may give.
 var aclReasons = []string{
@@ -261,19 +318,24 @@ func judgeDedicated(f securityFacts, t trust) (fileState, string) {
 // included) may name only a trusted principal or CREATOR OWNER. A file the tool writes there
 // inherits them before secureCreated protects it, so an inheritable entry for another principal
 // would let it read the key in the meantime. CREATOR OWNER (S-1-3-0) is replaced at inheritance
-// by the creator; that is safe ONLY because every entry that applies to the directory itself names a
-// trusted principal, so only a trusted principal can create a file there: the admission of CREATOR
-// OWNER depends on that rule and on nothing else. It is admitted for the inheritable entry alone (as
-// a literal SID on the directory it grants nothing and is refused). CREATOR GROUP and OWNER RIGHTS
-// are refused (OWNER RIGHTS is a false refusal, documented).
-func judgeDir(f securityFacts, t trust) (bool, string) {
+// by the creator; that is safe ONLY because no principal that is not trusted can create in the
+// directory (an entry that applies to it names a trusted principal, or, on the profile alone, grants
+// nothing but profileToleratedRights, which creates nothing): the admission of CREATOR OWNER depends
+// on that rule and on nothing else. It is admitted for the inheritable entry alone (as a literal SID
+// on the directory it grants nothing and is refused). CREATOR GROUP and OWNER RIGHTS are refused
+// (OWNER RIGHTS is a false refusal, documented).
+//
+// owners is who may own the directory; tolerated is what an entry that applies to the directory
+// itself (not inheritable) may grant a principal that is not trusted once its generic bits are
+// mapped: 0 for ~\.kube, where no such entry passes.
+func judgeDir(f securityFacts, t trust, owners sidSet, tolerated uint32) (bool, string) {
 	if reason := volumeRefusal(f); reason != "" {
 		return false, reason
 	}
 	switch {
 	case !f.Directory || !f.DiskFile:
 		return false, reasonNotDirectory
-	case !t.Owners.Has(f.Owner):
+	case !owners.Has(f.Owner):
 		return false, reasonOwner
 	case !f.DACLPresent:
 		return false, reasonNullDACL
@@ -287,20 +349,40 @@ func judgeDir(f securityFacts, t trust) (bool, string) {
 		switch {
 		case e.Inherits && e.SID != sidCreatorOwner:
 			return false, reasonForeignInherit
-		case !e.InheritOnly:
+		case e.InheritOnly: // CREATOR OWNER for what is created inside: does not apply to the directory
+		case tolerated == 0 || mapGeneric(e.Mask)&^tolerated != 0:
 			return false, reasonForeignAccess
 		}
 	}
 	return true, ""
 }
 
-// judgeKubeDir judges ~\.kube: a directory only trusted principals can use, whose inheritable
-// entries reach nothing but trusted principals (see judgeDir).
-func judgeKubeDir(f securityFacts, t trust) (ok bool, reason string) { return judgeDir(f, t) }
+// judgeKubeDir judges ~\.kube: a directory of the user or Administrators that only trusted principals
+// can use, whose inheritable entries reach nothing but trusted principals (see judgeDir).
+func judgeKubeDir(f securityFacts, t trust) (ok bool, reason string) {
+	return judgeDir(f, t, t.Owners, 0)
+}
 
-// judgeHome judges the profile directory as strictly as ~\.kube: DevDesk may have to create .kube
-// in it, and whoever can create a folder there could put their own .kube first.
-func judgeHome(f securityFacts, t trust) (ok bool, reason string) { return judgeDir(f, t) }
+// profileToleratedRights is what an entry that applies to the profile itself may grant a principal
+// that is not trusted: traverse the folder, read its attributes, wait on its handle. A stock Windows
+// 11 profile grants exactly SYNCHRONIZE and FILE_TRAVERSE to an AppContainer capability (DEVDESK-983).
+// None of these lets anyone create, rename, delete or replace ~\.kube, change the profile's DACL or
+// owner, or list its content; and traverse is granted to everyone anyway by the privilege to bypass
+// traverse checking. Reading the folder (FILE_LIST_DIRECTORY), its extended attributes or its
+// security descriptor is not tolerated (a refusal that may prove false, written down).
+const profileToleratedRights = rightSynchronize | fileExecute | fileReadAttributes
+
+// judgeHome judges the profile directory almost as strictly as ~\.kube, since DevDesk may have to
+// create .kube in it and whoever can create a folder there could put their own .kube first. Two
+// things differ, both seen on a stock Windows 11 profile (DEVDESK-983): SYSTEM may own it (the User
+// Profile Service, which runs as SYSTEM, creates it; SYSTEM is trusted and already holds every right
+// on it, so owning it gives SYSTEM nothing more and nobody else anything), and an entry that applies
+// to the profile alone may grant a principal that is not trusted profileToleratedRights and nothing
+// else. TrustedInstaller owns a parent only; an inheritable entry for a principal that is not trusted
+// is still refused, whatever it grants.
+func judgeHome(f securityFacts, t trust) (ok bool, reason string) {
+	return judgeDir(f, t, t.HomeOwners, profileToleratedRights)
+}
 
 // rightsToReplace are the rights that let a principal replace the next component of a path once
 // the generic bits are mapped: delete or take over the folder (DELETE, WRITE_DAC, WRITE_OWNER),
