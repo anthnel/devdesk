@@ -372,7 +372,10 @@ read it. The rules are in code, not in this text:
   whose owner is the user or BUILTIN\Administrators and whose every applicable allow entry names the user,
   SYSTEM or Administrators; `~\.kube` and the profile directory also admit nobody else in an inheritable entry
   (CREATOR OWNER aside), and every parent up to the root must not let a principal that is not trusted replace the
-  next component (`internal/kind/acl_judge.go`). **Administrators can read the key**: a local administrator can
+  next component (`internal/kind/acl_judge.go`). The profile itself may be owned by SYSTEM, as Windows creates it,
+  and may let a principal that is not trusted traverse it (SYNCHRONIZE, FILE_TRAVERSE, FILE_READ_ATTRIBUTES, as a
+  stock Windows 11 profile does for an AppContainer capability) but nothing more (DEVDESK-983; `~\.kube` and the
+  file keep the stricter rule; see `clusters.md`, "The dedicated kubeconfig on Windows"). **Administrators can read the key**: a local administrator can
   take any file, and DevDesk does not pretend otherwise. What the tool leaves (the DACL inherited from the profile,
   not protected) passes, so a cluster made outside DevDesk stays removable. A refusal is
   `ClassKubeconfigUnsafe` with a fixed reason in the log; a file that another program holds open without sharing

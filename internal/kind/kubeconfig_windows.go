@@ -218,29 +218,30 @@ func readFacts(h windows.Handle) (f securityFacts, final string, err error) {
 }
 
 // judgeHandle reads the facts of an open object, checks that it is where its path says and applies a
-// judge. The refusal is ClassKubeconfigUnsafe with the fixed reason; a failed read is the code.
-func judgeHandle(h windows.Handle, path string, t trust, judge func(securityFacts, trust) (bool, string)) error {
+// judge. The refusal is ClassKubeconfigUnsafe with the object, the fixed reason and, for a refused
+// owner, its label in the log (refusalCause); a failed read is the code.
+func judgeHandle(h windows.Handle, path, object string, t trust, judge func(securityFacts, trust) (bool, string)) error {
 	f, final, err := readFacts(h)
 	if err != nil {
 		return winFailure(err)
 	}
 	if ok, reason := finalPathMatches(path, final); !ok {
-		return unsafeFile(reason)
+		return unsafeObject(object, reason, f.Owner, t)
 	}
 	if ok, reason := judge(f, t); !ok {
-		return unsafeFile(reason)
+		return unsafeObject(object, reason, f.Owner, t)
 	}
 	return nil
 }
 
 // judgeDirectory opens a directory to judge it, and lets go of it at once.
-func judgeDirectory(path string, t trust, judge func(securityFacts, trust) (bool, string)) error {
+func judgeDirectory(path, object string, t trust, judge func(securityFacts, trust) (bool, string)) error {
 	h, err := openObject(path, accessJudge, shareJudge, true)
 	if err != nil {
 		return winFailure(err)
 	}
 	defer closeHandle(h)
-	return judgeHandle(h, path, t, judge)
+	return judgeHandle(h, path, object, t, judge)
 }
 
 // The handles held on ~\.kube, by dedicated path. One operation at a time holds one: the cluster
@@ -268,13 +269,15 @@ func releaseKubeDirACL(kubeconfig string) {
 	}
 }
 
-// judgeParents judges the profile directory and every parent of it up to the root of the volume.
+// judgeParents judges the profile directory and every parent of it up to the root of the volume. A
+// parent is named in the log by its rank from the root, never by its path.
 func judgeParents(home string, t trust) error {
-	if err := judgeDirectory(home, t, judgeHome); err != nil {
+	if err := judgeDirectory(home, objectProfile, t, judgeHome); err != nil {
 		return err
 	}
-	for _, parent := range ancestorPaths(home) {
-		if err := judgeDirectory(parent, t, judgeAncestor); err != nil {
+	parents := ancestorPaths(home)
+	for i, parent := range parents {
+		if err := judgeDirectory(parent, objectAncestor(len(parents)-1-i), t, judgeAncestor); err != nil {
 			return err
 		}
 	}
@@ -320,7 +323,7 @@ func prepareKubeDirACL(kubeconfig string) error {
 	kube := filepath.Dir(kubeconfig)
 	home := filepath.Dir(kube)
 	if ok, reason := checkProfilePath(home); !ok {
-		return unsafeFile(reason)
+		return unsafeFile(refusalCause(objectProfile, reason, "", trust{}))
 	}
 	t, err := currentTrust()
 	if err != nil {
@@ -330,7 +333,7 @@ func prepareKubeDirACL(kubeconfig string) error {
 	if err != nil {
 		return err
 	}
-	if err := judgeHandle(h, kube, t, judgeKubeDir); err != nil {
+	if err := judgeHandle(h, kube, objectKubeDir, t, judgeKubeDir); err != nil {
 		closeHandle(h)
 		return err
 	}
@@ -364,11 +367,11 @@ func inspectDedicatedACL(kubeconfig string) (fileState, error) {
 		return fileUnsafe, winFailure(err)
 	}
 	if ok, reason := finalPathMatches(kubeconfig, final); !ok {
-		return fileUnsafe, unsafeFile(reason)
+		return fileUnsafe, unsafeObject(objectFile, reason, f.Owner, t)
 	}
 	state, reason := judgeDedicated(f, t)
 	if state == fileUnsafe {
-		return fileUnsafe, unsafeFile(reason)
+		return fileUnsafe, unsafeObject(objectFile, reason, f.Owner, t)
 	}
 	return state, nil
 }
@@ -412,11 +415,11 @@ func removeDedicatedACL(kubeconfig string) error {
 	}
 	switch ok, reason := finalPathMatches(kubeconfig, final); {
 	case !ok:
-		return unsafeFile(reason)
+		return unsafeFile(refusalCause(objectFile, reason, "", trust{}))
 	case f.Reparse:
-		return unsafeFile(reasonReparse)
+		return unsafeFile(refusalCause(objectFile, reasonReparse, "", trust{}))
 	case f.Directory || !f.DiskFile:
-		return unsafeFile(reasonNotRegular)
+		return unsafeFile(refusalCause(objectFile, reasonNotRegular, "", trust{}))
 	}
 	ex := fileDispositionInfoEx{Flags: windows.FILE_DISPOSITION_DELETE | windows.FILE_DISPOSITION_POSIX_SEMANTICS}
 	err = windows.SetFileInformationByHandle(h, windows.FileDispositionInfoEx, (*byte)(unsafe.Pointer(&ex)), uint32(unsafe.Sizeof(ex)))

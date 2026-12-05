@@ -74,7 +74,7 @@ func createPrivateDir(dir string) error {
 		return winFailure(err)
 	}
 	defer closeHandle(h)
-	return judgeHandle(h, dir, t, judgeKubeDir)
+	return judgeHandle(h, dir, objectKubeDir, t, judgeKubeDir)
 }
 
 // protectFailure is the classified failure of a DACL that could not be set: the code alone is kept.
@@ -111,10 +111,10 @@ func secureCreated(kubeconfig string) error {
 		return winFailure(err)
 	}
 	if ok, reason := finalPathMatches(kubeconfig, final); !ok {
-		return unsafeFile(reason)
+		return unsafeObject(objectFile, reason, f.Owner, t)
 	}
 	if state, reason := judgeDedicated(f, t); state == fileUnsafe {
-		return unsafeFile(reason)
+		return unsafeObject(objectFile, reason, f.Owner, t)
 	}
 	sddl, err := privateFileSDDL(t.User)
 	if err != nil {
@@ -134,5 +134,5 @@ func secureCreated(kubeconfig string) error {
 	if err != nil {
 		return protectFailure(err)
 	}
-	return judgeHandle(h, kubeconfig, t, judgeSecuredFile)
+	return judgeHandle(h, kubeconfig, objectFile, t, judgeSecuredFile)
 }

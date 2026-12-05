@@ -1249,20 +1249,37 @@ by an `init`, consulted by `prepareKubeDir`, `inspectDedicated` and `removeDedic
   (FILE_PERSISTENT_ACLS), the final path, the owner and the DACL. A DACL that is absent or present with no list is NULL (everyone), a present empty one grants nobody.
   The content is never read; the size alone tells the 28-byte residue from a kubeconfig that holds credentials.
 - **Who is trusted** (`newTrust`, from the SID of the user alone, so the same file is judged the same way elevated or not): owners are the
-  user and BUILTIN\Administrators; entries may name the user, SYSTEM and Administrators; parents may also be owned by NT SERVICE\TrustedInstaller.
-  SYSTEM never owns the user's file and a process that runs as SYSTEM is refused (`reasonSystemAccount`). **Administrators can read the key.**
+  user and BUILTIN\Administrators; entries may name the user, SYSTEM and Administrators; the profile may also be owned by SYSTEM (`HomeOwners`), the parents
+  by SYSTEM or NT SERVICE\TrustedInstaller (`Ancestors`). SYSTEM never owns the user's file or `~\.kube`, and a process that runs as SYSTEM is refused
+  (`reasonSystemAccount`). **Administrators can read the key.**
 - **The file** (`judgeDedicated`): a disk file with exactly one name, not a reparse point, on a volume that keeps ACLs and is not a network share,
   an owner in the trusted owners, a DACL that exists, no entry of a type the judge cannot read (even inherit-only), and no allow entry that applies
   (not inherit-only) for a principal that is not trusted, whatever its mask. A deny entry never refuses. The measured DACL the tool leaves (three
   principals, FullControl, inherited, not protected) passes: a protected DACL is not required to judge, only after the creation (`judgeSecuredFile`, below).
-- **`~\.kube` and the profile** (`judgeKubeDir`, `judgeHome`, one rule): the same, plus every inheritable entry (inherit-only included) names a trusted principal
-  or CREATOR OWNER. A file the tool writes inherits them before anything protects it. CREATOR OWNER is admitted ONLY because every entry that applies names a
-  trusted principal, so only a trusted principal can create a file there; CREATOR GROUP and OWNER RIGHTS are refused.
+- **`~\.kube` and the profile** (`judgeKubeDir`, `judgeHome`, one function `judgeDir`): the same, plus every inheritable entry (inherit-only included) names a trusted principal
+  or CREATOR OWNER. A file the tool writes inherits them before anything protects it. CREATOR OWNER is admitted ONLY because no principal that is not trusted can
+  create there; CREATOR GROUP and OWNER RIGHTS are refused.
+- **What the profile admits that `~\.kube` does not (DEVDESK-983).** The first creation run on a real Windows 11 machine (a local account, Docker Desktop) was refused
+  with `the object belongs to a principal that is not trusted`: the stock profile `C:\Users\<name>` is owned by **SYSTEM** (the User Profile Service, which runs
+  as SYSTEM, creates it) and carries an entry that is **not inheritable** for an AppContainer capability SID (`S-1-15-3-...`) with SYNCHRONIZE and FILE_TRAVERSE
+  alone (`0x100020`). The measured chain is in `acl_judge_profile_test.go`: `C:\` owned by TrustedInstaller, `C:\Users` owned by SYSTEM, the profile owned by SYSTEM,
+  `~\.kube` owned by the user with three inherited entries; it passes as a whole. `judgeHome` now takes the owners `HomeOwners` (the user, Administrators, SYSTEM;
+  TrustedInstaller stays a parent's owner) and lets an entry that applies to the profile alone grant a principal that is not trusted `profileToleratedRights`
+  (SYNCHRONIZE, FILE_TRAVERSE, FILE_READ_ATTRIBUTES once the generic bits are mapped) and nothing more. Still refused on the profile: another owner (Users,
+  Everyone, TrustedInstaller, another account, a capability, an owner not read); an applicable entry for a principal that is not trusted that holds anything else
+  (FILE_LIST_DIRECTORY and READ_CONTROL included, a possible false refusal, written down; and every right that writes, adds a file or a folder, deletes, changes
+  the DACL or the owner, MAXIMUM_ALLOWED, GENERIC_WRITE, GENERIC_ALL); any inheritable entry for a principal that is not trusted, whatever it grants. `~\.kube`,
+  the file and `judgeSecuredFile` are unchanged: owner the user or Administrators, no entry for a principal that is not trusted. **Why this does not lower the
+  protection:** SYSTEM is already trusted and holds full control of the profile, so owning it (the implicit READ_CONTROL and WRITE_DAC) gives it nothing and gives
+  nobody else anything; the tolerated rights do not let anyone create `.kube` (FILE_ADD_SUBDIRECTORY) or a file, delete or rename `.kube` (FILE_DELETE_CHILD on the
+  profile, DELETE on `.kube`, which `judgeKubeDir` refuses to anyone untrusted), change the DACL or the owner of the profile, or list it; traverse is granted to every
+  user anyway by the privilege to bypass traverse checking; and the key is read through `~\.kube` and the file, whose own judges did not move. A tolerated entry
+  is not inheritable, so nothing created in the profile receives it.
 - **The parents up to the root of the volume** (`judgeAncestor`, `ancestorPaths`): owner in the trusted owners or TrustedInstaller, no reparse point (a
   redirected profile is refused in this version), and no applicable allow entry for a principal that is not trusted whose mask, after
   `FILE_GENERIC_MAPPING` (`mapGeneric`), holds DELETE, WRITE_DAC, WRITE_OWNER, FILE_DELETE_CHILD, FILE_ADD_FILE or MAXIMUM_ALLOWED. FILE_ADD_FILE is a conservative
   choice: the stock `C:\` gives Authenticated Users FILE_ADD_SUBDIRECTORY on the folder (tolerated, a sibling folder does not change the path) and Modify
-  as an inherit-only entry (it does not apply). The DACLs of `C:\` and `C:\Users` used by the tests are reconstructed, not measured.
+  as an inherit-only entry (it does not apply). `stockRootDACL` is reconstructed; the chain of one real Windows 11 machine (`measuredRootDACL`, `measuredUsersDACL`, DEVDESK-983) is measured.
 - **The path, before any I/O** (`checkProfilePath`): the profile path is `X:\...` or it is refused (no `\\?\`, `\\.\`, UNC, rooted, relative, forward slashes,
   `.` or `..` components, an alternate-stream colon, wildcards, control characters). Every object opened has its final path (`GetFinalPathNameByHandle`) compared with the
   path asked for by `finalPathMatches`: only a difference of ASCII case is tolerated, so a junction in the middle of the path, an 8.3 name or a redirection is refused,
@@ -1279,9 +1296,14 @@ by an `init`, consulted by `prepareKubeDir`, `inspectDedicated` and `removeDedic
 - **Names** (`cluster.ReadDedicatedFiles`): on Windows the prefix, the suffix and the name are compared without regard to ASCII case and the name is lowered before `ParseName`;
   a byte of 0x80 or more is refused before anything is folded (`strings.EqualFold` folds U+017F and U+212A). A per-directory case-sensitive folder may hold two names this confuses: a display, never a proof.
 - **Logs and errors:** a failed call is `classifyWinFileError(code)`: the Win32 code alone, no path, no SID, no localized message; every refusal reason is a fixed phrase of `aclReasons`.
+  A refusal also names, in the log only (`cluster.LogText`, never `Error()` or the sentence), the object it judged and, for a refused owner, who owns it
+  (`refusalCause`, `unsafeObject`, DEVDESK-983): `profile: <reason>`, `kube directory: <reason>`, `file: <reason>` or `ancestor <n> from the root: <reason>` (0 is the
+  root of the volume, so the rank tells the depth of the profile and nothing of its name), then ` (owner: <label>)` where the label is `user`, `SYSTEM`,
+  `TrustedInstaller`, `Administrators`, `Users`, `Everyone`, `Authenticated Users`, `unread` or `other` (`ownerLabel`): never a SID, a path or a user name, which
+  `TestARefusalNamesItsObjectAndNoIdentity` holds for every object, reason and owner.
 - **Guard N-W1** (`network.md`) keeps every handle of this layer free of any right to data.
 - **Known false refusals, with the repair** (`icacls` on the file or the directory, then delete again): an entry for OWNER RIGHTS or a logon-session SID, a group added by an enterprise policy, a redirected or OneDrive profile, FAT, a network share, a read-only residue.
-  **Not verified without a Windows machine:** the real DACLs of `C:\` and `C:\Users`, the `TokenOwner` question (moot: the owners do not depend on it), that an open for attributes never conflicts with an antivirus or the tool, the effect of the hold on `~\.kube`,
+  **Not verified without a Windows machine:** the DACLs of `C:\` and `C:\Users` beyond the one machine measured (DEVDESK-983), the `TokenOwner` question (moot: the owners do not depend on it), that an open for attributes never conflicts with an antivirus or the tool, the effect of the hold on `~\.kube`,
   the final path of a mapped drive, `SUBST` or a Dev Drive, the DACL the tool gives a `~\.kube` it creates, a standard account and a real antivirus.
 
 ### `Create` (OC-59b3b)
