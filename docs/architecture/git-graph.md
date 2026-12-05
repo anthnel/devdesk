@@ -122,3 +122,130 @@ of allowed roots, or `gitrepo` calls a test-only setter of the executor from its
 - Nothing is read from the network: shallow and partial clones go through `file://` URLs of a
   local source, the submodule is local, LFS is a pointer file. `Partial` leaves the blobs of the
   older commits out of the clone, but a command that needs one fetches it from the local source.
+
+## Key table
+
+The keys of the git view, level by level. The view is opened from `ws` and has four levels, switched with `tab`: **Graph** (the commits), **Changes** (the status of the working tree), **Branches** (local and remote branches and tags) and **Stash**. A diff is not a level: it opens in the existing viewer (`docs/architecture/viewer.md`), which keeps its own keys, and `esc` there comes back to the level it left.
+
+The table is declared in `internal/ui/keymap/gitgraph.go` and held by `internal/ui/keymap/gitgraph_test.go`, which also reads the tables below and fails when this document and the declaration differ by one cell. The tables are generated from the declaration: change `gitgraph.go`, then the document. No view binds these keys yet; each story that delivers an action binds its row, spells it through the constants of `keymap` (`keymap.Publish`, `keymap.Delete`, `keymap.Space`...) and adds nothing to the vocabulary without a row here.
+
+The wording of a greyed reason or a refusal that a story quotes is the story's; the others are proposals the owning story may reword. What is fixed is the key, the kind of row it acts on and whether it is lit or greyed there.
+
+### Decisions
+
+- **One entry key, `J`.** It is the vocabulary's `Jump`: open the related resource in the view that owns it. `ws` binds neither `J` nor `L`, and `J` is the only key of `ws` the view consumes. `L` (`Logs`) is the fallback: it stays unbound in `ws` and is not declared for the view.
+- **`Z` is `Publish`, a generic action** (`keymap.Publish`): send local work to the remote it follows, never forcing. The git view's use is the push of the current branch, fast-forward only. It takes one of the two last free capitals, and the one that remains, `Q`, is not available for a write: it sits next to `q`, which quits.
+- **`F` is the same key and the same action in `ws` and in the view**: fetch the remote of the upstream, then fast-forward the current branch. There is no separate pull key, and `G` (pull an image) is not used.
+- **The risky actions go through a confirmation, not through a capital.** Switching a branch and applying a stash entry are `enter` on a row: the switch and the tracking branch ask first when it is risky (a detached HEAD whose commits would be left on no branch), the stash apply always asks. Publishing, stashing, dropping, deleting a branch and staging everything always ask; creating a branch and committing are a form, which is the confirmation. Only staging or unstaging one file asks nothing, because the same key moves it back and no content changes.
+- **A key is greyed on a kind of row it does not act on, never removed** (Rule 130), so the header lists the same keys at every level. Pressing a greyed key says why in the footer.
+- **`tab` and `shift+tab` switch levels and do nothing else** (Rule 135), and nothing in a form moves with them. `←` and `→` are not bound by the view: the levels are tabs, and nothing drills down.
+- **`esc` has one order**: close the open form or confirmation; else cancel the operation that runs; else go back to `ws`.
+- **`space` stages and unstages at the Changes level only.** The table has no row marking, so `space` is never a mark here; a later story that adds marking to this view takes `space` back and must say what becomes of staging.
+- **The Graph level has no sort key.** The order of the history is the data; `.` sorts only a table whose columns declare a comparison, and the Graph columns declare none.
+- **No lowercase letter is active.** The view is entitled to none until a story declares a surface for it in `keymap.localToggles`.
+
+### Conflicts and exceptions
+
+The table declares **0 exceptions**: no key means anything in the view that the vocabulary does not already give it, and no two keys claim the same cell. What the comparison found, none of it an exception:
+
+- `N` creates a branch (Graph, Branches), a commit (Changes) or a stash entry (Stash): the vocabulary's "create a resource from this context", per level.
+- `D` deletes a local branch (Branches) or drops a stash entry of the view (Stash), and is greyed everywhere else: the vocabulary's "delete the selected resource".
+- `enter` has four meanings by level: it opens a diff (Graph, Changes), switches or tracks a branch (Branches) and applies a stash entry (Stash). The vocabulary's `enter` is "validate, execute or open". It is the one key where a read and a write share a letter across levels, which is why the three writes on it (switch, track, pop) ask when it matters: the switch and the track when risky, the pop always; the header names the action at each level.
+- `space` is "toggle or select" in Rule 111 and "toggle a checkbox" in Rule 135. Here it toggles a file between unstaged and staged, which is the same act: a two-state switch the same key reverses, on one row. On the `All changes` row it stages everything, after a confirmation that names the number of files, because it can no longer be reversed by one press. It marks no row. 0 exceptions: it is a toggle, and only at the Changes level.
+- `Y` and `N` are also `Yes` and `No` in a confirmation. A modal takes every key before the view sees it, as in every other view.
+- `Z` is next to the lowercase `z`, the reset of the filters of other views. The git view has no `z`, and `Z` always asks before it pushes, so a capital typed by mistake sends nothing.
+- `F` is also the follow toggle of the viewer. A diff is open in the viewer, which owns the keyboard then, so the two never answer together.
+- The only control chord is `ctrl+r`, one of the three the budget keeps (`TestOnlyThreeCtrlCombinationsSurvive`).
+
+### Letters left
+
+After `Z` the free capitals are `Q` alone (`keymap.Free()`), and the declaration forbids it for a write. No lowercase letter, no `ctrl` chord and no `alt` chord is spent.
+
+### Workspaces
+
+| Key | Acts on | Action | Meaning | Effect | Confirmation | Greyed or refused when | Story |
+|---|---|---|---|---|---|---|---|
+| `J` | repository row | Open the git view | Open the git view on the repository of the selected row; esc comes back to the same row with its status read again | navigate | no | Greyed on a row that is not a git repository and when git is missing or too old; refused when the folder no longer exists | GG-13 |
+
+### Every level
+
+| Key | Acts on | Action | Meaning | Effect | Confirmation | Greyed or refused when | Story |
+|---|---|---|---|---|---|---|---|
+| `esc` | any row | Leave the view | Close the open form or confirmation; else cancel the operation that runs; else go back to ws | navigate | no | Never greyed | GG-13 |
+| `tab` | any row | Next level | Go to the next level of Graph, Changes, Branches and Stash; it does nothing while a form is open | navigate | no | Never greyed | GG-13 |
+| `shift+tab` | any row | Previous level | Go to the previous level | navigate | no | Never greyed | GG-13 |
+| `/` | any row | Filter rows | Filter the rows of the level by the text typed; the search holds the keyboard until enter or esc | navigate | no | Never greyed | GG-13 |
+| `ctrl+r` | any row | Read again | Read the repository again; nothing reads it on a timer | read | no | Ignored while a read is under way | GG-15 |
+| `?` | any row | Open the help | Open the help of the level; it cites only the keys of this table | navigate | no | Never greyed | GG-5 |
+| `F` | any row | Fetch and fast-forward | Fetch the remote of the upstream, then fast-forward the current branch: the same key and the same action as F in ws, and no separate pull key | local write | no — fast-forward only, so nothing is lost; a dirty tree or a diverged branch is refused untouched | Greyed with no upstream (as ws skips a branch with no upstream), on a detached HEAD and on a bare repository; refused with local changes, on a diverged branch and when the network or the authentication fails | GG-22 |
+| `Z` | any row | Publish | Push the current branch to its upstream, fast-forward only, by an explicit refspec, after a confirmation that names the commits and the destination; never forced, never more than the current branch | remote write | always | Greyed on a detached HEAD, on a bare repository and in a Git LFS repository; refused with no upstream, on a diverged branch, with a push remote other than the upstream, while an operation is already running on the repository and when the network or the authentication fails | GG-24a |
+
+### Graph
+
+| Key | Acts on | Action | Meaning | Effect | Confirmation | Greyed or refused when | Story |
+|---|---|---|---|---|---|---|---|
+| `enter` | commit | Show diff | Open the diff of the selected commit in the viewer; esc there comes back here | read | no | A binary file, a diff over 1 MB and a submodule are shown as such, not refused | GG-19 |
+| `N` | any row | Create branch | Create a branch at the selected commit; the form is the confirmation | local write | the form | Greyed on a repository with no commit; a name git refuses or one that exists underlines the field | GG-28 |
+| `D` | any row | Greyed | — | — | — | Commits cannot be deleted here | GG-16 |
+| `space` | any row | Greyed | — | — | — | Only the Changes level stages files | GG-16 |
+
+### Changes
+
+| Key | Acts on | Action | Meaning | Effect | Confirmation | Greyed or refused when | Story |
+|---|---|---|---|---|---|---|---|
+| `enter` | unstaged or untracked file | Show diff | Open the diff of the working-tree changes of the file in the viewer | read | no | A binary file, a diff over 1 MB and a submodule are shown as such, not refused | GG-19 |
+| `enter` | staged file | Show diff | Open the diff of the staged changes of the file in the viewer | read | no | A binary file, a diff over 1 MB and a submodule are shown as such, not refused | GG-19 |
+| `space` | unstaged or untracked file | Stage | Stage the file; ignored files are never forced in | local write | no — it moves one file into the index and the same key moves it back; no content changes | Refused while another git process holds the index lock, when the repository changed since it was displayed and when the repository defines a clean filter for the file | GG-31 |
+| `space` | staged file | Unstage | Unstage the file; its content stays as it is | local write | no — it moves one file out of the index and the same key moves it back; no content changes | Refused while another git process holds the index lock and when the repository changed since it was displayed | GG-31 |
+| `space` | All changes row | Stage all | Stage every change listed, after a confirmation that names the number of files; ignored files are never forced in | local write | always | Refused while another git process holds the index lock and when the repository changed since it was displayed | GG-31 |
+| `N` | any row | Commit | Commit what is staged with a one-line message; the form is the confirmation, and a detached HEAD asks first | local write | the form | Greyed when nothing is staged and when the git identity is not set; an empty message underlines the field | GG-32 |
+| `D` | any row | Greyed | — | — | — | Changes cannot be discarded here | GG-31 |
+| `enter` | All changes row | Greyed | — | — | — | Select a file to see its diff | GG-19 |
+
+### Branches
+
+| Key | Acts on | Action | Meaning | Effect | Confirmation | Greyed or refused when | Story |
+|---|---|---|---|---|---|---|---|
+| `enter` | local branch | Switch branch | Switch to the local branch, never forced; a confirmation first when commits of a detached HEAD would be left on no branch | local write | when risky | Greyed on the current branch and on a branch checked out in another worktree; refused when local changes would be overwritten | GG-26a |
+| `enter` | remote branch | Track remote branch | Create the local branch that tracks the remote branch of the row, then switch to it under the rules of switching | local write | when risky | Greyed until the story is delivered; refused when a different local branch of that name exists | GG-30 |
+| `D` | local branch | Delete branch | Delete the local branch, only when it is merged: the safe delete, never forced, after a confirmation that shows the tip | local write | always | Greyed on the current branch; refused when it is not merged into HEAD and when it is checked out in another worktree | GG-29 |
+| `N` | any row | Create branch | Create a branch at HEAD; the form is the confirmation | local write | the form | Greyed on a repository with no commit; a name git refuses or one that exists underlines the field | GG-28 |
+| `D` | remote branch | Greyed | — | — | — | Remote branches cannot be deleted here | GG-29 |
+| `D` | tag | Greyed | — | — | — | Tags cannot be deleted here | GG-18 |
+| `enter` | tag | Greyed | — | — | — | Tags have no action here | GG-18 |
+| `space` | any row | Greyed | — | — | — | Only the Changes level stages files | GG-18 |
+
+### Stash
+
+| Key | Acts on | Action | Meaning | Effect | Confirmation | Greyed or refused when | Story |
+|---|---|---|---|---|---|---|---|
+| `N` | any row | Stash changes | Stash the staged, unstaged and untracked changes (never the ignored files) as an entry the view recognizes by its SHA, after a confirmation that lists the files | local write | always | Greyed when there is nothing to stash | GG-35 |
+| `enter` | stash entry of the view | Pop stash entry | Apply the entry, then drop it only when the apply succeeded; the confirmation names the message, the branch and the worktree of origin | local write | always | Refused with local changes in the working tree; a conflict keeps the entry | GG-36b |
+| `D` | stash entry of the view | Drop stash entry | Drop the entry, found by its SHA at the moment of the action, after a confirmation that says it cannot be restored by normal means | local write | always | Refused when the entry no longer exists | GG-36a |
+| `D` | other stash entry | Greyed | — | — | — | Not created by DevDesk | GG-36a |
+| `enter` | other stash entry | Greyed | — | — | — | Not created by DevDesk | GG-36b |
+| `space` | any row | Greyed | — | — | — | Only the Changes level stages files | GG-35 |
+
+Keys reserved for an action no story delivers are kept apart. A reserved key is not bound, not cited by the help and not declared as a toggle; its row moves into the tables above when its story ships. `Y`, `T` and `O` are the vocabulary's own copy, terminal and IDE keys, already lit in `ws`.
+
+### Reserved, not delivered
+
+| Key | Levels | Action | Why it is not delivered | Needed before it is |
+|---|---|---|---|---|
+| `Y` | Graph, Branches, Stash | Copy the SHA | No story delivers it; Y already copies a path in ws and the vocabulary's Copy means the obvious thing | A story that copies the SHA of the commit, the tip of the branch or the stash entry through the clipboard seam and says what was copied |
+| `T` | every level | Open a terminal on the repository | No story delivers it; T already opens a terminal in ws | A story that opens the terminal at the repository root through the exec wrapper and changes nothing in the repository |
+| `O` | every level | Open the repository in the IDE | No story delivers it; O already opens the IDE in ws | A story that opens the configured IDE on the repository root, and decides whether the IDE-open log notes it |
+| `a` | Graph | Current branch or all references | No story delivers it; the history is read with every branch, remote branch, tag and HEAD | A story that adds the toggle, declares the git view's surface with a in localToggles, and changes the one log read of the Graph level |
+
+### What holds this table
+
+`internal/ui/keymap/gitgraph_test.go`:
+
+- every action has a constant, a row, a meaning, a story and an effect; a write that asks nothing says why;
+- every uppercase key is an action of the vocabulary, every other key is one of Rule 111, and the only `ctrl` key is `ctrl+r`;
+- no cell (a level, a key and a kind of row) holds two things, and each of `F`, `Z`, `N`, `D`, `enter` and `space` is lit or greyed, with a reason, on every kind of row of every level (Rule 130);
+- every delete-family binding, the stash, staging everything and every remote write always ask, and `Z` is the only remote write;
+- the table declares 0 exceptions, `Publish` is `Z`, `Q` is the only free letter and is bound by nothing, the vocabulary grew by that one action, and the entry key is `J` with `L` as fallback and neither bound by the view;
+- `F` is bound in `ws` and is the one fetch key of the view, with no pull key;
+- the reserved keys are not bound, not in `GitHelpKeys` and not declared as toggles, and collide with nothing the view binds;
+- `GitHelpKeys(level)` is the list a level's `GetHelpContent` may cite (Rule 114), and the tables of this document equal the declaration.

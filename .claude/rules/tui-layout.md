@@ -63,7 +63,8 @@ once.
 - **Resource Actions** — an **uppercase** letter, always, and its meaning is
   the same everywhere. The full vocabulary is declared in `internal/ui/keymap`,
   and `TestNoViewBindsAnUndeclaredUppercaseKey` scans the sources to verify
-  that no view strays from it. The free letters are listed there (`Q Z`):
+  that no view strays from it. The free letters are listed there (`Q` alone since `Z` became `Publish`,
+  and `Q` is kept out of every write: it sits next to `q`, which quits):
   a new action uses one from there rather than inventing a key. `H` came back
   there with §3.47 (it used to trace the route, removed because it answered
   for the Docker VM rather than for the machine, D57) and left again with
@@ -82,6 +83,7 @@ once.
   | `V` Pager | `K` Stop / kill | `P` Prune | `B` Registry browser |
   | `G` Pull (*get*) | `U` Login / logout | `X` Exclude | `R` MR · PR |
   | `I` Issues | `Y` Copy (path, content, MCP command) | `H` Open diagnostics | `J` Jump to related |
+  | `Z` Publish (send local work to its remote, never forcing) | | | |
 
   `N` on the OCI Images tab is a choice, not a creation of one kind (OC-49): Run
   container (the launch form, focused) or Add tag (a second name for the image,

@@ -53,7 +53,7 @@ import (
 	"strings"
 )
 
-// The 24 actions. About forty actions used to exist for 26 letters: the
+// The 25 actions. About forty actions used to exist for 26 letters: the
 // rule only holds after merging synonyms (Kill = stop and kill,
 // Delete = delete and remove, Terminal = terminal and shell) and because
 // display toggles are excluded from the count.
@@ -88,6 +88,12 @@ const (
 	// for "Yes": a modal claims every key before the view sees it, so the
 	// two are never reachable at the same time.
 	Copy = "Y" // Copy the obvious thing to the clipboard — a path, a document's content, the MCP connect command
+	// Publish took Z from the free letters: it sends local work to the remote it
+	// follows, and nothing else. The git view's first use is the push of the
+	// current branch, fast-forward only, after a confirmation. It is named for
+	// the family rather than for git, so a later view that publishes something
+	// else (a template, a tag) reuses the letter instead of spending Q.
+	Publish = "Z" // Publish local work to the remote it follows, never forcing
 )
 
 // CommandMode opens the command palette, from anywhere — including from a
@@ -137,6 +143,7 @@ var actions = map[string]string{
 	Diagnose: "Open network diagnostics on this target",
 	Jump:     "Jump to the related resource in its own view",
 	Copy:     "Copy the obvious thing to the clipboard",
+	Publish:  "Publish local work to its remote",
 }
 
 // Actions returns a copy of the key → meaning table.
@@ -190,7 +197,15 @@ func IsModalKey(key string) bool {
 // target's network path." A letter an action has just freed up is
 // re-declared free, otherwise it stays reserved for a use that no longer
 // exists. J left with Jump (a container's image, opened in the OCI view, and the containers of an image or a volume, opened in the Containers view).
-var free = []string{"Q", "Z"}
+// Z left with Publish. Q is the last letter, and it is not available for a
+// write: it sits next to `q`, which quits, and a capital typed by mistake must
+// never change something (decision of the git view's key table, gitgraph.go).
+// It stays here for a read, a filter-like opening or a choice that changes
+// nothing. That rule is held only on the git view's table
+// (TestPublishSpendsOneOfTheTwoLastLetters scans gitBindings): the vocabulary
+// has no notion of "write" to test it against, so a view that binds Q for a
+// write is caught by review, not by a test.
+var free = []string{"Q"}
 
 // Free returns the still-available uppercase letters, sorted.
 func Free() []string {
