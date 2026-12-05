@@ -172,7 +172,7 @@ The keys of the git view, level by level. The view is opened from `ws` and has f
 
 The table is declared in `internal/ui/keymap/gitgraph.go` and held by `internal/ui/keymap/gitgraph_test.go`, which also reads the tables below and fails when this document and the declaration differ by one cell. The tables are generated from the declaration: change `gitgraph.go`, then the document. No view binds these keys yet; each story that delivers an action binds its row, spells it through the constants of `keymap` (`keymap.Publish`, `keymap.Delete`, `keymap.Space`...) and adds nothing to the vocabulary without a row here.
 
-The wording of a greyed reason or a refusal that a story quotes is the story's; the others are proposals the owning story may reword. What is fixed is the key, the kind of row it acts on and whether it is lit or greyed there.
+The wording of a greyed reason or a refusal that a story quotes is the story's; the others are proposals the owning story may reword. The sentences of the greyed cells are constants of `keymap` (`GitReason...`) that the registry of refusals takes ("Availability and refusals"), so rewording one is one edit and a test fails on a cell the registry does not know. What is fixed is the key, the kind of row it acts on and whether it is lit or greyed there.
 
 ### Decisions
 
@@ -292,6 +292,170 @@ Keys reserved for an action no story delivers are kept apart. A reserved key is 
 - `F` is bound in `ws` and is the one fetch key of the view, with no pull key;
 - the reserved keys are not bound, not in `GitHelpKeys` and not declared as toggles, and collide with nothing the view binds;
 - `GitHelpKeys(level)` is the list a level's `GetHelpContent` may cite (Rule 114), and the tables of this document equal the declaration.
+
+## Availability and refusals
+
+Whether the view may be opened from `ws`, and why a key is greyed or an action refused. Nothing
+here draws, starts a process or reads a file: the view that reads it does not exist yet, and
+what it will do with it is fixed here so that no level says the same thing in its own words.
+Three small packages carry it: `internal/gitversion` (the version of git), `internal/ui/gitgraph`
+(availability, registry, help rows) and `internal/ui/gitgraph/gitgraphtest` (the model test of a
+level's help).
+
+### The entry
+
+`gitgraph.EntryAvailability(facts)` is the one computation of the key that opens the view from
+`ws` (`J`, see "Key table"): the header of `ws` greys the key with its reason and the handler
+refuses with the same reason (Rule 130). It is `Assess(facts).Availability()`, so
+`Assess` is what decides, and `Verdict.Refusal()` and `Verdict.Notice()` are what a view reads
+when it wants the level of the sentence. The facts are copies made in `Update`, never read in a
+`Cmd` or a `View`: `FactsOf(tools *scan.Report, isRepository bool)`.
+
+The order, first match wins:
+
+| Problem | Sentence (US English, fixed) | Level |
+|---|---|---|
+| git is not on the `PATH` | `Git is not installed or not on the PATH` | Warn |
+| git is older than the minimum | `Git 2.30.2 is too old: DevDesk needs 2.32 or later` | Warn |
+| the folder of the row is gone (`Facts.FolderGone`, set by whoever stats it, off the update loop) | `Folder no longer exists` | Warn |
+| the folder is not a repository | `Not a git repository` | Warn |
+
+Git's answer that cannot be read (`Cannot read the git version — git actions stay available`) is
+**not** a problem: the entry stays lit, `Verdict.Notice()` returns it at Info, and the view says
+it as a derived state with no timer (`Refusal.Status()`). It fails open, like the cluster
+prerequisites (D14): a version taken for older than it is would refuse a working git, and one
+taken for newer would let a write start on a git that cannot isolate it. Greying the entry in
+this one case instead is a decision that can be taken the other way: it is one line in `Assess`
+and the table in `availability_test.go`.
+
+A report that has not answered yet (`FactsOf(nil, ...)`, `shared.State.Tools` is nil until the
+router's detection lands) says nothing about git: not knowing is not knowing that not, so only
+the row's own problem applies.
+
+**There is one detection of git, and it is not this package's.** `scan.Detect` already looks for
+the binary and reads `--version` (`Report.GitAvailable`, `Report.GitVersion`, bounded by
+`versionTimeout`), once at start-up, on a context switch, on a saved configuration and on
+request, in a `Cmd`, and keeps the answer in `shared.State.Tools` (`app-shell.md`, "The scanners
+are detected once, by the router"). The entry reads that report and starts nothing; the test
+seam is the `scan.Report` value itself, so the four cases (absent, too old, unreadable, fine)
+run without another git. `ws` `F` does not read this minimum, so two minimums coexist and neither
+reads the other.
+
+### The version of git
+
+`gitversion.Parse` reads the first line of the report's text, with or without its `git version `
+preamble: `2.47.3`, `2.39.5 (Apple Git-154)`, `2.51.0.windows.1`, `2.50.0-rc1`, `2.43.0-1ubuntu1`
+and `2.32` all read; the first two numbers must be plain digits and the third may be followed by
+`-` or `+` and a suffix or by more dotted words. Anything else (`2.3x`, `v2.32.0`, an empty line,
+a number of ten digits, a version on the second line) is `ErrUnreadable`, never a guess.
+A release candidate reads as the release it announces (`2.50.0-rc1` is 2.50.0): `rc` is not
+ordered before the release. A suffix or a dotted word that is empty (`2.40.0-`, `2.40.0.`) is
+unreadable. `Minimum` is 2.32.0, the first git whose `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_SYSTEM`
+isolate a command from the machine's configuration; the test harness reads the same value
+(`gitrepo.Require` uses `gitversion.Minimum`), so there is one number.
+`FuzzParse` holds that what is read reads back as itself.
+
+### Writes outside Linux and WSL2
+
+The view reads wherever the process layer of `gitexec` exists; its writes are greyed on every
+platform whose layer was not measured (D211): `gitgraph.WritesAvailability(goos, wsl)` is lit on
+Linux and WSL2 and greyed, with `Git writes are available on Linux and WSL2 only for now`, on
+WSL1, macOS, Windows and any other. It is a pure function of two values, so the Windows and macOS
+cases are tested on Linux and are not observations of those machines. Reading is never greyed by
+it, and `EntryAvailability` does not read the platform.
+
+### The registry
+
+`gitgraph.Entries()` is the list of the reasons: a `Code`, the `components.Level` it is posted
+at, a scope (machine, repository, operation, cell) and a sentence. `Refusal{Code, Level, Text}` is
+a reason ready to be shown, with three readers: `Availability()` (the one field the header and
+the handler read), `Post(*components.FooterMessage)` (Info, Warn or Error through the one footer
+component, with its timer, Rule 128) and `Status()` (the same text as a state with no timer).
+**A reason is shown in the footer or as the reason of a greyed key, nowhere else:** the package
+imports neither lipgloss nor the theme (`TestTheRegistryDrawsNothing`).
+
+| Code | Level | Sentence |
+|---|---|---|
+| `git-absent` | Warn | `Git is not installed or not on the PATH` |
+| `git-too-old` | Warn | `Git <version> is too old: DevDesk needs <minimum> or later` |
+| `git-version-unreadable` | Info | `Cannot read the git version — git actions stay available` |
+| `writes-need-linux` | Warn | `Git writes are available on Linux and WSL2 only for now` |
+| `not-a-repository` | Warn | `Not a git repository` |
+| `folder-gone` | Warn | `Folder no longer exists` |
+| `audit-refused` | Warn | the finding's own sentence (`gitaudit.Finding.Message()`), for example `Unknown setting in this repository's .git/config: foo.bar` |
+| `audit-unreadable` | Error | the same, for a configuration that could not be read, then ` — check logs` |
+| `head-detached` | Warn | `HEAD is detached: no branch is checked out` |
+| `no-upstream` | Warn | `This branch has no upstream` |
+| `no-commit` | Warn | `This repository has no commit yet` |
+| `bare-repository` | Warn | `This is a bare repository` |
+| `branch-elsewhere` | Warn | `Branch '<name>' is checked out in another worktree` |
+| `remote-failed` | Error | `Could not reach <remote> — check logs` |
+| `operation-running` | Warn | `An operation is already running` |
+| eight cell reasons | Warn | the sentences of the greyed cells of the key table |
+
+A name a repository or a remote supplies goes through one function (`subject`), in this order:
+escape sequences are stripped and the control and bidirectional characters that remain are
+replaced (`components.Printable`), then a URL loses its credentials, query and fragment
+(`logredact.URLs`, so `https://user:secret@host/x.git?token=1` reads `https://***@host/x.git`),
+then it is cut at 60 cells. The order is the point: masking first let an escape sequence, a NUL or
+a bidirectional mark inside the userinfo hide a password from the mask
+(`TestACredentialIsMaskedWhateverHidesIt`). A
+sentence another package wrote (the audit's) goes through `sentence`, the same treatment over a
+whole line with a bound of 200 bytes. The sentence of a reason is a `Format` with `%s` verbs for
+these subjects only, so a name that holds `%s` is shown as it is. A new reason is a row of the
+registry with the level it is posted at and a sentence a user can read; the tests refuse a code
+twice, a reason no action lists, a sentence that names something internal and a British spelling.
+
+### The cells of the table
+
+The greyed cells of the key table carry their sentences (`keymap.GitReason...` constants, one
+per sentence, used by `gitGreys`), and the registry takes them from there: the table and the
+registry cannot say two things about one cell. `CellRefusal(grey)` returns the reason of a
+cell, and the tests fail on a cell whose sentence the registry does not hold and on a cell reason
+no cell of the table uses.
+
+### What each action can meet
+
+`gitgraph.ActionRefusals(action)` lists the codes an action of the key table can meet, and
+whether the action is declared at all. **An action added to the table without a declaration
+fails the suite** (`TestEveryActionOfTheTableDeclaresItsRefusals`): its story adds the reasons it
+needs to the registry and lists them. The rules held by tests: every code listed is registered;
+every write lists `writes-need-linux`, `audit-refused`, `audit-unreadable` and
+`operation-running`; an action the table says is never greyed lists nothing; an action that
+changes a repository or is refused by something cannot be declared never refused; and no reason
+of the registry (a notice and the cell reasons aside) is listed by no action. What the last
+column of the table says in prose and the registry does not hold yet (an index lock, a dirty
+tree, a diverged branch, a missing identity) is added with its action; the registry holds what
+exists, not a guess at what will.
+
+### The help
+
+`gitgraph.HelpBindings(level)` builds the key bindings of a level's help from the table, in
+table order: the action and what it does for each key the level binds, then `Greyed on <kind of
+row>: <reason>` for each greyed cell. It cites no key of `ws`. `gitgraph.RefusalsHelpSection()`
+is the section that lists the reasons that apply to the whole view, with no key in it.
+
+`gitgraphtest.AssertHelp(t, level, content, check)` is the model test a view's help runs (Rule
+114), with a `testutil.HelpCheck` built from the model in the states a key can be tried in: every
+cited key is one the level binds or greys (`keymap.GitHelpKeys`) and one the view acts on when it
+is sent; every action of the level is named with its key; every greyed cell has its key and its
+reason. The condition of an action that the table words in prose is its story's sentence and is
+not compared; the fixed reasons are. `gitgraphtest` imports `testing` and is imported by
+`_test.go` files only (`TestOnlyTestsImportTheGitGraphTestHelper`).
+
+### Limits
+
+- The registry holds sentences, not the checks that raise them: whether a branch is checked out
+  elsewhere or an upstream exists is read by the story of the action, and the registry only gives
+  the reason a name.
+- `operation-running` is the reason the view gives while one of its operations runs; the router's
+  jobs registry is not read here.
+- A greyed key's reason is a Warn at the footer. A refusal that names a resource (a branch, a
+  remote) is built by its own constructor (`BranchElsewhere`, `RemoteFailed`); a story that needs
+  a new name adds its constructor and its row, it does not format a sentence in the view.
+- Windows and macOS are inputs of a pure function: nothing here ran on those systems.
+- The registry says nothing about the audit's policy: `AuditRefused(finding)` shows what
+  `gitaudit.Verdict.Refusal` returned, and a write is refused for a verdict that was not read.
 
 ## Graph layout — `internal/gitgraph`
 

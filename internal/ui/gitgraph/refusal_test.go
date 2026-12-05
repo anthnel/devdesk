@@ -1,0 +1,459 @@
+package gitgraph
+
+import (
+	"go/parser"
+	"go/token"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/anthnel/devdesk/internal/gitaudit"
+	"github.com/anthnel/devdesk/internal/gitversion"
+	"github.com/anthnel/devdesk/internal/ui/components"
+	"github.com/anthnel/devdesk/internal/ui/keymap"
+)
+
+// expectedLevel is the level each reason is posted at. Warn is the level of an action that
+// cannot be honoured as asked while nothing failed; Info is a fact; Error is a failure.
+var expectedLevel = map[Code]components.Level{
+	CodeGitAbsent:         components.LevelWarning,
+	CodeGitTooOld:         components.LevelWarning,
+	CodeGitVersionUnread:  components.LevelInfo,
+	CodeNotARepository:    components.LevelWarning,
+	CodeFolderGone:        components.LevelWarning,
+	CodeAuditRefused:      components.LevelWarning,
+	CodeAuditUnread:       components.LevelError,
+	CodeOperationRunning:  components.LevelWarning,
+	CodeWritesNeedLinux:   components.LevelWarning,
+	CodeHeadDetached:      components.LevelWarning,
+	CodeNoUpstream:        components.LevelWarning,
+	CodeNoCommit:          components.LevelWarning,
+	CodeBareRepository:    components.LevelWarning,
+	CodeBranchElsewhere:   components.LevelWarning,
+	CodeRemoteFailed:      components.LevelError,
+	CodeCommitsNotDeleted: components.LevelWarning,
+	CodeOnlyChangesStages: components.LevelWarning,
+	CodeChangesNotDropped: components.LevelWarning,
+	CodeSelectFileForDiff: components.LevelWarning,
+	CodeRemoteNotDeleted:  components.LevelWarning,
+	CodeTagNotDeleted:     components.LevelWarning,
+	CodeTagNoAction:       components.LevelWarning,
+	CodeNotOurStash:       components.LevelWarning,
+}
+
+func TestEveryReasonHasALevelAndNoneIsMissingFromTheExpectation(t *testing.T) {
+	seen := map[Code]bool{}
+	for _, e := range Entries() {
+		if seen[e.Code] {
+			t.Errorf("code %q is registered twice", e.Code)
+		}
+		seen[e.Code] = true
+		want, ok := expectedLevel[e.Code]
+		if !ok {
+			t.Errorf("code %q has no expected level in the test: say which level it is posted at", e.Code)
+			continue
+		}
+		if e.Level != want {
+			t.Errorf("code %q is at level %v, want %v", e.Code, e.Level, want)
+		}
+	}
+	for code := range expectedLevel {
+		if !seen[code] {
+			t.Errorf("the test expects code %q, which the registry does not hold", code)
+		}
+	}
+}
+
+// Criterion 1: a table-driven test iterates the registry; every reason makes a non-empty
+// message in components.FooterMessage at its level.
+func TestEveryReasonPostsAMessageAtItsLevel(t *testing.T) {
+	for _, e := range Entries() {
+		t.Run(string(e.Code), func(t *testing.T) {
+			r := e.Sample()
+			if r.Code != e.Code || r.Level != e.Level {
+				t.Fatalf("the sample is %+v for entry %+v", r, e)
+			}
+			if strings.TrimSpace(r.Text) == "" {
+				t.Fatal("empty text")
+			}
+			if strings.Contains(r.Text, "%") {
+				t.Errorf("text %q still holds a verb", r.Text)
+			}
+			var f components.FooterMessage
+			cmd := r.Post(&f)
+			if f.Text() != r.Text {
+				t.Errorf("footer text = %q, want %q", f.Text(), r.Text)
+			}
+			if f.Level() != e.Level {
+				t.Errorf("footer level = %v, want %v", f.Level(), e.Level)
+			}
+			if cmd == nil {
+				t.Error("no expiry timer: a message set without its timer never clears (Rule 128)")
+			}
+			// The same text, as a state with no timer.
+			st := r.Status()
+			if st.Text != r.Text || st.Level != e.Level {
+				t.Errorf("status = %+v", st)
+			}
+		})
+	}
+}
+
+// US English, a sentence a user can read: no internal word, no placeholder, no story number,
+// no leftover of the table of the document.
+var internalWords = regexp.MustCompile(`(?i)\b(plan|todo|fixme|gg-\d+|gx-\d+|devdesk-\d+|oc-\d+|gitexec|gitaudit|keymap|registry|story|stories)\b`)
+
+func TestNoReasonNamesSomethingInternal(t *testing.T) {
+	for _, e := range Entries() {
+		text := e.Sample().Text
+		if m := internalWords.FindString(text); m != "" {
+			t.Errorf("%s: %q holds the internal word %q", e.Code, text, m)
+		}
+		if text != strings.TrimSpace(text) || strings.ContainsAny(text, "\n\r\t") {
+			t.Errorf("%s: %q is not one clean line", e.Code, text)
+		}
+		if strings.HasSuffix(text, ".") && !strings.Contains(text, " — ") {
+			t.Errorf("%s: %q ends with a full stop: the footer sentences do not", e.Code, text)
+		}
+		// A British spelling would break Rule 129.
+		for _, w := range []string{"colour", "behaviour", "initialise", "favour", "centre", "grey "} {
+			if strings.Contains(strings.ToLower(text), w) {
+				t.Errorf("%s: %q is not US English (%s)", e.Code, text, w)
+			}
+		}
+	}
+}
+
+func TestTheSentencesTheStoriesFix(t *testing.T) {
+	tests := []struct {
+		got  string
+		want string
+	}{
+		{ReasonGitAbsent.Text, "Git is not installed or not on the PATH"},
+		{GitTooOld(gitversion.Version{Major: 2, Minor: 30, Patch: 2}).Text, "Git 2.30.2 is too old: DevDesk needs 2.32 or later"},
+		{ReasonNotARepository.Text, "Not a git repository"},
+		{ReasonFolderGone.Text, "Folder no longer exists"},
+		{ReasonOperationRunning.Text, "An operation is already running"},
+	}
+	for _, tc := range tests {
+		if tc.got != tc.want {
+			t.Errorf("got %q, want %q", tc.got, tc.want)
+		}
+	}
+	if !strings.HasPrefix(ReasonGitVersionUnreadable.Text, "Cannot read the git version") {
+		t.Errorf("unreadable version: %q", ReasonGitVersionUnreadable.Text)
+	}
+}
+
+func TestTheMinimumInTheSentenceIsTheMinimumOfTheVersionPackage(t *testing.T) {
+	text := GitTooOld(gitversion.Version{Major: 1, Minor: 8, Patch: 0}).Text
+	if !strings.HasSuffix(text, "needs "+gitversion.Minimum.MajorMinor()+" or later") {
+		t.Errorf("text = %q", text)
+	}
+}
+
+// The audit's finding carries its own sentence, which is the refusal's text.
+func TestTheAuditRefusalCarriesTheMessageOfTheFinding(t *testing.T) {
+	f := gitaudit.Finding{Key: "foo.bar", Class: gitaudit.Unknown, Origin: gitaudit.OriginLocal, Count: 1}
+	r := AuditRefused(f)
+	if r.Text != f.Message() {
+		t.Errorf("text = %q, want the message %q", r.Text, f.Message())
+	}
+	if !strings.Contains(r.Text, "foo.bar") {
+		t.Errorf("the refusal does not name the key: %q", r.Text)
+	}
+	if r.Code != CodeAuditRefused || r.Level != components.LevelWarning {
+		t.Errorf("refusal = %+v", r)
+	}
+	refused := gitaudit.Finding{Key: "core.fsmonitor", Class: gitaudit.Refused, Reason: gitaudit.ReasonUnreadable}
+	if r := AuditRefused(refused); r.Code != CodeAuditUnread || r.Level != components.LevelError {
+		t.Errorf("an unreadable configuration is %+v, want an Error", r)
+	}
+	if r := AuditUnread(); r.Code != CodeAuditUnread || r.Level != components.LevelError {
+		t.Errorf("AuditUnread = %+v", r)
+	}
+}
+
+// Criterion 4: a cause names the resource, and a secret is never shown.
+func TestAResourceIsNamedAndASecretIsMasked(t *testing.T) {
+	r := RemoteFailed("https://user:s3cr3t@example.com/team/app.git?token=abc#frag")
+	for _, leak := range []string{"s3cr3t", "user:", "token=abc", "frag"} {
+		if strings.Contains(r.Text, leak) {
+			t.Errorf("the refusal leaks %q: %q", leak, r.Text)
+		}
+	}
+	if !strings.Contains(r.Text, "example.com/team/app.git") {
+		t.Errorf("the refusal does not name the remote: %q", r.Text)
+	}
+	if !strings.Contains(r.Text, "***@") {
+		t.Errorf("the userinfo is not marked as masked: %q", r.Text)
+	}
+
+	branch := BranchElsewhere("feature/x")
+	if !strings.Contains(branch.Text, "feature/x") {
+		t.Errorf("the branch is not named: %q", branch.Text)
+	}
+}
+
+func TestAResourceIsDrawableAndBounded(t *testing.T) {
+	hostile := "evil\x1b[31m\x1b]0;title\x07 \u202e\nname" + strings.Repeat("x", 500)
+	for _, r := range []Refusal{BranchElsewhere(hostile), RemoteFailed(hostile), AuditRefused(gitaudit.Finding{Key: hostile, Class: gitaudit.Unknown, Count: 1})} {
+		for _, c := range r.Text {
+			if c < 0x20 || c == 0x7f || c == 0x202e {
+				t.Errorf("%s: control or bidi character %U in %q", r.Code, c, r.Text)
+			}
+		}
+		if strings.Contains(r.Text, "\x1b") || strings.Contains(r.Text, "title") && strings.Contains(r.Text, "]0;") {
+			t.Errorf("%s: an escape sequence survives in %q", r.Code, r.Text)
+		}
+		if n := len([]rune(r.Text)); n > 300 {
+			t.Errorf("%s: %d runes in a footer line", r.Code, n)
+		}
+	}
+}
+
+func TestAVerbInASubjectIsNotInterpreted(t *testing.T) {
+	r := BranchElsewhere("100%s%d%v")
+	if !strings.Contains(r.Text, "100%s%d%v") {
+		t.Errorf("a name holding verbs was reinterpreted: %q", r.Text)
+	}
+}
+
+// Criterion 1: no reason is shown anywhere but the footer or the reason of a greyed key. The
+// registry draws nothing itself: it imports no style.
+func TestTheRegistryDrawsNothing(t *testing.T) {
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		af, err := parser.ParseFile(token.NewFileSet(), name, nil, parser.ImportsOnly)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, imp := range af.Imports {
+			p, _ := strconv.Unquote(imp.Path.Value)
+			if strings.Contains(p, "lipgloss") || strings.HasSuffix(p, "/ui/theme") {
+				t.Errorf("%s imports %s: a reason is drawn by the footer, never by the registry", name, p)
+			}
+		}
+	}
+}
+
+// --- the cells of the table ---
+
+// The sentences of the greyed cells are the table's own; the registry holds them as reasons
+// and the test fails on either side that the other does not know.
+func TestEveryGreyedCellOfTheTableIsAReasonOfTheRegistry(t *testing.T) {
+	for _, g := range keymap.GitGreys() {
+		r, ok := CellRefusal(g)
+		if !ok {
+			t.Errorf("%s at %s on %s: %q is not a reason of the registry", g.Key, g.Level, g.On, g.Reason)
+			continue
+		}
+		if r.Text != g.Reason {
+			t.Errorf("%s at %s on %s: registry says %q, table says %q", g.Key, g.Level, g.On, r.Text, g.Reason)
+		}
+		if r.Level != components.LevelWarning {
+			t.Errorf("%q is at level %v: pressing a greyed key is a Warn (Rule 130)", r.Text, r.Level)
+		}
+	}
+}
+
+func TestEveryCellReasonOfTheRegistryIsUsedByTheTable(t *testing.T) {
+	used := map[string]bool{}
+	for _, g := range keymap.GitGreys() {
+		used[g.Reason] = true
+	}
+	for _, e := range Entries() {
+		if e.Scope != ScopeCell {
+			continue
+		}
+		if !used[e.Sample().Text] {
+			t.Errorf("%s (%q) is a cell reason that no greyed cell of the table uses", e.Code, e.Sample().Text)
+		}
+	}
+}
+
+func TestACellReasonIsOnlyForACell(t *testing.T) {
+	cells := 0
+	for _, e := range Entries() {
+		if e.Scope == ScopeCell {
+			cells++
+		}
+	}
+	distinct := map[string]bool{}
+	for _, g := range keymap.GitGreys() {
+		distinct[g.Reason] = true
+	}
+	if cells != len(distinct) {
+		t.Errorf("%d cell reasons for %d distinct sentences in the table", cells, len(distinct))
+	}
+}
+
+// --- criterion 5: an action added with no refusal fails the suite ---
+
+func tableActions() []keymap.GitAction {
+	var out []keymap.GitAction
+	for _, b := range keymap.GitBindings() {
+		if !slices.Contains(out, b.Action) {
+			out = append(out, b.Action)
+		}
+	}
+	return out
+}
+
+func TestEveryActionOfTheTableDeclaresItsRefusals(t *testing.T) {
+	for _, a := range tableActions() {
+		if _, declared := ActionRefusals(a); !declared {
+			t.Errorf("action %q has no declaration of its refusals: list the reasons it can meet, or declare it never refused", a)
+		}
+	}
+}
+
+func TestEveryDeclaredRefusalIsARegisteredReason(t *testing.T) {
+	for _, a := range tableActions() {
+		codes, _ := ActionRefusals(a)
+		for _, c := range codes {
+			if _, ok := Lookup(c); !ok {
+				t.Errorf("action %q lists %q, which is not in the registry", a, c)
+			}
+		}
+	}
+}
+
+func TestADeclarationNeverOutlivesItsAction(t *testing.T) {
+	actions := tableActions()
+	for _, a := range DeclaredActions() {
+		if !slices.Contains(actions, a) {
+			t.Errorf("%q is declared and is not an action of the table", a)
+		}
+	}
+}
+
+func TestEveryWriteMeetsThePlatformAndTheAudit(t *testing.T) {
+	for _, b := range keymap.GitBindings() {
+		if b.Effect != keymap.GitWriteLocal && b.Effect != keymap.GitWriteRemote {
+			continue
+		}
+		codes, _ := ActionRefusals(b.Action)
+		for _, must := range []Code{CodeWritesNeedLinux, CodeAuditRefused, CodeAuditUnread} {
+			if !slices.Contains(codes, must) {
+				t.Errorf("%s (%q) is a write and does not list %q", b.Key, b.Action, must)
+			}
+		}
+	}
+}
+
+func TestAnActionThatIsNeverGreyedIsNeverRefused(t *testing.T) {
+	for _, b := range keymap.GitBindings() {
+		if !strings.HasPrefix(b.When, "Never greyed") {
+			continue
+		}
+		if codes, _ := ActionRefusals(b.Action); len(codes) != 0 {
+			t.Errorf("%s (%q) is never greyed and lists %v", b.Key, b.Action, codes)
+		}
+	}
+}
+
+func TestAnActionThatIsGreyedOrRefusedListsAReason(t *testing.T) {
+	for _, b := range keymap.GitBindings() {
+		if strings.HasPrefix(b.When, "Never greyed") || b.Effect == keymap.GitRead || b.Effect == keymap.GitNavigate {
+			continue
+		}
+		if codes, _ := ActionRefusals(b.Action); len(codes) == 0 {
+			t.Errorf("%s (%q) says when it is refused (%q) and lists no reason", b.Key, b.Action, b.When)
+		}
+	}
+}
+
+func TestNoReasonOfTheRegistryIsOrphaned(t *testing.T) {
+	used := map[Code]bool{}
+	for _, a := range DeclaredActions() {
+		codes, _ := ActionRefusals(a)
+		for _, c := range codes {
+			used[c] = true
+		}
+	}
+	for _, e := range Entries() {
+		// A cell reason belongs to the table, and a notice (Info) refuses nothing.
+		if e.Scope == ScopeCell || e.Level == components.LevelInfo {
+			continue
+		}
+		if !used[e.Code] {
+			t.Errorf("reason %q is listed by no action", e.Code)
+		}
+	}
+}
+
+func TestTheEntryActionMeetsTheMachineReasons(t *testing.T) {
+	codes, _ := ActionRefusals(keymap.ActOpenView)
+	for _, must := range []Code{CodeGitAbsent, CodeGitTooOld, CodeNotARepository, CodeFolderGone} {
+		if !slices.Contains(codes, must) {
+			t.Errorf("the entry does not list %q", must)
+		}
+	}
+}
+
+func TestTheReturnedListsAreCopies(t *testing.T) {
+	codes, _ := ActionRefusals(keymap.ActFetch)
+	if len(codes) == 0 {
+		t.Fatal("fetch lists nothing")
+	}
+	codes[0] = "changed"
+	again, _ := ActionRefusals(keymap.ActFetch)
+	if again[0] == "changed" {
+		t.Error("ActionRefusals hands out its own slice")
+	}
+	es := Entries()
+	es[0].Code = "changed"
+	if Entries()[0].Code == "changed" {
+		t.Error("Entries hands out its own slice")
+	}
+	if _, ok := Lookup("nothing"); ok {
+		t.Error("Lookup finds a code that is not registered")
+	}
+}
+
+// A credential is masked whatever is wedged into the userinfo: the name is made drawable
+// BEFORE the URL is masked, since an escape sequence, a NUL or a bidirectional mark inside
+// the userinfo would otherwise keep the masking from seeing the whole of it.
+func TestACredentialIsMaskedWhateverHidesIt(t *testing.T) {
+	tests := []struct {
+		name   string
+		remote string
+		leaks  []string
+	}{
+		{"an SGR sequence in the user", "https://us\x1b[31mer:pw@host/x.git", []string{"pw", "user"}},
+		{"an OSC link in the password", "https://user:pw\x1b]8;;http://e\a@host/x", []string{"pw", "user"}},
+		{"a NUL in the user", "https://us\x00er:pw@host/x.git", []string{"pw", "us"}},
+		{"a newline in the password", "https://user:p\nw@host/x.git", []string{"user", "p?w", "pw"}},
+		{"a bidi mark in the user", "https://us\u202eer:pw@host/x.git", []string{"pw", "user"}},
+		{"an encoded at sign in the password", "https://user:p%40ss@host/x.git", []string{"user", "p%40ss", "ss@"}},
+		{"a user and no password", "https://alice@host/x.git", []string{"alice"}},
+		{"a token alone", "https://ghp_SECRETTOKEN123@host/x.git", []string{"SECRETTOKEN", "ghp_"}},
+		{"a query token", "https://host/x.git?access_token=SECRETTOKEN", []string{"SECRETTOKEN"}},
+		{"a password with a slash", "https://user:pa/ss@host/x.git", []string{"pa/ss", "user"}},
+		{"a password with a tab", "https://user:pa\tss@host/x.git", []string{"user", "pa\tss", "ss@"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, r := range []Refusal{RemoteFailed(tc.remote), BranchElsewhere(tc.remote)} {
+				for _, leak := range tc.leaks {
+					if strings.Contains(r.Text, leak) {
+						t.Errorf("%s leaks %q: %q", r.Code, leak, r.Text)
+					}
+				}
+				if !strings.Contains(r.Text, "host") && !strings.Contains(r.Text, "***") {
+					t.Errorf("%s names nothing of the remote: %q", r.Code, r.Text)
+				}
+			}
+		})
+	}
+}

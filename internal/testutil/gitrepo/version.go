@@ -7,15 +7,14 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/anthnel/devdesk/internal/gitversion"
 )
 
-// The oldest git the harness works with. GIT_CONFIG_GLOBAL and GIT_CONFIG_SYSTEM,
-// which cut a command off from the machine's configuration, arrived in 2.32;
-// with an older git the isolation would silently not hold.
-const (
-	minMajor = 2
-	minMinor = 32
-)
+// The oldest git the harness works with is the oldest the git view works with
+// (gitversion.Minimum): GIT_CONFIG_GLOBAL and GIT_CONFIG_SYSTEM, which cut a
+// command off from the machine's configuration, arrived in 2.32; with an older
+// git the isolation would silently not hold.
 
 var gitVersion = sync.OnceValues(func() (string, error) {
 	out, err := exec.Command("git", "--version").Output()
@@ -50,9 +49,9 @@ func unusable(out string, err error) string {
 		return fmt.Sprintf("could not read the version of git from %q", strings.TrimSpace(out))
 	}
 	major, minor, _ := parseVersion(out)
-	if major < minMajor || (major == minMajor && minor < minMinor) {
+	if major < gitversion.Minimum.Major || (major == gitversion.Minimum.Major && minor < gitversion.Minimum.Minor) {
 		return fmt.Sprintf("git %s is older than %d.%d, the first version where GIT_CONFIG_GLOBAL isolates the global configuration",
-			token, minMajor, minMinor)
+			token, gitversion.Minimum.Major, gitversion.Minimum.Minor)
 	}
 	return ""
 }

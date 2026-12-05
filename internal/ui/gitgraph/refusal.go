@@ -1,0 +1,282 @@
+// Package gitgraph holds what the git view decides before it draws anything: whether the view
+// may be opened from ws (availability.go), and the one registry of the reasons a key is greyed
+// or an action is refused (refusal.go, actions.go). The view itself is not here yet; it reads
+// these and adds nothing of its own to what a refusal says.
+//
+// Rule 130 and Rule 128 are the two rules it serves. A reason is computed once, by the same
+// function for the header (which greys the key) and for the handler (which refuses with it),
+// and it is shown in one place only, the footer, through components.FooterMessage.
+package gitgraph
+
+import (
+	"fmt"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/anthnel/devdesk/internal/gitaudit"
+	"github.com/anthnel/devdesk/internal/gitversion"
+	"github.com/anthnel/devdesk/internal/logredact"
+	"github.com/anthnel/devdesk/internal/ui/components"
+	"github.com/anthnel/devdesk/internal/ui/keymap"
+	"github.com/anthnel/devdesk/internal/ui/shortcut"
+)
+
+// Code names a reason. It is a stable identifier for tests and logs, never shown.
+type Code string
+
+// The reasons of the registry.
+const (
+	CodeGitAbsent        Code = "git-absent"
+	CodeGitTooOld        Code = "git-too-old"
+	CodeGitVersionUnread Code = "git-version-unreadable"
+	CodeWritesNeedLinux  Code = "writes-need-linux"
+	CodeNotARepository   Code = "not-a-repository"
+	CodeFolderGone       Code = "folder-gone"
+	CodeAuditRefused     Code = "audit-refused"
+	CodeAuditUnread      Code = "audit-unreadable"
+	CodeHeadDetached     Code = "head-detached"
+	CodeNoUpstream       Code = "no-upstream"
+	CodeNoCommit         Code = "no-commit"
+	CodeBareRepository   Code = "bare-repository"
+	CodeBranchElsewhere  Code = "branch-elsewhere"
+	CodeRemoteFailed     Code = "remote-failed"
+	CodeOperationRunning Code = "operation-running"
+
+	// The reasons of the greyed cells of the key table; their sentences are the table's own.
+	CodeCommitsNotDeleted Code = "commits-not-deletable"
+	CodeOnlyChangesStages Code = "only-changes-stages"
+	CodeChangesNotDropped Code = "changes-not-discardable"
+	CodeSelectFileForDiff Code = "select-file-for-diff"
+	CodeRemoteNotDeleted  Code = "remote-branch-not-deletable"
+	CodeTagNotDeleted     Code = "tag-not-deletable"
+	CodeTagNoAction       Code = "tag-has-no-action"
+	CodeNotOurStash       Code = "not-created-by-devdesk"
+)
+
+// Scope says what a reason is about.
+type Scope int
+
+const (
+	// ScopeMachine is a global unavailability: a tool or a platform the machine does not have.
+	ScopeMachine Scope = iota
+	// ScopeRepository is the state of the repository, or of the folder that should be one.
+	ScopeRepository
+	// ScopeOperation is another operation of the view, still running.
+	ScopeOperation
+	// ScopeCell is a key greyed on a kind of row because it never acts there, whatever the
+	// repository holds: the sentences of the key table.
+	ScopeCell
+)
+
+// Entry is one reason of the registry: its code, the level it is posted at, what it is about
+// and its sentence. A sentence with %s verbs holds a subject (a version, a branch, a remote),
+// which the constructor of the reason makes drawable and masks before it is put in.
+type Entry struct {
+	Code   Code
+	Level  components.Level
+	Scope  Scope
+	Format string
+	// samples are the subjects Sample puts in a sentence that has verbs.
+	samples []string
+}
+
+// Fixed reports whether the sentence is the same every time.
+func (e Entry) Fixed() bool { return !strings.Contains(e.Format, "%s") }
+
+// Sample is the refusal an entry gives with its sample subjects: what a test posts.
+func (e Entry) Sample() Refusal { return e.refusal(e.samples...) }
+
+func (e Entry) refusal(subjects ...string) Refusal {
+	args := make([]any, len(subjects))
+	for i, s := range subjects {
+		args[i] = s
+	}
+	return Refusal{Code: e.Code, Level: e.Level, Text: fmt.Sprintf(e.Format, args...)}
+}
+
+// Refusal is a reason ready to be shown: the key that is greyed carries Text as its reason,
+// and the footer shows it at Level when the key is pressed.
+type Refusal struct {
+	Code  Code
+	Level components.Level
+	Text  string
+}
+
+// Availability is the reason as the one field the header and the handler read (Rule 130).
+func (r Refusal) Availability() shortcut.Availability { return shortcut.Unavailable(r.Text) }
+
+// Post puts the refusal in the footer of a view and returns the timer that expires it
+// (Rule 128): called from Update, and its Cmd returned.
+func (r Refusal) Post(f *components.FooterMessage) tea.Cmd {
+	switch r.Level {
+	case components.LevelError:
+		return f.Error(r.Text)
+	case components.LevelWarning:
+		return f.Warn(r.Text)
+	}
+	return f.Info(r.Text)
+}
+
+// Status is the refusal as a state with no timer, for a notice that stays while it is true.
+func (r Refusal) Status() components.Status {
+	return components.Status{Text: r.Text, Level: r.Level}
+}
+
+// The registry. A story that adds a refusal adds its row here, with the level it is posted at
+// and a sentence in US English; the tests fail on a code twice, on a reason no action lists
+// and on a cell of the key table the registry does not know.
+var registry = []Entry{
+	{Code: CodeGitAbsent, Level: components.LevelWarning, Scope: ScopeMachine,
+		Format: "Git is not installed or not on the PATH"},
+	{Code: CodeGitTooOld, Level: components.LevelWarning, Scope: ScopeMachine,
+		Format: "Git %s is too old: DevDesk needs %s or later", samples: []string{"2.30.2", "2.32"}},
+	{Code: CodeGitVersionUnread, Level: components.LevelInfo, Scope: ScopeMachine,
+		Format: "Cannot read the git version — git actions stay available"},
+	{Code: CodeWritesNeedLinux, Level: components.LevelWarning, Scope: ScopeMachine,
+		Format: "Git writes are available on Linux and WSL2 only for now"},
+
+	{Code: CodeNotARepository, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "Not a git repository"},
+	{Code: CodeFolderGone, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "Folder no longer exists"},
+	{Code: CodeAuditRefused, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "%s", samples: []string{"Unknown setting in this repository's .git/config: foo.bar"}},
+	{Code: CodeAuditUnread, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "%s — check logs", samples: []string{"The configuration of this repository could not be read"}},
+	{Code: CodeHeadDetached, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "HEAD is detached: no branch is checked out"},
+	{Code: CodeNoUpstream, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "This branch has no upstream"},
+	{Code: CodeNoCommit, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "This repository has no commit yet"},
+	{Code: CodeBareRepository, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "This is a bare repository"},
+	{Code: CodeBranchElsewhere, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "Branch '%s' is checked out in another worktree", samples: []string{"feature/x"}},
+	{Code: CodeRemoteFailed, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "Could not reach %s — check logs", samples: []string{"https://example.com/team/app.git"}},
+
+	{Code: CodeOperationRunning, Level: components.LevelWarning, Scope: ScopeOperation,
+		Format: "An operation is already running"},
+
+	{Code: CodeCommitsNotDeleted, Level: components.LevelWarning, Scope: ScopeCell, Format: keymap.GitReasonCommitsNotDeletable},
+	{Code: CodeOnlyChangesStages, Level: components.LevelWarning, Scope: ScopeCell, Format: keymap.GitReasonOnlyChangesStages},
+	{Code: CodeChangesNotDropped, Level: components.LevelWarning, Scope: ScopeCell, Format: keymap.GitReasonChangesNotDiscardable},
+	{Code: CodeSelectFileForDiff, Level: components.LevelWarning, Scope: ScopeCell, Format: keymap.GitReasonSelectFileForDiff},
+	{Code: CodeRemoteNotDeleted, Level: components.LevelWarning, Scope: ScopeCell, Format: keymap.GitReasonRemoteBranchNotDeletable},
+	{Code: CodeTagNotDeleted, Level: components.LevelWarning, Scope: ScopeCell, Format: keymap.GitReasonTagNotDeletable},
+	{Code: CodeTagNoAction, Level: components.LevelWarning, Scope: ScopeCell, Format: keymap.GitReasonTagHasNoAction},
+	{Code: CodeNotOurStash, Level: components.LevelWarning, Scope: ScopeCell, Format: keymap.GitReasonNotCreatedByDevDesk},
+}
+
+// Entries returns the registry, in order.
+func Entries() []Entry {
+	out := make([]Entry, len(registry))
+	for i, e := range registry {
+		e.samples = append([]string(nil), e.samples...)
+		out[i] = e
+	}
+	return out
+}
+
+// Lookup returns the entry of a code.
+func Lookup(c Code) (Entry, bool) {
+	for _, e := range registry {
+		if e.Code == c {
+			return e, true
+		}
+	}
+	return Entry{}, false
+}
+
+// fixed is the refusal of an entry whose sentence never changes.
+func fixed(c Code) Refusal {
+	e, ok := Lookup(c)
+	if !ok || !e.Fixed() {
+		panic("gitgraph: " + string(c) + " is not a fixed reason of the registry")
+	}
+	return e.refusal()
+}
+
+// The reasons with a sentence that is always the same.
+var (
+	ReasonGitAbsent            = fixed(CodeGitAbsent)
+	ReasonGitVersionUnreadable = fixed(CodeGitVersionUnread)
+	ReasonWritesNeedLinux      = fixed(CodeWritesNeedLinux)
+	ReasonNotARepository       = fixed(CodeNotARepository)
+	ReasonFolderGone           = fixed(CodeFolderGone)
+	ReasonHeadDetached         = fixed(CodeHeadDetached)
+	ReasonNoUpstream           = fixed(CodeNoUpstream)
+	ReasonNoCommit             = fixed(CodeNoCommit)
+	ReasonBareRepository       = fixed(CodeBareRepository)
+	ReasonOperationRunning     = fixed(CodeOperationRunning)
+)
+
+// build is the refusal of a code with the subjects its sentence holds.
+func build(c Code, subjects ...string) Refusal {
+	e, ok := Lookup(c)
+	if !ok {
+		panic("gitgraph: " + string(c) + " is not in the registry")
+	}
+	return e.refusal(subjects...)
+}
+
+// maxSubjectCells bounds a name (a branch, a remote) in a sentence of the footer.
+const maxSubjectCells = 60
+
+// subject makes a name a repository or a remote gave drawable and safe to show: escape
+// sequences are stripped and the control and bidirectional characters that remain are
+// replaced, then a URL loses its credentials, query and fragment, then the name is cut. The
+// order is the point: masking first would let an escape sequence or a NUL inside the userinfo
+// hide a password from the masking, and printing keeps nothing a mask could miss.
+func subject(s string) string {
+	return ansi.Truncate(logredact.URLs(components.Printable(s)), maxSubjectCells, "…")
+}
+
+// sentence makes a sentence another package wrote drawable, bounded and free of credentials:
+// the same treatment as a subject, over a whole line.
+func sentence(s string) string {
+	return logredact.Line(components.Printable(s))
+}
+
+// GitTooOld is the refusal of a git older than the minimum: "Git 2.30.2 is too old: DevDesk
+// needs 2.32 or later".
+func GitTooOld(v gitversion.Version) Refusal {
+	return build(CodeGitTooOld, v.String(), gitversion.Minimum.MajorMinor())
+}
+
+// AuditRefused is the refusal of a write because of what the audit found in the repository's
+// own configuration: the sentence is the finding's, which names the key's shape and never a
+// value or a path. A configuration that could not be read at all is a failure, at Error.
+func AuditRefused(f gitaudit.Finding) Refusal {
+	if f.Reason == gitaudit.ReasonUnreadable {
+		return build(CodeAuditUnread, sentence(f.Message()))
+	}
+	return build(CodeAuditRefused, sentence(f.Message()))
+}
+
+// AuditUnread is the refusal of a write when the audit itself failed: a write is never made
+// without a verdict.
+func AuditUnread() Refusal {
+	return AuditRefused(gitaudit.Finding{Reason: gitaudit.ReasonUnreadable})
+}
+
+// BranchElsewhere is the refusal of an action on a branch that another worktree has checked
+// out.
+func BranchElsewhere(branch string) Refusal { return build(CodeBranchElsewhere, subject(branch)) }
+
+// RemoteFailed is the failure to reach a remote. The remote is named without its credentials.
+func RemoteFailed(remote string) Refusal { return build(CodeRemoteFailed, subject(remote)) }
+
+// CellRefusal is the reason of a greyed cell of the key table: the registry holds the
+// sentence the table declares.
+func CellRefusal(g keymap.GitGrey) (Refusal, bool) {
+	for _, e := range registry {
+		if e.Scope == ScopeCell && e.Format == g.Reason {
+			return e.refusal(), true
+		}
+	}
+	return Refusal{}, false
+}

@@ -423,22 +423,37 @@ var gitBindings = []GitBinding{
 	},
 }
 
+// The sentences a greyed cell of the table gives when its key is pressed. They are written
+// here, once, and the refusal registry of the view (internal/ui/gitgraph) takes them from
+// here: the table and the registry cannot say two things about one cell, and a test of the
+// view fails when a cell has a sentence the registry does not hold.
+const (
+	GitReasonCommitsNotDeletable      = "Commits cannot be deleted here"
+	GitReasonOnlyChangesStages        = "Only the Changes level stages files"
+	GitReasonChangesNotDiscardable    = "Changes cannot be discarded here"
+	GitReasonSelectFileForDiff        = "Select a file to see its diff"
+	GitReasonRemoteBranchNotDeletable = "Remote branches cannot be deleted here"
+	GitReasonTagNotDeletable          = "Tags cannot be deleted here"
+	GitReasonTagHasNoAction           = "Tags have no action here"
+	GitReasonNotCreatedByDevDesk      = "Not created by DevDesk"
+)
+
 // gitGreys are the cells where the header shows a key greyed.
 var gitGreys = []GitGrey{
-	{Delete, GitGraph, GitAny, "Commits cannot be deleted here", "GG-16"},
-	{Space, GitGraph, GitAny, "Only the Changes level stages files", "GG-16"},
+	{Delete, GitGraph, GitAny, GitReasonCommitsNotDeletable, "GG-16"},
+	{Space, GitGraph, GitAny, GitReasonOnlyChangesStages, "GG-16"},
 
-	{Delete, GitChanges, GitAny, "Changes cannot be discarded here", "GG-31"},
-	{keyEnter, GitChanges, GitAllChanges, "Select a file to see its diff", "GG-19"},
+	{Delete, GitChanges, GitAny, GitReasonChangesNotDiscardable, "GG-31"},
+	{keyEnter, GitChanges, GitAllChanges, GitReasonSelectFileForDiff, "GG-19"},
 
-	{Delete, GitBranches, GitRemoteBranch, "Remote branches cannot be deleted here", "GG-29"},
-	{Delete, GitBranches, GitTag, "Tags cannot be deleted here", "GG-18"},
-	{keyEnter, GitBranches, GitTag, "Tags have no action here", "GG-18"},
-	{Space, GitBranches, GitAny, "Only the Changes level stages files", "GG-18"},
+	{Delete, GitBranches, GitRemoteBranch, GitReasonRemoteBranchNotDeletable, "GG-29"},
+	{Delete, GitBranches, GitTag, GitReasonTagNotDeletable, "GG-18"},
+	{keyEnter, GitBranches, GitTag, GitReasonTagHasNoAction, "GG-18"},
+	{Space, GitBranches, GitAny, GitReasonOnlyChangesStages, "GG-18"},
 
-	{Delete, GitStash, GitForeignStash, "Not created by DevDesk", "GG-36a"},
-	{keyEnter, GitStash, GitForeignStash, "Not created by DevDesk", "GG-36b"},
-	{Space, GitStash, GitAny, "Only the Changes level stages files", "GG-35"},
+	{Delete, GitStash, GitForeignStash, GitReasonNotCreatedByDevDesk, "GG-36a"},
+	{keyEnter, GitStash, GitForeignStash, GitReasonNotCreatedByDevDesk, "GG-36b"},
+	{Space, GitStash, GitAny, GitReasonOnlyChangesStages, "GG-35"},
 }
 
 // gitReserved are the actions the table keeps a key for and no story delivers.
