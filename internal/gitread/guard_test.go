@@ -1,0 +1,137 @@
+package gitread
+
+import (
+	"context"
+	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
+)
+
+// The package reads and does nothing else (GG-8): it starts git only through gitexec and only
+// with the Read profile, knows no view, and builds no command from an option that reaches
+// outside what a read needs. The checks read the source of the package, not what it does today.
+
+// allowedImports is the whole list: a new import is a decision made here.
+var allowedImports = map[string]bool{
+	"context": true, "errors": true, "os": true, "path/filepath": true, "strconv": true, "strings": true,
+	"time": true, "unicode/utf8": true,
+	"github.com/anthnel/devdesk/internal/gitexec":    true,
+	"github.com/anthnel/devdesk/internal/gitgraph":   true,
+	"github.com/anthnel/devdesk/internal/gitversion": true,
+}
+
+// problems reads one file of the package and lists what the rules above refuse in it.
+func problems(name string, src []byte) []string {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, name, src, 0)
+	if err != nil {
+		return []string{name + ": " + err.Error()}
+	}
+	var out []string
+	add := func(p token.Pos, msg string) { out = append(out, fset.Position(p).String()+": "+msg) }
+	for _, imp := range f.Imports {
+		path, _ := strconv.Unquote(imp.Path.Value)
+		if !allowedImports[path] {
+			add(imp.Pos(), "imports "+path)
+		}
+	}
+	ast.Inspect(f, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.SelectorExpr:
+			if id, ok := x.X.(*ast.Ident); ok && id.Name == "gitexec" && (x.Sel.Name == "WriteLocal" || x.Sel.Name == "Network" || x.Sel.Name == "Commit") {
+				add(x.Pos(), "uses the profile "+x.Sel.Name+": a read uses Read")
+			}
+		case *ast.BasicLit:
+			if x.Kind == token.STRING {
+				v, _ := strconv.Unquote(x.Value)
+				for _, bad := range []string{"--all", "--ignore-submodules", "--ext-diff", "--textconv", "--color", "--paginate", "--output", "--recurse-submodules", "--show-signature"} {
+					if strings.HasPrefix(v, bad) {
+						add(x.Pos(), "spells the option "+bad)
+					}
+				}
+			}
+		}
+		return true
+	})
+	return out
+}
+
+func TestThePackageStartsGitOnlyThroughTheReadProfile(t *testing.T) {
+	files, err := filepath.Glob("*.go")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no source: %v", err)
+	}
+	sort.Strings(files)
+	read := 0
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		read++
+		for _, p := range problems(name, src) {
+			t.Error(p)
+		}
+	}
+	if read < 8 {
+		t.Errorf("only %d source files were read", read)
+	}
+}
+
+// the detector sees what it is meant to see
+func TestTheGuardSeesWhatItForbids(t *testing.T) {
+	bad := map[string]string{
+		"os/exec":        `package x; import "os/exec"; var _ = exec.Command`,
+		"a view":         `package x; import _ "github.com/anthnel/devdesk/internal/ui/components"`,
+		"a write":        `package x; import "github.com/anthnel/devdesk/internal/gitexec"; var _ = gitexec.WriteLocal`,
+		"the network":    `package x; import "github.com/anthnel/devdesk/internal/gitexec"; var _ = gitexec.Network`,
+		"a commit":       `package x; import "github.com/anthnel/devdesk/internal/gitexec"; var _ = gitexec.Commit`,
+		"all references": `package x; var _ = []string{"--all"}`,
+		"an ext diff":    `package x; var _ = "--ext-diff"`,
+		"a recursion":    `package x; var _ = "--recurse-submodules=yes"`,
+		"a color":        `package x; var _ = "--color=always"`,
+	}
+	for name, src := range bad {
+		if len(problems("x.go", []byte(src))) == 0 {
+			t.Errorf("%s was not seen", name)
+		}
+	}
+	good := `package x; import "github.com/anthnel/devdesk/internal/gitexec"; var _ = gitexec.Read; var _ = "--no-color"`
+	if p := problems("x.go", []byte(good)); len(p) != 0 {
+		t.Errorf("a read was refused: %v", p)
+	}
+}
+
+// a read ends with the context of its caller
+func TestAReadStopsWithItsContext(t *testing.T) {
+	r := gitrepo.New(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	reads := map[string]func() error{
+		"head":      func() error { _, err := ReadHead(ctx, r.Root); return err },
+		"state":     func() error { _, err := ReadState(ctx, r.Root); return err },
+		"commits":   func() error { _, err := ReadCommits(ctx, r.Root, CommitsRequest{}); return err },
+		"status":    func() error { _, err := ReadStatus(ctx, r.Root, StatusRequest{}); return err },
+		"refs":      func() error { _, err := ReadRefs(ctx, r.Root, RefsRequest{}); return err },
+		"stashes":   func() error { _, err := ReadStashes(ctx, r.Root); return err },
+		"worktrees": func() error { _, err := ReadWorktrees(ctx, r.Root); return err },
+		"diff":      func() error { _, err := ReadDiff(ctx, r.Root, DiffRequest{Target: DiffWorktree}); return err },
+	}
+	for name, read := range reads {
+		if err := read(); !errors.Is(err, context.Canceled) {
+			t.Errorf("%s: %v, want context.Canceled", name, err)
+		}
+	}
+}

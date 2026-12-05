@@ -634,8 +634,8 @@ the budget are in `docs/measurements/2026-12-05-git-graph-layout.md`.
 
 `internal/gitexec` is the one place DevDesk starts git (DEVDESK-897, D212). It is a leaf: its only
 imports of DevDesk are `internal/logredact` and `internal/gitexec/rootguard` (itself a leaf). The audit of
-the local configuration (`internal/gitaudit`, below) is its first caller; the migration of `internal/git` is a
-later story. The guards that make it the only way and the control of the processes it starts are the sections
+the local configuration (`internal/gitaudit`, below) and the reads of the view (`internal/gitread`, "Reading") are
+its callers; the migration of `internal/git` is a later story. The guards that make it the only way and the control of the processes it starts are the sections
 "Guards" and "Process control", and this section says what the executor does today.
 
 ```go
@@ -648,7 +648,11 @@ res, err := gitexec.Run(ctx, gitexec.Spec{
 ### The command
 
 The argv is built from the parts of the `Spec`, never from a string: `git <Sub> <forced options>
-<Opts> --end-of-options <Revs> -- <Paths>`, each delimiter only when something follows it. A value that
+<Opts> --end-of-options <Revs> -- <Paths>`, each delimiter only when something follows it, bar one: `log`,
+`show`, `diff` and `rev-list` get the `--` after their revisions even with no path, because git refuses
+`log HEAD` as ambiguous ("both revision and filename") when the work tree holds a file called `HEAD` or `main`,
+`--end-of-options` or not, and a repository that carries such a file would make every read fail
+(`TestAFileNamedLikeARevisionDoesNotMakeItAmbiguous`, `closesRevs`). A value that
 came from a repository (a branch, a tag, a file name) goes in `Revs` or `Paths` and is never an option
 (`TestHostileRevisionsAndPathsAreLiteral`: `--output=/tmp/x`, `-p`, `:(top)x`, `*`, `:/`, `-` and
 `--help` create nothing and act literally, on twenty subcommands); `GIT_LITERAL_PATHSPECS=1` makes a
@@ -1213,3 +1217,153 @@ rows and the credential tests pass once libcurl is there. The native Windows fai
 
 The actions are pinned by tag (`@v5`, `@v4`), as in `ci.yml`, not by commit SHA, `jdx/mise-action` included; moving
 both files to SHAs is one change to make for both together.
+||||||| parent of e381429b (feat(gitread): the hardened read layer of the git view (GG-8, DEVDESK-907))
+
+## Reading
+
+`internal/gitread` (DEVDESK-907, GG-8) is what the git view reads from a repository, as plain values with no input
+or output of their own besides git's: a view calls it from a `Cmd` and keeps the result in `Update` (Rule 110).
+Every read is a few `gitexec.Run` of the `Read` profile (two at most for one fact, one a kind for the references) and nothing else starts git: no hook, filter,
+diff driver, `core.fsmonitor`, pager, credential helper or signing program of the repository runs, no index lock
+is taken and nothing is fetched. It imports `gitexec`, `gitgraph` (for `CommitPage.GraphCommits`) and `gitversion`,
+and no view and no `os/exec` (`TestThePackageStartsGitOnlyThroughTheReadProfile` reads its source: the allowed
+imports, no profile but `Read`, none of `--all`, `--ext-diff`, `--textconv`, `--color`, `--output`,
+`--recurse-submodules`; it adds no exception to `TestGitExecGuard*`). The audit of the local configuration is **not**
+asked for a read (D209, D210: it gates the writes); the sweep below is what shows a read starts nothing.
+
+| Call | Starts | Result |
+|---|---|---|
+| `ReadHead` | `symbolic-ref --quiet HEAD`, `rev-parse --verify --quiet HEAD^{commit}` (exit 1 is "detached" and "unborn") | `HeadInfo{Branch, Full, Detached, Unborn, Commit}` |
+| `ReadState` | `rev-parse --is-bare-repository --is-shallow-repository --absolute-git-dir --git-common-dir`, `config --get-regexp -z` over `extensions.partialclone` and `remote.*.promisor` | `RepoState{Bare, Shallow, Linked, Partial}` (a linked worktree is a git directory that is not the common one) |
+| `ReadCommits` | `rev-parse` (does HEAD resolve?), then `log --topo-order -z --branches --remotes --tags [HEAD]` with a fixed format | `CommitPage{Commits, Next, More, Capped, Truncated}` |
+| `ReadStatus` | `status --porcelain=v2 -z --branch --renames --untracked-files=<mode>` | `Status{Branch, Files, Total, Truncated, Skipped}` |
+| `ReadRefs` | `for-each-ref` over `refs/heads/`, `refs/remotes/`, `refs/tags/` (and a count when a kind passes its cap) | `RefList{Branches, Remotes, Tags, Total*, TotalExact}`, `ByCommit()` |
+| `ReadStashes` | `stash list -z` | `StashList{Entries, Truncated}` |
+| `ReadWorktrees` | `worktree list --porcelain -z` | `WorktreeList{Entries, Truncated}` |
+| `ReadDiff` | `diff -p` (work tree, or `--cached`), or `show -p -m --first-parent --format=` (a commit) | `Diff{Text, Lines, Truncated}` |
+
+### Formats
+
+Every format is explicit and machine-made, so neither the user's configuration nor the repository's changes what a
+read says (`TestEveryReadUsesAStableFormat`, `TestReadStatusIgnoresTheStatusSettings`): `status.*`, `log.*`,
+`format.*`, `color.*` and `diff.renames` have no effect. `LC_ALL=C` and `GIT_LITERAL_PATHSPECS=1` come from the
+executor. A record is fields separated by NUL and ended by NUL where the command can (`log -z`, `status -z`,
+`stash list -z`, `worktree list -z`, `for-each-ref` with `%00`), because a field cannot hold a NUL (git prints C
+strings) and so the **count of fields is the structure**, whatever a subject, a name or a path holds: a line feed in
+a file name, a commit subject with a separator in it or a branch called `-p` cannot move a field.
+
+- **Commits:** `%H %P %an %at %s`, the author cut by git at 128 columns and the subject at 512 (`%<(n,trunc)`:
+  a subject of five megabytes costs a kilobyte, and the padding is taken off). The list is never `--all` (that adds
+  `refs/pull/`, `refs/notes/`, `refs/stash` and what other tools keep) and never `%D`: the labels of a commit are
+  `RefList.ByCommit()`, from `for-each-ref`. HEAD is added as a revision only when `rev-parse` says it resolves,
+  since git refuses an unborn one.
+- **Status:** the untracked mode is spelled out (`normal` folds a directory into one entry, `all` lists every file,
+  `no`), `--renames` too. The submodule is compared by the commit it points at (`--ignore-submodules=dirty` is the
+  executor's): `Submodule.ModifiedContent` and `Untracked` stay false.
+- **References:** `%(refname) %(objectname) %(objecttype) %(*objectname) %(*objecttype) %(upstream)
+  %(upstream:track) %(HEAD) %(symref) %(worktreepath)`; ahead and behind come from `%(upstream:track)`, and the
+  commit of an annotated tag from `%(*objectname)` (a tag of a tree, a blob or another tag has `Commit` empty).
+  `ReadRefs` has one command a kind, each over its own namespace and sorted by name.
+- **Diff:** `-p --no-color --no-renames [-U<n>]`, the path in `Paths` (a file name), the commit as a full hash
+  (`ErrInvalidRequest` for anything else, so a name is never a revision here). The executor adds
+  `--no-ext-diff --no-textconv`, so the text is the diff of the raw content (the viewer says so). An untracked
+  file has no diff.
+
+### Pages and cursors
+
+`PageSize` is 500 and `MaxCommits` 5 000 (provisional: the budget of the measured layout). A page reads one commit
+more than it returns, to know whether the history goes on. `Cursor{Skip, Last}` says where the next page starts
+and which commit is just before it; a page after the first reads that commit too and compares it with `Last`,
+and a history that moved (a new commit on a branch, a reset, a fetch) is `ErrStaleCursor`: the view reads the first
+page again. There is no cursor that survives a moving history, and one that said it did would repeat or skip commits;
+this one costs one commit more per page. `Capped` says the history goes on past `MaxCommits` (no cursor is offered,
+the list says "History truncated"); a request never raises either number. `CommitPage.GraphCommits()` gives the page to
+`gitgraph.Layout`, which the view calls with the `LaneState` of the page before: pages end to end give the rows one
+call on the whole list gives (`TestReadCommitsPagesAreOneHistory`, compared row by row). A shallow clone's boundary
+commit has no parent in the list; the page does not mark it (see the limits).
+
+### Bounds
+
+| Read | Caps | When reached |
+|---|---|---|
+| Commits | 4 MiB of output a page; a record that alone is larger is `ErrRecordTooLarge` | `Truncated`: the page is the whole records read, `More` is true and `Next` continues after them |
+| Status | `MaxFiles` 5 000 kept, 8 MiB of output | `Total` counts every entry read, `Hidden()` is "and n more", `Truncated` says `Total` is a lower bound |
+| References | `MaxRefs` 5 000 a kind, 8 MiB | the totals are counted by a second command (two bytes a reference, 4 MiB), exact up to two million; `TotalExact` says so |
+| Stashes, worktrees | 500 each, 1 MiB | `Truncated` |
+| Diff | 1 MiB and 20 000 lines | the text is cut at the last whole line (a single line longer than the cap is cut at a character, never inside one), `Truncated`, `Lines` counts the text kept |
+
+A record the output was cut in the middle of is **dropped, never parsed** (a path cut in the middle would be a real
+path of another file), and a record that is not in the shape asked for, on an output that was not cut, is
+`ErrUnexpectedOutput` with nothing returned. The caps are variables only so that a test lowers one instead of filling
+it (`maxLogOutput`, `maxStatusOutput`, ...); the parsers are fuzzed (`FuzzParseLog`, `FuzzParseStatus`,
+`FuzzParseRefs`, `FuzzParseWorktrees`, `FuzzParseStashes`, `FuzzBoundDiff`).
+
+### Hostile data
+
+A commit subject, an author name, a file name, a branch or a tag name, a stash message and the text of a diff are
+whatever the author of the repository wrote: escape sequences, bidirectional controls, bytes that are not UTF-8,
+very long lines, names that read as options or pathspecs. **The values are kept as git printed them**, because an
+action needs the exact name (a path to stage, a branch to switch to), and **the view makes them drawable where it
+draws them** (`components.Printable`, a cut at the width of a column; a diff goes through the viewer's own
+neutralisation, GG-19). Nothing in `gitread` is fit for a terminal, and no error quotes a value of the repository:
+the errors are the fixed ones of the package and of `gitexec`. A hash is validated (`isHash`: 40 or 64 lower-case
+hexadecimal digits) before it reaches a `gitgraph.Commit`, a cursor or a diff request. A value of the repository goes to
+git as a revision or a path only (`TestNamesOfTheRepositoryNeverReachTheOptionsOfARead`); `-p`, `--output=x`, `*`,
+`:(top)x` and a file called `HEAD` act literally and write nothing (`TestReadCommitsIsNotMisledByNamesOfTheRepository`,
+`TestReadDiffPathsAreFileNames`, `TestReadRefsKeepsTheNamesOfTheRepository`, `TestReadStatusKeepsEveryNameExact`).
+
+### What a read runs, and does not
+
+`TestNoReadStartsAProgramOfTheRepository` is the sweep: for each of the 26 vectors of the harness (and, for the keys
+that name a program, also written into an included file and a conditional include), a repository armed with a
+sentinel, the **raw** command that starts it as the control (the sentinel must run), then every read and the diff
+of the work tree, the index and a commit, which must all succeed, and the sentinel must stay silent. It is repeated on
+the submodule's own filters and monitor (`TestNoReadStartsAProgramOfASubmodule`) and on a detached head, a linked
+worktree, a shallow clone, a locked index and an LFS repository. Mutations checked while writing: a status started
+directly instead of through `gitexec` fails the sweep and the source guard; dropping `--no-color`, `--first-parent`,
+`--renames`, `GIT_OPTIONAL_LOCKS` or the closing `--` each fails a named test.
+
+**No index lock (GG-8 criterion 2, the twin of GG-10 criterion 4).** `GIT_OPTIONAL_LOCKS=0` is the executor's, and
+two tests hold it: `TestReadStatusDoesNotRewriteTheIndex` makes a tracked file need a refresh (same content, new
+date), shows that a plain `git status` rewrites the index file (the control) and that `ReadStatus` leaves it byte for
+byte, and `TestReadsGoOnWhileTheIndexLockIsHeld` reads status, commits, references, stashes and a diff on a `Locked`
+repository whose `index.lock` stays as it was. A read leaves no `index.lock`.
+
+**Not read in `Read`.** The validity of a signature (`%G?`, `%(signature)` read as "no signature" and
+`--show-signature` is refused: the program of the format would run), the content of a submodule (modified or untracked
+files inside it: the commit it points at is compared), a diff of an untracked file, the references of other tools,
+the notes, and what a clean filter would change (a read shows what git sees without the filter drivers, git-lfs's
+included: a repository that uses LFS can show a touched file as modified).
+
+### Atypical repositories
+
+`ReadState` and `ReadHead` give the facts of GG-14 without a view: empty (`Unborn` with no reference), unborn
+(`Unborn` with other branches: `ReadCommits` still lists them), shallow, bare (commits, references and worktrees are
+read; `ReadStatus` is git's own refusal, an error), linked worktree (`Linked`, and `Ref.Worktree` gives the path of
+every branch checked out elsewhere) and partial clone. `LazyFetchRisk(state, version)` is true for a partial clone on a
+git older than 2.44, which has no `GIT_NO_LAZY_FETCH`; the caller gives it to `ReadDiff`, which then refuses with
+`ErrWouldFetch` before starting anything. The version is the fact already detected (`gitversion`), never asked again,
+and a version that could not be read counts as the old one.
+
+### Limits, and what is left for GG-4
+
+- **Never run on git 2.32** (the minimum of the view; 2.47 was the only git available) **nor on Windows or macOS**:
+  `GOOS=windows` and `GOOS=darwin` `go vet` and the Windows lint only; the package is in `mise run test-windows`, where
+  the tests that need a file name with a line feed, a control character or a `*` are skipped (`skip.OnWindows`) and
+  the sentinels are skipped by the harness. To check on 2.32 (GG-4): `worktree list --porcelain -z` (added in 2.36: on
+  2.32 to 2.35 `ReadWorktrees` is git's usage error and the view must say the worktrees cannot be listed),
+  `show -m --first-parent --format=` and `log --end-of-options HEAD --` (measured on 2.47 only), `%(worktreepath)`
+  (2.23), `status --porcelain=v2 --renames --untracked-files=`, `%<(n,trunc)`, and what `rev-parse --git-common-dir`
+  prints (a relative path is resolved against the repository).
+- `status.aheadBehind=false` (git 2.35) in the configuration of the repository removes the `# branch.ab` line:
+  `HasCounts` is false and the view shows no arrows. `--ahead-behind` is not passed, since an older git does not know it.
+- A shallow clone's boundary commits are not marked in the page (the list shows them as parentless); marking them needs
+  the `shallow` file of the git directory, which no read opens yet.
+- A tag of a tag has no `Commit` (one peel), so it has no label in the commit list although `log --tags` lists its commit.
+- `ReadCommits` costs two processes (is HEAD resolvable? then the log). A topological order needs the whole history
+  walked, so a page deep in a large history costs what the first page costs plus the skip (the commit-graph file makes
+  it fast, without it it is not): the `MaxCommits` cap is what bounds it.
+- A repository that changes between two reads of one call (`ReadRefs` has three) is read as it is at each moment: the
+  view reads again, it never merges two reads.
+- Every read keeps the timeout of the profile (30 s) and the context of the caller: a cancelled context is
+  `context.Canceled`, a timeout is `gitexec.ErrTimeout`.
