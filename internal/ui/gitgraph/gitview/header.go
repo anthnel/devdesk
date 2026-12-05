@@ -37,16 +37,18 @@ type tracking struct {
 
 // tracking reads the upstream and the counts of the current branch from the references, whose
 // `%(upstream:track)` is where the story takes them (never `%(ahead-behind:)`, which needs git
-// 2.41). A list capped at MaxRefs may not hold the current branch, and a read of the references
-// may have failed: the header of the status, which names the same branch with its counts, is
-// the second source then.
+// 2.41). A list capped at MaxRefs may not hold the current branch, and a list left over from
+// before HEAD moved names another one: the header of the status, which names HEAD's branch with
+// its counts, is the second source then.
 func (m Model) tracking() tracking {
 	if !m.haveFacts || m.repoFail != nil || m.facts.Head.Detached || m.facts.Head.Unborn {
 		return tracking{}
 	}
 	if m.refsRead {
 		for _, r := range m.refs.Branches {
-			if r.Current {
+			// the list may be older than HEAD (a branch switched while the terminal was away and
+			// a read of the references that failed): it speaks for HEAD only when it names it
+			if r.Current && r.Name == m.facts.Head.Branch {
 				return tracking{
 					Known: true, Upstream: r.Upstream, Gone: r.Track.Gone,
 					HasCounts: r.Upstream != "" && !r.Track.Gone, Ahead: r.Track.Ahead, Behind: r.Track.Behind,
@@ -55,7 +57,12 @@ func (m Model) tracking() tracking {
 		}
 	}
 	if b := m.statusInfo.Branch; b.Head != "" && b.Head == m.facts.Head.Branch {
-		return tracking{Known: true, Upstream: b.Upstream, HasCounts: b.Upstream != "" && b.HasCounts, Ahead: b.Ahead, Behind: b.Behind}
+		// git prints the counts of a branch whose upstream exists: an upstream named with no
+		// counts is one that is gone, as `%(upstream:track)` says `[gone]`
+		return tracking{
+			Known: true, Upstream: b.Upstream, Gone: b.Upstream != "" && !b.HasCounts,
+			HasCounts: b.Upstream != "" && b.HasCounts, Ahead: b.Ahead, Behind: b.Behind,
+		}
 	}
 	return tracking{}
 }

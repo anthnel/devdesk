@@ -37,7 +37,8 @@ under the table.
 
 `/` filters the rows of the level you are on, and `ctrl+r` reads the repository again.
 The view also reads it again when your terminal gets the focus back, so what another
-program did meanwhile shows up. Nothing reads it on a timer: what you see is as old as the
+program did meanwhile shows up. With `app.when_unfocused: run` the router does not tell
+the view about the focus, so nothing is read again at that moment. Nothing reads it on a timer: what you see is as old as the
 last time you opened the view, pressed `ctrl+r` or came back to the terminal. Every name a repository holds is drawn as plain text: escape
 sequences and control characters in a commit subject or a branch name are replaced.
 
@@ -50,9 +51,9 @@ the branch is from it:
 |---|---|
 | `Branch` | the current branch, or `HEAD detached at <short hash>` in the warning colour when no branch is checked out. No branch is marked current then |
 | `Upstream` | the branch it tracks (`origin/main`), `none` when it tracks nothing, `origin/main (gone)` when that branch was deleted |
-| `Tracking` | `⇡n ⇣m`: `n` commits ahead of the upstream and `m` behind it, as in the Git Status column of Workspaces. A dash when there is nothing to count against |
+| `Tracking` | `⇡n ⇣m`: `n` commits ahead of the upstream and `m` behind it. A dash when there is nothing to count against |
 
-The counts are those of the last fetch: the view never contacts a remote to read. The
+The marks are the ones of the Git Status column of Workspaces, which prints them differently: `⇡2⇣5` after a `⇕` when both sides moved, only the side that is not zero, and nothing when the branch is level. The counts are those of the last fetch: the view never contacts a remote to read. The
 header's column is a quarter of the terminal, so a detached HEAD is worded in a shorter
 form on a narrow one, down to `(detached)`; the footer always says it whole.
 

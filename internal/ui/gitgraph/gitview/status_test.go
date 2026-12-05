@@ -16,6 +16,7 @@ import (
 	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 	"github.com/anthnel/devdesk/internal/testutil/skip"
 	"github.com/anthnel/devdesk/internal/ui/components"
+	"github.com/anthnel/devdesk/internal/ui/gitgraph"
 	"github.com/anthnel/devdesk/internal/ui/keymap"
 	"github.com/anthnel/devdesk/internal/ui/testutil"
 	"github.com/anthnel/devdesk/internal/ui/theme"
@@ -169,9 +170,11 @@ func TestTheDetachedSentenceGivesWayToAShorterWordingWhenItDoesNotFit(t *testing
 // A repository with a file of each state lists every file with its state.
 func TestEveryStateOfAFileIsListedWithItsState(t *testing.T) {
 	r := gitrepo.New(t)
-	for _, f := range []string{"modified.txt", "deleted.txt", "renamed.txt", "both.txt", "conflict.txt"} {
+	for _, f := range []string{"modified.txt", "deleted.txt", "renamed.txt", "both.txt", "conflict.txt", "moved-edited.txt"} {
 		r.CommitFile(f, "base\n", "add "+f)
 	}
+	// its own content, so git does not read the removal and the move as one rename
+	r.CommitFile("removed.txt", "nothing like the others\n", "add removed.txt")
 	r.Git("checkout", "-q", "-b", "other")
 	r.CommitFile("conflict.txt", "other\n", "other side")
 	r.Git("checkout", "-q", "main")
@@ -184,6 +187,9 @@ func TestEveryStateOfAFileIsListedWithItsState(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Git("mv", "renamed.txt", "moved.txt")
+	r.Git("rm", "-q", "removed.txt")
+	r.Git("mv", "moved-edited.txt", "moved-edited-new.txt")
+	r.WriteFile("moved-edited-new.txt", "edited after the move\n")
 	r.WriteFile("both.txt", "staged\n")
 	r.Git("add", "both.txt")
 	r.WriteFile("both.txt", "staged and then changed\n")
@@ -197,14 +203,17 @@ func TestEveryStateOfAFileIsListedWithItsState(t *testing.T) {
 		got[row.Area.String()+" "+row.path] = row.what
 	}
 	want := map[string]string{
-		"Unstaged modified.txt":          "modified",
-		"Unstaged deleted.txt":           "deleted",
-		"Staged renamed.txt → moved.txt": "renamed",
-		"Staged both.txt":                "modified",
-		"Unstaged both.txt":              "modified",
-		"Staged staged-new.txt":          "added",
-		"Untracked untracked.txt":        "new file",
-		"Conflict conflict.txt":          "both modified",
+		"Unstaged modified.txt":                            "modified",
+		"Unstaged deleted.txt":                             "deleted",
+		"Staged renamed.txt → moved.txt":                   "renamed",
+		"Staged removed.txt":                               "deleted",
+		"Staged moved-edited.txt → moved-edited-new.txt":   "renamed",
+		"Unstaged moved-edited.txt → moved-edited-new.txt": "modified",
+		"Staged both.txt":                                  "modified",
+		"Unstaged both.txt":                                "modified",
+		"Staged staged-new.txt":                            "added",
+		"Untracked untracked.txt":                          "new file",
+		"Conflict conflict.txt":                            "both modified",
 	}
 	for k, w := range want {
 		if got[k] != w {
@@ -469,5 +478,87 @@ func TestTheStatusOfEveryAtypicalRepository(t *testing.T) {
 				t.Errorf("the branch part of the header has an empty line: %v", h)
 			}
 		})
+	}
+}
+
+// The references speak for HEAD only when they name its branch: a list left over from before a
+// switch (the read of the references failed after it) must not give the new branch the old one's
+// upstream, in the header or in the availability of F and Z.
+func TestAListOlderThanHeadDoesNotSpeakForTheNewBranch(t *testing.T) {
+	isolate(t)
+	m := sized(New("/repo"))
+	m, _ = feed(t, m, enteredMsg{})
+	m, _ = feed(t, m, FactsReadMsg{gen: m.gen, Facts: repoFacts{Head: gitread.HeadInfo{Branch: "main", Commit: strings.Repeat("a", 40)}}})
+	m, _ = feed(t, m, RefsReadMsg{gen: m.gen, Refs: gitread.RefList{Branches: []gitread.Ref{
+		{Kind: gitread.RefBranch, Name: "main", Full: "refs/heads/main", Current: true, Upstream: "origin/main", Track: gitread.Track{Ahead: 2}}}}})
+	if h := headerOf(m); h["Upstream"] != "origin/main" || h["Tracking"] != "⇡2 ⇣0" {
+		t.Fatalf("header = %v", h)
+	}
+	// HEAD moves to feature; the references are not read again
+	m.facts.Head.Branch = "feature"
+	if h := headerOf(m); h["Upstream"] != "-" || h["Tracking"] != "-" {
+		t.Errorf("the old list spoke for the new branch: %v", h)
+	}
+	if up, known := m.currentUpstream(); known || up != "" {
+		t.Errorf("currentUpstream = %q, %v", up, known)
+	}
+	// the status header names the new branch: that is the source then
+	m, _ = feed(t, m, StatusReadMsg{gen: m.gen, Status: gitread.Status{Branch: gitread.BranchStatus{
+		Head: "feature", Upstream: "origin/feature", HasCounts: true, Behind: 1}}})
+	if h := headerOf(m); h["Upstream"] != "origin/feature" || h["Tracking"] != "⇡0 ⇣1" {
+		t.Errorf("header = %v", h)
+	}
+}
+
+// References that were read but do not hold the current branch (a list cut at its cap) leave the
+// answer to the status header, for the header and for F and Z.
+func TestAListThatDoesNotHoldTheCurrentBranchFallsBackToTheStatus(t *testing.T) {
+	isolate(t)
+	m := sized(New("/repo"))
+	m, _ = feed(t, m, enteredMsg{})
+	m, _ = feed(t, m, FactsReadMsg{gen: m.gen, Facts: repoFacts{Head: gitread.HeadInfo{Branch: "zeta", Commit: strings.Repeat("a", 40)}}})
+	m, _ = feed(t, m, RefsReadMsg{gen: m.gen, Refs: gitread.RefList{TotalBranches: 9000, Branches: []gitread.Ref{
+		{Kind: gitread.RefBranch, Name: "alpha", Full: "refs/heads/alpha"}}}})
+	if up, known := m.currentUpstream(); known {
+		t.Fatalf("the upstream is known (%q) before any source holds the branch", up)
+	}
+	m, _ = feed(t, m, StatusReadMsg{gen: m.gen, Status: gitread.Status{Branch: gitread.BranchStatus{
+		Head: "zeta", Upstream: "origin/zeta", HasCounts: true, Ahead: 5}}})
+	if h := headerOf(m); h["Upstream"] != "origin/zeta" || h["Tracking"] != "⇡5 ⇣0" {
+		t.Errorf("header = %v", h)
+	}
+	if got := reasonOf(m, keymap.Fetch); got == gitgraph.ReasonNoUpstream.Text {
+		t.Errorf("F says there is no upstream for a branch that has one")
+	}
+}
+
+// F and Z read the upstream from the same place as the header: no upstream greys both with the
+// registry's reason, and the same branch with one does not.
+func TestFetchAndPublishFollowTheUpstreamTheHeaderShows(t *testing.T) {
+	noUpstream := opened(t, newRepo(t).Root)
+	for _, key := range []string{keymap.Fetch, keymap.Publish} {
+		if got := reasonOf(noUpstream, key); got != gitgraph.ReasonNoUpstream.Text {
+			t.Errorf("%s with no upstream: %q, want %q", key, got, gitgraph.ReasonNoUpstream.Text)
+		}
+	}
+	tracked := opened(t, gitrepo.WithRemotes(t).Root)
+	for _, key := range []string{keymap.Fetch, keymap.Publish} {
+		if got := reasonOf(tracked, key); got == gitgraph.ReasonNoUpstream.Text {
+			t.Errorf("%s with an upstream says there is none", key)
+		}
+	}
+}
+
+// An upstream that is gone reads the same from either source.
+func TestAGoneUpstreamReadsTheSameFromEitherSource(t *testing.T) {
+	r := gitrepo.WithRemotes(t)
+	r.Git("update-ref", "-d", "refs/remotes/origin/main")
+	m := opened(t, r.Root)
+	fromRefs := headerOf(m)
+
+	m.refsRead = false
+	fromStatus := headerOf(m)
+	if fromRefs["Upstream"] != "origin/main (gone)" || fromStatus["Upstream"] != fromRefs["Upstream"] || fromStatus["Tracking"] != "-" {
+		t.Errorf("from the references %v, from the status %v", fromRefs, fromStatus)
 	}
 }

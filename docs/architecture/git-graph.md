@@ -1610,11 +1610,11 @@ GG-15 is the Changes level and the branch part of the header, read from `ReadSta
 
 **The header** has five lines at every level, with a dash until the first read answers: `Repository`, `Branch`, `Upstream`, `Tracking` and the
 count of the level. `Upstream` is the name of the branch the current one tracks, `none` when it tracks nothing and `<name> (gone)` when the
-upstream was deleted; `Tracking` is `⇡n ⇣m`, **both numbers always** (a branch level with its upstream reads `⇡0 ⇣0`; the marks are those of the Git
-Status column of `ws`, which prints only the non-zero side and `⇕` for both), and a dash when there is nothing to count against (no upstream, a gone
+upstream was deleted; `Tracking` is `⇡n ⇣m`, **both numbers always** (a branch level with its upstream reads `⇡0 ⇣0`; only the marks are those of the Git
+Status column of `ws`, which prints `⇕⇡2⇣5` for both sides, only the non-zero side otherwise, and nothing when level), and a dash when there is nothing to count against (no upstream, a gone
 one, a detached or unborn HEAD). The counts are `%(upstream:track)` of the current branch in `ReadRefs`, never `%(ahead-behind:)` (git 2.41). When the
-list of references does not hold the current branch (a read of the references that failed, or a list cut at `MaxRefs`) the header of the status read
-(`branch.upstream`, `branch.ab`) is the second source: it names the same branch, and counts the same way. The names go through `Printable`.
+list of references does not name HEAD's branch as its current one (a list cut at `MaxRefs`, or one left over from before a switch whose re-read failed) the header of the status read
+(`branch.upstream`, `branch.ab`) is the second source: it counts the same way, and an upstream named with no counts is read as gone, as `[gone]` is. The names go through `Printable`.
 
 **A detached HEAD** is `HEAD detached at <short sha>` in the header's `Branch` line, in the warning colour (`theme.HeaderWarnValueStyle`), and the
 footer says the same sentence at Warn (derived, no timer). The header's column is a quarter of the terminal, so the value is the first of
@@ -1637,7 +1637,7 @@ untracked directory is one entry (`--untracked-files=normal`): the cap counts en
 
 **When it is read.** On entry (`Init`), on `ctrl+r` (refused with the registry's reason while a read is under way), and when the terminal gets the focus
 back after a blur (`shared.TerminalFocusMsg{Focused, Resume}`, DEVDESK-210: `Resume` is true only on that edge, and the router sends it to the view
-on screen only). The focus read **replaces** a read under way (the older generation's answers are dropped by their number) and says nothing in the
+on screen only; with `app.when_unfocused: run` it sends nothing, so there is no read at that moment). The focus read **replaces** a read under way (the older generation's answers are dropped by their number) and says nothing in the
 footer, since the message must not set one. A blur, a focus with no blur before it, the animation frame and a resize read nothing
 (`TestTheStatusIsReadOnEntryOnCtrlRAndOnTheReturnOfTheFocusOnly`). "After each action" is for the stories that act: every action ends by calling `startRead`, as
 `ctrl+r` does; none exists yet.
