@@ -230,3 +230,51 @@ func TestARefusalNamesItsObjectAndNoIdentity(t *testing.T) {
 		}
 	}
 }
+
+// Every bit of an access mask, alone, in an entry that applies to the profile for a principal that is
+// not trusted: only SYNCHRONIZE, FILE_TRAVERSE and FILE_READ_ATTRIBUTES pass. The tolerated bits are
+// written here by hand, not read from profileToleratedRights, so widening the whitelist by one bit
+// (FILE_READ_EA, ACCESS_SYSTEM_SECURITY, READ_CONTROL...) fails this test.
+func TestEveryRightOutsideTheProfileWhitelistIsRefused(t *testing.T) {
+	tolerated := map[uint32]string{
+		0x00000020: "FILE_TRAVERSE",
+		0x00000080: "FILE_READ_ATTRIBUTES",
+		0x00100000: "SYNCHRONIZE",
+	}
+	tr := newTrust(testUser)
+	for bit := range 32 {
+		mask := uint32(1) << bit
+		for who, p := range map[string]sid{"Users": sidUsers, "a capability": capabilityProfile} {
+			f := owned(t, sidSystem, measuredProfileDACL)
+			f.ACEs = append(f.ACEs, aceEntry{Allow: true, Known: true, Mask: mask, SID: p})
+			ok, reason := judgeHome(f, tr)
+			name, want := tolerated[mask]
+			if want {
+				if !ok {
+					t.Errorf("%s (%#08x) for %s is refused (%q), want accepted", name, mask, who, reason)
+				}
+				continue
+			}
+			if ok || reason != reasonForeignAccess {
+				t.Errorf("bit %d (%#08x) for %s: ok = %v, reason %q, want refused with %q", bit, mask, who, ok, reason, reasonForeignAccess)
+			}
+		}
+	}
+	// The three together pass; GENERIC_EXECUTE does not, since it maps to READ_CONTROL as well
+	// (FILE_GENERIC_EXECUTE is 0x1200A0).
+	for _, tc := range []struct {
+		name   string
+		mask   string
+		accept bool
+	}{
+		{"the three tolerated rights together", "0x1000a0", true},
+		{"GENERIC_EXECUTE", "GX", false},
+		{"FILE_GENERIC_EXECUTE", "FX", false},
+		{"GENERIC_READ", "GR", false},
+	} {
+		f := owned(t, sidSystem, measuredProfileDACL).plus(t, "(A;;"+tc.mask+";;;BU)")
+		if ok, reason := judgeHome(f, tr); ok != tc.accept {
+			t.Errorf("%s for Users: ok = %v (reason %q), want %v", tc.name, ok, reason, tc.accept)
+		}
+	}
+}

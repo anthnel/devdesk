@@ -1278,8 +1278,9 @@ by an `init`, consulted by `prepareKubeDir`, `inspectDedicated` and `removeDedic
 - **The parents up to the root of the volume** (`judgeAncestor`, `ancestorPaths`): owner in the trusted owners or TrustedInstaller, no reparse point (a
   redirected profile is refused in this version), and no applicable allow entry for a principal that is not trusted whose mask, after
   `FILE_GENERIC_MAPPING` (`mapGeneric`), holds DELETE, WRITE_DAC, WRITE_OWNER, FILE_DELETE_CHILD, FILE_ADD_FILE or MAXIMUM_ALLOWED. FILE_ADD_FILE is a conservative
-  choice: the stock `C:\` gives Authenticated Users FILE_ADD_SUBDIRECTORY on the folder (tolerated, a sibling folder does not change the path) and Modify
-  as an inherit-only entry (it does not apply). `stockRootDACL` is reconstructed; the chain of one real Windows 11 machine (`measuredRootDACL`, `measuredUsersDACL`, DEVDESK-983) is measured.
+  choice. The stock `C:\` has two entries for Authenticated Users: `(A;;LC;;;AU)`, which **applies to `C:\` itself** (`LC` is 0x4, FILE_ADD_SUBDIRECTORY
+  on a folder; measured, DEVDESK-983) and passes only because that bit is not in `rightsToReplace` (a sibling folder does not change the path), and Modify
+  as an inherit-only entry (`OICIIO`), which does not apply to `C:\`. `stockRootDACL` is reconstructed; the chain of one real Windows 11 machine (`measuredRootDACL`, `measuredUsersDACL`, DEVDESK-983) is measured.
 - **The path, before any I/O** (`checkProfilePath`): the profile path is `X:\...` or it is refused (no `\\?\`, `\\.\`, UNC, rooted, relative, forward slashes,
   `.` or `..` components, an alternate-stream colon, wildcards, control characters). Every object opened has its final path (`GetFinalPathNameByHandle`) compared with the
   path asked for by `finalPathMatches`: only a difference of ASCII case is tolerated, so a junction in the middle of the path, an 8.3 name or a redirection is refused,
