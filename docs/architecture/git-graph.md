@@ -249,3 +249,176 @@ Keys reserved for an action no story delivers are kept apart. A reserved key is 
 - `F` is bound in `ws` and is the one fetch key of the view, with no pull key;
 - the reserved keys are not bound, not in `GitHelpKeys` and not declared as toggles, and collide with nothing the view binds;
 - `GitHelpKeys(level)` is the list a level's `GetHelpContent` may cite (Rule 114), and the tables of this document equal the declaration.
+
+## Graph layout — `internal/gitgraph`
+
+The lanes of a commit graph, computed from the parents of each commit and
+nothing else. The package is **pure**: it reads no file, starts no process,
+imports no view and knows nothing of git's command line. `TestThePackageImportsNothingThatReachesOutside`
+holds it to an allowlist of standard-library packages (`errors`, `fmt`,
+`slices`, `sort`, `strconv`, `strings`), so a new import is a decision made in
+that test. What it returns describes strokes and lane identities, not glyphs or
+colours: those belong to the renderer.
+
+```go
+rows, next := gitgraph.Layout(commits, state) // commits newest first
+```
+
+`commits` is a `[]gitgraph.Commit{Hash, Parents}` in topological order, children
+before parents (`git log --topo-order --format='%H %P'`). `state` is a
+`gitgraph.LaneState`, the zero value for the first page and the `next` of the
+previous call for the following ones. The input and `state` are never modified.
+The same input always gives the same output, and **two calls on consecutive
+pages give the same rows and the same state as one call on both** (the
+property the fuzz target and `TestLayoutPagesEqualOneCall` hold, wherever the
+cut falls).
+
+### The algorithm
+
+A *lane* is a column that waits for one commit. One row per commit, and a merge
+is drawn on the row of the merge commit, with no connection row under it
+(the "pipes" algorithm; `git log --graph` prints extra connection lines, which
+a table with one row per commit cannot hold).
+
+1. A commit that a lane waits for sits in that lane's column and carries its
+   identity. Any other commit is a tip: it takes the first free column.
+2. Parents are read in order, with repeats, empty hashes and the commit's own
+   hash left out. A parent that a lane already waits for is **linked** to that
+   lane by a connector on this row: a lane never waits for the same commit
+   twice, so the width follows the lanes that are really open.
+3. Only the first parent can **continue** the commit's lane in its column, and
+   only when no lane waits for it. When one does, it is linked and the commit's
+   lane ends; a later parent does not take the lane over. Every other parent
+   that no lane waits for **opens** a lane in the first free column to the right
+   of the commit, else the first free one on its left, else a new one. Free
+   columns are filled, so the width does not creep. (A lane waits for B; C has
+   parents B and X: C links to B's lane and X opens a new lane, though X is the
+   first parent no lane waits for.)
+4. A commit with no parent, or whose first parent was linked, ends its lane. A
+   column freed on a row is not taken again on that row.
+5. A lane never changes column while it lives. Trailing free columns are
+   dropped from the state.
+
+### What a `Row` holds
+
+| Field | Meaning |
+|---|---|
+| `Hash`, `Column` | the commit and its column (can be past `Cells`) |
+| `Width` | the columns the row spans, whether or not `Cells` holds them |
+| `Cells` | at most `MaxLanes` (10) cells, one per column |
+| `Hidden`, `Grouped()` | the columns past `MaxLanes` that `Cells` leaves out: the renderer groups them (a `…`); the state still tracks every lane |
+| `Dropped` | parent links neither drawn nor tracked because `LaneCap` was reached |
+
+A `Cell` is `Flags` (`Up`, `Down`, `Node`, `Left`, `Right`, `Join`), a `Lane`
+identity and a `Link` identity. `Up`/`Down`/`Left`/`Right` are strokes that
+reach the edge of the cell; `Join` marks where a connector of the commit
+reaches a lane, either one it opens (`Down`, no `Up`) or one already open
+(`Up` and `Down`), which is what tells a link from a crossing (`Left` and
+`Right` with no `Join`). `Lane` is stable from the row that opens a lane to the
+row that ends it, and the first parent carries it on: a renderer that colours by
+`Lane` colours a lane the same along its whole length. `Link` is the lane of the
+horizontal connector through the cell, the first lane it reaches going away
+from the commit, so a connector takes the colour of the lane it joins. Lane
+identities start at 1.
+
+The cells of all the rows of a call are cut from a few shared chunks, so a call
+allocates a handful of times, not once per row.
+
+### Caps
+
+| Cap | Value | Why |
+|---|---|---|
+| `MaxLanes` | 10 | columns drawn per row; wider rows are grouped (a starting value; the DevDesk repository itself reaches 3) |
+| `LaneCap` | 256 | lanes tracked; bounds the work of a row and the size of the state. The widest merge in the Linux kernel has 66 parents |
+
+Past `LaneCap` a commit still gets a row, in column `LaneCap`, but nothing more
+is tracked for it and the row counts the links it could not keep in `Dropped`.
+Only the first 2 x `LaneCap` parents of a commit are looked at (a repeat is
+found through the lanes, not by comparing parents with each other): the others
+are counted in `Dropped` and read no further, so a commit with a hundred
+thousand parents costs what one with 512 does (`TestAHugeMergeIsBoundedWork`).
+The fuzz target holds the invariants below on histories that stay under the
+cap; `FuzzLayoutHostile` feeds input no git would print (loops, repeated and
+empty hashes, parents anywhere) and holds that nothing panics, that the output
+is the same twice and across pages, that every row keeps its shape and that
+the state waits for no commit twice.
+
+### Shallow and partial histories
+
+A parent that is not in the list (a shallow boundary, a filtered history, the
+end of a page) keeps its lane open to the end. `LaneState.Pending()` lists the
+hashes the open lanes still wait for, in column order: after the last page of
+a complete history it is empty, and what it holds is what the history does not
+contain. The layout does not decide whether that is a page boundary or a
+boundary of the repository; the caller knows.
+
+A list that is not in topological order is a caller's fault and never a crash
+(a commit that no lane waits for is a tip), but the lanes then mean nothing.
+
+### Invariants held by the tests
+
+`FuzzLayoutInvariants` (seeded, and run as a plain test over 300 derived
+histories on every `mise run test`) holds, on valid histories:
+
+- a lane keeps its column and its identity as long as it lives;
+- a lane that goes down on one row comes up on the next, in the same column
+  with the same identity, and none appears from nowhere;
+- the lane of a commit arrives (`Up`) if and only if an earlier row named it as
+  a parent;
+- every parent is linked exactly once: the `Join` cells of the row, plus the
+  commit's own `Down`, number the commit's parents;
+- no lane is left open after the root;
+- the width of a row is its node's column or its last open lane, the
+  horizontal strokes run from the node to the farthest `Join` and nowhere else,
+  and each takes the lane of the first `Join` it reaches (`checkGeometry`);
+- two pages give what one call gives.
+
+The golden tests draw each history in ASCII, two characters a column: a linear
+history, a branch that joins the main line, a merge of two parents, an octopus
+merge, a link that crosses a lane, a fork that takes a free column on the left,
+several roots, a new tip taking a freed column, shallow boundaries and the
+degenerate inputs (repeated parent, a commit its own parent, an empty hash).
+
+### Synthetic histories — `internal/gitgraph/synth`
+
+`synth.Generate(synth.Spec{Seed, Commits, Branches, MergeRate, OctopusRate})`
+builds a history in memory, newest first, with one root: the branches grow at
+the same time, a merge takes the head of one other branch (an octopus of three
+to `synth.MaxOctopusParents` heads for `OctopusRate` of the merges), and a
+merged branch carries on or starts again from the merge, one time in two. The
+width of the drawing is the number of branches. `synth.Standard(commits,
+branches)` is the corpus the benchmarks use (merge rate 0.12, octopus rate
+0.05, seed 1), over `synth.Sizes` (500, 5 000, 50 000 commits) and
+`synth.BranchCounts` (2, 10, 40).
+
+The output depends on the seed and on nothing else, the Go version included
+(the random source is PCG, whose sequence the standard library fixes):
+`TestTheCorpusDoesNotMove` pins the first hash and the merge counts of one
+corpus, so a change of generator cannot move every benchmark without a word.
+The package is test support: only `_test.go` files import it
+(`TestOnlyTestsImportTheGenerator`), and it reads no repository. A benchmark
+that needs a real repository (reading `git log`) belongs to the git test
+harness.
+
+### Benchmarks
+
+Nothing in the normal suite asserts a duration; `go test` and `mise run ci`
+never run a `Benchmark*`.
+
+```bash
+go test ./internal/gitgraph -run '^$' -bench . -benchmem -count=10
+go test ./internal/ui/datatable -run '^$' -bench BenchmarkGraph -benchmem -count=10
+```
+
+| Benchmark | Package | Measures |
+|---|---|---|
+| `BenchmarkLayout` | `gitgraph` | the layout of 500, 5 000 and 50 000 commits over 2, 10 and 40 branches |
+| `BenchmarkLayoutPaged` | `gitgraph` | 5 000 commits 500 at a time, each page on the state of the one before |
+| `BenchmarkGraphSetItems` | `datatable` | `SetItems` over a commit table with a graph column, 500 to 10 000 rows (it rebuilds every cell of every row) |
+| `BenchmarkGraphView` | `datatable` | one frame, 120x40, over a page of 500 commits |
+| `BenchmarkGraphMemory` | `datatable` | the heap held after 1 page and after 10 (`heap-MB`) |
+
+The graph cell of the `datatable` benchmarks is a stand-in drawn with box
+characters from `gitgraph.Row`, because the renderer is not written yet:
+re-measure when it lands. The results, the conditions and the comparison with
+the budget are in `docs/measurements/2026-12-05-git-graph-layout.md`.
