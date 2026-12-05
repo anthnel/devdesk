@@ -524,7 +524,10 @@ The environment is built from the process's, minus every `GIT_*` variable (`GIT_
 `ext::` is out), `GIT_PROXY_COMMAND=` (it beats `core.gitProxy`) and `GIT_SSH_COMMAND` (below). `Read`
 adds `GIT_OPTIONAL_LOCKS=0`; every profile but `Network` adds `GIT_NO_LAZY_FETCH=1` (git 2.44 and
 later: a partial clone does not fetch the missing object of a local command). The agents
-(`SSH_AUTH_SOCK`), the home variables, `PATH` and the proxy variables stay: they are the user's.
+(`SSH_AUTH_SOCK`), the home variables, `PATH` and the proxy variables stay: they are the user's. The
+identity of a commit comes from the configuration (`user.name`, `user.email`): `GIT_AUTHOR_*` and
+`GIT_COMMITTER_*` are not inherited, and a machine that has none configured gets git's own refusal
+(or its guess from the host name, which only some machines can make).
 
 The settings of the profile are `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_n` and `GIT_CONFIG_VALUE_n`, which
 git reads after every file, so they beat `.git/config`, a file it includes and the global file, and

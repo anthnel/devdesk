@@ -2,6 +2,7 @@ package gitexec
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
@@ -24,6 +25,9 @@ type row struct {
 	// dropEnv names variables the harness sets that the raw control must not carry.
 	dropEnv   []string
 	wantFires bool
+	// mayFail says the command is allowed to fail (a remote that does not exist): the
+	// others must succeed, or a silent sentinel could mean the executor refused to start.
+	mayFail bool
 }
 
 func at(r *gitrepo.Repo, p Profile, sub string, opts ...string) Spec {
@@ -43,17 +47,28 @@ func armed(t *testing.T, rw row) (*gitrepo.Repo, *gitrepo.Trap) {
 
 func (rw row) check(t *testing.T) {
 	t.Helper()
+	// Run does not inherit GIT_AUTHOR_* and GIT_COMMITTER_*, so a commit needs its identity
+	// from the configuration, as it does for a user; a machine that can guess one (a host
+	// with a domain) must not be the only one where the test passes.
+	useGlobalConfig(t, "[user]\n\tname = DevDesk Test\n\temail = devdesk-test@example.invalid\n")
 	// the control: the raw command fires the trap
 	cr, ctr := armed(t, rw)
 	cres := rw.spec(t, cr, ctr)
 	ctr.NoSentinel(t)
-	cr.TryWith(cr.EnvWithout(rw.dropEnv...), callerArgs(cres)...)
+	cr.TryWith(cr.EnvWithout(rw.dropEnv...), callerArgs(cres)...) // it may fail: the sentinel is no upload-pack
 	ctr.SentinelExists(t)
 
 	// the command under test
 	r, tr := armed(t, rw)
 	s := rw.spec(t, r, tr)
-	_, _ = Run(context.Background(), s) // a refusal of the command is not what is asked
+	res, err := Run(context.Background(), s)
+	if err != nil && !rw.mayFail {
+		t.Fatalf("Run failed, so a silent sentinel proves nothing: %v\n%s", err, res.Stderr)
+	}
+	var exit *ExitError
+	if err != nil && !errors.As(err, &exit) {
+		t.Fatalf("Run did not start the command: %v", err)
+	}
 	if rw.wantFires {
 		tr.SentinelExists(t)
 	} else {
@@ -156,15 +171,15 @@ func rows() []row {
 			}},
 
 		// Network
-		{name: "network/credential.helper/ls-remote", vector: gitrepo.CredentialHelper, profile: Network,
+		{name: "network/credential.helper/ls-remote", mayFail: true, vector: gitrepo.CredentialHelper, profile: Network,
 			spec: lsRemote(func(t *testing.T, _ *gitrepo.Trap) string { return unauthorizedServer(t) })},
-		{name: "network/core.askPass/ls-remote", vector: gitrepo.AskPass, profile: Network, dropEnv: []string{"GIT_ASKPASS", "SSH_ASKPASS"},
+		{name: "network/core.askPass/ls-remote", mayFail: true, vector: gitrepo.AskPass, profile: Network, dropEnv: []string{"GIT_ASKPASS", "SSH_ASKPASS"},
 			spec: lsRemote(func(t *testing.T, _ *gitrepo.Trap) string { return unauthorizedServer(t) })},
-		{name: "network/core.sshCommand/ls-remote", vector: gitrepo.SSHCommand, profile: Network,
+		{name: "network/core.sshCommand/ls-remote", mayFail: true, vector: gitrepo.SSHCommand, profile: Network,
 			spec: lsRemote(func(*testing.T, *gitrepo.Trap) string { return "ssh://trap.invalid/repo.git" })},
-		{name: "network/core.gitProxy/ls-remote", vector: gitrepo.GitProxy, profile: Network,
+		{name: "network/core.gitProxy/ls-remote", mayFail: true, vector: gitrepo.GitProxy, profile: Network,
 			spec: lsRemote(func(*testing.T, *gitrepo.Trap) string { return "git://127.0.0.1:1/repo.git" })},
-		{name: "network/protocol.ext/ls-remote", vector: gitrepo.ProtocolExt, profile: Network,
+		{name: "network/protocol.ext/ls-remote", mayFail: true, vector: gitrepo.ProtocolExt, profile: Network,
 			spec: lsRemote(func(_ *testing.T, tr *gitrepo.Trap) string { return "ext::" + tr.Script() + " %S" })},
 		{name: "network/uploadpack/ls-remote", vector: gitrepo.UploadPack, profile: Network,
 			spec: lsRemote(func(*testing.T, *gitrepo.Trap) string { return "trap-upload" })},
