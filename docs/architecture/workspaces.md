@@ -611,3 +611,39 @@ key read one computation, and `m.deps` is the router's detection of git (`shared
 answers, `J` is offered. The key returns `OpenGitGraphMsg{Repo}` and sets `pendingSelectPath` to the row's path, which `EntriesLoadedMsg` already resolves: when `esc`
 brings the user back the router enters `ws` again, the list is read again (the Git Status column shows the state the view left), and the cursor is on the repository, whatever
 order the listing came in. The `F` of `ws` and the git view's `F` share a key and, one day, an action; the minimum git of `F` stays `ws`'s own.
+
+## The rows already read, kept per directory (`listings.go`)
+
+A listing is what the view pays the most for: every repository of a directory is a `git.ReadStatus`, about sixteen git
+processes (`gitexec.Run` checks the repository and lists its configuration before each of the five questions, three
+processes each, plus the `Locate`). Measured with a fake git on `PATH` that takes 85 ms per process, the cost of one on
+native Windows: a root of 5 repositories is 80 processes and about 7 s. `navigateUp` used to read the parent again in full
+(`loadEntries`), so going into a repository and back up cost the same 7 s every time, while the table still showed the
+rows of the directory just left under the parent's breadcrumb.
+
+The view now keeps the rows it read, `Model.listings`, keyed by the absolute directory (`listingKey`: the root is the
+expanded workspaces directory, not `""`), for the life of the view. `navigateIn`, `navigateUp` and `jumpToPath` first keep
+the rows on screen (`rememberShown`, so what a sync or a scan changed since the read comes back), then `showCurrent` puts the
+kept rows of the destination on screen in the same `Update`, with no `Cmd` and the cursor restored (`showEntries`, shared with
+`EntriesLoadedMsg`), or reads it when it has none. Measured again with the same fake git: back up to the root and into the
+same repository again are 0 processes and no `Cmd`. `rememberShown` keeps only rows that are a read of the current
+directory: not those of another one while a load is in flight (`listingPath != currentPath`) and not the empty table of a
+view that has read nothing yet (`listingPath` is `""` then, like the root's), which is why a directory is kept only once a
+read of it landed.
+
+What reads again: `ctrl+r` (`forgetListings`: every directory, not only the one on screen), the return from a terminal
+opened in place (`TerminalExitMsg`, which may have changed anything under the root), a create, a rename and a delete (they
+read the directory they act in, and the new rows replace the kept ones), and a new view (the router builds one at a context
+switch). A sync does not empty them: `rememberGitStatus` copies the repository's re-read git fields onto its row in every
+kept listing, so a sync that ends while the user is elsewhere shows on the way back. Entering `ws` again from another view
+still reads the current directory (`Init`), as it did.
+
+Limits, accepted: a kept row is as fresh as its read, like the rows of the directory the user stays in (nothing in this view
+polls). A repository changed from outside DevDesk (a commit in another terminal, a folder deleted) shows its old state when
+the user comes back, until `ctrl+r`; an action on a folder deleted since fails with its error as before. Memory grows with
+the number of directories visited in the life of the view (a few hundred bytes a row).
+
+Tests: `listings_test.go` builds a root of real repositories with `gitrepo` and counts the reads through the seam
+`readRepoStatus` (`git.ReadStatus` in production): back up reads 0 repositories and shows the parent in the same `Update` with
+the cursor on the folder the user came from, a directory seen again reads nothing, `ctrl+r` and the return from a terminal
+forget, rows in flight are not kept under the wrong name, and a sync updates the kept row.

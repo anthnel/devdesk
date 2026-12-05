@@ -57,23 +57,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.Path != m.currentPath {
 			return m, nil
 		}
-		m.listingPath = msg.Path
-		m.setEntries(msg.Entries)
-		m.error = ""
-		m.refreshRows()
-		if m.pendingCursor >= 0 {
-			m.table.SetCursor(m.pendingCursor)
-			m.pendingCursor = -1
-		}
-		if m.pendingSelectPath != "" {
-			if idx, ok := m.indexOfPath(m.pendingSelectPath); ok {
-				m.table.SetCursor(idx)
-			}
-			m.pendingSelectPath = ""
-		}
-		// Anything an agent asked for before this view had read the directory
-		// waited for exactly this (§3.61) — see deferUntilLoaded.
-		if cmd := m.drainPendingRequests(); cmd != nil {
+		m.rememberListing(msg.Path, msg.Entries)
+		if cmd := m.showEntries(msg.Entries); cmd != nil {
 			return m, cmd
 		}
 
@@ -125,6 +110,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case TerminalExitMsg:
+		// The terminal may have changed anything under the root, not only here.
+		m.forgetListings()
 		return m, m.loadEntries()
 
 	case TerminalOpenedMsg:
@@ -288,6 +275,7 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "enter":
 		return m.guard(a.Enter, m.openScanDetails)
 	case "ctrl+r":
+		m.forgetListings()
 		return m, m.loadEntries()
 	case "g":
 		return m.startFuzzyFind()
@@ -376,6 +364,7 @@ func (m Model) navigateIn() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
+	m.rememberShown()
 	// Save cursor position before navigating down
 	m.cursorStack = append(m.cursorStack, m.table.Cursor())
 	// Push current path onto navigation stack
@@ -385,7 +374,7 @@ func (m Model) navigateIn() (tea.Model, tea.Cmd) {
 	m.currentPath = entry.Path
 	m.activeTabIndex = m.tabCount() - 1
 	m.pendingCursor = -1
-	return m, m.loadEntries()
+	return m.showCurrent()
 }
 
 // navigateUp goes to the parent directory
@@ -393,6 +382,7 @@ func (m Model) navigateUp() (tea.Model, tea.Cmd) {
 	if m.currentPath == "" {
 		return m, nil
 	}
+	m.rememberShown()
 
 	if len(m.navigationStack) > 0 {
 		// Pop from stack
@@ -412,7 +402,7 @@ func (m Model) navigateUp() (tea.Model, tea.Cmd) {
 	}
 
 	m.activeTabIndex = m.tabCount() - 1
-	return m, m.loadEntries()
+	return m.showCurrent()
 }
 
 // handleSelectionKeyMsg handles keyboard input in selection mode
@@ -481,6 +471,7 @@ func (m Model) startFuzzyFind() (tea.Model, tea.Cmd) {
 func (m Model) jumpToPath(target string) (tea.Model, tea.Cmd) {
 	root := m.getExpandedWorkspacesDir()
 	parent := filepath.Dir(target)
+	m.rememberShown()
 
 	if parent == root {
 		m.currentPath = ""
@@ -509,7 +500,7 @@ func (m Model) jumpToPath(target string) (tea.Model, tea.Cmd) {
 	m.pendingCursor = -1
 	m.pendingSelectPath = target
 	m.activeTabIndex = m.tabCount() - 1
-	return m, m.loadEntries()
+	return m.showCurrent()
 }
 
 // indexOfPath finds the row for an absolute path among the entries the
