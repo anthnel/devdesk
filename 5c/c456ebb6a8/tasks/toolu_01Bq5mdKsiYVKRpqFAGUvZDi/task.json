@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01Bq5mdKsiYVKRpqFAGUvZDi",
+  "agent_id": "af0893e229ca21d6b",
+  "subagent_type": "dev-team:reviewer",
+  "task_description": "Review PR 632 gitrepo harness",
+  "token_usage": {
+    "input_tokens": 34,
+    "cache_creation_tokens": 164366,
+    "cache_read_tokens": 2304718,
+    "output_tokens": 20538,
+    "api_call_count": 17
+  },
+  "started_at": "2026-12-05T10:08:29.377826921+01:00",
+  "completed_at": "2026-12-05T10:11:36.706826961+01:00"
+}
