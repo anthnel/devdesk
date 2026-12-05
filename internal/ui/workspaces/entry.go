@@ -28,6 +28,10 @@ func enrichEntry(entry *Entry, showHidden bool) {
 	entry.SubRepoSkipped = found.Skipped
 }
 
+// readRepoStatus is git.ReadStatus, a variable so a test can count how many
+// repositories a gesture reads (listings_test.go). Production never changes it.
+var readRepoStatus = git.ReadStatus
+
 // detectGitStatus populates git-related fields on the entry.
 //
 // The reading itself is git.ReadStatus: this file used to run the four commands
@@ -44,7 +48,7 @@ func detectGitStatus(entry *Entry) {
 	}
 	entry.IsGitRepo = true
 
-	status, err := git.ReadStatus(entry.Path)
+	status, err := readRepoStatus(entry.Path)
 	if err != nil {
 		return
 	}

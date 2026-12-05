@@ -75,6 +75,11 @@ type Model struct {
 	// Scan cache: keyed by absolute repo path
 	scanCache map[string]cache.WorkspaceScanEntry
 
+	// listings keeps the rows already read, by absolute directory, for the life
+	// of the view (listings.go): going back to a directory shows them at once
+	// instead of reading every repository in it again. nil until the first read.
+	listings map[string][]Entry
+
 	// pendingRequests holds what an agent asked for before this view had read
 	// the directory (§3.61). Building a view is not filling it, and a request
 	// served against an empty model would refuse with a sentence about the disk
@@ -167,7 +172,7 @@ type Entry struct {
 	// above are zero because there is nothing to count against. Negative on
 	// purpose: an Entry that was never asked reads as "no opinion".
 	GitNoUpstream bool
-	GitLastTags   []string // tags on the nearest tagged commit, highest first; nil if none
+	GitLastTags   []string // every tag on the nearest tagged commit; the column shows one; nil if none
 }
 
 // New creates a new instance of the workspaces model.

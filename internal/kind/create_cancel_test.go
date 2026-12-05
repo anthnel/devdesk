@@ -46,7 +46,7 @@ func TestACreationCutWhileTheToolRunsIsAnInterruption(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	elapsed, h, fake, err := createAgainstTheHelper(t, ctx, w, func() { time.AfterFunc(100*time.Millisecond, cancel) })
+	elapsed, h, fake, err := createAgainstTheHelper(t, ctx, w, func(h *helperCommand) { h.cancelWhenRunning(t, cancel) })
 
 	if !cluster.Interrupted(err) {
 		t.Fatalf("Create after a cancel during the tool = %v (%T), want an *cluster.InterruptedError", err, err)

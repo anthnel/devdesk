@@ -6,11 +6,13 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -253,6 +255,60 @@ func (h *helperCommand) command(ctx context.Context, _ string, _ ...string) *exe
 	h.cancelCode = reflect.ValueOf(cmd.Cancel).Pointer()
 	return cmd
 }
+
+// cancelWhenRunning makes h start the helper that writes a marker file before it sleeps, and cancels as soon as that
+// file exists: the cancel then reaches a tool that is really running, whatever the load of the machine, where a
+// fixed delay could fire before the process was even started. Call it before the call under test: the environment
+// of the child is read when that call starts, not when the command is built.
+func (h *helperCommand) cancelWhenRunning(t testing.TB, cancel context.CancelFunc) {
+	t.Helper()
+	marker := filepath.Join(t.TempDir(), "ran")
+	t.Setenv(helperMarkerEnv, marker)
+	h.run = "TestHelperProcessWritesAMarker"
+	stop := make(chan struct{})
+	t.Cleanup(func() { close(stop) })
+	go func() {
+		tick := time.NewTicker(2 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			if _, err := os.Stat(marker); err == nil {
+				cancel()
+				return
+			}
+			select {
+			case <-stop:
+				return
+			case <-tick.C:
+			}
+		}
+	}()
+}
+
+// expiringContext is a context whose deadline falls when the test says so: expire ends it with
+// context.DeadlineExceeded, with no clock involved, so a test that needs "the deadline fell while the backend
+// waited" no longer races a real duration against the speed of the machine.
+type expiringContext struct {
+	context.Context
+	done chan struct{}
+	once sync.Once
+}
+
+func newExpiringContext() *expiringContext {
+	return &expiringContext{Context: context.Background(), done: make(chan struct{})}
+}
+
+func (c *expiringContext) Done() <-chan struct{} { return c.done }
+
+func (c *expiringContext) Err() error {
+	select {
+	case <-c.done:
+		return context.DeadlineExceeded
+	default:
+		return nil
+	}
+}
+
+func (c *expiringContext) expire() { c.once.Do(func() { close(c.done) }) }
 
 // helperEnviron is the environment of the child: the test's own plus the variable that wakes
 // the helper. The runner is handed it as the whole environment of the child it starts.

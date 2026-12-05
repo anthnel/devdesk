@@ -35,7 +35,24 @@ While an item is running, the Scanned cell reads `scanning` and the Git Status c
 
 ## Last Tag
 
-The **Last Tag** column shows the nearest tag reachable from `HEAD`, lightweight or annotated, next to the Git Status column. A repository with no tag shows a dimmed placeholder, so an untagged repository doesn't look like a tagged one. Like other optional columns, it is the first to be dropped when the terminal is too narrow.
+The **Last Tag** column shows one tag of the nearest tagged commit reachable from `HEAD`, lightweight or annotated, next to the Git Status column. When that commit carries other tags, the cell ends with `(+)`: `2.4.2 (+)` for a commit tagged `2`, `2.4` and `2.4.2`.
+
+The tag shown is the most complete one: the one with the most numeric components (`1.2.3` before `1.2` before `1`). A leading `v` is not counted and is shown as written. Among tags with as many components, the highest version wins (`1.10` over `1.9`), and a pre-release such as `1.2.3-rc1` ranks below the final `1.2.3`; a tag that is not a version, such as `latest`, ranks after every version. A pre-release with more components still wins over a shorter final version, so `1.2.3-rc1` is shown over `1.2`. A tag too long for the column is shortened with `…`, never the `(+)`.
+
+The `/` filter looks at every tag of the commit, not only the one shown, so you can find a repository by a tag hidden behind `(+)`. A repository with no tag shows a dimmed placeholder, so an untagged repository doesn't look like a tagged one. Like other optional columns, it is the first to be dropped when the terminal is too narrow.
+
+## Going back up
+
+`ws` keeps the rows of every directory it has read while it stays open. Going
+back up with `←` or `esc`, or into a directory already seen, shows its rows at
+once, with the cursor on the folder you came from: no git command runs. Reading a
+directory is what costs (several git commands per repository, which is slow on
+Windows), so it happens when you first enter a directory, on `ctrl+r`, after a
+terminal opened in place, and after you create, rename or delete something there.
+
+The kept rows are as fresh as their last read. A change made outside DevDesk (a
+commit in another terminal) shows after `ctrl+r`, which reads every directory
+again. A sync (`F`) updates the rows it read, wherever you are.
 
 ## Fuzzy find (`g`)
 

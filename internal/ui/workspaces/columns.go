@@ -1,7 +1,6 @@
 package workspaces
 
 import (
-	"strings"
 	"unicode/utf8"
 
 	"charm.land/lipgloss/v2"
@@ -19,14 +18,12 @@ const (
 	// colGitMin is the title's width: the cell itself can be as short as a
 	// four-letter branch, and a spinner's "⠋ deleting" is ten as well.
 	colGitMin = 10
-	// colLastTagMin is the title's width. The column grows to the tags it
-	// shows, up to colLastTagMax: three version tags like "2.4.2, 2.4, 2" fit,
-	// and a longer list is truncated from the right, where the lowest — least
-	// specific — version sits.
-	colLastTagMin = 10
-	colLastTagMax = 24
-	// maxTagsShown caps the tags listed for one commit.
-	maxTagsShown      = 3
+	// colLastTagMin is the title's width. The column grows to the one tag it
+	// shows, and to the " (+)" after it, up to colLastTagMax. lastTagCell
+	// shortens a longer tag with an ellipsis so the mark is never the part
+	// that is cut.
+	colLastTagMin     = 10
+	colLastTagMax     = 24
 	colSensitiveFixed = 7
 	colCFixed         = 4
 	colHFixed         = 4
@@ -172,8 +169,9 @@ func workspaceColumns(withCI, withMisconfig bool) []datatable.Column[workspaceRo
 		{
 			Title: "Last Tag", Sizing: datatable.SizingContent, Optional: true,
 			MinWidth: colLastTagMin, MaxWidth: colLastTagMax,
-			Cell:  func(r workspaceRow) string { return lastTagsText(r.Entry.GitLastTags) },
-			Style: lastTagStyle,
+			Cell:   func(r workspaceRow) string { return lastTagCell(r.Entry.GitLastTags) },
+			Search: func(r workspaceRow) string { return lastTagSearch(r.Entry.GitLastTags) },
+			Style:  lastTagStyle,
 		},
 		{
 			Title: "Secrets", Sizing: datatable.SizingFixed, MinWidth: colSensitiveFixed,
@@ -249,12 +247,6 @@ func gitMarkersStyle(r workspaceRow) lipgloss.Style {
 		return theme.StatusWarningStyle
 	}
 	return lipgloss.NewStyle()
-}
-
-// lastTagsText lists the tags of the nearest tagged commit, at most
-// maxTagsShown of them, separated by ", ".
-func lastTagsText(tags []string) string {
-	return strings.Join(tags[:min(len(tags), maxTagsShown)], ", ")
 }
 
 // lastTagStyle dims the cell for the common case — a repository with no tag

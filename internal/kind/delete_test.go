@@ -664,11 +664,14 @@ func TestDeleteDoesNotFollowALinkThatAppearsWhileTheToolRuns(t *testing.T) {
 
 // deleteAgainstTheHelper runs Delete against a helper process that sleeps 30 s, with ctx, and
 // returns how long it took, the command exec.CommandContext built and the error.
-func deleteAgainstTheHelper(t *testing.T, ctx context.Context, w dedicatedWorld) (time.Duration, *helperCommand, error) {
+func deleteAgainstTheHelper(t *testing.T, ctx context.Context, w dedicatedWorld, cancel context.CancelFunc) (time.Duration, *helperCommand, error) {
 	t.Helper()
 	shape := useEngine(t, engine.Docker)
 	install(t, shape, nil, toolBinary) // G1: the tool the runner resolves is a fake one, though it is not started
 	h := &helperCommand{}
+	if cancel != nil {
+		h.cancelWhenRunning(t, cancel) // the cancel comes once the helper really runs
+	}
 	previous := commandContext
 	commandContext = h.command
 	t.Cleanup(func() { commandContext = previous })
@@ -684,9 +687,8 @@ func TestDeleteIsKilledWhenCancelledAndTouchesNothing(t *testing.T) {
 	w.residue(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	time.AfterFunc(100*time.Millisecond, cancel)
 
-	elapsed, h, err := deleteAgainstTheHelper(t, ctx, w)
+	elapsed, h, err := deleteAgainstTheHelper(t, ctx, w, cancel)
 
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("Delete after a cancel = %v, want an error that matches context.Canceled", err)
@@ -720,7 +722,7 @@ func TestDeleteWithADeadlineIsATimeoutAndTouchesNothing(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 
-	elapsed, _, err := deleteAgainstTheHelper(t, ctx, w)
+	elapsed, _, err := deleteAgainstTheHelper(t, ctx, w, nil)
 
 	_ = wantClass(t, err, cluster.ClassTimeout, cluster.OpDelete)
 	if !errors.Is(err, cluster.ErrTimeout) || !errors.Is(err, context.DeadlineExceeded) {
