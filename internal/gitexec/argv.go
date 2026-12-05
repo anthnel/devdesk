@@ -92,17 +92,26 @@ func checkOpt(r subRule, o string) (string, error) {
 	if refusedOpt(name) {
 		return "", fmt.Errorf("%q is refused: it runs a program, reaches a remote, signs or writes a file", name)
 	}
+	numeric := false
 	for _, n := range numericOpt {
 		if n.re.MatchString(o) {
-			name = n.token
+			name, numeric = n.token, true
 		}
 	}
-	values, ok := r.opts[name]
+	spec, ok := r.opts[name]
 	if !ok {
 		return "", fmt.Errorf("%q is not an option this command takes here", name)
 	}
-	if values != nil && !slices.Contains(values, strings.TrimPrefix(o, name+"=")) {
-		return "", fmt.Errorf("%q takes one of %s", name, strings.Join(values, ", "))
+	glued := strings.Contains(o, "=")
+	switch {
+	case numeric:
+		// a count is the whole option
+	case spec.kind == optFlag && glued:
+		return "", fmt.Errorf("%q takes no value", name)
+	case spec.kind == optValued && !glued:
+		return "", fmt.Errorf("%q takes a value, written %s=<value> in the same element", name, name)
+	case spec.values != nil && !slices.Contains(spec.values, strings.TrimPrefix(o, name+"=")):
+		return "", fmt.Errorf("%q takes one of %s", name, strings.Join(spec.values, ", "))
 	}
 	return name, nil
 }

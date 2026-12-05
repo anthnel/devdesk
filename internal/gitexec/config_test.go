@@ -218,7 +218,7 @@ func TestReadEmptiesEveryFilterDriver(t *testing.T) {
 func TestOnlyCommitMaySign(t *testing.T) {
 	for p := Read; p <= Commit; p++ {
 		cfg, _ := profileConfig(p, "/h", nil)
-		for _, k := range []string{"tag.gpgSign", "push.gpgSign"} {
+		for _, k := range []string{"tag.gpgSign", "tag.forceSignAnnotated", "push.gpgSign"} {
 			if got := lookup(cfg, k); !slices.Equal(got, []string{"false"}) {
 				t.Errorf("%s: %s = %q", p, k, got)
 			}

@@ -496,7 +496,14 @@ path a file name. `rev-parse` prints `--end-of-options` back unless `--verify` i
   (`rules`, `rules.go`): a subcommand is added by the story that needs it, with the profile it belongs
   to, which is when its vectors get looked at. Nothing there starts a configured tool (`difftool`,
   `mergetool`, `submodule foreach`, `bisect run`, `rebase --exec`, `credential`, `help`).
-- `Opts` are a **closed list per subcommand and profile**, spelled in full: each starts with `-`, carries
+- `Opts` are a **closed list per subcommand and profile**, spelled in full, each classified as a flag
+  (the bare name), an option that takes a value (**only the glued form**, `--grep=x`: git reads
+  `--grep x` as `--grep=x`, so a bare one would swallow the `--end-of-options` and read the first
+  revision as an option) or one whose value is optional and glued (`--abbrev`, `--porcelain`).
+  `TestNoOptionTakesTheNextElementAsItsValue` runs every form of every option with a hostile
+  revision (`--output=<file>`, `--format=tgz`, `--upload-pack=<program>`) and shows no file is written
+  and no program starts, and `TestGitReadsNoValueAfterAFlag` asks git itself that a flag leaves the
+  next element alone. Each starts with `-`, carries
   its value glued (`--format=%H`, `--create=name`) and is on the list of its subcommand, so an
   abbreviation git would resolve (`--upload-pac` is `--upload-pack`), a short form (`archive -o` writes a
   file, `-S` signs) and a bundle (`-zc`) are `ErrInvalidSpec`, as is any option a later git adds. A few
@@ -515,6 +522,9 @@ path a file name. `rev-parse` prints `--end-of-options` back unless `--verify` i
   `remote.<name>.uploadpack`, `receivepack` and `core.gitProxy` it reads, so a value from the command
   line cannot replace the one in `.git/config`, and because `submodule.<name>.ignore` of `.git/config`
   beats a `-c diff.ignoreSubmodules` while the option of the command beats it.
+- **For the callers (GG-8, GG-15, GX-5):** the executor imposes `--ignore-submodules=dirty` on `status`,
+  `diff`, `show`, `log` and `stash list`, so a caller does not pass `--ignore-submodules` (it is not on
+  the lists and is refused); the view then reads the commit a submodule points at and not its content.
 - A `fetch` names one remote that is not a group (`remotes.<group>`): `--all`, `--multiple` and a group
   fetch each member in a child process that does not get `--upload-pack`, so they are refused
   (`checkNetwork`).
@@ -556,7 +566,7 @@ arms a submodule's `core.fsmonitor` and shows a status of the superproject does 
 | Default timeout | 30 s | 1 min | 5 min | none (the context) |
 | Index lock | not taken (`GIT_OPTIONAL_LOCKS=0`) | taken | taken | taken |
 | Hooks | `core.hooksPath` is an empty directory the executor made (never the null device, which is `NUL` on Windows) | same | same | **the repository's run** |
-| Every profile | `core.fsmonitor=false`, `core.alternateRefsCommand=` (empty), `log.showSignature=false`, `merge.verifySignatures=false`, `gc.auto=0`, `maintenance.auto=false`, `tag.gpgSign=false`, `push.gpgSign=false`, the submodule recursion off (`submodule.recurse`, `fetch.recurseSubmodules`, `push.recurseSubmodules`, `diff.submodule=short`, `status.submoduleSummary=false`), `credential.helper=` (empty: clears the helpers of every file, the repository's URL-scoped ones too) |||
+| Every profile | `core.fsmonitor=false`, `core.alternateRefsCommand=` (empty), `log.showSignature=false`, `merge.verifySignatures=false`, `gc.auto=0`, `maintenance.auto=false`, `tag.gpgSign=false`, `tag.forceSignAnnotated=false`, `push.gpgSign=false`, the submodule recursion off (`submodule.recurse`, `fetch.recurseSubmodules`, `push.recurseSubmodules`, `diff.submodule=short`, `status.submoduleSummary=false`), `credential.helper=` (empty: clears the helpers of every file, the repository's URL-scoped ones too) |||
 | Signing | `commit.gpgSign=false` and `gpg.program`, `gpg.openpgp.program`, `gpg.x509.program`, `gpg.ssh.program` set to `false` (a program that fails: `%G?`, `%(signature)` and `--show-signature`-like reads say "no signature" instead of running the repository's program; `--show-signature` is refused) | same | same | **untouched** (`commit.gpgSign` and the programs are the user's) |
 | Filter drivers | every driver the configuration defines, in any file, has `clean`, `smudge` and `process` emptied and `required=false` (git-lfs's too: a read shows what git sees without it) | untouched | untouched | untouched |
 | Credentials | none | none | the helpers of the **system and global** files are put back after the empty value, in order, URL-scoped ones included | none |

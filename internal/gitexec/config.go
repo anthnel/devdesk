@@ -70,7 +70,7 @@ func profileConfig(p Profile, hooksDir string, entries []configEntry) (cfg []kv,
 	// others never sign (a merge commit or an annotated tag would start gpg.program of the
 	// repository), and no program of a signature format runs at all, so a format that
 	// reads a signature (%G?, %(signature)) says there is none instead of running it.
-	cfg = append(cfg, kv{"tag.gpgSign", "false"}, kv{"push.gpgSign", "false"})
+	cfg = append(cfg, kv{"tag.gpgSign", "false"}, kv{"tag.forceSignAnnotated", "false"}, kv{"push.gpgSign", "false"})
 	if p != Commit {
 		cfg = append(cfg,
 			kv{"commit.gpgSign", "false"},

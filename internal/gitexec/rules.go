@@ -14,30 +14,67 @@ import (
 // options with each release: a deny list of names misses all three, an exact list of
 // the options a story needs misses none.
 type subRule struct {
-	opts map[string][]string // option name -> allowed values, nil when any or none
+	opts map[string]optSpec
 	// minRevs and maxRevs bound len(Revs); maxRevs < 0 is unbounded.
 	minRevs, maxRevs int
 	// needOne lists option names of which at least one must be given.
 	needOne []string
 }
 
-// o builds the option table of a rule. "--name" takes no value or any; "--name=a|b"
-// takes exactly "--name=a" or "--name=b". The numeric forms of a count are spelled
-// "-<n>", "-n<n>" and "-U<n>".
-func o(items ...string) map[string][]string {
-	m := make(map[string][]string, len(items))
+// optKind says how an option takes its value. It is what keeps a value from being the
+// next element of the argument list: git reads `--grep <x>` as `--grep=<x>`, so a bare
+// option that takes a value would swallow the `--end-of-options` the executor puts after
+// the options, and the first revision would be read as an option.
+type optKind int
+
+const (
+	optFlag     optKind = iota // takes nothing: only the bare name
+	optValued                  // takes a value: only the glued form, --name=value
+	optOptional                // takes a value only glued: the bare name or --name=value
+)
+
+type optSpec struct {
+	kind   optKind
+	values []string // for optValued: the allowed values, nil when any
+}
+
+// valuedNames take a value, whatever the subcommand: `--name=value` and nothing else.
+// optionalNames take one only when it is glued, and never read the next element. A name in
+// neither is a flag. Spell a name here when in doubt: a flag that takes a value is the
+// mistake that matters (TestNoOptionTakesTheNextElementAsItsValue proves each with git).
+var valuedNames = set("--max-count", "--skip", "--since", "--until", "--min-parents", "--max-parents",
+	"--format", "--date", "--author", "--grep", "--unified", "--sort", "--merged", "--no-merged",
+	"--contains", "--no-contains", "--points-at", "--prefix", "--match", "--exclude", "--candidates",
+	"--default", "--source", "--create", "--set-upstream-to", "--message", "--file", "--type")
+
+var optionalNames = set("--abbrev", "--porcelain", "--short", "--decorate", "--find-renames", "--batch",
+	"--batch-check", "--abbrev-ref", "--pretty", "--stat", "--track", "--branches", "--remotes", "--tags",
+	"--no-walk", "--ignored", "--hash")
+
+// o builds the option table of a rule. A bare "--name" is classified by valuedNames and
+// optionalNames; "--name=" is a value of any kind, "--name=a|b" one of a list. The numeric
+// forms of a count are spelled "-<n>", "-n<n>" and "-U<n>".
+func o(items ...string) map[string]optSpec {
+	m := make(map[string]optSpec, len(items))
 	for _, it := range items {
-		name, vals, ok := strings.Cut(it, "=")
-		if ok {
-			m[name] = strings.Split(vals, "|")
-		} else {
-			m[name] = nil
+		name, vals, hasEq := strings.Cut(it, "=")
+		switch {
+		case hasEq && vals == "":
+			m[name] = optSpec{kind: optValued}
+		case hasEq:
+			m[name] = optSpec{kind: optValued, values: strings.Split(vals, "|")}
+		case valuedNames[name]:
+			m[name] = optSpec{kind: optValued}
+		case optionalNames[name]:
+			m[name] = optSpec{kind: optOptional}
+		default:
+			m[name] = optSpec{kind: optFlag}
 		}
 	}
 	return m
 }
 
-func rule(opts map[string][]string) subRule { return subRule{opts: opts, maxRevs: -1} }
+func rule(opts map[string]optSpec) subRule { return subRule{opts: opts, maxRevs: -1} }
 
 func (r subRule) revs(min, max int) subRule    { r.minRevs, r.maxRevs = min, max; return r }
 func (r subRule) need(names ...string) subRule { r.needOne = names; return r }
@@ -48,7 +85,7 @@ var diffOpts = []string{"-p", "--patch", "--no-patch", "-s", "--stat", "--numsta
 	"--name-only", "--name-status", "--raw", "-z", "--no-color", "--binary", "--full-index",
 	"--no-renames", "-M", "--find-renames", "-U<n>", "--unified", "--abbrev", "--no-abbrev"}
 
-func with(base []string, more ...string) map[string][]string {
+func with(base []string, more ...string) map[string]optSpec {
 	return o(append(append([]string(nil), base...), more...)...)
 }
 
@@ -70,7 +107,7 @@ var rules = map[Profile]map[string]subRule{
 			"--author", "--grep", "--full-history", "--no-notes")),
 		"show": rule(with(diffOpts, "--format", "--pretty", "--abbrev-commit", "--no-notes", "--first-parent", "-m")),
 		"diff": rule(with(diffOpts, "--cached", "--staged", "--exit-code", "--quiet")),
-		"for-each-ref": rule(o("--format", "--sort", "--count", "--merged", "--no-merged", "--contains",
+		"for-each-ref": rule(o("--format", "--sort", "--count=", "--merged", "--no-merged", "--contains",
 			"--no-contains", "--points-at", "--ignore-case")),
 		"status": rule(o("--porcelain", "-z", "--branch", "-b", "--short", "-s", "--untracked-files=no|normal|all",
 			"--ignored", "--no-renames", "--renames", "--show-stash", "--ahead-behind", "--no-ahead-behind")),

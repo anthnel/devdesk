@@ -260,6 +260,14 @@ func rows() []row {
 				return s
 			}},
 
+		{name: "write-local/gpg.program/tag --message with tag.forceSignAnnotated", vector: gitrepo.GPGProgram, profile: WriteLocal,
+			setup: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) { r.SetConfig("tag.forceSignAnnotated", "true") },
+			spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
+				s := at(r, WriteLocal, "tag", "--message=signed by the config")
+				s.Revs = []string{"trap-tag"}
+				return s
+			}},
+
 		// Network
 		{name: "network/credential.helper/ls-remote", mayFail: true, vector: gitrepo.CredentialHelper, profile: Network,
 			spec: lsRemote(func(t *testing.T, _ *gitrepo.Trap) string { return unauthorizedServer(t) })},
