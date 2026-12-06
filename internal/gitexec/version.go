@@ -114,21 +114,38 @@ func (s Spec) judge(have gitversion.Version) error {
 }
 
 const (
-	// probeTimeout bounds `git --version`, inside the timeout of Run.
-	probeTimeout = 10 * time.Second
 	// maxVersionOutput is more than any build of git says about itself.
 	maxVersionOutput = 4 << 10
 )
 
+// probeTimeout bounds `git --version`, whatever the callers waiting for it. A variable only so a
+// test can shorten it.
+var probeTimeout = 10 * time.Second
+
+// probeFlight is a `git --version` that is running. Every caller that finds the answer missing for
+// the binary it is about to ask joins the flight of that binary instead of starting a process.
+type probeFlight struct {
+	done chan struct{} // closed once have and err are set
+	have gitversion.Version
+	err  error
+	// waiters is the number of callers on this flight, the one that started it included, under
+	// versions' lock. Only the tests read it, to know every caller has joined.
+	waiters int
+}
+
 // versions remembers what `git --version` said, per binary: the path git resolves to, its size
 // and its date, so a git replaced on the disk is asked again. Only a version that was read is
-// kept, never a failure. The map is small (a process uses one git, a test a few).
+// kept, never a failure. The map is small (a process uses one git, a test a few). flying holds
+// the probes under way, one per binary: the first opening of the git view asks for the floor from
+// several reads at once, and they share one process.
 var versions = struct {
 	sync.Mutex
-	m map[string]gitversion.Version
-}{m: map[string]gitversion.Version{}}
+	m      map[string]gitversion.Version
+	flying map[string]*probeFlight
+}{m: map[string]gitversion.Version{}, flying: map[string]*probeFlight{}}
 
-// forgetVersions empties the memory of the probe: the seam of the tests.
+// forgetVersions empties the memory of the probe: the seam of the tests. A probe under way is not
+// stopped; a test waits for it first (settleProbes).
 func forgetVersions() {
 	versions.Lock()
 	defer versions.Unlock()
@@ -139,32 +156,83 @@ func forgetVersions() {
 // every other command (so the one place that names the program stays the one place), in a
 // directory of no repository and with the environment of a read, and reads the answer with
 // gitversion.Parse, which refuses what it cannot read with certainty.
+//
+// Callers that ask while the answer is not known yet share ONE process per binary. That process
+// runs under a context of its own, detached from every caller and bounded by probeTimeout, so no
+// caller's cancellation can stop it or fail the others; each caller waits on its own context and,
+// when that ends, returns its error and leaves the probe and what it caches alone. A failure is
+// handed to every caller waiting on that probe and is not kept: the next caller asks again.
 func probeVersion(ctx context.Context) (gitversion.Version, error) {
-	runCtx, cancel := context.WithTimeout(ctx, probeTimeout)
-	defer cancel()
+	runCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), probeTimeout)
 	cmd := gitCommand(runCtx, "--version")
 	key := binaryKey(cmd)
 	versions.Lock()
-	known, ok := versions.m[key]
-	versions.Unlock()
-	if ok {
+	if known, ok := versions.m[key]; ok {
+		versions.Unlock()
+		cancel()
 		return known, nil
 	}
-	env := environment(os.Environ(), Read, nil, "")
-	out, _, _, err := executeCmd(runCtx, cancel, cmd, os.TempDir(), env, nil, maxVersionOutput)
-	if err != nil {
-		if ctx.Err() != nil {
+	if err := ctx.Err(); err != nil {
+		versions.Unlock()
+		cancel()
+		return gitversion.Version{}, err
+	}
+	f, joined := versions.flying[key]
+	if !joined {
+		f = &probeFlight{done: make(chan struct{})}
+		versions.flying[key] = f
+	}
+	f.waiters++
+	versions.Unlock()
+	if joined {
+		cancel()
+	} else {
+		go runProbe(key, f, runCtx, cancel, cmd, environment(os.Environ(), Read, nil, ""))
+	}
+	select {
+	case <-f.done:
+		if f.err != nil && ctx.Err() != nil {
 			return gitversion.Version{}, ctx.Err()
 		}
+		return f.have, f.err
+	case <-ctx.Done():
+		return gitversion.Version{}, ctx.Err()
+	}
+}
+
+// probeRead is readVersion, a seam of the tests (a test makes the probe panic or hold it).
+var probeRead = readVersion
+
+// runProbe starts the process of a flight, keeps a version that was read and ends the flight. The
+// flight always ends, even when the probe panics: the waiters are answered with the refusal of an
+// unreadable version, as for any probe that fails, and the binary survives.
+func runProbe(key string, f *probeFlight, runCtx context.Context, cancel context.CancelFunc, cmd *exec.Cmd, env []string) {
+	defer cancel()
+	defer func() {
+		if recover() != nil {
+			f.have, f.err = gitversion.Version{}, ErrGitVersionUnreadable
+		}
+		versions.Lock()
+		if f.err == nil {
+			versions.m[key] = f.have
+		}
+		delete(versions.flying, key)
+		versions.Unlock()
+		close(f.done)
+	}()
+	f.have, f.err = probeRead(runCtx, cancel, cmd, env)
+}
+
+// readVersion runs `git --version` and parses what it said.
+func readVersion(runCtx context.Context, cancel context.CancelFunc, cmd *exec.Cmd, env []string) (gitversion.Version, error) {
+	out, _, _, err := executeCmd(runCtx, cancel, cmd, os.TempDir(), env, nil, maxVersionOutput)
+	if err != nil {
 		return gitversion.Version{}, ErrGitVersionUnreadable
 	}
 	have, perr := gitversion.Parse(out)
 	if perr != nil {
 		return gitversion.Version{}, ErrGitVersionUnreadable
 	}
-	versions.Lock()
-	versions.m[key] = have
-	versions.Unlock()
 	return have, nil
 }
 

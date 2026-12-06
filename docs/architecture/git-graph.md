@@ -780,7 +780,16 @@ the repository would run under, as much as a write.
   `gitversion.Parse`. The answer is kept per binary (the resolved path, its size and its date, so a git replaced on
   the disk is asked again); only a version that was read is kept, never a failure. `gitexec.Version(ctx)` is the
   same answer for a caller that wants it (the availability of the view, `gitread.LazyFetchRisk`): a read-only view of
-  what the executor judges on.
+  what the executor judges on. Callers that ask while the answer is not known yet share ONE process per binary (a
+  flight, `probeFlight`): the first opening of the view asks for the floor from several parallel reads at once, and
+  they used to start one `git --version` each. The shared process runs under a context of its own, detached from
+  every caller and bounded by `probeTimeout`, so no caller's cancellation stops it or fails the others; each caller
+  waits on its own context and, when it ends, returns its own error and leaves the probe and the cached answer
+  alone, and a caller already over starts nothing. A failure is handed to every caller waiting on that probe and is
+  not kept: the next caller starts a new one. A probe that panics ends its flight the same way (the waiters get
+  `ErrGitVersionUnreadable`, the binary survives; the seam `probeRead` makes a test do it). Tests: `version_flight_test.go` (`gatedGit` holds the probe with the
+  helper process until the callers are on it, `probeWaiters` counts them; `settleProbes` keeps a probe from
+  outliving its test and writing the cache the next one reads).
 - **Below the minimum: `ErrGitTooOld{Have}`.** Fixed text (`gitexec: git 2.30.2 is too old: git 2.32 or
   later is needed`), nothing started. It is the same for the four profiles.
 - **A version that cannot be read: `ErrGitVersionUnreadable`, for every profile (fail closed).** `git` that
