@@ -82,6 +82,7 @@ func recordGit(t *testing.T, as func(ctx context.Context, args ...string) *exec.
 	}
 	forgetVersions()
 	t.Cleanup(func() {
+		settleProbes(t) // a probe still running would write the cache the next test reads
 		gitCommand = old
 		forgetVersions()
 	})

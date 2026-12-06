@@ -21,6 +21,7 @@ const (
 	helperPIDEnv  = "GITEXEC_HELPER_PID_FILE" // where the child writes the pid of its own child
 	helperTTYEnv  = "GITEXEC_HELPER_TTY"      // "write": write on the terminal if it can be opened
 	helperOutEnv  = "GITEXEC_HELPER_OUT"      // what modePrint writes on its standard output
+	helperGateEnv = "GITEXEC_HELPER_GATE"     // the file modePrintGated waits for
 )
 
 const (
@@ -30,6 +31,7 @@ const (
 	modeLeavesPipe      = "leaves-pipe"       // starts a grandchild that keeps the output open, then exits 0
 	modeOpenTerminal    = "open-terminal"     // tries to open the controlling terminal and says what happened
 	modePrint           = "print"             // writes helperOutEnv and exits 0: what `git --version` would say
+	modePrintGated      = "print-gated"       // as modePrint, once the file helperGateEnv exists
 	modeSleepIgnoreTerm = "sleep-ignore-term" // the grandchild of modeIgnoreTerm
 	// the two supervisors of the terminal test: the test binary, started with a controlling
 	// terminal, that runs the open-terminal child through execute (confined) or directly (control)
@@ -80,8 +82,21 @@ func TestGitexecHelper(t *testing.T) {
 		openTerminal()
 	case modePrint:
 		_, _ = os.Stdout.WriteString(os.Getenv(helperOutEnv))
+	case modePrintGated:
+		waitForGate(os.Getenv(helperGateEnv))
+		_, _ = os.Stdout.WriteString(os.Getenv(helperOutEnv))
 	case modeSuperviseConfined, modeSuperviseControl:
 		supervise(t, mode)
+	}
+}
+
+// waitForGate returns once the file exists, or after a bound so a test that forgot to open the gate
+// does not leave the child behind.
+func waitForGate(path string) {
+	for end := time.Now().Add(30 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		if _, err := os.Stat(path); err == nil {
+			return
+		}
 	}
 }
 
