@@ -148,6 +148,7 @@ func TestTheSentencesTheStoriesFix(t *testing.T) {
 		{ReasonRepositoryChanged.Text, "Repository changed since it was displayed — refreshed, try again"},
 		{LockHeld("index.lock").Text, "Another git process is running in this repository (index.lock)"},
 		{LFSNotInstalled(gitread.LFSUse{Files: 3, Complete: true}).Text, "Git LFS is not installed: 3 file(s) would not be restored correctly"},
+		{LFSNotInstalled(gitread.LFSUse{Files: 3}).Text, "Git LFS is not installed: some files would not be restored correctly"},
 		{ReasonLFSMayDownload.Text, "This action may download LFS files from the network"},
 		{ReasonSubmodulesNotUpdated.Text, "Submodules are not updated by DevDesk"},
 		{LockHeld("refs/heads/x.lock").Text, "Another git process is running in this repository (refs/heads/x.lock)"},

@@ -322,10 +322,14 @@ sentences:
   (a `filter=lfs` attribute on tracked paths) and your configuration declares the `lfs` filter, but no `git-lfs`
   program is on the `PATH`. A switch, `F` or a staging would write pointer files or fail half way, so nothing is run
   and the working tree is untouched. Install Git LFS, or remove its filter from your configuration, and try again.
-  `3+` means the repository holds more than 250 000 tracked paths and only that many were examined. A repository
-  that has the attribute and no declared filter is handled by git like any other. When `git-lfs` is installed the
-  action runs and says `This action may download LFS files from the network`; the download is bounded by the
-  command's own limit (one minute for a local change).
+  When the repository holds more than 250 000 tracked paths only that many are examined, the count is not known, and
+  the sentence says `some files` instead of a number. A repository that has the attribute and no declared filter is
+  handled by git like any other. When `git-lfs` is installed the action runs and its footer starts with
+  `This action may download LFS files from the network`; the download is bounded by the command's own limit (one
+  minute for a local change). When both this and the submodule sentence apply, only the first is said.
+  Two limits: a switch to a branch that **adds** LFS paths is judged on the paths the repository has now, not on the
+  ones it is about to check out; and DevDesk looks for `git-lfs` once, when it starts (and again when the location of a
+  tool in the configuration changes), so **restart DevDesk after installing Git LFS**.
 - Stopping a change: `esc` in the view. `:jobs` lists it as a run of type `git-write` and cannot stop it. After `esc`
   (or after the view was left) `:jobs` reads the run `stopping`, then `cancelled`, even when the change was made before
   the cancellation reached it: the footer of the view then says `Done before the cancellation arrived`.

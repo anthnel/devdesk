@@ -110,10 +110,18 @@ func recheck(ctx context.Context, r reader, repo string, basis Basis, refs []str
 	}
 	gate := gitgraph.GateFiles(op, facts)
 	if gate.Refused {
-		return refuse(gate.Refusal, 0, nil)
+		var cause error
+		if gate.Refusal.Code == gitgraph.CodeCheckFailed {
+			cause = errToolsUnanswered // the sentence says "check logs": the log says what
+		}
+		return refuse(gate.Refusal, 0, cause)
 	}
 	return verdict{notices: gate.Notices}
 }
+
+// errToolsUnanswered is why a write on files LFS would convert was refused with the check-failed sentence:
+// the router's detection of the tools had not answered, so whether git-lfs is there is not known.
+var errToolsUnanswered = errors.New("git-lfs detection has not answered")
 
 // filesFacts reads what the gate of the files decides on, and only what the action needs: how the
 // repository uses Git LFS for an action that converts files, the user's recursion setting for an
@@ -128,8 +136,15 @@ func filesFacts(ctx context.Context, r reader, repo string, op keymap.GitAction,
 		}
 	}
 	if gitgraph.RecursesSubmodules(op) && r.recursion != nil {
+		// the setting only gives a notice: a read that fails is no reason to refuse the write (the
+		// repository itself is read, and refused, by everything else the check does), but a cancellation
+		// is the check's own
 		if f.Recursion, err = r.recursion(ctx, repo); err != nil {
-			return f, err
+			if ctx.Err() != nil || errors.Is(err, context.Canceled) {
+				return f, err
+			}
+			log.Printf("WARN [ui/gitgraph] %s: the submodule recursion setting could not be read: %s", op, gitgraph.Drawable(logText(err)))
+			f.Recursion = false
 		}
 	}
 	return f, nil

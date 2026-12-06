@@ -116,12 +116,12 @@ func GateFiles(a keymap.GitAction, f FilesFacts) FilesGate {
 }
 
 // LFSNotInstalled is the refusal of a write on files Git LFS would convert, with no `git-lfs` on
-// the machine: "Git LFS is not installed: 3 file(s) would not be restored correctly". The count is a
-// lower bound when not every path was examined, said as "3+".
+// the machine: "Git LFS is not installed: 3 file(s) would not be restored correctly". When not every
+// path was examined the count is not known, and the sentence says "some files" instead of a number
+// that would be wrong.
 func LFSNotInstalled(u gitread.LFSUse) Refusal {
-	n := strconv.Itoa(u.Files)
 	if !u.Complete {
-		n += "+"
+		return build(CodeLFSNotInstalled, "some files")
 	}
-	return build(CodeLFSNotInstalled, n)
+	return build(CodeLFSNotInstalled, strconv.Itoa(u.Files)+" file(s)")
 }

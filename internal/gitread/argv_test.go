@@ -86,7 +86,7 @@ func TestEveryReadUsesAStableFormat(t *testing.T) {
 		case "symbolic-ref", "rev-parse", "config":
 		case "ls-files":
 			// the tracked paths, NUL-separated and in full, for the attributes of LFSInUse
-			for _, want := range []string{"-z", "--cached", "--full-name"} {
+			for _, want := range []string{"-z", "--cached", "--full-name", "--deduplicate"} {
 				if !slices.Contains(s.Opts, want) {
 					t.Errorf("ls-files lacks %s: %v", want, s.Opts)
 				}

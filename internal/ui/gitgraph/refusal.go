@@ -234,7 +234,7 @@ var registry = []Entry{
 	{Code: CodeCheckFailed, Level: components.LevelError, Scope: ScopeRepository,
 		Format: "Could not check the repository before changing it — check logs"},
 	{Code: CodeLFSNotInstalled, Level: components.LevelWarning, Scope: ScopeRepository,
-		Format: "Git LFS is not installed: %s file(s) would not be restored correctly", samples: []string{"3"}},
+		Format: "Git LFS is not installed: %s would not be restored correctly", samples: []string{"3 file(s)"}},
 	{Code: CodeLFSMayDownload, Level: components.LevelInfo, Scope: ScopeRepository,
 		Format: "This action may download LFS files from the network"},
 	{Code: CodeSubmodulesNotUpdated, Level: components.LevelInfo, Scope: ScopeRepository,

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/anthnel/devdesk/internal/gitread"
 	"github.com/anthnel/devdesk/internal/gitversion"
 	"github.com/anthnel/devdesk/internal/ui/gitgraph"
 	"github.com/anthnel/devdesk/internal/ui/keymap"
@@ -53,6 +54,11 @@ func TestTheGitViewPageQuotesTheSentencesTheViewSays(t *testing.T) {
 		gitgraph.ReasonRepositoryChanged.Text,
 		gitgraph.LockHeld("index.lock").Text,
 		gitgraph.ReasonOperationRunning.Text,
+		gitgraph.ReasonLFSMayDownload.Text,
+		gitgraph.ReasonSubmodulesNotUpdated.Text,
+		gitgraph.LFSNotInstalled(gitread.LFSUse{Files: 3, Complete: true}).Text,
+		"restart DevDesk after installing Git LFS",
+		"switch to a branch that **adds** LFS paths",
 	} {
 		if !strings.Contains(page, sentence) {
 			t.Errorf("the page does not quote %q", sentence)

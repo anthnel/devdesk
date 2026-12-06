@@ -51,8 +51,8 @@ func (u LFSUse) InUse() bool { return u.Files > 0 }
 // as the worst case). Without a program git treats the path as any other.
 func (u LFSUse) Active() bool { return u.Filter && (u.Files > 0 || !u.Complete) }
 
-// LFSInUse reads how the repository at repo uses Git LFS: the tracked paths (`ls-files`) go to
-// `check-attr -a -z --stdin`, and each path whose `filter` is `lfs` is counted. A path is a tracked
+// LFSInUse reads how the repository at repo uses Git LFS: the tracked paths (`ls-files`, each
+// path once even when an unmerged one holds three index entries) go to `check-attr -a -z --stdin`, and each path whose `filter` is `lfs` is counted. A path is a tracked
 // path of the index whatever the work tree holds; the attributes are the ones git would use for a
 // stage (the work tree's, then the index's). Two commands of the Read profile run, a third when the
 // first two found a use, and the first two are bounded (MaxLFSPaths, the caps on their output): a
@@ -69,7 +69,7 @@ func LFSInUse(ctx context.Context, repo string) (LFSUse, error) {
 func doLFSInUse(ctx context.Context, repo string) (LFSUse, error) {
 	listed, err := run(ctx, gitexec.Spec{
 		Repo: repo, Profile: gitexec.Read, Sub: "ls-files",
-		Opts: []string{"-z", "--cached", "--full-name"}, MaxOut: maxLFSListOutput,
+		Opts: []string{"-z", "--cached", "--full-name", "--deduplicate"}, MaxOut: maxLFSListOutput,
 	})
 	cut := errors.Is(err, gitexec.ErrOutputTooLarge)
 	if err != nil && !cut {

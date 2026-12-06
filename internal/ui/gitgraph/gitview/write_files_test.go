@@ -1,12 +1,16 @@
 package gitview
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/anthnel/devdesk/internal/gitexec"
 	"github.com/anthnel/devdesk/internal/gitread"
@@ -117,7 +121,7 @@ func TestAWriteOnLFSFilesRunsAndSaysItMayDownload(t *testing.T) {
 	if res.Outcome != OutcomeDone {
 		t.Fatalf("outcome = %v (%q), refusal %+v", res.Outcome, res.Detail, res.Refusal)
 	}
-	if want := "Staged the file — " + sentenceDownload; g.footer != want || g.level != components.LevelInfo {
+	if want := sentenceDownload + " — Staged the file"; g.footer != want || g.level != components.LevelInfo {
 		t.Errorf("footer = %q at %v, want %q", g.footer, g.level, want)
 	}
 	if got := stagedPaths(r); got != "plain.txt" {
@@ -286,7 +290,7 @@ func TestASwitchWithRecursionOnLeavesTheSubmoduleAlone(t *testing.T) {
 	if got := sub.Head(); got != newer {
 		t.Errorf("the submodule moved to %s, want it left at %s", got, newer)
 	}
-	if want := "Switched — " + sentenceSubmodules; g.footer != want || g.level != components.LevelInfo {
+	if want := sentenceSubmodules + " — Switched"; g.footer != want || g.level != components.LevelInfo {
 		t.Errorf("footer = %q at %v, want %q", g.footer, g.level, want)
 	}
 }
@@ -316,11 +320,88 @@ func TestNoticesAreSaidOnlyIfTheRegistrysOwn(t *testing.T) {
 		"none":      {nil, "Done"},
 		"unknown":   {[]gitgraph.Refusal{{Code: "nope", Level: components.LevelInfo, Text: "hostile"}}, "Done"},
 		"wrong lvl": {[]gitgraph.Refusal{{Code: gitgraph.CodeLFSMayDownload, Level: components.LevelError, Text: "x"}}, "Done"},
-		"own text":  {[]gitgraph.Refusal{{Code: gitgraph.CodeLFSMayDownload, Level: components.LevelInfo, Text: "\x1b[31mhostile"}}, "Done — " + sentenceDownload},
-		"two":       {[]gitgraph.Refusal{gitgraph.ReasonLFSMayDownload, gitgraph.ReasonSubmodulesNotUpdated}, "Done — " + sentenceDownload + " — " + sentenceSubmodules},
+		"own text":  {[]gitgraph.Refusal{{Code: gitgraph.CodeLFSMayDownload, Level: components.LevelInfo, Text: "\x1b[31mhostile"}}, sentenceDownload + " — Done"},
+		"two":       {[]gitgraph.Refusal{gitgraph.ReasonLFSMayDownload, gitgraph.ReasonSubmodulesNotUpdated}, sentenceDownload + " — Done"},
+		"second":    {[]gitgraph.Refusal{{Code: "nope", Level: components.LevelInfo}, gitgraph.ReasonSubmodulesNotUpdated}, sentenceSubmodules + " — Done"},
 	} {
 		if got := withNotices("Done", tc.notices); got != tc.want {
 			t.Errorf("%s: %q, want %q", name, got, tc.want)
 		}
+	}
+}
+
+// The footer is cut at the width of the terminal from its end: at 80 columns the notice of a write that
+// carries two (LFS and the recursion) is still whole on screen, the fact first, and the one that comes
+// first by priority is the one said.
+func TestTheNoticeIsWholeOnAScreenOf80Columns(t *testing.T) {
+	r := lfsRepo(t)
+	m := openedWritable(t, r.Root)
+	next, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	m = next.(Model)
+	msg := GitOpResultMsg{Gen: 1, Repo: m.repo, Op: keymap.ActSwitchBranch, Outcome: OutcomeDone, Detail: "Switched to 'a-rather-long-branch-name'",
+		Notices: []gitgraph.Refusal{gitgraph.ReasonLFSMayDownload, gitgraph.ReasonSubmodulesNotUpdated}}
+	m.postResult(msg, false)
+	line := strings.TrimSpace(stripANSI(m.footer.View(80, components.Status{})))
+	if !strings.HasPrefix(line, sentenceDownload+" — Switched") {
+		t.Errorf("the footer at 80 columns is %q", line)
+	}
+	if strings.Contains(line, sentenceSubmodules) {
+		t.Errorf("only one notice is said: %q", line)
+	}
+}
+
+// The setting that gives a notice is no reason to refuse: a read that fails says so in the log and the
+// write goes on without the notice.
+func TestARecursionReadThatFailsDoesNotRefuseTheWrite(t *testing.T) {
+	r, _, _ := subRepo(t)
+	m := openedWritable(t, r.Root)
+	userFile(t, userAsksRecursion)
+	m = withTools(t, m, &scan.Report{})
+	m.reads.recursion = func(context.Context, string) (bool, error) { return true, errors.New("boom") }
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	g := newRig(t)
+	_, res := g.run(m, switchWrite("old"))
+	if res.Outcome != OutcomeDone || g.footer != "Switched" {
+		t.Errorf("outcome = %v, footer = %q", res.Outcome, g.footer)
+	}
+	if !strings.Contains(buf.String(), "the submodule recursion setting could not be read") {
+		t.Errorf("the failure is not in the log: %q", buf.String())
+	}
+}
+
+// A cancellation during that read is still the check's own.
+func TestACancellationDuringTheRecursionReadIsACancelledWrite(t *testing.T) {
+	r, _, _ := subRepo(t)
+	m := openedWritable(t, r.Root)
+	m.reads.recursion = func(context.Context, string) (bool, error) { return false, context.Canceled }
+	_, res := newRig(t).run(m, switchWrite("old"))
+	if res.Outcome != OutcomeCancelled {
+		t.Errorf("outcome = %v", res.Outcome)
+	}
+}
+
+// The refusal that says "check logs" has its line in the log: the detection of the tools had not answered.
+func TestTheRefusalOfAnUnansweredDetectionIsInTheLog(t *testing.T) {
+	r := lfsRepo(t)
+	m := openedWritable(t, r.Root)
+	userFile(t, userDeclaresTheLFS)
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	_, res := newRig(t).run(m, stageWrite("plain.txt"))
+	if res.Outcome != OutcomeRefused || !strings.Contains(buf.String(), "git-lfs detection has not answered") {
+		t.Errorf("outcome = %v, log = %q", res.Outcome, buf.String())
+	}
+}
+
+// The production reader holds both reads: a nil one is a silent skip for a test, never for the product.
+func TestTheProductionReaderHoldsTheFilesReads(t *testing.T) {
+	if gitReads.lfs == nil || gitReads.recursion == nil {
+		t.Fatalf("the production reader skips the gate of the files: lfs=%v recursion=%v", gitReads.lfs != nil, gitReads.recursion != nil)
+	}
+	if m := New("/x"); m.reads.lfs == nil || m.reads.recursion == nil {
+		t.Error("a view built by New has no reads for the files")
 	}
 }

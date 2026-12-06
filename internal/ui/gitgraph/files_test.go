@@ -2,7 +2,6 @@ package gitgraph
 
 import (
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/anthnel/devdesk/internal/gitexec"
@@ -126,15 +125,20 @@ func TestADetectionThatHasNotAnsweredRefusesAnActiveLFS(t *testing.T) {
 	}
 }
 
-// Paths that were not all examined count as "at least": the sentence says "3+".
-func TestAnIncompleteCountIsALowerBound(t *testing.T) {
-	g := GateFiles(keymap.ActSwitchBranch, FilesFacts{LFS: gitread.LFSUse{Files: 3, Filter: true}, Tool: noLFS})
-	if g.Refusal.Text != "Git LFS is not installed: 3+ file(s) would not be restored correctly" {
-		t.Errorf("%q", g.Refusal.Text)
+// Paths that were not all examined give no exact count: the sentence does not say a number.
+func TestAnIncompleteExaminationDoesNotSayANumber(t *testing.T) {
+	const want = "Git LFS is not installed: some files would not be restored correctly"
+	for _, u := range []gitread.LFSUse{{Files: 3, Filter: true}, {Filter: true}} {
+		g := GateFiles(keymap.ActSwitchBranch, FilesFacts{LFS: u, Tool: noLFS})
+		if !g.Refused || g.Refusal.Text != want {
+			t.Errorf("%+v: %+v", u, g)
+		}
+		if r, ok := g.Refusal.Checked(); !ok || r != g.Refusal {
+			t.Errorf("%+v: the refusal does not survive Checked: %+v", u, r)
+		}
 	}
-	g = GateFiles(keymap.ActSwitchBranch, FilesFacts{LFS: gitread.LFSUse{Filter: true}, Tool: noLFS})
-	if !g.Refused || !strings.Contains(g.Refusal.Text, "0+") {
-		t.Errorf("an examination that found nothing and did not finish is the worst case: %+v", g)
+	if got := LFSNotInstalled(gitread.LFSUse{Files: 1, Complete: true}).Text; got != "Git LFS is not installed: 1 file(s) would not be restored correctly" {
+		t.Errorf("an exact count: %q", got)
 	}
 }
 

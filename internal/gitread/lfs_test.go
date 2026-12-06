@@ -263,3 +263,24 @@ func TestLFSInUseRunsNoProgramOfTheDriver(t *testing.T) {
 	readEverything(t, r)
 	s.NoSentinel(t)
 }
+
+// An unmerged path has three entries in the index and is one path: during a conflict the count is exact.
+func TestAConflictedPathIsCountedOnce(t *testing.T) {
+	r := gitrepo.New(t)
+	r.WriteFile(".gitattributes", "*.bin filter=lfs\n")
+	r.CommitFile("conflict.bin", "base\n", "base")
+	r.CommitFile("other.bin", "other\n", "second")
+	r.Git("checkout", "-q", "-b", "side")
+	r.CommitFile("conflict.bin", "side\n", "side")
+	r.Git("checkout", "-q", "main")
+	r.CommitFile("conflict.bin", "main\n", "main")
+	if res := r.Try("merge", "side"); res.Err == nil {
+		t.Fatal("the merge did not conflict")
+	}
+	if got := strings.Count(r.Git("ls-files", "--cached", "--", "conflict.bin"), "conflict.bin"); got != 3 {
+		t.Fatalf("the control: the index holds %d entries of the path, want 3", got)
+	}
+	if u := lfsUse(t, r); u.Files != 2 || !u.Complete {
+		t.Errorf("conflict.bin and other.bin: %+v", u)
+	}
+}

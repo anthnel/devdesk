@@ -435,13 +435,15 @@ func (m *Model) postResult(msg GitOpResultMsg, stopping bool) tea.Cmd {
 	return m.footer.Error(resultText(msg.Detail, detailGitFailed))
 }
 
-// withNotices adds the notices of a write that was made to its sentence, each checked against the
-// registry (a notice that is not the registry's own is left out) and joined by " — ". They are
-// Info reasons, so the footer level stays Info.
+// withNotices puts the notice of a write that was made in front of its sentence: the footer is cut
+// at the width of the terminal from its end, and the fact comes first so that what is cut is the
+// result. Only one is said, the first (the notices come in priority order: what touches the network
+// before what was left alone), each checked against the registry (a notice that is not the registry's
+// own is left out). They are Info reasons, so the footer level stays Info.
 func withNotices(text string, notices []gitgraph.Refusal) string {
 	for _, n := range notices {
 		if r, ok := n.Checked(); ok && r.Level == components.LevelInfo {
-			text += " — " + r.Text
+			return r.Text + " — " + text
 		}
 	}
 	return text
