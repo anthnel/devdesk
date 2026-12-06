@@ -22,7 +22,7 @@ import (
 //     and the letters of its profiles, so a story that delivers an action adds its commands, its row
 //     and its sentinel tests, and the suite fails on an action that writes and has none.
 //
-// The letters: N is neutralised (the executor switches it off), V is wanted (it runs, on purpose),
+// The letters: N is neutralized (the executor switches it off), V is wanted (it runs, on purpose),
 // G is a program of the user's own files that runs (the view manages no authentication, no signing
 // key, no filter of its own), R is refused when the repository's own configuration holds it (the
 // audit of the configuration, GX-4), and a dash is not reachable: no form of the profile starts it.
@@ -30,7 +30,7 @@ import (
 type letter string
 
 const (
-	neutralised letter = "N"
+	neutralized letter = "N"
 	wanted      letter = "V"
 	trusted     letter = "G"
 	refused     letter = "R"
@@ -38,7 +38,7 @@ const (
 )
 
 // letterOrder is the order the letters of a cell are written in.
-var letterOrder = []letter{neutralised, wanted, trusted, refused}
+var letterOrder = []letter{neutralized, wanted, trusted, refused}
 
 type group string
 
@@ -69,68 +69,77 @@ func (c class) letterOf(p gitexec.Profile) letter { return c.by[p-gitexec.Read] 
 
 var classes = []class{
 	{gHooks, "pre-commit, prepare-commit-msg, commit-msg, post-commit",
-		[4]letter{neutralised, neutralised, neutralised, wanted},
+		[4]letter{neutralized, neutralized, neutralized, wanted},
 		"`TestOnlyCommitLeavesTheHooksAlone`, `TestProfilesNeutraliseTheVectorsTheyMean` (`commit/pre-commit/commit` runs it), `TestCancellingACommitStopsTheHookAndItsChildren`"},
 	{gHooks, "reference-transaction, post-index-change",
-		[4]letter{neutralised, neutralised, neutralised, wanted},
+		[4]letter{neutralized, neutralized, neutralized, wanted},
 		"`TestProfilesNeutraliseTheVectorsTheyMean` (`read/post-index-change/status`, `write-local/reference-transaction/update-ref`, `write-local/post-index-change/add`; `commit/reference-transaction/commit` and `commit/post-index-change/commit` run them)"},
 	{gHooks, "post-checkout, post-merge, pre-push",
-		[4]letter{neutralised, neutralised, neutralised, unreachable},
+		[4]letter{neutralized, neutralized, neutralized, unreachable},
 		"`TestProfilesNeutraliseTheVectorsTheyMean` (`write-local/post-checkout/switch`, `write-local/post-merge/merge`, `network/pre-push/push`, `write-local/core.hooksPath/switch`), `TestSyncRunsNoHookOfTheRepository`"},
+	{gHooks, "hooks declared in the repository's configuration (git 2.54: hook.<name>.command and .event)",
+		[4]letter{neutralized, neutralized, neutralized, refused},
+		"`TestEveryProfileButCommitTurnsOffTheHooksOfTheConfiguration`, `TestEachHookTheListingNamesIsTurnedOff`, `TestClassify`, `TestProfilesNeutraliseTheVectorsTheyMean` (`write-local/hook.<name>.command/update-ref`, `write-local/hook.<name>.command/update-ref/include`, `write-local/hook.<name>.command/switch`, `network/hook.<name>.command/push`)"},
+	{gHooks, "hooks declared in the user's configuration",
+		[4]letter{neutralized, neutralized, neutralized, trusted},
+		"`TestEveryProfileButCommitTurnsOffTheHooksOfTheConfiguration`, `TestProfilesNeutraliseTheVectorsTheyMean` (`commit/hook.<name>.command/commit` runs them)"},
 	{gMonitor, "core.fsmonitor",
-		[4]letter{neutralised, neutralised, neutralised, neutralised},
+		[4]letter{neutralized, neutralized, neutralized, neutralized},
 		"`TestProfilesNeutraliseTheVectorsTheyMean` (`read/core.fsmonitor/status`, `write-local/core.fsmonitor/add`, `commit/core.fsmonitor/commit`), `TestEveryProfileSwitchesOffTheCommonVectors`, `TestTheSettingsReachTheProcessesGitStarts`"},
 	{gFilters, "clean, smudge and process of the repository's configuration",
-		[4]letter{neutralised, refused, refused, refused},
+		[4]letter{neutralized, refused, refused, refused},
 		"`TestTheFormsWithoutAListingCannotStartAFilter`, `TestReadEmptiesEveryFilterDriver`, `TestEveryVectorOfTheHarnessIsRefusedAndNothingRuns`"},
 	{gFilters, "clean, smudge and process of the user's files (git-lfs)",
-		[4]letter{neutralised, trusted, unreachable, trusted},
+		[4]letter{neutralized, trusted, unreachable, trusted},
 		"`TestReadSkipsTheUsersFilterDriversAndWriteLocalKeepsThem`"},
 	{gDiff, "diff.external, diff.<driver>.command, diff.<driver>.textconv",
-		[4]letter{neutralised, unreachable, unreachable, unreachable},
+		[4]letter{neutralized, unreachable, unreachable, unreachable},
 		"`TestDiffCommandsForceTheirSwitches`, `TestProfilesNeutraliseTheVectorsTheyMean` (`read/diff.external/diff`, `read/textconv/diff`, `read/diff.command/diff`), `TestNoWriteFormReachesAnExternalDiff`"},
-	{gSigning, "gpg.program, gpg.ssh.program, gpg.x509.program, commit.gpgSign, tag.gpgSign",
-		[4]letter{neutralised, neutralised, neutralised, trusted},
-		"`TestOnlyCommitMaySign`, `TestProfilesNeutraliseTheVectorsTheyMean` (`read/gpg.program/log.showSignature`, `write-local/gpg.program/merge with commit.gpgSign`, `write-local/gpg.program/tag with tag.gpgSign`)"},
+	{gSigning, "the programs of the signature formats and the user's key (a commit.gpgSign or a user.signingkey of the repository makes a commit sign with it)",
+		[4]letter{neutralized, neutralized, neutralized, trusted},
+		"`TestOnlyCommitMaySign`, `TestAReadOfAnSSHSignedCommitIsNeverEndedByBrokenPipe`, `TestNoProgramOfASignatureFormatIsASearchedProgram`, `TestProfilesNeutraliseTheVectorsTheyMean` (`read/gpg.program/log.showSignature`, `write-local/gpg.program/merge with commit.gpgSign`, `write-local/gpg.program/tag with tag.gpgSign`)"},
 	{gSigning, "a signing program named by the repository's configuration",
-		[4]letter{neutralised, neutralised, neutralised, refused},
+		[4]letter{neutralized, neutralized, neutralized, refused},
 		"`TestEveryVectorOfTheHarnessIsRefusedAndNothingRuns`, `TestClassify`"},
 	{gCreds, "credential.helper of the repository's configuration",
-		[4]letter{neutralised, neutralised, neutralised, neutralised},
+		[4]letter{neutralized, neutralized, neutralized, neutralized},
 		"`TestNetworkStartsTheUsersCredentialHelperAndNotTheRepositorys`, `TestNetworkFetchAndPushStartTheUsersCredentialHelperAndNotTheRepositorys`, `TestProfilesNeutraliseTheVectorsTheyMean` (`network/credential.helper/ls-remote`), `TestTheRepositorysCredentialHelperDoesStartUnderPlainGit` (the control)"},
 	{gCreds, "credential.helper of the user's files",
-		[4]letter{neutralised, neutralised, trusted, neutralised},
+		[4]letter{neutralized, neutralized, trusted, neutralized},
 		"`TestNetworkStartsTheUsersCredentialHelperAndNotTheRepositorys`, `TestNetworkFetchAndPushStartTheUsersCredentialHelperAndNotTheRepositorys`, `TestOnlyNetworkStartsTheUsersCredentialHelper`, `TestNetworkPutsBackTheHelpersOfTheUsersFilesOnly`"},
 	{gCreds, "core.askPass, GIT_ASKPASS, SSH_ASKPASS",
-		[4]letter{neutralised, neutralised, neutralised, neutralised},
+		[4]letter{neutralized, neutralized, neutralized, neutralized},
 		"`TestProfilesNeutraliseTheVectorsTheyMean` (`network/core.askPass/ls-remote`), `TestTheFixedVariablesAreSet`"},
 	{gCreds, "core.sshCommand of the repository",
-		[4]letter{neutralised, neutralised, neutralised, neutralised},
+		[4]letter{neutralized, neutralized, neutralized, neutralized},
 		"`TestNetworkUsesTheUsersSSHCommandAndNotTheRepositorys`, `TestProfilesNeutraliseTheVectorsTheyMean` (`network/core.sshCommand/ls-remote`)"},
 	{gCreds, "the user's ssh command (GIT_SSH_COMMAND, core.sshCommand of the user's files), with BatchMode",
-		[4]letter{neutralised, neutralised, trusted, neutralised},
+		[4]letter{neutralized, neutralized, trusted, neutralized},
 		"`TestSSHCommandIsBatchModeAndOnlyNetworkKeepsTheUsersOwn`, `TestNetworkTakesTheSSHCommandOfTheUsersFilesOnly`"},
 	{gOther, "remote.<r>.uploadpack, receivepack, core.gitProxy, protocol.ext, ext:: URLs",
-		[4]letter{neutralised, unreachable, neutralised, unreachable},
+		[4]letter{neutralized, unreachable, neutralized, unreachable},
 		"`TestTransportProgramsAreForcedByOption`, `TestCheckNetworkRefusesAFetchOfAGroupOrOfNothing`, `TestProfilesNeutraliseTheVectorsTheyMean` (`network/uploadpack/fetch`, `network/receivepack/push`, `network/core.gitProxy/ls-remote`, `network/protocol.ext/ls-remote`)"},
 	{gOther, "core.alternateRefsCommand",
-		[4]letter{neutralised, neutralised, neutralised, neutralised},
+		[4]letter{neutralized, neutralized, neutralized, neutralized},
 		"`TestProfilesNeutraliseTheVectorsTheyMean` (`network/core.alternateRefsCommand/fetch`), `TestEveryProfileSwitchesOffTheCommonVectors`"},
 	{gOther, "core.pager, pager.<command>, core.editor",
-		[4]letter{neutralised, neutralised, neutralised, neutralised},
+		[4]letter{neutralized, neutralized, neutralized, neutralized},
 		"`TestAPagerOfTheRepositoryNeverStarts`, `TestTheFixedVariablesAreSet`, `TestACommandCannotOpenTheTerminalOrWriteOnTheScreen`"},
+	{gOther, "the program of a merge strategy (pull.twohead, pull.octopus: git-merge-<name>)",
+		[4]letter{unreachable, refused, unreachable, unreachable},
+		"`TestClassify`"},
 	{gOther, "merge.<name>.driver",
 		[4]letter{unreachable, refused, unreachable, unreachable},
 		"`TestClassify`, `TestEveryVectorOfTheHarnessIsRefusedAndNothingRuns`"},
 	{gOther, "submodule recursion (submodule.recurse, --no-recurse-submodules)",
-		[4]letter{neutralised, neutralised, neutralised, neutralised},
+		[4]letter{neutralized, neutralized, neutralized, neutralized},
 		"`TestTheRecursionOptionIsForcedWhereGitAcceptsIt`, `TestACallerCannotSpellTheRecursionOption`, `TestGitSeesTheWriteSettingsOfEveryWriteProfile`, `TestEveryProfileSwitchesOffTheCommonVectors`"},
 	{gOther, "gc and maintenance (gc.auto, maintenance.auto)",
-		[4]letter{neutralised, neutralised, neutralised, neutralised},
+		[4]letter{neutralized, neutralized, neutralized, neutralized},
 		"`TestAWriteStartsNoMaintenance`, `TestGitSeesTheWriteSettingsOfEveryWriteProfile`, `TestEveryProfileSwitchesOffTheCommonVectors`"},
 	{gOther, "lazy fetch of a partial clone",
-		[4]letter{neutralised, neutralised, wanted, neutralised},
-		"`TestOnlyReadSkipsTheIndexLockAndOnlyNetworkMayFetchLazily`, `TestAReadOfAPartialCloneDownloadsNothingOnAnyGit`"},
+		[4]letter{neutralized, neutralized, wanted, neutralized},
+		"`TestOnlyReadSkipsTheIndexLockAndOnlyNetworkMayFetchLazily`, `TestAReadOfAPartialCloneDownloadsNothingOnAnyGit`, `TestAWriteOfAPartialCloneDownloadsNothingOnAnyGit`"},
 }
 
 // profileHeading names the four columns of the table by profile.
@@ -350,7 +359,7 @@ func TestTheDocumentSaysWhatEveryWriteActionRuns(t *testing.T) {
 // The letters are the four of the document and the dash, every class says something for every
 // profile, and a class names its proof.
 func TestEveryClassOfWhatRunsHasALetterPerProfileAndAProof(t *testing.T) {
-	valid := []letter{neutralised, wanted, trusted, refused, unreachable}
+	valid := []letter{neutralized, wanted, trusted, refused, unreachable}
 	for _, c := range classes {
 		for i, l := range c.by {
 			if !slices.Contains(valid, l) {

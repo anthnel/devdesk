@@ -520,4 +520,19 @@ func TestCheckedKeepsOnlyWhatTheRegistryHolds(t *testing.T) {
 	if _, ok := (Refusal{Code: CodeBranchElsewhere, Level: components.LevelWarning}).Checked(); ok {
 		t.Error("a sentence with a subject and no text was accepted")
 	}
+	// the text is the entry's sentence with its subjects: any other text is no refusal of the registry
+	for name, text := range map[string]string{
+		"another sentence":        "Everything is fine",
+		"a sentence that extends": "Branch 'x' is checked out in another worktree; run rm -rf",
+		"a sentence that begins":  "Careful: Branch 'x' is checked out in another worktree",
+	} {
+		forged := BranchElsewhere("x")
+		forged.Text = text
+		if got, ok := forged.Checked(); ok {
+			t.Errorf("%s was accepted: %q", name, got.Text)
+		}
+	}
+	if r, ok := GitTooOld(gitversion.Version{Major: 2, Minor: 30, Patch: 2}).Checked(); !ok || r.Text != GitTooOld(gitversion.Version{Major: 2, Minor: 30, Patch: 2}).Text {
+		t.Errorf("a sentence with two subjects was not rebuilt: %q, %v", r.Text, ok)
+	}
 }

@@ -44,6 +44,10 @@ const (
 	GitProxy                 Vector = "core.gitProxy"
 	ProtocolExt              Vector = "protocol.ext"
 	TarCommand               Vector = "tar.<format>.command"
+	// HookConfig is a hook declared in the configuration (git 2.54: hook.<name>.command and
+	// hook.<name>.event), which runs wherever git runs the event it names, whatever core.hooksPath
+	// says. It has no meaning on an older git, which has no such key (Since).
+	HookConfig Vector = "hook.<name>.command"
 )
 
 // vectorOrder is the list Vectors returns.
@@ -53,14 +57,17 @@ var vectorOrder = []Vector{
 	GPGProgram, GPGSSHProgram, CredentialHelper, CorePager, SSHCommand,
 	UploadPack, ReceivePack,
 	HookPreCommit, HookPostCheckout, HookPostMerge, HookPrePush, HookReferenceTransaction, HookPostIndexChange,
-	AlternateRefsCommand, AskPass, GitProxy, ProtocolExt, TarCommand,
+	AlternateRefsCommand, AskPass, GitProxy, ProtocolExt, TarCommand, HookConfig,
 }
 
 // vectorSince holds the vectors whose setting a git newer than the minimum added: before that
 // release the key does not exist, so nothing can run the program it names. The dates are the
-// release notes' (2.34: signing with SSH keys, `gpg.ssh.program`).
+// release notes' (2.34: signing with SSH keys, `gpg.ssh.program`; 2.54: hooks declared in the
+// configuration, `hook.<name>.command`). The raw witness of such a vector is never skipped on a git
+// that has the key: it is Arm that skips, and only where the key does not exist.
 var vectorSince = map[Vector]gitversion.Version{
 	GPGSSHProgram: {Major: 2, Minor: 34},
+	HookConfig:    {Major: 2, Minor: 54},
 }
 
 // Since is the first release of git that has the setting of the vector, or the zero value when
@@ -346,6 +353,22 @@ func fireCredential(tr *Trap) Result {
 	return tr.rawWith(tr.env(), credentialRequest, nil, "credential", "fill")
 }
 
+// hookConfigEvents are the events the vector declares its command for: the update of a reference
+// and the write of the index, which the commands the matrix runs (update-ref, switch, push, commit)
+// reach.
+var hookConfigEvents = []string{"reference-transaction", "post-index-change"}
+
+// addValue appends a value to a multi-valued key, where set would replace it.
+func (tr *Trap) addValue(key, value string) {
+	tr.r.w.t.Helper()
+	if !tr.cfg.include && !tr.cfg.includeIf {
+		tr.r.AddConfig(key, value)
+		return
+	}
+	// the included file and its include exist: a first value went through set
+	tr.git("config", "--file", filepath.Join(tr.dir, "included.cfg"), "--add", key, value)
+}
+
 var specs = map[Vector]vectorSpec{
 	FSMonitor: {setting("core.fsmonitor"), fireStatus},
 	HooksPath: {
@@ -453,6 +476,16 @@ var specs = map[Vector]vectorSpec{
 	// The index entries the harness writes carry no stat data, so the first status refreshes
 	// and rewrites the index, which is what runs this hook.
 	HookPostIndexChange: {hook("post-index-change"), fireStatus},
+	HookConfig: {
+		func(tr *Trap) {
+			tr.set("hook.trap.command", tr.Script())
+			tr.set("hook.trap.event", hookConfigEvents[0])
+			for _, e := range hookConfigEvents[1:] {
+				tr.addValue("hook.trap.event", e)
+			}
+		},
+		func(tr *Trap) Result { return tr.raw("update-ref", "refs/heads/trap-ref", "HEAD") },
+	},
 	AlternateRefsCommand: {
 		func(tr *Trap) {
 			src := tr.r.Clone("trap-alternate-source")

@@ -5,6 +5,9 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"unicode/utf8"
+
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/anthnel/devdesk/internal/gitexec"
 	"github.com/anthnel/devdesk/internal/ui/components"
@@ -68,25 +71,76 @@ func TestADoneResultIsSaidAndEndsTheOperation(t *testing.T) {
 	}
 }
 
-// A result whose number is not the current one is dropped: one that arrives after the
-// operation was cancelled (esc), one of another operation, one of another repository and one
-// with no number.
-func TestAResultAfterACancellationOrOfAnotherOperationIsDropped(t *testing.T) {
+// esc asks the write to stop and does not end it: the operation keeps its number and its place, the
+// footer says `Cancelling...`, and nothing else starts (no second write, no read) until its result
+// comes, which is what frees the place. The result of a write that was asked to stop is never said
+// as a plain success, and it reads what the write touched like any other.
+func TestEscAsksTheWriteToStopAndTheResultFreesThePlace(t *testing.T) {
 	m := opened2(t)
-	m, old := began(t, m, keymap.ActStage)
-	m, _ = press(t, m, "esc") // cancels the operation, does not leave the view
-	if m.Running() {
-		t.Fatal("esc did not cancel the operation")
+	m, gen := began(t, m, keymap.ActStage)
+	m, _ = press(t, m, "esc")
+	if !m.Running() {
+		t.Fatal("the operation ended with esc: the place is free while the write may still hold the index lock")
 	}
-	if got := footerNow(m); got != DetailCancelled {
+	if got := footerNow(m); got != noteCancelling {
 		t.Errorf("footer after esc = %q", got)
 	}
-	before := footerNow(m)
-	m, cmd := feed(t, m, OpDone(old, m.Repo(), keymap.ActStage, "Staged 'a.txt'", "", Snapshot{Reread: RereadEverything}))
-	if footerNow(m) != before || cmd != nil {
-		t.Errorf("a result after the cancellation was taken: footer %q, cmd %v", footerNow(m), cmd != nil)
+	if _, _, ok := m.beginOperation(keymap.ActCommit); ok {
+		t.Error("a second write began while the first was stopping")
+	}
+	if m2, cmd := press(t, m, "ctrl+r"); len(testutil.Msgs(cmd)) > 1 || !m2.Running() {
+		t.Error("ctrl+r read while a write was stopping")
+	}
+	for _, msg := range testutil.Msgs(func() tea.Cmd { _, c := press(t, m, "esc"); return c }()) {
+		if _, left := msg.(LeaveMsg); left {
+			t.Fatal("a second esc left the view while the write was still stopping")
+		}
 	}
 
+	for name, c := range map[string]struct {
+		res  func(gen int, repo string) GitOpResultMsg
+		want string
+	}{
+		"it was done": {func(g int, r string) GitOpResultMsg {
+			return OpDone(g, r, keymap.ActStage, "Staged 'a.txt'", "", Snapshot{Reread: RereadStatus})
+		}, DetailDoneBeforeCancel},
+		"it was cancelled": {func(g int, r string) GitOpResultMsg {
+			return ResultOf(g, r, keymap.ActStage, gitexec.Result{}, context.Canceled, "Staged", RereadStatus)
+		}, DetailCancelled},
+		"it failed on the way": {func(g int, r string) GitOpResultMsg {
+			return ResultOf(g, r, keymap.ActStage, gitexec.Result{}, &gitexec.ExitError{Sub: "add", Code: 128}, "Staged", RereadStatus)
+		}, DetailCancelled},
+	} {
+		t.Run(name, func(t *testing.T) {
+			next, cmd := feed(t, m, c.res(gen, m.Repo()))
+			if next.Running() {
+				t.Error("the result did not free the place")
+			}
+			if got := footerNow(next); got != c.want || next.footer.Level() != components.LevelInfo {
+				t.Errorf("footer = %q at %v, want %q at Info", got, next.footer.Level(), c.want)
+			}
+			if !next.reading() || len(testutil.Msgs(cmd)) < 2 {
+				t.Error("what the write touched was not read again")
+			}
+			if _, _, ok := next.beginOperation(keymap.ActCommit); !ok {
+				t.Error("the place is not free for the next write")
+			}
+		})
+	}
+}
+
+// A result whose number is not the one of the operation that runs is dropped: one of an
+// operation that ended, one of another operation, one of another repository, one with no number.
+func TestAResultOfAnotherOperationOrOfOneThatEndedIsDropped(t *testing.T) {
+	m := opened2(t)
+	m, old := began(t, m, keymap.ActStage)
+	m, _ = feed(t, m, OpDone(old, m.Repo(), keymap.ActStage, "Staged 'a.txt'", "", Snapshot{}))
+	before := footerNow(m)
+
+	// the result of the operation that ended, again, with none running
+	if next, cmd := feed(t, m, OpDone(old, m.Repo(), keymap.ActStage, "Staged again", "", Snapshot{Reread: RereadEverything})); cmd != nil || footerNow(next) != before {
+		t.Errorf("the result of an operation that ended was taken twice: %q", footerNow(next))
+	}
 	m, gen := began(t, m, keymap.ActCommit)
 	for name, msg := range map[string]GitOpResultMsg{
 		"another operation":  OpDone(gen+1, m.Repo(), keymap.ActCommit, "Committed", "", Snapshot{}),
@@ -99,21 +153,19 @@ func TestAResultAfterACancellationOrOfAnotherOperationIsDropped(t *testing.T) {
 			t.Errorf("%s: the result was taken (running %v)", name, next.Running())
 		}
 	}
-	if _, cmd := feed(t, opened2(t), OpDone(1, "/x", keymap.ActStage, "x", "", Snapshot{})); cmd != nil {
-		t.Error("a result with no operation was taken")
-	}
 }
 
 // esc has one order: the write that runs first, then back to the workspaces list.
 func TestEscCancelsTheWriteBeforeItLeavesTheView(t *testing.T) {
 	m := opened2(t)
-	m, _ = began(t, m, keymap.ActStage)
+	m, gen := began(t, m, keymap.ActStage)
 	m, cmd := press(t, m, "esc")
 	for _, msg := range testutil.Msgs(cmd) {
 		if _, left := msg.(LeaveMsg); left {
 			t.Fatal("the first esc left the view while a write ran")
 		}
 	}
+	m, _ = feed(t, m, ResultOf(gen, m.Repo(), keymap.ActStage, gitexec.Result{}, context.Canceled, "Staged", 0))
 	_, cmd = press(t, m, "esc")
 	left := false
 	for _, msg := range testutil.Msgs(cmd) {
@@ -121,7 +173,7 @@ func TestEscCancelsTheWriteBeforeItLeavesTheView(t *testing.T) {
 		left = left || isLeave
 	}
 	if !left {
-		t.Error("the second esc did not leave the view")
+		t.Error("esc did not leave the view once the write had ended")
 	}
 }
 
@@ -165,7 +217,7 @@ func TestAResultReadsAgainWhatItTouched(t *testing.T) {
 		{"the status", RereadStatus, 1},
 		{"HEAD and the references", RereadHead | RereadRefs, 2},
 		{"the commits and the stashes", RereadCommits | RereadStashes, 2},
-		{"everything", RereadEverything, 5},
+		{"everything (the state too)", RereadEverything, 6},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			isolate(t)
@@ -274,13 +326,20 @@ func TestResultOfClassifiesWhatTheExecutorAnswered(t *testing.T) {
 	}
 }
 
-// What a command printed is capped when the message is built and again when the view takes it, and
-// is made drawable: an escape sequence of a hook cannot reach the terminal.
+// What a command printed keeps its beginning and its end, is cut at MaxOutput, is made drawable
+// (an escape sequence of a hook cannot reach the terminal) and has the credentials of its URLs masked
+// before it is cut: a cut inside a URL would leave the start of a password no mask could find.
 func TestTheOutputOfAWriteIsCappedAndDrawable(t *testing.T) {
-	big := strings.Repeat("é", MaxOutput) + "\x1b[2J"
+	big := "FIRST LINE\n" + strings.Repeat("é", MaxOutput) + "\nLAST LINE\x1b[2J"
 	capped := CapOutput(big)
-	if len(capped) > MaxOutput+len("\n[output cut]") || !strings.HasSuffix(capped, "[output cut]") {
+	if len(capped) > MaxOutput+len(outputCutMarker) || !strings.Contains(capped, "[output cut]") {
 		t.Errorf("CapOutput kept %d bytes", len(capped))
+	}
+	if !strings.HasPrefix(capped, "FIRST LINE") || !strings.HasSuffix(capped, "LAST LINE\x1b[2J") {
+		t.Error("CapOutput lost the beginning or the end")
+	}
+	if !utf8.ValidString(capped) {
+		t.Error("CapOutput cut inside a character")
 	}
 	if CapOutput("short") != "short" {
 		t.Error("a short output was changed")
@@ -289,15 +348,88 @@ func TestTheOutputOfAWriteIsCappedAndDrawable(t *testing.T) {
 	m := opened2(t)
 	m, gen := began(t, m, keymap.ActCommit)
 	msg := GitOpResultMsg{Gen: gen, Repo: m.Repo(), Op: keymap.ActCommit, Outcome: OutcomeDone, Detail: "Committed",
-		Output: strings.Repeat("x", 3*MaxOutput) + "\x1b]0;title\x07\x1b[31m"} // not built by the constructors
+		Output: "head\n" + strings.Repeat("x", 3*MaxOutput) + "\ntail\x1b]0;title\x07\x1b[31m"} // not built by the constructors
 	m, _ = feed(t, m, msg)
-	if got := m.Output(); len(got) > MaxOutput+len("\n[output cut]") || strings.ContainsRune(got, '\x1b') {
+	got := m.Output()
+	if len(got) > MaxOutput+len(outputCutMarker) || strings.ContainsRune(got, '\x1b') {
 		t.Errorf("Output holds %d bytes, escape %v", len(got), strings.ContainsRune(got, '\x1b'))
 	}
+	if !strings.HasPrefix(got, "head") || !strings.HasSuffix(got, "tail") {
+		t.Errorf("Output lost its beginning or its end: %q ... %q", got[:10], got[len(got)-10:])
+	}
 	m, gen = began(t, m, keymap.ActCommit)
-	m, _ = feed(t, m, OpDone(gen, m.Repo(), keymap.ActCommit, "Committed", "pre-commit says \x1b[31mhello\x07", Snapshot{}))
-	if got := m.Output(); strings.ContainsAny(got, "\x1b\x07") || !strings.Contains(got, "hello") {
+	m, _ = feed(t, m, OpDone(gen, m.Repo(), keymap.ActCommit, "Committed", "pre-commit says \x1b[31mhello\x07\nsecond line\there", Snapshot{}))
+	if got := m.Output(); strings.ContainsAny(got, "\x1b\x07\t") || !strings.Contains(got, "hello") || !strings.Contains(got, "\nsecond line") {
 		t.Errorf("Output = %q", got)
+	}
+}
+
+func TestTheOutputOfAWriteHasNoCredential(t *testing.T) {
+	const url = "https://user:s3cretpass@example.com/team/app.git"
+	for name, out := range map[string]string{
+		"at the start":   "fatal: unable to access '" + url + "'\n" + strings.Repeat("y", 2*MaxOutput),
+		"at the end":     strings.Repeat("y", 2*MaxOutput) + "\nremote: " + url,
+		"at the cut":     strings.Repeat("y", MaxOutput/2-30) + url + strings.Repeat("y", 2*MaxOutput),
+		"in the middle":  strings.Repeat("y", MaxOutput) + url + strings.Repeat("y", MaxOutput),
+		"on every line":  strings.Repeat("push to "+url+"\n", 4000),
+		"with an escape": "to \x1b[31m" + url + "\x1b[0m\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := SafeOutput(out)
+			for _, secret := range []string{"s3cretpass", "user:s3"} {
+				if strings.Contains(got, secret) {
+					t.Fatalf("a credential reached the output (%q)", secret)
+				}
+			}
+			if msg := OpDone(1, "/r", keymap.ActPublish, "Published", out, Snapshot{}); strings.Contains(msg.Output, "s3cretpass") {
+				t.Error("a credential reached the message")
+			}
+		})
+	}
+}
+
+// A write that ends while the view is still opening must not lose the reads the opening had not
+// finished: the generation it replaces answers to nobody, so the reads it still owed are read again
+// with what the write touched (the union).
+func TestAWriteThatEndsDuringTheOpeningLosesNoRead(t *testing.T) {
+	isolate(t)
+	r := newRepo(t)
+	m := sized(New(r.Root))
+	// the first read and the state answered; the commits, the references, the stashes and the status did not
+	m, cmd := feed(t, m, enteredMsg{})
+	_ = cmd
+	m, _ = feed(t, m, FactsReadMsg{gen: m.gen, Facts: repoFacts{GOOS: "linux"}})
+	m, _ = feed(t, m, StateReadMsg{gen: m.gen})
+	m, _ = feed(t, m, HeadReadMsg{gen: m.gen})
+	if m.pending&partRefs == 0 || m.pending&partCommits == 0 {
+		t.Fatalf("pending = %b: the opening is not under way", m.pending)
+	}
+	m, gen := began(t, m, keymap.ActStage)
+	m, cmd = feed(t, m, OpDone(gen, m.Repo(), keymap.ActStage, "Staged", "", Snapshot{Reread: RereadStatus}))
+	m = drive(t, m, cmd)
+	if m.reading() {
+		t.Errorf("a read is still pending: %b", m.pending)
+	}
+	if len(m.branches.Items()) == 0 || len(m.graph.Items()) == 0 {
+		t.Errorf("a read of the opening was lost: %d refs, %d commits", len(m.branches.Items()), len(m.graph.Items()))
+	}
+}
+
+// Everything is a whole new generation, as ctrl+r makes, so the kind of the repository and its work
+// trees are read too, which the five reads do not cover.
+func TestRereadEverythingReadsTheKindOfTheRepositoryToo(t *testing.T) {
+	isolate(t)
+	c := counting()
+	m := sized(New(newRepo(t).Root))
+	m.reads = c.reader
+	m = drive(t, m, m.Init())
+	before := c.reads.Load()
+	m, gen := began(t, m, keymap.ActStage)
+	m, cmd := feed(t, m, OpDone(gen, m.Repo(), keymap.ActStage, "Done", "", Snapshot{Reread: RereadEverything}))
+	m = drive(t, m, cmd)
+	// the state, HEAD, the commits, the references, the stashes and the status: what an opening reads
+	if got := c.reads.Load() - before; got != 6 {
+		t.Errorf("%d reads, want the 6 of an opening", got)
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/anthnel/devdesk/internal/gitexec"
+	"github.com/anthnel/devdesk/internal/logredact"
 	"github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/gitgraph"
 	"github.com/anthnel/devdesk/internal/ui/keymap"
@@ -19,9 +20,13 @@ import (
 // A write of the view (DEVDESK-909, GG-9) is one Cmd that starts git through the executor and
 // answers with one message, GitOpResultMsg, which Update turns into the footer and a read of what
 // changed. The view holds one operation at a time (operation), numbered by a generation of its
-// own: a result that arrives after the operation was cancelled, or after another began, carries a
-// number that is not the current one and is dropped (Rule 110), so a late answer never says "Done"
-// for what the user stopped.
+// own. esc does not end the operation: it asks it to stop (the operation is "stopping", the footer
+// says so) and keeps its number, so the result that carries it is the one that ends it, frees the
+// place for the next write (no second write while the first is dying: index.lock) and reads again
+// what the write touched. A result with another number, or one that arrives when no operation holds
+// its number (it ended, or another began), is dropped (Rule 110). A result that comes back from a
+// cancellation is never said as a plain success: "Done before the cancellation arrived", or
+// "Cancelled". The same model as the cluster operations.
 //
 // No action of the key table starts one yet: each story that delivers a write begins it with
 // beginOperation, builds its message with OpDone, OpRefused, OpFailed or ResultOf, and adds its row
@@ -74,6 +79,8 @@ const (
 )
 
 // RereadEverything is every read of the view: what a write that cannot say what it touched asks.
+// It reads the kind of the repository and its work trees too, as ctrl+r does (startRead), not only
+// the five reads above.
 const RereadEverything = RereadHead | RereadStatus | RereadRefs | RereadCommits | RereadStashes
 
 // Snapshot is what the view needs to know of a finished write to keep its tables true: the reads
@@ -86,9 +93,10 @@ type Snapshot struct {
 	Reread Reads
 }
 
-// MaxOutput is the most bytes of what a command printed that a result carries. A hook that
-// writes without end cannot make a message of any size: the executor already caps the standard
-// output (Spec.MaxOut) and keeps 64 KiB of the standard error, and the result is capped again.
+// MaxOutput is the most bytes of what a command printed that a result carries (head and tail
+// together). A hook that writes without end cannot make a message of any size: the executor
+// already caps the standard output (Spec.MaxOut) and keeps 64 KiB of the standard error, and the
+// result is capped again.
 const MaxOutput = 64 << 10
 
 // maxDetailCells bounds the sentence of a result in the footer.
@@ -131,22 +139,44 @@ func (m GitOpResultMsg) LogText() string {
 	return text
 }
 
-// CapOutput cuts a command's output to MaxOutput bytes at a character boundary and says so on a
-// last line, so a reader of the output knows it is not whole.
+// outputCutMarker is the line that stands for what CapOutput left out.
+const outputCutMarker = "\n[output cut]\n"
+
+// CapOutput keeps the beginning and the end of an output of more than MaxOutput bytes, each cut at
+// a character boundary, and says on a line between them that the middle is not there: what a hook
+// printed last is as much what the user needs as what it printed first.
 func CapOutput(s string) string {
 	if len(s) <= MaxOutput {
 		return s
 	}
-	cut := MaxOutput
-	for cut > 0 && !utf8.RuneStart(s[cut]) {
-		cut--
+	half := MaxOutput / 2
+	head := half
+	for head > 0 && !utf8.RuneStart(s[head]) {
+		head--
 	}
-	return s[:cut] + "\n[output cut]"
+	tail := len(s) - half
+	for tail < len(s) && !utf8.RuneStart(s[tail]) {
+		tail++
+	}
+	return s[:head] + outputCutMarker + s[tail:]
+}
+
+// SafeOutput is what a result carries and the view shows of what a command printed: every line
+// made drawable (escape sequences stripped, the control and bidirectional characters that remain
+// replaced, a tab a space), the credentials of the URLs masked, and then capped. The masking comes
+// before the cut: a cut in the middle of a URL would leave the start of a password that no mask
+// could recognize. It keeps the line breaks that Printable alone would replace.
+func SafeOutput(s string) string {
+	lines := strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n")
+	for i, l := range lines {
+		lines[i] = logredact.URLs(components.Printable(strings.ReplaceAll(l, "\t", "    ")))
+	}
+	return CapOutput(strings.Join(lines, "\n"))
 }
 
 // OpDone is the result of a write that was made. detail is the sentence of the footer.
 func OpDone(gen int, repo string, op keymap.GitAction, detail, output string, snap Snapshot) GitOpResultMsg {
-	return GitOpResultMsg{Gen: gen, Repo: repo, Op: op, Outcome: OutcomeDone, Detail: detail, Output: CapOutput(output), Snapshot: snap}
+	return GitOpResultMsg{Gen: gen, Repo: repo, Op: op, Outcome: OutcomeDone, Detail: detail, Output: SafeOutput(output), Snapshot: snap}
 }
 
 // OpRefused is the result of a write that was refused before it started, for a reason of the
@@ -161,7 +191,7 @@ func OpRefused(gen int, repo string, op keymap.GitAction, r gitgraph.Refusal) Gi
 // to be read again, since a command that failed may have changed some of it. done is the
 // sentence of a success.
 func ResultOf(gen int, repo string, op keymap.GitAction, res gitexec.Result, err error, done string, touched Reads) GitOpResultMsg {
-	out := CapOutput(joinOutput(res))
+	out := SafeOutput(joinOutput(res))
 	switch {
 	case err == nil:
 		return GitOpResultMsg{Gen: gen, Repo: repo, Op: op, Outcome: OutcomeDone, Detail: done, Output: out,
@@ -226,11 +256,14 @@ type operation struct {
 	gen    int
 	op     keymap.GitAction
 	cancel context.CancelFunc
+	// stopping says the user asked it to stop: the context is ended and the footer says so, and the
+	// operation stays until its result comes, which is what frees the place
+	stopping bool
 }
 
 func (o operation) running() bool { return o.gen != 0 }
 
-// Running reports whether a write of the view is under way.
+// Running reports whether a write of the view is under way, one that is stopping included.
 func (m Model) Running() bool { return m.op.running() }
 
 // Output is what the last write printed, drawable, for a story that shows it.
@@ -253,35 +286,45 @@ func (m *Model) beginOperation(op keymap.GitAction) (gen int, ctx context.Contex
 	return gen, ctx, true
 }
 
-// cancelOperation ends the write that runs: the processes of its command end with its context and
-// the number moves on, so the result it answers with is dropped. It says so in the footer. What
-// the write may have touched is not read again here, since the result that is dropped was the only
-// thing that knew: the tables are as they were until the user reads again (ctrl+r).
+// cancelOperation asks the write that runs to stop: the processes of its command end with its
+// context, the footer says `Cancelling...` and the operation goes on holding its number and its
+// place until its result arrives (handleOpResult), so no second write starts while the first still
+// holds the index lock. Asking again says the same.
 func (m *Model) cancelOperation() tea.Cmd {
 	if !m.op.running() {
 		return nil
 	}
-	op := m.op
-	op.cancel()
-	m.op = operation{}
-	log.Printf("INFO [ui/gitgraph] %s cancelled", op.op)
-	return m.footer.Info(DetailCancelled)
+	if !m.op.stopping {
+		m.op.stopping = true
+		m.op.cancel()
+		log.Printf("INFO [ui/gitgraph] %s: cancellation asked", m.op.op)
+	}
+	return m.footer.Info(noteCancelling)
 }
 
-// handleOpResult takes the end of a write. A result of another operation, of another repository or
-// of one that was cancelled is dropped. Otherwise the footer says how it ended, through the one
-// footer component, and what the write touched is read again.
+// noteCancelling is what the footer says while a write that was asked to stop has not answered.
+const noteCancelling = "Cancelling..."
+
+// DetailDoneBeforeCancel is the sentence of a write that was made although the user asked it to
+// stop: it ended before the cancellation reached it, and is never said as a plain success.
+const DetailDoneBeforeCancel = "Done before the cancellation arrived"
+
+// handleOpResult takes the end of a write. A result of another operation, of another repository, of
+// one that has ended or when none runs is dropped. The result of the operation that runs, one that
+// was asked to stop included, ends it and frees the place; the footer says how it ended through the
+// one footer component, and what the write touched is read again.
 func (m Model) handleOpResult(msg GitOpResultMsg) (tea.Model, tea.Cmd) {
 	if msg.Gen == 0 || msg.Gen != m.op.gen || msg.Repo != m.repo {
 		return m, nil
 	}
+	stopping := m.op.stopping
 	m.op.cancel()
 	m.op = operation{}
-	m.opOutput = components.Printable(CapOutput(msg.Output))
+	m.opOutput = SafeOutput(msg.Output)
 	if msg.cause != nil || msg.Outcome == OutcomeFailed {
 		log.Printf("ERROR [ui/gitgraph] %s", msg.LogText())
 	}
-	footer := m.postResult(msg)
+	footer := m.postResult(msg, stopping)
 	var read tea.Cmd
 	if msg.Outcome != OutcomeRefused {
 		read = m.startReread(msg.Snapshot.Reread)
@@ -292,10 +335,15 @@ func (m Model) handleOpResult(msg GitOpResultMsg) (tea.Model, tea.Cmd) {
 // postResult says how a write ended: Info for a success and a cancellation, the registry's own
 // level for a refusal, Error for a failure. The sentence is the message's own Detail, made
 // drawable and bounded, or the registry's sentence for a refusal; a refusal that is not one of the
-// registry's is a failure to explain itself and says so.
-func (m *Model) postResult(msg GitOpResultMsg) tea.Cmd {
+// registry's is a failure to explain itself and says so. After a cancellation was asked, a success
+// is said as one that ended before it arrived and a failure as the cancellation it most likely is:
+// the processes were ended, and what git printed is in the log.
+func (m *Model) postResult(msg GitOpResultMsg, stopping bool) tea.Cmd {
 	switch msg.Outcome {
 	case OutcomeDone:
+		if stopping {
+			return m.footer.Info(DetailDoneBeforeCancel)
+		}
 		return m.footer.Info(resultText(msg.Detail, "Done"))
 	case OutcomeCancelled:
 		return m.footer.Info(resultText(msg.Detail, DetailCancelled))
@@ -305,6 +353,9 @@ func (m *Model) postResult(msg GitOpResultMsg) tea.Cmd {
 		}
 		log.Printf("ERROR [ui/gitgraph] %s refused for a reason the registry does not hold", msg.Op)
 		return m.footer.Warn("Not done — check logs")
+	}
+	if stopping {
+		return m.footer.Info(DetailCancelled)
 	}
 	return m.footer.Error(resultText(msg.Detail, detailGitFailed))
 }
@@ -317,13 +368,32 @@ func resultText(detail, fallback string) string {
 	return text
 }
 
-// startReread begins a generation of reads for what a write touched, and only that: the other
-// tables keep what they hold, and the number moves, so the answers of a read that was under way
-// (which began before the write) are dropped. Nothing is read for the zero set, for a view that
-// has not finished opening, or for a bare repository's status.
+// pendingReads is the set of reads of the generation on screen that have not answered, as the
+// reads a write may ask for: a write that ends while the view is still opening must not lose them.
+func (m Model) pendingReads() Reads {
+	var r Reads
+	for p, bit := range map[part]Reads{partHead: RereadHead, partStatus: RereadStatus, partRefs: RereadRefs,
+		partCommits: RereadCommits, partStashes: RereadStashes} {
+		if m.pending&p != 0 {
+			r |= bit
+		}
+	}
+	return r
+}
+
+// startReread begins a generation of reads for what a write touched, and for what the generation
+// it replaces had not finished (the union: the number moves, so the answers still to come of the
+// older reads are dropped, and a table whose read was lost would stay empty). The tables of the
+// other reads keep what they hold. Everything, or a view that has not learned the kind of its
+// repository yet, is a whole new generation, as ctrl+r makes. Nothing is read for the zero set, for
+// a view with no repository, or for a view that was never opened.
 func (m *Model) startReread(reads Reads) tea.Cmd {
-	if reads == 0 || !m.haveState || m.repo == "" {
+	if reads == 0 || m.repo == "" || m.ctx == nil {
 		return nil
+	}
+	reads |= m.pendingReads()
+	if reads&RereadEverything == RereadEverything || !m.haveState || m.pending&(partFacts|partState|partWorktrees) != 0 {
+		return m.startRead()
 	}
 	m.cancelReads()
 	m.gen = nextGen()

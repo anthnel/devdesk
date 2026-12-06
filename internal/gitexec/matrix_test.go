@@ -286,6 +286,38 @@ func rows() []row {
 				return s
 			}},
 
+		// a hook declared in the configuration (git 2.54): it runs for the event it names whatever
+		// core.hooksPath says. The rows are armed from git 2.54 on and the vector skips, with its
+		// reason, on an older git, which has no such key; from 2.54 on the raw command is required
+		// to run it (the control) as for every other row
+		{name: "write-local/hook.<name>.command/update-ref", vector: gitrepo.HookConfig, profile: WriteLocal, spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
+			s := at(r, WriteLocal, "update-ref")
+			s.Revs = []string{"refs/heads/trap-ref", "HEAD"}
+			return s
+		}},
+		{name: "write-local/hook.<name>.command/update-ref/include", vector: gitrepo.HookConfig, arm: []gitrepo.ArmOption{gitrepo.ViaInclude()},
+			profile: WriteLocal, spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
+				s := at(r, WriteLocal, "update-ref")
+				s.Revs = []string{"refs/heads/trap-ref", "HEAD"}
+				return s
+			}},
+		{name: "write-local/hook.<name>.command/switch", vector: gitrepo.HookConfig, profile: WriteLocal, spec: switchNew(WriteLocal)},
+		{name: "network/hook.<name>.command/push", vector: gitrepo.HookConfig, profile: Network,
+			setup: func(t *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) {
+				// a named remote: the push updates its tracking reference in this repository, which is the event
+				r.Git("remote", "add", "trapout", gitrepo.Bare(t).Root)
+			},
+			spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
+				s := at(r, Network, "push")
+				s.Revs = []string{"trapout", "HEAD:refs/heads/hook-out"}
+				return s
+			}},
+		{name: "commit/hook.<name>.command/commit", vector: gitrepo.HookConfig, profile: Commit, wantFires: true,
+			setup: stageOne,
+			spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
+				return at(r, Commit, "commit", "--message=from the executor")
+			}},
+
 		// Network
 		{name: "network/credential.helper/ls-remote", mayFail: true, vector: gitrepo.CredentialHelper, profile: Network,
 			spec: lsRemote(func(t *testing.T, _ *gitrepo.Trap) string { return unauthorizedServer(t) })},

@@ -2,6 +2,7 @@ package gitexec
 
 import (
 	"fmt"
+	"path/filepath"
 	"sort"
 	"strings"
 )
@@ -72,6 +73,10 @@ func profileConfig(p Profile, hooksDir string, entries []configEntry) (cfg []kv,
 		{"maintenance.auto", "false"},
 		// a submodule is a repository with a configuration nobody read: git does not go in
 		{"submodule.recurse", "false"},
+		// git 2.39 and later: `git branch` creates and deletes branches in the submodules too when
+		// this is on and --recurse-submodules is given (the option is no form of ours, but the
+		// setting makes it the default of submodule.recurse). Ignored by an older git
+		{"submodule.propagateBranches", "false"},
 		{"fetch.recurseSubmodules", "no"},
 		{"push.recurseSubmodules", "no"},
 		{"diff.submodule", "short"},
@@ -85,10 +90,21 @@ func profileConfig(p Profile, hooksDir string, entries []configEntry) (cfg []kv,
 	// reads a signature (%G?, %(signature)) says there is none instead of running it.
 	cfg = append(cfg, kv{"tag.gpgSign", "false"}, kv{"tag.forceSignAnnotated", "false"}, kv{"push.gpgSign", "false"})
 	if p != Commit {
+		// the hooks declared in the configuration (git 2.54: hook.<name>.command and .event) run
+		// wherever git runs the event they name, whatever core.hooksPath says: core.hooksPath is
+		// the directory of hooks, and these are another source. The setting of an event turns off
+		// every hook declared for it ("hook.<event>.enabled", which an older git ignores, as it
+		// ignores the rest of that section)
+		cfg = append(cfg, hookEventSwitches()...)
+		// a program of a signature format is a path nothing is at: git cannot start it, so it is
+		// never written to. `false` was a program found on the PATH, which git did start for a
+		// signature to verify, and which exited before it had read the payload: SIGPIPE ended the
+		// read (the answer is "no signature" instead, grade N)
+		none := noSignatureProgram(hooksDir)
 		cfg = append(cfg,
 			kv{"commit.gpgSign", "false"},
-			kv{"gpg.program", "false"}, kv{"gpg.openpgp.program", "false"},
-			kv{"gpg.x509.program", "false"}, kv{"gpg.ssh.program", "false"},
+			kv{"gpg.program", none}, kv{"gpg.openpgp.program", none},
+			kv{"gpg.x509.program", none}, kv{"gpg.ssh.program", none},
 			kv{"core.hooksPath", hooksDir})
 	}
 	if p == Network {
@@ -120,7 +136,19 @@ func profileConfig(p Profile, hooksDir string, entries []configEntry) (cfg []kv,
 		cfg = append(cfg, kv{"i18n.logOutputEncoding", "UTF-8"})
 		cfg = append(cfg, filterOverrides(entries)...)
 	}
+	if p != Commit {
+		// and each hook the listing names, whatever event its configuration gives it: a second
+		// line for the profiles that read the configuration, for an event the list above lacks
+		cfg = append(cfg, hookOverrides(entries)...)
+	}
 	return cfg, sshCmd
+}
+
+// noSignatureProgram is the program of a signature format for every profile but Commit: an
+// absolute path inside the empty hooks directory the executor made, where no file ever is (it is
+// judged empty at each use). Slashes, since git may hand a program to the shell.
+func noSignatureProgram(hooksDir string) string {
+	return filepath.ToSlash(filepath.Join(hooksDir, "no-signature-program"))
 }
 
 func isHelperKey(key string) bool {
@@ -128,6 +156,54 @@ func isHelperKey(key string) bool {
 		return true
 	}
 	return strings.HasPrefix(key, "credential.") && strings.HasSuffix(key, ".helper")
+}
+
+// hookEvents are the events git runs hooks for (githooks(5)): the names `hook.<name>.event` may
+// carry that git acts on. A name git does not know is an event nothing runs. A hook of an event a
+// later git adds is covered by hookOverrides where the configuration is listed, and by the audit,
+// which refuses the section whole, where it is not (WriteLocal).
+var hookEvents = []string{
+	"applypatch-msg", "pre-applypatch", "post-applypatch", "pre-commit", "pre-merge-commit",
+	"prepare-commit-msg", "commit-msg", "post-commit", "pre-rebase", "post-checkout", "post-merge",
+	"pre-push", "pre-receive", "update", "proc-receive", "post-receive", "post-update",
+	"reference-transaction", "push-to-checkout", "pre-auto-gc", "post-rewrite", "sendemail-validate",
+	"fsmonitor-watchman", "post-index-change", "p4-changelist", "p4-prepare-changelist",
+	"p4-post-changelist", "p4-pre-submit",
+}
+
+// hookEventSwitches turns off, for every event, the hooks the configuration declares for it.
+func hookEventSwitches() []kv {
+	out := make([]kv, len(hookEvents))
+	for i, e := range hookEvents {
+		out[i] = kv{"hook." + e + ".enabled", "false"}
+	}
+	return out
+}
+
+// hookOverrides turns off every hook the listing declares, by its name, in any file (the user's own
+// included: a hook of the user's configuration is as switched off as a hook of the user's hooks
+// directory is). The name is the middle of a `hook.<name>.<variable>` key and may hold dots.
+func hookOverrides(entries []configEntry) []kv {
+	names := map[string]bool{}
+	for _, e := range entries {
+		if !strings.HasPrefix(strings.ToLower(e.key), "hook.") {
+			continue
+		}
+		rest := e.key[len("hook."):]
+		if i := strings.LastIndex(rest, "."); i > 0 {
+			names[rest[:i]] = true
+		}
+	}
+	list := make([]string, 0, len(names))
+	for n := range names {
+		list = append(list, n)
+	}
+	sort.Strings(list)
+	out := make([]kv, len(list))
+	for i, n := range list {
+		out[i] = kv{"hook." + n + ".enabled", "false"}
+	}
+	return out
 }
 
 // filterOverrides empties every filter driver the configuration defines, wherever it

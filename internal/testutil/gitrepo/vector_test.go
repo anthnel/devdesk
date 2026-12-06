@@ -20,6 +20,7 @@ func TestVectorsCoverTheExecutionVectorsOfGit(t *testing.T) {
 		"remote.<r>.uploadpack", "remote.<r>.receivepack",
 		"hook:pre-commit", "hook:post-checkout", "hook:post-merge", "hook:pre-push", "hook:reference-transaction", "hook:post-index-change",
 		"core.alternateRefsCommand", "core.askPass", "core.gitProxy", "protocol.ext", "tar.<format>.command",
+		"hook.<name>.command",
 	}
 	var got []string
 	for _, v := range Vectors() {
