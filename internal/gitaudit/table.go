@@ -295,6 +295,11 @@ func init() {
 		per("remote", "fetch", "push", "tagopt", "prune", "prunetags", "mirror", "promisor",
 			"partialclonefilter", "skipfetchall", "skipdefaultupdate", "followremotehead"),
 		plain("remote", "pushdefault"),
+		// the GitLab CLI caches which project a remote stands for (`base`, `head:<path>`...) in
+		// these three variables of the remote's own section. Only that tool reads them, as a
+		// project name it looks up through the forge API: git ignores them, and nothing here is
+		// a program or a URL git would contact
+		per("remote", "glab-resolved", "glab-resolved-base", "glab-resolved-head"),
 		plain("user", "name", "email", "signingkey", "useconfigonly"),
 		plain("author", "name", "email"), plain("committer", "name", "email"),
 		plain("init", "defaultbranch"),
