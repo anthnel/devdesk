@@ -31,6 +31,7 @@ var actionRefusals = map[keymap.GitAction][]Code{
 	keymap.ActHelp:          nil,
 	keymap.ActRefresh:       {CodeOperationRunning, CodeWorktreesNeedNewerGit},
 	keymap.ActShowDiff:      nil,
+	keymap.ActShowFiles:     nil,
 
 	keymap.ActFetch:        writes(CodeNoUpstream, CodeHeadDetached, CodeBareRepository, CodeRemoteFailed),
 	keymap.ActPublish:      writes(CodeNoUpstream, CodeHeadDetached, CodeBareRepository, CodeRemoteFailed),

@@ -150,6 +150,15 @@ func profileConfig(p Profile, hooksDir string, entries []configEntry) (cfg []kv,
 		// encoding to UTF-16 would make every record a different shape (the encoding header of a
 		// commit is converted to this one)
 		cfg = append(cfg, kv{"i18n.logOutputEncoding", "UTF-8"})
+		// Copy and rename detection compares every added file with every candidate source, so its
+		// cost grows with the square of the number of files, and the limit is a setting of the
+		// repository: with it raised to its maximum a commit of a few thousand near-identical files
+		// takes as long as the timeout of the profile. 400 files on each side is 160 000 pairs, a
+		// fraction of a second; past it git skips the inexact detection (exact renames, found by
+		// hash, are still found) and the files show as added and deleted. The status asks for renames
+		// too and falls back the same way. The command line option -l is not used: it is not in the
+		// closed list, and a setting of the command scope beats the repository's and the user's.
+		cfg = append(cfg, kv{"diff.renameLimit", renameLimit})
 		cfg = append(cfg, filterOverrides(entries)...)
 	}
 	if p != Commit {
@@ -166,6 +175,11 @@ func profileConfig(p Profile, hooksDir string, entries []configEntry) (cfg []kv,
 func noSignatureProgram(hooksDir string) string {
 	return filepath.ToSlash(filepath.Join(hooksDir, "no-signature-program"))
 }
+
+// renameLimit is the most files on each side of the detection of renames and copies a Read command
+// compares (diff.renameLimit): git's own default is 1000, which an exact-copy search over 990 modified
+// and 990 added files took three seconds to exhaust.
+const renameLimit = "400"
 
 func isHelperKey(key string) bool {
 	if key == "credential.helper" {

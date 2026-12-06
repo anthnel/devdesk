@@ -43,6 +43,8 @@ const (
 	GitAny          GitTarget = "any row"
 	GitRepository   GitTarget = "repository row"
 	GitCommit       GitTarget = "commit"
+	GitCommitFile   GitTarget = "file of a commit"
+	GitAllFiles     GitTarget = "All files row"
 	GitFileToStage  GitTarget = "unstaged or untracked file"
 	GitFileStaged   GitTarget = "staged file"
 	GitAllChanges   GitTarget = "All changes row"
@@ -57,7 +59,9 @@ const (
 func GitTargets(l GitLevel) []GitTarget {
 	switch l {
 	case GitGraph:
-		return []GitTarget{GitCommit}
+		// the files of a commit are a sub-level of Graph that enter opens and esc closes: they are
+		// rows of the Graph level, with their own cells, not a fifth level of the tab row
+		return []GitTarget{GitCommit, GitCommitFile, GitAllFiles}
 	case GitChanges:
 		return []GitTarget{GitFileToStage, GitFileStaged, GitAllChanges}
 	case GitBranches:
@@ -85,6 +89,7 @@ const (
 	ActFetch         GitAction = "Fetch and fast-forward"
 	ActPublish       GitAction = "Publish"
 	ActShowDiff      GitAction = "Show diff"
+	ActShowFiles     GitAction = "Show files of the commit"
 	ActCreateBranch  GitAction = "Create branch"
 	ActDeleteBranch  GitAction = "Delete branch"
 	ActSwitchBranch  GitAction = "Switch branch"
@@ -250,14 +255,14 @@ var gitBindings = []GitBinding{
 	{
 		Key: keyEsc, Action: ActLeave, Scope: GitScopeView, On: GitAny,
 		Effect: GitNavigate, Confirm: GitNoConfirm,
-		Meaning: "Close the open form or confirmation; else cancel the operation that runs; else go back to ws",
+		Meaning: "Close the open form or confirmation; else cancel the operation that runs; else, in the files of a commit, go back to the commits; else go back to ws",
 		When:    "Never greyed",
 		Story:   "GG-13",
 	},
 	{
 		Key: keyTab, Action: ActNextLevel, Scope: GitScopeView, On: GitAny,
 		Effect: GitNavigate, Confirm: GitNoConfirm,
-		Meaning: "Go to the next level of Graph, Changes, Branches and Stash; it does nothing while a form is open",
+		Meaning: "Go to the next level of Graph, Changes, Branches and Stash; the files of a commit, if open, are closed; it does nothing while a form is open",
 		When:    "Never greyed",
 		Story:   "GG-13",
 	},
@@ -309,9 +314,23 @@ var gitBindings = []GitBinding{
 
 	// --- Graph ---
 	{
-		Key: keyEnter, Action: ActShowDiff, Scope: GitScopeView, Levels: []GitLevel{GitGraph}, On: GitCommit,
+		Key: keyEnter, Action: ActShowFiles, Scope: GitScopeView, Levels: []GitLevel{GitGraph}, On: GitCommit,
 		Effect: GitRead, Confirm: GitNoConfirm,
-		Meaning: "Open the diff of the selected commit against its first parent in the viewer; esc there comes back here",
+		Meaning: "List the files the selected commit changed against its first parent (a root commit against nothing, a merge against its first parent), with the status of each; esc comes back to the commits on the same row",
+		When:    "Greyed on a partial clone whose list would download an object and until the kind of the repository is read; a commit that changed no file lists only All files, whose diff says no differences, and a list over 5000 files says how many are not shown",
+		Story:   "GG-41",
+	},
+	{
+		Key: keyEnter, Action: ActShowDiff, Scope: GitScopeView, Levels: []GitLevel{GitGraph}, On: GitCommitFile,
+		Effect: GitRead, Confirm: GitNoConfirm,
+		Meaning: "Open the diff of the selected file of the commit in the viewer; esc there comes back to the list on the same row",
+		When:    "A binary file, a deleted file, a diff over 1 MB and a submodule are shown as such, not refused; greyed on a partial clone whose diff would download an object",
+		Story:   "GG-41",
+	},
+	{
+		Key: keyEnter, Action: ActShowDiff, Scope: GitScopeView, Levels: []GitLevel{GitGraph}, On: GitAllFiles,
+		Effect: GitRead, Confirm: GitNoConfirm,
+		Meaning: "Open the diff of the whole commit against its first parent in the viewer; esc there comes back to the list on the same row",
 		When:    "A binary file, a diff over 1 MB and a submodule are shown as such, not refused; greyed on a partial clone whose diff would download an object",
 		Story:   "GG-19",
 	},

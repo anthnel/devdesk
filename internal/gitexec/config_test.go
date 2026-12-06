@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 )
 
 func lookup(cfg []kv, key string) (values []string) {
@@ -329,4 +331,32 @@ func TestEachHookTheListingNamesIsTurnedOff(t *testing.T) {
 			t.Errorf("commit sets %s", e.key)
 		}
 	}
+}
+
+// The Read profile bounds the detection of renames and copies, and what the repository sets for it
+// does not raise the bound: a limit of 32767 in .git/config is read by git as 400 inside a Run.
+func TestTheReadProfileBoundsTheRenameDetectionWhateverTheRepositorySays(t *testing.T) {
+	if got := lookup(mustProfile(t, Read), "diff.renameLimit"); !slices.Equal(got, []string{renameLimit}) {
+		t.Fatalf("the Read profile sets diff.renameLimit to %v", got)
+	}
+	for _, p := range []Profile{WriteLocal, Network, Commit} {
+		if got := lookup(mustProfile(t, p), "diff.renameLimit"); len(got) != 0 {
+			t.Errorf("profile %v sets diff.renameLimit %v: only a read compares files", p, got)
+		}
+	}
+	r := gitrepo.New(t)
+	r.SetConfig("diff.renameLimit", "32767")
+	res, err := Run(t.Context(), Spec{Repo: r.Root, Profile: Read, Sub: "config", Opts: []string{"--get"}, Revs: []string{"diff.renamelimit"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(res.Stdout); got != renameLimit {
+		t.Errorf("git reads diff.renameLimit as %q inside a Run, want %s", got, renameLimit)
+	}
+}
+
+func mustProfile(t *testing.T, p Profile) []kv {
+	t.Helper()
+	cfg, _ := profileConfig(p, "/hooks", nil)
+	return cfg
 }

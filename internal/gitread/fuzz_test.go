@@ -1,6 +1,7 @@
 package gitread
 
 import (
+	"strings"
 	"testing"
 	"unicode/utf8"
 )
@@ -57,6 +58,31 @@ func FuzzBoundDiff(f *testing.F) {
 		// a valid text stays valid: a cut never ends inside a character
 		if utf8.ValidString(out) && !utf8.ValidString(d.Text) {
 			t.Fatalf("%q", d.Text)
+		}
+	})
+}
+
+func FuzzParseCommitFiles(f *testing.F) {
+	f.Add("M\x00a\x00R100\x00old\x00new\x00", 5, false)
+	f.Add("A\x00a\x00R09", 1, true)
+	f.Fuzz(func(t *testing.T, out string, max int, cut bool) {
+		if max < 1 || max > 20 {
+			max = 3
+		}
+		got, err := parseCommitFiles(out, max, cut)
+		if err != nil {
+			if got.Files != nil || got.Total != 0 {
+				t.Fatal("an error and files")
+			}
+			return
+		}
+		if len(got.Files) > max || got.Total < len(got.Files) || got.Truncated != cut {
+			t.Fatalf("%d files for a cap of %d, total %d", len(got.Files), max, got.Total)
+		}
+		for _, f := range got.Files {
+			if f.Path == "" || strings.ContainsRune(f.Path, 0) || (f.Status == 'R' || f.Status == 'C') != (f.From != "") {
+				t.Fatalf("%+v", f)
+			}
 		}
 	})
 }

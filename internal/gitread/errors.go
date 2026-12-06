@@ -27,7 +27,7 @@ var ErrUnreadableRepository = errors.New("gitread: the repository could not be r
 // are about the git and not the repository (gitexec.ErrGitTooOld and gitexec.ErrUnsupportedByGit,
 // whose text is fixed) are the class itself, so errors.As finds them and NeedsNewerGit reads one.
 type ReadError struct {
-	// Op is the read: "commits", "status", "references", "head", "state", "stashes", "worktrees", "diff".
+	// Op is the read: "commits", "status", "references", "head", "state", "stashes", "worktrees", "diff", "commit files".
 	Op    string
 	class error
 	cause error

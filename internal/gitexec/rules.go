@@ -55,7 +55,7 @@ type optSpec struct {
 var valuedNames = set("--max-count", "--skip", "--since", "--until", "--min-parents", "--max-parents",
 	"--format", "--date", "--author", "--grep", "--unified", "--sort", "--merged", "--no-merged",
 	"--contains", "--no-contains", "--points-at", "--prefix", "--match", "--exclude", "--candidates",
-	"--default", "--source", "--create", "--set-upstream-to", "--message", "--file", "--type")
+	"--default", "--source", "--create", "--set-upstream-to", "--message", "--file", "--type", "--diff-merges")
 
 var optionalNames = set("--abbrev", "--porcelain", "--short", "--decorate", "--find-renames", "--batch",
 	"--batch-check", "--abbrev-ref", "--pretty", "--stat", "--track", "--branches", "--remotes", "--tags",
@@ -137,7 +137,12 @@ var rules = map[Profile]map[string]subRule{
 			// a revision that does not resolve is left out instead of ending the command: the
 			// history of a repository whose HEAD names no commit yet is the history of its other
 			// references, which spares the read of the commit list a `rev-parse` to ask first
-			"--ignore-missing")),
+			"--ignore-missing",
+			// the files of one commit (gitread.ReadCommitFiles): `--root` shows a root commit whatever
+			// log.showRoot says, `--diff-merges=first-parent` compares a merge with its first parent
+			// whatever log.diffMerges says, and `--find-copies` (never the short `-C`, which is refused)
+			// names a copy; the name-status form needs only the trees, never a file of the work tree
+			"--root", "--find-copies", "--diff-merges=first-parent")),
 		"show": rule(with(diffOpts, "--format", "--pretty", "--abbrev-commit", "--no-notes", "--first-parent", "-m")),
 		"diff": rule(with(diffOpts, "--cached", "--staged", "--exit-code", "--quiet")),
 		"for-each-ref": rule(o("--format", "--sort", "--count=", "--merged", "--no-merged", "--contains",

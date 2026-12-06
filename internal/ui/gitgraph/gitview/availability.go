@@ -70,6 +70,13 @@ func (m Model) selection() selection {
 		_, ok := m.stashes.Selected()
 		return selection{target: keymap.GitForeignStash, has: ok}
 	}
+	if m.files != nil {
+		row, ok := m.files.table.Selected()
+		if row.all {
+			return selection{target: keymap.GitAllFiles, has: ok}
+		}
+		return selection{target: keymap.GitCommitFile, has: ok}
+	}
 	_, ok := m.graph.Selected()
 	return selection{target: keymap.GitCommit, has: ok}
 }
@@ -141,11 +148,17 @@ func (m Model) enterAvailability() shortcut.Availability {
 	return m.diffAvailability()
 }
 
-// diffAvailability is the diff of a commit or of a file. A partial clone on a git that would
+// diffAvailability is the list of the files of a commit and the diff of a commit or of a file, which
+// share their reasons. Until the kind of the repository is read they are greyed. A partial clone on a git that would
 // download a missing object to show it is refused with its own sentence: a read never fetches. An
 // untracked file has no diff to show, so the key is greyed on it rather than lit and empty.
 func (m Model) diffAvailability() shortcut.Availability {
-	if v, ok := m.gitVersion(); m.haveState && gitread.LazyFetchRisk(m.facts.State, versionOrZero(v, ok)) {
+	if !m.haveState {
+		// whether a partial clone would be asked for an object is not known until the kind of repository
+		// is: a read that guessed "no" could download one
+		return reasonStateUnread.Availability()
+	}
+	if v, ok := m.gitVersion(); gitread.LazyFetchRisk(m.facts.State, versionOrZero(v, ok)) {
 		return reasonDiffNeedsRemote.Availability()
 	}
 	if row, ok := m.changes.Selected(); ok && m.level == keymap.GitChanges && row.Area == areaUntracked {
