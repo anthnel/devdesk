@@ -742,7 +742,20 @@ starts with `rev-parse --is-bare-repository --absolute-git-dir --show-toplevel` 
 with `Repo` by file identity (links, `..` and case do not matter). A subdirectory, a neighbour, the
 `.git` directory itself, or a directory a gitfile or `core.worktree` redirects is `ErrWrongRepository`.
 
-Three functions start git without a `Spec`, because there is no repository at the top yet:
+Four functions start git without a `Spec`: three because there is no repository at the top yet, and `Inspect`, because it is the
+check of the repository itself:
+
+- `Inspect(ctx, repo) (Inspection, error)` is the check every `Run` makes before its command, with the facts of the repository added, in ONE process:
+  `rev-parse --is-bare-repository --is-shallow-repository --absolute-git-dir --git-common-dir --show-toplevel` under the `Read`
+  switches (it starts no program of the repository). It compares the top with `repo` by file identity exactly as the check of a `Run` does (one function,
+  `identify`, serves both: the options of the check are the first, third and last of these) and refuses the same things with the same `ErrWrongRepository`
+  (a subdirectory, a neighbour, the `.git` directory, a `core.worktree` that moves the top, a repository git does not trust, an answer that is not the
+  shape), after the same checks of the path, the run-time guard and the version of git. The two added facts sit **before** the top, in the one order that keeps the reading of
+  a bare repository (it answers every line but the last, then `--show-toplevel` fails). `Inspection` holds `Bare`, `Shallow`, `GitDir` (absolute) and
+  `CommonDir` (as git printed it, relative to the repository outside a linked work tree), kept raw, and `Elapsed` and `Processes` (1). It is built
+  here and not through a `Spec` since a `Spec` cannot check itself, and it adds no option to `rules.go`: the five options are the ones
+  the `rev-parse` rule lists. It is the **command** that is merged, not the guarantee: a read that uses it (`ReadState`) pays no second `rev-parse`
+  for the facts, and every other command still makes its own check (D218).
 
 - `Locate(ctx, dir) (Location, error)` finds the repository a directory belongs to: `Top` (what `Spec.Repo` must
   be), `Prefix` (the way from the top to the directory, git's own spelling, slash-separated, empty at the top)
@@ -760,7 +773,7 @@ Three functions start git without a `Spec`, because there is no repository at th
   profiles describe what a command may do to a repository, and a clone has none to protect, so it is a function and
   not a row of `rules`.
 
-All three call the run-time guard on their directory like `Run` does.
+All four call the run-time guard on their directory like `Run` does.
 
 ### The version of git
 
@@ -893,7 +906,7 @@ and `stash list` still get `--no-ext-diff --no-textconv --ignore-submodules=dirt
 
 `Result.Processes` is the number of git processes a `Run` started for its repository (the check, the listing when it is read, the
 question about a remote's URL when a token is sent, the command; the shared probe of the version is not counted), set when the
-`Run` fails too. A `Run` of an exempt form is 2 processes and any other `Read` form 3. `TestARunOfTheReadProfileStartsThreeProcessesOneAfterAnother`
+`Run` fails too. A `Run` of an exempt form is 2 processes and any other `Read` form 3 (an `Inspect` is 1). `TestARunOfTheReadProfileStartsThreeProcessesOneAfterAnother`
 (a form that lists), `TestAReadFormWithoutAListingStartsTwoProcesses` and `TestResultProcessesIsWhatRan` pin the counts and the order of the processes;
 `gitread.Event.Processes` carries it to the readers, and nothing assumes a constant any more (`gitread.LaunchesPerRun` is gone).
 
@@ -1504,7 +1517,7 @@ both files to SHAs is one change to make for both together.
 
 `internal/gitread` (DEVDESK-907, GG-8) is what the git view reads from a repository, as plain values with no input
 or output of their own besides git's: a view calls it from a `Cmd` and keeps the result in `Update` (Rule 110).
-Every read is a few `gitexec.Run` of the `Read` profile (two at most for one fact, one a kind for the references, started together, see "Commands in parallel and the bound") and nothing else starts git: no hook, filter,
+Every read is a few `gitexec.Run` of the `Read` profile (two at most for one fact, started together, see "Commands in parallel and the bound"; the state's check is `gitexec.Inspect`) and nothing else starts git: no hook, filter,
 diff driver, `core.fsmonitor`, pager, credential helper or signing program of the repository runs, no index lock
 is taken and nothing is fetched. It imports `gitexec`, `gitgraph` (for `CommitPage.GraphCommits`) and `gitversion`,
 and no view and no `os/exec` (`TestThePackageStartsGitOnlyThroughTheReadProfile` reads its source: the allowed
@@ -1515,10 +1528,10 @@ asked for a read (D209, D210: it gates the writes); the sweep below is what show
 | Call | Starts | Result |
 |---|---|---|
 | `ReadHead` | `symbolic-ref --quiet HEAD`, `rev-parse --verify --quiet HEAD^{commit}` (exit 1 is "detached" and "unborn") | `HeadInfo{Branch, Full, Detached, Unborn, Commit}` |
-| `ReadState` | `rev-parse --is-bare-repository --is-shallow-repository --absolute-git-dir --git-common-dir`, `config --get-regexp -z` over `extensions.partialclone` and `remote.*.promisor` | `RepoState{Bare, Shallow, Linked, Partial}` (a linked worktree is a git directory that is not the common one) |
-| `ReadCommits` | `rev-parse` (does HEAD resolve?), then `log --topo-order -z --branches --remotes --tags [HEAD]` with a fixed format | `CommitPage{Commits, Next, More, Capped, Truncated}` |
+| `ReadState` | `gitexec.Inspect` (ONE `rev-parse` that checks the repository and answers `--is-bare-repository --is-shallow-repository --absolute-git-dir --git-common-dir`), `config --get-regexp -z` over `extensions.partialclone` and `remote.*.promisor` | `RepoState{Bare, Shallow, Linked, Partial}` (a linked worktree is a git directory that is not the common one) |
+| `ReadCommits` | `log --topo-order -z --branches --remotes --tags --ignore-missing HEAD` with a fixed format (ONE command: HEAD is named in it and left out by git when it does not resolve) | `CommitPage{Commits, Next, More, Capped, Truncated}` |
 | `ReadStatus` | `status --porcelain=v2 -z --branch --renames --untracked-files=<mode>` | `Status{Branch, Files, Total, Truncated, Skipped}` |
-| `ReadRefs` | `for-each-ref` over `refs/heads/`, `refs/remotes/`, `refs/tags/` (and a count when a kind passes its cap) | `RefList{Branches, Remotes, Tags, Total*, TotalExact}`, `ByCommit()` |
+| `ReadRefs` | ONE `for-each-ref` over `refs/heads/`, `refs/remotes/`, `refs/tags/` (one a kind, and a count of a kind that passes its cap, only when a kind passes it or the output is cut) | `RefList{Branches, Remotes, Tags, Total*, TotalExact}`, `ByCommit()` |
 | `ReadStashes` | `stash list -z` | `StashList{Entries, Truncated}` |
 | `ReadWorktrees` | `worktree list --porcelain -z` | `WorktreeList{Entries, Truncated}` |
 | `ReadDiff` | `diff -p` (work tree, or `--cached`), or `show -p -m --first-parent --format=` (a commit) | `Diff{Text, Lines, Truncated}` |
@@ -1536,15 +1549,20 @@ a file name, a commit subject with a separator in it or a branch called `-p` can
 - **Commits:** `%H %P %an %at %s`, the author cut by git at 128 columns and the subject at 512 (`%<(n,trunc)`:
   a subject of five megabytes costs a kilobyte, and the padding is taken off). The list is never `--all` (that adds
   `refs/pull/`, `refs/notes/`, `refs/stash` and what other tools keep) and never `%D`: the labels of a commit are
-  `RefList.ByCommit()`, from `for-each-ref`. HEAD is added as a revision only when `rev-parse` says it resolves,
-  since git refuses an unborn one.
+  `RefList.ByCommit()`, from `for-each-ref`. HEAD is always named as the revision, with `--ignore-missing`, which makes git leave out a revision that does not resolve (an
+  unborn branch, an empty repository) instead of refusing the command: it was a `rev-parse` first, and the answer is the same list on every shape
+  (`TestReadCommitsOfAHeadThatDoesNotResolveIsWhatItWas` runs the former two commands on the shapes of repository and compares the hashes, and the cursor
+  of a second page keeps reading the commit before it). `--ignore-missing` is in the `log` rule for that and nothing else, and HEAD is the only revision.
 - **Status:** the untracked mode is spelled out (`normal` folds a directory into one entry, `all` lists every file,
   `no`), `--renames` too. The submodule is compared by the commit it points at (`--ignore-submodules=dirty` is the
   executor's): `Submodule.ModifiedContent` and `Untracked` stay false.
 - **References:** `%(refname) %(objectname) %(objecttype) %(*objectname) %(*objecttype) %(upstream)
   %(upstream:track) %(HEAD) %(symref) %(worktreepath)`; ahead and behind come from `%(upstream:track)`, and the
   commit of an annotated tag from `%(*objectname)` (a tag of a tree, a blob or another tag has `Commit` empty).
-  `ReadRefs` has one command a kind, each over its own namespace and sorted by name.
+  `ReadRefs` is ONE command over the three namespaces sorted by name, the kind of a reference read from the namespace its name starts with
+  (`heads` sorts before `remotes` before `tags`, so each kind is in the order its own command gave); it asks for `3 x MaxPerKind + 1` records, and when the list
+  reaches that, when a kind holds more than it keeps, or when the output was cut by the cap, each kind is read again with a command of its own and the count follows,
+  which is the answer of one command a kind (`TestReadRefsOfOneCommandIsTheListOfOneCommandPerKind`).
 - **Diff:** `-p --no-color --no-renames [-U<n>]`, the path in `Paths` (a file name), the commit as a full hash
   (`ErrInvalidRequest` for anything else, so a name is never a revision here). The executor adds
   `--no-ext-diff --no-textconv`, so the text is the diff of the raw content (the viewer says so). An untracked
@@ -1596,15 +1614,15 @@ it (`maxLogOutput`, `maxStatusOutput`, ...); the parsers are fuzzed (`FuzzParseL
 
 ### Commands in parallel and the bound
 
-(DEVDESK-1000, GG-37.) A read that needs several commands starts them together: `ReadState` (`rev-parse` and the `config --get-regexp`
-of the partial clone), `ReadHead` (`symbolic-ref` and `rev-parse --verify`) and `ReadRefs` (one `for-each-ref` a kind) each wait for all their
+(DEVDESK-1000, GG-37.) A read that needs several commands starts them together: `ReadState` (the `gitexec.Inspect` and the `config --get-regexp`
+of the partial clone), `ReadHead` (`symbolic-ref` and `rev-parse --verify`) and, past the caps, `ReadRefs` (one `for-each-ref` a kind) each wait for all their
 commands (`together`, which returns only when every function has: no goroutine outlives the read) and then judge the results in the order the
-commands used to run in, so the error a caller gets is the same. `ReadCommits` keeps its two commands in a row, because the second (`log`) is built
-from the answer of the first. Nothing is cancelled when a sibling fails: `symbolic-ref` exits 1 for a detached HEAD, which is an answer.
+commands used to run in, so the error a caller gets is the same. `ReadCommits` is one `log` since GG-38d (it was two in a row, the second built from the answer of
+the first), and `ReadRefs` is one `for-each-ref` unless a kind is over its cap or the output was cut (then the one command, and after it one a kind). Nothing is cancelled when a sibling fails: `symbolic-ref` exits 1 for a detached HEAD, which is an answer.
 
 **The bound.** At most `MaxInFlight` = 4 `gitexec.Run` are in flight at any time, for every read of the package at once (`internal/gitread/limit.go`,
 a `limiter`: a count of slots held and a queue per class, a slot taken before the command and given back after it). A `Run` starts its processes one after another (the check of the
-repository, the reading of its configuration unless the form cannot start a filter driver, then the command: 3 processes, or 2 for a form of `noFilterForms`,
+repository, the reading of its configuration unless the form cannot start a filter driver, then the command: 3 processes, or 2 for a form of `noFilterForms`; an `Inspect` is the check alone and is a command of the bound like a `Run`, one process,
 as `Result.Processes` says and `TestARunOfTheReadProfileStartsThreeProcessesOneAfterAnother` and `TestAReadFormWithoutAListingStartsTwoProcesses` pin in `internal/gitexec`), so **at most 4 git processes run at once**. The slot is held for the whole `Run` and never while waiting for another read, so two
 reads can never wait for each other; the wait for a slot ends with the context of the read (`TestACancelledReadKeepsNoSlotAndNoGoroutine`), and a context that
 already ended starts nothing. `gitexec` is not changed: the bound is gitread's, in front of `gitexec.Run`.
@@ -1621,7 +1639,7 @@ known order and reads who holds the slot after each release (`internal/gitread/l
 **What the tests see.** `Observe(f)` reports the start and the end of each command (`Event{ID, Sub, Done, Elapsed, Failed}`: a subcommand word the code wrote,
 never a path, a name or a value) and `Depth(events)` is the longest chain of commands where each started after the one before it ended: a count of order, not
 a clock. `SwapForTest(Seams{Latency, Limit})` (panics outside a test binary) gives each command a delay inside its slot and replaces the bound; with it the
-tests prove that the three commands of `ReadRefs` and the two of `ReadState` and of `ReadHead` overlap (`TestTheCommandsOfOneReadStartTogether`), that exactly
+tests prove that the two commands of `ReadState` and of `ReadHead` overlap, and the three of `ReadRefs` when a kind is over its cap (`readEachKind`) (`TestTheCommandsOfOneReadStartTogether`), that exactly
 4 and never 5 run when many reads ask (`TestNoMoreThanMaxInFlightRunAtOnce`), and that with one slot they run one after another. `Limit()` is the bound in force.
 `SetLimitForMeasurement(n)` replaces it for the commands that start after the call and returns the function that puts it back: it is for `gitread-timing -inflight`, which compares bounds
 on a machine, and it is no setting of DevDesk (nothing reads it from the configuration or the environment, and `TestOnlyTheTimingToolSetsTheLimit` fails on any other caller).
@@ -1652,7 +1670,7 @@ directly instead of through `gitexec` fails the sweep and the source guard; drop
 
 **Which reads list the configuration (GG-38c, D217).** `ReadStatus` (`status`) and `ReadDiff` (`diff` of the work tree and of the index, and
 `show` of a commit, which stays outside the table as a precaution) run with the filter drivers of the configuration emptied, so they pay for the
-listing that finds them. Every other read (`ReadState`'s `rev-parse` and `config`, `ReadHead`'s `symbolic-ref` and `rev-parse`, `ReadCommits`' `rev-parse` and `log`,
+listing that finds them. Every other read (`ReadState`'s `Inspect` (a `rev-parse`) and `config`, `ReadHead`'s `symbolic-ref` and `rev-parse`, `ReadCommits`' `log`,
 `ReadRefs`' `for-each-ref`, `ReadStashes`' `stash list`, `ReadWorktrees`' `worktree list`) is a form of
 `noFilterForms` and starts two processes ("Executor"). The sweep above is what shows it: it runs every read with every driver
 armed, through an include and an `includeIf` as well, and the control fires the raw command first. A configuration changed between two reads of one generation is read again
@@ -1717,10 +1735,10 @@ and a version that could not be read counts as the old one.
 - A shallow clone's boundary commits are not marked in the page (the list shows them as parentless); marking them needs
   the `shallow` file of the git directory, which no read opens yet.
 - A tag of a tag has no `Commit` (one peel), so it has no label in the commit list although `log --tags` lists its commit.
-- `ReadCommits` costs two processes (is HEAD resolvable? then the log). A topological order needs the whole history
+- `ReadCommits` costs two processes (the check and the log: HEAD is named in it, GG-38d). A topological order needs the whole history
   walked, so a page deep in a large history costs what the first page costs plus the skip (the commit-graph file makes
   it fast, without it it is not): the `MaxCommits` cap is what bounds it.
-- A repository that changes between two reads of one call (`ReadRefs` has three) is read as it is at each moment: the
+- A repository that changes between two reads of one call (`ReadRefs` has more than one past the caps, `ReadState` two) is read as it is at each moment: the
   view reads again, it never merges two reads.
 - Every read keeps the timeout of the profile (30 s) and the context of the caller: a cancelled context is
   `context.Canceled`, a timeout is `gitexec.ErrTimeout`.
@@ -1792,16 +1810,17 @@ next generation; `TestAFailureOfTheStateOrOfHeadEndsTheReadsOfTheGeneration`): t
 | `ReadWorktrees` | with the state's answer, for a linked work tree only | the name of the main one; a git that cannot list them (before 2.36) leaves the name out and fails nothing |
 
 **What waits for what, counted** (`TestOpeningARepositoryWaitsForFiveProcessesInARowAtMost` and `TestAnOpeningStartsTheProcessesItIsCountedFor`, real reads on a real repository with a delay inside each command, the
-order and the processes read from `gitread.Observe`, `gitread.Depth`, `gitread.ProcessDepth` and `gitread.ProcessCount`, not from a clock and not from an assumed number): an opening is 11 commands (12 for a linked work tree)
-and **23 processes (25 for a linked one)**: every command but the status is a form of `noFilterForms` and starts 2 processes (the state's `rev-parse` and `config --get-regexp`, HEAD's `symbolic-ref`
-and `rev-parse --verify`, the commits' `rev-parse` and `log`, the three `for-each-ref`, the `stash list`, and the `worktree list`), the status keeps the listing and starts 3: 10 x 2 + 3 = 23, where the
-same opening was 33 processes (11 x 3) before the table. Without the bound,
+order and the processes read from `gitread.Observe`, `gitread.Depth`, `gitread.ProcessDepth` and `gitread.ProcessCount`, not from a clock and not from an assumed number): an opening is 8 commands (9 for a linked work tree)
+and **16 processes (18 for a linked one)**: the state's `Inspect` is one process (the check of the repository, which also says the bare, shallow and git-directory facts) and its `config --get-regexp` two; every other command but the status is a form of
+`noFilterForms` and starts 2 (HEAD's `symbolic-ref` and `rev-parse --verify`, the commits' `log` with HEAD named in it, the one `for-each-ref` over the three namespaces, the `stash list`, and the `worktree list`), and the
+status keeps the listing and starts 3: 1 + 2 + 2 + 2 + 2 + 2 + 2 + 3 = 16, where the same opening was 33 processes (11 x 3) before the table of D217 and 23 (11 commands) before the merges of D218. Without the bound,
 the longest chain is 2 commands, the state then the status (or the work trees), **5 processes in a row instead of 21** (the state, HEAD and the three
-`for-each-ref` used to run one after another before the level reads started, 3 processes each; the state is 2 and the status 3). With the bound the 11 commands go through 4 slots, so the longest chain is 3 or 4
+`for-each-ref` used to run one after another before the level reads started, 3 processes each): the state's longer command is now the `config --get-regexp` (2), the status 3, so the merge of the check did
+not shorten the chain, only the work. With the bound the 8 commands go through 4 slots, so the longest chain is 2 or 3
 commands depending on who gets a slot first (`TestOpeningARepositoryRunsNoMoreThanFourGitCommandsAtOnce`): the bound is what a machine
-where starting a process is slow pays to not start 11 at once. The check of the repository (`rev-parse`) stays in every command: it is what makes the command act on the repository
-that was named (merging it into the first read is GG-38d, not done). The first command of a DevDesk session also asks git for its version, once per
-binary (`gitexec.Version`), shared by the commands that start together before it is known; it is not one of the 23.
+where starting a process is slow pays to not start 8 at once. Every command still makes its own check of the repository (`rev-parse`, or the `Inspect` for the one that wants the facts too): it is what makes the command act on the repository
+that was named, and merging one command into another never merges that guarantee (D218). The first command of a DevDesk session also asks git for its version, once per
+binary (`gitexec.Version`), shared by the commands that start together before it is known; it is not one of the 16.
 
 Every value a repository gives goes through `components.Printable` when a row is built (a subject is also cut at 200 cells, ending in `…`), so
 nothing a commit, a file or a reference is named reaches a cell with an escape sequence or a bidirectional control in it
@@ -1945,7 +1964,7 @@ printed, not even in an error), no branch, no subject, no hash, no value (`TestT
 `internal/gitread`, so it starts git through the executor's `Read` profile, runs no program of the repository and writes nothing, the index included. The first run of a
 repository that git has not scanned for a while is the cold one: measure it alone with `-n 1`, then with the default; a repository just cloned is the case the footer's
 `git status` advice is for, so measuring it before and after a `git status` in a terminal is the comparison that shows what the advice is worth. The processes are
-those the executor counted (`Result.Processes`, carried by `gitread.Event`): 23 for an opening of an ordinary work tree. **No measure of the opening on native
+those the executor counted (`Result.Processes` and `Inspection.Processes`, carried by `gitread.Event`): 16 for an opening of an ordinary work tree (8 commands). **No measure of the opening on native
 Windows has been taken yet**; it belongs in `docs/measurements/` when the user has run this tool there. On a Linux machine (a work tree of this repository, git 2.47) the opening takes about 26 ms
 for 12 commands, to compare with the 63 ms the same reads add up to one after another; those are the figures of a fast machine with a warm cache, and they are not a measure of the problem.
 

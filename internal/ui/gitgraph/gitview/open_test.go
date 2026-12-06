@@ -2,6 +2,7 @@ package gitview
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -391,18 +392,31 @@ func TestOpeningARepositoryWaitsForFiveProcessesInARowAtMost(t *testing.T) {
 	}
 }
 
-// The processes of an opening are COUNTED, one command at a time, from what the executor reports:
-// every command of the opening but the status is a form that cannot start a filter driver and
-// reads no configuration (two processes), and the status keeps the listing (three). An opening is
-// 11 commands and 23 processes (12 and 25 for a linked work tree, whose list of work trees is one
-// more of the two-process kind): before the table of those forms it was 33.
+// The processes of an opening are COUNTED, one command at a time, from what the executor reports.
+// The commands of an opening and what each one costs:
+//
+//	state        rev-parse (the check of the repository and the facts: ONE process) and
+//	             config --get-regexp (the check, the command): 1 + 2
+//	head         symbolic-ref and rev-parse, each the check and the command: 2 + 2
+//	commits      log, the check and the command: 2 (HEAD is named in the same command)
+//	references   for-each-ref over the three namespaces: 2
+//	stashes      stash list: 2
+//	status       the check, the reading of the configuration the filter drivers need, the
+//	             command: 3
+//
+// 8 commands and 16 processes (9 and 18 for a linked work tree, whose list of work trees is one
+// more of the two-process kind). Before the three merges it was 11 and 23, and before the table of
+// the forms that read no listing, 33.
 func TestAnOpeningStartsTheProcessesItIsCountedFor(t *testing.T) {
 	for name, tc := range map[string]struct {
 		build               func(t testing.TB) *gitrepo.Repo
 		commands, processes int
+		each                []string
 	}{
-		"ordinary": {gitrepo.New, 11, 23},
-		"linked":   {gitrepo.Worktree, 12, 25},
+		"ordinary": {gitrepo.New, 8, 16, []string{
+			"config:2", "for-each-ref:2", "log:2", "rev-parse:1", "rev-parse:2", "stash list:2", "status:3", "symbolic-ref:2"}},
+		"linked": {gitrepo.Worktree, 9, 18, []string{
+			"config:2", "for-each-ref:2", "log:2", "rev-parse:1", "rev-parse:2", "stash list:2", "status:3", "symbolic-ref:2", "worktree list:2"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := tc.build(t)
@@ -413,21 +427,17 @@ func TestAnOpeningStartsTheProcessesItIsCountedFor(t *testing.T) {
 			if got := gitread.ProcessCount(events); got != tc.processes {
 				t.Errorf("%d processes, want %d", got, tc.processes)
 			}
-			// which of them paid for the listing: the status alone
-			perSub := map[string]int{}
+			// what each command cost, which of them paid for the listing (the status alone), and
+			// which one is the single check-and-facts command
+			var each []string
 			for _, e := range events {
 				if e.Done {
-					perSub[e.Sub] = max(perSub[e.Sub], e.Processes)
+					each = append(each, fmt.Sprintf("%s:%d", e.Sub, e.Processes))
 				}
 			}
-			for sub, n := range perSub {
-				want := 2
-				if sub == "status" {
-					want = 3
-				}
-				if n != want {
-					t.Errorf("a %q command started %d processes, want %d", sub, n, want)
-				}
+			slices.Sort(each)
+			if !slices.Equal(each, tc.each) {
+				t.Errorf("commands %v, want %v", each, tc.each)
 			}
 		})
 	}
@@ -452,11 +462,11 @@ func TestOpeningARepositoryRunsNoMoreThanFourGitCommandsAtOnce(t *testing.T) {
 	if peak != gitread.MaxInFlight {
 		t.Errorf("%d commands ran at once at most, want exactly %d", peak, gitread.MaxInFlight)
 	}
-	if starts < 10 {
-		t.Errorf("%d commands in all: the opening reads %d of them", starts, 11)
+	if starts < 8 {
+		t.Errorf("%d commands in all: the opening reads %d of them", starts, 8)
 	}
-	// 11 commands through 4 slots: three turns, and the status can only start once the state is
-	// in, so a fourth at worst; before this change the same opening waited for 7 in a row
+	// 8 commands through 4 slots: two turns, and the status can only start once the state is
+	// in, so a third at worst; before the unbounded reads the same opening waited for 7 in a row
 	if got := gitread.Depth(events); got > 4 {
 		t.Errorf("depth %d with the bound, want 4 at most", got)
 	}

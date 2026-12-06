@@ -16,9 +16,10 @@ import (
 // opening a repository does not wait for one command to end before the next starts, and this bound
 // is what keeps that from starting a dozen processes on a machine where starting one is slow.
 //
-// The bound is on the number of `gitexec.Run` in flight, and a Run starts its processes one after
-// another (the check of the repository, the reading of its configuration unless the form cannot
-// start a filter driver, then the command), so at most MaxInFlight git processes run at once. The slot is held for the whole Run and never
+// The bound is on the number of `gitexec.Run` (and `gitexec.Inspect`) in flight, and a Run starts its
+// processes one after another (the check of the repository, the reading of its configuration unless
+// the form cannot start a filter driver, then the command; an Inspect is the check alone), so at most
+// MaxInFlight git processes run at once. The slot is held for the whole Run and never
 // while waiting for another read, so the bound cannot make two reads wait for each other.
 //
 // When more commands ask than there are slots, the commands of the reads that gate the opening
@@ -30,6 +31,14 @@ const MaxInFlight = 4
 // gitRun is gitexec.Run and a variable only so that a test of the bound and of the order of the
 // reads gives it a delay (SwapForTest); `run` is what the reads call, and it keeps the bound.
 var gitRun = gitexec.Run
+
+// gitInspect is gitexec.Inspect, a variable for the same reason as gitRun.
+var gitInspect = gitexec.Inspect
+
+// inspect is what ReadState asks of the repository: the one `rev-parse` that checks it and says what
+// kind it is (gitexec.Inspect), once a slot is free. It is a command of the bound like any `run`, and
+// an Event reports it as a `rev-parse`.
+var inspect = boundedInspect
 
 // run starts one git command, once a slot is free. It is a variable only so that a test sees
 // every Spec a read builds (recordSpecs); a test never replaces it with something that starts
@@ -182,23 +191,47 @@ func (l *limiter) waiting() int {
 // bounded waits for a slot, runs the command and gives the slot back. The wait ends with the
 // context, so a read of a generation that was cancelled never keeps a slot or a goroutine.
 func bounded(ctx context.Context, s gitexec.Spec) (gitexec.Result, error) {
+	var res gitexec.Result
+	err := slotted(ctx, s.Sub, func() (time.Duration, int, error) {
+		var err error
+		res, err = gitRun(ctx, s)
+		return res.Elapsed, res.Processes, err
+	})
+	return res, err
+}
+
+// boundedInspect is bounded for gitexec.Inspect.
+func boundedInspect(ctx context.Context, repo string) (gitexec.Inspection, error) {
+	var got gitexec.Inspection
+	err := slotted(ctx, "rev-parse", func() (time.Duration, int, error) {
+		var err error
+		got, err = gitInspect(ctx, repo)
+		return got.Elapsed, got.Processes, err
+	})
+	return got, err
+}
+
+// slotted is what a command of the bound is: the wait for a slot, the events that say it started
+// and ended, the delay a test adds, and the command itself, which reports how long it took, how many
+// processes it started and how it ended.
+func slotted(ctx context.Context, sub string, do func() (elapsed time.Duration, processes int, err error)) error {
 	if err := ctx.Err(); err != nil {
-		return gitexec.Result{}, err
+		return err
 	}
 	sl := slots
 	if err := sl.wait(ctx, sl.enter(priorityOf(ctx))); err != nil {
-		return gitexec.Result{}, err
+		return err
 	}
 	defer sl.leave()
 
 	id := runIDs.Add(1)
-	notify(Event{ID: id, Sub: s.Sub})
+	notify(Event{ID: id, Sub: sub})
 	if d := testLatency.Load(); d > 0 {
 		wait(ctx, time.Duration(d))
 	}
-	res, err := gitRun(ctx, s)
-	notify(Event{ID: id, Sub: s.Sub, Done: true, Elapsed: res.Elapsed, Failed: err != nil, Processes: res.Processes})
-	return res, err
+	elapsed, processes, err := do()
+	notify(Event{ID: id, Sub: sub, Done: true, Elapsed: elapsed, Failed: err != nil, Processes: processes})
+	return err
 }
 
 func wait(ctx context.Context, d time.Duration) {

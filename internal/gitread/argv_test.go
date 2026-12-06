@@ -59,7 +59,7 @@ func TestEveryReadUsesAStableFormat(t *testing.T) {
 				t.Errorf("status leaves the untracked files to the configuration: %v", s.Opts)
 			}
 		case "for-each-ref":
-			if !slices.ContainsFunc(s.Opts, func(o string) bool { return strings.HasPrefix(o, "--format=") }) || len(s.Revs) != 1 || !strings.HasSuffix(s.Revs[0], "/") {
+			if !slices.ContainsFunc(s.Opts, func(o string) bool { return strings.HasPrefix(o, "--format=") }) || len(s.Revs) == 0 || slices.ContainsFunc(s.Revs, func(r string) bool { return !strings.HasSuffix(r, "/") }) {
 				t.Errorf("for-each-ref: %v %v", s.Opts, s.Revs)
 			}
 		case "stash list", "worktree list":

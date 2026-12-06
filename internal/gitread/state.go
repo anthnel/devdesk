@@ -22,9 +22,11 @@ type RepoState struct {
 	Partial bool
 }
 
-// ReadState reads the kind of the repository: one `rev-parse` for the bare, shallow and
-// linked-worktree facts, and one `config --get-regexp` for the partial clone, started together
-// (neither needs the other). The promisor is read as a key of the configuration and is never run.
+// ReadState reads the kind of the repository: ONE `rev-parse` that also checks the repository (the
+// bare, shallow and linked-worktree facts: gitexec.Inspect, which is the check every command makes
+// before it runs, so none is made twice), and one `config --get-regexp` for the partial clone,
+// started together (neither needs the other). The promisor is read as a key of the configuration and
+// is never run.
 //
 // Its commands go before the others when they wait for a slot (see MaxInFlight): the status and the
 // work trees wait for its answer, and a failure of it ends the opening.
@@ -35,38 +37,26 @@ func ReadState(ctx context.Context, repo string) (RepoState, error) {
 
 func doState(ctx context.Context, repo string) (RepoState, error) {
 	var (
-		res     gitexec.Result
+		got     gitexec.Inspection
 		err     error
 		partial bool
 		perr    error
 	)
 	together(
-		func() {
-			res, err = run(ctx, gitexec.Spec{
-				Repo: repo, Profile: gitexec.Read, Sub: "rev-parse",
-				Opts:   []string{"--is-bare-repository", "--is-shallow-repository", "--absolute-git-dir", "--git-common-dir"},
-				MaxOut: maxConfigOutput,
-			})
-		},
+		func() { got, err = inspect(ctx, repo) },
 		func() { partial, perr = readPartial(ctx, repo) },
 	)
 	if err != nil {
 		return RepoState{}, err
 	}
-	lines := strings.Split(strings.TrimRight(res.Stdout, "\n"), "\n")
-	if len(lines) != 4 || !isBool(lines[0]) || !isBool(lines[1]) || lines[2] == "" || lines[3] == "" {
-		return RepoState{}, ErrUnexpectedOutput
-	}
-	s := RepoState{Bare: lines[0] == "true", Shallow: lines[1] == "true"}
-	s.Linked = !sameDirectory(lines[2], lines[3], repo)
+	s := RepoState{Bare: got.Bare, Shallow: got.Shallow}
+	s.Linked = !sameDirectory(got.GitDir, got.CommonDir, repo)
 	if perr != nil {
 		return RepoState{}, perr
 	}
 	s.Partial = partial
 	return s, nil
 }
-
-func isBool(s string) bool { return s == "true" || s == "false" }
 
 // sameDirectory reports whether the git directory and the common directory are one: in a
 // linked worktree the first is inside the second. b may be relative to dir.
