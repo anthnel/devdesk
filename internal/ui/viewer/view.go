@@ -83,6 +83,11 @@ func (m Model) status() components.Status {
 	if m.following {
 		return components.Status{Text: "Following — " + keymap.Fetch + " to stop"}
 	}
+	// What the source said about its reading is a state too, for the same reason.
+	// The notes are fixed sentences of the source, never text of the document.
+	if len(m.notes) > 0 {
+		return components.Status{Text: strings.Join(m.notes, " · ")}
+	}
 	return components.Status{}
 }
 
@@ -252,7 +257,7 @@ func (m Model) GetHelpContent() help.Content {
 			"Markdown opens rendered, with its markers applied rather than shown; " +
 			"YAML, TOML, Dockerfiles and shell scripts open as colored text; " +
 			"logs open as text with a verbosity filter; everything else opens as text. " +
-			"The viewer is opened from another view — a file in workspaces, an inspect or a log in containers — and Esc returns there.",
+			"The viewer is opened from another view — a file in workspaces, an inspect or a log in containers, a diff in the git view — and Esc returns there.",
 		KeyBindings: []help.KeyBinding{
 			{Key: "↑", Description: "Move up"},
 			{Key: "↓", Description: "Move down"},
@@ -370,6 +375,15 @@ func (m Model) GetHelpContent() help.Content {
 					"renders, so a rendered Markdown still copies its markers. O hands the file to the configured " +
 					"IDE (app.ide_command); it only appears for a document backed by a real file on disk, so an " +
 					"inspect or a container log does not offer it.",
+			},
+			{
+				Title: "Diffs",
+				Body: "A diff opened from the git view is colored by what a line is: added lines, removed lines, the @@ line of each hunk and the header of each file. " +
+					"c turns the coloring off. The footer says what the reading did not show whole: that an external diff program and textconv filters are never run, " +
+					"so the diff is the one of the raw content, whatever the repository configures; that the diff stops where it was cut, at 1 MB or at 20000 lines; or that it holds nothing. " +
+					"What a repository holds is shown and never acted on: an escape sequence, a bidirectional mark or any other control character is drawn as text (an escape as ␛, " +
+					"a mark as <U+202E>) and a carriage return, which says a line ends in CRLF, as ␍. Y copies the text as it is shown here, and ctrl+r reads the diff again. " +
+					"Esc stops a read that has not finished and goes back to the git view, on the row the diff was opened from.",
 			},
 			{
 				Title: "What will not open",

@@ -235,7 +235,7 @@ After `Z` the free capitals are `Q` alone (`keymap.Free()`), and the declaration
 
 | Key | Acts on | Action | Meaning | Effect | Confirmation | Greyed or refused when | Story |
 |---|---|---|---|---|---|---|---|
-| `enter` | commit | Show diff | Open the diff of the selected commit in the viewer; esc there comes back here | read | no | A binary file, a diff over 1 MB and a submodule are shown as such, not refused | GG-19 |
+| `enter` | commit | Show diff | Open the diff of the selected commit against its first parent in the viewer; esc there comes back here | read | no | A binary file, a diff over 1 MB and a submodule are shown as such, not refused; greyed on a partial clone whose diff would download an object | GG-19 |
 | `N` | any row | Create branch | Create a branch at the selected commit; the form is the confirmation | local write | the form | Greyed on a repository with no commit; a name git refuses or one that exists underlines the field | GG-28 |
 | `D` | any row | Greyed | — | — | — | Commits cannot be deleted here | GG-16 |
 | `space` | any row | Greyed | — | — | — | Only the Changes level stages files | GG-16 |
@@ -244,8 +244,8 @@ After `Z` the free capitals are `Q` alone (`keymap.Free()`), and the declaration
 
 | Key | Acts on | Action | Meaning | Effect | Confirmation | Greyed or refused when | Story |
 |---|---|---|---|---|---|---|---|
-| `enter` | unstaged or untracked file | Show diff | Open the diff of the working-tree changes of the file in the viewer | read | no | A binary file, a diff over 1 MB and a submodule are shown as such, not refused | GG-19 |
-| `enter` | staged file | Show diff | Open the diff of the staged changes of the file in the viewer | read | no | A binary file, a diff over 1 MB and a submodule are shown as such, not refused | GG-19 |
+| `enter` | unstaged or untracked file | Show diff | Open the diff of the working-tree changes of the file in the viewer; esc there comes back here | read | no | Greyed on an untracked file, which has nothing to compare with, and on a partial clone whose diff would download an object; a binary file, a diff over 1 MB and a submodule are shown as such, not refused | GG-19 |
+| `enter` | staged file | Show diff | Open the diff of the staged changes of the file in the viewer; esc there comes back here | read | no | Greyed on a partial clone whose diff would download an object; a binary file, a diff over 1 MB and a submodule are shown as such, not refused | GG-19 |
 | `space` | unstaged or untracked file | Stage | Stage the file; ignored files are never forced in | local write | no — it moves one file into the index and the same key moves it back; no content changes | Refused while another git process holds the index lock, when the repository changed since it was displayed and when the repository defines a clean filter for the file | GG-31 |
 | `space` | staged file | Unstage | Unstage the file; its content stays as it is | local write | no — it moves one file out of the index and the same key moves it back; no content changes | Refused while another git process holds the index lock and when the repository changed since it was displayed | GG-31 |
 | `space` | All changes row | Stage all | Stage every change listed, after a confirmation that names the number of files; ignored files are never forced in | local write | always | Refused while another git process holds the index lock and when the repository changed since it was displayed | GG-31 |
@@ -1624,7 +1624,9 @@ a file name, a commit subject with a separator in it or a branch called `-p` can
   reaches that, when a kind holds more than it keeps, or when the output was cut by the cap, each kind is read again with a command of its own and the count follows,
   which is the answer of one command a kind (`TestReadRefsOfOneCommandIsTheListOfOneCommandPerKind`).
 - **Diff:** `-p --no-color --no-renames [-U<n>]`, the path in `Paths` (a file name), the commit as a full hash
-  (`ErrInvalidRequest` for anything else, so a name is never a revision here). The executor adds
+  (`ErrInvalidRequest` for anything else, so a name is never a revision here). `From` is the old name of a rename
+  (it needs a `Path`): both are paths, and since the diff has no rename detection a renamed file reads as the removal of
+  the old name and the addition of the new one. The executor adds
   `--no-ext-diff --no-textconv`, so the text is the diff of the raw content (the viewer says so). An untracked
   file has no diff.
 
@@ -1710,8 +1712,8 @@ A commit subject, an author name, a file name, a branch or a tag name, a stash m
 whatever the author of the repository wrote: escape sequences, bidirectional controls, bytes that are not UTF-8,
 very long lines, names that read as options or pathspecs. **The values are kept as git printed them**, because an
 action needs the exact name (a path to stage, a branch to switch to), and **the view makes them drawable where it
-draws them** (`components.Printable`, a cut at the width of a column; a diff goes through the viewer's own
-neutralisation, GG-19). Nothing in `gitread` is fit for a terminal. A hash is validated (`isHash`: 40 or 64 lower-case
+draws them** (`components.Printable`, a cut at the width of a column; a diff goes through `viewer.Visible`, see
+"Diffs" under "The view"). Nothing in `gitread` is fit for a terminal. A hash is validated (`isHash`: 40 or 64 lower-case
 hexadecimal digits) before it reaches a `gitgraph.Commit`, a cursor or a diff request. A value of the repository goes to
 git as a revision or a path only (`TestNamesOfTheRepositoryNeverReachTheOptionsOfARead`); `-p`, `--output=x`, `*`,
 `:(top)x` and a file called `HEAD` act literally and write nothing (`TestReadCommitsIsNotMisledByNamesOfTheRepository`,
@@ -1816,6 +1818,7 @@ the key table (Graph, Changes, Branches, Stash) and **reads only**: every level 
 |---|---|
 | `model.go`, `update.go`, `view.go`, `help.go` | the Bubble Tea model, `Update` (no I/O), the header, the footer, the help |
 | `header.go` | the branch part of the header: the branch, the upstream, `⇡n ⇣m`, the detached HEAD (GG-15) |
+| `diff.go`, `diff_source.go` | `enter` on a commit or a file: the request built from the row, `DiffSource` (the viewer's source), its notes and its errors (GG-19) |
 | `read.go`, `messages.go` | the reads as `Cmd`s over a `reader` seam, the generation counter, the messages (one per read: facts, state, HEAD, work trees, the four levels, the slow status) |
 | `availability.go`, `reasons.go`, `status.go` | the one availability of the keys, the reasons the registry does not hold yet, the derived line of the footer |
 | `level_graph.go`, `level_changes.go`, `level_branches.go`, `level_stash.go` | one file per level: its rows, its columns, how a read fills it |
@@ -1901,8 +1904,9 @@ The body is always the table (Rule 139). What a level does not show is in the fo
 
 ### The keys
 
-The keys that act are `esc`, `tab`, `shift+tab`, `/`, `ctrl+r`, `?` and the cursor keys of the table. Every other key of the
-table (`enter`, `N`, `D`, `space`, `F`, `Z`) is in the header at every level and **greyed**: `availability()` computes it once for the header and for the
+The keys that act are `esc`, `tab`, `shift+tab`, `/`, `ctrl+r`, `?`, the cursor keys of the table and, since GG-19, `enter` on a
+commit of Graph or a file of Changes (the diff, see "Diffs"). Every other key of the table (`enter` on the other levels, `N`, `D`,
+`space`, `F`, `Z`) is in the header at every level and **greyed**: `availability()` computes it once for the header and for the
 handler (Rule 130), and pressing it says the reason in the footer at Warn, and starts nothing. The reason is the first that applies, in this order: the
 greyed cell of the key table for the kind of row under the cursor (`Commits cannot be deleted here`, `Tags have no action here`,
 `Not created by DevDesk`...); what the state of the repository says (a bare one: `This is a bare repository`, an unborn
@@ -2011,6 +2015,70 @@ track). A remote branch with no local equivalent has no action until the story t
 **The cap.** `ReadRefs` keeps `MaxRefs` (5 000) references of a kind and counts the others exactly; the footer says `and N more references not shown` (the sum of the
 three kinds, `refsNote`) and the header counts the rows shown. A repository with a few hundred tags lists them all: no cap smaller than `MaxRefs` is applied by the view.
 
+### Diffs
+
+GG-19 (DEVDESK-919). `enter` on a commit of the Graph level or on a file of the Changes level opens its diff in the document viewer
+(`docs/architecture/viewer.md`) and nothing else: no level, no new key. What is compared is fixed by the row (`diffRequest`, `diff.go`): a commit
+against its **first parent** (a root commit against nothing, `show -m --first-parent --format=`, so a merge shows what its side branch
+brought), a staged row as the index against HEAD (`--cached`; a rename passes both names, `DiffRequest.From`), an unstaged or conflicted row
+as the work tree against the index (a conflicted file shows git's combined diff). An **untracked file has no diff**: `enter` is greyed on it
+with `Untracked file: nothing to compare it with` (`reasonUntrackedNoDiff`, one `availability()` read by the header and the key, Rule 130),
+and on a partial clone that would download an object with the sentence that already existed (`reasonDiffNeedsRemote`, `gitread.LazyFetchRisk`);
+`enter` with no row says `Nothing is selected`.
+
+**The view reads nothing, the viewer does.** `Update` builds a `DiffSource` from copies (`newDiffSource`, Rule 110) and returns a Cmd that
+answers `uiviewer.OpenRequestMsg{Source}`; the router puts the viewer on screen with the git view as its origin
+(`handleViewerOpenRequest`), the viewer loads the source in its own Init Cmd (`loadCmd`), so the interface never waits on git, and the
+footer says `Loading <name>...` with the activity dot while it does (Rule 128; the pane stays empty, it is not a table). **Nothing starts
+when the key is pressed**: `TestKeyPressReadsNothingAndALoadIsOneCommand` counts the reads a key press makes (none).
+The source's context is its own (`context.WithCancel(context.Background())`), not the generation's of the view: the viewer is on screen while the
+view is not, and a refresh of the view must not end the read. `viewer.Cancellable` is what ends it: **`esc` in the viewer calls `Cancel`**, so the
+git process (the executor's group, SIGTERM then SIGKILL) ends with it, and the answer of a read that was stopped says nothing
+(`TestEscInTheViewerCancelsTheReadAndTheViewComesBackAsItWas`, `TestEscStopsACancellableSourceAndItsAnswerSaysNothing`). A viewer left another way (a command of the palette, another view) or replaced by another document does not call it, and the router offers no hook for that:
+the read then ends by itself at the executor's `Read` timeout (30 s) at worst, and its answer lands in a viewer nobody looks at.
+
+**Coming back.** The router keeps the git view while the viewer is on screen, and `esc` there switches back to it, which calls `Init` like every entry
+and would read the repository again. The view therefore sets `resuming` in `Update` when it asks for a diff, and the next entered signal consumes it
+and reads nothing (`handleEntered`): the level, the tables and the cursor are as they were left, and a read that was still running answers to the view
+wherever the user is (`routeAnswer`). The flag is set before the router has taken the request (`Update` cannot know), which is safe because the router takes every request that carries a source, and the first key the view receives clears it (a key reaches the view only while it is on screen). Any other entry (`J` builds a new view) reads as before. `TestADiffOpensInTheViewerAndEscComesBackToTheSameRow`
+(`internal/app`) goes through the router with a real repository: the diff of the second commit is on screen, the origin is the git view, one command was
+started for it, and coming back makes no read.
+
+**The text.** `DiffSource.LoadAnnotated` is `gitread.ReadDiff` then `viewer.Visible` (raw text in, drawable text out, see `viewer.md`):
+an escape sequence is shown as `␛[2J`, a C1 control, a bidirectional mark or a zero-width character as `<U+202E>`, a carriage return as `␍`
+(so a line that ends in CRLF says so), an invalid byte as U+FFFD; nothing is stripped, so an unterminated `OSC 52` swallows no line after it
+(`TestTheContentOfADiffIsNeutralisedBeforeItReachesTheTerminal` feeds the viewer a file of such sequences and checks that no
+escape other than the pane's own colours reaches the screen, and that the text after each is shown). The name of the document (`commit 1a2b3c4d`,
+`src/a.txt (staged)`, `src/a.txt (working tree)`) is a path made drawable (`components.Printable`) and cut at its end at 60 cells. The kind is
+declared: `viewer.KindDiff`, the chroma `diff` lexer and no other highlighting; the added and removed lines are `ClassInserted` and `ClassDeleted`
+(`theme.ColorSyntaxInserted` and `ColorSyntaxDeleted`, the palette's OK and error colours), and the `+` and `-` already say which.
+
+**What the footer of the viewer says** (`viewer.Annotated`: notes that come with the reading, shown while the document is open, no timer):
+`diff truncated at <n> lines` when git's output was cut (`n` is the lines kept, at most 20 000, and fewer when the 1 MiB cap came first),
+`No differences` for an empty diff (a file that went back to what it was since the list was read, a commit that changed no file), and always
+`External diff and textconv are disabled`. **That last note is shown for every diff, not only when a setting exists**: `ReadDiff` reads no configuration
+to know whether `diff.external` or a textconv driver is set (the Read profile forces `--no-ext-diff --no-textconv`, and finding out would add a process
+to every diff; the audit of the configuration is not asked for a read, D209), so a note that depended on one would cost one more command each time. The
+sentence is true of every diff the view shows. A binary file is git's own line (`Binary files a/x and b/x differ`), a submodule the pointer line
+(`Subproject commit <sha>`, `--ignore-submodules=dirty` is the executor's); neither is refused.
+`TestNoProgramOfTheRepositoryRunsForADiff` arms `diff.external`, a textconv driver and a `diff.<driver>.command` (also through an include), fires the raw `git diff` as the
+control (the sentinel is written), then opens the diff of the file and of the commit through the view and the viewer: no sentinel, the raw content's diff and the note.
+
+**Paths are file names.** The path of a row is `Paths` after `--`, with `GIT_LITERAL_PATHSPECS=1` from the executor: `-p`, `--stat`, `*`, `:(top)README.md` and
+`:(glob)**` are files that exist and only that file is shown (`TestAHostilePathIsAFileNameAndOnlyThatFileShows`; the cases of `gitread` are the lower level of it). A path
+over 260 characters is read like any other on Linux. On Windows git fails on one unless `core.longpaths` is set (DevDesk never sets it), and the failure is shown
+as `Cannot read this diff — <first line of git's error, drawable and cut>` (`diffFailure`, `causeOf`), with git's words in the log only (`LogText`); a refusal
+that git did not make has a fixed sentence (`Cannot show this diff` for a request `ReadDiff` refuses, the sentence of `reasonDiffNeedsRemote` for `ErrWouldFetch`).
+
+**Line endings.** Nothing of DevDesk's changes `core.autocrlf`, `core.safecrlf` or the attributes: git compares what it compares, and the view shows it. With `core.autocrlf=true`
+a file saved with CRLF shows only the lines that changed; with it off every line changed and every one ends in `␍`
+(`TestLineEndingsAreFlaggedAndAutocrlfDoesNotChangeEveryLine`, on Linux, which runs the conversions git does from the configuration). **What was not run:** the
+checkout of git for Windows (its default `autocrlf=true` writes CRLF), `core.longpaths` and the 260-character limit on a Windows machine, and a diff on git 2.32.
+
+**The cost of a diff** is the executor's: ONE `gitexec.Run` of the `Read` profile, which for `diff` and `show` lists the configuration to empty the filter drivers
+(D217): **3 git processes** for the diff of a work tree, of the index or of a commit (`gitread.Observe` and `ProcessCount` in the test above: 1 command, 3
+processes), against 16 for the opening of the view. No process starts for the key press itself, for the viewer's search, scroll or colouring, or for the way back.
+
 ### The footer
 
 `status()` is derived on every frame (no timer for its text, Rule 128), in this order: the load of the level on screen while its table is empty
@@ -2085,6 +2153,9 @@ the graph are `gitgraph.Layout`'s, called with the `LaneState` of the page befor
 
 ### Limits
 
+- A diff is the diff of the raw content: a repository that routes a file through a diff driver, a textconv filter or an external program (a PDF or an image
+  textconv, say) shows the bytes git has, and the footer says so. No diff is shown for an untracked file, between two arbitrary commits, or for a stash entry.
+  `Y` in the viewer copies the text as it is shown (control characters and carriage returns as their pictures), not the bytes git printed.
 - Not run on Windows, macOS or WSL: the view's tests run on Linux, and the Windows, macOS and git 2.32 jobs run the package (`internal/ui/gitgraph/...`)
   without any observation of what the view looks like there. Its writes are greyed there (D211) and none exists yet.
 - `ownedByAnotherUser` reads the owner on Unix only; on Windows a folder git refuses reads as `Cannot read this repository — git does not find a repository there` (`gitexec.ErrWrongRepository`, which `causeOf` words with a fixed phrase: no line of git's is kept).

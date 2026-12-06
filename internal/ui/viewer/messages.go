@@ -22,7 +22,10 @@ type DocumentLoadedMsg struct {
 	Name    string
 	Kind    viewer.Kind
 	Content []byte
-	Err     error
+	// Notes are what an Annotated source said about this reading, in the order
+	// to show them; nil for any other source.
+	Notes []string
+	Err   error
 }
 
 // BackToOriginMsg asks the router to return to the view the document was opened

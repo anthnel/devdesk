@@ -56,6 +56,18 @@ func TestTheGitViewPageQuotesTheSentencesTheViewSays(t *testing.T) {
 	}
 }
 
+func TestTheGitViewPageQuotesTheSentencesOfADiff(t *testing.T) {
+	page := readDoc(t, docsPage)
+	for _, sentence := range []string{
+		noteDiffRaw, noteDiffEmpty, diffCutNote(20000), reasonUntrackedNoDiff.Text,
+		"Binary files a/x and b/x differ", "Subproject commit", "Cannot read this diff", "␍",
+	} {
+		if !strings.Contains(page, sentence) {
+			t.Errorf("the page does not quote %q", sentence)
+		}
+	}
+}
+
 func TestTheGitViewPageSaysWhatNeverRan(t *testing.T) {
 	page := strings.ToLower(readDoc(t, docsPage))
 	for _, word := range []string{"windows", "macos", "wsl", "git 2.32", "only reads", "greyed"} {

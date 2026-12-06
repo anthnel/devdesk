@@ -93,13 +93,18 @@ func TestALetterInTheFilterIsText(t *testing.T) {
 }
 
 // The keys of the table that are not delivered are greyed at every level, with a reason, and
-// pressing one says that reason in the footer and starts nothing (Rule 130).
+// pressing one says that reason in the footer and starts nothing (Rule 130). The diff of enter is
+// delivered at Graph, where there is a commit to show (diff_test.go); everywhere else enter is
+// still one of them.
 func TestEveryActionKeyIsGreyedAndSaysWhy(t *testing.T) {
 	r := newRepo(t)
 	m := opened(t, r.Root)
 	keys := []string{"enter", keymap.New, keymap.Delete, keymap.Space, keymap.Fetch, keymap.Publish}
 	for _, l := range keymap.GitLevels() {
 		for _, k := range keys {
+			if k == "enter" && l == keymap.GitGraph {
+				continue
+			}
 			t.Run(string(l)+"/"+k, func(t *testing.T) {
 				v := m
 				for v.Level() != l {

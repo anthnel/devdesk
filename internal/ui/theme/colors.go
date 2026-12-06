@@ -94,6 +94,14 @@ var (
 	ColorSyntaxComment color.Color
 	ColorSyntaxHeading color.Color
 
+	// The added and removed lines of a diff. The `+` and `-` already say which,
+	// so these two are never the only carrier. They are aliases of the palette's
+	// OK and error colours assigned in ApplyTheme and have no theme key of their
+	// own: they follow color_ok and color_error, and the contrast test holds them
+	// to the text ratio on the background in every shipped theme.
+	ColorSyntaxInserted color.Color
+	ColorSyntaxDeleted  color.Color
+
 	// A search occurrence, in reverse video like a selected row: it is the most
 	// urgent thing on the screen while a search is running, so it takes
 	// precedence over the syntax class or the log level underneath it.

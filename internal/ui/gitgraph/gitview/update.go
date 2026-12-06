@@ -71,6 +71,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyPressMsg:
+		// a key reaches the view only while it is on screen, so no viewer is open any more: a diff
+		// the router did not take leaves nothing behind that would swallow the next entry
+		m.resuming = false
 		return m.handleKeyMsg(msg)
 
 	case tea.PasteMsg:
@@ -85,6 +88,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m Model) handleEntered() (tea.Model, tea.Cmd) {
 	if m.repo == "" {
 		return m, tea.Batch(m.footer.Info("No repository selected"), m.leaveCmd())
+	}
+	if m.resuming {
+		// back from a diff in the viewer: the tables, the level and the cursor are as they were
+		// left, and a read that was still running answers to this view wherever the user was
+		m.resuming = false
+		return m, nil
 	}
 	return m, m.startRead()
 }
@@ -342,9 +351,10 @@ func (m Model) handlePaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 }
 
 // handleKeyMsg routes a key. The filter comes first (Rule 136): while it has the keyboard every
-// key is text. The keys that act are esc, tab, shift+tab, / and ctrl+r, and the keys of the
-// table that move the cursor; every other key of the key table is greyed, and pressing it says
-// why (Rule 130) from the availability the header reads.
+// key is text. The keys that act are esc, tab, shift+tab, / and ctrl+r, enter on a commit or a
+// file (the diff, in the viewer), and the keys of the table that move the cursor; every other key
+// of the key table is greyed, and pressing it says why (Rule 130) from the availability the
+// header reads.
 func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.InEditMode() {
 		return m, m.tableUpdate(msg)
@@ -364,6 +374,9 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "up", "down", "pgup", "pgdown", "home", "end":
 		return m, m.tableUpdate(msg)
 	case "enter":
+		if a.Enter.Enabled() && m.opensDiff() {
+			return m.openDiff()
+		}
 		return m.refuse(a.Enter)
 	case keymap.New:
 		return m.refuse(a.New)

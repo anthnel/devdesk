@@ -1,0 +1,81 @@
+package gitview
+
+import (
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/anthnel/devdesk/internal/gitread"
+	"github.com/anthnel/devdesk/internal/ui/keymap"
+	uiviewer "github.com/anthnel/devdesk/internal/ui/viewer"
+)
+
+// `enter` on a commit of the Graph level or on a file of the Changes level shows its diff in the
+// document viewer, and `esc` there comes back to the level it left, on the same row. The view reads
+// nothing for it: Update builds the request from the row under the cursor and hands the viewer a
+// DiffSource, which reads when the viewer loads it (diff_source.go).
+//
+// What is compared is fixed by the row and never typed: a commit against its first parent (a root
+// commit against nothing), a staged file as the index against HEAD, an unstaged or conflicted file as
+// the work tree against the index. An untracked file has no diff (the key is greyed with that reason).
+
+// What the viewer names the area a diff is read from.
+const (
+	fromWorktree = "(working tree)"
+	fromStaged   = "(staged)"
+)
+
+// diffRequest is what the row under the cursor asks to be compared, with the name the viewer gives the
+// document; false when there is no such row or the level has no diff.
+func (m Model) diffRequest() (gitread.DiffRequest, string, bool) {
+	var req gitread.DiffRequest
+	var name string
+	switch m.level {
+	case keymap.GitGraph:
+		row, ok := m.graph.Selected()
+		if !ok {
+			return req, "", false
+		}
+		req = gitread.DiffRequest{Target: gitread.DiffCommit, Commit: row.Commit.Hash}
+		name = "commit " + row.short
+	case keymap.GitChanges:
+		row, ok := m.changes.Selected()
+		if !ok {
+			return req, "", false
+		}
+		req.Path = row.File.Path
+		switch row.Area {
+		case areaStaged:
+			req.Target, req.From = gitread.DiffStaged, row.File.From
+			name = diffName(row.File.Path, fromStaged)
+		case areaUnstaged, areaConflict:
+			req.Target = gitread.DiffWorktree
+			name = diffName(row.File.Path, fromWorktree)
+		default:
+			return req, "", false
+		}
+	default:
+		return req, "", false
+	}
+	v, ok := m.gitVersion()
+	req.LazyFetchRisk = m.haveState && gitread.LazyFetchRisk(m.facts.State, versionOrZero(v, ok))
+	return req, name, true
+}
+
+// opensDiff says whether `enter` at the level on screen means a diff.
+func (m Model) opensDiff() bool { return m.level == keymap.GitGraph || m.level == keymap.GitChanges }
+
+// openDiff asks the router to open the diff of the row in the viewer. The router keeps this view
+// while the viewer is on screen and enters it again on `esc`, which must read nothing (resuming).
+//
+// resuming is set here, before the router has taken the request, because Update cannot know
+// whether it does. The router takes every request that carries a source (handleViewerOpenRequest),
+// and a request it did not take would leave the flag set on a view that is still on screen: the
+// next key of the view clears it (Update), so it can only swallow the entry that follows a viewer.
+func (m Model) openDiff() (tea.Model, tea.Cmd) {
+	req, name, ok := m.diffRequest()
+	if !ok {
+		return m, reasonNothingSelected.Post(&m.footer)
+	}
+	src := newDiffSource(m.repo, req, name, m.reads.diff)
+	m.resuming = true
+	return m, func() tea.Msg { return uiviewer.OpenRequestMsg{Source: src} }
+}

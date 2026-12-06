@@ -5,7 +5,8 @@ branches and its stash. Press `J` on a git repository in the Workspaces view to 
 and `esc` to come back to the same row, with its status read again. It has no `:` command:
 it needs a repository, and the Workspaces list is where you choose one.
 
-For now the view **only reads**. The keys of the actions (switch, create or delete a
+For now the view **only reads**. `enter` on a commit or on a changed file shows its diff
+(see [Diffs](#diffs)). The keys of the actions (switch, create or delete a
 branch, stage, commit, stash, fetch, publish) are in the header, greyed, and the footer
 says why when you press one. They are delivered one by one.
 
@@ -143,6 +144,49 @@ a leading `-` included) and drawn as plain text.
 The list stops at 5000 files and says `and N more files not shown`. A directory of untracked
 files counts as one entry. The status is read without taking git's index lock, so it works
 while another git command runs.
+
+## Diffs
+
+`enter` on a commit of the Graph level, or on a file of the Changes level, opens its diff in the
+viewer, coloured and scrollable. The viewer has its own keys (`/` to search, `w` to wrap, `n` for line
+numbers, `c` to turn the colours off); `esc` there goes back to the same level and the same row, and reads
+nothing again.
+
+- A commit is shown against its **first parent**; the first commit of a history against nothing, so every
+  file is new. A merge shows what the branch it brought in added.
+- A staged file is shown as the index against the last commit, and an unstaged one as the working tree against
+  the index. A file changed in both is two rows, so each shows its own. A renamed file shows the old name removed
+  and the new one added.
+- An **untracked file has no diff**: `enter` is greyed on it and says
+  `Untracked file: nothing to compare it with`.
+- On a partial clone whose git cannot refuse by itself, a diff that would download an object is greyed and says
+  so; DevDesk never downloads one.
+
+The footer of the viewer says what the diff is, for as long as it is open:
+
+| Footer | Means |
+|---|---|
+| `External diff and textconv are disabled` | the diff is the one of the content as it is stored. An external diff program, a diff driver or a textconv filter that the repository names is **never run**, and this is said for every diff, whether the repository sets one or not |
+| `diff truncated at 20000 lines` | the diff is longer than 1 MB or 20 000 lines and is cut there; the number is the lines shown |
+| `No differences` | there is nothing to show: the file went back to what it was since the list was read, or the commit changed no file |
+
+A binary file reads `Binary files a/x and b/x differ`, and a submodule shows the commit it points at
+(`Subproject commit ...`). A path that starts with a dash, or looks like a glob or a `:(top)` pathspec, is a file name:
+only that file is shown. A failure reads `Cannot read this diff`, then the first line of git's error; this is
+also what a path longer than 260 characters says on Windows when git cannot open it.
+
+What a repository holds is shown, never acted on. An escape sequence in a file is drawn as `␛[2J`, a bidirectional
+or zero-width character as `<U+202E>`, a control character from the C1 range likewise, and a carriage return as `␍`, so a
+line that ends in CRLF says so. `Y` copies the text as it is shown, with those pictures, not the bytes git printed.
+DevDesk changes nothing about line endings: with `core.autocrlf=true` a file saved with CRLF shows only the lines that
+changed, and with it off every line shows as changed and ending in `␍`.
+
+Reading a diff starts one git command, three processes in all, when you press `enter`; opening the view starts none for it.
+`esc` in the viewer stops the read if it has not finished.
+
+Not checked: how this behaves on native Windows (git for Windows checks files out with CRLF by default, and a path over
+260 characters needs `core.longpaths`), on macOS and on git 2.32. The diff is tested on Linux, on real repositories,
+including ones set up to run a program if anything started one.
 
 ## Repositories that are not ordinary
 

@@ -32,6 +32,11 @@ const (
 	ClassStrong
 	ClassEmph
 	ClassStrike
+	// ClassInserted and ClassDeleted are the added and removed lines of a diff.
+	// They are classes of their own, and not the strikethrough Markdown uses
+	// GenericDeleted for: which one a Generic token means depends on the kind.
+	ClassInserted
+	ClassDeleted
 )
 
 // Token is a run of text and what it is.
@@ -129,6 +134,8 @@ func lexerName(kind Kind) string {
 		return "docker"
 	case KindShell:
 		return "bash"
+	case KindDiff:
+		return "diff"
 	default:
 		return ""
 	}
@@ -159,7 +166,7 @@ func classOf(kind Kind, t chroma.TokenType) TokenClass {
 	case chroma.Comment:
 		return ClassComment
 	case chroma.Generic:
-		return genericClass(t)
+		return genericClass(kind, t)
 	case chroma.Keyword:
 		// KeywordConstant is `true`, `false`, `null` — a value. Every other
 		// keyword is a word of the language: `if`, `fi`, `FROM`, `func`.
@@ -222,11 +229,14 @@ func classOf(kind Kind, t chroma.TokenType) TokenClass {
 // genericClass maps chroma's Generic family, which is where a markup lexer puts
 // everything that is markup rather than code.
 //
-// It is Markdown's whole vocabulary: the category was mapped nowhere before, so
-// a Markdown document reached the screen very nearly colourless. GenericDeleted
-// is strikethrough here and not "a deleted line of a diff" — this application
-// has no diff lexer, and the markdown lexer is what emits it.
-func genericClass(t chroma.TokenType) TokenClass {
+// It is Markdown's whole vocabulary, and a diff's: the category was mapped
+// nowhere before, so a Markdown document reached the screen very nearly
+// colourless. GenericDeleted is strikethrough in Markdown and a removed line in
+// a diff, so the kind decides, the way it does for NameTag.
+func genericClass(kind Kind, t chroma.TokenType) TokenClass {
+	if kind == KindDiff {
+		return diffClass(t)
+	}
 	switch t {
 	case chroma.GenericHeading, chroma.GenericSubheading:
 		return ClassHeading
@@ -236,6 +246,26 @@ func genericClass(t chroma.TokenType) TokenClass {
 		return ClassEmph
 	case chroma.GenericDeleted:
 		return ClassStrike
+	default:
+		return ClassText
+	}
+}
+
+// diffClass maps what the diff lexer emits. Its context lines are plain text, a
+// `diff --git` or `index` line is a heading, a `@@` line (GenericSubheading)
+// a keyword so that the hunks stand out from the file headers, and the added
+// and removed lines have a class each: the `+` and `-` already say which, so
+// the colour is never what carries it.
+func diffClass(t chroma.TokenType) TokenClass {
+	switch t {
+	case chroma.GenericInserted:
+		return ClassInserted
+	case chroma.GenericDeleted:
+		return ClassDeleted
+	case chroma.GenericHeading:
+		return ClassHeading
+	case chroma.GenericSubheading:
+		return ClassKeyword
 	default:
 		return ClassText
 	}
