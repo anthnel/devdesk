@@ -2148,7 +2148,7 @@ Windows** (git 2.55.0, an ordinary work tree, `-n 5`, median of 5; `docs/measure
 (largest 1137.1) with 8 commands and 16 processes, where it took 1743.1 ms with 11 commands and 33 processes before the table of D217 and the merges of D218, a gain of 38 %. Each read
 alone sums to 1291.9 ms, so the bound of 4 gains about 1.2x and the number of processes stays the lever; a process costs about 81 ms. The objective of under 1 s was missed by about 9 %
 and the user accepted 1.09 s. The note lists the ideas that were not done (the stashes read when their level opens, HEAD in one command, the status started without waiting for the state on git 2.44 or later,
-a session per generation that checks the repository once) and what was not measured (`-inflight 6` and `8`, the launcher of Git for Windows). On a Linux machine (a work tree of this repository, git 2.47) the opening takes about 26 ms
+a session per generation that checks the repository once) and what was not measured (the launcher of Git for Windows). Raising the bound does not help: 1127.1 ms at `-inflight 6` and 1044.6 ms at `-inflight 8`, against 1085.5 ms at 4 (about 4 % at best), so the bound stays 4. On a Linux machine (a work tree of this repository, git 2.47) the opening takes about 26 ms
 for 12 commands, to compare with the 63 ms the same reads add up to one after another; those are the figures of a fast machine with a warm cache, and they are not a measure of the problem.
 
 ### Atypical repositories

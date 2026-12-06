@@ -17,7 +17,7 @@ go run ./internal/gitread/cmd/gitread-timing -n 5 <repository>
 ```
 
 `-n 5` runs each read five times and prints the median and the largest duration. The opening is run the same number of times. `-inflight N` changes
-the bound of commands at once for that run only; it was **not** used here (the bound in force is DevDesk's, 4). See `docs/architecture/git-graph.md`
+the bound of commands at once for that run only: the figures of "Measured: the opening" are the bound of DevDesk (4), and "Measured: the bound" compares 4, 6 and 8. See `docs/architecture/git-graph.md`
 ("Measuring the opening").
 
 ## Conditions
@@ -60,9 +60,28 @@ When each read answered, in ms after the start of the opening (after the reducti
 |---|---|---|---|---|---|
 | 527.8 | 535.1 | 718.1 | 851.6 | 881.5 | 1085.5 |
 
+## Measured: the bound of commands at once
+
+The same opening, same machine, repository, git and `-n 5`, with `-inflight 4` (the bound of DevDesk, the run above), `6` and `8`.
+
+| Bound | Commands | Processes | Longest chain | Most at once | All answered, median | Largest | Sum of the reads alone |
+|---|---|---|---|---|---|---|---|
+| 4 (production) | 8 | 16 | 3 commands = 6 processes | 4 | 1085.5 ms | 1137.1 | 1291.9 |
+| 6 | 8 | 16 | 2 commands = 5 processes | 6 | 1127.1 ms | 1194.6 | 1280.5 |
+| 8 | 8 | 16 | 2 commands = 5 processes | 7 | 1044.6 ms | 1055.9 | 1289.6 |
+
+When each read answered, in ms after the start of the opening:
+
+| Bound | Commits | Stashes | Refs | State | Head | Status (all) |
+|---|---|---|---|---|---|---|
+| 6 | 813.8 | 818.6 | 831.2 | 833.9 | 949.3 | 1126.6 |
+| 8 | 777.1 | 772.0 | 775.6 | 772.0 | 772.0 | 1044.6 |
+
+At a bound of 8 the most that ran at once was 7: the opening never asked for an eighth command at the same time, so the bound was not reached.
+
 ## Measured: each read alone
 
-After the reductions. Median and largest of 5, in ms; the commands and processes are what the executor counted for the read (`Result.Processes`).
+After the reductions, at the bound of 4. Median and largest of 5, in ms; the commands and processes are what the executor counted for the read (`Result.Processes`).
 
 | Read | Median | Largest | Commands | Processes |
 |---|---|---|---|---|
@@ -82,10 +101,13 @@ work tree, a `rev-parse` nothing) and each command carries the executor's own wo
 **about 81 ms a process**, between 66 and 92 depending on the read. The figure of about 85 ms the documents used before this measure was an estimate
 and was close; it is now a measure for the reads of the git view (not for the reads of `ws`, which are other commands, see below).
 
-**The parallel bound gains little.** Derived: the reads alone add up to 1291.9 ms and the opening takes 1085.5 ms, a ratio of 1.19. Letting 4 commands run at once, with a
-chain of 6 processes, saves about a fifth of the sequential time on this machine, so the number of processes stays the lever: every process removed is
-about 80 ms of work removed, of which the opening saves only part. The first answers (stashes at 527.8 ms and commits at 535.1 ms, reads that take about 180 ms alone) show that a
-read among others takes about three times as long as alone; this note cannot tell a wait for a slot from the slowing of one process by the others, since neither was timed apart.
+**The bound does not help.** Derived: the reads alone add up to 1291.9 ms and the opening takes 1085.5 ms at the bound of 4, a ratio of 1.19: letting 4 commands run at once saves about a fifth of
+the sequential time. Raising the bound does not change that much: at 6 the opening takes 1127.1 ms, 3.8 % more than at 4, inside the spread of the runs (the largest of each is 1137.1 and 1194.6 ms); at 8 it takes 1044.6 ms,
+3.8 % less (about 4 %), the one figure whose largest of 5 (1055.9 ms) is under the median at 4. The bound of 4 stays. With 6 or 8 slots the longest chain is 2 commands = 5 processes instead of 3 = 6, and the five reads that start together answer later than the
+first ones did at 4 (770 to 950 ms against 528 to 882) but together, while the status, the last answer, moves by little: a bound that lets more processes start at once does not make each of them faster. The number of processes stays the lever: each one is about 80 ms of work (below), and starting more of them together does
+not remove any of it, so they behave as if they were nearly serialized on this machine (derived: 16 processes x 81 ms is 1291 ms, and the opening takes 1045 to 1127 ms whatever the bound). This note does not say why (the launcher of Git for Windows, the
+antivirus, the creation of a process by Windows itself are hypotheses, none measured). The first answers at the bound of 4 (stashes at 527.8 ms and commits at 535.1 ms, reads that take about 180 ms alone)
+show that a read among others takes about three times as long as alone; this note cannot tell a wait for a slot from the slowing of one process by the others, since neither was timed apart.
 
 **The objective.** The objective of the opening was under 1 s. It is missed: 1085.5 ms is 8.6 % over (about 9 %), 85.5 ms. **The user decided on 2026-12-06 to accept 1.09 s and close the story.**
 The objective is not changed by this note and no measure of it is corrected: it was missed, and accepted.
@@ -96,7 +118,7 @@ derived with a fake git that takes 85 ms a process, they were never measured on 
 
 ## Not measured
 
-- A bound other than 4: `-inflight 6` and `-inflight 8` were not run, so whether more commands at once help this machine is not known.
+- A bound above 8, and `-inflight` on a repository other than this one.
 - Why a process costs 66 to 92 ms. One hypothesis: Git for Windows starts a launcher (`cmd\git.exe`) that relays to the real program (`mingw64\bin\git.exe`), which would be two process
   creations for each one DevDesk counts. Not measured: the processes DevDesk counts are the ones it starts, not those a launcher starts after them.
 - The cost of a cold repository (the first run after a clone, before a `git status` in a terminal has written the index): every figure here is a warm one over five runs.
