@@ -619,8 +619,8 @@ processes: the `Locate`, then six commands, each a `gitexec.Run` that checks the
 `describe` also list the configuration (three processes each); `symbolic-ref`, `remote get-url`, `rev-list` and the
 `for-each-ref` of the tags are forms that cannot start a filter driver and do not (two each, `git-graph.md`, "Executor"; the
 `for-each-ref` runs only when the repository has a tag). Before that table every command was three processes, 16 to 19 a repository.
-With a fake git on `PATH` that takes 85 ms per process, an estimate of the cost of one on native Windows (not a measure of
-it): a root of 5 repositories was 80 to 95 processes and 7 to 8 s, and is now 65 to 75 processes and about 6 s. `navigateUp` used to read the parent again in full
+With a fake git on `PATH` that takes 85 ms per process, an estimate of the cost of one on native Windows (the reads of the git view measured about 81 ms
+a process there, `docs/measurements/2026-12-06-git-view-opening-windows.md`; the commands of `ws` were not measured, so these figures stay estimates): a root of 5 repositories was 80 to 95 processes and 7 to 8 s, and is now 65 to 75 processes and about 6 s. `navigateUp` used to read the parent again in full
 (`loadEntries`), so going into a repository and back up cost the same 7 s every time, while the table still showed the
 rows of the directory just left under the parent's breadcrumb.
 
