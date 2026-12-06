@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_013jXDjDqJdnwjpVBAJYq3fq",
+  "agent_id": "a743c17a066f8102c",
+  "subagent_type": "project-coder",
+  "task_description": "GG-21 offline auth timeout failures named",
+  "token_usage": {
+    "input_tokens": 240,
+    "cache_creation_tokens": 444269,
+    "cache_read_tokens": 39397627,
+    "output_tokens": 135359,
+    "api_call_count": 119
+  },
+  "started_at": "2026-12-06T22:46:07.232228772+01:00",
+  "completed_at": "2026-12-06T22:53:43.211785539+01:00"
+}
