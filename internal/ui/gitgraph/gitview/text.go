@@ -21,6 +21,10 @@ func cutCells(s string, width int) string {
 	return ansi.Truncate(s, width, "…")
 }
 
+// cutTail shortens s to at most width cells, keeping its end and starting with an ellipsis: the
+// end of a path is the file.
+func cutTail(s string, width int) string { return theme.TruncateTailWidth(s, width) }
+
 // versionOrZero is the version read, or the zero version when it could not be: gitread counts a
 // version that could not be read as the old one.
 func versionOrZero(v gitversion.Version, ok bool) gitversion.Version {

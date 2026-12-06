@@ -5,7 +5,7 @@
 
 ## The document viewer — `internal/viewer` + `internal/ui/viewer`
 
-One document, read-only. A **destination with three producers**, the shape the
+One document, read-only. A **destination with several producers**, the shape the
 security view already has:
 
 | Producer | Key | Source | Document |
@@ -13,6 +13,7 @@ security view already has:
 | `workspaces` | `enter` on a file | `viewer.FileSource` | detected |
 | `containers` | `enter` | `inspectSource` | JSON |
 | `containers` | `L` | `logsSource` | log |
+| the git view | `enter` on a commit or a changed file | `gitview.DiffSource` | diff |
 
 Two axes, and they are the whole interface: **display** (`f`) and **highlight**
 (`c`). "Plain text" is text with the colour off; a display of its own for it
@@ -67,11 +68,38 @@ interfaces, probed by type assertion like `FooterView`:
 | `Pageable` | `V` | `logsSource` |
 | `Maskable` | `m` | `inspectSource` (containers), `imageInspectSource` (oci_resources), `volumeInspectSource` (OC-44) |
 | `MaskLabeled` | the words of the header and footer of `m` | `volumeInspectSource` |
+| `Annotated` | the notes in the footer | `DiffSource` (GG-19) |
+| `Cancellable` | `esc` ends a read still running | `DiffSource` (GG-19) |
 
 One method each on purpose: `HeaderView`'s warning is about a view supplying two
 of four and satisfying none in silence — a one-method interface has no
 half-satisfied state. `WithTimestamps` returns a *new* source rather than
 mutating one, so nothing is shared with a command in flight (Rule 110).
+
+**A diff is a kind, a source and two capabilities (GG-19, DEVDESK-919).** `KindDiff` is declared by its producer, never
+sniffed and not taken from an extension (`TestADiffIsNeverSniffed`: a `.patch` file in `:files` is still plain text), and the colour is the
+chroma `diff` lexer and nothing else: `Tokenize` has one engine. Chroma emits `GenericDeleted` for a removed line of a diff **and** for
+Markdown's strikethrough, so `genericClass` takes the kind: in a diff it is `ClassDeleted` (and `GenericInserted` is `ClassInserted`), in
+Markdown it stays `ClassStrike`; a `diff --git` or `index` line is a heading, an `@@` line a keyword, context is text. The two classes follow the
+palette (`ColorSyntaxInserted` is the OK colour, `ColorSyntaxDeleted` the error colour, aliases assigned in `ApplyTheme` like the others), and the `+` and `-` are
+in the text, so colour is never the only carrier. The source is `gitview.DiffSource` (`internal/ui/gitgraph/gitview/diff_source.go`): it
+reads in `Load` like any source, on the viewer's Cmd, so the pane never waits on git.
+
+- **`Annotated`** (`LoadAnnotated() ([]byte, []string, error)`): what the reading says about what it returned and the document does not (a diff cut at its
+  cap, one with nothing in it, the setting of the repository that was not applied). The notes arrive with the content (`DocumentLoadedMsg.Notes`), are kept
+  by `handleDocumentLoaded` (`Model.notes`), and are drawn by `status()` in the footer, joined with ` · `, for as long as the document is open: a state, so
+  no message and no timer (Rule 128). The following status and the loading dot come first, a message a key posts over it; a reload replaces them, a source
+  with none leaves no note. The notes are fixed sentences of the source and never text of the document.
+- **`Cancellable`** (`Cancel()`): `goBack` calls it before `BackToOriginMsg`, so `esc` ends a read still running (the git process of a diff) instead of
+  leaving it to finish for nobody. It is safe at any time and more than once. The answer of a read that was stopped is `context.Canceled`, and
+  `handleDocumentLoaded` says nothing for it (no footer error, no log line): a stopped read is not a failure.
+- **`viewer.Visible`** (`internal/viewer/normalize.go`) is `Normalize`'s counterpart for a document whose **content is the subject**: `Normalize` strips an escape
+  sequence and drops carriage returns (right for a log, wrong for a diff, where a reviewer must see the sequence that is about to be committed, and where an
+  unterminated `OSC` would take the rest of the text with it). `Visible` strips nothing: invalid UTF-8 becomes U+FFFD, a C0 control other than the line feed and
+  the tab its control picture (`␛`, `␇`, `␍`, `␡`), any other control (C1 included), format character (bidirectional marks, zero-width characters, the byte-order mark)
+  and line or paragraph separator `<U+XXXX>`. Nothing it returns is acted on by a terminal (`FuzzVisibleNeverLeavesAControl`). A source calls it from
+  `Load`; `viewer.Open` then finds nothing for `Normalize` to change.
+- **The name** a source gives is drawn in the title and the footer as it is: a source made of a repository's text makes it drawable first.
 
 **`m` masks the values of an inspect (OC-13, DEVDESK-811, S9).** `Maskable` is
 `Mask(raw, *secretenv.Matcher) ([]byte, int, error)`: the viewer keeps the bytes

@@ -12,7 +12,7 @@ import (
 // it and the handler refuses with it (Rule 130). The keys are the same at every level; what
 // changes is the action each means and the reason it is greyed.
 //
-// No action of the table is delivered yet, so each of them ends in reasonNotYet. A story that
+// Only the diff of `enter` is delivered so far; the other actions end in reasonNotYet. A story that
 // delivers one makes its function return the zero Availability where the action applies and keeps
 // every reason before it: the state of the repository, the cell of the table, the platform.
 type actionSet struct {
@@ -142,12 +142,16 @@ func (m Model) enterAvailability() shortcut.Availability {
 }
 
 // diffAvailability is the diff of a commit or of a file. A partial clone on a git that would
-// download a missing object to show it is refused with its own sentence: a read never fetches.
+// download a missing object to show it is refused with its own sentence: a read never fetches. An
+// untracked file has no diff to show, so the key is greyed on it rather than lit and empty.
 func (m Model) diffAvailability() shortcut.Availability {
 	if v, ok := m.gitVersion(); m.haveState && gitread.LazyFetchRisk(m.facts.State, versionOrZero(v, ok)) {
 		return reasonDiffNeedsRemote.Availability()
 	}
-	return reasonNotYet.Availability()
+	if row, ok := m.changes.Selected(); ok && m.level == keymap.GitChanges && row.Area == areaUntracked {
+		return reasonUntrackedNoDiff.Availability()
+	}
+	return shortcut.Availability{}
 }
 
 func (m Model) switchAvailability(s selection) shortcut.Availability {

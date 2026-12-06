@@ -107,6 +107,28 @@ type MaskLabeled interface {
 	MaskLabels() (header, noun string)
 }
 
+// Annotated is a source whose reading says something about what it returned
+// that the document does not say itself: a diff cut at its cap, one with nothing
+// in it, the fact that a setting of the repository was not applied. The notes
+// are known only once the source was read, so they come with the content and not
+// from a second call, and the viewer shows them in its footer for as long as the
+// document is open (a state, not an event: no timer, Rule 128).
+type Annotated interface {
+	Source
+	// LoadAnnotated is Load, plus the notes of that reading, in the order they
+	// are shown. A note is one plain sentence; the viewer draws it as it is.
+	LoadAnnotated() ([]byte, []string, error)
+}
+
+// Cancellable is a source whose reading can be stopped. The viewer calls Cancel
+// when the user leaves the document, so a read that is still running (a git
+// process, an engine call) ends with it instead of finishing for nobody. Cancel
+// is safe to call at any time, more than once, and after the read ended.
+type Cancellable interface {
+	Source
+	Cancel()
+}
+
 // Pathed is a source backed by a real file on disk. It unlocks `O`, handing
 // the path to the configured IDE — an inspect or a container log has nothing
 // on disk an editor could open, so FileSource is the only implementer.

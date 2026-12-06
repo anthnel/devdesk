@@ -79,6 +79,10 @@ type Model struct {
 	refsRead       bool
 	stashTruncated bool
 
+	// resuming says a diff was opened in the viewer and the router will enter the view again when
+	// the user comes back: that entry reads nothing, the tables are as they were left.
+	resuming bool
+
 	width, height int
 	// graphCells is the most cells the lanes of the Graph level may take in a window of this
 	// width (graphBudget): the drawing is made again when it changes.

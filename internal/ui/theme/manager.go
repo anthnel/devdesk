@@ -385,6 +385,9 @@ func ApplyTheme(t *Theme) {
 	// rather than from here.
 	ColorSyntaxHeading = ColorSecondary
 
+	ColorSyntaxInserted = ColorOK
+	ColorSyntaxDeleted = ColorError
+
 	ColorSearchMatch = ColorHighlight
 	ColorSearchMatchFg = ColorBlack
 

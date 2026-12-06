@@ -17,7 +17,7 @@ func (m Model) GetHelpContent() help.Content {
 		Title: "Git",
 		Description: "The history, the changes, the branches and the stash of one repository, read-only for now: " +
 			"the view reads the repository when it is opened and when you ask, never on a timer, and starts no program the repository names. " +
-			"The keys of the actions are in the header, greyed, until the actions are delivered.",
+			"Enter on a commit or on a changed file shows its diff in the viewer; the keys of the other actions are in the header, greyed, until the actions are delivered.",
 		KeyBindings: gitgraph.HelpBindings(m.level),
 		Sections: []help.Section{
 			{
@@ -43,6 +43,17 @@ func (m Model) GetHelpContent() help.Content {
 					"A remote branch that no local branch tracks and that no local branch is named after says 'no local equivalent'; the filter finds them by those words. " +
 					"A tag shows the commit it ends at, an annotated tag being followed to its commit, and nothing here creates, deletes or moves a tag. " +
 					"The names are drawn as plain text, whatever they hold. When the repository has more than " + strconv.Itoa(gitread.MaxRefs) + " references of a kind, the footer says how many are not shown.",
+			},
+			{
+				Title: "Diffs",
+				Body: "On the Graph level enter shows what a commit changed, against its first parent; on the Changes level it shows what a file changed in the working tree or, for a staged file, in the index. " +
+					"The diff opens in the viewer, which colors it, scrolls it and searches it; esc there comes back to the same level and the same row, and reads nothing again. " +
+					"An untracked file has nothing to compare with, so enter is greyed on it. " +
+					"A diff is always the one of the raw content: an external diff program, a diff driver and a textconv filter that the repository names are never run, and the viewer says so. " +
+					"A binary file reads 'Binary files ... differ', a submodule shows the commit it points at, and a diff over 1 MB or 20000 lines is cut, with the number of lines it stops at. " +
+					"What a repository holds is shown as text and never acted on: escape sequences and other control characters are drawn as ␛ or <U+202E>, a carriage return as ␍. " +
+					"A path that starts with a dash or looks like a glob or a pathspec is a file name, and only that file is shown. " +
+					"On a partial clone that would download an object to show a diff, enter is greyed and says so.",
 			},
 			{
 				Title: "Status",

@@ -29,6 +29,10 @@ type DiffRequest struct {
 	Commit string
 	// Path limits the diff to one path, taken as a file name; empty is every path.
 	Path string
+	// From is the previous name of a renamed or copied path, taken as a file name too. With
+	// Path it makes the diff show both halves of the rename (the diff has no rename
+	// detection, so it is the removal of From and the addition of Path); it needs a Path.
+	From string
 	// Context is the number of lines of context, at most 1000; zero is git's default of 3.
 	Context int
 	// MaxBytes and MaxLines lower MaxDiffBytes and MaxDiffLines; zero is the cap.
@@ -94,7 +98,12 @@ func diffSpec(repo string, req DiffRequest) (gitexec.Spec, error) {
 	if req.Context > 0 {
 		opts = append(opts, "-U"+strconv.Itoa(min(req.Context, maxContext)))
 	}
-	if req.Path != "" {
+	switch {
+	case req.Path == "" && req.From != "":
+		return spec, ErrInvalidRequest
+	case req.Path != "" && req.From != "" && req.From != req.Path:
+		spec.Paths = []string{req.From, req.Path}
+	case req.Path != "":
 		spec.Paths = []string{req.Path}
 	}
 	switch req.Target {

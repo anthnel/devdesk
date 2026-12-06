@@ -20,6 +20,10 @@ var (
 	reasonNothingSelected = local("nothing-selected", components.LevelWarning, "Nothing is selected")
 	// reasonNotYet is the reason of an action of the key table that no story has delivered.
 	reasonNotYet = local("not-available-yet", components.LevelWarning, "Not available yet")
+	// reasonUntrackedNoDiff is the reason of a diff asked on a file git does not track: there is
+	// nothing in the index or in HEAD to compare it with.
+	reasonUntrackedNoDiff = local("untracked-no-diff", components.LevelWarning,
+		"Untracked file: nothing to compare it with")
 	// reasonDiffNeedsRemote is the reason of a diff that would download the objects a partial
 	// clone left on its remote: a read never fetches.
 	reasonDiffNeedsRemote = local("diff-needs-remote", components.LevelWarning,

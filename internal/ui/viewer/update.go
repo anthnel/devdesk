@@ -1,6 +1,7 @@
 package viewer
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log"
@@ -37,11 +38,21 @@ func (m Model) Init() tea.Cmd {
 // here, on a command's goroutine — Update does no I/O (Rule 110).
 func loadCmd(source viewer.Source) tea.Cmd {
 	return func() tea.Msg {
-		data, err := source.Load()
+		var (
+			data  []byte
+			notes []string
+			err   error
+		)
+		if annotated, ok := source.(viewer.Annotated); ok {
+			data, notes, err = annotated.LoadAnnotated()
+		} else {
+			data, err = source.Load()
+		}
 		return DocumentLoadedMsg{
 			Name:    source.Name(),
 			Kind:    source.Kind(),
 			Content: data,
+			Notes:   notes,
 			Err:     err,
 		}
 	}
@@ -122,6 +133,11 @@ func (m *Model) resize(width, height int) {
 
 func (m Model) handleDocumentLoaded(msg DocumentLoadedMsg) (tea.Model, tea.Cmd) {
 	m.loading = false
+	if errors.Is(msg.Err, context.Canceled) {
+		// The read was stopped on purpose (esc, Cancellable): nothing failed, and
+		// nobody is waiting for the answer.
+		return m, nil
+	}
 	if msg.Err != nil {
 		log.Printf("ERROR [viewer] load %s: %s", msg.Name, loadLogText(msg.Err))
 		return m, m.footer.Error(loadErrorMessage(msg.Err))
@@ -135,6 +151,7 @@ func (m Model) handleDocumentLoaded(msg DocumentLoadedMsg) (tea.Model, tea.Cmd) 
 		m.raw, m.masked, content = msg.Content, count, shown
 	}
 	m.footer.Clear()
+	m.notes = msg.Notes
 	cmd := m.applyDocument(viewer.Open(msg.Name, msg.Kind, content))
 	if m.raw != nil {
 		cmd = tea.Batch(cmd, m.maskNotice())
@@ -266,6 +283,11 @@ func (m Model) goBack() (tea.Model, tea.Cmd) {
 	// document nobody is looking at — and the user would come back to a pane
 	// that had scrolled itself to the bottom while they were gone.
 	m = m.stopFollowing()
+	// A read still running stops with the document: it was started for this
+	// pane, and the router keeps the view, so nothing else would end it.
+	if src, ok := m.source.(viewer.Cancellable); ok {
+		src.Cancel()
+	}
 	origin := m.OriginView
 	return m, func() tea.Msg { return BackToOriginMsg{Origin: origin} }
 }

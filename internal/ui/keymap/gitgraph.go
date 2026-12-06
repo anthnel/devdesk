@@ -311,8 +311,8 @@ var gitBindings = []GitBinding{
 	{
 		Key: keyEnter, Action: ActShowDiff, Scope: GitScopeView, Levels: []GitLevel{GitGraph}, On: GitCommit,
 		Effect: GitRead, Confirm: GitNoConfirm,
-		Meaning: "Open the diff of the selected commit in the viewer; esc there comes back here",
-		When:    "A binary file, a diff over 1 MB and a submodule are shown as such, not refused",
+		Meaning: "Open the diff of the selected commit against its first parent in the viewer; esc there comes back here",
+		When:    "A binary file, a diff over 1 MB and a submodule are shown as such, not refused; greyed on a partial clone whose diff would download an object",
 		Story:   "GG-19",
 	},
 	{
@@ -327,15 +327,15 @@ var gitBindings = []GitBinding{
 	{
 		Key: keyEnter, Action: ActShowDiff, Scope: GitScopeView, Levels: []GitLevel{GitChanges}, On: GitFileToStage,
 		Effect: GitRead, Confirm: GitNoConfirm,
-		Meaning: "Open the diff of the working-tree changes of the file in the viewer",
-		When:    "A binary file, a diff over 1 MB and a submodule are shown as such, not refused",
+		Meaning: "Open the diff of the working-tree changes of the file in the viewer; esc there comes back here",
+		When:    "Greyed on an untracked file, which has nothing to compare with, and on a partial clone whose diff would download an object; a binary file, a diff over 1 MB and a submodule are shown as such, not refused",
 		Story:   "GG-19",
 	},
 	{
 		Key: keyEnter, Action: ActShowDiff, Scope: GitScopeView, Levels: []GitLevel{GitChanges}, On: GitFileStaged,
 		Effect: GitRead, Confirm: GitNoConfirm,
-		Meaning: "Open the diff of the staged changes of the file in the viewer",
-		When:    "A binary file, a diff over 1 MB and a submodule are shown as such, not refused",
+		Meaning: "Open the diff of the staged changes of the file in the viewer; esc there comes back here",
+		When:    "Greyed on a partial clone whose diff would download an object; a binary file, a diff over 1 MB and a submodule are shown as such, not refused",
 		Story:   "GG-19",
 	},
 	{

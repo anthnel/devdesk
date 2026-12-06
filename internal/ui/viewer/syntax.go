@@ -40,6 +40,10 @@ func syntaxStyle(class viewer.TokenClass) lipgloss.Style {
 		return base.Foreground(theme.ColorSyntaxAttr)
 	case viewer.ClassComment:
 		return base.Foreground(theme.ColorSyntaxComment)
+	case viewer.ClassInserted:
+		return base.Foreground(theme.ColorSyntaxInserted)
+	case viewer.ClassDeleted:
+		return base.Foreground(theme.ColorSyntaxDeleted)
 
 	// The three attribute classes. They keep the ordinary text colour on
 	// purpose: in a rendered Markdown the marks are gone, so the weight is the

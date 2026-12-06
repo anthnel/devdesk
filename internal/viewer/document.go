@@ -22,6 +22,10 @@ const (
 	KindMarkdown   Kind = "markdown"
 	KindDockerfile Kind = "dockerfile"
 	KindShell      Kind = "shell"
+	// KindDiff is a unified diff. It is declared by the producer that made it
+	// (the git view) and never sniffed or taken from an extension: a patch is
+	// text with a lexer, and nothing else about it is derived.
+	KindDiff Kind = "diff"
 )
 
 // Structured reports whether the kind has a tree to walk. It is the one question

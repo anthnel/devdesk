@@ -43,6 +43,9 @@ type Model struct {
 	// are all questions for the origin, not for the bytes.
 	source viewer.Source
 	doc    viewer.Document
+	// notes are what an Annotated source said about its last reading: a state of
+	// the document, shown in the footer for as long as it is open.
+	notes []string
 	// loading is set while the document is being read. The load is reported in
 	// the footer with the shared activity dot, so the pane keeps whatever it
 	// was already showing.

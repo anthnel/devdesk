@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"runtime"
+	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -25,6 +26,9 @@ type reader struct {
 	status    func(ctx context.Context, repo string, req gitread.StatusRequest) (gitread.Status, error)
 	refs      func(ctx context.Context, repo string, req gitread.RefsRequest) (gitread.RefList, error)
 	stashes   func(ctx context.Context, repo string) (gitread.StashList, error)
+	// diff is the read of a diff. The view does not call it: it hands it to the DiffSource, which
+	// the viewer reads from its own Cmd.
+	diff diffReader
 	// folder says whether the folder of the repository is still there: a stat and nothing else.
 	folder func(repo string) error
 	// foreign says whether the folder belongs to another user than the one DevDesk runs as, which
@@ -38,6 +42,18 @@ type reader struct {
 // It is a variable so that a test shortens it.
 var statusSlowAfter = 500 * time.Millisecond
 
+// SwapStatusSlowAfterForTest replaces that wait and returns the one it replaced, so that a test of
+// the router, which cannot reach the variable, does not wait for it. It panics outside a test
+// binary.
+func SwapStatusSlowAfterForTest(d time.Duration) time.Duration {
+	if !testing.Testing() {
+		panic("gitview: SwapStatusSlowAfterForTest is reserved for tests")
+	}
+	previous := statusSlowAfter
+	statusSlowAfter = d
+	return previous
+}
+
 // gitReads is the reader of production.
 var gitReads = reader{
 	state:     gitread.ReadState,
@@ -47,6 +63,7 @@ var gitReads = reader{
 	status:    gitread.ReadStatus,
 	refs:      gitread.ReadRefs,
 	stashes:   gitread.ReadStashes,
+	diff:      gitread.ReadDiff,
 	folder:    statFolder,
 	foreign:   ownedByAnotherUser,
 	platform:  detectPlatform,

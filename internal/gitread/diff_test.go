@@ -158,6 +158,23 @@ func TestReadDiffPathsAreFileNames(t *testing.T) {
 	}
 }
 
+// a rename shows as the removal of the old name and the addition of the new one, whatever the
+// names are: both are file names
+func TestReadDiffOfARenameNamesBothHalves(t *testing.T) {
+	r := gitrepo.New(t)
+	rawGit(t, r, "mv", "--", "README.md", "-moved.md")
+	d := readDiff(t, r, DiffRequest{Target: DiffStaged, Path: "-moved.md", From: "README.md"})
+	if !strings.Contains(d.Text, "deleted file mode") || !strings.Contains(d.Text, "new file mode") || strings.Contains(d.Text, "a.txt") {
+		t.Errorf("rename:\n%s", d.Text)
+	}
+	if only := readDiff(t, r, DiffRequest{Target: DiffStaged, Path: "-moved.md"}); strings.Contains(only.Text, "deleted file mode") {
+		t.Errorf("the new name alone shows the removal:\n%s", only.Text)
+	}
+	if _, err := ReadDiff(t.Context(), r.Root, DiffRequest{Target: DiffStaged, From: "README.md"}); !errors.Is(err, ErrInvalidRequest) {
+		t.Errorf("an old name with no path: %v", err)
+	}
+}
+
 func TestReadDiffIsBounded(t *testing.T) {
 	r := gitrepo.New(t)
 	// 3 MB of changed lines
