@@ -126,6 +126,8 @@ alone runs nothing.
 | `tar.<format>.command` | the key for `tgz` and `tar.gz` | `archive --format=tgz HEAD` |
 | hooks `pre-commit`, `post-checkout`, `post-merge`, `pre-push`, `reference-transaction`, `post-index-change` | `WriteHook` with the sentinel's text | `add` and `commit`, `switch --create`, `merge --ff-only`, `push`, `update-ref`, `status` |
 
+The `post-index-change` hook runs only when a status writes the index, and a status writes it only if its refresh changed an entry, which depends on the file timestamps against the index's (a freshly written file is racily clean only inside the clock's granularity, so under load a plain `status` may write nothing and the control stays silent). The trigger of that row is therefore `Fire` after the harness has given every tracked regular file a modification time the index has never seen (`staleTrackedFiles`, content untouched, a different time at each `Fire`): every entry whose content matches the index is stale, the refresh must update it, and the index is rewritten. The control is still the raw `git status --porcelain` with no executor; only the preparation is the harness's own. The other vectors that fire through `status` (`core.fsmonitor`, the clean and process filters) do not depend on an index write and are unchanged.
+
 `ViaInclude()` and `ViaIncludeIf()` write the configuration keys into a file the repository
 includes (`include.path`, or an `includeIf "gitdir:"`) instead of `.git/config`, so a test can show
 that a defence does not care where a key was written. A script path with a space, a quote or another
