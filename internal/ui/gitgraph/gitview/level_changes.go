@@ -148,7 +148,7 @@ func newChangesTable() datatable.Model[changeRow] {
 // setStatus puts a status in the table, the cursor staying on the row it was on (area and path)
 // when it is still there.
 func (m *Model) setStatus(st gitread.Status) {
-	m.statusInfo = statusInfo{Hidden: st.Hidden(), Truncated: st.Truncated, Branch: st.Branch}
+	m.statusInfo = statusInfo{Hidden: st.Hidden(), Truncated: st.Truncated, Branch: st.Branch, Digest: DigestOf(st), Read: true}
 	keep := ""
 	if row, ok := m.changes.Selected(); ok {
 		keep = rowKey(row)
@@ -165,6 +165,10 @@ type statusInfo struct {
 	Hidden    int
 	Truncated bool
 	Branch    gitread.BranchStatus
+	// Digest is the summary of the entries the status listed (the basis of a write, GG-10) and Read
+	// says a status answered: both are the zero value until one does.
+	Digest StatusDigest
+	Read   bool
 }
 
 func (s statusInfo) note() string {

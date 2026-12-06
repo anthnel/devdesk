@@ -258,8 +258,8 @@ func (a *App) handleMCPCancelRequest(msg mcpCancelRequestMsg) (tea.Model, tea.Cm
 		msg.reply <- fmt.Errorf("job %d is a cluster creation that has started: it cannot be stopped from here — stop it from the :jobs view in DevDesk", msg.id)
 		return a, nil
 	}
-	if a.uncuttableRunStarted(msg.id) {
-		msg.reply <- fmt.Errorf("job %d is a cluster operation that has started: it cannot be stopped", msg.id)
+	if kind, started := a.uncuttableRunStarted(msg.id); started {
+		msg.reply <- uncuttableError(msg.id, kind)
 		return a, nil
 	}
 	if !a.jobs.Cancel(msg.id) {
@@ -284,17 +284,27 @@ func (a *App) compensatingRunStarted(id jobs.JobID) bool {
 }
 
 // uncuttableRunStarted reports an unsettled run of a kind that refuses a cancellation once started
-// (jobs.Kind.RefusesCancelOnceStarted: a cluster stop or start) with an item that is running: the call went
-// out and the engine finishes it whatever is cancelled (OC-70).
-func (a *App) uncuttableRunStarted(id jobs.JobID) bool {
+// (jobs.Kind.RefusesCancelOnceStarted: a cluster stop or start, a git write) with an item that is running,
+// and its kind: the call went out and the engine finishes it whatever is cancelled (OC-70), or only the git
+// view can say what a stopped write made (GG-11).
+func (a *App) uncuttableRunStarted(id jobs.JobID) (jobs.Kind, bool) {
 	for _, run := range a.jobs.Snapshot() {
 		if run.ID != id {
 			continue
 		}
-		return run.Kind.RefusesCancelOnceStarted() && !run.Finished() &&
+		started := run.Kind.RefusesCancelOnceStarted() && !run.Finished() &&
 			slices.ContainsFunc(run.Items, func(it jobs.Item) bool { return it.State == jobs.ItemRunning })
+		return run.Kind, started
 	}
-	return false
+	return "", false
+}
+
+// uncuttableError is the refusal an MCP client reads for a run that cannot be stopped once started.
+func uncuttableError(id jobs.JobID, kind jobs.Kind) error {
+	if kind == jobs.KindGitWrite {
+		return fmt.Errorf("job %d is a git write that has started: it cannot be stopped from here — stop it with esc in the git view in DevDesk", id)
+	}
+	return fmt.Errorf("job %d is a cluster operation that has started: it cannot be stopped", id)
 }
 
 // handleMCPRefused answers a call the view would not honour.

@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/anthnel/devdesk/internal/gitexec"
+	"github.com/anthnel/devdesk/internal/jobs"
 	"github.com/anthnel/devdesk/internal/logredact"
 	"github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/gitgraph"
@@ -28,9 +29,11 @@ import (
 // cancellation is never said as a plain success: "Done before the cancellation arrived", or
 // "Cancelled". The same model as the cluster operations.
 //
-// No action of the key table starts one yet: each story that delivers a write begins it with
-// beginOperation, builds its message with OpDone, OpRefused, OpFailed or ResultOf, and adds its row
-// to the table "what runs, action by action" of docs/architecture/git-graph.md.
+// No action of the key table starts one yet: each story that delivers a write starts it with
+// startWrite (write.go), which numbers it, checks the repository again right before it (recheck.go),
+// registers it as a run of the jobs registry so that `ws` and a second write see it (GG-11), and
+// ends it with the message below; the story gives it the command to run and adds its row to the
+// table "what runs, action by action" of docs/architecture/git-graph.md.
 
 // Outcome is how a write ended.
 type Outcome uint8
@@ -128,6 +131,55 @@ type GitOpResultMsg struct {
 }
 
 func (GitOpResultMsg) gitviewAnswer() {}
+
+// Transition is what the result tells the registry about the run of the write (jobs.Reporter): it
+// is the end of that run, whatever the outcome, which is how a write that fails, is refused or is
+// cancelled still frees the repository. The router applies it before the view sees the message,
+// wherever the user is and whether the view is still there (routeWork), so a view dropped while its
+// write ran does not leave the repository held. The detail is a sentence of the registry or one of
+// the fixed sentences of a failure, never a word of git's.
+func (m GitOpResultMsg) Transition() jobs.Transition {
+	t := jobs.Transition{Kind: jobs.KindGitWrite, Target: m.Repo, State: jobs.ItemDone}
+	switch m.Outcome {
+	case OutcomeDone:
+	case OutcomeRefused:
+		t.State, t.Detail = jobs.ItemSkipped, m.registryText("Not done")
+	case OutcomeCancelled:
+		t.State, t.Detail = jobs.ItemSkipped, jobs.CancelledDetail
+	default:
+		t.State, t.Detail = jobs.ItemFailed, m.registryText(detailGitFailed)
+	}
+	return t
+}
+
+// registryText is the sentence a refusal or a failure gives the registry: the registry's own when
+// the message carries one, else the fixed detail, made drawable and bounded.
+func (m GitOpResultMsg) registryText(fallback string) string {
+	if r, ok := m.Refusal.Checked(); ok {
+		return r.Text
+	}
+	return resultText(m.Detail, fallback)
+}
+
+// WithReread asks for what the view reads again after the result, whatever the outcome: a refusal
+// that is the view being out of date reads everything, which is what "refreshed" says.
+func (m GitOpResultMsg) WithReread(r Reads) GitOpResultMsg {
+	m.Snapshot.Reread = r
+	return m
+}
+
+// WriteBusyMsg says the router refused to admit the run of a write: another run holds the
+// repository (the registry is the only lock, and this is its answer to a write that was asked for
+// from a copy of it that did not show the other yet). The write was never started and no run was
+// registered, so it is not a GitOpResultMsg (which would end a run); it frees the place the view
+// numbered for it.
+type WriteBusyMsg struct {
+	Gen  int
+	Repo string
+	Op   keymap.GitAction
+}
+
+func (WriteBusyMsg) gitviewAnswer() {}
 
 // LogText is what the log says of the result: the operation, how it ended and, for a failure,
 // the cause with git's own words, credentials masked. It is never shown.
@@ -294,12 +346,16 @@ func (m *Model) cancelOperation() tea.Cmd {
 	if !m.op.running() {
 		return nil
 	}
+	var mark tea.Cmd
 	if !m.op.stopping {
 		m.op.stopping = true
 		m.op.cancel()
 		log.Printf("INFO [ui/gitgraph] %s: cancellation asked", m.op.op)
+		// the registry says the run is stopping too (`:jobs` reads stopping, then cancelled); it ends
+		// no work, the context above did, and the result still settles the run
+		mark = jobs.CancelTarget(jobs.KindGitWrite, m.repo)
 	}
-	return m.footer.Info(noteCancelling)
+	return tea.Batch(m.footer.Info(noteCancelling), mark)
 }
 
 // noteCancelling is what the footer says while a write that was asked to stop has not answered.
@@ -325,11 +381,21 @@ func (m Model) handleOpResult(msg GitOpResultMsg) (tea.Model, tea.Cmd) {
 		log.Printf("ERROR [ui/gitgraph] %s", msg.LogText())
 	}
 	footer := m.postResult(msg, stopping)
-	var read tea.Cmd
-	if msg.Outcome != OutcomeRefused {
-		read = m.startReread(msg.Snapshot.Reread)
+	// a refusal that is the view being out of date (GG-10) asks for the reads too; the other
+	// constructors leave the zero set on it, which reads nothing
+	return m, tea.Batch(footer, m.startReread(msg.Snapshot.Reread))
+}
+
+// handleWriteBusy takes the router's refusal to admit a write: nothing was started, so the place
+// the view numbered for it is freed and the reason is said as the registry's own. An answer that
+// is not for the operation that holds the place is dropped, as a result is.
+func (m Model) handleWriteBusy(msg WriteBusyMsg) (tea.Model, tea.Cmd) {
+	if msg.Gen == 0 || msg.Gen != m.op.gen || msg.Repo != m.repo {
+		return m, nil
 	}
-	return m, tea.Batch(footer, read)
+	m.op.cancel()
+	m.op = operation{}
+	return m, gitgraph.ReasonOperationRunning.Post(&m.footer)
 }
 
 // postResult says how a write ended: Info for a success and a cancellation, the registry's own
@@ -356,6 +422,11 @@ func (m *Model) postResult(msg GitOpResultMsg, stopping bool) tea.Cmd {
 	}
 	if stopping {
 		return m.footer.Info(DetailCancelled)
+	}
+	// a failure the registry has a sentence for (a lock git met while it ran) is said as the
+	// registry says it, at its level
+	if r, ok := msg.Refusal.Checked(); ok {
+		return r.Post(&m.footer)
 	}
 	return m.footer.Error(resultText(msg.Detail, detailGitFailed))
 }

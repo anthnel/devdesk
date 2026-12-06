@@ -31,10 +31,10 @@ func TestTheProvisionKindIsDeclaredLikeEveryOther(t *testing.T) {
 		t.Fatalf("Kinds() = %v does not hold KindProvision", kinds)
 	}
 	// Kinds are appended, never inserted: the order is read by the footer. Provision was the last of the
-	// kinds until the stop and the start of a cluster were added after it (OC-70).
+	// kinds until the stop and the start of a cluster were added after it (OC-70), then the git write (GG-11).
 	i := slices.Index(kinds, KindProvision)
-	if want := []Kind{KindProvision, KindStop, KindStart}; !slices.Equal(kinds[i:], want) {
-		t.Errorf("the kinds from provision on are %v, want %v: stop and start come after provision", kinds[i:], want)
+	if want := []Kind{KindProvision, KindStop, KindStart, KindGitWrite}; !slices.Equal(kinds[i:], want) {
+		t.Errorf("the kinds from provision on are %v, want %v: stop, start and the git write come after provision", kinds[i:], want)
 	}
 	if string(KindProvision) != "provision" {
 		t.Errorf("KindProvision = %q, want %q (the MCP field kind and the footer sentences are built from it)", KindProvision, "provision")

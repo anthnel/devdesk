@@ -92,6 +92,60 @@ func TestAScanAndASyncNeverShareARepository(t *testing.T) {
 	})
 }
 
+// GG-11 (DEVDESK-915): a write of the git view is a run of the registry on the path of the
+// repository, so F, which reads the registry for every kind, finds it. Unlike a scan or a sync, which
+// F refuses with a footer message when pressed, a write of the git view greys the key (Rule 130) with
+// the sentence the git view says for a second write, and nothing starts.
+func TestSyncIsGreyedWhileTheGitViewWritesInTheRepository(t *testing.T) {
+	m := running(t, loadedModel(t), jobs.KindGitWrite, devdeskPath)
+	m.table.SetCursor(0)
+
+	if a := m.actions().Sync; a.Enabled() || a.Reason != "An operation is already running on this repository" {
+		t.Fatalf("Sync availability = %+v, want it greyed with the sentence of the git view", a)
+	}
+	if !testutil.ShortcutDisabled(m.GetShortcuts(), keymap.Fetch) {
+		t.Error("F is not greyed in the header")
+	}
+	next := refused(t, m, keymap.Fetch, "An operation is already running on this repository")
+	if next.footer.Level() != sharedcomponents.LevelWarning {
+		t.Errorf("the refusal is said at level %v, want Warn", next.footer.Level())
+	}
+}
+
+// Greyed for what the write holds and no more: the next repository, a directory of repositories of which one is
+// free (F syncs that one and skips the other, as it does for a busy one), and the same repository once the write
+// ended.
+func TestSyncIsGreyedOnlyForTheRepositoriesTheGitViewHolds(t *testing.T) {
+	t.Run("another repository", func(t *testing.T) {
+		m := running(t, loadedModel(t), jobs.KindGitWrite, devdeskPath)
+		m.table.SetCursor(1) // clean-repo
+		if a := m.actions().Sync; !a.Enabled() {
+			t.Errorf("F is greyed on a repository the write does not hold: %+v", a)
+		}
+	})
+	t.Run("a directory of which one repository is held", func(t *testing.T) {
+		m := running(t, loadedModel(t), jobs.KindGitWrite, "/tmp/workspaces/clients/a")
+		m.table.SetCursor(2) // clients
+		if a := m.actions().Sync; !a.Enabled() {
+			t.Errorf("F is greyed on a directory with a free repository: %+v", a)
+		}
+	})
+	t.Run("a directory of which every repository is held", func(t *testing.T) {
+		m := running(t, loadedModel(t), jobs.KindGitWrite, "/tmp/workspaces/clients/a", "/tmp/workspaces/clients/b")
+		m.table.SetCursor(2)
+		if a := m.actions().Sync; a.Enabled() {
+			t.Error("F is lit on a directory whose every repository a write holds")
+		}
+	})
+	t.Run("the write ended", func(t *testing.T) {
+		m := withJobs(t, loadedModel(t), settledRun(jobs.KindGitWrite, jobs.ItemDone, "", devdeskPath))
+		m.table.SetCursor(0)
+		if a := m.actions().Sync; !a.Enabled() {
+			t.Errorf("F is greyed after the write ended: %+v", a)
+		}
+	})
+}
+
 // ctrl+a purges before it rescans. A repository being synced must be left out
 // of the purge too, or its counts are blanked with nothing on the way to
 // replace them.

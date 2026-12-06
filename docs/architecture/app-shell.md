@@ -1315,6 +1315,20 @@ of `:jobs` names both types. Their two messages, `clusters.ClusterPowerStartedMs
 share one case of `App.update` (`routeWork(command.ViewClusters, msg)`) with the same rule as the deletion's, and neither is abandoned by `abandonBatches`. The values `stop` and `start` of
 the MCP field `kind` cannot change. In the failure memory (`Registry.record`) a `done` `stop` clears the remembered failure of the `start` on the same target and context, and the other way round (a successful `delete` still forgets the target for every kind). See `clusters.md`, "Stopping and starting a cluster" ("The machinery").
 
+`git-write` (GG-11, DEVDESK-915, D221) is a write the git view makes on a repository, the last value of `jobs.Kinds()` after `start`: one run, one item running at admission
+(`jobs.NewImmediateRun`), target = the path of the repository, the string `ws` finds a row by, so `ws`'s `busy()` (`working`, any kind) and `jobs.ActiveOn` see it with no change:
+the registry is the only lock. Verb `Writing`, `Cancellable()` false, `Compensates()` false, `RefusesCancelOnceStarted()` true (the D7 line is `git-write  no`), so `K` in `:jobs` is greyed
+(`A git write is stopped with esc in the git view`, then `This run is already stopping`) and MCP `jobs_cancel` refuses it (`job N is a git write that has started: it cannot be stopped from here — stop it with esc in the git view in DevDesk`);
+the value `git-write` of the MCP field `kind` cannot change, and it is nine cells, the width of the `Type` column. Its messages are the git view's: the run is registered by
+`jobs.StartExclusive(run, work, busy)` (a `StartMsg` whose `Busy` is set: `handleStartJobs` admits it only when no run of any kind, queued or running, holds one of its targets
+in the current context (`holdsTarget`), and otherwise registers nothing, starts nothing and runs `Busy`, which answers the view with `gitview.WriteBusyMsg`), and it is ended by
+`gitview.GitOpResultMsg`, a `jobs.Reporter` routed by its own case of `App.update` (`routeWork(command.ViewGit, msg)`, ahead of the `gitview.Answer` case) so the registry settles
+the run whatever view is on screen and even when the view was dropped (`dropGitView` ends the write, and its result still frees the repository). `esc` in the view sends
+`jobs.CancelTargetMsg{Kind, Target}`, which marks the unfinished run of that kind on that target as asked to stop (`Registry.Cancel` through `FindItem`: `:jobs` reads `stopping`, then
+`cancelled`); it ends no work. `ws` greys `F` (`Sync`, Rule 130) with `An operation is already running on this repository` while a write holds every repository `F` would act on; the kind is
+not in `wsKinds`, so no row of `ws` shows its dot. A failed write is remembered like any failure of the registry, and no row reads it. See `git-graph.md`, "Before a write: recheck, lock,
+serialization".
+
 `index` is the one kind no view starts: the router registers the forge walk
 itself when a session opens (above). It is cancellable — the walk only reads,
 and stopping it leaves the previous index in place.

@@ -128,7 +128,7 @@ func tools() []toolDef {
 		},
 		{
 			Name:        "jobs_cancel",
-			Description: "Stop a run. The queue always stops, so nothing further starts; work already in flight is cut only where cutting it leaves nothing behind — a scan and a pull stop cleanly, while a clone in progress is waited out because a cut one leaves half a repository on disk. A run that has already settled is refused rather than reported as stopped. A cluster creation that is still waiting for its turn can be stopped; one that has started cannot be stopped from here, because stopping it also deletes what it made: that is done from the :jobs view of DevDesk. A cluster stop or start that has started cannot be stopped either: the engine finishes the call whatever is cancelled.",
+			Description: "Stop a run. The queue always stops, so nothing further starts; work already in flight is cut only where cutting it leaves nothing behind — a scan and a pull stop cleanly, while a clone in progress is waited out because a cut one leaves half a repository on disk. A run that has already settled is refused rather than reported as stopped. A cluster creation that is still waiting for its turn can be stopped; one that has started cannot be stopped from here, because stopping it also deletes what it made: that is done from the :jobs view of DevDesk. A cluster stop or start that has started cannot be stopped either: the engine finishes the call whatever is cancelled. A git write that has started cannot be stopped from here either: it is stopped with esc in the git view of DevDesk, which knows what a stopped write made.",
 			register:    registerJobsCancel,
 		},
 		{

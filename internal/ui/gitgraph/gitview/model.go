@@ -24,6 +24,7 @@ import (
 
 	"github.com/anthnel/devdesk/internal/gitread"
 	"github.com/anthnel/devdesk/internal/gitversion"
+	"github.com/anthnel/devdesk/internal/jobs"
 	"github.com/anthnel/devdesk/internal/scan"
 	"github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/datatable"
@@ -84,6 +85,12 @@ type Model struct {
 	// printed, drawable.
 	op       operation
 	opOutput string
+
+	// jobs is the router's last copy of the registry and jobsContext the context it is read
+	// against: the one place the view asks whether `ws` or another view holds the repository
+	// (write.go). It is a copy, replaced by every jobs.ChangedMsg, never a lock of the view's own.
+	jobs        []jobs.Run
+	jobsContext string
 
 	// files is the list of the files of a commit when it is open on the Graph level, nil otherwise.
 	files *commitFiles

@@ -45,3 +45,14 @@ func TestTheDescriptionOfJobsCancelSaysAStartedStopOrStartIsNotStopped(t *testin
 		}
 	}
 }
+
+// GG-11 (DEVDESK-915): a git write that has started is not cut from here either: only the git view,
+// where esc ends it and the result says what it made, stops one. The description says so.
+func TestTheDescriptionOfJobsCancelSaysAStartedGitWriteIsStoppedInTheGitView(t *testing.T) {
+	desc := toolDescription("jobs_cancel")
+	for _, want := range []string{"git write", "esc in the git view"} {
+		if !strings.Contains(desc, want) {
+			t.Errorf("the description of jobs_cancel lacks %q: %s", want, desc)
+		}
+	}
+}

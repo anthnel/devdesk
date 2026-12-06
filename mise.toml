@@ -89,7 +89,7 @@ run = "go test -count=1 -timeout 20m ./internal/cluster/... ./internal/kind/... 
 [tasks.test-git]
 description = "Run, without -race, the tests of the git packages; the CI jobs `Git (ubuntu-latest)`, `Git (macos-latest)` and `Git (windows-latest)` of git-platforms.yml run it, informative and not required (GG-4, DEVDESK-903, D211); the one list of those packages; a single go command so it runs under the cmd of mise on Windows"
 env = { CGO_ENABLED = "0" }
-run = "go test -count=1 -timeout 20m ./internal/gitexec/... ./internal/gitaudit/... ./internal/gitread/... ./internal/gitgraph/... ./internal/gitversion/... ./internal/testutil/gitrepo/... ./internal/ui/gitgraph/..."
+run = "go test -count=1 -timeout 20m ./internal/gitexec/... ./internal/gitaudit/... ./internal/gitread/... ./internal/gitlock/... ./internal/gitgraph/... ./internal/gitversion/... ./internal/testutil/gitrepo/... ./internal/ui/gitgraph/..."
 
 [tasks.test-git-minimum]
 description = "Run the sentinel traps, the audit and the reads on the git first on PATH, verbose so a skip shows; the weekly CI job `Git 2.32 (minimum)` puts a build of git 2.32.7 there (GG-4, DEVDESK-903, D216); does nothing else"

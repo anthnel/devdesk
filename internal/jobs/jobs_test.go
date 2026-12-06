@@ -241,6 +241,9 @@ func TestEveryKindAnswersWhetherItCanBeCancelled(t *testing.T) {
 		// wait for the API server only reads; the queue stops, the work does not.
 		KindStop:  false,
 		KindStart: false,
+		// GG-11 (D7): a git command that went out is waited for; esc in the git view is the one way to
+		// end it, and the view keeps the place until the result says what was made (D220, D221).
+		KindGitWrite: false,
 	}
 
 	kinds := Kinds()

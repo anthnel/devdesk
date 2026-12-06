@@ -40,7 +40,11 @@ func (m Model) status() components.Status {
 		return m.repoFail.Status()
 	}
 	if r := m.levelFail[levelIndex(m.level)]; r != nil {
-		return r.Status()
+		st := r.Status()
+		if m.levelStale(m.level) {
+			st.Text = noteStale + " · " + st.Text
+		}
+		return st
 	}
 	verdict := gitgraph.Assess(m.entryFacts())
 	if r, blocked := verdict.Refusal(); blocked {
@@ -58,6 +62,30 @@ func (m Model) status() components.Status {
 		return r.Status()
 	}
 	return components.Status{}
+}
+
+// noteStale says the table on screen is the last one that could be read: the read that was meant to
+// refresh it failed, and the rows are kept rather than emptied (GG-10): an empty list would say the
+// repository has nothing, which is a claim the view cannot make.
+const noteStale = "Showing the last known state"
+
+// levelStale reports whether a level shows rows an older read made because the read that was to
+// replace them failed. A level that never had rows shows none, and is not stale: it says why it
+// could not be read. A failed page of more commits is not a stale level: the rows it keeps are
+// current, only incomplete.
+func (m Model) levelStale(l keymap.GitLevel) bool {
+	r := m.levelFail[levelIndex(l)]
+	return r != nil && r.Code == codeCannotRead && m.activeRows(l) > 0
+}
+
+// Stale reports whether any level shows the last known state instead of a fresh one.
+func (m Model) Stale() bool {
+	for _, l := range keymap.GitLevels() {
+		if m.levelStale(l) {
+			return true
+		}
+	}
+	return false
 }
 
 // notes says what the repository is when it is not an ordinary one, and what the level does not

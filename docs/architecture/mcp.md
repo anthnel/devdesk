@@ -433,6 +433,10 @@ stopped`): the call went out and the engine finishes it whatever is cancelled, s
 any queue. The description of `jobs_cancel` says so, and the values `stop` and `start` of the `kind` field of `jobs_list` and `jobs_get` are part of the contract. No tool stops or
 starts a cluster (guard G14a, `network.md`).
 
+A write of the git view (`git-write`, GG-11, DEVDESK-915, D221; it answers `Kind.RefusesCancelOnceStarted()` too) is refused once it has started: `job N is a git write that has
+started: it cannot be stopped from here — stop it with esc in the git view in DevDesk`. Only the git view knows what a stopped write made (`Done before the cancellation arrived`, `Cancelled`). The description of
+`jobs_cancel` says so, and the value `git-write` of the `kind` field of `jobs_list` and `jobs_get` is part of the contract. No tool starts a git write.
+
 **Three secrecy guarantees, and each is the absence of a field rather than a
 filter.**
 

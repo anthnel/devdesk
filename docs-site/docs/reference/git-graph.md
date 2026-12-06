@@ -282,6 +282,35 @@ including ones set up to run a program if anything started one.
 | a folder that belongs to another user | `Git refuses this repository: it belongs to another user (safe.directory)`. DevDesk never changes git's safe directories: do it yourself if you trust the folder |
 | anything else git cannot read | `Cannot read this repository`, then the first line of the error |
 
+## When a refresh cannot read the repository
+
+The view reads again when it is opened, on `ctrl+r` and when the terminal gets the focus back; never on a timer,
+and never by taking git's index lock, so an editor writing the index does not make a refresh wait or fail. If a
+read fails (a file system that does not answer, a repository another program is repairing), the table keeps
+the rows of the last read instead of emptying: an empty list would say the repository has nothing, which the view
+cannot know. The footer then starts with `Showing the last known state`, followed by why it could not be read. A
+level that was never read shows nothing and says why. Press `ctrl+r` once the repository is readable again.
+
+## Before the view changes anything
+
+No key of the view changes a repository yet. The checks every change will go through are in place, and say these
+sentences:
+
+- `Repository changed since it was displayed — refreshed, try again`: right before a change the view reads the
+  repository again (where HEAD is, the branch, the changed files, the repository's own configuration) and compares it
+  with what it showed. If anything differs, nothing is run and the view reads again. The comparison is not atomic: a change
+  made in the few milliseconds between that read and git taking its own locks is not seen, and git's own lock is what
+  protects the index then. A file that was already modified and is edited again has the same status as before and is
+  not seen as a change.
+- `Another git process is running in this repository (index.lock)`: a lock file exists (`index.lock`, `HEAD.lock`, the lock of a
+  reference the change moves, `packed-refs.lock`, `shallow.lock`, `config.lock`), so an editor, a terminal or a crashed
+  git holds the repository. The text says which lock, by its place under the git directory. Nothing is run and nothing is
+  removed: if no git process is running, delete the file yourself. The same sentence is said when git meets a lock a
+  moment after the check.
+- `An operation is already running on this repository`: another change of the view, a sync, a scan or a delete of Workspaces
+  holds the repository. `F` in Workspaces is greyed with the same sentence while the view changes the repository. Reading
+  (the graph, a diff, `ctrl+r`) stays possible.
+
 ## What is checked, and what is not
 
 The view starts git through DevDesk's one executor, with the settings that stop a

@@ -40,6 +40,12 @@ func (a *App) changedMsg() jobs.ChangedMsg {
 func (a *App) handleStartJobs(msg jobs.StartMsg) (tea.Model, tea.Cmd) {
 	run := msg.Run
 	run.Context = a.currentContext
+	// A run that takes its targets alone (a git write, GG-11) is admitted against the registry
+	// itself: the view that asked read a copy, and `ws` or another view may have started a run on
+	// the repository since. Nothing is registered, no work starts, and the view is told.
+	if msg.Busy != nil && a.holdsTarget(run) {
+		return a, msg.Busy
+	}
 	id := a.jobs.Start(run)
 	if msg.Cancel != nil {
 		a.jobs.AttachRun(id, msg.Cancel)
@@ -58,6 +64,18 @@ func (a *App) handleStartJobs(msg jobs.StartMsg) (tea.Model, tea.Cmd) {
 		cmds = append(cmds, warn)
 	}
 	return a, tea.Batch(cmds...)
+}
+
+// holdsTarget reports whether a run of any kind, queued or running, holds one of the targets of run in its
+// context.
+func (a *App) holdsTarget(run jobs.Run) bool {
+	snapshot := a.jobs.Snapshot()
+	for _, item := range run.Items {
+		if len(jobs.ActiveOn(snapshot, run.Context, item.Target)) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // containerProxyWarning is the footer Warning for a run about to start a scanner
@@ -181,6 +199,16 @@ func (a *App) handleCancelOpen(msg jobs.CancelOpenMsg) (tea.Model, tea.Cmd) {
 // tell the user that the next broadcast will not say better.
 func (a *App) handleCancel(msg jobs.CancelMsg) (tea.Model, tea.Cmd) {
 	if !a.jobs.Cancel(msg.ID) {
+		return a, nil
+	}
+	return a, a.jobsChanged()
+}
+
+// handleCancelTarget marks the unfinished run of a kind on a target as asked to stop. The view that owns
+// the work has ended it already (a git write: esc), so this only makes `:jobs` read stopping.
+func (a *App) handleCancelTarget(msg jobs.CancelTargetMsg) (tea.Model, tea.Cmd) {
+	id, ok := a.jobs.FindItem(msg.Kind, msg.Target)
+	if !ok || !a.jobs.Cancel(id) {
 		return a, nil
 	}
 	return a, a.jobsChanged()

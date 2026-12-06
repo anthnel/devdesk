@@ -11,6 +11,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/anthnel/devdesk/internal/gitaudit"
+	"github.com/anthnel/devdesk/internal/gitlock"
 	"github.com/anthnel/devdesk/internal/gitread"
 	"github.com/anthnel/devdesk/internal/wslenv"
 )
@@ -31,6 +33,11 @@ type reader struct {
 	// diff is the read of a diff. The view does not call it: it hands it to the DiffSource, which
 	// the viewer reads from its own Cmd.
 	diff diffReader
+	// audit reads the repository's own configuration, and locks looks for the lock files a write
+	// of the given references would meet. Both are the checks made right before a write
+	// (recheck.go), never part of a read of the view.
+	audit func(ctx context.Context, repo string) (gitaudit.Verdict, error)
+	locks func(ctx context.Context, repo string, refs []string) (gitlock.Held, bool, error)
 	// folder says whether the folder of the repository is still there: a stat and nothing else.
 	folder func(repo string) error
 	// foreign says whether the folder belongs to another user than the one DevDesk runs as, which
@@ -67,6 +74,8 @@ var gitReads = reader{
 	stashes:   gitread.ReadStashes,
 	files:     gitread.ReadCommitFiles,
 	diff:      gitread.ReadDiff,
+	audit:     gitaudit.Audit,
+	locks:     gitlock.Probe,
 	folder:    statFolder,
 	foreign:   ownedByAnotherUser,
 	platform:  detectPlatform,

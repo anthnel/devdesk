@@ -9,8 +9,11 @@ import (
 
 // writeRefusals are the reasons any action that changes a repository can meet: the platform
 // has no measured process layer (D211), the audit of the local configuration refused or could
-// not be read, another operation of the view is running.
-var writeRefusals = []Code{CodeWritesNeedLinux, CodeAuditRefused, CodeAuditUnread, CodeOperationRunning}
+// not be read, another operation runs on the repository (the view's own or `ws`'s), the check made
+// right before the write could not be made or found the repository changed since it was displayed,
+// another git process holds a lock (GG-10, GG-11).
+var writeRefusals = []Code{CodeWritesNeedLinux, CodeAuditRefused, CodeAuditUnread, CodeOperationRunning,
+	CodeRepositoryChanged, CodeLockHeld, CodeCheckFailed}
 
 func writes(extra ...Code) []Code { return append(slices.Clone(writeRefusals), extra...) }
 
@@ -20,8 +23,8 @@ func writes(extra ...Code) []Code { return append(slices.Clone(writeRefusals), e
 // no reason is declared never refused, which only a read or a navigation may be.
 //
 // Only the registry's own reasons are listed. What a story words in the table's last column
-// and the registry does not hold yet (an index lock, a dirty tree, a diverged branch, no
-// identity) is added with its action.
+// and the registry does not hold yet (a dirty tree, a diverged branch, no identity) is added with
+// its action.
 var actionRefusals = map[keymap.GitAction][]Code{
 	keymap.ActOpenView:      {CodeGitAbsent, CodeGitTooOld, CodeGitVersionUnread, CodeNotARepository, CodeFolderGone},
 	keymap.ActLeave:         nil,

@@ -46,6 +46,13 @@ const (
 	CodeBranchElsewhere       Code = "branch-elsewhere"
 	CodeRemoteFailed          Code = "remote-failed"
 	CodeOperationRunning      Code = "operation-running"
+	// CodeRepositoryChanged is a write refused because the repository is not what the view
+	// displayed when the key was pressed (GG-10).
+	CodeRepositoryChanged Code = "repository-changed"
+	// CodeLockHeld is a write refused, or one that failed, because another git process holds a lock.
+	CodeLockHeld Code = "lock-held"
+	// CodeCheckFailed is a write refused because the check made right before it could not be made.
+	CodeCheckFailed Code = "check-failed"
 
 	// The reasons of the greyed cells of the key table; their sentences are the table's own.
 	CodeCommitsNotDeleted Code = "commits-not-deletable"
@@ -213,7 +220,13 @@ var registry = []Entry{
 		Format: "Could not reach %s — check logs", samples: []string{"https://example.com/team/app.git"}},
 
 	{Code: CodeOperationRunning, Level: components.LevelWarning, Scope: ScopeOperation,
-		Format: "An operation is already running"},
+		Format: "An operation is already running on this repository"},
+	{Code: CodeRepositoryChanged, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "Repository changed since it was displayed — refreshed, try again"},
+	{Code: CodeLockHeld, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "Another git process is running in this repository (%s)", samples: []string{"index.lock"}},
+	{Code: CodeCheckFailed, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "Could not check the repository before changing it — check logs"},
 
 	{Code: CodeCommitsNotDeleted, Level: components.LevelWarning, Scope: ScopeCell, Format: keymap.GitReasonCommitsNotDeletable},
 	{Code: CodeOnlyChangesStages, Level: components.LevelWarning, Scope: ScopeCell, Format: keymap.GitReasonOnlyChangesStages},
@@ -265,6 +278,12 @@ var (
 	ReasonNoCommit         = fixed(CodeNoCommit)
 	ReasonBareRepository   = fixed(CodeBareRepository)
 	ReasonOperationRunning = fixed(CodeOperationRunning)
+	// ReasonRepositoryChanged is a write that did nothing because what the view showed is no
+	// longer what the repository holds (GG-10).
+	ReasonRepositoryChanged = fixed(CodeRepositoryChanged)
+	// ReasonCheckFailed is a write that did nothing because the repository could not be read
+	// right before it (GG-10): a write is never started on a guess.
+	ReasonCheckFailed = fixed(CodeCheckFailed)
 )
 
 // build is the refusal of a code with the subjects its sentence holds.
@@ -333,6 +352,21 @@ func BranchElsewhere(branch string) Refusal { return build(CodeBranchElsewhere, 
 
 // RemoteFailed is the failure to reach a remote. The remote is named without its credentials.
 func RemoteFailed(remote string) Refusal { return build(CodeRemoteFailed, subject(remote)) }
+
+// aLockFile stands for a lock whose place is not known: git said it met one and the path it printed
+// does not lie under the git directory.
+const aLockFile = "a lock file"
+
+// LockHeld is the refusal of a write because another git process holds a lock, named by its path
+// below the git directory ("index.lock", "refs/heads/x.lock"; "" when it is not known where). The
+// path may hold a reference name the repository chose, so it is made drawable and bounded like
+// any name.
+func LockHeld(rel string) Refusal {
+	if rel == "" {
+		rel = aLockFile
+	}
+	return build(CodeLockHeld, subject(rel))
+}
 
 // CellRefusal is the reason of a greyed cell of the key table: the registry holds the
 // sentence the table declares.
