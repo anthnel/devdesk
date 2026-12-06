@@ -11,9 +11,10 @@
 //
 //	gitread-timing [-n RUNS] [-inflight N] REPOSITORY
 //
-// A "command" is one `gitexec.Run`, which starts gitread.LaunchesPerRun git processes one after
-// another (the check of the repository, the reading of its configuration, then the command); the
-// process counts are that many a command. -n is how many times each step is measured (3 by
+// A "command" is one `gitexec.Run`, which starts git processes one after another (the check of the
+// repository, the reading of its configuration unless the form cannot start a filter driver, then
+// the command); the process counts are what the executor reports it started (gitexec.Result.Processes),
+// not a number assumed. -n is how many times each step is measured (3 by
 // default); a duration is the median of the runs and the largest is shown next to it. The first
 // run of a repository is the one that reads it cold, so a first measure after a clone, or after the
 // machine was left alone, is worth keeping apart: run it with -n 1 first.
@@ -83,17 +84,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if v, err := gitexec.Version(ctx); err == nil {
 		version = v.String()
 	}
-	_, _ = fmt.Fprintf(stdout, "git %s, %s, at most %d commands at once, %d processes a command\n\n",
-		version, kind, gitread.Limit(), gitread.LaunchesPerRun)
+	_, _ = fmt.Fprintf(stdout, "git %s, %s, at most %d commands at once\n\n", version, kind, gitread.Limit())
 
 	steps := stepsFor(repo, state)
 	_, _ = fmt.Fprintln(stdout, "Each read alone (the commands of one read already start together):")
 	_, _ = fmt.Fprintf(stdout, "%-10s %9s %10s %12s %10s\n", "read", "commands", "processes", "median (ms)", "max (ms)")
 	var alone []time.Duration
 	for _, s := range steps {
-		m := measure(*runs, func() (int, bool) { return s.read(ctx) })
+		m := measure(*runs, func() (int, int, bool) { return s.read(ctx) })
 		alone = append(alone, m.median)
-		_, _ = fmt.Fprintf(stdout, "%-10s %9d %10d %12s %10s%s\n", s.name, m.commands, gitread.Processes(m.commands), ms(m.median), ms(m.max), m.note())
+		_, _ = fmt.Fprintf(stdout, "%-10s %9d %10d %12s %10s%s\n", s.name, m.commands, m.processes, ms(m.median), ms(m.max), m.note())
 	}
 	total := time.Duration(0)
 	for _, d := range alone {
@@ -109,7 +109,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	slices.SortFunc(opens, func(a, b opening) int { return int(a.total - b.total) })
 	mid := opens[len(opens)/2]
 	_, _ = fmt.Fprintf(stdout, "  commands %d, processes %d, in a row %d commands = %d processes, at most %d at once\n",
-		mid.commands, gitread.Processes(mid.commands), mid.depth, gitread.Processes(mid.depth), mid.peak)
+		mid.commands, mid.processes, mid.depth, mid.processDepth, mid.peak)
 	_, _ = fmt.Fprintf(stdout, "  %-10s %12s\n", "answered", "after (ms)")
 	for _, a := range mid.answers {
 		_, _ = fmt.Fprintf(stdout, "  %-10s %12s\n", a.name, ms(a.at))
@@ -121,8 +121,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 // step is one read the view makes when it opens a repository.
 type step struct {
 	name string
-	// read runs the read once and returns how many commands it started and whether it failed.
-	read func(ctx context.Context) (commands int, failed bool)
+	// read runs the read once and returns how many commands and git processes it started and
+	// whether it failed.
+	read func(ctx context.Context) (commands, processes int, failed bool)
 }
 
 // stepsFor lists the reads of a repository of this kind, in the order the view asks for them.
@@ -155,32 +156,35 @@ func stepsFor(repo string, state gitread.RepoState) []step {
 	return steps
 }
 
-// counted wraps a read so that it says how many commands it started.
-func counted(read func(ctx context.Context) error) func(ctx context.Context) (int, bool) {
-	return func(ctx context.Context) (int, bool) {
+// counted wraps a read so that it says how many commands and git processes it started.
+func counted(read func(ctx context.Context) error) func(ctx context.Context) (int, int, bool) {
+	return func(ctx context.Context) (int, int, bool) {
 		var mu sync.Mutex
-		n := 0
+		commands, processes := 0, 0
 		stop := gitread.Observe(func(e gitread.Event) {
-			if !e.Done {
-				mu.Lock()
-				n++
-				mu.Unlock()
+			mu.Lock()
+			defer mu.Unlock()
+			if e.Done {
+				processes += e.Processes
+				return
 			}
+			commands++
 		})
 		defer stop()
 		err := read(ctx)
 		mu.Lock()
 		defer mu.Unlock()
-		return n, err != nil
+		return commands, processes, err != nil
 	}
 }
 
 // measured is what a step took over its runs.
 type measured struct {
-	commands int
-	median   time.Duration
-	max      time.Duration
-	failed   int
+	commands  int
+	processes int
+	median    time.Duration
+	max       time.Duration
+	failed    int
 }
 
 func (m measured) note() string {
@@ -190,14 +194,15 @@ func (m measured) note() string {
 	return ""
 }
 
-func measure(runs int, once func() (int, bool)) measured {
+func measure(runs int, once func() (int, int, bool)) measured {
 	var m measured
 	var ds []time.Duration
 	for range runs {
 		start := time.Now()
-		n, failed := once()
+		n, p, failed := once()
 		ds = append(ds, time.Since(start))
 		m.commands = max(m.commands, n)
+		m.processes = max(m.processes, p)
 		if failed {
 			m.failed++
 		}
@@ -215,11 +220,13 @@ type answer struct {
 
 // opening is one opening of the repository the way the view makes it.
 type opening struct {
-	total    time.Duration
-	commands int
-	depth    int
-	peak     int
-	answers  []answer
+	total        time.Duration
+	commands     int
+	processes    int
+	depth        int
+	processDepth int
+	peak         int
+	answers      []answer
 }
 
 // open starts the reads the way the view starts them: the state, HEAD, the commits, the
@@ -287,6 +294,8 @@ func open(ctx context.Context, repo string) opening {
 		}
 	}
 	out.depth = gitread.Depth(events)
+	out.processes = gitread.ProcessCount(events)
+	out.processDepth = gitread.ProcessDepth(events)
 	slices.SortFunc(out.answers, func(a, b answer) int { return int(a.at - b.at) })
 	return out
 }

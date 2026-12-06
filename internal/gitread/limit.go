@@ -17,8 +17,8 @@ import (
 // is what keeps that from starting a dozen processes on a machine where starting one is slow.
 //
 // The bound is on the number of `gitexec.Run` in flight, and a Run starts its processes one after
-// another (the check of the repository, the reading of its configuration, then the command), so
-// at most MaxInFlight git processes run at once. The slot is held for the whole Run and never
+// another (the check of the repository, the reading of its configuration unless the form cannot
+// start a filter driver, then the command), so at most MaxInFlight git processes run at once. The slot is held for the whole Run and never
 // while waiting for another read, so the bound cannot make two reads wait for each other.
 //
 // When more commands ask than there are slots, the commands of the reads that gate the opening
@@ -197,7 +197,7 @@ func bounded(ctx context.Context, s gitexec.Spec) (gitexec.Result, error) {
 		wait(ctx, time.Duration(d))
 	}
 	res, err := gitRun(ctx, s)
-	notify(Event{ID: id, Sub: s.Sub, Done: true, Elapsed: res.Elapsed, Failed: err != nil})
+	notify(Event{ID: id, Sub: s.Sub, Done: true, Elapsed: res.Elapsed, Failed: err != nil, Processes: res.Processes})
 	return res, err
 }
 
@@ -258,6 +258,9 @@ type Event struct {
 	Elapsed time.Duration
 	// Failed says the command ended with an error (a command that exits 1 to say "no" is one).
 	Failed bool
+	// Processes is how many git processes the command started, on the end only
+	// (gitexec.Result.Processes): the executor counts them, nothing here assumes a number.
+	Processes int
 }
 
 var (

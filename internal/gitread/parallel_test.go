@@ -178,8 +178,29 @@ func TestDepthOfOverlappingAndSuccessiveCommands(t *testing.T) {
 	if got := Depth(nil); got != 0 {
 		t.Errorf("depth of nothing = %d", got)
 	}
-	if got := Processes(11); got != 33 {
-		t.Errorf("Processes(11) = %d", got)
+}
+
+// The processes are what the executor said each command started, not a number the package assumes.
+func TestProcessesAreCountedFromWhatTheCommandsReport(t *testing.T) {
+	end := func(id uint64, processes int) Event { return Event{ID: id, Sub: "x", Done: true, Processes: processes} }
+	start := func(id uint64) Event { return Event{ID: id, Sub: "x"} }
+	// 1 (3 processes) and 2 (2) overlap, 3 (2) starts after both ended, 4 (3) overlaps 3
+	events := []Event{start(1), start(2), end(2, 2), end(1, 3), start(3), start(4), end(3, 2), end(4, 3)}
+	if got := ProcessCount(events); got != 10 {
+		t.Errorf("ProcessCount = %d, want 10", got)
+	}
+	if got := ProcessDepth(events); got != 6 { // 1 then 4: 3 + 3
+		t.Errorf("ProcessDepth = %d, want 6", got)
+	}
+	if got := Depth(events); got != 2 {
+		t.Errorf("Depth = %d, want 2", got)
+	}
+	// a command with no end reported counts no process, and is taken as ended last
+	if got := ProcessCount([]Event{start(1)}); got != 0 {
+		t.Errorf("ProcessCount of a command that never ended = %d", got)
+	}
+	if got := ProcessDepth(nil); got != 0 {
+		t.Errorf("ProcessDepth of nothing = %d", got)
 	}
 }
 

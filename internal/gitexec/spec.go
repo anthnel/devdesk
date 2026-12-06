@@ -104,6 +104,12 @@ type Result struct {
 	// is an http(s) one: it is of another origin than the token was chosen for, or the
 	// configuration of the repository rewrites its URL or shapes the connection.
 	TokenWithheld bool
+	// Processes is the number of git processes the Run started for the repository: the check
+	// that the folder is its top, the reading of its configuration (a Read form that cannot
+	// start a filter driver does not read it, noFilterForms), the question about a remote's URL
+	// when a token is sent, and the command. The probe of the version of git is not counted: it
+	// is shared and kept. It is what a caller counts a read in, and it is set when Run fails too.
+	Processes int
 }
 
 var (
