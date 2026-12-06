@@ -71,6 +71,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyPressMsg:
+		// a key reaches the view only while it is on screen, so no viewer is open any more: a diff
+		// the router did not take leaves nothing behind that would swallow the next entry
+		m.resuming = false
 		return m.handleKeyMsg(msg)
 
 	case tea.PasteMsg:

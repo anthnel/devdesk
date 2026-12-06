@@ -133,9 +133,10 @@ func (m *Model) resize(width, height int) {
 
 func (m Model) handleDocumentLoaded(msg DocumentLoadedMsg) (tea.Model, tea.Cmd) {
 	m.loading = false
-	if errors.Is(msg.Err, context.Canceled) {
-		// The read was stopped on purpose (esc, Cancellable): nothing failed, and
-		// nobody is waiting for the answer.
+	if _, stoppable := m.source.(viewer.Cancellable); stoppable && errors.Is(msg.Err, context.Canceled) {
+		// The read was stopped on purpose (esc calls Cancel): nothing failed, and
+		// nobody is waiting for the answer. A source that cannot be stopped never
+		// has its cancellation taken for that: its error is a failure like another.
 		return m, nil
 	}
 	if msg.Err != nil {

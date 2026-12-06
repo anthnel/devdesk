@@ -101,11 +101,43 @@ func TestEscStopsACancellableSourceAndItsAnswerSaysNothing(t *testing.T) {
 	}
 }
 
+// Only a source the viewer can stop has its cancellation taken for a stop: for any other it is an error.
+func TestACancellationOfASourceThatCannotBeStoppedIsAnError(t *testing.T) {
+	m := open(t, fakeSource{name: "a.txt", content: "x"})
+	m, _ = step(t, m, DocumentLoadedMsg{Name: "a.txt", Err: context.Canceled})
+	if !strings.Contains(footerOf(m), "Failed to open") {
+		t.Errorf("footer %q", footerOf(m))
+	}
+}
+
 // A source that cannot be stopped is left as it was.
 func TestEscLeavesASourceThatCannotBeStoppedAlone(t *testing.T) {
 	m := open(t, fakeSource{name: "a.txt", content: "x"})
 	m.OriginView = command.ViewWorkspaces
 	if _, cmd := step(t, m, testutil.Key("esc")); cmd == nil {
 		t.Error("esc did nothing")
+	}
+}
+
+// Y copies the text as it is shown, never the bytes a source printed: a diff whose content holds an
+// escape sequence and a CRLF line puts their pictures on the clipboard, not the sequence.
+func TestYCopiesTheDiffAsItIsShown(t *testing.T) {
+	var copied string
+	orig := writeClipboard
+	writeClipboard = func(text string) error { copied = text; return nil }
+	t.Cleanup(func() { writeClipboard = orig })
+
+	src := diffSource("a note")
+	src.content = viewerpkg.Visible("+clear \x1b[2J\r\n+bidi \u202e\n")
+	m := open(t, src)
+	_, cmd := step(t, m, testutil.Key("Y"))
+	for _, msg := range resolve(t, cmd) {
+		step(t, m, msg)
+	}
+	if copied != "+clear ␛[2J␍\n+bidi <U+202E>\n" {
+		t.Errorf("copied %q", copied)
+	}
+	if strings.ContainsAny(copied, "\x1b\r\u202e") {
+		t.Errorf("the clipboard holds a control: %q", copied)
 	}
 }

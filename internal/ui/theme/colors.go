@@ -95,8 +95,10 @@ var (
 	ColorSyntaxHeading color.Color
 
 	// The added and removed lines of a diff. The `+` and `-` already say which,
-	// so these two are never the only carrier. They are the palette's OK and
-	// error colours, and a theme that wants them apart declares its own.
+	// so these two are never the only carrier. They are aliases of the palette's
+	// OK and error colours assigned in ApplyTheme and have no theme key of their
+	// own: they follow color_ok and color_error, and the contrast test holds them
+	// to the text ratio on the background in every shipped theme.
 	ColorSyntaxInserted color.Color
 	ColorSyntaxDeleted  color.Color
 

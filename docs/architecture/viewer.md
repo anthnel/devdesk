@@ -92,7 +92,7 @@ reads in `Load` like any source, on the viewer's Cmd, so the pane never waits on
   with none leaves no note. The notes are fixed sentences of the source and never text of the document.
 - **`Cancellable`** (`Cancel()`): `goBack` calls it before `BackToOriginMsg`, so `esc` ends a read still running (the git process of a diff) instead of
   leaving it to finish for nobody. It is safe at any time and more than once. The answer of a read that was stopped is `context.Canceled`, and
-  `handleDocumentLoaded` says nothing for it (no footer error, no log line): a stopped read is not a failure.
+  `handleDocumentLoaded` says nothing for it (no footer error, no log line) **for a `Cancellable` source only**: a stopped read is not a failure, but the same error from a source that cannot be stopped is one. `Y` copies the document as shown (`TestYCopiesTheDiffAsItIsShown`).
 - **`viewer.Visible`** (`internal/viewer/normalize.go`) is `Normalize`'s counterpart for a document whose **content is the subject**: `Normalize` strips an escape
   sequence and drops carriage returns (right for a log, wrong for a diff, where a reviewer must see the sequence that is about to be committed, and where an
   unterminated `OSC` would take the rest of the text with it). `Visible` strips nothing: invalid UTF-8 becomes U+FFFD, a C0 control other than the line feed and

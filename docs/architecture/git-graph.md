@@ -2034,13 +2034,13 @@ when the key is pressed**: `TestKeyPressReadsNothingAndALoadIsOneCommand` counts
 The source's context is its own (`context.WithCancel(context.Background())`), not the generation's of the view: the viewer is on screen while the
 view is not, and a refresh of the view must not end the read. `viewer.Cancellable` is what ends it: **`esc` in the viewer calls `Cancel`**, so the
 git process (the executor's group, SIGTERM then SIGKILL) ends with it, and the answer of a read that was stopped says nothing
-(`TestEscInTheViewerCancelsTheReadAndTheViewComesBackAsItWas`, `TestEscStopsACancellableSourceAndItsAnswerSaysNothing`). A read that is not stopped ends at the
-executor's `Read` timeout (30 s) at worst.
+(`TestEscInTheViewerCancelsTheReadAndTheViewComesBackAsItWas`, `TestEscStopsACancellableSourceAndItsAnswerSaysNothing`). A viewer left another way (a command of the palette, another view) or replaced by another document does not call it, and the router offers no hook for that:
+the read then ends by itself at the executor's `Read` timeout (30 s) at worst, and its answer lands in a viewer nobody looks at.
 
 **Coming back.** The router keeps the git view while the viewer is on screen, and `esc` there switches back to it, which calls `Init` like every entry
 and would read the repository again. The view therefore sets `resuming` in `Update` when it asks for a diff, and the next entered signal consumes it
 and reads nothing (`handleEntered`): the level, the tables and the cursor are as they were left, and a read that was still running answers to the view
-wherever the user is (`routeAnswer`). Any other entry (`J` builds a new view) reads as before. `TestADiffOpensInTheViewerAndEscComesBackToTheSameRow`
+wherever the user is (`routeAnswer`). The flag is set before the router has taken the request (`Update` cannot know), which is safe because the router takes every request that carries a source, and the first key the view receives clears it (a key reaches the view only while it is on screen). Any other entry (`J` builds a new view) reads as before. `TestADiffOpensInTheViewerAndEscComesBackToTheSameRow`
 (`internal/app`) goes through the router with a real repository: the diff of the second commit is on screen, the origin is the git view, one command was
 started for it, and coming back makes no read.
 

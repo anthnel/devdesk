@@ -65,6 +65,11 @@ func (m Model) opensDiff() bool { return m.level == keymap.GitGraph || m.level =
 
 // openDiff asks the router to open the diff of the row in the viewer. The router keeps this view
 // while the viewer is on screen and enters it again on `esc`, which must read nothing (resuming).
+//
+// resuming is set here, before the router has taken the request, because Update cannot know
+// whether it does. The router takes every request that carries a source (handleViewerOpenRequest),
+// and a request it did not take would leave the flag set on a view that is still on screen: the
+// next key of the view clears it (Update), so it can only swallow the entry that follows a viewer.
 func (m Model) openDiff() (tea.Model, tea.Cmd) {
 	req, name, ok := m.diffRequest()
 	if !ok {

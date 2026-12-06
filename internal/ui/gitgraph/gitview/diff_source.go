@@ -97,6 +97,11 @@ func (s *DiffSource) LoadAnnotated() ([]byte, []string, error) {
 }
 
 // Cancel ends the read, if one is running. It is safe to call twice and after the read ended.
+//
+// The viewer calls it on `esc`. A viewer left any other way (a command of the palette, another view)
+// or replaced by another document does not: the router offers no hook for that, and the read ends by
+// itself at the executor's timeout for the Read profile (30 s) at the latest, its answer landing in a
+// viewer nobody looks at.
 func (s *DiffSource) Cancel() { s.cancel() }
 
 // diffError is a failed read of a diff. The sentence is fixed (UserMessage, the one the viewer's

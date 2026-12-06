@@ -94,6 +94,12 @@ func textInks() []textInk {
 			[]surfaceNeed{onBackground(textMinContrast), onSelectedRow(glyphMinContrast)}},
 		{"ColorSeverityLow", "severity_low", func() color.Color { return ColorSeverityLow },
 			[]surfaceNeed{onBackground(textMinContrast), onSelectedRow(glyphMinContrast)}},
+		// The added and removed lines of a diff (GG-19): aliases of ColorOK and ColorError with no
+		// theme key of their own, so the key named here is the one they follow.
+		{"ColorSyntaxInserted", "color_ok", func() color.Color { return ColorSyntaxInserted },
+			[]surfaceNeed{onBackground(textMinContrast)}},
+		{"ColorSyntaxDeleted", "color_error", func() color.Color { return ColorSyntaxDeleted },
+			[]surfaceNeed{onBackground(textMinContrast)}},
 		{"ColorViewportBorder (frame border, non-text)", "viewport_border", func() color.Color { return ColorViewportBorder },
 			[]surfaceNeed{onBackground(glyphMinContrast)}},
 	}

@@ -633,3 +633,18 @@ func TestLineEndingsAreFlaggedAndAutocrlfDoesNotChangeEveryLine(t *testing.T) {
 		})
 	}
 }
+
+// A diff the router did not take leaves nothing behind: the first key of the view clears the mark, so
+// the next entry reads as an entry.
+func TestAKeyAfterARequestTheRouterDidNotTakeClearsTheMark(t *testing.T) {
+	m := opened(t, newRepo(t).Root)
+	m, _ = diffOf(t, m)
+	m, _ = press(t, m, "down")
+	if m.resuming {
+		t.Fatal("a key left the view marked as left")
+	}
+	m, _ = feed(t, m, enteredMsg{})
+	if !m.reading() {
+		t.Error("the next entry read nothing")
+	}
+}

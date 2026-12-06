@@ -1,8 +1,10 @@
 package viewer
 
 import (
+	"regexp"
 	"strings"
 	"testing"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -100,18 +102,31 @@ func TestVisibleNeutralisesWhatATerminalWouldAct(t *testing.T) {
 }
 
 func FuzzVisibleNeverLeavesAControl(f *testing.F) {
-	for _, s := range []string{sampleDiff, "\x1b]52;c;x\x07", "\u009b0m", "a\u202eb", "\xff\r\n"} {
+	for _, s := range []string{sampleDiff, "\x1b]52;c;x\x07", "\u009b0m", "a\u202eb", "\xff\r\n", "z\u200bw\ufeff\u061c\u180e"} {
 		f.Add(s)
 	}
+	sgr := regexp.MustCompile(`\x1b\[[0-9;:]*m`)
 	f.Fuzz(func(t *testing.T, s string) {
 		got := Visible(s)
 		if !utf8.ValidString(got) {
 			t.Fatalf("not UTF-8: %q", got)
 		}
 		for _, r := range got {
-			if r != '\n' && r != '\t' && (r < 0x20 || (r >= 0x7f && r < 0xa0) || r == 0x2028 || r == 0x2029 || (r >= 0x202a && r <= 0x202e) || (r >= 0x2066 && r <= 0x2069)) {
+			if r == '\n' || r == '\t' {
+				continue
+			}
+			if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Zl, r) || unicode.Is(unicode.Zp, r) {
 				t.Fatalf("Visible(%q) kept %U", s, r)
 			}
+		}
+		// the document the viewer builds from it: Normalize has nothing left to change, and no
+		// escape other than a colour of the pane can come out of it
+		doc := Open("x", KindDiff, []byte(got))
+		if doc.Text != got {
+			t.Fatalf("Normalize changed what Visible returned: %q -> %q", got, doc.Text)
+		}
+		if rest := sgr.ReplaceAllString(doc.Text, ""); strings.ContainsRune(rest, 0x1b) {
+			t.Fatalf("an escape is left in %q", doc.Text)
 		}
 	})
 }
