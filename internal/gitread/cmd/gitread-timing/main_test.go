@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/anthnel/devdesk/internal/gitread"
 	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 )
 
@@ -67,9 +68,39 @@ func TestAFolderThatIsNotARepositoryIsRefusedWithoutNamingIt(t *testing.T) {
 }
 
 func TestTheArgumentsAreChecked(t *testing.T) {
-	for _, args := range [][]string{nil, {"-n", "0", "x"}, {"-n", "99", "x"}, {"a", "b"}} {
+	for _, args := range [][]string{nil, {"-n", "0", "x"}, {"-n", "99", "x"}, {"a", "b"}, {"-inflight", "-1", "x"}, {"-inflight", "17", "x"}} {
 		if _, _, code := measureOf(t, args...); code != 2 {
 			t.Errorf("%v: code %d, want 2", args, code)
 		}
+	}
+}
+
+// -inflight changes the bound of the run, says so in the header, and puts the bound back.
+func TestInflightComparesBoundsForOneRunOnly(t *testing.T) {
+	r := gitrepo.New(t)
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-n", "1", r.Root}, "at most 4 commands at once"},
+		{[]string{"-n", "1", "-inflight", "0", r.Root}, "at most 4 commands at once"},
+		{[]string{"-n", "1", "-inflight", "6", r.Root}, "at most 6 commands at once"},
+		{[]string{"-n", "1", "-inflight", "1", r.Root}, "at most 1 commands at once"},
+		{[]string{"-n", "1", "-inflight", "8", r.Root}, "at most 8 commands at once"},
+	} {
+		out, errText, code := measureOf(t, tc.args...)
+		if code != 0 || errText != "" || !strings.Contains(out, tc.want) {
+			t.Errorf("%v: code %d, stderr %q, want %q in:\n%s", tc.args, code, errText, tc.want, out)
+		}
+	}
+	if got := gitread.Limit(); got != gitread.MaxInFlight {
+		t.Errorf("the bound is %d after the runs, want %d", got, gitread.MaxInFlight)
+	}
+}
+
+func TestTheUsageNamesTheInflightFlag(t *testing.T) {
+	_, errText, code := measureOf(t, "-inflight", "99", "x")
+	if code != 2 || !strings.Contains(errText, "-inflight N") || !strings.Contains(errText, "0 or absent") {
+		t.Errorf("code %d, usage %q", code, errText)
 	}
 }

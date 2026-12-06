@@ -149,6 +149,16 @@ func (m Model) failRepository(r gitgraph.Refusal) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// failGeneration is failRepository for a failure of the state or of HEAD, the two reads that say
+// whether the repository can be read at all: the reads of the generation still queued or running
+// have nothing left to say, so they are cancelled and give their slots back at once, and what they
+// answer is dropped (a cancellation says nothing). A failure of another read fails its level only
+// and cancels nothing. Cancelling changes no field of the model.
+func (m Model) failGeneration(r gitgraph.Refusal) (tea.Model, tea.Cmd) {
+	m.Cancel()
+	return m.failRepository(r)
+}
+
 func (m *Model) clearTables() {
 	m.page, m.statusInfo, m.refs, m.refsRead, m.stashTruncated = pageInfo{}, statusInfo{}, gitread.RefList{}, false, false
 	m.graph.SetItems(nil)
@@ -186,7 +196,7 @@ func (m Model) handleState(msg StateReadMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case msg.Err != nil:
 		log.Printf("ERROR [ui/gitgraph] read repository: %s", gitgraph.Drawable(logText(msg.Err)))
-		return m.failRepository(failureOf(msg.Err, msg.Foreign))
+		return m.failGeneration(failureOf(msg.Err, msg.Foreign))
 	case m.repoFail != nil:
 		return m, nil
 	}
@@ -247,7 +257,7 @@ func (m Model) handleHead(msg HeadReadMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case msg.Err != nil:
 		log.Printf("ERROR [ui/gitgraph] read repository: %s", gitgraph.Drawable(logText(msg.Err)))
-		return m.failRepository(failureOf(msg.Err, msg.Foreign))
+		return m.failGeneration(failureOf(msg.Err, msg.Foreign))
 	case m.repoFail != nil:
 		return m, nil
 	}

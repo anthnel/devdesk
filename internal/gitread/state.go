@@ -25,8 +25,11 @@ type RepoState struct {
 // ReadState reads the kind of the repository: one `rev-parse` for the bare, shallow and
 // linked-worktree facts, and one `config --get-regexp` for the partial clone, started together
 // (neither needs the other). The promisor is read as a key of the configuration and is never run.
+//
+// Its commands go before the others when they wait for a slot (see MaxInFlight): the status and the
+// work trees wait for its answer, and a failure of it ends the opening.
 func ReadState(ctx context.Context, repo string) (RepoState, error) {
-	v, err := doState(ctx, repo)
+	v, err := doState(gatingReads(ctx), repo)
 	return v, fail("state", err)
 }
 

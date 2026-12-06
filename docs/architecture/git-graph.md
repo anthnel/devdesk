@@ -1565,17 +1565,28 @@ commands used to run in, so the error a caller gets is the same. `ReadCommits` k
 from the answer of the first. Nothing is cancelled when a sibling fails: `symbolic-ref` exits 1 for a detached HEAD, which is an answer.
 
 **The bound.** At most `MaxInFlight` = 4 `gitexec.Run` are in flight at any time, for every read of the package at once (`internal/gitread/limit.go`,
-a slot in a channel, taken before the command and given back after it). A `Run` starts its processes one after another (the check of the
+a `limiter`: a count of slots held and a queue per class, a slot taken before the command and given back after it). A `Run` starts its processes one after another (the check of the
 repository, the reading of its configuration, then the command: `LaunchesPerRun` = 3, pinned by `TestARunOfTheReadProfileStartsThreeProcessesOneAfterAnother`
 in `internal/gitexec`), so **at most 4 git processes run at once**. The slot is held for the whole `Run` and never while waiting for another read, so two
 reads can never wait for each other; the wait for a slot ends with the context of the read (`TestACancelledReadKeepsNoSlotAndNoGoroutine`), and a context that
 already ended starts nothing. `gitexec` is not changed: the bound is gitread's, in front of `gitexec.Run`.
 
+**Who gets a slot first.** When more commands ask than there are slots, the queue has two classes. The commands of the reads that gate the opening, `ReadState`,
+`ReadHead` and `ReadStatus` (what the repository is, where HEAD is, and the status that starts from the first), are served before the others (the commits, the
+references, the stashes, the work trees): a slot that is given back goes to the oldest waiting command of the gating class, and to the oldest of the others only when none of the
+gating class waits. Inside a class the order is the order of asking. The class is set by the read itself on the context it passes down (`gatingReads`), so the view, the
+timing tool and a test get it with no setting of their own; a command already holding a slot is never taken from. The gating reads are three reads of at most five commands in all, so
+the others wait for them and never starve: once none of them waits, the others run. Without it the status, which can start only after the state has answered, queued behind every read
+of the opening. The queue is deterministic and tested without a clock: `enter` takes a ticket without blocking, so a test asks in a
+known order and reads who holds the slot after each release (`internal/gitread/limiter_test.go`); a wait that ends with its context leaves the queue and holds nothing.
+
 **What the tests see.** `Observe(f)` reports the start and the end of each command (`Event{ID, Sub, Done, Elapsed, Failed}`: a subcommand word the code wrote,
 never a path, a name or a value) and `Depth(events)` is the longest chain of commands where each started after the one before it ended: a count of order, not
 a clock. `SwapForTest(Seams{Latency, Limit})` (panics outside a test binary) gives each command a delay inside its slot and replaces the bound; with it the
 tests prove that the three commands of `ReadRefs` and the two of `ReadState` and of `ReadHead` overlap (`TestTheCommandsOfOneReadStartTogether`), that exactly
-4 and never 5 run when many reads ask (`TestNoMoreThanMaxInFlightRunAtOnce`), and that with one slot they run one after another.
+4 and never 5 run when many reads ask (`TestNoMoreThanMaxInFlightRunAtOnce`), and that with one slot they run one after another. `Limit()` is the bound in force.
+`SetLimitForMeasurement(n)` replaces it for the commands that start after the call and returns the function that puts it back: it is for `gitread-timing -inflight`, which compares bounds
+on a machine, and it is no setting of DevDesk (nothing reads it from the configuration or the environment, and `TestOnlyTheTimingToolSetsTheLimit` fails on any other caller).
 
 ### Hostile data
 
@@ -1720,7 +1731,10 @@ a linked work tree (`WorktreesReadMsg`). **The status waits for the state, and t
 ignoring its failure on a bare repository, would ask git for a status of a repository that has none (`git status` fails there) and would make the failure
 visible between the two answers; the price is one `Run` (three processes) of delay on a read that is not the first to be needed. A repository git cannot read
 (the state or HEAD fail) ends the generation with the reason as before: the first reason stays, and what the other reads answer meanwhile is dropped
-(`TestARepositoryThatCannotBeReadIsNotRescuedByTheOtherAnswers`). No more than `gitread.MaxInFlight` git processes run, whatever the number of reads.
+(`TestARepositoryThatCannotBeReadIsNotRescuedByTheOtherAnswers`). **A failure of the state or of HEAD ends the generation's reads at once** (`failGeneration`: it cancels the context
+every read of the generation was given, so the commands still queued for a slot leave the queue and the ones running are ended by the executor, and their slots are free for the
+next generation; `TestAFailureOfTheStateOrOfHeadEndsTheReadsOfTheGeneration`): the answers that come back are cancellations, which say nothing and settle the reads. A failure of the commits, the references, the stashes or the status fails its level only and cancels nothing
+(`TestAFailureOfAnotherReadCancelsNothing`). No more than `gitread.MaxInFlight` git processes run, whatever the number of reads.
 
 | Read | Starts | Fills |
 |---|---|---|
@@ -1859,20 +1873,24 @@ read is still under way (`TestEveryAnswerFillsWhatItIsForAsItArrives`, `TestALev
 the read and `slowStatusCmd`, a wait on a timer that answers `StatusSlowMsg{gen}` and ends early with its context (the generation's, or the one cancelled
 when the status answers: no goroutine outlives the read it watches, `TestTheWaitForASlowStatusEndsWithItsContext`); `handleStatusSlow` sets `statusSlow` only for the current
 generation and a status still pending, and the answer of the status, a new generation or a failed repository clears it. The sentence replaces the notes of the repository
-on Changes and wherever there is no note, and is the text of the dot while Changes is loading. Why the advice: the view reads the status without touching the index (GG-8,
+on Changes and wherever there is no note, except a Warn: it is an Info and never takes the place of the sentence that says HEAD is detached
+(`TestASlowStatusDoesNotHideADetachedHead`); it is the text of the dot while Changes is loading. Why the advice: the view reads the status without touching the index (GG-8,
 `--no-optional-locks`, no refresh), and git keeps what it learned about every file in the index, so a work tree that git has not scanned since it was cloned is slow to read
 until a `git status` in a terminal has written it; the user page says the same. The text has no timer to expire and nothing in the view writes anything to make it faster.
 
 ### Measuring the opening
 
-`go run ./internal/gitread/cmd/gitread-timing [-n RUNS] <repository>` (any platform; on Windows, from a checkout, in PowerShell or cmd) prints, for the repository it is
+`go run ./internal/gitread/cmd/gitread-timing [-n RUNS] [-inflight N] <repository>` (any platform; on Windows, from a checkout, in PowerShell or cmd) prints, for the repository it is
 given and the git on the `PATH`:
 
-1. the git version, the kind of repository (`ordinary work tree`, `bare repository`, `linked work tree`), `gitread.MaxInFlight` and `gitread.LaunchesPerRun`;
+1. the git version, the kind of repository (`ordinary work tree`, `bare repository`, `linked work tree`), the bound in force (`gitread.MaxInFlight`, or the value of `-inflight`) and `gitread.LaunchesPerRun`;
 2. each read alone (state, head, commits, refs, stashes, status, and worktrees for a linked one): the commands it started, the processes they are
    (`LaunchesPerRun` a command), and the median and largest duration over `-n` runs (3 by default);
 3. the opening as the view starts it (the state, HEAD, commits, refs and stashes together, the status and the work trees from the answer about the state): the commands and processes,
    the longest chain of them (`Depth`, in commands and processes), the most that ran at once, and when each read answered, from the start of the opening, ending with the whole.
+
+`-inflight N` (1 to 16; 0 or absent is the bound of DevDesk, `gitread.MaxInFlight` = 4) measures with N commands allowed at once, through `gitread.SetLimitForMeasurement`, to compare bounds such as 4, 6 and 8 on a machine
+where starting a process is slow (run the tool once for each and compare the `all` line): it changes the bound of that run only and puts it back, and DevDesk has no such setting.
 
 It prints durations, counts and the kind of repository and **nothing else**: no path (the one it is given is read to open the repository and never
 printed, not even in an error), no branch, no subject, no hash, no value (`TestTheReportHoldsDurationsAndCountsAndNothingOfTheRepository`). Every command is a read of

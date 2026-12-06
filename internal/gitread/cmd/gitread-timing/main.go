@@ -9,7 +9,7 @@
 // no path, no name of a branch, no value of the repository, not even in an error. The path it was
 // given is read to open the repository and is never printed.
 //
-//	gitread-timing [-n RUNS] REPOSITORY
+//	gitread-timing [-n RUNS] [-inflight N] REPOSITORY
 //
 // A "command" is one `gitexec.Run`, which starts gitread.LaunchesPerRun git processes one after
 // another (the check of the repository, the reading of its configuration, then the command); the
@@ -17,6 +17,11 @@
 // default); a duration is the median of the runs and the largest is shown next to it. The first
 // run of a repository is the one that reads it cold, so a first measure after a clone, or after the
 // machine was left alone, is worth keeping apart: run it with -n 1 first.
+//
+// -inflight N measures the opening with N git commands allowed at once instead of
+// gitread.MaxInFlight (from 1 to maxInflight; 0 or absent is the bound of DevDesk), to compare bounds such as 4, 6 and 8 on a machine
+// where starting a process is slow. It changes the bound of this run of the tool only: it is no
+// setting of DevDesk, which reads none from its configuration or its environment.
 package main
 
 import (
@@ -34,18 +39,26 @@ import (
 	"github.com/anthnel/devdesk/internal/gitread"
 )
 
+// maxInflight is the largest bound the tool accepts: it compares a few values around the bound of
+// DevDesk, not an unbounded start of processes.
+const maxInflight = 16
+
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
 func run(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("gitread-timing", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	runs := fs.Int("n", 3, "how many times each step is measured")
+	inflight := fs.Int("inflight", 0, fmt.Sprintf("git commands allowed at once, from 1 to %d; 0 or absent is the bound of DevDesk (%d)", maxInflight, gitread.MaxInFlight))
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	if fs.NArg() != 1 || *runs < 1 || *runs > 50 {
-		_, _ = fmt.Fprintln(stderr, "usage: gitread-timing [-n RUNS] REPOSITORY   (RUNS from 1 to 50)")
+	if fs.NArg() != 1 || *runs < 1 || *runs > 50 || *inflight < 0 || *inflight > maxInflight {
+		_, _ = fmt.Fprintf(stderr, "usage: gitread-timing [-n RUNS] [-inflight N] REPOSITORY   (RUNS from 1 to 50, N from 1 to %d, 0 or absent = the production bound)\n", maxInflight)
 		return 2
+	}
+	if *inflight > 0 {
+		defer gitread.SetLimitForMeasurement(*inflight)()
 	}
 	repo, err := filepath.Abs(fs.Arg(0))
 	if err != nil {
@@ -71,7 +84,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		version = v.String()
 	}
 	_, _ = fmt.Fprintf(stdout, "git %s, %s, at most %d commands at once, %d processes a command\n\n",
-		version, kind, gitread.MaxInFlight, gitread.LaunchesPerRun)
+		version, kind, gitread.Limit(), gitread.LaunchesPerRun)
 
 	steps := stepsFor(repo, state)
 	_, _ = fmt.Fprintln(stdout, "Each read alone (the commands of one read already start together):")
