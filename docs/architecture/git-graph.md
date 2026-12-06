@@ -879,7 +879,7 @@ driver the configuration declares and sets `required` to false. Everything else 
 signing programs, the pager, the askpass, the index refresh, the encoding) is forced without reading the configuration. A driver
 runs only when git converts the content of a file of the work tree (a status, a diff of the work tree, an archive, a checkout)
 or reads it through the attributes, so a form that reads references, the configuration, the objects of a commit or the
-list of the work trees has no use for the listing, and the process that reads it costs about 85 ms on native Windows.
+list of the work trees has no use for the listing, and the process that reads it is estimated at about 85 ms on native Windows (not measured here).
 
 `noFilterForms` (`rules.go`) is that set, **closed, for the `Read` profile only, and keyed by the subcommand as `Sub` spells it**
 (`stash list`, `remote get-url`, not `stash`): `rev-parse`, `symbolic-ref`, `for-each-ref`, `show-ref`, `rev-list`, `log`,
@@ -904,10 +904,10 @@ declared (`.git/config`, a file `include.path` names, a file an `includeIf` name
 submodule of the repository the form runs on) two identical repositories are built. On the first, the raw command of every form runs and the sentinel must
 stay silent (a form that starts a driver is removed from the table, not skipped: the test says so), then the raw command that does convert the work tree
 (`status`, `archive` for `smudge`) runs and the sentinel must run (the control: without it a silent sentinel proves nothing). On the second, `Run` of every form must
-leave the sentinel silent and start exactly two processes, and so must the `Run` of a form that still lists. `TestTheTableOfFormsWithoutAListingIsExactlyThis`
+leave the sentinel silent and start exactly two processes, and so must the `Run` of a form that still lists (`status`, `archive`), which starts three. `TestTheTableOfFormsWithoutAListingIsExactlyThis`
 holds the table equal to the declared set (a form with no row, and a row with no form, fail) and `TestAConfigurationChangedBetweenTwoRunsStartsNothing` declares a driver
 between two `Run`s of one repository: the form that does not list cannot start it, the form that lists reads it again at its own `Run`. No form was found
-that starts a driver: the table is the 13 forms of the design. The sweep of the reads (`TestNoReadStartsAProgramOfTheRepository`, the 26 vectors) is unchanged and still passes: the reads
+that starts a driver: the table holds 13 forms. The sweep of the reads (`TestNoReadStartsAProgramOfTheRepository`, the 26 vectors) is unchanged and still passes: the reads
 that convert the work tree (`status`, the diff of the work tree) keep the listing.
 
 ### What is covered, what is not
@@ -1775,7 +1775,7 @@ starts at once**: `ReadState`, `ReadHead`, the first page of `ReadCommits`, `Rea
 answers, a level fills when its read does. Two reads start from the answer about the kind of repository: `ReadStatus` unless it is bare, and `ReadWorktrees` for
 a linked work tree (`WorktreesReadMsg`). **The status waits for the state, and that was chosen on purpose:** the other choice, starting it with the others and
 ignoring its failure on a bare repository, would ask git for a status of a repository that has none (`git status` fails there) and would make the failure
-visible between the two answers; the price is one `Run` (three processes) of delay on a read that is not the first to be needed. A repository git cannot read
+visible between the two answers; the price is one `Run` (two processes, the state's) of delay on a read that is not the first to be needed. A repository git cannot read
 (the state or HEAD fail) ends the generation with the reason as before: the first reason stays, and what the other reads answer meanwhile is dropped
 (`TestARepositoryThatCannotBeReadIsNotRescuedByTheOtherAnswers`). **A failure of the state or of HEAD ends the generation's reads at once** (`failGeneration`: it cancels the context
 every read of the generation was given, so the commands still queued for a slot leave the queue and the ones running are ended by the executor, and their slots are free for the
