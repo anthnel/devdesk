@@ -951,7 +951,7 @@ driver the configuration declares and sets `required` to false. Everything else 
 signing programs, the pager, the askpass, the index refresh, the encoding) is forced without reading the configuration. A driver
 runs only when git converts the content of a file of the work tree (a status, a diff of the work tree, an archive, a checkout)
 or reads it through the attributes, so a form that reads references, the configuration, the objects of a commit or the
-list of the work trees has no use for the listing, and the process that reads it is estimated at about 85 ms on native Windows (not measured here).
+list of the work trees has no use for the listing, and the process that reads it costs about 81 ms on native Windows (measured over the reads of the opening, 66 to 92 ms depending on the command: `docs/measurements/2026-12-06-git-view-opening-windows.md`).
 
 `noFilterForms` (`rules.go`) is that set, **closed, for the `Read` profile only, and keyed by the subcommand as `Sub` spells it**
 (`stash list`, `remote get-url`, not `stash`): `rev-parse`, `symbolic-ref`, `for-each-ref`, `show-ref`, `rev-list`, `log`,
@@ -2152,8 +2152,12 @@ printed, not even in an error), no branch, no subject, no hash, no value (`TestT
 `internal/gitread`, so it starts git through the executor's `Read` profile, runs no program of the repository and writes nothing, the index included. The first run of a
 repository that git has not scanned for a while is the cold one: measure it alone with `-n 1`, then with the default; a repository just cloned is the case the footer's
 `git status` advice is for, so measuring it before and after a `git status` in a terminal is the comparison that shows what the advice is worth. The processes are
-those the executor counted (`Result.Processes` and `Inspection.Processes`, carried by `gitread.Event`): 16 for an opening of an ordinary work tree (8 commands). **No measure of the opening on native
-Windows has been taken yet**; it belongs in `docs/measurements/` when the user has run this tool there. On a Linux machine (a work tree of this repository, git 2.47) the opening takes about 26 ms
+those the executor counted (`Result.Processes` and `Inspection.Processes`, carried by `gitread.Event`): 16 for an opening of an ordinary work tree (8 commands). **Measured on native
+Windows** (git 2.55.0, an ordinary work tree, `-n 5`, median of 5; `docs/measurements/2026-12-06-git-view-opening-windows.md`): the opening answers all its reads after **1085.5 ms**
+(largest 1137.1) with 8 commands and 16 processes, where it took 1743.1 ms with 11 commands and 33 processes before the table of D217 and the merges of D218, a gain of 38 %. Each read
+alone sums to 1291.9 ms, so the bound of 4 gains about 1.2x and the number of processes stays the lever; a process costs about 81 ms. The objective of under 1 s was missed by about 9 %
+and the user accepted 1.09 s. The note lists the ideas that were not done (the stashes read when their level opens, HEAD in one command, the status started without waiting for the state on git 2.44 or later,
+a session per generation that checks the repository once) and what was not measured (the launcher of Git for Windows). Raising the bound does not help: 1127.1 ms at `-inflight 6` and 1044.6 ms at `-inflight 8`, against 1085.5 ms at 4 (about 4 % at best), so the bound stays 4. On a Linux machine (a work tree of this repository, git 2.47) the opening takes about 26 ms
 for 12 commands, to compare with the 63 ms the same reads add up to one after another; those are the figures of a fast machine with a warm cache, and they are not a measure of the problem.
 
 ### Atypical repositories
