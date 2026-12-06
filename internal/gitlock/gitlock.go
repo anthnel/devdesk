@@ -55,7 +55,7 @@ var ErrUnreadable = errors.New("gitlock: the lock files could not be checked")
 // the directory the work trees share.
 var (
 	perWorktree = []string{"index.lock", "HEAD.lock"}
-	common      = []string{"packed-refs.lock", "shallow.lock", "config.lock"}
+	common      = []string{"packed-refs.lock", "shallow.lock", "config.lock", "reftable/tables.list.lock"}
 )
 
 // dirs finds the directories the lock files are under.
@@ -73,10 +73,13 @@ func dirs(ctx context.Context, repo string) (gitDir, commonDir string, err error
 
 // Probe looks for a lock that a write of this repository could meet: the index, HEAD, the
 // packed references, the shallow file and the configuration, and the lock of each reference in
-// refs (full names, "refs/heads/x"). It returns the first it finds, with ok true, or ok false when
-// none exists. It only asks `Lstat`: a lock that is a link or a directory is a lock, and no file is
-// opened. An error is ErrUnreadable (or a cancellation, or what the check of the repository
-// answered), and it refuses: nothing says no lock exists.
+// refs (full names, "refs/heads/x"), and the lock of the table list of a reftable. It returns the first
+// it finds, with ok true, or ok false when none exists. It only asks `Lstat`: a lock that is a link or
+// a directory is a lock, and no file is opened. The links on the way to a name (a `refs` or a git
+// directory that is itself a link) are followed by the system to find it, as git follows them: the
+// probe asks whether the name exists, and reads nothing at the end of any link. An error is
+// ErrUnreadable (or a cancellation, or what the check of the repository answered), and it
+// refuses: nothing says no lock exists.
 func Probe(ctx context.Context, repo string, refs []string) (Held, bool, error) {
 	for _, ref := range refs {
 		if !validRef(ref) {
@@ -156,10 +159,25 @@ func validRef(ref string) bool {
 	return true
 }
 
-// lockText is git's sentence for a lock it could not take. It is read per line, wherever it
-// stands in the line, and the path between the quotes may hold a quote of its own (a folder can be
-// called anything): it runs to the last `.lock': File exists.` of the line, and is checked below.
-var lockText = regexp.MustCompile(`Unable to create '(.+\.lock)': File exists\.`)
+// lockLine is git's refusal of a lock it could not take, in the three shapes measured on git 2.47
+// (the messages are English: the executor runs git with LC_ALL=C), each a whole line:
+//
+//	fatal: Unable to create '<path>.lock': File exists.
+//	fatal: cannot lock ref '<ref>': Unable to create '<path>.lock': File exists.     (also `error:`, and after
+//	                                                         `update_ref failed for ref '<ref>': `)
+//	error: could not delete reference <ref>: Unable to create '<path>.lock': File exists.
+//
+// A line is read whole and from its start: what a file name or a reference holds cannot add a
+// sentence of its own to it, since a name holds no line break (a path that does is on one line of
+// git's text and ends the match at the line's end), and a sentence in the middle of a line, a
+// commit subject or the output of a hook that does not begin as git's lines do is not read. The
+// reference names stand between quotes or spaces (git refuses a space in a reference); the path
+// between the quotes may hold a quote of its own (a folder can be called anything) and runs to the
+// last `.lock': File exists.` of the line, and is checked below. The message of a lock of the
+// reftable backend (git 2.45 and later) is not recognized: such a failure stays the generic one.
+var lockLine = regexp.MustCompile(`^(?:fatal|error): (?:update_ref failed for ref '[^ ]*': )?` +
+	`(?:cannot lock ref '[^ ]*': |could not delete reference [^ ]+: )?` +
+	`Unable to create '(.+\.lock)': File exists\.$`)
 
 // maxScanned bounds the text read: the first lines of a failure are where git says it.
 const maxScanned = 4 << 10
@@ -175,8 +193,7 @@ func InText(ctx context.Context, repo, text string) (Held, bool) {
 	}
 	var printed string
 	for _, line := range strings.Split(text, "\n") {
-		line = strings.TrimSpace(line)
-		if m := lockText.FindStringSubmatch(line); m != nil && anchored(line) {
+		if m := lockLine.FindStringSubmatch(strings.TrimSpace(line)); m != nil {
 			printed = m[1]
 			break
 		}
@@ -193,27 +210,6 @@ func InText(ctx context.Context, repo, text string) (Held, bool) {
 		printed = filepath.Join(repo, filepath.FromSlash(printed))
 	}
 	return Held{Rel: below(printed, gitDir, commonDir)}, true
-}
-
-// anchored accepts the three shapes git prints, by what stands before the sentence.
-func anchored(line string) bool {
-	for _, p := range []string{"fatal: Unable to create '", "error: Unable to create '", "Unable to create '"} {
-		if strings.HasPrefix(line, p) {
-			return true
-		}
-	}
-	for _, p := range []string{"fatal: ", "error: "} {
-		rest, ok := strings.CutPrefix(line, p)
-		if !ok {
-			continue
-		}
-		if strings.HasPrefix(rest, "cannot lock ref '") || strings.Contains(rest, ": cannot lock ref '") ||
-			strings.HasPrefix(rest, "could not delete reference ") || strings.HasPrefix(rest, "could not update ") ||
-			strings.HasPrefix(rest, "update_ref failed for ref ") || strings.HasPrefix(rest, "cannot lock ") {
-			return true
-		}
-	}
-	return false
 }
 
 // below returns printed relative to the first of the directories it lies under, with slashes, or ""

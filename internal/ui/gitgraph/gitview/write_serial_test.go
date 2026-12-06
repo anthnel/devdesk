@@ -152,16 +152,29 @@ func TestAQueuedRunHoldsTheRepository(t *testing.T) {
 	}
 }
 
-// Another repository is not held, and neither is the same path in another context.
-func TestAnotherRepositoryOrContextIsNotHeld(t *testing.T) {
+// Another repository is not held; the same repository is, whatever the context that started the run
+// on it: a repository is one resource of the disk.
+func TestAnotherRepositoryIsNotHeldButTheSameOneIsInEveryContext(t *testing.T) {
 	r := newRepo(t)
 	m := openedWritable(t, r.Root)
 	g := newRig(t)
 	m, _ = g.holder(m, jobs.KindSync, "/somewhere/else")
-	g.reg.Start(jobs.NewImmediateRun(jobs.KindSync, "ws", "another-context", "x", r.Root))
-	m = g.broadcast(m)
 	if _, res := g.run(m, branchWrite("topic")); res.Outcome != OutcomeDone {
-		t.Fatalf("outcome = %v: a run on another repository or in another context held this one", res.Outcome)
+		t.Fatalf("outcome = %v: a run on another repository held this one", res.Outcome)
+	}
+
+	other := newRepo(t)
+	m = openedWritable(t, other.Root)
+	g = newRig(t)
+	g.reg.Start(jobs.NewImmediateRun(jobs.KindSync, "ws", "another-context", "x", other.Root))
+	m = g.broadcast(m)
+	w := count(branchWrite("topic"))
+	m, f, busy := g.begin(m, w.Write)
+	if f != nil || busy != nil || w.calls.Load() != 0 {
+		t.Fatalf("a write started on a repository a run of another context holds (in flight %v, busy %v)", f != nil, busy)
+	}
+	if got := footerNow(m); got != sentenceBusy {
+		t.Errorf("footer = %q", got)
 	}
 }
 
@@ -554,4 +567,37 @@ func containsAll(s string, parts ...string) bool {
 		}
 	}
 	return true
+}
+
+// A filter that hides every row does not make a level empty: stale is about the rows that were loaded
+// (what the view holds), not the ones the filter lets through.
+func TestAFilterThatHidesEveryRowDoesNotHideThatTheLevelIsStale(t *testing.T) {
+	r := newRepo(t)
+	r.WriteFile("scratch.txt", "x\n")
+	m := opened(t, r.Root)
+	m.level = keymap.GitChanges
+	rows := len(m.changes.Items())
+	if rows == 0 {
+		t.Fatal("setup: no change")
+	}
+	m, _ = press(t, m, "/")
+	for _, msg := range testutil.Type("zzzzzzzz") {
+		m, _ = feed(t, m, msg)
+	}
+	m, _ = press(t, m, "enter")
+	if len(m.changes.Visible()) != 0 {
+		t.Fatalf("the filter kept %d rows", len(m.changes.Visible()))
+	}
+
+	m.reads.status = func(context.Context, string, gitread.StatusRequest) (gitread.Status, error) {
+		return gitread.Status{}, errors.New("boom")
+	}
+	m = pressed(t, m, "ctrl+r")
+
+	if len(m.changes.Items()) != rows || !m.Stale() {
+		t.Errorf("%d row(s) held, stale %v: the filter hid the last known state", len(m.changes.Items()), m.Stale())
+	}
+	if st := m.status(); !strings.HasPrefix(st.Text, noteStale) {
+		t.Errorf("status = %q", st.Text)
+	}
 }

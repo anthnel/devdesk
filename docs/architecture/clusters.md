@@ -1481,7 +1481,7 @@ The backend half. A stop and a start keep the cluster, its data, its kubeconfig 
 What runs a stop or a start once something asks for one. The only thing that asks is the pick of the choice `K` opens ("The gesture", below): it builds
 the value that starts a run.
 
-- **Two run kinds.** `jobs.KindStop` (`stop`, verb `Stopping`) and `jobs.KindStart` (`start`, verb `Starting`) are the last two values of `jobs.Kinds()`,
+- **Two run kinds.** `jobs.KindStop` (`stop`, verb `Stopping`) and `jobs.KindStart` (`start`, verb `Starting`) are two values of `jobs.Kinds()` that follow `provision` (`git-write` was appended after them),
   after `provision`. The values are read by the MCP field `kind` and by `:jobs`, so they cannot change. Neither is cancellable once started
   (`Kind.Cancellable()` false: an engine call that went out is finished by the daemon whatever is cut, and cutting the wait for the API server undoes
   nothing) and neither compensates (`Kind.Compensates()` is true for `provision` alone). A run waiting for the lane is stopped like any queue.

@@ -301,15 +301,19 @@ sentences:
   with what it showed. If anything differs, nothing is run and the view reads again. The comparison is not atomic: a change
   made in the few milliseconds between that read and git taking its own locks is not seen, and git's own lock is what
   protects the index then. A file that was already modified and is edited again has the same status as before and is
-  not seen as a change.
+  not seen as a change (staging it again with other content is).
 - `Another git process is running in this repository (index.lock)`: a lock file exists (`index.lock`, `HEAD.lock`, the lock of a
   reference the change moves, `packed-refs.lock`, `shallow.lock`, `config.lock`), so an editor, a terminal or a crashed
   git holds the repository. The text says which lock, by its place under the git directory. Nothing is run and nothing is
   removed: if no git process is running, delete the file yourself. The same sentence is said when git meets a lock a
   moment after the check.
 - `An operation is already running on this repository`: another change of the view, a sync, a scan or a delete of Workspaces
-  holds the repository. `F` in Workspaces is greyed with the same sentence while the view changes the repository. Reading
-  (the graph, a diff, `ctrl+r`) stays possible.
+  holds the repository, whichever context started it. `F` in Workspaces is greyed with the same sentence while the view
+  changes the repository, and a sync, a scan or a delete asked for by another way (an agent through MCP, for example) on
+  a repository the view is changing is refused with it too. Reading (the graph, a diff, `ctrl+r`) stays possible.
+- Stopping a change: `esc` in the view. `:jobs` lists it as a run of type `git-write` and cannot stop it. After `esc`
+  (or after the view was left) `:jobs` reads the run `stopping`, then `cancelled`, even when the change was made before
+  the cancellation reached it: the footer of the view then says `Done before the cancellation arrived`.
 
 ## What is checked, and what is not
 

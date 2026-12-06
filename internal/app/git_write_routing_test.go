@@ -215,6 +215,9 @@ func TestAWriteWhoseViewWasDroppedStillEndsItsRunAtTheRouter(t *testing.T) {
 	}
 
 	b.a.dropGitView()
+	if run := b.writes()[0]; !run.Cancelled() || run.Finished() {
+		t.Errorf("dropping the view left the run cancelled=%v finished=%v: `:jobs` and MCP must read it stopping", run.Cancelled(), run.Finished())
+	}
 	var result tea.Msg
 	select {
 	case result = <-answer:
@@ -232,8 +235,8 @@ func TestAWriteWhoseViewWasDroppedStillEndsItsRunAtTheRouter(t *testing.T) {
 		t.Errorf("the result of a write whose view is gone did not free the repository: %+v", b.held())
 	}
 	runs := b.writes()
-	if len(runs) != 1 || !runs[0].Finished() {
-		t.Errorf("runs = %+v", runs)
+	if len(runs) != 1 || !runs[0].Finished() || runs[0].State() != jobs.RunCancelled {
+		t.Errorf("runs = %+v, want one cancelled run, not a done one", runs)
 	}
 	if _, held := b.a.views[command.ViewGit]; held {
 		t.Error("the result brought the dropped view back")
@@ -288,5 +291,141 @@ func TestTheResultOfAGitWriteReachesTheRegistryWhateverViewIsOnScreen(t *testing
 
 	if run := a.jobs.Snapshot()[0]; !run.Finished() || run.State() != jobs.RunDone {
 		t.Errorf("the run is %q after its result", run.State())
+	}
+}
+
+// ── The reverse: a run is refused on a repository a git write holds ─────────
+
+const heldReason = "An operation is already running on this repository"
+
+// A sync, a scan or any other run asked for on a repository an exclusive run holds is refused by the
+// router that admits runs: nothing is registered, none of its work starts, and a key press hears it in
+// the footer. The registry is read against every context.
+func TestARunIsRefusedOnARepositoryAGitWriteHolds(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		run  func(repo string) jobs.Run
+	}{
+		{"a sync", func(repo string) jobs.Run { return jobs.NewRun(jobs.KindSync, command.ViewWorkspaces, "", "x", repo) }},
+		{"a scan of several", func(repo string) jobs.Run {
+			return jobs.NewRun(jobs.KindScan, command.ViewSecurity, "", "x", "/elsewhere/a", repo)
+		}},
+		{"a delete", func(repo string) jobs.Run {
+			return jobs.NewImmediateRun(jobs.KindDelete, command.ViewWorkspaces, "", "x", repo)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fastTimers(t)
+			a := router(t, &bareView{})
+			repo := "/home/dev/app"
+			// stamped with a context that is not the current one: the repository is one resource
+			a.jobs.Start(jobs.NewImmediateRun(jobs.KindGitWrite, command.ViewGit, "another-context", "app", repo))
+			ran := false
+			cut := false
+			start := jobs.StartMsg{Run: tc.run(repo), Cancel: func() { cut = true },
+				Work: func(string) tea.Cmd { ran = true; return nil }}
+
+			_, cmd := a.Update(start)
+
+			if ran {
+				t.Error("the work of a refused run started")
+			}
+			if !cut {
+				t.Error("the function that stops the pipeline of a refused run was not called")
+			}
+			if runs := a.jobs.Snapshot(); len(runs) != 1 || runs[0].Kind != jobs.KindGitWrite {
+				t.Errorf("a refused run was registered: %+v", runs)
+			}
+			posted := false
+			for _, msg := range answeredMsgs(t, cmd) {
+				if p, ok := msg.(components.PostFooterMsg); ok && p.Level == components.LevelWarning && p.Text == heldReason {
+					posted = true
+				}
+			}
+			if !posted {
+				t.Errorf("the refusal was not said in the footer at Warn: %v", answeredMsgs(t, cmd))
+			}
+		})
+	}
+}
+
+// An MCP call that would start the run is answered with the refusal, and starts nothing.
+func TestAnMCPRunIsRefusedOnARepositoryAGitWriteHolds(t *testing.T) {
+	fastTimers(t)
+	a := router(t, &bareView{})
+	repo := "/home/dev/app"
+	a.jobs.Start(jobs.NewImmediateRun(jobs.KindGitWrite, command.ViewGit, "default", "app", repo))
+	reply := make(chan mcpStartReply, 1)
+	a.pendingInvocations = map[invocationID]chan mcpStartReply{"7": reply}
+	ran := false
+
+	a.Update(jobs.StartMsg{Run: jobs.NewRun(jobs.KindSync, command.ViewWorkspaces, "", "x", repo), Invocation: "7",
+		Work: func(string) tea.Cmd { ran = true; return nil }})
+
+	got := <-reply
+	if got.err == nil || got.err.Error() != heldReason || got.id != 0 {
+		t.Errorf("the call was answered %+v, want the refusal %q", got, heldReason)
+	}
+	if ran || len(a.jobs.Snapshot()) != 1 {
+		t.Error("a refused call started work or registered a run")
+	}
+}
+
+// Once the write has ended the repository is free again, and a run on another repository was never held.
+func TestARunIsAdmittedOnceTheGitWriteEndedOrOnAnotherRepository(t *testing.T) {
+	fastTimers(t)
+	a := router(t, &bareView{})
+	a.jobs.Start(jobs.NewImmediateRun(jobs.KindGitWrite, command.ViewGit, "default", "app", "/home/dev/app"))
+	ran := 0
+	work := func(string) tea.Cmd { ran++; return nil }
+
+	a.Update(jobs.StartMsg{Run: jobs.NewRun(jobs.KindSync, command.ViewWorkspaces, "", "x", "/home/dev/other"), Work: work})
+	a.jobs.Apply(jobs.Transition{Kind: jobs.KindGitWrite, Target: "/home/dev/app", State: jobs.ItemDone})
+	a.Update(jobs.StartMsg{Run: jobs.NewRun(jobs.KindSync, command.ViewWorkspaces, "", "x", "/home/dev/app"), Work: work})
+
+	if ran != 2 {
+		t.Errorf("%d of the 2 admissible runs started", ran)
+	}
+}
+
+// Two writes: the router refuses the second whichever context stamped the first (the view's own check
+// reads the same registry).
+func TestAGitWriteIsRefusedOnARepositoryAnotherContextHolds(t *testing.T) {
+	fastTimers(t)
+	a := router(t, &bareView{})
+	repo := "/home/dev/app"
+	a.jobs.Start(jobs.NewImmediateRun(jobs.KindSync, command.ViewWorkspaces, "another-context", "x", repo))
+	ran, busy := false, false
+	_, cmd := a.Update(jobs.StartMsg{Run: jobs.NewImmediateRun(jobs.KindGitWrite, command.ViewGit, "", "app", repo),
+		Work: func(string) tea.Cmd { ran = true; return nil },
+		Busy: func() tea.Msg { busy = true; return nil }})
+	answeredMsgs(t, cmd)
+	if ran || !busy {
+		t.Errorf("work started %v, busy answered %v: the write must be refused with the answer of the view", ran, busy)
+	}
+	if len(a.jobs.Snapshot()) != 1 {
+		t.Error("a refused write was registered")
+	}
+}
+
+// fastTimers shortens the animation and the footer timers a router test would otherwise wait for.
+func fastTimers(t *testing.T) {
+	t.Helper()
+	testutil.FastTimers(t, &animationBlinkInterval)
+	testutil.FastTimers(t, &components.FooterMsgDuration)
+}
+
+// answeredMsgs is testutil.Msgs that fails the test instead of waiting for a Cmd that never answers: a run
+// that is admitted when it must not be starts the animation chain, which does not end.
+func answeredMsgs(t *testing.T, cmd tea.Cmd) []tea.Msg {
+	t.Helper()
+	out := make(chan []tea.Msg, 1)
+	go func() { out <- testutil.Msgs(cmd) }()
+	select {
+	case msgs := <-out:
+		return msgs
+	case <-time.After(10 * time.Second):
+		t.Fatal("a Cmd did not answer: the run was admitted and its animation chain started, so it was not refused")
+		return nil
 	}
 }

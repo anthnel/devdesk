@@ -43,11 +43,18 @@ func TestTheDigestChangesWithEverythingTheViewShows(t *testing.T) {
 		"the kind":           status(gitread.StatusFile{Kind: gitread.FileUntracked, Path: "a.txt"}, file("b.txt", 'A', '.')),
 		"a rename's origin":  status(gitread.StatusFile{Kind: gitread.FileOrdinary, Index: '.', Worktree: 'M', Path: "a.txt", From: "old.txt"}, file("b.txt", 'A', '.')),
 		"a rename's score":   status(gitread.StatusFile{Kind: gitread.FileRenamed, Index: 'R', Worktree: '.', Path: "a.txt", From: "o", Score: 90}, file("b.txt", 'A', '.')),
+		"the index object":   status(gitread.StatusFile{Kind: gitread.FileOrdinary, Index: '.', Worktree: 'M', Path: "a.txt", IndexID: "b"}, file("b.txt", 'A', '.')),
+		"the work tree mode": status(gitread.StatusFile{Kind: gitread.FileOrdinary, Index: '.', Worktree: 'M', Path: "a.txt", WorktreeMode: "100755"}, file("b.txt", 'A', '.')),
 		"a submodule's bits": status(gitread.StatusFile{Kind: gitread.FileOrdinary, Index: '.', Worktree: 'M', Path: "a.txt", Submodule: gitread.Submodule{Is: true, CommitChanged: true}}, file("b.txt", 'A', '.')),
 	} {
 		if DigestOf(changed) == want {
 			t.Errorf("%s: the digest did not change", name)
 		}
+	}
+	// the two text fields run into the others no more than the paths do
+	if DigestOf(status(gitread.StatusFile{Kind: gitread.FileOrdinary, IndexID: "ab", WorktreeMode: "c"})) ==
+		DigestOf(status(gitread.StatusFile{Kind: gitread.FileOrdinary, IndexID: "a", WorktreeMode: "bc"})) {
+		t.Error("the object name and the mode are not length-prefixed")
 	}
 	// a path that moves a character from one field to the next is not the same list
 	if DigestOf(status(gitread.StatusFile{Kind: gitread.FileOrdinary, Path: "ab", From: "c"})) ==

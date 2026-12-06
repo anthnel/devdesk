@@ -39,13 +39,14 @@ type StartMsg struct {
 	// is started in Update, so the function exists before the run is admitted.
 	Cancel context.CancelFunc
 
-	// Busy makes the run exclusive: it takes its targets alone. The router admits it only when
-	// no run of any kind, queued or running, holds one of its targets in the current context,
-	// and otherwise registers nothing, starts no work and runs Busy instead, which says so to
-	// the view that asked. The view checked its own copy of the registry before it asked; this is
-	// the check against the registry itself, in the Update that would admit the run, so two
-	// writers that both read a copy that did not hold the other cannot both start (GG-11).
-	// Nil is the ordinary run, which is admitted whatever else is going on.
+	// Busy is what the router runs, in place of the work, when it refuses to admit the run because
+	// a run already holds one of its targets: nothing is registered and nothing starts, and Busy
+	// says so to the view that asked. It is set by a run of a kind that is Exclusive (a git write),
+	// which takes its targets alone: the router refuses it when ANY unfinished run, of any kind and
+	// in any context, holds one of them. The view checked its own copy of the registry before it
+	// asked; this is the check against the registry itself, in the Update that would admit the run.
+	// Nil is the ordinary run. An ordinary run is refused too, with no Busy to run, when an
+	// exclusive run holds one of its targets (the router's footer, or the MCP call's answer).
 	Busy tea.Cmd
 
 	// Invocation names the MCP call that asked for this run, and is empty when

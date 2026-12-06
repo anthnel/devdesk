@@ -69,8 +69,8 @@ func (m Model) status() components.Status {
 // repository has nothing, which is a claim the view cannot make.
 const noteStale = "Showing the last known state"
 
-// levelStale reports whether a level shows rows an older read made because the read that was to
-// replace them failed. A level that never had rows shows none, and is not stale: it says why it
+// levelStale reports whether a level holds rows an older read made because the read that was to
+// replace them failed (the rows held, whether a filter lets them through or not). A level that never had rows shows none, and is not stale: it says why it
 // could not be read. A failed page of more commits is not a stale level: the rows it keeps are
 // current, only incomplete.
 func (m Model) levelStale(l keymap.GitLevel) bool {

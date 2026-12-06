@@ -127,6 +127,23 @@ func TestARepositoryThatChangedSinceItWasDisplayedIsNotWritten(t *testing.T) {
 	}
 }
 
+// A file staged again with other content keeps its letters; the object name the index holds is what
+// tells, and it comes with the status at no process more.
+func TestAFileStagedAgainWithOtherContentIsAChange(t *testing.T) {
+	r := newRepo(t)
+	r.WriteFile("README.md", "one\n")
+	r.Git("add", "--", "README.md")
+	m := openedWritable(t, r.Root)
+	g := newRig(t)
+	r.WriteFile("README.md", "two\n") // the letters stay M. , the index holds another object
+	r.Git("add", "--", "README.md")
+	w := count(branchWrite("topic"))
+	_, res := g.run(m, w.Write)
+	if res.Refusal.Code != gitgraph.CodeRepositoryChanged || w.calls.Load() != 0 {
+		t.Fatalf("result = %v %+v after %d call(s)", res.Outcome, res.Refusal, w.calls.Load())
+	}
+}
+
 // "Refreshed": the view reads the repository again, and what it shows afterwards is what the other
 // process made, so the next try is made on a picture that is true.
 func TestAChangedRepositoryIsReadAgainAndTheNextTryRuns(t *testing.T) {

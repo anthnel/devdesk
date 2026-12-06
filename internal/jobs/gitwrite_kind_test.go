@@ -102,3 +102,54 @@ func TestAGitWriteHoldsItsRepositoryAndOnlyIt(t *testing.T) {
 		t.Errorf("another context is held: %+v", got)
 	}
 }
+
+// A repository is one resource of the disk: what decides whether it is free is HeldOn, which reads
+// every context and every kind, queued and running, and nothing that has ended.
+func TestARepositoryIsHeldWhateverTheContextAndTheKind(t *testing.T) {
+	r := at(noon)
+	r.Start(NewImmediateRun(KindSync, command.ViewWorkspaces, "other", "x", repoPath))
+	r.Start(NewRun(KindScan, command.ViewSecurity, "third", "y", "/home/dev/work/else", repoPath))
+	r.Start(NewImmediateRun(KindSync, command.ViewWorkspaces, "ctx", "z", "/home/dev/work/other"))
+	snap := r.Snapshot()
+
+	got := HeldOn(snap, repoPath+"/")
+	if len(got) != 2 || got[0].Kind != KindSync || got[1].Kind != KindScan {
+		t.Fatalf("HeldOn = %+v, want the running sync of another context, then the queued scan of a third", got)
+	}
+	if got := HeldOn(snap, "/home/dev/work/nowhere"); len(got) != 0 {
+		t.Errorf("another repository is held: %+v", got)
+	}
+	// ActiveOn keeps reading one context: it is for a view's rows, not for the lock
+	if got := ActiveOn(snap, "ctx", repoPath); len(got) != 0 {
+		t.Errorf("ActiveOn read another context: %+v", got)
+	}
+	for _, kind := range []Kind{KindSync, KindScan} {
+		r.Apply(Transition{Kind: kind, Target: repoPath, State: ItemDone})
+	}
+	if got := HeldOn(r.Snapshot(), repoPath); len(got) != 0 {
+		t.Errorf("a repository whose runs ended is held: %+v", got)
+	}
+}
+
+// The registry finds the run of a kind on a target in every context: the same target is the same
+// resource, so a result, or the mark of esc, reaches it whichever context stamped it. Pinned here
+// so that a change to FindItem is a decision.
+func TestTheRunOfAKindOnATargetIsFoundInEveryContext(t *testing.T) {
+	r := at(noon)
+	id := r.Start(NewImmediateRun(KindGitWrite, command.ViewGit, "first", "app", repoPath))
+	if got, ok := r.FindItem(KindGitWrite, repoPath); !ok || got != id {
+		t.Fatalf("FindItem = %v, %v", got, ok)
+	}
+	if !r.Apply(Transition{Kind: KindGitWrite, Target: repoPath, State: ItemDone}) {
+		t.Fatal("the result did not find the run stamped with another context")
+	}
+}
+
+// Only a git write takes its targets alone: a kind added without answering is a hole this walk shows.
+func TestOnlyAGitWriteIsExclusive(t *testing.T) {
+	for _, k := range Kinds() {
+		if got, want := k.Exclusive(), k == KindGitWrite; got != want {
+			t.Errorf("%q.Exclusive() = %v, want %v", k, got, want)
+		}
+	}
+}

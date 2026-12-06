@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/anthnel/devdesk/internal/gitexec"
 	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 	"github.com/anthnel/devdesk/internal/testutil/skip"
 )
@@ -69,6 +70,7 @@ func TestEachLockIsFoundWhereItIs(t *testing.T) {
 		{"packed-refs.lock", nil},
 		{"shallow.lock", nil},
 		{"config.lock", nil},
+		{"reftable/tables.list.lock", nil},
 		{"refs/heads/x.lock", []string{"refs/heads/x"}},
 		{"refs/heads/feature/deep.lock", []string{"refs/heads/feature/deep"}},
 		{"refs/tags/v1.lock", []string{"refs/tags/v1"}},
@@ -327,6 +329,68 @@ func TestARelativePathIsReadFromTheTopOfTheWorkTree(t *testing.T) {
 	held, ok = InText(context.Background(), r.Root, "fatal: Unable to create '../other/.git/index.lock': File exists.\n")
 	if !ok || held.Rel != "" {
 		t.Fatalf("a relative path out of the repository: %+v, %v", held, ok)
+	}
+}
+
+// The measured text of git in the language of the machine: the executor runs git with LC_ALL=C, so
+// the sentence is English whatever the user's locale and LANGUAGE ask for (gettext reads LANGUAGE
+// only outside the C locale).
+func TestTheSentenceIsEnglishWhateverTheLanguageOfTheMachine(t *testing.T) {
+	t.Setenv("LANGUAGE", "fr")
+	t.Setenv("LANG", "fr_FR.UTF-8")
+	r := gitrepo.New(t)
+	r.WriteFile("f.txt", "x\n")
+	lock := lockAt(t, r, "index.lock")
+	res, err := gitexec.Run(context.Background(), gitexec.Spec{Repo: r.Root, Profile: gitexec.WriteLocal, Sub: "add", Paths: []string{"f.txt"}})
+	if err == nil {
+		t.Fatal("git did not meet the lock")
+	}
+	held, ok := InText(context.Background(), r.Root, res.Stderr)
+	if !ok || held.Rel != "index.lock" {
+		t.Fatalf("InText = %+v, %v for %q", held, ok, res.Stderr)
+	}
+	if !fileExists(lock) {
+		t.Error("the lock was removed")
+	}
+}
+
+func lockAt(t *testing.T, r *gitrepo.Repo, rel string) string {
+	t.Helper()
+	return lock(t, r.GitDir, rel)
+}
+
+func fileExists(p string) bool { _, err := os.Lstat(p); return err == nil }
+
+// A sentence that is not one whole line of git's, or does not begin as git's lines do, is not read: a
+// name with a line break cannot add a sentence to the line of another, and a prefix git does not
+// print in front of the sentence is not git's.
+func TestOnlyTheWholeLinesOfGitsThreeShapesAreRead(t *testing.T) {
+	r := gitrepo.New(t)
+	gd := r.GitDir
+	for name, text := range map[string]string{
+		"a break inside a name":       "fatal: cannot lock ref 'refs/heads/x': Unable to create '" + gd + "/refs/heads/a\nb.lock': File exists.\n",
+		"text after the sentence":     "fatal: Unable to create '" + gd + "/index.lock': File exists. Remove it.\n",
+		"another prefix":              "warning: Unable to create '" + gd + "/index.lock': File exists.\n",
+		"no prefix":                   "Unable to create '" + gd + "/index.lock': File exists.\n",
+		"a space in front of the ref": "fatal: cannot lock ref 'refs/heads/a b': Unable to create '" + gd + "/index.lock': File exists.\n",
+		"another verb":                "error: could not update " + "refs/heads/x: Unable to create '" + gd + "/index.lock': File exists.\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if held, ok := InText(context.Background(), r.Root, text); ok {
+				t.Errorf("recognized %+v in %q", held, text)
+			}
+		})
+	}
+	for name, text := range map[string]string{
+		"a lock after an unrelated line":  "error: something else\nfatal: Unable to create '" + gd + "/index.lock': File exists.\n",
+		"the delete shape":                "error: could not delete reference refs/heads/y: Unable to create '" + gd + "/packed-refs.lock': File exists.\n",
+		"the update_ref shape with error": "error: cannot lock ref 'HEAD': Unable to create '" + gd + "/HEAD.lock': File exists.\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, ok := InText(context.Background(), r.Root, text); !ok {
+				t.Errorf("not recognized: %q", text)
+			}
+		})
 	}
 }
 

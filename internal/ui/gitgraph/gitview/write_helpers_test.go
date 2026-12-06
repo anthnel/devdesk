@@ -111,7 +111,7 @@ func (g *rig) begin(m Model, w Write) (Model, *inflight, tea.Msg) {
 
 func (g *rig) holds(run jobs.Run) bool {
 	for _, it := range run.Items {
-		if len(jobs.ActiveOn(g.reg.Snapshot(), testContext, it.Target)) > 0 {
+		if len(jobs.HeldOn(g.reg.Snapshot(), it.Target)) > 0 {
 			return true
 		}
 	}

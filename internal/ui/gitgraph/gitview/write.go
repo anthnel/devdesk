@@ -92,9 +92,10 @@ func (m Model) startWrite(w Write) (tea.Model, tea.Cmd) {
 
 // heldElsewhere reports whether a run holds the repository in the registry copy the view has: the
 // view's own write (which is also in the registry, once admitted), a sync or a scan or a delete of
-// `ws`, a scan of `:sec`. It says it with the registry's sentence.
+// `ws`, a scan of `:sec`, in any context (a repository is one resource of the disk). It says it with
+// the registry's sentence.
 func (m Model) heldElsewhere() (gitgraph.Refusal, bool) {
-	if m.op.running() || len(jobs.ActiveOn(m.jobs, m.jobsContext, m.repo)) > 0 {
+	if m.op.running() || len(jobs.HeldOn(m.jobs, m.repo)) > 0 {
 		return gitgraph.ReasonOperationRunning, true
 	}
 	return gitgraph.Refusal{}, false

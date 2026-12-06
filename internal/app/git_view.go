@@ -6,6 +6,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/anthnel/devdesk/internal/command"
+	"github.com/anthnel/devdesk/internal/jobs"
 	"github.com/anthnel/devdesk/internal/ui/gitgraph/gitview"
 	"github.com/anthnel/devdesk/internal/ui/workspaces"
 )
@@ -52,10 +53,21 @@ func (a *App) handleGitGraphLeave(_ gitview.LeaveMsg) (tea.Model, tea.Cmd) {
 	return a, cmd
 }
 
-// dropGitView ends the reads of the git view and forgets it.
+// dropGitView ends the reads and the write of the git view and forgets it. A write that runs is
+// marked as asked to stop in the registry too, as esc does, so that `:jobs` and MCP read it stopping
+// and then cancelled and never "done" for work that was cut; its result still settles the run
+// (GG-11). The mark is found by the target, the run being admitted or not: an esc pressed before the
+// router admitted the write marks nothing, which is only cosmetic (the context of the write ended, so
+// the result is a cancellation). The result may say the write was made before the cancellation
+// reached it: the run then reads cancelled although the repository holds the change.
 func (a *App) dropGitView() {
 	if held, ok := a.views[command.ViewGit].(gitview.Model); ok {
 		held.CancelAll()
+		if held.Running() {
+			if id, found := a.jobs.FindItem(jobs.KindGitWrite, held.Repo()); found {
+				a.jobs.Cancel(id)
+			}
+		}
 	}
 	delete(a.views, command.ViewGit)
 }

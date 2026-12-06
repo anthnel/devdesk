@@ -23,11 +23,14 @@ import (
 // and what the read says it did not keep. Two statuses of the same work tree that show the same
 // files in the same states have the same digest, whatever order git printed them in.
 //
-// It covers the entries the Changes level shows. The files past gitread.MaxFiles are not listed
-// by the read (Hidden), so a change among them that leaves their number as it was is not seen: the
-// count (Total) and the cut (Truncated) are in the digest, the names are not. And a file that was
-// modified and is modified again has the same status letters as before: the digest follows the
-// states git prints, not the content of the files.
+// It covers the entries the Changes level shows, with what the status prints of each at no process
+// more: the letters, the path, the object name the index holds (a file staged again with other
+// content is another entry) and the mode in the work tree. The files past gitread.MaxFiles are not
+// listed by the read (Hidden), so a change among them that leaves their number as it was is not seen:
+// the count (Total) and the cut (Truncated) are in the digest, the names are not. And a file that was
+// modified and is modified again has the same letters, object name and mode as before: the digest
+// does not see the content of a work tree file, which only a stat of that file would (a write whose
+// danger is that content adds one to its basis).
 type StatusDigest struct {
 	Sum [sha256.Size]byte
 	// Entries is the number of files hashed, Total the number git printed (Entries plus Hidden).
@@ -64,6 +67,8 @@ func DigestOf(st gitread.Status) StatusDigest {
 		h.Write([]byte{byte(f.Kind), f.Index, f.Worktree, byte(f.Score), submoduleBits(f.Submodule)})
 		text(f.Path)
 		text(f.From)
+		text(f.IndexID)
+		text(f.WorktreeMode)
 	}
 	d := StatusDigest{Entries: len(files), Total: st.Total, Truncated: st.Truncated, Skipped: st.Skipped}
 	copy(d.Sum[:], h.Sum(nil))
@@ -74,7 +79,13 @@ func compareTail(a, b gitread.StatusFile) int {
 	key := func(f gitread.StatusFile) []int {
 		return []int{int(f.Kind), int(f.Index), int(f.Worktree), f.Score, int(submoduleBits(f.Submodule))}
 	}
-	return slices.Compare(key(a), key(b))
+	if c := slices.Compare(key(a), key(b)); c != 0 {
+		return c
+	}
+	if c := strings.Compare(a.IndexID, b.IndexID); c != 0 {
+		return c
+	}
+	return strings.Compare(a.WorktreeMode, b.WorktreeMode)
 }
 
 func submoduleBits(s gitread.Submodule) byte {

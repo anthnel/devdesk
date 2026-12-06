@@ -27,10 +27,18 @@ import (
 //   - a call of NewRun, NewImmediateRun or NewOpenRun whose first argument is the kind of a git write
 //     (jobs.KindGitWrite, jobs.Kind("git-write") or the string "git-write"), and a literal jobs.Run whose
 //     Kind field is;
-//   - a call of beginOperation, which numbers the operation of the view, and of StartExclusive, which asks
-//     the router for an exclusive run;
+//   - any use of beginOperation, which numbers the operation of the view, of StartExclusive, which asks
+//     the router for an exclusive run, and of writeCmd and doWrite, which build and run the Cmd of a
+//     write: a call, and also a method value that is not called yet (`f := m.beginOperation`,
+//     `s := jobs.StartExclusive`), which would be a call tomorrow;
 //   - a use of StartWriteForTest or SwapPlatformForTest, the two doors of the tests of the router, which
 //     panic outside a test binary: they are not for production code either.
+//
+// A second test, TestAWriteProfileIsStartedOnlyWhereTheWritesAre, is the wider one: a use of
+// gitexec.WriteLocal, gitexec.Commit or gitexec.Network, the profiles that change a repository, is
+// allowed in the executor itself, in `F` of `ws` (internal/git/sync.go), in the declaration of what
+// each action runs (internal/ui/gitgraph/actions.go, which starts nothing) and in the git view's
+// package, where the commands of a Write live; anywhere else it fails.
 //
 // Exceptions are keyed by file + function with the exact number of sites and a reason; a function whose
 // code is gone, whose count differs or without a reason fails. internal/jobs, which declares the kind,
@@ -61,8 +69,12 @@ type gitWriteException struct {
 
 var gitWriteExceptions = []gitWriteException{
 	{
-		File: "internal/ui/gitgraph/gitview/write.go", Func: "(Model).startWrite", Sites: 3,
-		Reason: "permanent: the one place a write of the git view begins. It numbers the operation (beginOperation), builds the run of kind git-write on the path of the repository, and asks the router to admit it as an exclusive run (StartExclusive), after the platform, the registry copy and the display have been read. Its Cmd does the check of the repository and the story's command.",
+		File: "internal/ui/gitgraph/gitview/write.go", Func: "(Model).startWrite", Sites: 4,
+		Reason: "permanent: the one place a write of the git view begins. It numbers the operation (beginOperation), builds the run of kind git-write on the path of the repository, asks the router to admit it as an exclusive run (StartExclusive) and builds the Cmd (writeCmd), after the platform, the registry copy and the display have been read.",
+	},
+	{
+		File: "internal/ui/gitgraph/gitview/write.go", Func: "writeCmd", Sites: 1,
+		Reason: "permanent: the Cmd of a write, which settles a panic of the story's command into a failed result and calls the body (doWrite): the check of the repository and then the story's command.",
 	},
 }
 
@@ -82,6 +94,27 @@ func isGitWriteKind(e ast.Expr) bool {
 	return false
 }
 
+// guardedNames are the functions and methods that start a write, with what a use of each says.
+var guardedNames = map[string]string{
+	"beginOperation":      "an operation of the git view is numbered",
+	"StartExclusive":      "an exclusive run is asked of the router",
+	"writeCmd":            "the Cmd of a write is built",
+	"doWrite":             "the body of a write is run",
+	"StartWriteForTest":   "the test door StartWriteForTest is used by production code",
+	"SwapPlatformForTest": "the test door SwapPlatformForTest is used by production code",
+}
+
+// isNilNode reports a nil *ast.FieldList (a function with no receiver), which the interface hides.
+func isNilNode(n ast.Node) bool {
+	switch n := n.(type) {
+	case *ast.FieldList:
+		return n == nil
+	case *ast.BlockStmt:
+		return n == nil
+	}
+	return false
+}
+
 func scanGitWriteSites(name string, src []byte) ([]gitWriteSite, error) {
 	if strings.HasSuffix(name, "_test.go") || strings.HasPrefix(name, "internal/jobs/") {
 		return nil, nil
@@ -97,17 +130,13 @@ func scanGitWriteSites(name string, src []byte) ([]gitWriteSite, error) {
 		add := func(n ast.Node, what string) {
 			sites = append(sites, gitWriteSite{File: name, Line: fset.Position(n.Pos()).Line, Func: label, What: what})
 		}
-		ast.Inspect(decl, func(n ast.Node) bool {
+		skip := map[*ast.Ident]bool{}
+		inspect := func(n ast.Node) bool {
 			switch n := n.(type) {
 			case *ast.CallExpr:
 				fn := gitWriteName(n.Fun)
-				switch {
-				case (fn == "NewRun" || fn == "NewImmediateRun" || fn == "NewOpenRun") && len(n.Args) > 0 && isGitWriteKind(n.Args[0]):
+				if (fn == "NewRun" || fn == "NewImmediateRun" || fn == "NewOpenRun") && len(n.Args) > 0 && isGitWriteKind(n.Args[0]) {
 					add(n, "a run of the kind git-write is built")
-				case fn == "beginOperation":
-					add(n, "an operation of the git view is numbered")
-				case fn == "StartExclusive":
-					add(n, "an exclusive run is asked of the router")
 				}
 			case *ast.CompositeLit:
 				if t := gitWriteName(n.Type); t == "Run" {
@@ -120,12 +149,28 @@ func scanGitWriteSites(name string, src []byte) ([]gitWriteSite, error) {
 					}
 				}
 			case *ast.SelectorExpr:
-				if n.Sel.Name == "StartWriteForTest" || n.Sel.Name == "SwapPlatformForTest" {
-					add(n, "the test door "+n.Sel.Name+" is used by production code")
+				// a method or a function named by a selector, called or not
+				skip[n.Sel] = true
+				if what, ok := guardedNames[n.Sel.Name]; ok {
+					add(n, what)
+				}
+			case *ast.Ident:
+				if what, ok := guardedNames[n.Name]; ok && !skip[n] {
+					add(n, what)
 				}
 			}
 			return true
-		})
+		}
+		// the name a function is declared with is not a use of it
+		if fn, ok := decl.(*ast.FuncDecl); ok {
+			for _, part := range []ast.Node{fn.Recv, fn.Type, fn.Body} {
+				if part != nil && !isNilNode(part) {
+					ast.Inspect(part, inspect)
+				}
+			}
+		} else {
+			ast.Inspect(decl, inspect)
+		}
 	}
 	sort.SliceStable(sites, func(i, j int) bool { return sites[i].Line < sites[j].Line })
 	return sites, nil
@@ -222,13 +267,20 @@ func TestTheGitWriteDetectorStillSeesTheRealSite(t *testing.T) {
 			what[s.What] = true
 		}
 	}
-	for _, want := range []string{"a run of the kind git-write is built", "an operation of the git view is numbered", "an exclusive run is asked of the router"} {
+	for _, want := range []string{"a run of the kind git-write is built", "an operation of the git view is numbered", "an exclusive run is asked of the router", "the Cmd of a write is built"} {
 		if !what[want] {
 			t.Errorf("the detector does not see %q in startWrite: it is blind, or the code moved", want)
 		}
 	}
-	if len(sites) != 3 {
-		t.Errorf("the module holds %d site(s) that start a git write, want the 3 of startWrite: %v", len(sites), sites)
+	body := false
+	for _, s := range sites {
+		body = body || (s.File == "internal/ui/gitgraph/gitview/write.go" && s.Func == "writeCmd" && s.What == "the body of a write is run")
+	}
+	if !body {
+		t.Error("the detector does not see the body of a write run by writeCmd: it is blind, or the code moved")
+	}
+	if len(sites) != 5 {
+		t.Errorf("the module holds %d site(s) that start a git write, want the 4 of startWrite and the 1 of writeCmd: %v", len(sites), sites)
 	}
 }
 
@@ -248,8 +300,8 @@ func TestTheGitWriteExceptionsAreWellFormed(t *testing.T) {
 		}
 		seen[key] = true
 	}
-	if len(gitWriteExceptions) != 1 {
-		t.Errorf("%d exceptions, want the one startWrite: a second place that starts a write is a write that skips the check", len(gitWriteExceptions))
+	if len(gitWriteExceptions) != 2 {
+		t.Errorf("%d exceptions, want startWrite and writeCmd: a second place that starts a write is a write that skips the check", len(gitWriteExceptions))
 	}
 }
 
@@ -283,6 +335,23 @@ func (m *Model) f() { m.beginOperation(op) }
 		{"an exclusive run", "internal/x/a.go", `package x
 func f() { _ = jobs.StartExclusive(run, work, busy) }
 `, []string{"an exclusive run is asked of the router"}},
+		{"a method value that is not called", "internal/x/a.go", `package x
+func (m *Model) f() { g := m.beginOperation; _ = g }
+`, []string{"an operation of the git view is numbered"}},
+		{"a function value that is not called", "internal/x/a.go", `package x
+func f() { s := jobs.StartExclusive; _ = s }
+`, []string{"an exclusive run is asked of the router"}},
+		{"the Cmd of a write", "internal/x/a.go", `package x
+func f() { _ = writeCmd(ctx, 1, "/r", w, b, r) }
+`, []string{"the Cmd of a write is built"}},
+		{"the body of a write", "internal/x/a.go", `package x
+func f() { _ = doWrite(ctx, 1, "/r", w, b, r) }
+`, []string{"the body of a write is run"}},
+		{"the declaration of a guarded function is not a use", "internal/x/a.go", `package x
+func (m *Model) beginOperation(op int) {}
+func writeCmd() {}
+func doWrite() {}
+`, nil},
 		{"a test door", "internal/x/a.go", `package x
 func f() { _, _ = gitview.StartWriteForTest(m, w) }
 `, []string{"the test door StartWriteForTest is used by production code"}},
@@ -344,6 +413,9 @@ func (m Model) f() { _ = jobs.Run{Kind: jobs.KindGitWrite} }
 		"internal/ui/gitgraph/gitview/write.go": `package gitview
 func somethingElse() { _ = jobs.NewImmediateRun(jobs.KindGitWrite, view, "", "l", "/r") }
 `,
+		"internal/ui/gitgraph/gitview/other_run.go": `package gitview
+func (m Model) viaAValue() { f := m.beginOperation; _ = f }
+`,
 	}
 	for file, src := range added {
 		t.Run(file, func(t *testing.T) {
@@ -366,13 +438,14 @@ func (m Model) startWrite(w Write) {
 	m.beginOperation(w.Op)
 	_ = jobs.NewImmediateRun(jobs.KindGitWrite, view, "", "l", "/r")
 	_ = jobs.StartExclusive(run, work, busy)
+	_ = writeCmd(ctx, gen, repo, w, basis, r)
 }
 `
 	sites, err := scanGitWriteSites("internal/ui/gitgraph/gitview/write.go", []byte(twice))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(judgeGitWriteSites(sites, gitWriteExceptions), "\n"); !strings.Contains(got, "covers 3 site(s) but the function has 4") {
+	if got := strings.Join(judgeGitWriteSites(sites, gitWriteExceptions), "\n"); !strings.Contains(got, "covers 4 site(s) but the function has 5") {
 		t.Errorf("a second start inside startWrite did not fail the count: %q", got)
 	}
 }
@@ -385,5 +458,121 @@ func TestAGitWriteExceptionWhoseCodeIsGoneFails(t *testing.T) {
 	sites := []gitWriteSite{{File: "internal/x/a.go", Func: "f", Line: 3, What: "an exclusive run is asked of the router"}}
 	if got := strings.Join(judgeGitWriteSites(sites, noReason), "\n"); !strings.Contains(got, "has no reason") {
 		t.Errorf("an exception with no reason was not reported: %q", got)
+	}
+}
+
+// ── The wider guard: where a profile that changes a repository is named ─────
+
+// writeProfileHomes are the places a profile that changes a repository may be named in non-test code: a
+// file or a directory (with a trailing slash), and why.
+var writeProfileHomes = []struct{ Path, Reason string }{
+	{"internal/gitexec/", "the executor: it defines the profiles and their closed lists"},
+	{"internal/git/sync.go", "F of ws, which fetches and fast-forwards through the executor under the Network and WriteLocal profiles (D209)"},
+	{"internal/ui/gitgraph/actions.go", "the declaration of the commands each action starts, which starts none"},
+	{"internal/ui/gitgraph/gitview/", "the git view: the commands of a Write live here, and the one place that starts a Write is startWrite"},
+}
+
+type profileSite struct {
+	File string
+	Line int
+	Name string
+}
+
+func scanWriteProfiles(name string, src []byte) ([]profileSite, error) {
+	if strings.HasSuffix(name, "_test.go") {
+		return nil, nil
+	}
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, name, src, parser.SkipObjectResolution)
+	if err != nil {
+		return nil, err
+	}
+	var sites []profileSite
+	ast.Inspect(f, func(n ast.Node) bool {
+		sel, ok := n.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		if id, ok := sel.X.(*ast.Ident); ok && id.Name == "gitexec" && (sel.Sel.Name == "WriteLocal" || sel.Sel.Name == "Commit" || sel.Sel.Name == "Network") {
+			sites = append(sites, profileSite{File: name, Line: fset.Position(sel.Pos()).Line, Name: sel.Sel.Name})
+		}
+		return true
+	})
+	return sites, nil
+}
+
+func judgeWriteProfiles(sites []profileSite) []string {
+	var problems []string
+	for _, s := range sites {
+		allowed := false
+		for _, h := range writeProfileHomes {
+			if s.File == h.Path || (strings.HasSuffix(h.Path, "/") && strings.HasPrefix(s.File, h.Path)) {
+				allowed = true
+			}
+		}
+		if !allowed {
+			problems = append(problems, fmt.Sprintf("%s:%d: the profile gitexec.%s changes a repository and is named outside the executor, `F` of `ws`, the declaration of the actions and the git view's package: a write of the view is a Write run by startWrite (GG-10, GG-11)", s.File, s.Line, s.Name))
+		}
+	}
+	return problems
+}
+
+func TestAWriteProfileIsStartedOnlyWhereTheWritesAre(t *testing.T) {
+	root, err := launchModuleRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sites, files, err := scanDestructiveTree(root, scanWriteProfiles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if files < launchGuardMinimum {
+		t.Fatalf("the guard read %d files, want the whole module (at least %d)", files, launchGuardMinimum)
+	}
+	for _, p := range judgeWriteProfiles(sites) {
+		t.Error(p)
+	}
+	// not blind: it sees the three homes it knows
+	seen := map[string]bool{}
+	for _, s := range sites {
+		seen[s.File] = true
+	}
+	for _, want := range []string{"internal/git/sync.go", "internal/ui/gitgraph/actions.go"} {
+		if !seen[want] {
+			t.Errorf("the detector does not see %s: it is blind, or the code moved", want)
+		}
+	}
+}
+
+func TestTheWriteProfileDetectorOnSources(t *testing.T) {
+	for _, tc := range []struct {
+		name, file, src string
+		want            int
+	}{
+		{"a view that starts a write itself", "internal/ui/security/x.go", `package x
+var p = gitexec.WriteLocal
+`, 1},
+		{"the commit profile", "internal/app/x.go", `package app
+func f() { _ = gitexec.Spec{Profile: gitexec.Commit} }
+`, 1},
+		{"the read profile is not one", "internal/app/x.go", `package app
+func f() { _ = gitexec.Read }
+`, 0},
+		{"the git view's package", "internal/ui/gitgraph/gitview/x.go", `package gitview
+var p = gitexec.WriteLocal
+`, 0},
+		{"a test file", "internal/app/x_test.go", `package app
+var p = gitexec.WriteLocal
+`, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sites, err := scanWriteProfiles(tc.file, []byte(tc.src))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := len(judgeWriteProfiles(sites)); got != tc.want {
+				t.Errorf("%d problem(s), want %d", got, tc.want)
+			}
+		})
 	}
 }

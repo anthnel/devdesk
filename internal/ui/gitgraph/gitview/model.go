@@ -86,11 +86,10 @@ type Model struct {
 	op       operation
 	opOutput string
 
-	// jobs is the router's last copy of the registry and jobsContext the context it is read
-	// against: the one place the view asks whether `ws` or another view holds the repository
-	// (write.go). It is a copy, replaced by every jobs.ChangedMsg, never a lock of the view's own.
-	jobs        []jobs.Run
-	jobsContext string
+	// jobs is the router's last copy of the registry, every context included: the one place the
+	// view asks whether `ws` or another view holds the repository (write.go). It is a copy,
+	// replaced by every jobs.ChangedMsg, never a lock of the view's own.
+	jobs []jobs.Run
 
 	// files is the list of the files of a commit when it is open on the Graph level, nil otherwise.
 	files *commitFiles
@@ -179,7 +178,7 @@ func (m Model) shift(n int) keymap.GitLevel {
 // reading reports whether a read of the current generation has not answered.
 func (m Model) reading() bool { return m.pending != 0 }
 
-// activeRows is the number of rows the table of the level holds, filter included.
+// activeRows is the number of rows the table of the level holds, whether the filter lets them through or not.
 func (m *Model) activeRows(l keymap.GitLevel) int {
 	if l == keymap.GitGraph && m.files != nil {
 		return len(m.files.table.Items())

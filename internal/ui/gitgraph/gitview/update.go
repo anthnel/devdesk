@@ -69,7 +69,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleWriteBusy(msg)
 
 	case jobs.ChangedMsg:
-		m.jobs, m.jobsContext = msg.Runs, msg.Context
+		m.jobs = msg.Runs
 		return m, nil
 
 	case CommitFilesReadMsg:

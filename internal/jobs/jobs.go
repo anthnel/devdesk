@@ -49,8 +49,9 @@ const (
 	// `cluster:<name>`.
 	KindStop  Kind = "stop"
 	KindStart Kind = "start"
-	// KindGitWrite is a write the git view makes on a repository (GG-11, DEVDESK-915): one run, one
-	// target, the path of the repository, the one `ws` uses for its own rows, so what `ws` asks
+	// KindGitWrite is a change the git view makes to a repository (GG-11, DEVDESK-915): a local write,
+	// and the fetch and the push the view starts too (one type for "the git view changes a repository"):
+	// one run, one target, the path of the repository, the one `ws` uses for its own rows, so what `ws` asks
 	// busy() of the registry sees it and no second lock exists. The value is part of the contract the
 	// MCP tools and `:jobs` read, and cannot change.
 	KindGitWrite Kind = "git-write"
@@ -109,6 +110,12 @@ func (k Kind) Compensates() bool { return k == KindProvision }
 func (k Kind) RefusesCancelOnceStarted() bool {
 	return k == KindStop || k == KindStart || k == KindGitWrite
 }
+
+// Exclusive reports whether a run of this kind takes its targets alone: while one is unfinished, the
+// router admits no run of any kind on those targets (the git view's writes: the work tree and the
+// index of a repository are one resource, and a sync or a scan started by another view, or by an MCP
+// call, must not run under a write). The refusal is made where runs are admitted (App.handleStartJobs).
+func (k Kind) Exclusive() bool { return k == KindGitWrite }
 
 // Verb is what a kind is called while it runs — present participle, English US
 // (Rule 129). It lives here rather than in a view because two now say it: the
