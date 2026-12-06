@@ -8,6 +8,7 @@ import (
 	"github.com/anthnel/devdesk/internal/gitaudit"
 	"github.com/anthnel/devdesk/internal/gitread"
 	"github.com/anthnel/devdesk/internal/ui/gitgraph"
+	"github.com/anthnel/devdesk/internal/ui/keymap"
 )
 
 // The check made right before a write (GG-10). The view shows a repository that another process
@@ -41,6 +42,8 @@ type verdict struct {
 	// cancelled says the context ended while checking: the write was cancelled, not refused.
 	cancelled bool
 	cause     error
+	// notices are what the result of a write that was made says besides its own sentence (files.go).
+	notices []gitgraph.Refusal
 }
 
 func refuse(r gitgraph.Refusal, reread Reads, cause error) verdict {
@@ -48,8 +51,10 @@ func refuse(r gitgraph.Refusal, reread Reads, cause error) verdict {
 }
 
 // recheck reads the repository again and compares it with the basis. refs are the references the
-// write is going to move, whose locks are looked for besides the ones every write meets.
-func recheck(ctx context.Context, r reader, repo string, basis Basis, refs []string) verdict {
+// write is going to move, whose locks are looked for besides the ones every write meets. op and tool
+// are what the gate of the files (files.go) decides on: an action that converts files is refused when
+// Git LFS would be needed and is not there.
+func recheck(ctx context.Context, r reader, repo string, basis Basis, refs []string, op keymap.GitAction, tool gitgraph.LFSTool) verdict {
 	failed := func(op string, err error) verdict {
 		if ctx.Err() != nil || errors.Is(err, context.Canceled) {
 			return verdict{cancelled: true, cause: ctx.Err()}
@@ -70,6 +75,12 @@ func recheck(ctx context.Context, r reader, repo string, basis Basis, refs []str
 	}
 	if f, refused := verdictOfAudit.Refusal(auditPolicy); refused {
 		return refuse(gitgraph.AuditRefused(f), 0, nil)
+	}
+
+	// how the repository uses Git LFS and the recursion: what the gate of the files decides on
+	facts, err := filesFacts(ctx, r, repo, op, tool)
+	if err != nil {
+		return failed("files", err)
 	}
 
 	// the volatile reads last, so that the time between them and the command is the shortest
@@ -97,5 +108,44 @@ func recheck(ctx context.Context, r reader, repo string, basis Basis, refs []str
 	case changed:
 		return refuse(gitgraph.ReasonRepositoryChanged, RereadEverything, nil)
 	}
-	return verdict{}
+	gate := gitgraph.GateFiles(op, facts)
+	if gate.Refused {
+		var cause error
+		if gate.Refusal.Code == gitgraph.CodeCheckFailed {
+			cause = errToolsUnanswered // the sentence says "check logs": the log says what
+		}
+		return refuse(gate.Refusal, 0, cause)
+	}
+	return verdict{notices: gate.Notices}
+}
+
+// errToolsUnanswered is why a write on files LFS would convert was refused with the check-failed sentence:
+// the router's detection of the tools had not answered, so whether git-lfs is there is not known.
+var errToolsUnanswered = errors.New("git-lfs detection has not answered")
+
+// filesFacts reads what the gate of the files decides on, and only what the action needs: how the
+// repository uses Git LFS for an action that converts files, the user's recursion setting for an
+// action it would reach. Any other action reads nothing (no process), and the same goes for a read
+// the view was not given.
+func filesFacts(ctx context.Context, r reader, repo string, op keymap.GitAction, tool gitgraph.LFSTool) (gitgraph.FilesFacts, error) {
+	f := gitgraph.FilesFacts{Tool: tool}
+	var err error
+	if gitgraph.TouchesFiles(op) && r.lfs != nil {
+		if f.LFS, err = r.lfs(ctx, repo); err != nil {
+			return f, err
+		}
+	}
+	if gitgraph.RecursesSubmodules(op) && r.recursion != nil {
+		// the setting only gives a notice: a read that fails is no reason to refuse the write (the
+		// repository itself is read, and refused, by everything else the check does), but a cancellation
+		// is the check's own
+		if f.Recursion, err = r.recursion(ctx, repo); err != nil {
+			if ctx.Err() != nil || errors.Is(err, context.Canceled) {
+				return f, err
+			}
+			log.Printf("WARN [ui/gitgraph] %s: the submodule recursion setting could not be read: %s", op, gitgraph.Drawable(logText(err)))
+			f.Recursion = false
+		}
+	}
+	return f, nil
 }

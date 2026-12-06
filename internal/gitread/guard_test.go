@@ -128,6 +128,8 @@ func TestAReadStopsWithItsContext(t *testing.T) {
 		"stashes":   func() error { _, err := ReadStashes(ctx, r.Root); return err },
 		"worktrees": func() error { _, err := ReadWorktrees(ctx, r.Root); return err },
 		"diff":      func() error { _, err := ReadDiff(ctx, r.Root, DiffRequest{Target: DiffWorktree}); return err },
+		"lfs":       func() error { _, err := LFSInUse(ctx, r.Root); return err },
+		"recursion": func() error { _, err := SubmoduleRecursion(ctx, r.Root); return err },
 		"files": func() error {
 			_, err := ReadCommitFiles(ctx, r.Root, CommitFilesRequest{Commit: r.Head()})
 			return err

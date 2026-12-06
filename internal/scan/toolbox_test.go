@@ -210,6 +210,24 @@ func TestDetectFindsThePlatformTools(t *testing.T) {
 	}
 }
 
+// git-lfs is looked for on the PATH and never run: the git view refuses a write on files LFS would
+// convert when the program is absent (GG-12).
+func TestDetectSaysWhetherGitLFSIsOnThePath(t *testing.T) {
+	installTools(t, "present", "git")
+	if Detect(config.ScanTools{}).GitLFSAvailable {
+		t.Error("git-lfs found on a PATH that does not hold it")
+	}
+	fake := installTools(t, "present", "git", "git-lfs")
+	if !Detect(config.ScanTools{}).GitLFSAvailable {
+		t.Error("git-lfs on the PATH was not found")
+	}
+	for _, inv := range fake.Invocations() {
+		if inv.Tool == "git-lfs" {
+			t.Errorf("git-lfs was started: %v", inv.Args)
+		}
+	}
+}
+
 // A scan given the router's detection does not probe the machine again.
 func TestNewScannerUsesTheDetectionItIsGiven(t *testing.T) {
 	installTools(t, "") // an empty PATH: a fresh detection would find nothing

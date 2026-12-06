@@ -38,6 +38,11 @@ type reader struct {
 	// (recheck.go), never part of a read of the view.
 	audit func(ctx context.Context, repo string) (gitaudit.Verdict, error)
 	locks func(ctx context.Context, repo string, refs []string) (gitlock.Held, bool, error)
+	// lfs and recursion are the reads that come with the check of an action that may touch files
+	// (files.go): how the repository uses Git LFS, and whether the user's configuration asked for the
+	// recursion into submodules, which the executor sets aside.
+	lfs       func(ctx context.Context, repo string) (gitread.LFSUse, error)
+	recursion func(ctx context.Context, repo string) (bool, error)
 	// folder says whether the folder of the repository is still there: a stat and nothing else.
 	folder func(repo string) error
 	// foreign says whether the folder belongs to another user than the one DevDesk runs as, which
@@ -76,6 +81,8 @@ var gitReads = reader{
 	diff:      gitread.ReadDiff,
 	audit:     gitaudit.Audit,
 	locks:     gitlock.Probe,
+	lfs:       gitread.LFSInUse,
+	recursion: gitread.SubmoduleRecursion,
 	folder:    statFolder,
 	foreign:   ownedByAnotherUser,
 	platform:  detectPlatform,

@@ -153,7 +153,7 @@ var rules = map[Profile]map[string]subRule{
 		"worktree list": rule(o("--porcelain", "-z@2.36")).revs(0, 0),
 		"ls-files": rule(o("-z", "--cached", "-c", "--others", "--modified", "-m", "--deleted", "-d",
 			"--exclude-standard", "--stage", "-s", "--full-name", "--ignored", "--error-unmatch", "--eol",
-			"--directory", "--no-empty-directory")),
+			"--directory", "--no-empty-directory", "--deduplicate")),
 		"ls-tree": rule(o("-z", "-r", "-t", "-d", "--name-only", "--long", "-l", "--full-name", "--full-tree",
 			"--abbrev")),
 		"cat-file": rule(o("-t", "-s", "-p", "-e", "--batch", "--batch-check", "--batch-all-objects",
