@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -113,32 +114,44 @@ func TestTheDiffOfOneFileOfACommitComesBackToTheSameFile(t *testing.T) {
 	r.Git("add", "-A")
 	r.Git("commit", "-q", "-m", "adds c and d")
 
-	a := router(t, &bareView{})
-	_, cmd := a.Update(workspaces.OpenGitGraphMsg{Repo: r.Root})
-	pump(t, a, cmd)
-	pump(t, a, feedKey(t, a, testutil.Key("enter"))) // the files
-	pump(t, a, feedKey(t, a, testutil.Key("down")))  // src/c.txt
-	pump(t, a, feedKey(t, a, testutil.Key("down")))  // src/d.txt
+	// in two columns (180 cells) and in one (100): the text that is read is the layout's, the claim is the same
+	for _, width := range []int{180, 100} {
+		t.Run(strconv.Itoa(width), func(t *testing.T) {
+			a := routerAt(t, &bareView{}, width, 40)
+			_, cmd := a.Update(workspaces.OpenGitGraphMsg{Repo: r.Root})
+			pump(t, a, cmd)
+			pump(t, a, feedKey(t, a, testutil.Key("enter"))) // the files
+			pump(t, a, feedKey(t, a, testutil.Key("down")))  // src/c.txt
+			pump(t, a, feedKey(t, a, testutil.Key("down")))  // src/d.txt
 
-	pump(t, a, feedKey(t, a, testutil.Key("enter")))
-	v, ok := a.views[command.ViewViewer].(uiviewer.Model)
-	if a.currentView != command.ViewViewer || !ok {
-		t.Fatalf("current view = %q", a.currentView)
-	}
-	if screen := ansi.Strip(v.Render()); !strings.Contains(screen, "+the fourth file") || strings.Contains(screen, "the third file") {
-		t.Errorf("the diff of src/d.txt only was expected:\n%s", screen)
-	}
+			pump(t, a, feedKey(t, a, testutil.Key("enter")))
+			v, ok := a.views[command.ViewViewer].(uiviewer.Model)
+			if a.currentView != command.ViewViewer || !ok {
+				t.Fatalf("current view = %q", a.currentView)
+			}
+			// the added line reads `+the fourth file` in one column and `+ the fourth file` in two
+			screen := ansi.Strip(v.Render())
+			if !strings.Contains(screen, "src/d.txt") || !strings.Contains(screen, "the fourth file") {
+				t.Errorf("the diff of src/d.txt is not on screen:\n%s", screen)
+			}
+			for _, other := range []string{"the third file", "src/c.txt", "c.txt"} {
+				if strings.Contains(screen, other) {
+					t.Errorf("%q, which is another file of the commit, is on screen:\n%s", other, screen)
+				}
+			}
 
-	var reads atomic.Int64
-	stop := gitread.Observe(func(gitread.Event) { reads.Add(1) })
-	defer stop()
-	pump(t, a, feedKey(t, a, testutil.Key("esc")))
-	held := a.views[command.ViewGit].(gitview.Model)
-	if _, selected, ok := held.CommitFiles(); !ok || selected != "src/d.txt" {
-		t.Errorf("back on %q (open %v), want src/d.txt", selected, ok)
-	}
-	if reads.Load() != 0 {
-		t.Errorf("coming back made %d reads", reads.Load())
+			var reads atomic.Int64
+			stop := gitread.Observe(func(gitread.Event) { reads.Add(1) })
+			defer stop()
+			pump(t, a, feedKey(t, a, testutil.Key("esc")))
+			held := a.views[command.ViewGit].(gitview.Model)
+			if _, selected, ok := held.CommitFiles(); !ok || selected != "src/d.txt" {
+				t.Errorf("back on %q (open %v), want src/d.txt", selected, ok)
+			}
+			if reads.Load() != 0 {
+				t.Errorf("coming back made %d reads", reads.Load())
+			}
+		})
 	}
 }
 
@@ -203,7 +216,8 @@ func TestADiffFromTheGitViewIsDrawnInTwoColumnsInTheRoutersFrame(t *testing.T) {
 		a := routerAt(t, &bareView{}, tc.width, 30)
 		_, cmd := a.Update(workspaces.OpenGitGraphMsg{Repo: r.Root})
 		pump(t, a, cmd)
-		pump(t, a, feedKey(t, a, testutil.Key("enter")))
+		pump(t, a, feedKey(t, a, testutil.Key("enter"))) // the files of the commit
+		pump(t, a, feedKey(t, a, testutil.Key("enter"))) // the whole commit, its first row
 		if a.currentView != command.ViewViewer {
 			t.Fatalf("width %d: current view = %q", tc.width, a.currentView)
 		}
