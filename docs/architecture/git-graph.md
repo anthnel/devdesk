@@ -1893,7 +1893,7 @@ table colours it (Rule 122).
 |---|---|---|---|
 | Graph | first page of `ReadCommits`, joined to `ReadRefs` and `ReadHead` | Graph (the lanes), Commit (8 digits), Refs, Subject, Author, Date | no sort (`.` is not bound). See "The commits" and "Rendering" |
 | Changes | `ReadStatus` | Area, Change, Path | a file changed in the index and in the work tree is **two rows**; a rename shows `old → new`; a conflict says the two sides (`both modified`, `deleted by us`...); a submodule is a row of its own (`submodule: new commits`); empty for a bare repository. See "The status" |
-| Branches | `ReadRefs` | (current mark), Type, Name, Commit, Upstream | local branches, remote branches, then tags |
+| Branches | `ReadRefs` | (current mark), Type, Name, Commit, Upstream, Tracking | local branches, remote branches, then tags, in one table; see "The branches" |
 | Stash | `ReadStashes` | Entry, Message, Date | every entry is another's until DevDesk makes one |
 
 The body is always the table (Rule 139). What a level does not show is in the footer: `History truncated: older commits are not shown`, `and N more files not shown`,
@@ -1983,6 +1983,33 @@ mark, a subject of 201 characters (cut) and one of exactly 200 (not).
 
 **The Graph column** is the first of the table, `Graph`, `SizingFixed` and as wide as the lanes it draws (5 cells at least, the width of its title; see "Rendering" under "Graph layout") (`TestTheGraphColumnIsFirstAndDrawsEveryCommit`).
 While the table loads or is empty it is still the table, with this column at 5 cells (Rule 139).
+
+### The branches
+
+The Branches level is ONE table of the three lists, in the order of the read (local branches, remote branches, tags, each by name), with a `Type` column
+(`branch`, `remote`, `tag`) that the filter matches. It is one table and not three because `tab` and `shift+tab` already switch the levels (Rule 135 keeps them for
+tabs only), so a second row of tabs inside a level would need a second pair of keys for the same job; the type and the filter separate the lists. No key is added
+for the level: it is the third of the row, reached with `tab`. It reads nothing of its own: it is filled from the `ReadRefs` of the opening, so entering it starts no
+process, and the opening still costs 8 commands and 16 processes. While that read has not answered and the table is empty the footer says `Reading the repository...`
+(Rule 128); an empty list stays a table (Rule 139).
+
+Columns: the current mark (`*`, the checked out branch; none on a detached HEAD), `Type`, `Name`, `Commit`, `Upstream` (optional, the first to go on a narrow terminal) and
+`Tracking`. `Commit` is the 8-digit hash of the tip; for an **annotated tag** it is the commit the tag ends at (`%(*objectname)`, already read by `ReadRefs`), never the tag
+object, and a tag of a tree or of a tag, which ends at no commit, shows `-`. `Upstream` and `Tracking` of a local branch come from the `%(upstream)` and
+`%(upstream:track)` fields `ReadRefs` already reads (no field and no command were added, so the field count, the fuzz targets and the sentinel sweep are unchanged):
+`Tracking` is `⇡n ⇣m` with both numbers, as in the header, or `gone` when the upstream was deleted, and empty for a branch that tracks nothing. For a remote branch
+`Tracking` says `no local equivalent` when no local branch tracks it (`Upstream` equal to its name) and none is named like it without the name of the remote
+(`origin/feature` and a local `feature`; `lacksLocalBranch`), and `→ origin/main` for a symbolic reference such as `origin/HEAD`, which is never flagged. The words are
+text, so the mark is not colour alone, and `/` finds them (`no local`). The view makes no claim when the list of local branches is cut at `MaxRefs`: the branch that
+matches may be one it does not hold. Everything a name holds goes through `components.Printable` and is searched as text: a name that starts with a dash or is not
+ASCII is a cell like any other (`TestNamesThatReadAsOptionsOrAreNotASCIIAreShownAsPlainText`, on a real repository whose references were made with `update-ref`).
+
+Nothing acts here: `enter` on a tag, `D` on a tag and `space` are greyed with the reasons of the key table (`Tags have no action here`, `Tags cannot be deleted here`,
+`Only the Changes level stages files`), no tag is created, deleted or moved by any key, and `enter` on a branch or a remote branch keeps the reasons of its stories (switch,
+track). A remote branch with no local equivalent has no action until the story that tracks it.
+
+**The cap.** `ReadRefs` keeps `MaxRefs` (5 000) references of a kind and counts the others exactly; the footer says `and N more references not shown` (the sum of the
+three kinds, `refsNote`) and the header counts the rows shown. A repository with a few hundred tags lists them all: no cap smaller than `MaxRefs` is applied by the view.
 
 ### The footer
 

@@ -53,7 +53,7 @@ under the table.
 |---|---|
 | Graph | the first 500 commits, newest first, with their short hash, references, subject, author and date. The `Graph` column draws the lanes that join the commits. See [The commits](#the-commits) |
 | Changes | the files of the working tree: staged, unstaged, untracked and in conflict, each with what changed. A file changed in the index and in the working tree is listed twice. See [The status](#the-status) |
-| Branches | the local branches, the remote branches and the tags, with the commit each points at |
+| Branches | the local branches, the remote branches and the tags, with the commit each points at. See [The branches](#the-branches) |
 | Stash | the stash entries |
 
 `/` filters the rows of the level you are on, and `ctrl+r` reads the repository again.
@@ -62,6 +62,27 @@ program did meanwhile shows up. With `app.when_unfocused: run` the router does n
 the view about the focus, so nothing is read again at that moment. Nothing reads it on a timer: what you see is as old as the
 last time you opened the view, pressed `ctrl+r` or came back to the terminal. Every name a repository holds is drawn as plain text: escape
 sequences and control characters in a commit subject or a branch name are replaced.
+
+## The branches
+
+The Branches level lists, in one table, the local branches, then the remote branches, then the tags, each sorted by name.
+The `Type` column says which, and `/` filters on it, so `tag` shows the tags alone. The level only shows: it starts nothing and
+changes nothing in the repository.
+
+- `Commit` is the short hash of the commit the reference points at. An annotated tag shows the commit it ends at, like a
+  lightweight one; a tag that points at no commit (a tag of a tree) shows `-`.
+- A star in the first column marks the branch that is checked out. No row is starred on a detached HEAD.
+- `Upstream` is the branch a local branch tracks, and `Tracking` says how far it is from it: `⇡2 ⇣1` is two commits ahead and
+  one behind (both numbers are always written), `gone` means the upstream was deleted. A branch that tracks nothing has both
+  empty. `Upstream` is the first column to go when the terminal is narrow.
+- A remote branch that no local branch tracks, and that no local branch is named after (`origin/feature` and a local
+  `feature`), says `no local equivalent`. `/` finds them with `no local`. Nothing acts on them yet. A remote's own
+  `HEAD` shows where it points (`→ origin/main`) and is never marked.
+- Nothing creates, deletes or moves a tag: `enter` and `D` on a tag are greyed, and say so when you press them.
+- Names are drawn as plain text, in any script, and a name that starts with a dash is a name like any other.
+- Past 5 000 references of a kind the footer says `and N more references not shown`; the header counts the rows that are shown.
+
+The level is filled from the same read as the other levels, so opening it costs no more. `esc` still goes back to the workspaces list.
 
 ## The commits
 

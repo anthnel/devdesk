@@ -2,6 +2,7 @@ package gitview
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/anthnel/devdesk/internal/gitread"
 	"github.com/anthnel/devdesk/internal/ui/components"
@@ -18,31 +19,96 @@ type refRow struct {
 	name     string
 	commit   string
 	upstream string
+	// tracking is the cell of the last column: how far a local branch is from its upstream, what
+	// a symbolic remote reference points at, or the words that say a remote branch has no local
+	// branch to match it.
+	tracking string
 }
 
 // currentMark is the cell of the branch that is checked out.
 const currentMark = "*"
 
-func newRefRow(r gitread.Ref) refRow {
+// noCommitCell is the commit of a reference that ends at no commit (a tag of a tree).
+const noCommitCell = "-"
+
+// noLocalEquivalent says a remote branch has no local branch that tracks it or is named like it.
+// The row has no action until the story that tracks a remote branch is delivered.
+const noLocalEquivalent = "no local equivalent"
+
+// trackedGone is the cell of a local branch whose upstream no longer exists.
+const trackedGone = "gone"
+
+func newRefRow(r gitread.Ref, noLocal bool) refRow {
 	row := refRow{
 		Ref:      r,
 		name:     components.Printable(r.Name),
 		upstream: components.Printable(r.Upstream),
+		commit:   noCommitCell,
 	}
 	switch r.Kind {
 	case gitread.RefBranch:
 		row.typeName = "branch"
+		row.tracking = branchTracking(r)
 	case gitread.RefRemote:
 		row.typeName = "remote"
+		switch {
+		case r.Symbolic != "":
+			row.tracking = markPoints + components.Printable(strings.TrimPrefix(r.Symbolic, "refs/remotes/"))
+		case noLocal:
+			row.tracking = noLocalEquivalent
+		}
 	default:
 		row.typeName = "tag"
 	}
+	// an annotated tag is shown with the commit it points at, not with its own object
 	if r.Commit != "" {
 		row.commit = shortHash(r.Commit)
-	} else {
-		row.commit = shortHash(r.Target)
 	}
 	return row
+}
+
+// markPoints leads the target of a symbolic reference (origin/HEAD).
+const markPoints = "→ "
+
+// branchTracking is `⇡n ⇣m` for a branch that has an upstream, both numbers always, or `gone`
+// when the upstream was deleted; empty for a branch that tracks nothing.
+func branchTracking(r gitread.Ref) string {
+	switch {
+	case r.Upstream == "":
+		return ""
+	case r.Track.Gone:
+		return trackedGone
+	}
+	return markAhead + strconv.Itoa(r.Track.Ahead) + " " + markBehind + strconv.Itoa(r.Track.Behind)
+}
+
+// lacksLocalBranch reports, for each remote branch, whether no local branch matches it: one that
+// tracks it, or one named like it without the name of the remote (`main` for `origin/main`). It
+// claims nothing when the list of local branches is cut, since the branch that matches may be one
+// the list does not hold. A symbolic reference (`origin/HEAD`) is never one.
+func lacksLocalBranch(l gitread.RefList) map[string]bool {
+	if hidden, _, _ := l.Hidden(); hidden > 0 {
+		return nil
+	}
+	local := make(map[string]bool, len(l.Branches))
+	tracked := make(map[string]bool, len(l.Branches))
+	for _, b := range l.Branches {
+		local[b.Name] = true
+		if b.Upstream != "" {
+			tracked[b.Upstream] = true
+		}
+	}
+	out := map[string]bool{}
+	for _, r := range l.Remotes {
+		if r.Symbolic != "" || tracked[r.Name] {
+			continue
+		}
+		if _, short, ok := strings.Cut(r.Name, "/"); ok && local[short] {
+			continue
+		}
+		out[r.Full] = true
+	}
+	return out
 }
 
 func refColumns() []datatable.Column[refRow] {
@@ -73,7 +139,13 @@ func refColumns() []datatable.Column[refRow] {
 		},
 		{
 			Title: "Upstream", Sizing: datatable.SizingContent, MinWidth: 12, MaxWidth: 40, Optional: true, Flex: 1,
-			Cell: func(r refRow) string { return r.upstream },
+			Cell:   func(r refRow) string { return r.upstream },
+			Search: func(r refRow) string { return r.upstream },
+		},
+		{
+			Title: "Tracking", Sizing: datatable.SizingContent, MinWidth: 9, MaxWidth: 24,
+			Cell:   func(r refRow) string { return r.tracking },
+			Search: func(r refRow) string { return r.tracking },
 		},
 	}
 }
@@ -85,9 +157,10 @@ func newBranchesTable() datatable.Model[refRow] {
 // setRefs puts the references in the table, the cursor staying on the reference it was on.
 func (m *Model) setRefs(l gitread.RefList) {
 	var rows []refRow
+	noLocal := lacksLocalBranch(l)
 	for _, group := range [][]gitread.Ref{l.Branches, l.Remotes, l.Tags} {
 		for _, r := range group {
-			rows = append(rows, newRefRow(r))
+			rows = append(rows, newRefRow(r, noLocal[r.Full]))
 		}
 	}
 	m.refs = l
