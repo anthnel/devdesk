@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01Qi9ZGMnJ991FYC2jyyWok8",
+  "agent_id": "a33ab5f96e77f2f1f",
+  "subagent_type": "project-coder",
+  "task_description": "GG-41 files of a commit level",
+  "token_usage": {
+    "input_tokens": 192,
+    "cache_creation_tokens": 953247,
+    "cache_read_tokens": 32679256,
+    "output_tokens": 103803,
+    "api_call_count": 95
+  },
+  "started_at": "2026-12-06T18:34:18.302011041+01:00",
+  "completed_at": "2026-12-06T19:09:42.81305014+01:00"
+}
