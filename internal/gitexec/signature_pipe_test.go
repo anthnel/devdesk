@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
+	"github.com/anthnel/devdesk/internal/testutil/skip"
 )
 
 // sshSignedCommit writes a commit whose signature header is an SSH one and whose message is
@@ -58,6 +59,7 @@ func sshSignedCommit(t *testing.T, r *gitrepo.Repo, size int) string {
 // same happens now and then, depending on which process is scheduled first. When the profile
 // is fixed this test must be turned around to expect the answer, not removed.
 func TestKnownDefectAReadOfAnSSHSignedCommitIsEndedByBrokenPipe(t *testing.T) {
+	skip.OnWindows(t, "the neutralizing program is the POSIX false and the signal is a POSIX one")
 	r := gitrepo.New(t)
 	hash := sshSignedCommit(t, r, 1<<20)
 	s := at(r, Read, "log", "-1", "--format=%G?")
