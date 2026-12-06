@@ -151,10 +151,17 @@ func lfsFilterDefined(ctx context.Context, repo string) (bool, error) {
 	if err != nil && !errors.Is(err, gitexec.ErrOutputTooLarge) {
 		return false, err
 	}
-	for _, entry := range strings.Split(res.Stdout, "\x00") {
+	return driverDeclared(res.Stdout), nil
+}
+
+// driverDeclared reads the output of `config --get-regexp -z` for the three keys: an entry is the key,
+// a line feed and the value, NUL-terminated. A key with no value and an empty value give git nothing to
+// run.
+func driverDeclared(out string) bool {
+	for _, entry := range strings.Split(out, "\x00") {
 		if _, value, hasValue := strings.Cut(entry, "\n"); hasValue && value != "" {
-			return true, nil
+			return true
 		}
 	}
-	return false, nil
+	return false
 }

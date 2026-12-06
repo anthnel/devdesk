@@ -44,6 +44,28 @@ func userFile(t *testing.T, text string) {
 	}
 }
 
+// skipIfTheMachineDeclaresLFS skips a test that needs "no driver declared" when this machine declares
+// one where the executor reads it: `Run` drops every inherited GIT_* variable and reads the real system
+// file (and the global one of HOME), so a runner with git-lfs installed has `filter.lfs.*` in
+// /etc/gitconfig whatever the harness isolates for its own commands. The tests that declare a driver, and
+// the pure ones of the gate (`GateFiles`), hold the same logic on any machine.
+func skipIfTheMachineDeclaresLFS(t *testing.T, r *gitrepo.Repo) {
+	t.Helper()
+	// the harness points HOME at its own directory; the executor reads the HOME of the process
+	env := r.EnvWithout("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM", "HOME", "USERPROFILE", "XDG_CONFIG_HOME")
+	for _, name := range []string{"HOME", "USERPROFILE", "XDG_CONFIG_HOME"} {
+		if v, ok := os.LookupEnv(name); ok {
+			env = append(env, name+"="+v)
+		}
+	}
+	res := r.TryWith(env, "config", "--get-regexp", "-z", `^filter\.lfs\.(clean|smudge|process)$`)
+	for _, entry := range strings.Split(res.Stdout, "\x00") {
+		if _, value, has := strings.Cut(entry, "\n"); res.Err == nil && has && value != "" {
+			t.Skip("this machine declares the lfs filter in its system or global configuration (git-lfs is installed): the test needs none")
+		}
+	}
+}
+
 // withTools gives the view the router's detection of the tools.
 func withTools(t *testing.T, m Model, report *scan.Report) Model {
 	t.Helper()
@@ -145,6 +167,8 @@ func TestLFSThatGitDoesNothingAboutIsNotSaid(t *testing.T) {
 			m := openedWritable(t, r.Root)
 			if tc.config != "" {
 				userFile(t, tc.config)
+			} else {
+				skipIfTheMachineDeclaresLFS(t, r)
 			}
 			for _, tools := range []*scan.Report{{}, {GitLFSAvailable: true}} {
 				m2 := withTools(t, m, tools)

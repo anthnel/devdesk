@@ -33,10 +33,73 @@ func userConfig(t *testing.T, text string) {
 	}
 }
 
+// skipIfTheMachineDeclaresLFS skips a test that needs "no driver declared" when this machine declares one
+// where the executor reads it: `Run` drops every inherited GIT_* variable and reads the real system and
+// global files (the user's own filters are the user's), so a runner with git-lfs installed has
+// `filter.lfs.*` in /etc/gitconfig whatever the harness isolates for its own commands. The pure tests
+// below (driverDeclared, Active) hold the same logic on any machine, and the tests that declare a driver
+// do not need this.
+func skipIfTheMachineDeclaresLFS(t *testing.T, r *gitrepo.Repo) {
+	t.Helper()
+	if machineDeclaresLFS(r) {
+		t.Skip("this machine declares the lfs filter in its system or global configuration (git-lfs is installed): the test needs none")
+	}
+}
+
+// machineDeclaresLFS asks raw git what the executor will read: the real system file and the global one
+// of the HOME the test set.
+func machineDeclaresLFS(r *gitrepo.Repo) bool {
+	// the harness points HOME at its own directory; the executor reads the HOME of the process
+	env := r.EnvWithout("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM", "HOME", "USERPROFILE", "XDG_CONFIG_HOME")
+	for _, name := range []string{"HOME", "USERPROFILE", "XDG_CONFIG_HOME"} {
+		if v, ok := os.LookupEnv(name); ok {
+			env = append(env, name+"="+v)
+		}
+	}
+	res := r.TryWith(env, "config", "--get-regexp", "-z", lfsFilterKeys)
+	return res.Err == nil && driverDeclared(res.Stdout)
+}
+
+// What a driver is, said on the text git prints, on any machine.
+func TestADriverIsAKeyWithAValue(t *testing.T) {
+	for out, want := range map[string]bool{
+		"":                        false,
+		"filter.lfs.smudge\x00":   false, // a key with no value
+		"filter.lfs.smudge\n\x00": false, // an empty value
+		"filter.lfs.smudge\ngit-lfs smudge %f\x00":                             true,
+		"filter.lfs.clean\n\x00filter.lfs.process\ngit-lfs filter-process\x00": true,
+	} {
+		if got := driverDeclared(out); got != want {
+			t.Errorf("driverDeclared(%q) = %v, want %v", out, got, want)
+		}
+	}
+}
+
+// A routed path does something only where the driver has a program.
+func TestActiveNeedsTheDriver(t *testing.T) {
+	for _, c := range []struct {
+		u    LFSUse
+		want bool
+	}{
+		{LFSUse{Files: 5, Complete: true}, false},
+		{LFSUse{Files: 5, Complete: true, Filter: true}, true},
+		{LFSUse{Complete: true, Filter: true}, false},
+		{LFSUse{Filter: true}, true},
+		{LFSUse{}, false},
+	} {
+		if got := c.u.Active(); got != c.want {
+			t.Errorf("%+v: Active = %v, want %v", c.u, got, c.want)
+		}
+		if got := c.u.InUse(); got != (c.u.Files > 0) {
+			t.Errorf("%+v: InUse = %v", c.u, got)
+		}
+	}
+}
+
 // A repository with no path routed to the filter is not a repository that uses LFS, whatever the
 // configuration says.
 func TestLFSInUseIsFalseWithoutTheAttribute(t *testing.T) {
-	r := gitrepo.New(t)
+	r := gitrepo.New(t) // nothing routed: the configuration is not even read, on any machine
 	r.SetConfig("filter.lfs.smudge", "git-lfs smudge -- %f")
 	u := lfsUse(t, r)
 	if u.InUse() || u.Active() || u.Files != 0 || !u.Complete || u.Filter {
@@ -52,8 +115,9 @@ func TestLFSInUseCountsTheTrackedPathsOfTheAttribute(t *testing.T) {
 	if !u.InUse() || u.Files != 1 || !u.Complete {
 		t.Errorf("one pointer file: %+v", u)
 	}
-	if u.Filter || u.Active() {
-		t.Errorf("the harness declares no driver, so LFS is in use and does nothing: %+v", u)
+	// where the machine declares a driver (git-lfs installed) the filter is there, and the count above holds
+	if !machineDeclaresLFS(r) && (u.Filter || u.Active()) {
+		t.Errorf("no driver is declared, so LFS is in use and does nothing: %+v", u)
 	}
 }
 
@@ -81,6 +145,7 @@ func TestLFSIsActiveWhenTheUserDeclaresTheDriver(t *testing.T) {
 func TestAFilterThatRunsNothingIsNotAFilter(t *testing.T) {
 	userConfig(t, "[filter \"lfs\"]\n\trequired = true\n\tsmudge =\n\tclean\n[filter \"other\"]\n\tsmudge = x\n")
 	r := gitrepo.WithLFS(t)
+	skipIfTheMachineDeclaresLFS(t, r)
 	if u := lfsUse(t, r); u.Files != 1 || u.Filter || u.Active() {
 		t.Errorf("nothing declared: %+v", u)
 	}
@@ -148,6 +213,7 @@ func TestARepositoryOverTheCapIsNotComplete(t *testing.T) {
 // and as nothing when it is not.
 func TestAnIncompleteExaminationWithNothingFoundDependsOnTheFilter(t *testing.T) {
 	r := gitrepo.New(t)
+	skipIfTheMachineDeclaresLFS(t, r)
 	for i := 0; i < 6; i++ {
 		r.WriteFile("f"+strconv.Itoa(i)+".txt", "x\n")
 	}
@@ -282,5 +348,17 @@ func TestAConflictedPathIsCountedOnce(t *testing.T) {
 	}
 	if u := lfsUse(t, r); u.Files != 2 || !u.Complete {
 		t.Errorf("conflict.bin and other.bin: %+v", u)
+	}
+}
+
+// The skip above reads what the executor reads: a driver in the user's file is seen by it.
+func TestTheSkipSeesAUserDeclaredDriver(t *testing.T) {
+	userConfig(t, "[filter \"lfs\"]\n\tsmudge = git-lfs smudge -- %f\n")
+	r := gitrepo.WithLFS(t)
+	if !machineDeclaresLFS(r) {
+		t.Error("a driver declared in the user's file is not seen")
+	}
+	if u := lfsUse(t, r); !u.Filter || !u.Active() {
+		t.Errorf("and the read sees it: %+v", u)
 	}
 }
