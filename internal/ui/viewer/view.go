@@ -190,7 +190,18 @@ func (m Model) GetShortcuts() shortcut.Shortcuts {
 	// the list entirely: a Markdown file has no verbosity and never will, which
 	// is a different screen's worth of difference, not a "not now".
 	inTree := m.display == displayTree
-	shortcuts = append(shortcuts, shortcut.Shortcut{Key: "w", Description: "Toggle wrap", Disabled: inTree})
+	// In two columns a line is cut, its numbers are the file's and always shown, and the jump counts the
+	// lines of one column: the three keys stay, greyed, with their reason said when pressed (Rule 130).
+	inSplit := m.split()
+	shortcuts = append(shortcuts, shortcut.Shortcut{Key: "w", Description: "Toggle wrap", Disabled: inTree || inSplit})
+	if m.isDiff() {
+		// The wording says which way the key goes.
+		description := "Show in two columns"
+		if inSplit {
+			description = "Show in one column"
+		}
+		shortcuts = append(shortcuts, shortcut.Shortcut{Key: "d", Description: description, Disabled: !m.layoutKey().Enabled()})
+	}
 	if m.isLog() {
 		shortcuts = append(shortcuts, shortcut.Shortcut{Key: "v", Description: "Verbosity", Disabled: inTree})
 	}
@@ -204,8 +215,8 @@ func (m Model) GetShortcuts() shortcut.Shortcuts {
 		// The gutter and the jump belong to the text pane for the same reason as
 		// the wrap: the tree has rows, not lines, and a line number there would
 		// name nothing.
-		shortcut.Shortcut{Key: "n", Description: "Toggle line numbers", Disabled: inTree},
-		shortcut.Shortcut{Key: "g", Description: "Go to line", Disabled: inTree},
+		shortcut.Shortcut{Key: "n", Description: "Toggle line numbers", Disabled: inTree || inSplit},
+		shortcut.Shortcut{Key: "g", Description: "Go to line", Disabled: inTree || inSplit},
 	)
 
 	shortcuts = append(shortcuts, shortcut.Shortcut{Key: "c", Description: "Toggle coloring"})
@@ -384,6 +395,16 @@ func (m Model) GetHelpContent() help.Content {
 					"What a repository holds is shown and never acted on: an escape sequence, a bidirectional mark or any other control character is drawn as text (an escape as ␛, " +
 					"a mark as <U+202E>) and a carriage return, which says a line ends in CRLF, as ␍. Y copies the text as it is shown here, and ctrl+r reads the diff again. " +
 					"Esc stops a read that has not finished and goes back to the git view, on the row the diff was opened from.",
+			},
+			{
+				Title: "Diffs in two columns",
+				Body: "From 120 columns a diff opens in two columns: the old text on the left, the new text on the right, each line with its number in the file. " +
+					"A removed line faces the added line that replaces it, and a line with no counterpart faces a hatched cell. Every line carries a - or a + as well as its color, " +
+					"and inside a modified line the characters that changed are marked more strongly. A line wider than its column is cut with …, and a tab is four cells. " +
+					"d switches between the two layouts and the choice lasts until the viewer is closed; below 80 columns two columns are not offered. " +
+					"In two columns w, n and g are not available: lines are cut, the numbers are always shown and are the file's own. " +
+					"/ and s search the unified text, so + and - are part of what is searched: the rows with a match stay and each occurrence is highlighted. " +
+					"Y copies the unified text, not the columns.",
 			},
 			{
 				Title: "What will not open",

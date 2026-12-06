@@ -104,6 +104,14 @@ type Theme struct {
 	Lane6 string `json:"lane_6,omitempty"`
 	Lane7 string `json:"lane_7,omitempty"`
 	Lane8 string `json:"lane_8,omitempty"`
+
+	// Backgrounds of a two-column diff (diffcolors.go, optional, a green and a red tint of the
+	// background's lightness when absent): a line that was added or removed, and the
+	// characters that changed inside it.
+	DiffAdded          string `json:"diff_added,omitempty"`
+	DiffDeleted        string `json:"diff_deleted,omitempty"`
+	DiffAddedChanged   string `json:"diff_added_changed,omitempty"`
+	DiffDeletedChanged string `json:"diff_deleted_changed,omitempty"`
 }
 
 // laneKeys are the eight lane colours of the theme in lane order.
@@ -177,6 +185,12 @@ func DefaultTheme() *Theme {
 		Lane6: "#e0d55c",
 		Lane7: "#e05c72",
 		Lane8: "#9c72e4",
+		// The tints of a two-column diff, green at hue 130 and red at hue 0: text on each is 7:1 or more
+		// (diffcolors_test.go).
+		DiffAdded:          "#243026",
+		DiffDeleted:        "#312020",
+		DiffAddedChanged:   "#1c3a21",
+		DiffDeletedChanged: "#3f1717",
 	}
 }
 
@@ -479,6 +493,13 @@ func ApplyTheme(t *Theme) {
 	for i, hex := range t.laneKeys() {
 		ColorLanes[i] = applyColor(hex, laneFallbacks[i])
 	}
+
+	// The backgrounds of a two-column diff (diffcolors.go). A theme written before the keys existed
+	// gets a green and a red tint of its own background's lightness (diffTint).
+	ColorDiffAdded = applyColor(t.DiffAdded, diffTint(ColorBackground, diffAddedHue, diffLineSat, diffLineShift))
+	ColorDiffDeleted = applyColor(t.DiffDeleted, diffTint(ColorBackground, diffDeletedHue, diffLineSat, diffLineShift))
+	ColorDiffAddedChanged = applyColor(t.DiffAddedChanged, diffTint(ColorBackground, diffAddedHue, diffChangedSat, diffChangedShift))
+	ColorDiffDeletedChanged = applyColor(t.DiffDeletedChanged, diffTint(ColorBackground, diffDeletedHue, diffChangedSat, diffChangedShift))
 
 	// A disabled shortcut's key (Rule 130), same kind of alias.
 	ColorShortcutDisabled = ColorDim

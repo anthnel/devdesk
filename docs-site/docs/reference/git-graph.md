@@ -168,7 +168,7 @@ while another git command runs.
 
 `enter` on a commit of the Graph level, or on a file of the Changes level, opens its diff in the
 viewer, coloured and scrollable. The viewer has its own keys (`/` to search, `w` to wrap, `n` for line
-numbers, `c` to turn the colours off); `esc` there goes back to the same level and the same row, and reads
+numbers, `c` to turn the colours off, `d` to change the layout, see [Two columns](#two-columns)); `esc` there goes back to the same level and the same row, and reads
 nothing again.
 
 - A commit is shown against its **first parent**; the first commit of a history against nothing, so every
@@ -180,6 +180,35 @@ nothing again.
   `Untracked file: nothing to compare it with`.
 - On a partial clone whose git cannot refuse by itself, a diff that would download an object is greyed and says
   so; DevDesk never downloads one.
+
+### Two columns
+
+From **120 columns** a diff opens in two columns: the old text on the left, the new text on the right, each line with its
+number in the file. A removed line faces the added line that replaces it; a line with no counterpart faces a hatched cell.
+Every line carries a `-` or a `+` as well as its colour, and inside a modified line the characters that changed are
+marked more strongly, on both sides. In a narrower terminal the diff stays in one column, the unified text.
+
+- `d` switches between the two layouts, and the choice lasts until you close the viewer. Two columns can be asked for from
+  **80 columns**; below that `d` is greyed and says `Two columns need 80 columns or more`. A document that is not a diff has no
+  such key: pressing `d` there says `Only a diff can be shown in two columns`.
+- A line wider than its column is **cut** with `…`, never wrapped, so the two columns stay aligned. A tab is four cells.
+  In two columns `w`, `n` and `g` are greyed: the lines are cut, the numbers are always shown and are the ones of the file, and
+  the jump counts the lines of one column.
+- `/` and `s` search the unified text, as in one column, so a `+` or a `-` is part of what is searched: the rows that hold a
+  match stay and each occurrence is highlighted. `Y` copies the unified text, never the columns. The notes of the footer are
+  the same in both layouts.
+- The marks of the characters that changed are looked for between two lines that face each other, and only when it is cheap. A
+  line over 4000 bytes, or two lines that share less than a quarter of their characters, are shown with the colour of the
+  line alone. Past 200 by 200 characters a pair, or in a diff so large that the search would take long, a whole stretch
+  between what the two lines share is marked rather than the characters inside it.
+- An added line is tinted **green** and a removed line **red**, and the characters that changed are the same colour,
+  stronger. The tints are the `diff_added`, `diff_deleted`, `diff_added_changed` and `diff_deleted_changed` keys of a theme
+  file; a theme without them gets a green and a red of its own background's lightness. The text on them keeps the contrast of
+  the theme's text, and solarized light, whose text has little room, shows paler tints; the `+` and `-` and the hatch say the same thing
+  without colour, and `c` turns the tints off.
+
+What a repository holds is as safe in two columns as in one: an escape sequence, a bidirectional mark or a control character
+is drawn as text before the columns are laid out, in the left column and in the right one.
 
 The footer of the viewer says what the diff is, for as long as it is open:
 
@@ -204,7 +233,7 @@ Reading a diff starts one git command, three processes in all, when you press `e
 `esc` in the viewer stops the read if it has not finished.
 
 Not checked: how this behaves on native Windows (git for Windows checks files out with CRLF by default, and a path over
-260 characters needs `core.longpaths`), on macOS and on git 2.32. The diff is tested on Linux, on real repositories,
+260 characters needs `core.longpaths`), on macOS and on git 2.32, and how the two columns look on a real terminal narrower than 80 columns or one that draws ambiguous-width characters on two cells. The diff is tested on Linux, on real repositories,
 including ones set up to run a program if anything started one.
 
 ## Repositories that are not ordinary

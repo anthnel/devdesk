@@ -125,10 +125,15 @@ func (m *Model) resize(width, height int) {
 
 	m.tree.Resize(width, height)
 
+	// A diff changes layout when the width crosses a threshold: the reader keeps the line they were on.
+	wasSplit, anchor := m.split(), m.topDocLine()
 	m.textViewport.SetWidth(width)
 	m.textViewport.SetHeight(max(height, 1))
 	m.bar.Resize(width)
 	m.rebuildText() // the wrap and the padding both depend on the width
+	if m.split() != wasSplit {
+		m.restoreTop(anchor)
+	}
 }
 
 func (m Model) handleDocumentLoaded(msg DocumentLoadedMsg) (tea.Model, tea.Cmd) {
@@ -321,14 +326,13 @@ func (m Model) handleTextKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.toggleCaseSensitive()
 		return m, nil
 	case "n":
-		m.toggleLineNumbers()
-		return m, nil
+		return m.toggleNumbers()
 	case "g":
-		return m, m.activateGoto()
+		return m.gotoKey()
 	case "w":
-		m.wrap = !m.wrap
-		m.rebuildText()
-		return m, nil
+		return m.toggleWrap()
+	case "d":
+		return m.toggleDiffLayout()
 	case "v":
 		if !m.isLog() {
 			return m, nil

@@ -7,6 +7,7 @@ import (
 
 	"github.com/anthnel/devdesk/internal/command"
 	"github.com/anthnel/devdesk/internal/config"
+	"github.com/anthnel/devdesk/internal/diffview"
 	"github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/datatable"
 	"github.com/anthnel/devdesk/internal/ui/theme"
@@ -54,7 +55,10 @@ type Model struct {
 	display   display
 	highlight bool
 	wrap      bool
-	minLevel  viewer.Level
+	// diffLayout is the layout of a diff: by the width unless `d` chose one. It lasts for as long
+	// as the viewer does and is saved nowhere.
+	diffLayout diffLayout
+	minLevel   viewer.Level
 	// showLineNumbers draws the gutter. Off by default: it spends width on
 	// every line of the pane to answer a question most readings never ask.
 	showLineNumbers bool
@@ -110,6 +114,12 @@ type Model struct {
 	// answer after both. Rebuilt with the pane, so it never describes an older
 	// one.
 	rowOfLine map[int]int
+	// docOfRow is the line of the document at the top of each row of the pane, the other way
+	// round: it is what keeps the reader on the same line when the layout of a diff changes.
+	docOfRow []int
+	// diff is the unified text of a diff laid out in aligned rows, read once per document. It
+	// does not depend on the width; the layout that does is drawn from it (diff.go).
+	diff *diffview.Doc
 
 	// The go-to-line prompt. It takes the filter bar's slot for as long as it
 	// is open — see RenderFooter — so the footer's height does not change when
@@ -230,6 +240,7 @@ func (m *Model) applyDocument(doc viewer.Document) tea.Cmd {
 	// different token stream from its source, so which one to build is the
 	// display's answer to give.
 	m.lines = buildLines(doc, m.highlight, m.display == displayRendered)
+	m.parseDiff()
 
 	// A verbosity filter left over from a previous document would hide lines of
 	// this one for a reason the user set on something else.
@@ -268,6 +279,7 @@ func (m *Model) applyDocument(doc viewer.Document) tea.Cmd {
 func (m *Model) reshow(doc viewer.Document) {
 	m.doc = doc
 	m.lines = buildLines(doc, m.highlight, m.display == displayRendered)
+	m.parseDiff()
 	m.rebuildTree()
 	m.rebuildText()
 }
@@ -361,6 +373,9 @@ func (m Model) formatLabel() string {
 	}
 	if m.isLog() && m.minLevel != viewer.LevelUnknown {
 		return label + " · " + minLevelLabel(m.minLevel)
+	}
+	if m.split() {
+		return label + " · two columns"
 	}
 	return label
 }

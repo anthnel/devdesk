@@ -2079,6 +2079,15 @@ escape other than the pane's own colours reaches the screen, and that the text a
 declared: `viewer.KindDiff`, the chroma `diff` lexer and no other highlighting; the added and removed lines are `ClassInserted` and `ClassDeleted`
 (`theme.ColorSyntaxInserted` and `ColorSyntaxDeleted`, the palette's OK and error colours), and the `+` and `-` already say which.
 
+**Two columns (GG-40, DEVDESK-1003).** The source gives the viewer the same unified text as before, and **nothing about the read changes** (same
+command, same three processes, same notes, same `Visible` upstream): the viewer lays that text out in two columns, the old text on the left and the new on
+the right, when the terminal is 120 cells wide or more, or when `d` asks for it from 80 (`docs/architecture/viewer.md`, "A diff in two columns"; the layout is the
+pure package `internal/diffview`). The git view has no key for it and its key table is untouched: `d` is a key of the viewer, declared for the `viewer` surface of
+`keymap.localToggles`. A diff is still `viewer.KindDiff` and the unified text is still the document, so `/`, `s`, `Y` and `ctrl+r` work on it as in one column
+(`Y` copies the unified text, with the pictures of the controls). `TestADiffFromTheGitViewIsDrawnInTwoColumnsInTheRoutersFrame` (`internal/app`) opens the diff of a real
+commit through the router at 130, 120 and 119 cells and checks that every row is the width of the frame (the router wraps a line that is wider than its border) and
+that a row is not drawn twice.
+
 **What the footer of the viewer says** (`viewer.Annotated`: notes that come with the reading, shown while the document is open, no timer):
 `diff truncated at <n> lines` when git's output was cut (`n` is the lines kept, at most 20 000, and fewer when the 1 MiB cap came first),
 `No differences` for an empty diff (a file that went back to what it was since the list was read, a commit that changed no file), and always

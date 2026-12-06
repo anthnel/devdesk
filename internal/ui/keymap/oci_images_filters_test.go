@@ -55,7 +55,8 @@ func TestTheRegistryBrowserKeepsItsSurface(t *testing.T) {
 	}
 }
 
-// `d` is declared by the Images tab and by no other surface; `u` by the three that use it
+// `d` is declared by the Images tab and, since GG-40, by the viewer (the layout of a diff: a surface
+// declares its own, and the Images tab's dangling filter is not that); `u` by the three that use it
 // (a toggle changes nothing, so one letter serves several surfaces); none of the three is an
 // action.
 func TestTheImagesFilterKeysAreDeclaredWhereTheyAreUsedAndNowhereElse(t *testing.T) {
@@ -69,7 +70,7 @@ func TestTheImagesFilterKeysAreDeclaredWhereTheyAreUsedAndNowhereElse(t *testing
 		slices.Sort(out)
 		return out
 	}
-	if got, want := declaring("d"), []string{"oci/images"}; !slices.Equal(got, want) {
+	if got, want := declaring("d"), []string{"oci/images", "viewer"}; !slices.Equal(got, want) {
 		t.Errorf("`d` is declared by %v, want exactly %v", got, want)
 	}
 	if got, want := declaring("u"), []string{"containers", "netdiag/ports", "oci/images"}; !slices.Equal(got, want) {
