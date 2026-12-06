@@ -8,14 +8,12 @@ import (
 	"sync/atomic"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 
 	"github.com/anthnel/devdesk/internal/gitread"
 	"github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/datatable"
 	"github.com/anthnel/devdesk/internal/ui/gitgraph"
 	"github.com/anthnel/devdesk/internal/ui/keymap"
-	"github.com/anthnel/devdesk/internal/ui/theme"
 )
 
 // The files of a commit: a sub-level of the Graph level that `enter` on a commit opens, and `esc`
@@ -64,30 +62,15 @@ func newFileRow(f gitread.CommitFile) fileRow {
 	return fileRow{File: f, what: what, path: path}
 }
 
-// fileStyle gives the status its colour. The text says the same, so colour is never alone.
-func fileStyle(r fileRow) lipgloss.Style {
-	switch r.File.Status {
-	case 'A':
-		return lipgloss.NewStyle().Foreground(theme.ColorOK)
-	case 'D':
-		return lipgloss.NewStyle().Foreground(theme.ColorError)
-	case 'M':
-		return lipgloss.NewStyle().Foreground(theme.ColorWarn)
-	case 'R', 'C':
-		return lipgloss.NewStyle().Foreground(theme.ColorSecondary)
-	case 'T':
-		return lipgloss.NewStyle().Foreground(theme.ColorHighlight)
-	}
-	return lipgloss.NewStyle()
-}
-
+// fileColumns are two plain columns, with no colour of their own: the word says what happened to the file,
+// as the Change column of the Changes level does, and a colour per status (green for an addition) is not
+// one of the declared exceptions of the colour discipline of Rule 122.
 func fileColumns() []datatable.Column[fileRow] {
 	return []datatable.Column[fileRow]{
 		{
 			Title: "Status", Sizing: datatable.SizingContent, MinWidth: 14, MaxWidth: 20,
 			Cell:   func(r fileRow) string { return r.what },
 			Search: func(r fileRow) string { return r.what },
-			Style:  fileStyle,
 		},
 		{
 			Title: "Path", Sizing: datatable.SizingContent, MinWidth: 16, Flex: 1, TruncateHead: true,
@@ -114,7 +97,9 @@ type commitFiles struct {
 	hidden    int
 	truncated bool
 	total     int
-	cancel    context.CancelFunc
+	// loaded says an answer was taken: what the list holds, an empty commit included, is then a fact.
+	loaded bool
+	cancel context.CancelFunc
 }
 
 // onFiles says the files of a commit are on screen.
@@ -173,6 +158,9 @@ func (m Model) handleCommitFiles(msg CommitFilesReadMsg) (tea.Model, tea.Cmd) {
 	f.reading = false
 	switch {
 	case errors.Is(msg.Err, context.Canceled):
+		// the list is open and its own read was ended: nothing closed it, so it is not an empty commit
+		r := reasonFilesInterrupted
+		f.fail = &r
 	case msg.Err != nil:
 		log.Printf("ERROR [ui/gitgraph] read commit files: %s", gitgraph.Drawable(logText(msg.Err)))
 		r := filesFailure(msg.Err)
@@ -182,6 +170,11 @@ func (m Model) handleCommitFiles(msg CommitFilesReadMsg) (tea.Model, tea.Cmd) {
 	}
 	return m, nil
 }
+
+// reasonFilesInterrupted is what the list says when its read ended with no answer while the list was still
+// open: never "changed no file", which is a fact about the commit.
+var reasonFilesInterrupted = local("files-interrupted", components.LevelWarning,
+	"Reading the files was interrupted — press esc, then enter to read them again")
 
 // filesFailure is the refusal a failed read of the files becomes: the sentence of a partial clone that a
 // read would make download an object, else git's first line, drawable and cut.
@@ -194,13 +187,11 @@ func filesFailure(err error) gitgraph.Refusal {
 
 // set puts the files in the table. The first row is the entry for the whole commit, and the cursor is on
 // it: `enter` twice is what `enter` was on a commit before the list existed. A commit that changed no file
-// has no row at all.
+// keeps that row, so the diff, which says `No differences`, stays one key away.
 func (f *commitFiles) set(c gitread.CommitFiles) {
+	f.loaded = true
 	f.total, f.hidden, f.truncated = c.Total, c.Hidden(), c.Truncated
-	var rows []fileRow
-	if len(c.Files) > 0 {
-		rows = append(rows, fileRow{all: true, path: allFilesLabel})
-	}
+	rows := []fileRow{{all: true, path: allFilesLabel}}
 	for _, file := range c.Files {
 		rows = append(rows, newFileRow(file))
 	}
@@ -223,6 +214,8 @@ func (f *commitFiles) shown() int {
 // printed; a list whose output was cut says so and gives a lower bound.
 func (f *commitFiles) note() string {
 	switch {
+	case !f.loaded:
+		return ""
 	case f.truncated:
 		return "Commit " + f.short + " changed more than " + strconv.Itoa(f.total) + " files — only the first " +
 			strconv.Itoa(f.total-f.hidden) + " are listed"

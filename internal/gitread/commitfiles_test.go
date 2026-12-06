@@ -4,8 +4,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/anthnel/devdesk/internal/gitexec"
 	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
@@ -320,4 +322,54 @@ func TestParseCommitFiles(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The detection of copies compares every added file with every modified one, so its cost grows with the
+// square of their number, and diff.renameLimit, which bounds it, is a setting of the repository. The Read
+// profile sets it, so a repository that raises it to its maximum cannot make the list take as long as the
+// timeout of the profile (30 s): 3000 modified and 3000 near-identical added files take well under it.
+func TestReadCommitFilesIsBoundedWhateverTheRenameLimitOfTheRepositoryIs(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds a commit of 6000 files")
+	}
+	r := gitrepo.New(t)
+	r.SetConfig("diff.renameLimit", "32767")
+	const n = 3000
+	body := func(i int) string {
+		var b strings.Builder
+		for l := 0; l < 40; l++ {
+			b.WriteString("line " + strconv.Itoa(i*40+l) + " of a file that is similar to the others\n")
+		}
+		return b.String()
+	}
+	for i := 0; i < n; i++ {
+		r.WriteFile("src/f"+strconv.Itoa(i)+".txt", body(i))
+	}
+	commitAll(t, r, "the sources")
+	for i := 0; i < n; i++ {
+		r.WriteFile("src/f"+strconv.Itoa(i)+".txt", body(i)+"one more line\n")
+		r.WriteFile("copy/f"+strconv.Itoa(i)+".txt", body(i)+"another line\n")
+	}
+	commit := commitAll(t, r, "modify every source and add a near copy of each")
+
+	start := time.Now()
+	got := readCommitFiles(t, r, CommitFilesRequest{Commit: commit})
+	took := time.Since(start)
+	if got.Total != 2*n || got.Truncated {
+		t.Errorf("total=%d truncated=%v, want %d", got.Total, got.Truncated, 2*n)
+	}
+	if took > 10*time.Second {
+		t.Errorf("the list took %v: the detection of copies is not bounded", took)
+	}
+	// past the limit the files are plain additions, which is what the list says of them
+	added := 0
+	for _, f := range got.Files {
+		if f.Status == 'A' {
+			added++
+		}
+	}
+	if added != n {
+		t.Errorf("%d added, want %d: the detection ran past its limit", added, n)
+	}
+	t.Logf("the list of %d files took %v", got.Total, took)
 }

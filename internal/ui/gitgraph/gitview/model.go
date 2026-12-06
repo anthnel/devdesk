@@ -123,6 +123,13 @@ func (m Model) Cancel() {
 	if m.cancel != nil {
 		m.cancel()
 	}
+}
+
+// CancelAll ends the reads of the generation and the read of the files of a commit. The router calls it
+// when it drops the view. Cancel does not end the files: a refresh starts a new generation and the files
+// of a commit hash do not depend on it, so it must not take the list's read with it.
+func (m Model) CancelAll() {
+	m.Cancel()
 	if m.files != nil {
 		m.files.cancel()
 	}

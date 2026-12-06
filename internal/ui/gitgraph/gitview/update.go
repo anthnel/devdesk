@@ -503,7 +503,7 @@ func (m Model) refuse(a shortcut.Availability) (tea.Model, tea.Cmd) {
 
 // leaveCmd asks the router to go back to the workspaces list. The reads under way end with it.
 func (m Model) leaveCmd() tea.Cmd {
-	m.Cancel()
+	m.CancelAll()
 	repo := m.repo
 	return func() tea.Msg { return LeaveMsg{Repo: repo} }
 }

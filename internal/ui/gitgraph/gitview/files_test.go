@@ -5,16 +5,19 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/anthnel/devdesk/internal/gitread"
+	"github.com/anthnel/devdesk/internal/shared"
 	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 	"github.com/anthnel/devdesk/internal/testutil/skip"
 	"github.com/anthnel/devdesk/internal/ui/keymap"
 	"github.com/anthnel/devdesk/internal/ui/testutil"
-	uiviewer "github.com/anthnel/devdesk/internal/ui/viewer"
 )
 
 // GG-41: `enter` on a commit lists the files it changed, `enter` on a file shows that file's diff, and
@@ -224,6 +227,10 @@ func TestARenameNamesBothHalvesAndACopyOnlyTheNewName(t *testing.T) {
 	if src.req.Path != "copy.txt" || src.req.From != "" {
 		t.Errorf("a copy asks for the new name only: %+v", src.req)
 	}
+	// so the diff shows the whole file as added: the old name is not in the request
+	if text, _ := textOf(t, src); !strings.Contains(text, "new file mode") || strings.Contains(text, "source.txt") {
+		t.Errorf("a copy opens the diff of an added file:\n%s", text)
+	}
 }
 
 func TestABinaryAFileOfTypeChangeAndASubmoduleAreChosenLikeAnyOther(t *testing.T) {
@@ -294,21 +301,21 @@ func TestHostileNamesAreShownAsTextAndGivenAsFileNames(t *testing.T) {
 	}
 }
 
-func TestAnEmptyCommitListsNothingAndARootCommitListsWhatItAdded(t *testing.T) {
+func TestAnEmptyCommitKeepsTheEntryForTheWholeCommitAndARootCommitListsWhatItAdded(t *testing.T) {
 	r := newRepo(t)
 	commitAll(t, r, "nothing changed")
 	m := opened(t, r.Root)
 	m = listed(t, m)
-	if len(fileRows(m)) != 0 {
-		t.Errorf("an empty commit lists %v", fileRows(m))
+	if rows := fileRows(m); len(rows) != 1 || !rows[0].all {
+		t.Errorf("an empty commit lists only the entry for the whole commit: %v", rows)
 	}
-	if got := stripANSI(screen(m)); !strings.Contains(got, "changed no file") || !strings.Contains(got, "Status") {
+	if got := stripANSI(screen(m)); !strings.Contains(got, "changed no file") || !strings.Contains(got, "Status") || !strings.Contains(got, "All files") {
 		t.Errorf("an empty commit says nothing, or has no table:\n%s", got)
 	}
-	// enter on nothing says so and starts nothing
-	next, cmd := press(t, m, "enter")
-	if _, ok := testutil.MsgOf[uiviewer.OpenRequestMsg](cmd); ok || !strings.Contains(next.footer.Text(), "Nothing is selected") {
-		t.Errorf("enter on an empty list: %q", next.footer.Text())
+	// the entry opens the diff of the whole commit, which says there is nothing in it
+	_, src := diffOf(t, m)
+	if text, notes := textOf(t, src); text != "" || !slices.Contains(notes, noteDiffEmpty) {
+		t.Errorf("the diff of an empty commit: %q %q", text, notes)
 	}
 	// the root commit lists what it added
 	m = pressed(t, m, "esc")
@@ -473,5 +480,90 @@ func TestEnterOnACommitOfAPartialCloneIsGreyed(t *testing.T) {
 	}
 	if !strings.Contains(next.footer.Text(), "Diff needs objects from the remote") {
 		t.Errorf("footer %q", next.footer.Text())
+	}
+}
+
+// ctrl+r while the list is being read starts a new generation of reads for the repository, and the list's
+// read goes on: the files of a commit hash do not depend on the generation.
+func TestARefreshWhileTheListIsReadDoesNotEndItsRead(t *testing.T) {
+	r := newRepo(t)
+	r.WriteFile("src/c.txt", "c\n")
+	commitAll(t, r, "adds c")
+	m := opened(t, r.Root)
+	release := make(chan struct{})
+	var ended atomic.Bool
+	m = withFiles(m, func(ctx context.Context, repo string, req gitread.CommitFilesRequest) (gitread.CommitFiles, error) {
+		<-release
+		ended.Store(ctx.Err() != nil)
+		return gitread.ReadCommitFiles(ctx, repo, req)
+	})
+	next, cmd := press(t, m, "enter")
+	answer := make(chan tea.Msg, 1)
+	go func() { answer <- cmd() }()
+
+	for name, msg := range map[string]tea.Msg{
+		"ctrl+r": testutil.Key("ctrl+r"),
+		"focus":  shared.TerminalFocusMsg{Focused: true, Resume: true},
+	} {
+		var refresh tea.Cmd
+		next, refresh = feed(t, next, msg)
+		if refresh == nil {
+			t.Fatalf("%s started no refresh", name)
+		}
+		next = drive(t, next, refresh)
+		if next.files == nil || !next.files.reading {
+			t.Fatalf("%s: the list is gone or no longer reading", name)
+		}
+	}
+	close(release)
+	next, _ = feed(t, next, (<-answer))
+	if ended.Load() {
+		t.Error("the refresh ended the read of the list")
+	}
+	if rows := fileRows(next); len(rows) != 2 || !rows[0].all || rows[1].File.Path != "src/c.txt" {
+		t.Errorf("the list after a refresh: %+v", rows)
+	}
+	if got := footerText(next); !strings.Contains(got, "changed 1 file") || strings.Contains(got, "changed no file") {
+		t.Errorf("footer %q", got)
+	}
+}
+
+// A read of the list that ends without an answer while the list is open is never "changed no file".
+func TestACancelledReadOfAnOpenListIsNotAnEmptyCommit(t *testing.T) {
+	m := opened(t, newRepo(t).Root)
+	m = withFiles(m, func(ctx context.Context, _ string, _ gitread.CommitFilesRequest) (gitread.CommitFiles, error) {
+		return gitread.CommitFiles{}, context.Canceled
+	})
+	m = listed(t, m)
+	got := footerText(m)
+	if strings.Contains(got, "changed no file") || !strings.Contains(got, "interrupted") {
+		t.Errorf("footer %q", got)
+	}
+	if m.files == nil || m.files.loaded {
+		t.Error("the list took an answer that was not one")
+	}
+}
+
+// The risk of a partial clone is not known before the kind of the repository is: until then the key is
+// greyed, with its reason, and starts nothing.
+func TestEnterWaitsForTheKindOfTheRepositoryBeforeItListsOrShowsAnything(t *testing.T) {
+	isolate(t)
+	m := sized(New(newRepo(t).Root))
+	page := gitread.CommitPage{Commits: []gitread.Commit{{Hash: strings.Repeat("a", 40), Subject: "one"}}}
+	m, _ = feed(t, m, enteredMsg{})
+	m, _ = feed(t, m, FactsReadMsg{gen: m.gen})
+	m, _ = feed(t, m, CommitsReadMsg{gen: m.gen, Page: page})
+	if m.haveState {
+		t.Fatal("the state is known")
+	}
+	if !testutil.ShortcutDisabled(m.GetShortcuts(), "enter") {
+		t.Error("enter is lit before the kind of the repository is known")
+	}
+	next, cmd := press(t, m, "enter")
+	if next.files != nil || !strings.Contains(next.footer.Text(), reasonStateUnread.Text) {
+		t.Errorf("enter listed before the state: files %v, footer %q", next.files != nil, next.footer.Text())
+	}
+	if _, ok := testutil.MsgOf[CommitFilesReadMsg](cmd); ok {
+		t.Error("a read started")
 	}
 }

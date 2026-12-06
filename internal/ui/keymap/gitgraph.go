@@ -317,7 +317,7 @@ var gitBindings = []GitBinding{
 		Key: keyEnter, Action: ActShowFiles, Scope: GitScopeView, Levels: []GitLevel{GitGraph}, On: GitCommit,
 		Effect: GitRead, Confirm: GitNoConfirm,
 		Meaning: "List the files the selected commit changed against its first parent (a root commit against nothing, a merge against its first parent), with the status of each; esc comes back to the commits on the same row",
-		When:    "Greyed on a partial clone whose list would download an object; a commit that changed no file lists none, and a list over 5000 files says how many are not shown",
+		When:    "Greyed on a partial clone whose list would download an object and until the kind of the repository is read; a commit that changed no file lists only All files, whose diff says no differences, and a list over 5000 files says how many are not shown",
 		Story:   "GG-41",
 	},
 	{

@@ -52,6 +52,7 @@ func (m Model) GetHelpContent() help.Content {
 					"each file says whether it was added, modified, deleted, renamed (with the old and the new name), copied or had its type changed. The first row, All files, is where the cursor starts: enter on it shows the diff of the whole commit, " +
 					"and enter on a file shows the diff of that file only. esc goes back to the commits on the same commit; tab closes the list and goes to the next level. " +
 					"Lines added and removed are not counted: git reads every file of the commit for that, which makes a very large commit slow to list. " +
+					"A commit that changed no file lists only All files, whose diff says there are no differences. A copy opens the diff of a file that is wholly added. Renames and copies are looked for among at most 400 files on each side. " +
 					"A commit that changed more than " + strconv.Itoa(gitread.MaxCommitFiles) + " files lists the first " + strconv.Itoa(gitread.MaxCommitFiles) + " and says how many are not shown; All files still shows them all. " +
 					"The list is read when you press enter and never when the view opens. The names are drawn as plain text, whatever they hold.",
 			},

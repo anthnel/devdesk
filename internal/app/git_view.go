@@ -53,7 +53,7 @@ func (a *App) handleGitGraphLeave(_ gitview.LeaveMsg) (tea.Model, tea.Cmd) {
 // dropGitView ends the reads of the git view and forgets it.
 func (a *App) dropGitView() {
 	if held, ok := a.views[command.ViewGit].(gitview.Model); ok {
-		held.Cancel()
+		held.CancelAll()
 	}
 	delete(a.views, command.ViewGit)
 }

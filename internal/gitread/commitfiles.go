@@ -52,9 +52,13 @@ func (c CommitFiles) Hidden() int { return c.Total - len(c.Files) }
 // against nothing, a merge against its first parent, whatever log.diffMerges says). The command
 // is `log --max-count=1 --format= --diff-merges=first-parent --name-status -z -M --find-copies
 // --root <commit>`: names and statuses only, NUL-separated so that any path is exact, with every
-// option spelled out so that the user's `log.*` and `diff.*` settings change nothing. It compares
-// two trees, reads no file of the work tree and no attribute, and the executor adds
-// `--no-ext-diff --no-textconv` like for every diff. Line counts are not read: `--numstat` cannot
+// option spelled out so that the `log.*` settings and `diff.renames` change nothing. The setting that
+// bounds the quadratic cost of finding copies, `diff.renameLimit`, is not the repository's to choose: the
+// Read profile fixes it (400). The command compares two trees and the output holds names and statuses only,
+// but the detection of renames and copies reads attributes and, to measure how alike two files are, may read
+// the content of a clean file of the work tree instead of its blob (git never does it for a file a filter or
+// a line-ending conversion would touch, and no program starts: the executor adds `--no-ext-diff
+// --no-textconv` like for every diff). Line counts are not read: `--numstat` cannot
 // be asked next to `--name-status`, and the form that can reads the content of every blob, which
 // a commit of thousands of files makes slow.
 //

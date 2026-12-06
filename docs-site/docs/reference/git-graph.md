@@ -185,9 +185,11 @@ list on the same row; `esc` on the list goes back to the commits on the same com
 A commit is compared with its **first parent** (a merge shows what the branch it brought in changed; the first commit of a
 history against nothing, so every file is added). The list does not say how many lines changed: git only counts them
 by reading every file of the commit, which would make a commit of thousands of files slow to list, so the diff is where
-to look. A commit that changed no file lists none and says `Commit 1a2b3c4d changed no file`. A list stops at 5000 files
+to look. A commit that changed no file lists only `All files`, says `Commit 1a2b3c4d changed no file`, and its diff says `No differences`. A list stops at 5000 files
 and says `Commit 1a2b3c4d changed 7312 files — 2312 not shown`, and `All files` still opens the whole diff; a commit so large
 that git's output is cut says `changed more than N files`.
+
+A copy opens a diff that shows the new file as wholly added: the old name is not part of what the commit did there. Renames and copies are looked for among at most 400 files on each side; in a commit that moves or copies more, the files show as added and deleted. `enter` on a commit is greyed for the first moments after the view opens, until DevDesk knows what kind of repository it is.
 
 Names are exact and drawn as plain text (a line feed, an escape sequence or a leading `-` included), and the diff of a
 file you choose shows only that file, whatever its name looks like. A binary file, a deleted file and a submodule are
