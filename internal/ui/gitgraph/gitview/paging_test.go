@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -193,8 +194,13 @@ func TestThePagesOfALongHistoryDrawWhatOneReadDraws(t *testing.T) {
 	}
 	mu.Unlock()
 	got, want := paged.graph.Items(), whole.graph.Items()
-	if len(want) < 1000 || len(want) < written-5 || len(got) != len(want) {
-		t.Fatalf("%d commits paged, %d read at once, %d written", len(got), len(want), written)
+	if len(want) < 1000 || len(want) != written || len(got) != len(want) {
+		t.Fatalf("%d commits paged, %d laid out at once, %d written", len(got), len(want), written)
+	}
+	// the order of the pages is the order of one raw `git log`
+	raw := strings.Fields(rawGit(t, r, "log", "--topo-order", "--format=%H", "--branches", "--remotes", "--tags", "HEAD"))
+	if !slices.Equal(raw, hashesOf(paged)) {
+		t.Errorf("the paged order is not the order of one `git log --topo-order` (%d against %d commits)", len(hashesOf(paged)), len(raw))
 	}
 	merges, crossing := 0, 0
 	for i := range want {
@@ -621,7 +627,7 @@ func TestAFailedPageKeepsTheRowsAndIsAskedAgain(t *testing.T) {
 	if len(m.graph.Items()) != 10 || m.paging.reading {
 		t.Fatalf("%d rows, reading %v", len(m.graph.Items()), m.paging.reading)
 	}
-	if st, level := statusOf(m); !strings.Contains(st, "Cannot read") || level != components.LevelError {
+	if st, level := statusOf(m); !strings.Contains(st, "Cannot read more commits") || level != components.LevelError {
 		t.Errorf("the footer says %q", st)
 	}
 	fail = false
@@ -911,4 +917,25 @@ func realisticCommits(history []gitgraph.Commit) []gitread.Commit {
 		}
 	}
 	return out
+}
+
+// A page with no commit adds nothing and leaves the cursor of the rows shown where it was: the next
+// read does not start over from the first page.
+func TestAnEmptyPageKeepsTheCursorOfTheRowsShown(t *testing.T) {
+	all := flatHistory(30)
+	m := pagedView(t, all, 10, nil)
+	next := m.paging.next
+	var from []gitread.Cursor
+	m.reads.commits = func(_ context.Context, _ string, req gitread.CommitsRequest) (gitread.CommitPage, error) {
+		from = append(from, req.Cursor)
+		return gitread.CommitPage{More: true}, nil
+	}
+	m = pressed(t, m, "end")
+	if len(m.graph.Items()) != 10 || m.paging.next != next {
+		t.Fatalf("%d rows, cursor %+v, want %+v", len(m.graph.Items()), m.paging.next, next)
+	}
+	m = pressed(t, m, "down")
+	if len(from) != 2 || from[0] != next || from[1] != next {
+		t.Errorf("the pages were asked from %+v, want %+v twice", from, next)
+	}
 }

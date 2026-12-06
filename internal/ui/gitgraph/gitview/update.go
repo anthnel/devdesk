@@ -308,6 +308,10 @@ func (m *Model) answered(p part, l keymap.GitLevel, op string, err error) bool {
 	}
 	log.Printf("ERROR [ui/gitgraph] read %s: %s", op, gitgraph.Drawable(logText(err)))
 	r := unreadable(err)
+	if p == 0 {
+		// no part: the read of a page after the first, which leaves the rows loaded as they are
+		r = unreadableMore(err)
+	}
 	m.levelFail[levelIndex(l)] = &r
 	return false
 }

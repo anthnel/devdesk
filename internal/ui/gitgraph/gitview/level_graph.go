@@ -135,10 +135,12 @@ func (m *Model) setCommits(page gitread.CommitPage) {
 func (m *Model) appendCommits(page gitread.CommitPage) {
 	layout, lanes := layoutRows(page.Commits, m.paging.lanes)
 	m.page = pageInfo{More: page.More, Capped: page.Capped, Truncated: page.Truncated}
-	m.paging.lanes, m.paging.next = lanes, page.Next
+	m.paging.lanes = lanes
 	if len(page.Commits) == 0 {
+		// nothing to add: the cursor stays where the rows shown end, so no later read starts over
 		return
 	}
+	m.paging.next = page.Next
 	d := m.decorator()
 	glyphs := lanedraw.Auto()
 	items := m.graph.Items()

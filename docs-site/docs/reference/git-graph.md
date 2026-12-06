@@ -89,13 +89,15 @@ The level is filled from the same read as the other levels, so opening it costs 
 
 The Graph level lists the commits of every local branch, remote branch and tag, and of `HEAD`, in
 git's topological order: a commit comes before its parents. One `git log` reads the first
-500. When the cursor reaches the last row (`down`, `pgdown` or `end`), the next 500 are read and added
+500. When a move (`up`, `down`, `pgup`, `pgdown`, `home` or `end`) leaves the cursor on the last row, the next 500 are read and added
 below, with the cursor, the row it is on and the lanes where they were: the page is added to the list,
 and what the lanes drew is the same as if all the commits had been read at once. The footer says
 `Reading more commits...` while a page is read. Pages are read one at a time, only when you move
 to the last row, and never while the view is closed.
 
-- At the end of the history, pressing `down` on the last row says `End of history`.
+- At the end of the history, pressing `down` or `pgdown` on the last row says `End of history`.
+- If a page cannot be read, the commits already loaded stay, the footer says `Cannot read more commits — ...`
+  and moving onto the last row asks again.
 - The list holds at most 5 000 commits. Past them the footer says
   `History truncated: use a terminal for older commits`.
 - While a filter (`/`) is on, no page is read, and the footer says
