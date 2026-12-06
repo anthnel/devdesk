@@ -64,6 +64,73 @@ func TestACommonRepositoryIsAccepted(t *testing.T) {
 	}
 }
 
+// The resolution cache of the GitLab CLI lives in the remote's own section and holds a project
+// name: git ignores it and it names no program, so it is accepted under the strict policy too,
+// wherever the file that carries it comes from, and a sibling nobody listed is not.
+func TestTheGitLabCLIResolutionKeysAreAccepted(t *testing.T) {
+	keys := []string{"glab-resolved", "glab-resolved-base", "glab-resolved-head"}
+	const hostile = "user:p4ssw0rd@evil.example/SECRETNAME"
+	requireAccepted := func(t *testing.T, v Verdict, includes int) {
+		t.Helper()
+		for _, p := range []Policy{RefuseProgramKeys, RefuseUnknownKeys} {
+			if f, refused := v.Refusal(p); refused {
+				t.Errorf("policy %d refuses: %s", p, f.Message())
+			}
+		}
+		if len(v.Findings) != 0 || v.Unknown != 0 || v.Safe != v.Entries || v.Includes != includes {
+			t.Errorf("verdict = %+v", v)
+		}
+	}
+	t.Run("in .git/config", func(t *testing.T) {
+		r := gitrepo.WithRemotes(t)
+		for _, k := range keys {
+			r.AddConfig("remote.origin."+k, "base:group/project")
+			r.AddConfig("remote."+hostile+"."+k, "head:group/project")
+		}
+		requireAccepted(t, audited1(t, r), 0)
+	})
+	t.Run("through include.path", func(t *testing.T) {
+		r := gitrepo.New(t)
+		inc := filepath.Join(t.TempDir(), "glab.cfg")
+		text := "[remote \"origin\"]\n"
+		for _, k := range keys {
+			text += "\t" + k + " = base\n"
+		}
+		if err := os.WriteFile(inc, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		r.AddConfig("include.path", inc)
+		requireAccepted(t, audited1(t, r), 1)
+	})
+	t.Run("through includeIf", func(t *testing.T) {
+		r := gitrepo.New(t)
+		inc := filepath.Join(t.TempDir(), "glab.cfg")
+		text := "[remote \"origin\"]\n"
+		for _, k := range keys {
+			text += "\t" + k + " = head\n"
+		}
+		if err := os.WriteFile(inc, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		r.AddConfig("includeIf.gitdir:"+filepath.ToSlash(r.GitDir)+".path", inc)
+		requireAccepted(t, audited1(t, r), 1)
+	})
+	t.Run("a sibling nobody listed stays unknown and never names the remote", func(t *testing.T) {
+		r := gitrepo.New(t)
+		r.AddConfig("remote."+hostile+".glab-resolved-elsewhere", "x")
+		v := audited1(t, r)
+		f, ok := findingFor(v, "remote.<name>.glab-resolved-elsewhere")
+		if !ok || f.Class != Unknown || v.Accepted(RefuseUnknownKeys) || !v.Accepted(RefuseProgramKeys) {
+			t.Fatalf("finding = %+v, %v (%+v)", f, ok, v)
+		}
+		for _, leak := range []string{"SECRETNAME", "p4ssw0rd", "evil.example"} {
+			if strings.Contains(f.Key+"|"+f.Message(), leak) {
+				t.Errorf("%q reached the finding %q", leak, f.Message())
+			}
+		}
+	})
+}
+
 // An unknown key does not refuse today and does refuse under the strict policy, with the
 // sentence of the story.
 func TestAnUnknownKeyIsReportedAndRefusesOnlyUnderTheStrictPolicy(t *testing.T) {
