@@ -38,7 +38,8 @@ func (m Model) status() components.Status {
 		return r.Status()
 	}
 	text, level := m.notes()
-	if m.statusSlow && (m.level == keymap.GitChanges || text == "") {
+	// the slow-status note is an Info and never takes the place of a Warn (a detached HEAD)
+	if m.statusSlow && level != components.LevelWarning && (m.level == keymap.GitChanges || text == "") {
 		return components.Status{Text: noteStatusSlow, Level: components.LevelInfo}
 	}
 	if text != "" {

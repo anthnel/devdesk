@@ -25,8 +25,11 @@ type HeadInfo struct {
 // ReadHead reads where HEAD points: `symbolic-ref --quiet HEAD` (exit 1 when HEAD is detached)
 // and `rev-parse --verify --quiet HEAD^{commit}` (exit 1 when the branch has no commit yet),
 // started together: the second does not depend on the first.
+//
+// Its commands go before the others when they wait for a slot (see MaxInFlight): a failure of it
+// ends the opening, and the header waits for it.
 func ReadHead(ctx context.Context, repo string) (HeadInfo, error) {
-	v, err := doHead(ctx, repo)
+	v, err := doHead(gatingReads(ctx), repo)
 	return v, fail("head", err)
 }
 

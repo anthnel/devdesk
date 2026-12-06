@@ -132,8 +132,12 @@ type StatusRequest struct {
 // asked for its own status, which would run the filters of a configuration nobody audited.
 // The index is not refreshed on disk and its lock is not taken (GIT_OPTIONAL_LOCKS=0), so a
 // status can be read while another git command holds the lock.
+//
+// Its command goes before the others when it waits for a slot (see MaxInFlight): it starts when
+// the state has answered, behind every read that started with the opening, and the Changes level
+// waits for it.
 func ReadStatus(ctx context.Context, repo string, req StatusRequest) (Status, error) {
-	v, err := doStatus(ctx, repo, req)
+	v, err := doStatus(gatingReads(ctx), repo, req)
 	return v, fail("status", err)
 }
 

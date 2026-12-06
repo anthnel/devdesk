@@ -2,6 +2,7 @@ package gitread
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -19,6 +20,11 @@ import (
 // another (the check of the repository, the reading of its configuration, then the command), so
 // at most MaxInFlight git processes run at once. The slot is held for the whole Run and never
 // while waiting for another read, so the bound cannot make two reads wait for each other.
+//
+// When more commands ask than there are slots, the commands of the reads that gate the opening
+// of a repository (ReadState, ReadHead and ReadStatus: what the repository is, where HEAD is, and
+// the status that waits for the first) are served before the others, and the others keep their
+// order among themselves (see limiter).
 const MaxInFlight = 4
 
 // gitRun is gitexec.Run and a variable only so that a test of the bound and of the order of the
@@ -30,8 +36,148 @@ var gitRun = gitexec.Run
 // another program, and one that wraps it keeps the bound.
 var run = bounded
 
-// slots holds one token for each Run in flight. A test of the bound swaps it (SwapForTest).
-var slots = make(chan struct{}, MaxInFlight)
+// slots is the bound on the commands in flight. A test of the bound swaps it (SwapForTest).
+var slots = newLimiter(MaxInFlight)
+
+// Limit is the number of commands that may run at once now: MaxInFlight, unless the timing tool
+// compares another bound (SetLimitForMeasurement).
+func Limit() int { return slots.limit }
+
+// SetLimitForMeasurement replaces the bound for the commands that start after it, and returns the
+// function that puts the old one back. It is for the timing tool, which compares bounds on a
+// machine to see what a higher one would buy: it is no setting of DevDesk, nothing reads it from
+// the configuration or the environment, and no other code calls it (TestOnlyTheTimingToolSetsTheLimit).
+// A value below one changes nothing. Call it before any read starts: it is not safe against reads
+// already in flight.
+func SetLimitForMeasurement(n int) (restore func()) {
+	old := slots
+	if n > 0 {
+		slots = newLimiter(n)
+	}
+	return func() { slots = old }
+}
+
+// priority is the class of a command in the queue for a slot.
+type priority int
+
+const (
+	// normal is every read that fills a level of the view.
+	normal priority = iota
+	// gating is a read whose answer the others wait for or that can end the whole opening.
+	gating
+)
+
+type priorityKey struct{}
+
+// gatingReads marks the context of a read that gates the opening, so that its commands go
+// before the others in the queue for a slot.
+func gatingReads(ctx context.Context) context.Context {
+	return context.WithValue(ctx, priorityKey{}, gating)
+}
+
+func priorityOf(ctx context.Context) priority {
+	if p, ok := ctx.Value(priorityKey{}).(priority); ok {
+		return p
+	}
+	return normal
+}
+
+// limiter hands out at most `limit` slots. A command that asks while every slot is held waits in the
+// queue of its priority; when a slot is given back, the oldest waiting command of the gating
+// class takes it, and only when none waits the oldest of the others does. Inside a class the
+// order is the order of asking. A waiting command that gives up (its context ended) leaves the
+// queue and never holds a slot.
+//
+// The gating class is the commands of two or three reads that each end, so the others are
+// delayed by at most those commands and never starved: once none of them waits, the others run.
+type limiter struct {
+	limit  int
+	mu     sync.Mutex
+	held   int
+	queues [2][]*ticket
+}
+
+func newLimiter(limit int) *limiter { return &limiter{limit: limit} }
+
+// ticket is a place in the queue. ready is closed when the slot is the holder's.
+type ticket struct {
+	ready chan struct{}
+	p     priority
+}
+
+// enter asks for a slot: the ticket is ready at once when one is free, and queued otherwise. It
+// does not block, so the order of the queue is the order of the calls.
+func (l *limiter) enter(p priority) *ticket {
+	t := &ticket{ready: make(chan struct{}), p: p}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.held < l.limit {
+		l.held++
+		close(t.ready)
+		return t
+	}
+	l.queues[p] = append(l.queues[p], t)
+	return t
+}
+
+// leave gives a slot back and hands it to the first command in line.
+func (l *limiter) leave() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.held--
+	l.grant()
+}
+
+// grant gives the free slots to the waiting commands, gating class first. The lock is held.
+func (l *limiter) grant() {
+	for l.held < l.limit {
+		var next *ticket
+		for p := len(l.queues) - 1; p >= 0 && next == nil; p-- {
+			if q := l.queues[p]; len(q) > 0 {
+				next, l.queues[p] = q[0], q[1:]
+			}
+		}
+		if next == nil {
+			return
+		}
+		l.held++
+		close(next.ready)
+	}
+}
+
+// wait blocks until the ticket has its slot, or the context ends. A context that ends leaves the
+// queue; a slot that was handed over in the meantime is given back, so a command that gave up
+// holds nothing.
+func (l *limiter) wait(ctx context.Context, t *ticket) error {
+	select {
+	case <-t.ready:
+		return nil
+	case <-ctx.Done():
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	select {
+	case <-t.ready:
+		l.held--
+		l.grant()
+	default:
+		l.queues[t.p] = slices.DeleteFunc(l.queues[t.p], func(o *ticket) bool { return o == t })
+	}
+	return ctx.Err()
+}
+
+// inUse is the number of slots held, and waiting the number of commands in line.
+func (l *limiter) inUse() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.held
+}
+
+func (l *limiter) waiting() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.queues[normal]) + len(l.queues[gating])
+}
 
 // bounded waits for a slot, runs the command and gives the slot back. The wait ends with the
 // context, so a read of a generation that was cancelled never keeps a slot or a goroutine.
@@ -40,12 +186,10 @@ func bounded(ctx context.Context, s gitexec.Spec) (gitexec.Result, error) {
 		return gitexec.Result{}, err
 	}
 	sl := slots
-	select {
-	case sl <- struct{}{}:
-	case <-ctx.Done():
-		return gitexec.Result{}, ctx.Err()
+	if err := sl.wait(ctx, sl.enter(priorityOf(ctx))); err != nil {
+		return gitexec.Result{}, err
 	}
-	defer func() { <-sl }()
+	defer sl.leave()
 
 	id := runIDs.Add(1)
 	notify(Event{ID: id, Sub: s.Sub})
@@ -154,13 +298,11 @@ func SwapForTest(s Seams) (restore func()) {
 	if !testing.Testing() {
 		panic("gitread: SwapForTest outside a test")
 	}
-	oldSlots, oldLatency := slots, testLatency.Load()
-	if s.Limit > 0 {
-		slots = make(chan struct{}, s.Limit)
-	}
+	restoreLimit := SetLimitForMeasurement(s.Limit)
+	oldLatency := testLatency.Load()
 	testLatency.Store(int64(s.Latency))
 	return func() {
-		slots = oldSlots
+		restoreLimit()
 		testLatency.Store(oldLatency)
 	}
 }

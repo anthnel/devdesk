@@ -151,7 +151,7 @@ func TestACancelledReadKeepsNoSlotAndNoGoroutine(t *testing.T) {
 	go func() { _, err := ReadRefs(ctx, r.Root, RefsRequest{}); done <- err }()
 	// one command holds the slot, two wait for it
 	deadline := time.Now().Add(10 * time.Second)
-	for len(slots) == 0 && time.Now().Before(deadline) {
+	for slots.inUse() == 0 && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	cancel()
@@ -163,7 +163,7 @@ func TestACancelledReadKeepsNoSlotAndNoGoroutine(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the read did not end with its context")
 	}
-	if n := len(slots); n != 0 {
+	if n := slots.inUse(); n != 0 {
 		t.Errorf("%d slots still held", n)
 	}
 }
@@ -207,7 +207,7 @@ func TestAPanicInOneCommandOfARead(t *testing.T) {
 	if len(finished) != 2 {
 		t.Errorf("%d of the other functions finished, want 2", len(finished))
 	}
-	if n := len(slots); n != 0 {
+	if n := slots.inUse(); n != 0 {
 		t.Errorf("%d slots still held", n)
 	}
 }
@@ -221,7 +221,7 @@ func TestAPanicInsideACommandGivesItsSlotBack(t *testing.T) {
 		defer func() { _ = recover() }()
 		_, _ = run(t.Context(), gitexec.Spec{})
 	}()
-	if n := len(slots); n != 0 {
+	if n := slots.inUse(); n != 0 {
 		t.Errorf("%d slots held after a panic", n)
 	}
 }
