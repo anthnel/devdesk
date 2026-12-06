@@ -183,21 +183,43 @@ func TestAShortSecretDoesNotMangleTheText(t *testing.T) {
 	}
 }
 
-func TestTheUsersURLsAreTheCandidatesOfTheMask(t *testing.T) {
+func TestOnlyTheURLsTheSpecAddressesAreCandidatesOfTheMask(t *testing.T) {
 	entries := []configEntry{
 		{scope: "local", key: "remote.origin.url", value: "https://u:pw123@h.example/r.git"},
 		{scope: "local", key: "remote.origin.pushurl", value: "ssh://u:pw456@h.example/r.git"},
-		{scope: "global", key: "url.https://u:pw789@h.example/.insteadof", value: "gh:"},
-		{scope: "local", key: "core.editor", value: "https://nope:pw000@h.example/"},
+		{scope: "local", key: "remote.other.url", value: "https://u:pw000@h.example/r.git"},
+		{scope: "local", key: "remote.a.b.url", value: "https://u:pwdot@h.example/r.git"},
+		{scope: "global", key: "url.https://u:pw789@mirror.example/.insteadof", value: "https://u:pw123@h.example/"},
+		{scope: "global", key: "url.https://u:pwNO@mirror.example/.insteadof", value: "https://nothing.example/"},
+		{scope: "local", key: "core.editor", value: "https://nope:pw111@h.example/"},
 	}
-	got := strings.Join(configURLs(entries), " ")
-	for _, want := range []string{"pw123", "pw456", "pw789"} {
+	got := strings.Join(configURLs(entries, []string{"origin", "a.b"}), " ")
+	for _, want := range []string{"pw123", "pw456", "pw789", "pwdot"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("%s is not a candidate: %q", want, got)
 		}
 	}
-	if strings.Contains(got, "pw000") {
-		t.Errorf("a URL of an unrelated key is a candidate: %q", got)
+	for _, not := range []string{"pw000", "pw111", "pwNO"} {
+		if strings.Contains(got, not) {
+			t.Errorf("%s is a candidate and should not be: %q", not, got)
+		}
+	}
+	if len(configURLs(entries, nil)) != 0 {
+		t.Error("a Spec that addresses no remote has candidates")
+	}
+}
+
+// A repository that holds a great many URLs does not make every failure cost more: the candidates
+// are few and the mask is quick.
+func TestTheCandidatesOfTheConfigurationAreBounded(t *testing.T) {
+	var entries []configEntry
+	for i := 0; i < 5000; i++ {
+		entries = append(entries,
+			configEntry{scope: "local", key: "remote.origin.url", value: fmt.Sprintf("https://u:secret%d@h.example/r.git", i)},
+			configEntry{scope: "local", key: "url.https://m.example/.insteadof", value: "https://u:secret0@h.example/"})
+	}
+	if got := configURLs(entries, []string{"origin"}); len(got) != maxConfigURLs {
+		t.Errorf("%d candidates, want %d", len(got), maxConfigURLs)
 	}
 }
 

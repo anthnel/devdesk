@@ -2,17 +2,16 @@ package gitnet
 
 import (
 	"regexp"
-	"strings"
 	"testing"
 	"unicode"
 	"unicode/utf8"
-
-	"github.com/charmbracelet/x/ansi"
 )
 
-// canaryInURL is a planted secret as the user information of a URL with a scheme, in the shape
-// logredact reads as a URL (it ends at white space, a quote or a bracket).
-var canaryInURL = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://[^\s"'<>()\[\]{}@]*C4NARY_SECRET[^\s"'<>()\[\]{}@]*@`)
+// canaryInUserinfo finds a planted secret between "scheme://" and "@" in what the fallback shows: the
+// place the user information of a URL is, in the characters logredact reads as one (a quote or a
+// bracket ends a URL). The canary may be anywhere else (a scheme, a word), which
+// is no credential; only the line is judged, whatever the text was.
+var canaryInUserinfo = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://[^\s"'<>()\[\]{}@]*C4NARY_SECRET[^\s"'<>()\[\]{}@]*@`)
 
 // FuzzClassify holds what no text may break: it never panics, the class is one of the closed list,
 // a reason belongs to the class that has one, and the line of the fallback is non-empty, valid
@@ -51,7 +50,7 @@ func FuzzClassify(f *testing.F) {
 					t.Fatalf("the line holds %U: %q", r, got.Line)
 				}
 			}
-			if canaryInURL.MatchString(ansi.Strip(text)) && strings.Contains(got.Line, "C4NARY_SECRET") {
+			if canaryInUserinfo.MatchString(got.Line) {
 				t.Fatalf("a credential survived: %q", got.Line)
 			}
 		default:

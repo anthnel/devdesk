@@ -27,26 +27,55 @@ func maskStderr(stderr string, revs []string) string {
 	return out
 }
 
-// configURLs are the URLs the configuration of the repository holds, as the candidates of the mask
+// maxConfigURLs bounds the candidates the configuration adds to the mask: each is searched for in the
+// text of git (at most 64 KiB), and a repository that holds a hundred thousand of them would make
+// every failure cost a second.
+const maxConfigURLs = 64
+
+// configURLs are the URLs of the configuration that the Spec addresses, as the candidates of the mask
 // beside the revisions of the Spec: the URL of a remote a Spec names by its name (`fetch origin`,
 // which is how a sync and the git view address it) is in `remote.<name>.url` and nowhere in the
 // Spec, and git echoes the credentials of a URL such as git://user:pass@host in a shape that is no
-// URL (`unable to look up user:pass@host`), which only a secret known beforehand can mask. The
-// rewrites (`url.<base>.insteadOf`) are candidates too: their base is what the remote becomes.
-func configURLs(entries []configEntry) []string {
-	var out []string
+// URL (`unable to look up user:pass@host`), which only a secret known beforehand can mask. Only the
+// remotes the Spec names count (a hostile repository holds as many URLs as it likes, and each secret
+// is searched for everywhere in the text), then the rewrites (`url.<base>.insteadOf`,
+// `pushInsteadOf`) that apply to those URLs: what the remote becomes once git has rewritten it.
+func configURLs(entries []configEntry, revs []string) []string {
+	addressed := map[string]bool{}
+	for _, r := range revs {
+		addressed[r] = true
+	}
+	var urls []string
 	for _, e := range entries {
 		key := strings.ToLower(e.key)
-		switch {
-		case strings.HasPrefix(key, "remote.") && (strings.HasSuffix(key, ".url") || strings.HasSuffix(key, ".pushurl")):
-			out = append(out, e.value)
-		case strings.HasPrefix(key, "url.") && (strings.HasSuffix(key, ".insteadof") || strings.HasSuffix(key, ".pushinsteadof")):
-			// the base is the subsection: url.<base>.insteadOf, and it may hold dots and slashes
-			if i := strings.LastIndex(e.key, "."); i > len("url.") {
-				out = append(out, e.key[len("url."):i])
-			}
-			out = append(out, e.value)
+		if !strings.HasPrefix(key, "remote.") || (!strings.HasSuffix(key, ".url") && !strings.HasSuffix(key, ".pushurl")) {
+			continue
 		}
+		name := e.key[len("remote."):strings.LastIndex(e.key, ".")]
+		if addressed[name] {
+			urls = append(urls, e.value)
+		}
+	}
+	// the URLs a rewrite makes of them
+	out := slices.Clone(urls)
+	for _, e := range entries {
+		key := strings.ToLower(e.key)
+		if !strings.HasPrefix(key, "url.") || (!strings.HasSuffix(key, ".insteadof") && !strings.HasSuffix(key, ".pushinsteadof")) {
+			continue
+		}
+		i := strings.LastIndex(e.key, ".")
+		if i <= len("url.") || e.value == "" {
+			continue
+		}
+		base := e.key[len("url."):i]
+		for _, u := range urls {
+			if rest, ok := strings.CutPrefix(u, e.value); ok {
+				out = append(out, base+rest)
+			}
+		}
+	}
+	if len(out) > maxConfigURLs {
+		out = out[:maxConfigURLs]
 	}
 	return out
 }

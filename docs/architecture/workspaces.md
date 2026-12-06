@@ -424,7 +424,7 @@ What else changed for the user, each with its test:
   `gitexec.Locate` finds it first and the archive keeps the folder as its root.
 - **git's reason is still what the row shows**: the last line of its standard error, with
   the credentials of any URL in it masked. A sync names its remote (`fetch origin`), so the
-  executor reads the URLs of `remote.<name>.url`, `pushurl` and `url.<base>.insteadOf` out of the
+  executor reads the URLs of the remotes the Spec names (`remote.<name>.url`, `pushurl`) and the `url.<base>.insteadOf` rewrites that apply to them out of the
   configuration it already lists and masks their secrets wherever git echoes them (a `git://`
   remote prints `unable to look up user:pass@host`, in no shape of a URL), after stripping the
   escape sequences that would split a URL in two; a secret under three characters is not searched

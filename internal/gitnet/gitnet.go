@@ -210,18 +210,57 @@ func linesOf(text string) []string {
 	return out
 }
 
-// fallbackLine is the first line of git's error, cleaned: the `fatal: ` or `error: ` label dropped,
-// the escape sequences and the characters a terminal would act on removed, the credentials of every
-// URL masked, cut, and a final full stop dropped. The order is the point: a mask looks for a URL, and an escape sequence or a
-// control character put inside the user information splits the URL in two and hides the password
-// from it, so what is invisible goes first; and the cut comes last, so it never leaves the start of
-// a secret.
+// serverSaid marks a line that is the server's text: over ssh the banner and the standard error of
+// the command on the other side reach git's standard error with no label of their own, and a
+// hostile server can make them read as an instruction.
+const serverSaid = "the server said: "
+
+// ownLine are the unlabelled lines the ssh client itself prints (measured); every other line that
+// does not start with git's or ssh's own label is the server's.
+var ownLine = []*regexp.Regexp{
+	line(`Host key verification failed\.`),
+	line(`Connection (?:closed|reset) by ` + tok + ` port ` + port),
+	line(`kex_exchange_identification: .+`),
+	line(`Bad owner or permissions on .+`),
+}
+
+// isOwn says whether a line is one git or the ssh client wrote itself: a label of git's own
+// (`fatal:`, `error:`, `warning:`), ssh's (`ssh:`), or one of the measured unlabelled lines. A
+// `remote:` line is the server's relayed by git.
+func isOwn(l string) bool {
+	for _, label := range []string{"fatal: ", "error: ", "warning: ", "ssh: "} {
+		if strings.HasPrefix(l, label) {
+			return true
+		}
+	}
+	for _, re := range ownLine {
+		if re.MatchString(l) {
+			return true
+		}
+	}
+	return false
+}
+
+// fallbackLine is the first line git or ssh wrote, or, when there is none, the first line there is,
+// marked as the server's. It is cleaned: the label dropped, the escape sequences and the characters a
+// terminal would act on removed, the credentials of every URL masked, cut, and a final full stop
+// dropped. The order is the point: a mask looks for a URL, and an escape sequence or a control
+// character put inside the user information splits the URL in two and hides the password from it, so
+// what is invisible goes first; and the cut comes last, so it never leaves the start of a secret.
+// The text of a server is shown, never trusted: it is bounded and marked so that it reads as what
+// someone else said.
 func fallbackLine(lines []string) string {
 	if len(lines) == 0 {
 		return noMessage
 	}
-	l := firstOfGit(lines)
-	for _, label := range []string{"fatal: ", "error: "} {
+	l, own := lines[0], false
+	for _, c := range lines {
+		if isOwn(c) {
+			l, own = c, true
+			break
+		}
+	}
+	for _, label := range []string{"fatal: ", "error: ", "remote: "} {
 		if rest, ok := strings.CutPrefix(l, label); ok {
 			l = rest
 			break
@@ -232,19 +271,22 @@ func fallbackLine(lines []string) string {
 	if l == "" {
 		return noMessage
 	}
+	if !own {
+		l = serverSaid + cutBytes(l, MaxLine-len(serverSaid))
+	}
 	return l
 }
 
-// firstOfGit is the first line git itself wrote: a line git relays from the server (`remote: ...`, the
-// body of an error page, a hook's output) is the server's text, not git's, and it comes first when
-// the server says something. It is shown only when it is all there is.
-func firstOfGit(lines []string) string {
-	for _, l := range lines {
-		if !strings.HasPrefix(l, "remote:") {
-			return l
-		}
+// cutBytes cuts s to at most n bytes, on a character boundary.
+func cutBytes(s string, n int) string {
+	if len(s) <= n {
+		return s
 	}
-	return lines[0]
+	s = s[:n]
+	for !utf8.ValidString(s) {
+		s = s[:len(s)-1]
+	}
+	return s
 }
 
 // dropInvisible removes the control characters and those of the Unicode format class (zero width
