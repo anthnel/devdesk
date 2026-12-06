@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01RFg7xHUrpMkTU94Ud3gRUL",
+  "agent_id": "a9c0f48aadcd5628c",
+  "subagent_type": "project-coder",
+  "task_description": "GG-40 side-by-side diff",
+  "token_usage": {
+    "input_tokens": 346,
+    "cache_creation_tokens": 1110921,
+    "cache_read_tokens": 74580439,
+    "output_tokens": 218605,
+    "api_call_count": 170
+  },
+  "started_at": "2026-12-06T18:23:57.105578168+01:00",
+  "completed_at": "2026-12-06T18:38:00.73821698+01:00"
+}
