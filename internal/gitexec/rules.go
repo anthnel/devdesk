@@ -199,6 +199,23 @@ var rules = map[Profile]map[string]subRule{
 	},
 }
 
+// noFilterForms are the forms of the Read profile that cannot start a filter driver, so Run does
+// not read the configuration of the repository for them: the listing is used by the Read profile
+// for one thing only, to empty the clean, smudge and process programs of every filter driver the
+// configuration declares (filterOverrides), and a driver runs only when git converts the content
+// of a file of the work tree (a status, a diff of the work tree, an archive, a checkout) or reads
+// it through the attributes. These forms read references, the configuration, the objects of a
+// commit or its tree, or the list of the work trees: none of them reads the work tree. The key is
+// the subcommand as Sub spells it ("stash list", not "stash"); the Read profile only.
+//
+// The default is to list: a form that is not here, and every form added to the Read rules later,
+// keeps the listing, so a new form has to be proved before it is added here. `show` is left out on
+// purpose, as a precaution: it can be given a blob or a path, and one extra process is little to
+// pay for not having to prove it. TestTheFormsWithoutAListingCannotStartAFilter shows that each
+// form here cannot start a filter, wherever a driver is declared.
+var noFilterForms = set("rev-parse", "symbolic-ref", "for-each-ref", "show-ref", "rev-list", "log",
+	"stash list", "worktree list", "ls-tree", "merge-base", "config", "remote", "remote get-url")
+
 // allowedSubs is the list of subcommands of each profile.
 var allowedSubs = func() map[Profile]map[string]bool {
 	m := map[Profile]map[string]bool{}

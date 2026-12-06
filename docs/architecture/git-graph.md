@@ -864,13 +864,51 @@ arms a submodule's `core.fsmonitor` and shows a status of the superproject does 
 | Every profile | `core.fsmonitor=` (empty: before git 2.36 the key is a hook program and `false` is a program git would start, in the work tree, through the shell, which only happens to do nothing; an empty value disables it on every version), `core.alternateRefsCommand=` (empty), `log.showSignature=false`, `merge.verifySignatures=false`, `gc.auto=0`, `maintenance.auto=false`, `tag.gpgSign=false`, `tag.forceSignAnnotated=false`, `push.gpgSign=false`, the submodule recursion off (`submodule.recurse`, `fetch.recurseSubmodules`, `push.recurseSubmodules`, `diff.submodule=short`, `status.submoduleSummary=false`), `credential.helper=` (empty: clears the helpers of every file, the repository's URL-scoped ones too) |||
 | Signing | `commit.gpgSign=false` and `gpg.program`, `gpg.openpgp.program`, `gpg.x509.program`, `gpg.ssh.program` set to `false` (a program that fails: `%G?`, `%(signature)` and `--show-signature`-like reads say "no signature" instead of running the repository's program; `--show-signature` is refused) | same | same | **untouched** (`commit.gpgSign` and the programs are the user's) |
 | Log encoding | `i18n.logOutputEncoding=UTF-8` (a repository that sets UTF-16 would turn every record the readers parse into another shape) | untouched | untouched | untouched |
-| Filter drivers | every driver the configuration defines, in any file, has `clean`, `smudge` and `process` emptied and `required=false` (git-lfs's too: a read shows what git sees without it) | untouched | untouched | untouched |
+| Filter drivers | every driver the configuration defines, in any file, has `clean`, `smudge` and `process` emptied and `required=false` (git-lfs's too: a read shows what git sees without it), for the forms that can start one; the forms of `noFilterForms` read no listing and need none | untouched | untouched | untouched |
 | Credentials | none | none | the helpers of the **system and global** files are put back after the empty value, in order, URL-scoped ones included | none |
 | ssh | `ssh -o BatchMode=yes` | same | the user's own command (`GIT_SSH_COMMAND` of the process, else `core.sshCommand` of the global or system file) with `-o BatchMode=yes` added; the repository's is never used | same as `Read` |
 | Transport | | | `http.lowSpeedLimit=1000`, `http.lowSpeedTime=60`, the program options above | |
 
 The filter listing and the helper reinjection read `git config --list --show-scope -z`, one more
-process, for `Read` and `Network` only. A driver defined between that read and the command is not seen.
+process, for `Network` and for `Read` unless the form cannot start a filter driver (below). A driver defined between that read and the command is not seen.
+
+#### The forms that read no listing (GG-38c, D217)
+
+In `Read` the listing has one use: `filterOverrides` empties the `clean`, `smudge` and `process` programs of every filter
+driver the configuration declares and sets `required` to false. Everything else the profile sets (the monitor, the hooks, the
+signing programs, the pager, the askpass, the index refresh, the encoding) is forced without reading the configuration. A driver
+runs only when git converts the content of a file of the work tree (a status, a diff of the work tree, an archive, a checkout)
+or reads it through the attributes, so a form that reads references, the configuration, the objects of a commit or the
+list of the work trees has no use for the listing, and the process that reads it costs about 85 ms on native Windows.
+
+`noFilterForms` (`rules.go`) is that set, **closed, for the `Read` profile only, and keyed by the subcommand as `Sub` spells it**
+(`stash list`, `remote get-url`, not `stash`): `rev-parse`, `symbolic-ref`, `for-each-ref`, `show-ref`, `rev-list`, `log`,
+`stash list`, `worktree list`, `ls-tree`, `merge-base`, `config`, `remote` and `remote get-url`. `listsConfig(profile, sub)` is the
+one decision: `Network` always lists, `WriteLocal` and `Commit` never did (what they may do is gated by the audit of the
+configuration, D209 and D210, which reads it itself), and `Read` lists **unless the form is in the table**. The default is to list: a
+form that is not there (`status`, `diff`, `ls-files`, `archive`, `cat-file`, `describe`, `check-attr`, and `show`, left out on
+purpose as a precaution) and every form added to the Read rules later keep the listing until a test proves them. The table
+does not widen what a form may do: each of these forms keeps its closed option list and its own forced options (`log`
+and `stash list` still get `--no-ext-diff --no-textconv --ignore-submodules=dirty`).
+
+`Result.Processes` is the number of git processes a `Run` started for its repository (the check, the listing when it is read, the
+question about a remote's URL when a token is sent, the command; the shared probe of the version is not counted), set when the
+`Run` fails too. A `Run` of an exempt form is 2 processes and any other `Read` form 3. `TestARunOfTheReadProfileStartsThreeProcessesOneAfterAnother`
+(a form that lists), `TestAReadFormWithoutAListingStartsTwoProcesses` and `TestResultProcessesIsWhatRan` pin the counts and the order of the processes;
+`gitread.Event.Processes` carries it to the readers, and nothing assumes a constant any more (`gitread.LaunchesPerRun` is gone).
+
+**What proves a form can be in the table** is `TestTheFormsWithoutAListingCannotStartAFilter`. The work tree has `.gitattributes`
+with `* filter=x` and an index with no stat information (what the harness commits with plumbing), so a status has to convert every file,
+and the work tree differs from the index. For each of the three programs (`clean`, `smudge`, `process`) and each place a driver can be
+declared (`.git/config`, a file `include.path` names, a file an `includeIf` names, the user's global file, and the configuration of a
+submodule of the repository the form runs on) two identical repositories are built. On the first, the raw command of every form runs and the sentinel must
+stay silent (a form that starts a driver is removed from the table, not skipped: the test says so), then the raw command that does convert the work tree
+(`status`, `archive` for `smudge`) runs and the sentinel must run (the control: without it a silent sentinel proves nothing). On the second, `Run` of every form must
+leave the sentinel silent and start exactly two processes, and so must the `Run` of a form that still lists. `TestTheTableOfFormsWithoutAListingIsExactlyThis`
+holds the table equal to the declared set (a form with no row, and a row with no form, fail) and `TestAConfigurationChangedBetweenTwoRunsStartsNothing` declares a driver
+between two `Run`s of one repository: the form that does not list cannot start it, the form that lists reads it again at its own `Run`. No form was found
+that starts a driver: the table is the 13 forms of the design. The sweep of the reads (`TestNoReadStartsAProgramOfTheRepository`, the 26 vectors) is unchanged and still passes: the reads
+that convert the work tree (`status`, the diff of the work tree) keep the listing.
 
 ### What is covered, what is not
 
@@ -931,7 +969,7 @@ Not covered, and why:
   The `Git 2.32 (minimum)` job runs this package on git 2.32.7 ("Platforms"); nothing between 2.33 and 2.46
   was run.
 - **A configuration read between its listing and the command** (a filter driver defined in that
-  window is not seen), and a repository moved between the check of `Repo` and the command: the windows
+  window is not seen; a form of `noFilterForms` reads no listing and needs none, since it cannot start a driver), and a repository moved between the check of `Repo` and the command: the windows
   are written down, not closed. A way to close the first from git 2.40 is `GIT_ATTR_SOURCE`, which
   fixes where the attributes come from (a lead for the stories that read: GG-8, GX-5).
 - **`rev-parse` and `check-ref-format`.** `rev-parse` prints `--end-of-options` back unless `--verify`
@@ -1019,7 +1057,7 @@ Limits, besides those of "What is covered, what is not":
   empty the drivers (they would write pointers).
 - A **relative source path** given to `Clone` is no longer read from the working directory of DevDesk (the clone runs
   elsewhere); the callers pass forge URLs.
-- Every command costs the check of the repository and, for `Read` and `Network`, the listing of the configuration:
+- Every command costs the check of the repository and, for `Network` and the `Read` forms outside `noFilterForms`, the listing of the configuration:
   `ReadStatus` took about 20 ms instead of 7 ms on a small repository (Linux, git 2.47).
 - A fetch is bounded by five minutes, a read by thirty seconds, a clone by thirty minutes; none was.
 - Not run: git 2.32, Windows, macOS.
@@ -1566,8 +1604,8 @@ from the answer of the first. Nothing is cancelled when a sibling fails: `symbol
 
 **The bound.** At most `MaxInFlight` = 4 `gitexec.Run` are in flight at any time, for every read of the package at once (`internal/gitread/limit.go`,
 a `limiter`: a count of slots held and a queue per class, a slot taken before the command and given back after it). A `Run` starts its processes one after another (the check of the
-repository, the reading of its configuration, then the command: `LaunchesPerRun` = 3, pinned by `TestARunOfTheReadProfileStartsThreeProcessesOneAfterAnother`
-in `internal/gitexec`), so **at most 4 git processes run at once**. The slot is held for the whole `Run` and never while waiting for another read, so two
+repository, the reading of its configuration unless the form cannot start a filter driver, then the command: 3 processes, or 2 for a form of `noFilterForms`,
+as `Result.Processes` says and `TestARunOfTheReadProfileStartsThreeProcessesOneAfterAnother` and `TestAReadFormWithoutAListingStartsTwoProcesses` pin in `internal/gitexec`), so **at most 4 git processes run at once**. The slot is held for the whole `Run` and never while waiting for another read, so two
 reads can never wait for each other; the wait for a slot ends with the context of the read (`TestACancelledReadKeepsNoSlotAndNoGoroutine`), and a context that
 already ended starts nothing. `gitexec` is not changed: the bound is gitread's, in front of `gitexec.Run`.
 
@@ -1611,6 +1649,14 @@ the submodule's own filters and monitor (`TestNoReadStartsAProgramOfASubmodule`)
 worktree, a shallow clone, a locked index and an LFS repository. Mutations checked while writing: a status started
 directly instead of through `gitexec` fails the sweep and the source guard; dropping `--no-color`, `--first-parent`,
 `--renames`, `GIT_OPTIONAL_LOCKS` or the closing `--` each fails a named test.
+
+**Which reads list the configuration (GG-38c, D217).** `ReadStatus` (`status`) and `ReadDiff` (`diff` of the work tree and of the index, and
+`show` of a commit, which stays outside the table as a precaution) run with the filter drivers of the configuration emptied, so they pay for the
+listing that finds them. Every other read (`ReadState`'s `rev-parse` and `config`, `ReadHead`'s `symbolic-ref` and `rev-parse`, `ReadCommits`' `rev-parse` and `log`,
+`ReadRefs`' `for-each-ref`, `ReadStashes`' `stash list`, `ReadWorktrees`' `worktree list`) is a form of
+`noFilterForms` and starts two processes ("Executor"). The sweep above is what shows it: it runs every read with every driver
+armed, through an include and an `includeIf` as well, and the control fires the raw command first. A configuration changed between two reads of one generation is read again
+by the next read that lists and cannot be started by one that does not (`TestAConfigurationChangedBetweenTwoRunsStartsNothing`).
 
 **No index lock (GG-8 criterion 2, the twin of GG-10 criterion 4).** `GIT_OPTIONAL_LOCKS=0` stops the refresh of a
 status, but not the one of `git diff` (`diff.autoRefreshIndex`, on by default), which took `index.lock` and rewrote
@@ -1745,14 +1791,17 @@ next generation; `TestAFailureOfTheStateOrOfHeadEndsTheReadsOfTheGeneration`): t
 | `ReadStatus` | with the state's answer, unless bare | the Changes level and the header's second source of the upstream |
 | `ReadWorktrees` | with the state's answer, for a linked work tree only | the name of the main one; a git that cannot list them (before 2.36) leaves the name out and fails nothing |
 
-**What waits for what, counted** (`TestOpeningARepositoryWaitsForSixProcessesInARowAtMost`, real reads on a real repository with a delay inside each command, the
-order read from `gitread.Observe` and `gitread.Depth`, not from a clock): an opening is 11 commands (12 for a linked work tree), 33 processes. Without the bound,
-the longest chain is 2 commands, the state then the status (or the work trees), **6 processes in a row instead of 21** (the state, HEAD and the three
-`for-each-ref` used to run one after another before the level reads started). With the bound the 11 commands go through 4 slots, so the longest chain is 3 or 4
-commands (9 to 12 processes) depending on who gets a slot first (`TestOpeningARepositoryRunsNoMoreThanFourGitCommandsAtOnce`): the bound is what a machine
-where starting a process is slow pays to not start 11 at once. Each command is still three processes, two of them the executor's checks of the repository (GG-38,
-a separate story: it concerns the executor's security checks and is not done here). The first command of a DevDesk session also asks git for its version, once per
-binary (`gitexec.Version`); commands that start together before it is known each ask, so the first opening of a session may run up to 4 more processes.
+**What waits for what, counted** (`TestOpeningARepositoryWaitsForFiveProcessesInARowAtMost` and `TestAnOpeningStartsTheProcessesItIsCountedFor`, real reads on a real repository with a delay inside each command, the
+order and the processes read from `gitread.Observe`, `gitread.Depth`, `gitread.ProcessDepth` and `gitread.ProcessCount`, not from a clock and not from an assumed number): an opening is 11 commands (12 for a linked work tree)
+and **23 processes (25 for a linked one)**: every command but the status is a form of `noFilterForms` and starts 2 processes (the state's `rev-parse` and `config --get-regexp`, HEAD's `symbolic-ref`
+and `rev-parse --verify`, the commits' `rev-parse` and `log`, the three `for-each-ref`, the `stash list`, and the `worktree list`), the status keeps the listing and starts 3: 10 x 2 + 3 = 23, where the
+same opening was 33 processes (11 x 3) before the table. Without the bound,
+the longest chain is 2 commands, the state then the status (or the work trees), **5 processes in a row instead of 21** (the state, HEAD and the three
+`for-each-ref` used to run one after another before the level reads started, 3 processes each; the state is 2 and the status 3). With the bound the 11 commands go through 4 slots, so the longest chain is 3 or 4
+commands depending on who gets a slot first (`TestOpeningARepositoryRunsNoMoreThanFourGitCommandsAtOnce`): the bound is what a machine
+where starting a process is slow pays to not start 11 at once. The check of the repository (`rev-parse`) stays in every command: it is what makes the command act on the repository
+that was named (merging it into the first read is GG-38d, not done). The first command of a DevDesk session also asks git for its version, once per
+binary (`gitexec.Version`), shared by the commands that start together before it is known; it is not one of the 23.
 
 Every value a repository gives goes through `components.Printable` when a row is built (a subject is also cut at 200 cells, ending in `…`), so
 nothing a commit, a file or a reference is named reaches a cell with an escape sequence or a bidirectional control in it
@@ -1883,11 +1932,10 @@ until a `git status` in a terminal has written it; the user page says the same. 
 `go run ./internal/gitread/cmd/gitread-timing [-n RUNS] [-inflight N] <repository>` (any platform; on Windows, from a checkout, in PowerShell or cmd) prints, for the repository it is
 given and the git on the `PATH`:
 
-1. the git version, the kind of repository (`ordinary work tree`, `bare repository`, `linked work tree`), the bound in force (`gitread.MaxInFlight`, or the value of `-inflight`) and `gitread.LaunchesPerRun`;
-2. each read alone (state, head, commits, refs, stashes, status, and worktrees for a linked one): the commands it started, the processes they are
-   (`LaunchesPerRun` a command), and the median and largest duration over `-n` runs (3 by default);
+1. the git version, the kind of repository (`ordinary work tree`, `bare repository`, `linked work tree`), and the bound in force (`gitread.MaxInFlight`, or the value of `-inflight`);
+2. each read alone (state, head, commits, refs, stashes, status, and worktrees for a linked one): the commands it started, the processes they started (as the executor counted them, `Result.Processes`), and the median and largest duration over `-n` runs (3 by default);
 3. the opening as the view starts it (the state, HEAD, commits, refs and stashes together, the status and the work trees from the answer about the state): the commands and processes,
-   the longest chain of them (`Depth`, in commands and processes), the most that ran at once, and when each read answered, from the start of the opening, ending with the whole.
+   the longest chain of them (`Depth` in commands, `ProcessDepth` in processes), the most that ran at once, and when each read answered, from the start of the opening, ending with the whole.
 
 `-inflight N` (1 to 16; 0 or absent is the bound of DevDesk, `gitread.MaxInFlight` = 4) measures with N commands allowed at once, through `gitread.SetLimitForMeasurement`, to compare bounds such as 4, 6 and 8 on a machine
 where starting a process is slow (run the tool once for each and compare the `all` line): it changes the bound of that run only and puts it back, and DevDesk has no such setting.
@@ -1897,7 +1945,7 @@ printed, not even in an error), no branch, no subject, no hash, no value (`TestT
 `internal/gitread`, so it starts git through the executor's `Read` profile, runs no program of the repository and writes nothing, the index included. The first run of a
 repository that git has not scanned for a while is the cold one: measure it alone with `-n 1`, then with the default; a repository just cloned is the case the footer's
 `git status` advice is for, so measuring it before and after a `git status` in a terminal is the comparison that shows what the advice is worth. The processes are
-counted as `LaunchesPerRun` a command, not observed one by one (the executor starts them, and the tool cannot see them without changing the executor). **No measure of the opening on native
+those the executor counted (`Result.Processes`, carried by `gitread.Event`): 23 for an opening of an ordinary work tree. **No measure of the opening on native
 Windows has been taken yet**; it belongs in `docs/measurements/` when the user has run this tool there. On a Linux machine (a work tree of this repository, git 2.47) the opening takes about 26 ms
 for 12 commands, to compare with the 63 ms the same reads add up to one after another; those are the figures of a fast machine with a warm cache, and they are not a measure of the problem.
 

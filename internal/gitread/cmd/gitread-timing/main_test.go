@@ -42,9 +42,10 @@ func TestTheReportHoldsDurationsAndCountsAndNothingOfTheRepository(t *testing.T)
 			t.Errorf("the report holds %q of the repository:\n%s", leak, out)
 		}
 	}
-	// 11 commands: 2 + 2 + 2 + 3 + 1 + 1, and 33 processes
-	if !strings.Contains(out, "commands 11, processes 33") {
-		t.Errorf("the opening is not counted as 11 commands and 33 processes:\n%s", out)
+	// 11 commands: 2 + 2 + 2 + 3 + 1 + 1, and 23 processes: two for each, three for the status, the
+	// one command that reads the configuration
+	if !strings.Contains(out, "commands 11, processes 23") {
+		t.Errorf("the opening is not counted as 11 commands and 23 processes:\n%s", out)
 	}
 }
 

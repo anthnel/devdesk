@@ -33,10 +33,20 @@ func parseConfigList(out string) ([]configEntry, error) {
 	return entries, nil
 }
 
-// needsListing says whether the profile reads the configuration of the repository to
-// know what to switch off: Read for the filter drivers, Network for the credential
-// helpers and the ssh command of the user's own files.
-func needsListing(p Profile) bool { return p == Read || p == Network }
+// listsConfig says whether a command reads the configuration of the repository to know what to
+// switch off: a Read command for the filter drivers (unless it is one of the forms that cannot
+// start one, noFilterForms), a Network command for the credential helpers and the ssh command of
+// the user's own files. WriteLocal and Commit read none: what they may do is gated by the audit of
+// the configuration, which reads it itself.
+func listsConfig(p Profile, sub string) bool {
+	switch p {
+	case Read:
+		return !noFilterForms[sub]
+	case Network:
+		return true
+	}
+	return false
+}
 
 // trusted reports whether a scope is the user's own configuration: the system and the
 // global files. The repository's (local, worktree) and anything else are not.

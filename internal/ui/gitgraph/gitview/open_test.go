@@ -361,11 +361,10 @@ func TestARepositoryThatCannotBeReadIsNotRescuedByTheOtherAnswers(t *testing.T) 
 }
 
 // The real reads, on a real repository, with a delay inside each git command: what ran one
-// after another, and how many ran at once. The depth is counted from the order the commands
-// started and ended in (gitread.Depth), never from a clock, in commands, and a command is
-// gitread.LaunchesPerRun processes (the check of the repository, the reading of its
-// configuration, then the command).
-func TestOpeningARepositoryWaitsForSixProcessesInARowAtMost(t *testing.T) {
+// after another, and how many processes that was. The depth is counted from the order the commands
+// started and ended in (gitread.Depth, in commands, and gitread.ProcessDepth, in the processes the
+// executor says each started: gitexec.Result.Processes), never from a clock.
+func TestOpeningARepositoryWaitsForFiveProcessesInARowAtMost(t *testing.T) {
 	repos := map[string]func(t testing.TB) *gitrepo.Repo{
 		"ordinary": gitrepo.New,
 		"linked":   gitrepo.Worktree,
@@ -378,13 +377,57 @@ func TestOpeningARepositoryWaitsForSixProcessesInARowAtMost(t *testing.T) {
 			events := openAndObserve(t, r.Root)
 			restore()
 
-			chain := gitread.Depth(events)
-			t.Logf("%d commands, %d in a row: %d processes in a row", countStarts(events), chain, gitread.Processes(chain))
-			if got := chain * gitread.LaunchesPerRun; got > 6 {
-				t.Errorf("%d commands in a row = %d processes in a row, want 6 at most (the state, then the status)", chain, got)
+			chain, inARow := gitread.Depth(events), gitread.ProcessDepth(events)
+			t.Logf("%d commands, %d in a row: %d processes in a row", countStarts(events), chain, inARow)
+			// the state (2 processes: the check of the repository and the command), then the status
+			// (3: the check, the reading of the configuration the filter drivers need, the command)
+			if inARow > 5 {
+				t.Errorf("%d commands in a row = %d processes in a row, want 5 at most (the state, then the status)", chain, inARow)
 			}
 			if chain < 2 {
 				t.Errorf("depth %d: the status and the work trees start from the state, which must be seen", chain)
+			}
+		})
+	}
+}
+
+// The processes of an opening are COUNTED, one command at a time, from what the executor reports:
+// every command of the opening but the status is a form that cannot start a filter driver and
+// reads no configuration (two processes), and the status keeps the listing (three). An opening is
+// 11 commands and 23 processes (12 and 25 for a linked work tree, whose list of work trees is one
+// more of the two-process kind): before the table of those forms it was 33.
+func TestAnOpeningStartsTheProcessesItIsCountedFor(t *testing.T) {
+	for name, tc := range map[string]struct {
+		build               func(t testing.TB) *gitrepo.Repo
+		commands, processes int
+	}{
+		"ordinary": {gitrepo.New, 11, 23},
+		"linked":   {gitrepo.Worktree, 12, 25},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := tc.build(t)
+			events := openAndObserve(t, r.Root)
+			if got := countStarts(events); got != tc.commands {
+				t.Errorf("%d commands, want %d", got, tc.commands)
+			}
+			if got := gitread.ProcessCount(events); got != tc.processes {
+				t.Errorf("%d processes, want %d", got, tc.processes)
+			}
+			// which of them paid for the listing: the status alone
+			perSub := map[string]int{}
+			for _, e := range events {
+				if e.Done {
+					perSub[e.Sub] = max(perSub[e.Sub], e.Processes)
+				}
+			}
+			for sub, n := range perSub {
+				want := 2
+				if sub == "status" {
+					want = 3
+				}
+				if n != want {
+					t.Errorf("a %q command started %d processes, want %d", sub, n, want)
+				}
 			}
 		})
 	}

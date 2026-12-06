@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/anthnel/devdesk/internal/gitexec/rootguard"
@@ -34,12 +35,29 @@ import (
 // is an *ExitError, with the Result.
 func Run(ctx context.Context, s Spec) (Result, error) {
 	started := time.Now()
-	res, err := run(ctx, s)
+	var launched launches
+	res, err := run(ctx, s, &launched)
 	res.Elapsed = time.Since(started)
+	res.Processes = int(launched.n.Load())
 	return res, err
 }
 
-func run(ctx context.Context, s Spec) (Result, error) {
+// launches counts the git processes one Run starts for its repository: the check of the
+// repository, the reading of its configuration when the form needs it, the question about a
+// remote's URL when a token is sent, and the command. The probe of the version of git is not
+// one of them: it is shared by every Run and kept (version.go).
+type launches struct{ n atomic.Int64 }
+
+type launchesKey struct{}
+
+// countLaunch records one process started under ctx, when ctx carries a counter.
+func countLaunch(ctx context.Context) {
+	if l, ok := ctx.Value(launchesKey{}).(*launches); ok {
+		l.n.Add(1)
+	}
+}
+
+func run(ctx context.Context, s Spec, launched *launches) (Result, error) {
 	if err := s.validate(); err != nil {
 		return Result{}, err
 	}
@@ -74,6 +92,8 @@ func run(ctx context.Context, s Spec) (Result, error) {
 		return Result{}, err
 	}
 
+	// from here the processes are counted: the probe of the version above is not one of them
+	ctx = context.WithValue(ctx, launchesKey{}, launched)
 	hooks, err := emptyHooksDir()
 	if err != nil {
 		return Result{}, err
@@ -86,8 +106,9 @@ func run(ctx context.Context, s Spec) (Result, error) {
 	if err := verifyRepo(ctx, s.Repo, bootstrap); err != nil {
 		return Result{}, deadline(ctx, err)
 	}
+	sub, _ := cleanSub(s.Sub)
 	var entries []configEntry
-	if needsListing(s.Profile) {
+	if listsConfig(s.Profile, sub) {
 		if entries, err = readConfig(ctx, s.Repo, bootstrap); err != nil {
 			return Result{}, deadline(ctx, err)
 		}
@@ -113,7 +134,6 @@ func run(ctx context.Context, s Spec) (Result, error) {
 
 	stdout, stderr, code, err := execute(ctx, s.Repo, env, s.Stdin, maxOut, buildArgv(s)...)
 	res := Result{Stdout: stdout, Stderr: maskStderr(stderr, s.Revs), ExitCode: code, TokenWithheld: withheld}
-	sub, _ := cleanSub(s.Sub)
 	return finish(ctx, sub, res, err)
 }
 
@@ -180,6 +200,7 @@ var errPipesHeld = errors.New("gitexec: a descendant of the command kept its out
 func execute(ctx context.Context, dir string, env []string, stdin io.Reader, maxOut int64, args ...string) (stdout, stderr string, code int, err error) {
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	countLaunch(runCtx)
 	return executeCmd(runCtx, cancel, gitCommand(runCtx, args...), dir, env, stdin, maxOut)
 }
 
