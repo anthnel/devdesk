@@ -128,8 +128,8 @@ type probeFlight struct {
 	done chan struct{} // closed once have and err are set
 	have gitversion.Version
 	err  error
-	// waiters is the number of callers on this flight, the one that started it included, read
-	// under versions' lock.
+	// waiters is the number of callers on this flight, the one that started it included, under
+	// versions' lock. Only the tests read it, to know every caller has joined.
 	waiters int
 }
 
@@ -200,17 +200,27 @@ func probeVersion(ctx context.Context) (gitversion.Version, error) {
 	}
 }
 
-// runProbe starts the process of a flight, keeps a version that was read and ends the flight.
+// probeRead is readVersion, a seam of the tests (a test makes the probe panic or hold it).
+var probeRead = readVersion
+
+// runProbe starts the process of a flight, keeps a version that was read and ends the flight. The
+// flight always ends, even when the probe panics: the waiters are answered with the refusal of an
+// unreadable version, as for any probe that fails, and the binary survives.
 func runProbe(key string, f *probeFlight, runCtx context.Context, cancel context.CancelFunc, cmd *exec.Cmd, env []string) {
 	defer cancel()
-	f.have, f.err = readVersion(runCtx, cancel, cmd, env)
-	versions.Lock()
-	if f.err == nil {
-		versions.m[key] = f.have
-	}
-	delete(versions.flying, key)
-	versions.Unlock()
-	close(f.done)
+	defer func() {
+		if recover() != nil {
+			f.have, f.err = gitversion.Version{}, ErrGitVersionUnreadable
+		}
+		versions.Lock()
+		if f.err == nil {
+			versions.m[key] = f.have
+		}
+		delete(versions.flying, key)
+		versions.Unlock()
+		close(f.done)
+	}()
+	f.have, f.err = probeRead(runCtx, cancel, cmd, env)
 }
 
 // readVersion runs `git --version` and parses what it said.

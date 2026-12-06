@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/anthnel/devdesk/internal/gitversion"
 )
 
 // The probe of the version of git is shared: callers that ask while the answer is not known
@@ -262,13 +264,47 @@ func TestTheSharedProbeIsBoundedByItsOwnTimeout(t *testing.T) {
 	calls := recordGit(t, func(ctx context.Context, _ ...string) *exec.Cmd {
 		return exec.CommandContext(ctx, os.Args[0], "-test.run=^TestGitexecHelper$") //nolint:gosec // the test binary itself
 	})
+	start := time.Now()
 	collect := askTogether(3, func(int) context.Context { return t.Context() })
+	awaitWaiters(t, 3) // all three are on the one probe before it can fail
 	for i, a := range collect() {
 		if !errors.Is(a.err, ErrGitVersionUnreadable) || errors.Is(a.err, context.DeadlineExceeded) {
 			t.Errorf("caller %d: %v, want ErrGitVersionUnreadable", i, a.err)
 		}
 	}
-	if got := calls.versionCalls(); got > 3 || got < 1 {
-		t.Errorf("%d probes", got)
+	if got := calls.versionCalls(); got != 1 {
+		t.Errorf("%d probes for three callers, want 1", got)
+	}
+	if took := time.Since(start); took > 25*time.Second {
+		t.Errorf("the probe took %v: its timeout did not bound it", took)
+	}
+}
+
+// A probe that panics ends its flight: the waiters get the refusal of an unreadable version, the
+// binary survives, nothing is cached and the next caller asks again.
+func TestAProbeThatPanicsEndsItsFlightAndRefuses(t *testing.T) {
+	calls := recordGit(t, saying(t, "git version 2.39.5\n"))
+	hold := make(chan struct{})
+	old := probeRead
+	probeRead = func(context.Context, context.CancelFunc, *exec.Cmd, []string) (gitversion.Version, error) {
+		<-hold
+		panic("the probe failed in a way nobody planned")
+	}
+	t.Cleanup(func() { probeRead = old })
+	collect := askTogether(3, func(int) context.Context { return t.Context() })
+	awaitWaiters(t, 3)
+	close(hold)
+	for i, a := range collect() {
+		if !errors.Is(a.err, ErrGitVersionUnreadable) {
+			t.Errorf("caller %d: %v, want ErrGitVersionUnreadable", i, a.err)
+		}
+	}
+	settleProbes(t)
+	probeRead = old
+	if have, err := Version(t.Context()); err != nil || have != v(2, 39, 5) {
+		t.Errorf("Version after the panic = %v, %v", have, err)
+	}
+	if n := calls.versionCalls(); n != 1 {
+		t.Errorf("%d processes started, want the one of the second round", n)
 	}
 }
