@@ -52,5 +52,9 @@
   "lane_5": "#5ce0e0",
   "lane_6": "#e0d55c",
   "lane_7": "#e77e90",
-  "lane_8": "#ae8be9"
+  "lane_8": "#ae8be9",
+  "diff_added": "#354839",
+  "diff_deleted": "#473434",
+  "diff_added_changed": "#365a3c",
+  "diff_deleted_changed": "#673d3d"
 }
