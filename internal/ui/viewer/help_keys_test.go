@@ -60,6 +60,9 @@ func viewerHelpCheck() testutil.HelpCheck {
 			viewerState("inspect", func(t *testing.T) Model {
 				return open(t, maskableSource{fakeSource: fakeSource{name: "inspect · web", content: maskFixture}})
 			}),
+			// A diff, in one column and in two: d is cited by the help and must act in both.
+			viewerState("diff, one column", func(t *testing.T) Model { return diffModel(t, sideBySide, 100) }),
+			viewerState("diff, two columns", func(t *testing.T) Model { return diffModel(t, sideBySide, 150) }),
 			viewerState("file", func(t *testing.T) Model {
 				return open(t, pathedSource{fakeSource{name: "Dockerfile", kind: "dockerfile", content: "FROM alpine\n"}})
 			}),

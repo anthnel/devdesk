@@ -12,9 +12,9 @@ import (
 // is 13 to 15 git processes (the executor checks the repository before each of
 // the six commands, and lists its configuration for the status and the describe
 // only). Going into a directory and back up used to read the parent again in
-// full, and on Windows, where a git process is estimated at about 85 ms, that is
-// more than a second per repository while the table still showed the rows of
-// the directory just left.
+// full, and on Windows, where a git process was measured at about 81 ms (66 to 92
+// depending on the command), that is more than a second per repository while
+// the table still showed the rows of the directory just left.
 //
 // So a directory read once is shown again from memory when the user comes
 // back, in the same Update, with no Cmd. The rows are as fresh as the last
