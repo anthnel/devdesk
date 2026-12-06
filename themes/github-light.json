@@ -44,5 +44,13 @@
   "token_input": "#0c6edf",
   "token_output": "#8152e0",
   "token_cache_write": "#8a5f2e",
-  "token_cache_read": "#6888bb"
+  "token_cache_read": "#6888bb",
+  "lane_1": "#2167ca",
+  "lane_2": "#199a44",
+  "lane_3": "#ca6721",
+  "lane_4": "#ca21bc",
+  "lane_5": "#189595",
+  "lane_6": "#918718",
+  "lane_7": "#ca213d",
+  "lane_8": "#5f21ca"
 }

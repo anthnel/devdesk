@@ -183,6 +183,11 @@ var (
 	ColorTokenCacheWrite color.Color
 	ColorTokenCacheRead  color.Color
 
+	// Lane colours of the commit graph, one per lane identity modulo
+	// LaneColorCount (lanes.go). Overridable from a theme file (lane_1 to
+	// lane_8); a theme without the keys falls back to the semantic palette.
+	ColorLanes [LaneColorCount]color.Color
+
 	// Severity colors (background + foreground pairs)
 	//
 	// A badge's text is ColorBackground on every level (D181), so the badge

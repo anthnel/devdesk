@@ -254,6 +254,14 @@ nothing. `CycleSort` and `SetSort` skip a hidden column, and hiding the sorted c
 the sort back to none. The caller resizes afterwards; `resizeFindings` does it in the same
 call as the hide. Tested in `hidden_test.go`.
 
+**`SetColumnWidth(i, width)` gives a `SizingFixed` column the width its data needs (GG-17b).** A fixed
+column states its width in `MinWidth` when the code is written; the lanes of a commit graph are as wide
+as the widest row the view drew, which only the view knows. The method changes that one number and lays the
+table out again at the width it has, so the rows still span the viewport (Rule 116) and the solver treats
+the column as fixed: it is never shrunk, and the first column is never dropped. A content column, an index
+out of range and a width under one change nothing, and the caller's `Config.Columns` is copied before the
+write. Tested in `column_width_test.go`.
+
 **`KeepSuffix` keeps a fixed suffix whole when a cell is cut (DEVDESK-579,
 NX-12).** `func(T) string` returns the suffix the row's cell ends with (`""` or a
 nil func for none). When the cell is wider than the column and really ends with
@@ -397,7 +405,9 @@ them in one column is rejected (`TestNoColumnDeclaresSpansWithCutOrTailStyle`).
 On a row a view has coloured whole (error, busy, severity) the spans are
 dropped; on the plain normal selection every span repaints
 `ColorTableLineSelected` and bold itself. A span `Style` must not carry Width,
-Padding or Margin. First user: the token breakdown bars (DEVDESK-98).
+Padding or Margin. First user: the token breakdown bars (DEVDESK-98); the lanes of the git graph are
+the second (GG-17b): their glyphs are one rune and one cell in both sets, and the shape of the strokes carries the
+structure so the colour is never the only carrier.
 
 Three things it guarantees that hand-wired tables did not:
 
@@ -1310,6 +1320,18 @@ a label. The cost is stated: the border is under 3:1 against the selected row on
 the rail is faint (the number beside the gauge carries the value). Four token colours moved away from the border
 (`TestTokenColorsAreNotSeverityOrGaugeColours`, `token_cache_read` on latte, github-light and solarized-light,
 `token_input` on nord); figures in `docs/measurements/2026-11-24-theme-text-contrast-3.md`.
+
+**Lane colours of the commit graph (GG-17b).** `theme.ColorLanes` holds eight colours, `theme.LaneColor(lane)` is the
+colour of a lane identity (`(lane-1) mod 8`, lane 0 is `ColorDim`) and `theme.LaneStyle` its foreground-only style.
+A theme file declares them as `lane_1` to `lane_8`; a theme without the keys falls back to `ColorSecondary`,
+`ColorOK`, `ColorPrimary`, `ColorHighlight`, `ColorWarn`, `ColorError`, `ColorText` and `ColorDim` in that order, and
+every shipped theme declares all eight (`TestEveryShippedThemeDeclaresItsEightLaneColours`). The eight are eight hues
+(blue, green, orange, magenta, cyan, yellow, red, violet) each taken at the lightness that reaches 3.4:1 on the background
+**and** on `ColorTableLineSelected` (the cursor row repaints the lanes on it, bold), found by the smallest step from a
+common starting lightness, so the contrast is the non-text 3:1 of WCAG 1.4.11 with a margin
+(`TestLaneColorsReachNonTextContrastOnTheBackgroundAndTheSelectedRow`, 13 themes) and any two are at least CIE76 delta E 20
+apart (`TestLaneColorsAreToldApartOnEveryTheme`; the shipped values are 27 or more apart). Past eight lanes a colour is
+reused, which the graph tolerates because colour is never what identifies a lane: the strokes do.
 
 ## Breadcrumb trails that fit — `theme.RenderTrail` (DEVDESK-769)
 
