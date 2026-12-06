@@ -126,6 +126,10 @@ type GitOpResultMsg struct {
 
 	Snapshot Snapshot
 
+	// Notices are reasons of the registry the footer says with the sentence of a write that was made:
+	// the action may have downloaded LFS files, the submodules were left alone (files.go).
+	Notices []gitgraph.Refusal
+
 	// cause is the error behind a failure, for the log.
 	cause error
 }
@@ -410,7 +414,7 @@ func (m *Model) postResult(msg GitOpResultMsg, stopping bool) tea.Cmd {
 		if stopping {
 			return m.footer.Info(DetailDoneBeforeCancel)
 		}
-		return m.footer.Info(resultText(msg.Detail, "Done"))
+		return m.footer.Info(withNotices(resultText(msg.Detail, "Done"), msg.Notices))
 	case OutcomeCancelled:
 		return m.footer.Info(resultText(msg.Detail, DetailCancelled))
 	case OutcomeRefused:
@@ -429,6 +433,20 @@ func (m *Model) postResult(msg GitOpResultMsg, stopping bool) tea.Cmd {
 		return r.Post(&m.footer)
 	}
 	return m.footer.Error(resultText(msg.Detail, detailGitFailed))
+}
+
+// withNotices puts the notice of a write that was made in front of its sentence: the footer is cut
+// at the width of the terminal from its end, and the fact comes first so that what is cut is the
+// result. Only one is said, the first (the notices come in priority order: what touches the network
+// before what was left alone), each checked against the registry (a notice that is not the registry's
+// own is left out). They are Info reasons, so the footer level stays Info.
+func withNotices(text string, notices []gitgraph.Refusal) string {
+	for _, n := range notices {
+		if r, ok := n.Checked(); ok && r.Level == components.LevelInfo {
+			return r.Text + " — " + text
+		}
+	}
+	return text
 }
 
 func resultText(detail, fallback string) string {

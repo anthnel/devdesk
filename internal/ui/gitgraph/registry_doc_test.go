@@ -27,13 +27,17 @@ func TestTheDocumentListsEveryReasonOfTheRegistry(t *testing.T) {
 	if end := strings.Index(section[4:], "\n### "); end >= 0 {
 		section = section[:end+4]
 	}
-	rowPattern := regexp.MustCompile("(?m)^\\| `([a-z-]+)` \\| (Warn|Error|Info) \\| (.+) \\|$")
+	// a row names one code, or several that share a level and a cell: "`a`, `b`"
+	rowPattern := regexp.MustCompile("(?m)^\\| ((?:`[a-z-]+`(?:, )?)+) \\| (Warn|Error|Info) \\| (.+) \\|$")
+	codePattern := regexp.MustCompile("`([a-z-]+)`")
 	rows := map[Code][2]string{}
 	for _, m := range rowPattern.FindAllStringSubmatch(section, -1) {
-		if _, dup := rows[Code(m[1])]; dup {
-			t.Errorf("the document lists %q twice", m[1])
+		for _, c := range codePattern.FindAllStringSubmatch(m[1], -1) {
+			if _, dup := rows[Code(c[1])]; dup {
+				t.Errorf("the document lists %q twice", c[1])
+			}
+			rows[Code(c[1])] = [2]string{m[2], m[3]}
 		}
-		rows[Code(m[1])] = [2]string{m[2], m[3]}
 	}
 	levels := map[string]components.Level{"Warn": components.LevelWarning, "Error": components.LevelError, "Info": components.LevelInfo}
 	for _, e := range Entries() {
