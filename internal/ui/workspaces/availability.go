@@ -3,6 +3,7 @@ package workspaces
 import (
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/anthnel/devdesk/internal/jobs"
 	"github.com/anthnel/devdesk/internal/scan"
 	sharedcomponents "github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/gitgraph"
@@ -150,7 +151,32 @@ func (m Model) actions() actionSet {
 		}
 	}
 
+	// A write of the git view holds the repository: F fetches and rewrites the same work tree, so it
+	// waits for the write to end, and says why (Rule 130, GG-11). The registry is the only lock.
+	if a.Sync.Enabled() && m.gitWriteHolds(entry) {
+		a.Sync = unavailable(gitgraph.ReasonOperationRunning.Text)
+	}
+
 	return a
+}
+
+// gitWriteHolds reports whether a write of the git view holds every repository F would act on for
+// this row: the repository itself, or all of those nested under a directory (one that is free is
+// still synced, and the others are skipped as a busy one is).
+func (m Model) gitWriteHolds(entry Entry) bool {
+	targets := entry.SubRepoPaths
+	if entry.IsGitRepo {
+		targets = []string{entry.Path}
+	}
+	if len(targets) == 0 {
+		return false
+	}
+	for _, path := range targets {
+		if !m.workingKind(jobs.KindGitWrite, path) {
+			return false
+		}
+	}
+	return true
 }
 
 // guard refuses a key the header shows greyed out, and says why.

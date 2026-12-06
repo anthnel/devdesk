@@ -28,6 +28,9 @@ var expectedLevel = map[Code]components.Level{
 	CodeAuditRefused:          components.LevelWarning,
 	CodeAuditUnread:           components.LevelError,
 	CodeOperationRunning:      components.LevelWarning,
+	CodeRepositoryChanged:     components.LevelWarning,
+	CodeLockHeld:              components.LevelError,
+	CodeCheckFailed:           components.LevelError,
 	CodeWritesNeedLinux:       components.LevelWarning,
 	CodeHeadDetached:          components.LevelWarning,
 	CodeNoUpstream:            components.LevelWarning,
@@ -137,7 +140,10 @@ func TestTheSentencesTheStoriesFix(t *testing.T) {
 		{GitTooOld(gitversion.Version{Major: 2, Minor: 30, Patch: 2}).Text, "Git 2.30.2 is too old: DevDesk needs 2.32 or later"},
 		{ReasonNotARepository.Text, "Not a git repository"},
 		{ReasonFolderGone.Text, "Folder no longer exists"},
-		{ReasonOperationRunning.Text, "An operation is already running"},
+		{ReasonOperationRunning.Text, "An operation is already running on this repository"},
+		{ReasonRepositoryChanged.Text, "Repository changed since it was displayed — refreshed, try again"},
+		{LockHeld("index.lock").Text, "Another git process is running in this repository (index.lock)"},
+		{LockHeld("refs/heads/x.lock").Text, "Another git process is running in this repository (refs/heads/x.lock)"},
 	}
 	for _, tc := range tests {
 		if tc.got != tc.want {
@@ -213,6 +219,35 @@ func TestAResourceIsDrawableAndBounded(t *testing.T) {
 		if n := len([]rune(r.Text)); n > 300 {
 			t.Errorf("%s: %d runes in a footer line", r.Code, n)
 		}
+	}
+}
+
+// A lock is named by where it is, and the name is a reference the repository chose: drawable and
+// bounded like every other name, and "a lock file" when git did not say where.
+func TestALockIsNamedByItsPlaceAndTheNameIsDrawable(t *testing.T) {
+	hostile := "refs/heads/evil\x1b[31m\x1b]0;title\x07\u202e\n" + strings.Repeat("x", 500) + ".lock"
+	r := LockHeld(hostile)
+	if r.Code != CodeLockHeld || r.Level != components.LevelError {
+		t.Errorf("refusal = %+v", r)
+	}
+	for _, c := range r.Text {
+		if c < 0x20 || c == 0x7f || c == 0x202e {
+			t.Errorf("control or bidi character %U in %q", c, r.Text)
+		}
+	}
+	if strings.Contains(r.Text, "\x1b") || len([]rune(r.Text)) > 200 {
+		t.Errorf("an escape sequence or an unbounded name in %q", r.Text)
+	}
+	if got := LockHeld("").Text; got != "Another git process is running in this repository (a lock file)" {
+		t.Errorf("no place known: %q", got)
+	}
+	// it survives the trip through a message and a text that is not its sentence does not
+	if c, ok := LockHeld("index.lock").Checked(); !ok || c.Text != "Another git process is running in this repository (index.lock)" {
+		t.Errorf("Checked = %+v, %v", c, ok)
+	}
+	forged := Refusal{Code: CodeLockHeld, Level: components.LevelError, Text: "Delete everything (index.lock)"}
+	if _, ok := forged.Checked(); ok {
+		t.Error("a text that is not the sentence of the entry was taken for it")
 	}
 }
 

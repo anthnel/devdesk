@@ -39,6 +39,16 @@ type StartMsg struct {
 	// is started in Update, so the function exists before the run is admitted.
 	Cancel context.CancelFunc
 
+	// Busy is what the router runs, in place of the work, when it refuses to admit the run because
+	// a run already holds one of its targets: nothing is registered and nothing starts, and Busy
+	// says so to the view that asked. It is set by a run of a kind that is Exclusive (a git write),
+	// which takes its targets alone: the router refuses it when ANY unfinished run, of any kind and
+	// in any context, holds one of them. The view checked its own copy of the registry before it
+	// asked; this is the check against the registry itself, in the Update that would admit the run.
+	// Nil is the ordinary run. An ordinary run is refused too, with no Busy to run, when an
+	// exclusive run holds one of its targets (the router's footer, or the MCP call's answer).
+	Busy tea.Cmd
+
 	// Invocation names the MCP call that asked for this run, and is empty when
 	// a person pressed a key (§3.61).
 	//
@@ -168,6 +178,27 @@ type ForgetTargetMsg struct{ Target string }
 // ForgetTarget builds the message.
 func ForgetTarget(target string) tea.Cmd {
 	return func() tea.Msg { return ForgetTargetMsg{Target: target} }
+}
+
+// StartExclusive is StartInContext for a run that takes its targets alone (StartMsg.Busy): busy is
+// the Cmd the router runs, in place of the work, when a run already holds one of them.
+func StartExclusive(run Run, work func(contextName string) tea.Cmd, busy tea.Cmd) tea.Cmd {
+	return func() tea.Msg { return StartMsg{Run: run, Work: work, Busy: busy} }
+}
+
+// CancelTargetMsg asks the router to mark the unfinished run of a kind on a target as asked to
+// stop: its state reads stopping and then cancelled, and `:jobs` greys its own key. It names no
+// identifier, as the view that owns the work holds none (D1), and it ends no work: the view ends
+// its own commands and the result settles the run. A run that is not there, or settled, is a
+// no-op.
+type CancelTargetMsg struct {
+	Kind   Kind
+	Target string
+}
+
+// CancelTarget builds the message.
+func CancelTarget(kind Kind, target string) tea.Cmd {
+	return func() tea.Msg { return CancelTargetMsg{Kind: kind, Target: target} }
 }
 
 // StartInContext builds the message for work that writes into a context-scoped

@@ -1,6 +1,8 @@
 package app
 
 import (
+	"errors"
+
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/anthnel/devdesk/internal/command"
@@ -8,6 +10,7 @@ import (
 	"github.com/anthnel/devdesk/internal/netproxy"
 	"github.com/anthnel/devdesk/internal/scan"
 	"github.com/anthnel/devdesk/internal/ui/components"
+	"github.com/anthnel/devdesk/internal/ui/gitgraph"
 )
 
 // containerForward is the proxy environment of this process. A variable so a
@@ -40,6 +43,18 @@ func (a *App) changedMsg() jobs.ChangedMsg {
 func (a *App) handleStartJobs(msg jobs.StartMsg) (tea.Model, tea.Cmd) {
 	run := msg.Run
 	run.Context = a.currentContext
+	// A run that takes its targets alone (a git write, GG-11) is admitted against the registry
+	// itself: the view that asked read a copy, and `ws` or another view may have started a run on
+	// the repository since. Nothing is registered, no work starts, and the view is told. The other
+	// way round, any run whose target an exclusive run holds is refused (a sync of `ws` started
+	// from a key or by an MCP call, a scan of `:sec`): the repository is one resource of the disk,
+	// whatever the context and the view that asks. The registry is read against every context.
+	if run.Kind.Exclusive() && a.holdsTarget(run, false) {
+		return a, msg.Busy
+	}
+	if !run.Kind.Exclusive() && a.holdsTarget(run, true) {
+		return a.refuseHeldRun(msg)
+	}
 	id := a.jobs.Start(run)
 	if msg.Cancel != nil {
 		a.jobs.AttachRun(id, msg.Cancel)
@@ -58,6 +73,36 @@ func (a *App) handleStartJobs(msg jobs.StartMsg) (tea.Model, tea.Cmd) {
 		cmds = append(cmds, warn)
 	}
 	return a, tea.Batch(cmds...)
+}
+
+// holdsTarget reports whether an unfinished run holds one of the targets of run, in any context. With
+// exclusiveOnly, only a run of a kind that takes its targets alone (jobs.Kind.Exclusive) counts.
+func (a *App) holdsTarget(run jobs.Run, exclusiveOnly bool) bool {
+	snapshot := a.jobs.Snapshot()
+	for _, item := range run.Items {
+		for _, held := range jobs.HeldOn(snapshot, item.Target) {
+			if !exclusiveOnly || held.Kind.Exclusive() {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// refuseHeldRun answers a run that was asked for on a target an exclusive run holds: nothing is
+// registered or started, an MCP call is answered with the refusal, and a key press says it in the
+// footer. A run that came with the function that stops its own pipeline (a clone) has it called, so
+// nothing is left running with no run to show it.
+func (a *App) refuseHeldRun(msg jobs.StartMsg) (tea.Model, tea.Cmd) {
+	if msg.Cancel != nil {
+		msg.Cancel()
+	}
+	reason := gitgraph.ReasonOperationRunning.Text
+	if msg.Invocation != "" {
+		a.settleInvocation(msg.Invocation, 0, errors.New(reason))
+		return a, nil
+	}
+	return a, components.PostFooter(components.LevelWarning, reason)
 }
 
 // containerProxyWarning is the footer Warning for a run about to start a scanner
@@ -181,6 +226,16 @@ func (a *App) handleCancelOpen(msg jobs.CancelOpenMsg) (tea.Model, tea.Cmd) {
 // tell the user that the next broadcast will not say better.
 func (a *App) handleCancel(msg jobs.CancelMsg) (tea.Model, tea.Cmd) {
 	if !a.jobs.Cancel(msg.ID) {
+		return a, nil
+	}
+	return a, a.jobsChanged()
+}
+
+// handleCancelTarget marks the unfinished run of a kind on a target as asked to stop. The view that owns
+// the work has ended it already (a git write: esc), so this only makes `:jobs` read stopping.
+func (a *App) handleCancelTarget(msg jobs.CancelTargetMsg) (tea.Model, tea.Cmd) {
+	id, ok := a.jobs.FindItem(msg.Kind, msg.Target)
+	if !ok || !a.jobs.Cancel(id) {
 		return a, nil
 	}
 	return a, a.jobsChanged()

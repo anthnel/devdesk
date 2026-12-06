@@ -58,8 +58,12 @@ const maxCauseCells = 100
 // unreadable is the failure of a read: "Cannot read this repository", then the reason in a few
 // words. The cause is git's own first line, made drawable; the whole text is in the log.
 func unreadable(err error) gitgraph.Refusal {
-	return local("cannot-read", components.LevelError, "Cannot read this repository — "+causeOf(err))
+	return local(string(codeCannotRead), components.LevelError, "Cannot read this repository — "+causeOf(err))
 }
+
+// codeCannotRead is the code of a level that could not be read, which is what makes the rows it
+// kept stale.
+const codeCannotRead gitgraph.Code = "cannot-read"
 
 // unreadableMore is the failure of a page after the first: the rows already loaded stay as they are.
 func unreadableMore(err error) gitgraph.Refusal {

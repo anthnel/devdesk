@@ -49,13 +49,19 @@ const (
 	// `cluster:<name>`.
 	KindStop  Kind = "stop"
 	KindStart Kind = "start"
+	// KindGitWrite is a change the git view makes to a repository (GG-11, DEVDESK-915): a local write,
+	// and the fetch and the push the view starts too (one type for "the git view changes a repository"):
+	// one run, one target, the path of the repository, the one `ws` uses for its own rows, so what `ws` asks
+	// busy() of the registry sees it and no second lock exists. The value is part of the contract the
+	// MCP tools and `:jobs` read, and cannot change.
+	KindGitWrite Kind = "git-write"
 )
 
 // Kinds returns every declared kind, in the order a view should offer them.
 // It exists to be walked by a test: a kind without an icon or without a verb
 // is a hole that only shows up on the screen that needed it.
 func Kinds() []Kind {
-	return []Kind{KindScan, KindSync, KindClone, KindPull, KindCreate, KindDelete, KindIndex, KindLifecycle, KindProvision, KindStop, KindStart}
+	return []Kind{KindScan, KindSync, KindClone, KindPull, KindCreate, KindDelete, KindIndex, KindLifecycle, KindProvision, KindStop, KindStart, KindGitWrite}
 }
 
 // Cancellable reports whether stopping a run of this kind leaves the machine in
@@ -78,6 +84,9 @@ func Kinds() []Kind {
 //	provision  yes  the tool is killed by its context, then what it made is removed by one compensating delete, inside the cluster lane (OC-64)
 //	stop       no   an engine call that went out is finished by the daemon whatever we cut (OC-70)
 //	start      no   the nodes run once started; the wait for the API server only reads (OC-70)
+//	git-write  no   a git command that went out is waited for, and what it made stays; esc in the git
+//	                view is the one way to end it: it ends the process group and the place is kept
+//	                until the result says what was made (GG-11, D220, D221)
 //
 // A run whose kind answers no still accepts Cancel: the queue stopping is worth
 // having on its own. What the answer gates is whether a view offers the key on
@@ -94,10 +103,19 @@ func (k Kind) Compensates() bool { return k == KindProvision }
 
 // RefusesCancelOnceStarted reports whether cancelling a run of this kind once an item runs is refused by the
 // callers that cannot say what the cut does (the MCP server): a cluster stop or start has nothing to cut and
-// nothing to compensate, so a cancellation would only make the run read cancelled while the engine goes on.
+// nothing to compensate, so a cancellation would only make the run read cancelled while the engine goes on;
+// a git write is stopped by the git view alone (esc), which knows what the write made.
 // A run still waiting for its turn is stopped like any queue. Every other kind keeps D7: the queue stops, and
 // the work in flight is cut or waited out as Cancellable says.
-func (k Kind) RefusesCancelOnceStarted() bool { return k == KindStop || k == KindStart }
+func (k Kind) RefusesCancelOnceStarted() bool {
+	return k == KindStop || k == KindStart || k == KindGitWrite
+}
+
+// Exclusive reports whether a run of this kind takes its targets alone: while one is unfinished, the
+// router admits no run of any kind on those targets (the git view's writes: the work tree and the
+// index of a repository are one resource, and a sync or a scan started by another view, or by an MCP
+// call, must not run under a write). The refusal is made where runs are admitted (App.handleStartJobs).
+func (k Kind) Exclusive() bool { return k == KindGitWrite }
 
 // Verb is what a kind is called while it runs — present participle, English US
 // (Rule 129). It lives here rather than in a view because two now say it: the
@@ -129,6 +147,8 @@ func (k Kind) Verb() string {
 		return "Stopping"
 	case KindStart:
 		return "Starting"
+	case KindGitWrite:
+		return "Writing"
 	}
 	return "Working"
 }

@@ -678,6 +678,9 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case jobs.CancelMsg:
 		return a.handleCancel(msg)
 
+	case jobs.CancelTargetMsg:
+		return a.handleCancelTarget(msg)
+
 	case jobs.CancelItemMsg:
 		return a.handleCancelItem(msg)
 
@@ -857,6 +860,13 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// back to it wherever the user is: a story that adds an answer touches nothing here.
 	case workspaces.OpenGitGraphMsg:
 		return a.handleGitGraphOpen(msg)
+
+	// The end of a write is the end of a run of the jobs registry: it is applied there first and
+	// handed to the view second, whether or not the view is still held (GG-11), so a write whose
+	// view was dropped still frees the repository. Before the case below, which would hand it to
+	// the view alone.
+	case gitview.GitOpResultMsg:
+		return a.routeWork(command.ViewGit, msg)
 
 	case gitview.Answer:
 		return a.routeAnswer(command.ViewGit, msg)

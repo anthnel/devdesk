@@ -13,8 +13,9 @@ import (
 // Backend.Create (guard G11a). What changes here is the description of the field `kind`, which an
 // agent reads to know the values it will meet: every kind of the registry is in it.
 //
-// The tag reads "scan, sync, clone, pull, create, delete, index, lifecycle, provision, stop or start": OC-70
-// adds the stop and the start of a local cluster, and the values are read here for good.
+// The tag reads "scan, sync, clone, pull, create, delete, index, lifecycle, provision, stop, start or git-write":
+// OC-70 adds the stop and the start of a local cluster and GG-11 the writes of the git view, and the values are
+// read here for good.
 
 func TestTheKindFieldOfAJobListsEveryKindOfTheRegistry(t *testing.T) {
 	field, ok := reflect.TypeFor[jobOut]().FieldByName("Kind")
@@ -27,7 +28,7 @@ func TestTheKindFieldOfAJobListsEveryKindOfTheRegistry(t *testing.T) {
 			t.Errorf("the description of the field kind is %q: it does not list %q", desc, kind)
 		}
 	}
-	const want = "scan, sync, clone, pull, create, delete, index, lifecycle, provision, stop or start"
+	const want = "scan, sync, clone, pull, create, delete, index, lifecycle, provision, stop, start or git-write"
 	if desc != want {
 		t.Errorf("the description of the field kind = %q, want %q", desc, want)
 	}

@@ -164,3 +164,47 @@ func FuzzParseStatus(f *testing.F) {
 		}
 	})
 }
+
+// The index's object name (hI) and the mode of the work tree file (mW) are kept, so a file staged
+// again with other content is another entry although its letters are the same.
+func TestParseStatusKeepsTheIndexObjectAndTheWorkTreeMode(t *testing.T) {
+	st := parseStatus(nul(
+		"1 M. N... 100644 100644 100755 "+sha1a+" "+sha1b+" a.go",
+		"2 R. N... 100644 100644 100644 "+sha1a+" "+sha1b+" R87 new.go", "old.go",
+		"u UU N... 100644 100644 100644 100644 "+sha1a+" "+sha1b+" "+sha1a+" c.go",
+		"? u.txt",
+	), 100, false)
+	want := []struct{ id, mode string }{
+		{sha1b, "100755"},
+		{sha1b, "100644"},
+		{sha1a + "," + sha1b + "," + sha1a, "100644"},
+		{"", ""},
+	}
+	if len(st.Files) != len(want) {
+		t.Fatalf("%d files", len(st.Files))
+	}
+	for i, w := range want {
+		if st.Files[i].IndexID != w.id || st.Files[i].WorktreeMode != w.mode {
+			t.Errorf("%s: index %q, mode %q, want %q, %q", st.Files[i].Path, st.Files[i].IndexID, st.Files[i].WorktreeMode, w.id, w.mode)
+		}
+	}
+}
+
+// What git did not print in the shape it prints is not read: a hash or a mode that is not one fails the
+// record, which the read counts as skipped (never a record with a made-up field).
+func TestParseStatusRefusesAMalformedHashOrMode(t *testing.T) {
+	for name, rec := range map[string]string{
+		"a hash too short":   "1 M. N... 100644 100644 100644 " + sha1a + " abc a.go",
+		"a hash that is not": "1 M. N... 100644 100644 100644 " + sha1a + " " + strings.Repeat("g", 40) + " a.go",
+		"an upper-case hash": "1 M. N... 100644 100644 100644 " + sha1a + " " + strings.Repeat("A", 40) + " a.go",
+		"a mode of 5 digits": "1 M. N... 100644 100644 10064 " + sha1a + " " + sha1b + " a.go",
+		"a mode that is not": "1 M. N... 100644 100644 10064x " + sha1a + " " + sha1b + " a.go",
+	} {
+		t.Run(name, func(t *testing.T) {
+			st := parseStatus(nul(rec), 100, false)
+			if len(st.Files) != 0 || st.Skipped != 1 {
+				t.Errorf("files %d, skipped %d: the record was read", len(st.Files), st.Skipped)
+			}
+		})
+	}
+}

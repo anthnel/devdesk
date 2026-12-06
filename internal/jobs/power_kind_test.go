@@ -147,12 +147,13 @@ func TestAFailedStopOrStartIsRemembered(t *testing.T) {
 }
 
 // The refusal of a cancellation once a run has started is a property of the kind, answered for every kind: it is
-// the cluster stop and start alone. A clone or a deletion in flight is waited out and stays cancellable as a
+// the cluster stop and start and the git write (GG-11). A clone or a deletion in flight is waited out and stays cancellable as a
 // queue (D7); a kind added without answering is a hole this walk makes visible.
 func TestOnlyAStopAndAStartRefuseACancellationOnceStarted(t *testing.T) {
 	want := map[Kind]bool{
 		KindScan: false, KindSync: false, KindClone: false, KindPull: false, KindCreate: false, KindDelete: false,
 		KindIndex: false, KindLifecycle: false, KindProvision: false, KindStop: true, KindStart: true,
+		KindGitWrite: true,
 	}
 	kinds := Kinds()
 	if len(kinds) != len(want) {

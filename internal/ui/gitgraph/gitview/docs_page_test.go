@@ -49,6 +49,10 @@ func TestTheGitViewPageQuotesTheSentencesTheViewSays(t *testing.T) {
 		noteStatusSlow, noteHistoryEnd, noteHistoryCapped, noteFilterLoaded, noteHistoryChanged, noteReadingMore, "Cannot read more commits",
 		"Reading the repository...",
 		"Cannot read this repository",
+		noteStale,
+		gitgraph.ReasonRepositoryChanged.Text,
+		gitgraph.LockHeld("index.lock").Text,
+		gitgraph.ReasonOperationRunning.Text,
 	} {
 		if !strings.Contains(page, sentence) {
 			t.Errorf("the page does not quote %q", sentence)

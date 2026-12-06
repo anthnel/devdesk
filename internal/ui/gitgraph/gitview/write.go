@@ -1,0 +1,181 @@
+package gitview
+
+import (
+	"context"
+	"errors"
+	"log"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/anthnel/devdesk/internal/command"
+	"github.com/anthnel/devdesk/internal/gitexec"
+	"github.com/anthnel/devdesk/internal/gitlock"
+	"github.com/anthnel/devdesk/internal/jobs"
+	"github.com/anthnel/devdesk/internal/ui/gitgraph"
+	"github.com/anthnel/devdesk/internal/ui/keymap"
+)
+
+// The machinery a write of the view goes through (GG-9, GG-10, GG-11). A story that delivers an
+// action gives startWrite a Write and returns what it returns; the rest is here, in one order:
+//
+//  1. in Update, with no I/O: the platform, the state of the view, the operation the view already
+//     runs, and the registry (is any run, of any kind, `F` of `ws` included, holding this
+//     repository?), then the number of the operation and the basis the display gives;
+//  2. a start message the router admits as a run of the jobs registry (kind git-write, target the
+//     path of the repository) and refuses when the registry shows another run on it, after which it
+//     starts the Cmd;
+//  3. in that Cmd: the check of the repository (recheck.go), the commands of the story through the
+//     executor, and one GitOpResultMsg for whatever happened, which the router hands to the
+//     registry first and to the view second.
+//
+// The registry is the only lock: `ws` asks it (`busy()`, `ActiveOn`) for the same target, and this
+// view asks it for every other kind. Nothing of the view's own is kept but the number of the
+// operation it runs, which says what the result of a Cmd is for.
+
+// Write is what a story gives the machinery for one action.
+type Write struct {
+	// Op is the action of the key table. It must be one that writes (gitgraph.ActionRuns holds
+	// its commands and their profiles): the table of what runs, action by action, is held equal to
+	// that declaration.
+	Op keymap.GitAction
+	// Refs are the full names of the references the commands move ("refs/heads/x"): the check
+	// looks for their locks, besides the ones every write meets.
+	Refs []string
+	// Touched is what the view reads again when the write ends, whatever the outcome. The zero set
+	// is read as "it cannot say": everything.
+	Touched Reads
+	// Done is the sentence of the footer for a success.
+	Done string
+	// Run starts the commands of the action through the executor and returns what it answered.
+	// It is called once, after the check, with the context of the operation. It touches nothing of
+	// the model (it runs in a Cmd, Rule 110).
+	Run func(ctx context.Context, repo string) (gitexec.Result, error)
+}
+
+func (w Write) touched() Reads {
+	if w.Touched == 0 {
+		return RereadEverything
+	}
+	return w.Touched
+}
+
+// startWrite is the one place a write begins. It returns the model and the Cmd, like the handlers of
+// Update, and says why nothing started in the footer, at the level of the reason (Rule 130).
+func (m Model) startWrite(w Write) (tea.Model, tea.Cmd) {
+	if _, declared := gitgraph.ActionRuns(w.Op); !declared || w.Run == nil {
+		log.Printf("ERROR [ui/gitgraph] a write that is not declared was asked for: %q", w.Op)
+		return m, m.footer.Error("Not done — check logs")
+	}
+	if a, grey := m.writesRefusal(); grey {
+		return m.refuse(a)
+	}
+	if r, held := m.heldElsewhere(); held {
+		return m, r.Post(&m.footer)
+	}
+	if m.reading() || m.repoFail != nil {
+		return m, reasonStateUnread.Post(&m.footer)
+	}
+	basis, ok := m.basis()
+	if !ok {
+		return m, reasonStateUnread.Post(&m.footer)
+	}
+	gen, ctx, ok := m.beginOperation(w.Op)
+	if !ok {
+		return m, gitgraph.ReasonOperationRunning.Post(&m.footer)
+	}
+	repo, op, r := m.repo, w.Op, m.reads
+	run := jobs.NewImmediateRun(jobs.KindGitWrite, command.ViewGit, "", m.name, repo)
+	busy := func() tea.Msg { return WriteBusyMsg{Gen: gen, Repo: repo, Op: op} }
+	return m, jobs.StartExclusive(run, func(string) tea.Cmd { return writeCmd(ctx, gen, repo, w, basis, r) }, busy)
+}
+
+// heldElsewhere reports whether a run holds the repository in the registry copy the view has: the
+// view's own write (which is also in the registry, once admitted), a sync or a scan or a delete of
+// `ws`, a scan of `:sec`, in any context (a repository is one resource of the disk). It says it with
+// the registry's sentence.
+func (m Model) heldElsewhere() (gitgraph.Refusal, bool) {
+	if m.op.running() || len(jobs.HeldOn(m.jobs, m.repo)) > 0 {
+		return gitgraph.ReasonOperationRunning, true
+	}
+	return gitgraph.Refusal{}, false
+}
+
+// basis is what the view displays of the repository now, and whether it displays one: a write is
+// asked for on a picture the view has, never on one it is still reading or could not read.
+func (m Model) basis() (Basis, bool) {
+	if m.repoFail != nil || !m.haveFacts || !m.haveState || !m.haveHead {
+		return Basis{}, false
+	}
+	if m.facts.State.Bare {
+		return headBasis(m.facts.Head, true), true
+	}
+	if !m.statusInfo.Read {
+		return Basis{}, false
+	}
+	b := headBasis(m.facts.Head, false)
+	b.Status = m.statusInfo.Digest
+	return b, true
+}
+
+// writeCmd is the Cmd of a write: it checks, runs and answers with one message. A panic in the
+// story's commands becomes a failed result, so the run of the registry is always settled.
+func writeCmd(ctx context.Context, gen int, repo string, w Write, basis Basis, r reader) tea.Cmd {
+	return func() (msg tea.Msg) {
+		defer func() {
+			if p := recover(); p != nil {
+				log.Printf("ERROR [ui/gitgraph] %s: panic in a write: %v", w.Op, p)
+				msg = GitOpResultMsg{Gen: gen, Repo: repo, Op: w.Op, Outcome: OutcomeFailed, Detail: detailGitFailed,
+					Snapshot: Snapshot{Reread: RereadEverything}}
+			}
+		}()
+		return doWrite(ctx, gen, repo, w, basis, r)
+	}
+}
+
+// doWrite is the body of the Cmd, apart from it so that a test runs it on its own.
+func doWrite(ctx context.Context, gen int, repo string, w Write, basis Basis, r reader) GitOpResultMsg {
+	if err := ctx.Err(); err != nil {
+		return ResultOf(gen, repo, w.Op, gitexec.Result{}, err, "", 0)
+	}
+	check := recheck(ctx, r, repo, basis, w.Refs)
+	switch {
+	case check.cancelled:
+		return ResultOf(gen, repo, w.Op, gitexec.Result{}, context.Canceled, "", 0)
+	case check.refused:
+		if check.cause != nil {
+			log.Printf("ERROR [ui/gitgraph] %s refused: %s", w.Op, gitgraph.Drawable(logText(check.cause)))
+		}
+		return OpRefused(gen, repo, w.Op, check.refusal).WithReread(check.reread)
+	}
+	res, err := w.Run(ctx, repo)
+	if err != nil {
+		if msg, ok := lockFailure(ctx, gen, repo, w, res, err); ok {
+			return msg
+		}
+	}
+	return ResultOf(gen, repo, w.Op, res, err, w.Done, w.touched())
+}
+
+// lockFailure recognizes git's refusal of a lock in the text of a command that failed: another
+// process took the lock after the check. The text is read, not shown: the result carries the
+// registry's sentence for a lock, with the place when it lies under the git directory, and git's
+// own words go to the log through the cause. The repository is read again (what the write touches,
+// since a command that failed may have changed some of it).
+func lockFailure(ctx context.Context, gen int, repo string, w Write, res gitexec.Result, err error) (GitOpResultMsg, bool) {
+	if errors.Is(err, context.Canceled) || errors.Is(err, gitexec.ErrTimeout) {
+		return GitOpResultMsg{}, false
+	}
+	text := res.Stderr
+	var exit *gitexec.ExitError
+	if errors.As(err, &exit) {
+		text += "\n" + exit.Detail
+	}
+	held, ok := gitlock.InText(ctx, repo, strings.TrimSpace(text))
+	if !ok {
+		return GitOpResultMsg{}, false
+	}
+	refusal := gitgraph.LockHeld(held.Rel)
+	return GitOpResultMsg{Gen: gen, Repo: repo, Op: w.Op, Outcome: OutcomeFailed, Refusal: refusal, Detail: refusal.Text,
+		Output: SafeOutput(joinOutput(res)), Snapshot: Snapshot{Reread: w.touched()}, cause: err}, true
+}

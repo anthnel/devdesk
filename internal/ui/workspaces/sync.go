@@ -27,7 +27,7 @@ import (
 // busyMessage is what every action says when another one holds the repository.
 // One message rather than three, because the user's next move is the same
 // whichever holds it: wait.
-const busyMessage = "Already busy — a scan, sync or delete is running here"
+const busyMessage = "Already busy — a scan, sync, delete or git write is running here"
 
 // busy reports whether a repository is already being scanned, synced or
 // deleted.

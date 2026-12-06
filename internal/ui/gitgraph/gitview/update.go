@@ -65,6 +65,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case GitOpResultMsg:
 		return m.handleOpResult(msg)
 
+	case WriteBusyMsg:
+		return m.handleWriteBusy(msg)
+
+	case jobs.ChangedMsg:
+		m.jobs = msg.Runs
+		return m, nil
+
 	case CommitFilesReadMsg:
 		return m.handleCommitFiles(msg)
 

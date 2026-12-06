@@ -55,6 +55,13 @@ type StatusFile struct {
 	Score int
 	// Submodule describes the entry when it is a submodule.
 	Submodule Submodule
+	// IndexID is the object name the index holds for the file (hI of the porcelain v2 format), so a
+	// file staged again with other content is another entry although its letters are the same; for a
+	// conflict it is the three names of the stages, comma separated. Empty for an untracked or an
+	// ignored file. WorktreeMode is the mode of the file in the work tree (mW, six octal digits), "000000"
+	// when there is none. Both come with the status, at no process more.
+	IndexID      string
+	WorktreeMode string
 }
 
 // Submodule says what changed in a submodule entry. The status never looks inside a
@@ -268,6 +275,21 @@ func entryFields(rec string, n int, kind FileKind) (f StatusFile, wantOld, ok bo
 		return f, false, false
 	}
 	f.Kind, f.Index, f.Worktree, f.Path = kind, parts[1][0], parts[1][1], parts[n-1]
+	// mW is the sixth field of an ordinary or a renamed entry and the seventh of a conflict, whose
+	// hashes are the three that follow it; the others carry hI as their eighth
+	mode, ids := parts[5], parts[7:8]
+	if kind == FileUnmerged {
+		mode, ids = parts[6], parts[7:10]
+	}
+	if !validMode(mode) {
+		return f, false, false
+	}
+	for _, id := range ids {
+		if !validObjectName(id) {
+			return f, false, false
+		}
+	}
+	f.WorktreeMode, f.IndexID = mode, strings.Join(ids, ",")
 	sub := parts[2]
 	switch {
 	case len(sub) != 4:
@@ -289,4 +311,31 @@ func entryFields(rec string, n int, kind FileKind) (f StatusFile, wantOld, ok bo
 		f.Score, wantOld = pct, true
 	}
 	return f, wantOld, true
+}
+
+// validMode accepts the mode git prints: six octal digits.
+func validMode(m string) bool {
+	if len(m) != 6 {
+		return false
+	}
+	for _, c := range []byte(m) {
+		if c < '0' || c > '7' {
+			return false
+		}
+	}
+	return true
+}
+
+// validObjectName accepts the name of an object as git prints it: 40 or 64 lower-case hexadecimal digits
+// (all zeros for none).
+func validObjectName(id string) bool {
+	if len(id) != 40 && len(id) != 64 {
+		return false
+	}
+	for _, c := range []byte(id) {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }

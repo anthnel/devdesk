@@ -26,8 +26,15 @@ const (
 // be cut, and saying so with the verb the row already shows is what makes the
 // greyed key readable without opening the help.
 func stopRefusal(kind jobs.Kind) string {
+	if kind == jobs.KindGitWrite {
+		// the view that runs it is the one place that knows what a stopped write made (D221)
+		return reasonGitWrite
+	}
 	return "A " + string(kind) + " cannot be stopped once it has started"
 }
+
+// reasonGitWrite is the reason `K` is greyed on a write of the git view that has started.
+const reasonGitWrite = "A git write is stopped with esc in the git view"
 
 // availability is what the selected row and the current level permit, computed
 // once and read by both halves of the view.
