@@ -444,8 +444,11 @@ func TestAHistoryOfMoreThanOnePageShowsThePageAndSaysTheRest(t *testing.T) {
 	if got := m.graph.Items()[0].refs; got != "HEAD -> main, tag: newest" {
 		t.Errorf("the newest commit shows %q", got)
 	}
-	if got, _ := statusOf(m); !strings.Contains(got, "History truncated: older commits are not shown") {
-		t.Errorf("the footer says %q", got)
+	if !m.page.More || m.paging.next.Skip != gitread.PageSize {
+		t.Errorf("the page does not offer the next one: %+v, cursor %+v", m.page, m.paging.next)
+	}
+	if got, _ := statusOf(m); strings.Contains(got, "truncated") {
+		t.Errorf("the footer says %q while the next page is one key away", got)
 	}
 	if got := m.GetHeaderInfo("")[4]; got.Key != "Commits" || got.Value != strconv.Itoa(gitread.PageSize) {
 		t.Errorf("the header counts %+v", got)
@@ -457,7 +460,7 @@ func TestAHistoryOfMoreThanOnePageShowsThePageAndSaysTheRest(t *testing.T) {
 }
 
 // The same mechanism on every platform, with a page of 20 commits instead of 500: the first page,
-// one `log`, the references on the newest commit and the sentence.
+// one `log`, the references on the newest commit and the cursor of the next page.
 func TestAHistoryOfMoreThanAPageIsCutAndSaidWithASmallPage(t *testing.T) {
 	r := gitrepo.New(t)
 	tree := rawGit(t, r, "write-tree")
@@ -487,8 +490,8 @@ func TestAHistoryOfMoreThanAPageIsCutAndSaidWithASmallPage(t *testing.T) {
 	if got := m.graph.Items()[0].refs; got != "HEAD -> main" {
 		t.Errorf("the newest commit shows %q", got)
 	}
-	if got, _ := statusOf(m); !strings.Contains(got, noteHistoryCut) {
-		t.Errorf("the footer says %q", got)
+	if !m.page.More || m.paging.next.Skip != 20 {
+		t.Errorf("the page does not offer the next one: %+v, cursor %+v", m.page, m.paging.next)
 	}
 }
 

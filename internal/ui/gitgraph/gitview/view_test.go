@@ -198,11 +198,11 @@ func TestWhatALevelDoesNotShowIsSaid(t *testing.T) {
 	m = feedFacts(t, m, repoFacts{})
 	m, _ = feed(t, m, StatusReadMsg{gen: m.gen, Status: gitread.Status{Total: 12, Files: []gitread.StatusFile{{Kind: gitread.FileUntracked, Path: "a"}}}})
 	m, _ = feed(t, m, RefsReadMsg{gen: m.gen, Refs: gitread.RefList{TotalTags: 9}})
-	m, _ = feed(t, m, CommitsReadMsg{gen: m.gen, Page: gitread.CommitPage{More: true, Commits: []gitread.Commit{{Hash: strings.Repeat("a", 40)}}}})
+	m, _ = feed(t, m, CommitsReadMsg{gen: m.gen, Page: gitread.CommitPage{Capped: true, Commits: []gitread.Commit{{Hash: strings.Repeat("a", 40)}}}})
 	m, _ = feed(t, m, StashesReadMsg{gen: m.gen})
 
 	want := map[keymap.GitLevel]string{
-		keymap.GitGraph:    "History truncated: older commits are not shown",
+		keymap.GitGraph:    noteHistoryCapped,
 		keymap.GitChanges:  "and 11 more files not shown",
 		keymap.GitBranches: "and 9 more references not shown",
 	}

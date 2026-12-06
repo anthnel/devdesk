@@ -74,6 +74,7 @@ type Model struct {
 
 	// What the last read of each level says about what it does not show.
 	page           pageInfo
+	paging         paging
 	statusInfo     statusInfo
 	refs           gitread.RefList
 	refsRead       bool

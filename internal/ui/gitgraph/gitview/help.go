@@ -34,7 +34,8 @@ func (m Model) GetHelpContent() help.Content {
 					"A lane keeps its colour from the commit that opens it to the one that ends it, and the shapes show the structure without colour. " +
 					"With more lanes than the window has room for, or more than ten, the last ones are grouped into a single '…' so the other columns keep their place; " +
 					"on a terminal that draws ambiguous-width characters on two cells (an East Asian locale) the lanes are drawn with * | / \\ - + instead. " +
-					"The first " + strconv.Itoa(gitread.PageSize) + " commits are listed; when the history goes on, the footer says that older commits are not shown.",
+					"The first " + strconv.Itoa(gitread.PageSize) + " commits are listed; when the history goes on, the next " + strconv.Itoa(gitread.PageSize) + " are read as the cursor reaches the last row, up to " + strconv.Itoa(gitread.MaxCommits) + " in all, and the footer says 'End of history' when there is no more. " +
+					"The filter only covers the commits loaded so far, so no page is read while it is on. If a branch moves between two pages, the list is read again from the start.",
 			},
 			{
 				Title: "Branches",
