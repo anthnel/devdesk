@@ -191,6 +191,15 @@ func readCommitsCmd(ctx context.Context, gen int, repo string, r reader) tea.Cmd
 	}
 }
 
+// readMoreCommitsCmd reads the page that follows the ones shown, from the cursor the last page
+// gave. It copies what it needs (Rule 110) and returns one message; the model is not touched.
+func readMoreCommitsCmd(ctx context.Context, gen, seq int, repo string, r reader, from gitread.Cursor) tea.Cmd {
+	return func() tea.Msg {
+		page, err := r.commits(ctx, repo, gitread.CommitsRequest{Cursor: from})
+		return MoreCommitsReadMsg{gen: gen, seq: seq, From: from, Page: page, Err: err}
+	}
+}
+
 // readStatusCmd reads the status of the work tree.
 func readStatusCmd(ctx context.Context, gen int, repo string, r reader) tea.Cmd {
 	return func() tea.Msg {

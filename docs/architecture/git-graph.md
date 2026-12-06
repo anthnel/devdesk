@@ -695,11 +695,10 @@ rows are drawn again from the layout they hold (`redrawLanes`, the cursor stays)
 move a lane (`relabelCommits` keeps the layout).
 
 **The layout runs where the page arrives**, in `Update` (`setCommits`, which `handleCommits` calls), never in a render. It is pure and
-bounded; on 500 commits it costs 27 to 150 µs and the drawing 50 to 260 µs (below). Only the first page is read for now: the `LaneState`
-the layout returns is dropped, and the story that reads the next page keeps it and calls `Layout` with it, which gives the
-rows one call on both pages would give (`TestLayoutPagesEqualOneCall`). A page that answers `ErrStaleCursor` is that story's: it starts again from the empty state.
+bounded; on 500 commits it costs 27 to 150 µs and the drawing 50 to 260 µs (below). The `LaneState` the layout returns is kept (`Model.paging.lanes`) and the next page is laid out from it (`appendCommits`), which gives the
+rows one call on both pages would give (`TestLayoutPagesEqualOneCall`, and on a real history of more than 1 000 commits with merges, `TestThePagesOfALongHistoryDrawWhatOneReadDraws`). A page that answers `ErrStaleCursor` starts again from the empty state (see "Pages and the next read").
 
-**Measure, 500 commits, a laptop-class x86-64 CPU, `go test -bench -count=5`** (`SetItems` is `setCommits`: layout, rows, labels, the table's `SetItems`, its measure
+**Measure, 500 commits, `go test -bench -count=5`** (`SetItems` is `setCommits`: layout, rows, labels, the table's `SetItems`, its measure
 and the column width; `View` is the table's frame at 100x30, 28 rows):
 
 | Synthetic history | `SetItems` | `View` | both |
@@ -708,7 +707,7 @@ and the column width; `View` is the table's frame at 100x30, 28 rows):
 | 10 branches | 6.3 ms | 1.2 ms | 7.8 ms |
 | 40 branches | 6.6 ms | 1.1 ms | 8.2 ms |
 
-The layout and the drawing are 2 to 5 % of that; the table's own rebuild, measure and render are the rest. The first-screen threshold belongs to the measurement story, which is not delivered:
+The layout and the drawing are 2 to 5 % of that; the table's own rebuild, measure and render are the rest. The first screen has no measured threshold yet:
 nothing in the suite asserts a duration.
 
 ## Executor
@@ -1651,9 +1650,9 @@ repository — ` and the first line of `LogText()`, made drawable and cut ("The 
 more than it returns, to know whether the history goes on. `Cursor{Skip, Last}` says where the next page starts
 and which commit is just before it; a page after the first reads that commit too and compares it with `Last`,
 and a history that moved (a new commit on a branch, a reset, a fetch) is `ErrStaleCursor`: the view reads the first
-page again. There is no cursor that survives a moving history, and one that said it did would repeat or skip commits;
+page again (see "Pages and the next read"). There is no cursor that survives a moving history, and one that said it did would repeat or skip commits;
 this one costs one commit more per page. `Capped` says the history goes on past `MaxCommits` (no cursor is offered,
-the list says "History truncated"); a request never raises either number. `CommitPage.GraphCommits()` gives the page to
+the list says "History truncated: use a terminal for older commits"); a request never raises either number. `CommitPage.GraphCommits()` gives the page to
 `gitgraph.Layout`, which the view calls with the `LaneState` of the page before: pages end to end give the rows one
 call on the whole list gives (`TestReadCommitsPagesAreOneHistory`, compared row by row). A shallow clone's boundary
 commit has no parent in the list; the page does not mark it (see the limits).
@@ -1894,12 +1893,12 @@ table colours it (Rule 122).
 
 | Level | Read | Columns | Notes |
 |---|---|---|---|
-| Graph | first page of `ReadCommits`, joined to `ReadRefs` and `ReadHead` | Graph (the lanes), Commit (8 digits), Refs, Subject, Author, Date | no sort (`.` is not bound). See "The commits" and "Rendering" |
+| Graph | the pages of `ReadCommits` (the first on opening, the next on demand), joined to `ReadRefs` and `ReadHead` | Graph (the lanes), Commit (8 digits), Refs, Subject, Author, Date | no sort (`.` is not bound). See "The commits" and "Rendering" |
 | Changes | `ReadStatus` | Area, Change, Path | a file changed in the index and in the work tree is **two rows**; a rename shows `old → new`; a conflict says the two sides (`both modified`, `deleted by us`...); a submodule is a row of its own (`submodule: new commits`); empty for a bare repository. See "The status" |
 | Branches | `ReadRefs` | (current mark), Type, Name, Commit, Upstream, Tracking | local branches, remote branches, then tags, in one table; see "The branches" |
 | Stash | `ReadStashes` | Entry, Message, Date | every entry is another's until DevDesk makes one |
 
-The body is always the table (Rule 139). What a level does not show is in the footer: `History truncated: older commits are not shown`, `and N more files not shown`,
+The body is always the table (Rule 139). What a level does not show is in the footer: `History truncated: use a terminal for older commits` (the cap of the commit list), `and N more files not shown`,
 `and N more references not shown`. Each level has its own filter bar. The tab row of the levels is under the table (Rule 123).
 
 ### The keys
@@ -1982,8 +1981,33 @@ commands the filter started: none). What would put a name in an argument is the 
 character the table itself draws (`cutCells`; the shared `theme.TruncateWidth` writes three dots, which is not what the story says). `TestASubjectIsMadeDrawableAndCut` covers an escape sequence, a carriage return, a line feed, a bell, a tab and a bidirectional
 mark, a subject of 201 characters (cut) and one of exactly 200 (not).
 
-**When the history goes on** past the page, the footer says `History truncated: older commits are not shown` (Graph level only), until the next-page story replaces it: `Capped`, the page that reaches `MaxCommits`, keeps its own sentence
-(`History truncated: use a terminal for older commits`), which no first page can reach.
+**When the history goes on** past the page, nothing is said while the next page is one key away: it is read when the cursor reaches the last row (next section). The footer speaks at the ends: `End of history`, `History truncated: use a terminal for older commits` (`Capped`, the page that reaches `MaxCommits`), and a sentence while the filter is on.
+
+### Pages and the next read
+
+(GG-20.) The Graph level shows the first page on opening, and **the next page is read when the cursor reaches the last row**, by `up`, `down`, `pgup`, `pgdown`, `home` or `end` (`handleMove`, then `loadMore`), never on a timer and never by a render. It reads through `gitread.ReadCommits` with the `Cursor` the previous page returned (`CommitPage.Next`, kept in `Model.paging.next`: it comes from `gitread` and never from a row of the table), so a page is one `Run` of the `Read` profile (`log` is in `noFilterForms`: 2 processes) in the non-gating class of the bound, and an opening still starts 8 commands and 16 processes (`TestAnOpeningStartsTheProcessesItIsCountedFor`): pages after the first are read on demand only. The page is `--skip` + `--max-count` with the check of the commit just before it, as `ReadCommits` already did: a long-lived `git log` that streams the next page was not chosen on purpose: it would hold a process, a pipe and the history it walks open for as long as the view is, while a cursor that is checked costs one commit more per page and a process only when a page is read.
+
+**Update builds, the Cmd reads (Rule 110).** `loadMore` numbers the request (`paging.seq`, moved in `Update`), marks it in flight (`paging.reading`) and returns `readMoreCommitsCmd`, which copies what it needs and reads with the context of the generation; the answer is `MoreCommitsReadMsg{gen, seq, From, Page, Err}`, an `Answer` the router hands back to the view wherever the user is. `handleMoreCommits` drops the answer unless its generation is current, a request is in flight, the number is the last one and `From` is the cursor the view holds (`TestAStaleAnswerIsIgnored`: an older generation, an older request, another cursor, no request under way, and an answer of a generation `ctrl+r` or a focus refresh replaced). **No new read while one is in flight, nor after the end or the cap, nor with the filter on, nor before the first page has answered** (`canLoadMore`; `TestTheEndOfTheHistoryAndTheCapStartNoRead` counts the calls of the reader seam). While a page is read the footer says `Reading more commits...` with the activity dot (`status()`, `WantsBlink` follows): the rows stay, so it is a status and not a body (Rule 139).
+
+**The rows are appended without moving the selection.** `appendCommits` lays the page out with the kept `LaneState` (`layoutRows(page.Commits, m.paging.lanes)`), draws its rows with the glyph set and the budget in force, and puts `old rows + new rows` in the table through `replaceRows`, which keeps the cursor on its commit: the same index, the same hash and the same scroll offset (`TestTheNextPageIsAppendedWithoutMovingTheSelection`). The Graph column is sized over every row and the table measures every row again, so the frame is **identical to loading everything at once**, text and colour, around each page boundary (`TestThePagesOfALongHistoryDrawWhatOneReadDraws`: a real history of 1 100 commits with merges and a branch that stays open across both boundaries, three pages against one layout call and one table fill, compared row by row (the layout `Row`, the drawing, the open lanes), the columns, and the frames with the cursor on 0, 499, 500, 501, 999, 1000, 1001 and the last row). A reference or HEAD that answers later still labels the rows of every page (`relabelCommits` works on every row held) and a resize draws every loaded row again from the layout it keeps (`redrawLanes`). The table rebuilds the rows it holds at each append, so an append costs more the more rows there are.
+
+**The ends.** `End of history` is said when the user presses `down` or `pgdown` on the last row of a history that has no more (`paging.hitEnd`, set in `Update` and cleared by any other move; it is not said on a repository the user only opened, and not at the moment the cursor arrives, `end` included). At the cap (`gitread.MaxCommits` = 5 000 commits, which is also the most rows the table holds) the footer says `History truncated: use a terminal for older commits` for as long as the table shows the last page. **With the filter on** (`/` typed or applied) no page is read, whatever the cursor does, and the footer says `The filter only covers the commits loaded so far — clear it to load more`; clearing it (`/` then `esc`) gives the reading back, and the next move onto the last row reads. A page that arrives while the filter is on is appended and the cursor stays on its commit (`TestAPageThatArrivesWithTheFilterOnKeepsTheCursorOnItsCommit`). A page that fails keeps the rows, says `Cannot read more commits — ...` at Error, and the next move onto the last row asks again (`TestAFailedPageKeepsTheRowsAndIsAskedAgain`); a cancellation says nothing.
+
+**A history that changed between two pages.** `ErrStaleCursor` makes the view start a new generation as `ctrl+r` does (`startRead`: the previous one is cancelled, the references, HEAD, the status and the stashes are read again, the lanes and the cursor are forgotten) and say `History changed — reloaded` at Info once the new first page is in (`paging.reloaded`). The table shows the old rows until then, then only the new first page, with no commit twice, the lanes laid out from the empty state, and the cursor on the same commit when the new page still holds it (the user may have moved while the page was read) and else on the first row (`TestAFetchBetweenTwoPagesReloadsFromTheStart`, `TestAHistoryThatShrankReloadsToo`, against a real repository whose remote branch moves before the page is answered). This is not the case of every first page: a `ctrl+r` that finds the commit gone also puts the cursor on the first row now.
+
+**Cancellation.** The read uses the generation's context, so `esc`, the router dropping the view (`Model.Cancel`), a context switch and a new generation all end the git process (`TestLeavingTheViewEndsTheReadOfAPage`: a reader blocked on its context, ended by each of them, and the cancellation says nothing in the footer).
+
+**What the anchor sees, and does not.** The check is on the commit just before the page: a change that moves it is seen (a new commit on top, a branch that moves, a reset, a rebase, a shorter history); one that leaves it where it is is not. Deleting a branch whose commits all sit in later pages goes unnoticed, and the next page is consistent with the new state, not with the first page. Commits that were on screen may then be no longer reachable, and the lanes that were open for them close at the next commit that does not name them. The footer says nothing then.
+
+**Measure, ten pages of 500 commits** (`go test -bench AppendingTenPages -benchmem -count=3`; `BenchmarkAppendingTenPages` lays out a synthetic history with the lane drawing and subjects of the length of real ones, and appends ten pages as the view does, then draws one frame; it asserts nothing):
+
+| Synthetic history | all ten pages | per page, on average | the tenth append alone | live heap after the ten pages |
+|---|---|---|---|---|
+| 2 branches | 99 to 103 ms | 10 ms | 14 to 15 ms | 4.4 MB |
+| 10 branches | 114 to 116 ms | 11.4 to 11.6 ms | 15 to 17 ms | 6.3 MB |
+| 40 branches | 118 ms | 11.8 ms | 15 to 16 ms | 6.3 MB |
+
+The time is the view's part (layout, rows, labels, the table's rebuild and measure); the git command of each page is not in it. The heap is what the process holds after a collection, less what it held before. The first screen has no measured threshold yet, so none of these numbers is compared with one.
 
 **The Graph column** is the first of the table, `Graph`, `SizingFixed` and as wide as the lanes it draws (5 cells at least, the width of its title; see "Rendering" under "Graph layout") (`TestTheGraphColumnIsFirstAndDrawsEveryCommit`).
 While the table loads or is empty it is still the table, with this column at 5 cells (Rule 139).
@@ -2149,7 +2173,7 @@ A failure of one level (`Cannot read this repository`) keeps the others: only th
 The level files and `Answer` are the seams: a story of a level changes its file and the `availability` function of its action, adds its messages to
 `gitview` (they implement `Answer` and reach the view without a case in the router), and adds its reasons to the registry. The Changes level has no
 `All changes` row yet (it comes with staging); a story that acts ends its action with `startRead` so the status is read again; the lanes of
-the graph are `gitgraph.Layout`'s, called with the `LaneState` of the page before (the view drops the state today; see "Rendering").
+the graph are `gitgraph.Layout`'s, called with the `LaneState` of the page before (the view keeps it; see "Pages and the next read").
 
 ### Limits
 
@@ -2162,9 +2186,9 @@ the graph are `gitgraph.Layout`'s, called with the `LaneState` of the page befor
 - For a failure git reports itself, the first line of the error is git's own (masked, drawable, cut): a repository can put its own words there. `ErrWrongRepository`, `ErrTimeout`, `ErrUnexpectedOutput` and `ErrRecordTooLarge` have a fixed phrase instead (`causeOf`).
 - A bare repository greys with the registry's sentence (`This is a bare repository`), and the footer says `Bare repository: no working tree`: two
   sentences for one fact, until the registry takes the second.
-- The page of commits is the first one (500). A history that goes on says `History truncated: older commits are not shown` and offers no more yet (the next page is a story of its own).
+- The table holds at most `gitread.MaxCommits` (5 000) commits; past it the footer says to use a terminal. A page is checked against the commit just before it only (see "Pages and the next read"): a change that leaves that commit where it was goes unseen.
 - The references of a commit are the ones `ReadRefs` kept (at most `MaxRefs` a kind): in a repository with more, a commit may show fewer names than it has, and the Branches level says how many it left out.
-- The time the first screen of 500 commits may take is a threshold the measurement story fixes; none is fixed yet, so nothing here asserts one. `BenchmarkTheGraphLevelWithAFullPage` measures the rows, the labels and one render of a full page (about 6.5 ms and 1.3 MB on the development machine since the lanes, which that page, with no parents, draws as one dot a row; `BenchmarkTheGraphLevelWithLanes` has real lanes), which is the view's part of it and not git's.
+- The time the first screen of 500 commits may take has no measured threshold yet, so nothing here asserts one. `BenchmarkTheGraphLevelWithAFullPage` measures the rows, the labels and one render of a full page (about 6.5 ms and 1.3 MB on the development machine since the lanes, which that page, with no parents, draws as one dot a row; `BenchmarkTheGraphLevelWithLanes` has real lanes), which is the view's part of it and not git's.
 - A read that fails for one level leaves that level empty on a first read, or as it was on a refresh.
 - The status keeps the order git prints (staged first, then the rest); a record `ReadStatus` does not know (`Status.Skipped`) is left out and not said.
 - The `Tracking` line counts against the upstream as the last fetch left it: DevDesk never fetches to read.

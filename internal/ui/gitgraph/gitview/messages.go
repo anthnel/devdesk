@@ -82,6 +82,17 @@ type CommitsReadMsg struct {
 	Err  error
 }
 
+// MoreCommitsReadMsg is the answer of the read of a page after the first. gen numbers the
+// generation of reads, seq the request in it, and From is the cursor the page was asked from: an
+// answer that is not the current request of the current generation is dropped.
+type MoreCommitsReadMsg struct {
+	gen  int
+	seq  int
+	From gitread.Cursor
+	Page gitread.CommitPage
+	Err  error
+}
+
 // StatusReadMsg is the answer of the read of the status of the work tree.
 type StatusReadMsg struct {
 	gen    int
@@ -107,13 +118,14 @@ type StashesReadMsg struct {
 // returns it as a Cmd and Update starts the reads.
 type enteredMsg struct{}
 
-func (FactsReadMsg) gitviewAnswer()     {}
-func (StateReadMsg) gitviewAnswer()     {}
-func (HeadReadMsg) gitviewAnswer()      {}
-func (WorktreesReadMsg) gitviewAnswer() {}
-func (StatusSlowMsg) gitviewAnswer()    {}
-func (CommitsReadMsg) gitviewAnswer()   {}
-func (StatusReadMsg) gitviewAnswer()    {}
-func (RefsReadMsg) gitviewAnswer()      {}
-func (StashesReadMsg) gitviewAnswer()   {}
-func (enteredMsg) gitviewAnswer()       {}
+func (FactsReadMsg) gitviewAnswer()       {}
+func (StateReadMsg) gitviewAnswer()       {}
+func (HeadReadMsg) gitviewAnswer()        {}
+func (WorktreesReadMsg) gitviewAnswer()   {}
+func (StatusSlowMsg) gitviewAnswer()      {}
+func (CommitsReadMsg) gitviewAnswer()     {}
+func (MoreCommitsReadMsg) gitviewAnswer() {}
+func (StatusReadMsg) gitviewAnswer()      {}
+func (RefsReadMsg) gitviewAnswer()        {}
+func (StashesReadMsg) gitviewAnswer()     {}
+func (enteredMsg) gitviewAnswer()         {}

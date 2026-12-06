@@ -50,6 +50,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case CommitsReadMsg:
 		return m.handleCommits(msg)
 
+	case MoreCommitsReadMsg:
+		return m.handleMoreCommits(msg)
+
 	case StatusReadMsg:
 		return m.handleStatus(msg)
 
@@ -107,6 +110,7 @@ func (m *Model) startRead() tea.Cmd {
 	m.ctx, m.cancel = context.WithCancel(context.Background())
 	m.pending = partFacts
 	m.repoFail = nil
+	m.paging.reset()
 	m.endSlowStatus()
 	return readFactsCmd(m.gen, m.repo, m.reads)
 }
@@ -170,6 +174,7 @@ func (m Model) failGeneration(r gitgraph.Refusal) (tea.Model, tea.Cmd) {
 
 func (m *Model) clearTables() {
 	m.page, m.statusInfo, m.refs, m.refsRead, m.stashTruncated = pageInfo{}, statusInfo{}, gitread.RefList{}, false, false
+	m.paging.reset()
 	m.graph.SetItems(nil)
 	m.changes.SetItems(nil)
 	m.branches.SetItems(nil)
@@ -303,13 +308,43 @@ func (m *Model) answered(p part, l keymap.GitLevel, op string, err error) bool {
 	}
 	log.Printf("ERROR [ui/gitgraph] read %s: %s", op, gitgraph.Drawable(logText(err)))
 	r := unreadable(err)
+	if p == 0 {
+		// no part: the read of a page after the first, which leaves the rows loaded as they are
+		r = unreadableMore(err)
+	}
 	m.levelFail[levelIndex(l)] = &r
 	return false
 }
 
 func (m Model) handleCommits(msg CommitsReadMsg) (tea.Model, tea.Cmd) {
-	if m.current(msg.gen) && m.answered(partCommits, keymap.GitGraph, "commits", msg.Err) {
-		m.setCommits(msg.Page)
+	if !m.current(msg.gen) || !m.answered(partCommits, keymap.GitGraph, "commits", msg.Err) {
+		return m, nil
+	}
+	m.setCommits(msg.Page)
+	if m.paging.reloaded {
+		m.paging.reloaded = false
+		return m, m.footer.Info(noteHistoryChanged)
+	}
+	return m, nil
+}
+
+// handleMoreCommits takes a page after the first. An answer that is not the current request of the
+// current generation is dropped, whatever it holds. A reference that moved since the last page
+// (ErrStaleCursor) reads the whole history again from the start, as ctrl+r does, with the lanes
+// empty; any other failure keeps the rows and says so, and the next move onto the last row asks
+// again.
+func (m Model) handleMoreCommits(msg MoreCommitsReadMsg) (tea.Model, tea.Cmd) {
+	if !m.current(msg.gen) || !m.paging.reading || msg.seq != m.paging.seq || msg.From != m.paging.next {
+		return m, nil
+	}
+	m.paging.reading = false
+	if errors.Is(msg.Err, gitread.ErrStaleCursor) {
+		cmd := m.startRead()
+		m.paging.reloaded = true
+		return m, cmd
+	}
+	if m.answered(0, keymap.GitGraph, "commits", msg.Err) {
+		m.appendCommits(msg.Page)
 	}
 	return m, nil
 }
@@ -372,7 +407,7 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "ctrl+r":
 		return m.handleRefresh()
 	case "up", "down", "pgup", "pgdown", "home", "end":
-		return m, m.tableUpdate(msg)
+		return m.handleMove(msg)
 	case "enter":
 		if a.Enter.Enabled() && m.opensDiff() {
 			return m.openDiff()
@@ -390,6 +425,22 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.refuse(a.Publish)
 	}
 	return m, nil
+}
+
+// handleMove moves the cursor of the level on screen. On the Graph level, reaching the last row of a
+// history that goes on reads the next page, and pressing down on the last row of one that does not
+// says so.
+func (m Model) handleMove(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	if m.level != keymap.GitGraph {
+		return m, m.tableUpdate(msg)
+	}
+	wasLast := m.onLastCommit()
+	cmd := m.tableUpdate(msg)
+	key := msg.String()
+	m.paging.hitEnd = wasLast && (key == "down" || key == "pgdown") && !m.page.More && !m.page.Capped &&
+		m.pending&m.levelParts() == 0
+	load := m.loadMore()
+	return m, tea.Batch(cmd, load)
 }
 
 // handleTerminalFocus reads the repository again when the terminal gets the focus back after a

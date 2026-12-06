@@ -3,6 +3,7 @@ package gitview
 import (
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
 	"github.com/anthnel/devdesk/internal/gitgraph"
@@ -10,6 +11,7 @@ import (
 	"github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/datatable"
 	"github.com/anthnel/devdesk/internal/ui/gitgraph/lanedraw"
+	"github.com/anthnel/devdesk/internal/ui/keymap"
 	"github.com/anthnel/devdesk/internal/ui/theme"
 )
 
@@ -109,14 +111,55 @@ func newGraphTable() datatable.Model[commitRow] {
 	return datatable.New(datatable.Config[commitRow]{Columns: graphColumns(), SortColumn: -1})
 }
 
-// setCommits puts a page in the table. The cursor stays on the commit it was on when it is
-// still there, else on the first row.
+// setCommits puts the first page in the table and starts the paging from it: the lanes the page
+// leaves open and the cursor of the page after it are what the next read starts from. The cursor
+// stays on the commit it was on when it is still there, else it goes to the first row.
 func (m *Model) setCommits(page gitread.CommitPage) {
+	keep := ""
+	if row, ok := m.graph.Selected(); ok {
+		keep = row.Commit.Hash
+	}
+	layout, lanes := layoutRows(page.Commits, gitgraph.LaneState{})
 	m.page = pageInfo{More: page.More, Capped: page.Capped, Truncated: page.Truncated}
-	// The lanes the page leaves open are what the page after it starts from; only the first page
-	// is read for now, so they are not kept.
-	layout, _ := layoutRows(page.Commits, gitgraph.LaneState{})
+	m.paging.lanes, m.paging.next, m.paging.hitEnd = lanes, page.Next, false
 	m.putCommits(page.Commits, layout)
+	if keep != "" && !m.graphShows(keep) {
+		m.graph.GotoTop()
+	}
+}
+
+// appendCommits adds the page that follows the rows shown. It is laid out from the lanes the pages
+// before it left open, so the lanes join across the page boundary as they would in one read, and
+// the rows already there are not touched: the cursor stays on its commit and the window where it
+// was.
+func (m *Model) appendCommits(page gitread.CommitPage) {
+	layout, lanes := layoutRows(page.Commits, m.paging.lanes)
+	m.page = pageInfo{More: page.More, Capped: page.Capped, Truncated: page.Truncated}
+	m.paging.lanes = lanes
+	if len(page.Commits) == 0 {
+		// nothing to add: the cursor stays where the rows shown end, so no later read starts over
+		return
+	}
+	m.paging.next = page.Next
+	d := m.decorator()
+	glyphs := lanedraw.Auto()
+	items := m.graph.Items()
+	rows := make([]commitRow, len(items), len(items)+len(page.Commits))
+	copy(rows, items)
+	for i, c := range page.Commits {
+		rows = append(rows, newCommitRow(c, d.names(c.Hash), layout[i], newLaneRuns(layout[i], glyphs, m.graphCells)))
+	}
+	m.replaceRows(rows)
+}
+
+// graphShows reports whether the commit is on a row of the table.
+func (m *Model) graphShows(hash string) bool {
+	for _, r := range m.graph.Visible() {
+		if r.Commit.Hash == hash {
+			return true
+		}
+	}
+	return false
 }
 
 // relabelCommits builds the rows again from the commits the table holds, for a reference or HEAD
@@ -179,16 +222,82 @@ func followCursor[T any](t *datatable.Model[T], name string, key func(T) string)
 	}
 }
 
-// noteHistoryCut is what the Graph level says while the history goes on past the page it shows.
-const noteHistoryCut = "History truncated: older commits are not shown"
+// paging is what the Graph level keeps between its pages. lanes and next come from the rows
+// shown and from gitread, never from a row of the table: next is the cursor of the last page
+// read, and a page asked from any other cursor would repeat or skip commits.
+type paging struct {
+	// lanes is what the rows shown leave open: the state the next page is laid out from.
+	lanes gitgraph.LaneState
+	next  gitread.Cursor
+	// seq numbers the requests of the view, moved in Update; reading says the last one has not
+	// answered.
+	seq     int
+	reading bool
+	// hitEnd says the cursor tried to go past the last row of a history that has no more.
+	hitEnd bool
+	// reloaded says the first page that comes is the one read again after a page found the history
+	// changed.
+	reloaded bool
+}
 
-// note is what the Graph level says of the history beyond the rows shown.
-func (p pageInfo) note() string {
+// reset forgets the lanes and the cursor of the rows shown, for a new generation of reads. The
+// number of the requests goes on, so an answer of an older one is never taken for a newer.
+func (p *paging) reset() { *p = paging{seq: p.seq} }
+
+const (
+	// noteReadingMore is what the footer says, with the activity dot, while a page is read.
+	noteReadingMore = "Reading more commits..."
+	// noteHistoryEnd is what the footer says when the user goes past the last commit.
+	noteHistoryEnd = "End of history"
+	// noteHistoryCapped is what the footer says when the table holds as many commits as it will.
+	noteHistoryCapped = "History truncated: use a terminal for older commits"
+	// noteFilterLoaded is what the footer says while a filter is on and the history goes on.
+	noteFilterLoaded = "The filter only covers the commits loaded so far — clear it to load more"
+	// noteHistoryChanged is what the footer says when a reference moved between two pages and the
+	// list was read again from the start.
+	noteHistoryChanged = "History changed — reloaded"
+)
+
+// filterActive says the filter of the Graph level is typed in or applied.
+func (m *Model) filterActive() bool {
+	bar := m.graph.FilterBar()
+	return bar.InEditMode() || bar.SearchQuery() != ""
+}
+
+// onLastCommit says the cursor is on the last row shown.
+func (m *Model) onLastCommit() bool {
+	rows := m.graph.Visible()
+	return len(rows) > 0 && m.graph.Cursor() == len(rows)-1
+}
+
+// canLoadMore says the history goes on and nothing stops the next page from being read now: the
+// first page has answered, no page is being read, and no filter is on (a filter would hide the
+// rows the user is waiting for, and says so instead).
+func (m *Model) canLoadMore() bool {
+	return m.page.More && !m.paging.reading && m.pending&m.levelParts() == 0 && m.repoFail == nil && !m.filterActive()
+}
+
+// loadMore starts the read of the next page when the cursor is on the last row and the history goes
+// on. It runs in Update: it numbers the request and marks it in flight, and the Cmd it returns
+// reads (Rule 110).
+func (m *Model) loadMore() tea.Cmd {
+	if m.level != keymap.GitGraph || !m.onLastCommit() || !m.canLoadMore() {
+		return nil
+	}
+	m.paging.seq++
+	m.paging.reading = true
+	return readMoreCommitsCmd(m.ctx, m.gen, m.paging.seq, m.repo, m.reads, m.paging.next)
+}
+
+// graphNote is what the Graph level says of the history beyond the rows shown.
+func (m Model) graphNote() string {
 	switch {
-	case p.Capped:
-		return "History truncated: use a terminal for older commits"
-	case p.More:
-		return noteHistoryCut
+	case m.page.Capped:
+		return noteHistoryCapped
+	case m.page.More && m.filterActive():
+		return noteFilterLoaded
+	case m.paging.hitEnd && !m.page.More:
+		return noteHistoryEnd
 	}
 	return ""
 }

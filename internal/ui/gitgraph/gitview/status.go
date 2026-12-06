@@ -13,7 +13,8 @@ import (
 const noteStatusSlow = "Reading the status is slow — run git status once in a terminal"
 
 // status is the derived line of the footer, with no timer for its text (Rule 128). In this order: the
-// load of the level on screen while its table is empty (the dot, never a body: Rule 139), why the
+// load of the level on screen while its table is empty (the dot, never a body: Rule 139), the read of
+// a next page of commits (the dot, with the rows kept), why the
 // repository cannot be read, why the level could not be read, what stops git from being used at all
 // (a git that is absent, too old or whose version cannot be read), what the repository is, and a
 // notice that blocks nothing. A message a key posted takes precedence over all of it, and expires.
@@ -26,6 +27,9 @@ func (m Model) status() components.Status {
 			return components.Status{Text: noteStatusSlow, Activity: true}
 		}
 		return components.Status{Text: "Reading the repository...", Activity: true}
+	}
+	if m.level == keymap.GitGraph && m.paging.reading {
+		return components.Status{Text: noteReadingMore, Activity: true}
 	}
 	if m.repoFail != nil {
 		return m.repoFail.Status()
@@ -111,7 +115,7 @@ func (m Model) levelNote() string {
 		}
 		return ""
 	}
-	return m.page.note()
+	return m.graphNote()
 }
 
 // WantsBlink reports whether the activity dot of the footer is on screen, so the router keeps

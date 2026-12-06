@@ -56,6 +56,11 @@ func unreadable(err error) gitgraph.Refusal {
 	return local("cannot-read", components.LevelError, "Cannot read this repository — "+causeOf(err))
 }
 
+// unreadableMore is the failure of a page after the first: the rows already loaded stay as they are.
+func unreadableMore(err error) gitgraph.Refusal {
+	return local("cannot-read-more", components.LevelError, "Cannot read more commits — "+causeOf(err))
+}
+
 // causeOf says why a read failed in one line: a fixed phrase for the failures the packages
 // below name, else the first line of git's error, drawable and bounded.
 func causeOf(err error) string {
