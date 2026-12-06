@@ -647,9 +647,69 @@ go test ./internal/ui/datatable -run '^$' -bench BenchmarkGraph -benchmem -count
 | `BenchmarkGraphMemory` | `datatable` | the heap held after 1 page and after 10 (`heap-MB`) |
 
 The graph cell of the `datatable` benchmarks is a stand-in drawn with box
-characters from `gitgraph.Row`, because the renderer is not written yet:
-re-measure when it lands. The results, the conditions and the comparison with
+characters from `gitgraph.Row`: it measures the table alone, with a cell that costs about what the real one
+does. The renderer is `internal/ui/gitgraph/lanedraw` (below) and its own benchmarks are
+`BenchmarkDrawPage` (`lanedraw`) and `BenchmarkTheGraphLevelWithLanes` (`gitview`: `SetItems`, `View` and both together over a page of 500 commits
+of the synthetic corpus). The results of the layout, the conditions and the comparison with
 the budget are in `docs/measurements/2026-12-05-git-graph-layout.md`.
+
+### Rendering — `internal/ui/gitgraph/lanedraw`
+
+`lanedraw.Draw(row, glyphs, maxCells) Drawing` turns one `gitgraph.Row` into the text of the Graph cell and says which
+lane every stretch of it belongs to (`Drawing{Text, Cells, Runs []Run{Cells, Lane}}`). It imports `gitgraph` and
+`go-runewidth` and nothing of the views; the colours are not here, `gitview` maps a lane to `theme.LaneStyle`.
+
+**The cell is plain text** (Rule 122): no escape sequence, one rune and one cell per glyph (the grouping marker is two of
+each), so the table measures and cuts it before colouring it. The colour goes through `Column.Spans`: one span a run,
+`theme.LaneStyle(run.Lane)`, so a lane has the same colour on every row it crosses, a connector takes the colour of the
+lane it joins (`Cell.Link`) and the grouping marker is dim (lane 0). On the cursor row the spans repaint
+`ColorTableLineSelected` and bold, and the lane colours reach 3:1 on it on every theme
+(`docs/architecture/ui-components.md`, "Lane colours"). Two columns a lane: its glyph and the stroke towards the next.
+
+**Two glyph sets.** Unicode: `●` the commit, `│` a lane, `─` a stroke, `╮ ╭ ┬` a connector that opens a lane, `┤ ├ ┼` a connector
+that joins a lane already open (`┼` only when the connector goes on past it), and a lane crossing a connector is a plain
+`│` between two strokes (`├─│─●`), so a crossing is not read as a join. ASCII: `* | - + / \`, in the order the layout's own tests
+draw in (`+` a join onto an open lane, `\` and `/` a connector that opens one, from the left or from the right). The ASCII
+drawing of every golden history is the one `gitgraph` prints for itself.
+
+**The set is chosen, never configured.** `lanedraw.Auto()` reads `runewidth.DefaultCondition.EastAsianWidth`, the condition
+`go-runewidth` takes from the locale and `RUNEWIDTH_EASTASIAN` and the one signal the application has about how the terminal draws an
+ambiguous-width character: under it `●` and the box characters are two cells on the terminal and one for the table (which measures with
+`x/ansi`), so every column after the graph would shift. There it is ASCII, and only ASCII; otherwise Unicode. Neither set holds an emoji, a variation
+selector or a joiner (`TestSetsHoldNoEmojiAndNoVariationSelector`), and no user setting exists (`app.gauge_glyph` is the gauge's, which has a single glyph to choose;
+the lanes need the whole set to change, which the locale already says). The set is read when the rows are drawn; a locale
+that changes while DevDesk runs is not noticed until the next page or window size.
+
+**Grouping.** The budget is `maxCells`, between `MinCells` (4) and `MaxCells` (19, ten lanes without the last stroke).
+A row that spans more columns than fit, or that the layout grouped past `MaxLanes`, draws the first `(maxCells-2)/2` columns and a marker
+(`…`, or `..` in ASCII) for the rest, so the Commit, Subject, Author and Date columns never move. A commit whose column is in the
+group is still drawn, in front of the marker (`●…`, `*.`), in the colour of its lane when the layout kept it. The view
+gives the lanes what the window leaves after the columns that are never dropped: `graphBudget(width) = width - 32`
+(two borders, the padding of three columns, the 8-digit hash, the 16 cells of Subject), clamped to that range.
+
+**The column's width follows what it draws.** `commitRow` keeps the layout `Row` and the drawing; the Graph column is `SizingFixed`
+and `datatable.SetColumnWidth` gives it the widest drawing, at least its 5-cell title: a linear history takes 5 cells, an
+octopus 7, ten lanes 19. It is the first column, so it is never dropped, and a fixed column is never shrunk, so the solver
+cuts the Subject and drops the optional columns before it touches the lanes (Rules 106 and 116). On a resize that changes the budget the
+rows are drawn again from the layout they hold (`redrawLanes`, the cursor stays); a reference or HEAD answering late does not
+move a lane (`relabelCommits` keeps the layout).
+
+**The layout runs where the page arrives**, in `Update` (`setCommits`, which `handleCommits` calls), never in a render. It is pure and
+bounded; on 500 commits it costs 27 to 150 µs and the drawing 50 to 260 µs (below). Only the first page is read for now: the `LaneState`
+the layout returns is dropped, and the story that reads the next page keeps it and calls `Layout` with it, which gives the
+rows one call on both pages would give (`TestLayoutPagesEqualOneCall`). A page that answers `ErrStaleCursor` is that story's: it starts again from the empty state.
+
+**Measure, 500 commits, Intel Core Ultra 7 155H, `go test -bench -count=5`** (`SetItems` is `setCommits`: layout, rows, labels, the table's `SetItems`, its measure
+and the column width; `View` is the table's frame at 100x30, 28 rows):
+
+| Synthetic history | `SetItems` | `View` | both |
+|---|---|---|---|
+| 2 branches | 5.4 ms | 0.67 ms | 6.3 ms |
+| 10 branches | 6.3 ms | 1.2 ms | 7.8 ms |
+| 40 branches | 6.6 ms | 1.1 ms | 8.2 ms |
+
+The layout and the drawing are 2 to 5 % of that; the table's own rebuild, measure and render are the rest. The first-screen threshold belongs to the measurement story, which is not delivered:
+nothing in the suite asserts a duration.
 
 ## Executor
 
@@ -1831,7 +1891,7 @@ table colours it (Rule 122).
 
 | Level | Read | Columns | Notes |
 |---|---|---|---|
-| Graph | first page of `ReadCommits`, joined to `ReadRefs` and `ReadHead` | Graph (empty), Commit (8 digits), Refs, Subject, Author, Date | no sort (`.` is not bound); the Graph column is reserved for the lanes and empty until they are drawn. See "The commits" |
+| Graph | first page of `ReadCommits`, joined to `ReadRefs` and `ReadHead` | Graph (the lanes), Commit (8 digits), Refs, Subject, Author, Date | no sort (`.` is not bound). See "The commits" and "Rendering" |
 | Changes | `ReadStatus` | Area, Change, Path | a file changed in the index and in the work tree is **two rows**; a rename shows `old → new`; a conflict says the two sides (`both modified`, `deleted by us`...); a submodule is a row of its own (`submodule: new commits`); empty for a bare repository. See "The status" |
 | Branches | `ReadRefs` | (current mark), Type, Name, Commit, Upstream | local branches, remote branches, then tags |
 | Stash | `ReadStashes` | Entry, Message, Date | every entry is another's until DevDesk makes one |
@@ -1907,7 +1967,7 @@ reference (`origin/HEAD`) is an alias of a name that is listed itself and is lef
 **The cell is plain text and at most `maxRefsCells` (32) wide** (Rule 122: `Cell` returns no escape sequence, `TestTheReferencesAreAPlainTextCellAndTheStyleIsTheColumns` reads every cell of every column). `refsLabel` joins the names with commas
 as long as they fit and replaces the rest with ` +N`, N being how many were left out (`HEAD -> main, origin/main +2`); the first name is always there, cut with an ellipsis when it alone does not fit. Widths are `ansi.StringWidth`'s and the cut is `ansi.Truncate`'s, by grapheme: the table's own measure (Rule 116), so a name in a wide script counts two cells a character and an emoji with a variation selector (`❤️`) is measured as the table draws it (`TestNamesThatAreNotASCIIKeepTheColumnsWide`: every row of the frame is as wide as the header, at 80, 100 and 160 cells, with Japanese branch and author names and accents).
 The column is Optional with a floor of 16 cells, so the table never squeezes it under that: at 80 cells `HEAD -> main +4` is drawn whole while the Subject and the Author give up width (seen on a three-commit repository, not measured on a large one). **The colour is the column's `Style`**, a bold weight in the colours of the
-table: no colour was added (GG-17b gives the lanes theirs), so there is nothing for the theme tests to cover, and the cursor row keeps its own highlight. The filter (`/`) matches the hash, the subject, the author and **every name of the commit, the ones `+N` hid included**
+table: no colour was added for it (the lanes have theirs since GG-17b, under "Rendering"), and the cursor row keeps its own highlight. The filter (`/`) matches the hash, the subject, the author and **every name of the commit, the ones `+N` hid included**
 (`TestTheFilterSeesTheNamesTheCellCutOff`).
 
 **A name that looks like an option or a pathspec is a name.** The view has no per-branch log: restricting the list to a branch or a tag is the filter, which is local. It starts no git and writes no file, and a branch
@@ -1921,8 +1981,8 @@ mark, a subject of 201 characters (cut) and one of exactly 200 (not).
 **When the history goes on** past the page, the footer says `History truncated: older commits are not shown` (Graph level only), until the next-page story replaces it: `Capped`, the page that reaches `MaxCommits`, keeps its own sentence
 (`History truncated: use a terminal for older commits`), which no first page can reach.
 
-**The Graph column** is the first of the table, `Graph`, fixed at 5 cells (the width of its title), and its cell is empty (`TestTheGraphColumnExistsAndIsEmpty`). The story that draws the lanes gives it its `Cell` and its width and touches nothing else of the level.
-While the table loads or is empty it is still the table, with this column (Rule 139).
+**The Graph column** is the first of the table, `Graph`, `SizingFixed` and as wide as the lanes it draws (5 cells at least, the width of its title; see "Rendering" under "Graph layout") (`TestTheGraphColumnIsFirstAndDrawsEveryCommit`).
+While the table loads or is empty it is still the table, with this column at 5 cells (Rule 139).
 
 ### The footer
 
@@ -1994,7 +2054,7 @@ A failure of one level (`Cannot read this repository`) keeps the others: only th
 The level files and `Answer` are the seams: a story of a level changes its file and the `availability` function of its action, adds its messages to
 `gitview` (they implement `Answer` and reach the view without a case in the router), and adds its reasons to the registry. The Changes level has no
 `All changes` row yet (it comes with staging); a story that acts ends its action with `startRead` so the status is read again; the lanes of
-the graph are `gitgraph.Layout`'s, called with the `LaneState` of the page before, and fill the empty `Graph` column of the Graph level.
+the graph are `gitgraph.Layout`'s, called with the `LaneState` of the page before (the view drops the state today; see "Rendering").
 
 ### Limits
 
@@ -2006,7 +2066,7 @@ the graph are `gitgraph.Layout`'s, called with the `LaneState` of the page befor
   sentences for one fact, until the registry takes the second.
 - The page of commits is the first one (500). A history that goes on says `History truncated: older commits are not shown` and offers no more yet (the next page is a story of its own).
 - The references of a commit are the ones `ReadRefs` kept (at most `MaxRefs` a kind): in a repository with more, a commit may show fewer names than it has, and the Branches level says how many it left out.
-- The time the first screen of 500 commits may take is a threshold the measurement story fixes; none is fixed yet, so nothing here asserts one. `BenchmarkTheGraphLevelWithAFullPage` measures the rows, the labels and one render of a full page (about 5.5 ms and 1 MB on the development machine), which is the view's part of it and not git's.
+- The time the first screen of 500 commits may take is a threshold the measurement story fixes; none is fixed yet, so nothing here asserts one. `BenchmarkTheGraphLevelWithAFullPage` measures the rows, the labels and one render of a full page (about 6.5 ms and 1.3 MB on the development machine since the lanes, which that page, with no parents, draws as one dot a row; `BenchmarkTheGraphLevelWithLanes` has real lanes), which is the view's part of it and not git's.
 - A read that fails for one level leaves that level empty on a first read, or as it was on a refresh.
 - The status keeps the order git prints (staged first, then the rest); a record `ReadStatus` does not know (`Status.Skipped`) is left out and not said.
 - The `Tracking` line counts against the upstream as the last fetch left it: DevDesk never fetches to read.

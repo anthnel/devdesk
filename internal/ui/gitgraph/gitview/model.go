@@ -28,6 +28,7 @@ import (
 	"github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/datatable"
 	"github.com/anthnel/devdesk/internal/ui/gitgraph"
+	"github.com/anthnel/devdesk/internal/ui/gitgraph/lanedraw"
 	"github.com/anthnel/devdesk/internal/ui/keymap"
 )
 
@@ -79,6 +80,9 @@ type Model struct {
 	stashTruncated bool
 
 	width, height int
+	// graphCells is the most cells the lanes of the Graph level may take in a window of this
+	// width (graphBudget): the drawing is made again when it changes.
+	graphCells int
 }
 
 // New builds the view of the repository at repo, an absolute path. It reads nothing: the reads
@@ -94,6 +98,8 @@ func New(repo string) Model {
 		changes:  newChangesTable(),
 		branches: newBranchesTable(),
 		stashes:  newStashTable(),
+
+		graphCells: lanedraw.MaxCells,
 	}
 }
 

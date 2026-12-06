@@ -366,9 +366,9 @@ func TestASubjectIsMadeDrawableAndCut(t *testing.T) {
 	}
 }
 
-// AC: the column of the lanes exists and is empty until the lanes are drawn; the body is the table
-// whether it is loading or loaded, and the state is the footer's.
-func TestTheGraphColumnExistsAndIsEmpty(t *testing.T) {
+// AC: the column of the lanes is the first of the table and draws a commit on every row; the body
+// is the table whether it is loading or loaded, and the state is the footer's.
+func TestTheGraphColumnIsFirstAndDrawsEveryCommit(t *testing.T) {
 	isolate(t)
 	loading := sized(New(newRepo(t).Root))
 	loading, _ = feed(t, loading, enteredMsg{})
@@ -386,9 +386,12 @@ func TestTheGraphColumnExistsAndIsEmpty(t *testing.T) {
 	if graph != 0 {
 		t.Fatalf("the Graph column is at %d, want first", graph)
 	}
+	if len(m.graph.Items()) == 0 {
+		t.Fatal("the repository lists no commit")
+	}
 	for _, row := range m.graph.Items() {
-		if cell := graphColumns()[graph].Cell(row); cell != "" {
-			t.Errorf("a lane is drawn: %q", cell)
+		if cell := graphColumns()[graph].Cell(row); cell == "" {
+			t.Errorf("a commit is drawn with no lane: %q", row.Commit.Hash)
 		}
 	}
 	body := ansi.Strip(m.Render())

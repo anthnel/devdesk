@@ -30,7 +30,10 @@ func (m Model) GetHelpContent() help.Content {
 				Body: "Graph lists the commits of every local branch, remote branch and tag, newest first: the short hash, the references that end at the commit, the subject, the author and how long ago. " +
 					"The references read 'HEAD -> main' for the branch that is checked out, then the other branches, the remote branches and the tags, written 'tag: v1.0'; " +
 					"when they do not all fit, '+2' says how many are left out. The filter matches the hash, the subject, the author and every reference name, hidden ones included. " +
-					"The column called Graph is empty for now: the lanes that join the commits are not drawn yet. " +
+					"The Graph column draws the lanes that join each commit to its parents: a dot for the commit, a vertical stroke for a branch that goes on, and a stroke that leaves the commit sideways for a merge or a fork. " +
+					"A lane keeps its colour from the commit that opens it to the one that ends it, and the shapes show the structure without colour. " +
+					"With more lanes than the window has room for, or more than ten, the last ones are grouped into a single '…' so the other columns keep their place; " +
+					"on a terminal that draws ambiguous-width characters on two cells (an East Asian locale) the lanes are drawn with * | / \\ - + instead. " +
 					"The first " + strconv.Itoa(gitread.PageSize) + " commits are listed; when the history goes on, the footer says that older commits are not shown.",
 			},
 			{

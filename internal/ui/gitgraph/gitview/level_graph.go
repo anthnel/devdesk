@@ -5,24 +5,26 @@ import (
 
 	"charm.land/lipgloss/v2"
 
+	"github.com/anthnel/devdesk/internal/gitgraph"
 	"github.com/anthnel/devdesk/internal/gitread"
 	"github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/datatable"
+	"github.com/anthnel/devdesk/internal/ui/gitgraph/lanedraw"
 	"github.com/anthnel/devdesk/internal/ui/theme"
 )
 
 // The Graph level: the commits of the history, newest first, as one page of gitread.ReadCommits,
-// each with the references that end at it (graph_refs.go). The Graph column is reserved for the
-// lanes and stays empty until they are drawn: the story that draws them gives that column its
-// Cell and its width, and nothing else of this file moves.
+// each with the references that end at it (graph_refs.go) and the lanes that join it to its
+// parents (graph_lanes.go).
 
 const (
 	// shortHashCells is the width of a short commit hash.
 	shortHashCells = 8
 	// maxSubjectCells cuts a commit subject: a longer one ends in an ellipsis.
 	maxSubjectCells = 200
-	// graphColumnCells is the width of the column reserved for the lanes: the width of its title.
-	graphColumnCells = 5
+	// graphColumnCells is the width of the Graph column before anything is drawn: the width of its
+	// title.
+	graphColumnCells = graphTitleCells
 )
 
 // commitRow is one commit with its text already made drawable: a subject, an author name and a
@@ -37,10 +39,16 @@ type commitRow struct {
 	// names left out. refNames is every name, for the filter.
 	refs     string
 	refNames string
+	// layout is what gitgraph.Layout gave for the commit and lanes what lanedraw drew from it:
+	// the layout does not move with the window, the drawing does.
+	layout gitgraph.Row
+	lanes  laneRuns
 }
 
-func newCommitRow(c gitread.Commit, names []string) commitRow {
+func newCommitRow(c gitread.Commit, names []string, layout gitgraph.Row, lanes laneRuns) commitRow {
 	return commitRow{
+		layout:   layout,
+		lanes:    lanes,
 		Commit:   c,
 		short:    shortHash(c.Hash),
 		subject:  cutCells(components.Printable(c.Subject), maxSubjectCells),
@@ -66,7 +74,8 @@ func graphColumns() []datatable.Column[commitRow] {
 	return []datatable.Column[commitRow]{
 		{
 			Title: "Graph", Sizing: datatable.SizingFixed, MinWidth: graphColumnCells,
-			Cell: func(commitRow) string { return "" },
+			Cell:  func(r commitRow) string { return r.lanes.text },
+			Spans: graphSpans,
 		},
 		{
 			Title: "Commit", Sizing: datatable.SizingFixed, MinWidth: shortHashCells,
@@ -104,7 +113,10 @@ func newGraphTable() datatable.Model[commitRow] {
 // still there, else on the first row.
 func (m *Model) setCommits(page gitread.CommitPage) {
 	m.page = pageInfo{More: page.More, Capped: page.Capped, Truncated: page.Truncated}
-	m.putCommits(page.Commits)
+	// The lanes the page leaves open are what the page after it starts from; only the first page
+	// is read for now, so they are not kept.
+	layout, _ := layoutRows(page.Commits, gitgraph.LaneState{})
+	m.putCommits(page.Commits, layout)
 }
 
 // relabelCommits builds the rows again from the commits the table holds, for a reference or HEAD
@@ -115,25 +127,35 @@ func (m *Model) relabelCommits() {
 		return
 	}
 	commits := make([]gitread.Commit, len(items))
+	layout := make([]gitgraph.Row, len(items))
 	for i, r := range items {
-		commits[i] = r.Commit
+		commits[i], layout[i] = r.Commit, r.layout
 	}
-	m.putCommits(commits)
+	m.putCommits(commits, layout)
 }
 
-// putCommits puts the commits in the table with the references known now.
-func (m *Model) putCommits(commits []gitread.Commit) {
+// putCommits puts the commits in the table with the references known now and the lanes the layout
+// gave them.
+func (m *Model) putCommits(commits []gitread.Commit, layout []gitgraph.Row) {
 	d := m.decorator()
+	glyphs := lanedraw.Auto()
 	rows := make([]commitRow, len(commits))
 	for i, c := range commits {
-		rows[i] = newCommitRow(c, d.names(c.Hash))
+		rows[i] = newCommitRow(c, d.names(c.Hash), layout[i], newLaneRuns(layout[i], glyphs, m.graphCells))
 	}
+	m.replaceRows(rows)
+}
+
+// replaceRows puts the rows in the table, sizes the Graph column to what they draw, and keeps the
+// cursor on the commit it was on.
+func (m *Model) replaceRows(rows []commitRow) {
 	keep := ""
 	if row, ok := m.graph.Selected(); ok {
 		keep = row.Commit.Hash
 	}
 	m.graph.SetItems(rows)
 	m.graph.Remeasure()
+	m.graph.SetColumnWidth(0, laneColumnWidth(rows))
 	followCursor(&m.graph, keep, func(r commitRow) string { return r.Commit.Hash })
 }
 

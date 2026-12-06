@@ -615,6 +615,21 @@ func (m *Model[T]) SetColumnHidden(i int, hidden bool) {
 	}
 }
 
+// SetColumnWidth changes the width of a SizingFixed column whose width follows its data, such as
+// the lanes of a commit graph: the view measures what it draws, and the column takes exactly that
+// instead of a number written when the code was. Other columns, an index out of range and a width
+// under one change nothing. The table is laid out again at the width it already has; the declared
+// configuration of the caller is not touched.
+func (m *Model[T]) SetColumnWidth(i, width int) {
+	if i < 0 || i >= len(m.cfg.Columns) || width < 1 || m.cfg.Columns[i].Sizing != SizingFixed || m.cfg.Columns[i].MinWidth == width {
+		return
+	}
+	// The slice is the caller's: a copy keeps a configuration built once and shared safe.
+	m.cfg.Columns = slices.Clone(m.cfg.Columns)
+	m.cfg.Columns[i].MinWidth = width
+	m.Resize(m.width, 0)
+}
+
 // SortState reports the column sorted by and its direction, for tests and for
 // views that show it elsewhere. Column is -1 when nothing is sorted.
 func (m *Model[T]) SortState() (column int, desc bool) { return m.sortColumn, m.sortDesc }

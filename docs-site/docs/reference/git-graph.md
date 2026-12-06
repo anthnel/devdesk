@@ -51,7 +51,7 @@ under the table.
 
 | Level | What it lists |
 |---|---|
-| Graph | the first 500 commits, newest first, with their short hash, references, subject, author and date. The lanes of the graph are not drawn yet: the `Graph` column is there and empty. See [The commits](#the-commits) |
+| Graph | the first 500 commits, newest first, with their short hash, references, subject, author and date. The `Graph` column draws the lanes that join the commits. See [The commits](#the-commits) |
 | Changes | the files of the working tree: staged, unstaged, untracked and in conflict, each with what changed. A file changed in the index and in the working tree is listed twice. See [The status](#the-status) |
 | Branches | the local branches, the remote branches and the tags, with the commit each points at |
 | Stash | the stash entries |
@@ -81,6 +81,17 @@ replaced by `+N`, N being how many are left out: `HEAD -> main, origin/main +2`.
 commit by a name that `+N` hides. `/` is also how you restrict the list to a branch or a tag:
 it is a text filter, so a name that starts with a dash is searched for as it is, and nothing
 is run or written.
+
+The `Graph` column draws the lanes that join each commit to its parents: a dot for the commit, a vertical stroke for a
+branch that goes on, a stroke that leaves the commit sideways for a merge or a fork (an octopus merge opens several). A
+lane keeps its colour from the commit that opens it to the one that ends it, and the eight colours follow your theme
+(`lane_1` to `lane_8` in a theme file; a theme without them uses its own palette). The colour only helps tell
+neighbouring lanes apart: the shapes carry the structure, and past eight lanes a colour is used again. The column is
+as wide as the widest row it draws (5 cells at least), and when there are more lanes than the window leaves room for,
+or more than ten, the last ones are grouped into a single `…` (`..` in the ASCII set) so the other columns keep their
+place. When your terminal or locale draws ambiguous-width characters on two cells (an East Asian locale, or
+`RUNEWIDTH_EASTASIAN=1`), the lanes are drawn with `* | / \ - +` only; nothing is configured for it. That choice and the
+colours have been checked on Linux only.
 
 A commit subject is shown on one line: escape sequences, line breaks and control characters in it are
 replaced, and a subject longer than 200 cells ends in `…`. Names in any script keep their columns

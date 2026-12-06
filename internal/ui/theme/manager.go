@@ -94,6 +94,21 @@ type Theme struct {
 	TokenOutput     string `json:"token_output,omitempty"`
 	TokenCacheWrite string `json:"token_cache_write,omitempty"`
 	TokenCacheRead  string `json:"token_cache_read,omitempty"`
+
+	// Lane colours of the commit graph (lanes.go, optional, fall back to the semantic palette)
+	Lane1 string `json:"lane_1,omitempty"`
+	Lane2 string `json:"lane_2,omitempty"`
+	Lane3 string `json:"lane_3,omitempty"`
+	Lane4 string `json:"lane_4,omitempty"`
+	Lane5 string `json:"lane_5,omitempty"`
+	Lane6 string `json:"lane_6,omitempty"`
+	Lane7 string `json:"lane_7,omitempty"`
+	Lane8 string `json:"lane_8,omitempty"`
+}
+
+// laneKeys are the eight lane colours of the theme in lane order.
+func (t *Theme) laneKeys() [LaneColorCount]string {
+	return [LaneColorCount]string{t.Lane1, t.Lane2, t.Lane3, t.Lane4, t.Lane5, t.Lane6, t.Lane7, t.Lane8}
 }
 
 // DefaultTheme returns the default theme (Catppuccin Mocha)
@@ -152,6 +167,16 @@ func DefaultTheme() *Theme {
 		TokenOutput:     "#cba6f7",
 		TokenCacheWrite: "#f9e2af",
 		TokenCacheRead:  "#cdd0db",
+		// Lanes of the commit graph: eight hues, each at least 3.4:1 on the
+		// background and on the selected row, and 29 apart in CIE76 (lanes_test.go).
+		Lane1: "#5c93e0",
+		Lane2: "#5ce088",
+		Lane3: "#e0935c",
+		Lane4: "#e05cd5",
+		Lane5: "#5ce0e0",
+		Lane6: "#e0d55c",
+		Lane7: "#e05c72",
+		Lane8: "#9c72e4",
 	}
 }
 
@@ -441,6 +466,16 @@ func ApplyTheme(t *Theme) {
 	ColorTokenOutput = applyColor(t.TokenOutput, ColorHighlight)
 	ColorTokenCacheWrite = applyColor(t.TokenCacheWrite, ColorPrimary)
 	ColorTokenCacheRead = applyColor(t.TokenCacheRead, ColorText)
+
+	// Lane colours of the commit graph (lanes.go). A theme written before the
+	// keys existed gets the palette's own colours in an order that keeps
+	// neighbouring lanes apart.
+	laneFallbacks := [LaneColorCount]color.Color{
+		ColorSecondary, ColorOK, ColorPrimary, ColorHighlight, ColorWarn, ColorError, ColorText, ColorDim,
+	}
+	for i, hex := range t.laneKeys() {
+		ColorLanes[i] = applyColor(hex, laneFallbacks[i])
+	}
 
 	// A disabled shortcut's key (Rule 130), same kind of alias.
 	ColorShortcutDisabled = ColorDim

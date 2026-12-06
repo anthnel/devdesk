@@ -436,6 +436,10 @@ func (m *Model) tableUpdate(msg tea.Msg) tea.Cmd {
 func (m *Model) resize(width, height int) {
 	m.width, m.height = width, height
 	h := max(height-1, 1)
+	if cells := graphBudget(width); cells != m.graphCells {
+		m.graphCells = cells
+		m.redrawLanes()
+	}
 	m.graph.Resize(width, h)
 	m.changes.Resize(width, h)
 	m.branches.Resize(width, h)
