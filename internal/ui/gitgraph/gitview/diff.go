@@ -30,6 +30,13 @@ func (m Model) diffRequest() (gitread.DiffRequest, string, bool) {
 	var name string
 	switch m.level {
 	case keymap.GitGraph:
+		if m.files != nil {
+			var ok bool
+			if req, name, ok = m.fileDiffRequest(); !ok {
+				return req, "", false
+			}
+			break
+		}
 		row, ok := m.graph.Selected()
 		if !ok {
 			return req, "", false
@@ -60,8 +67,28 @@ func (m Model) diffRequest() (gitread.DiffRequest, string, bool) {
 	return req, name, true
 }
 
-// opensDiff says whether `enter` at the level on screen means a diff.
-func (m Model) opensDiff() bool { return m.level == keymap.GitGraph || m.level == keymap.GitChanges }
+// fileDiffRequest is the diff of the row of the files of a commit: the whole commit for the "All files"
+// entry, else the one file, as a file name. A renamed file also names its old path, so the diff shows both
+// halves; a copy names only the new one, since the old file is not part of what the commit did.
+func (m Model) fileDiffRequest() (gitread.DiffRequest, string, bool) {
+	row, ok := m.files.table.Selected()
+	if !ok {
+		return gitread.DiffRequest{}, "", false
+	}
+	req := gitread.DiffRequest{Target: gitread.DiffCommit, Commit: m.files.hash}
+	if row.all {
+		return req, "commit " + m.files.short, true
+	}
+	req.Path = row.File.Path
+	if row.File.Status == 'R' {
+		req.From = row.File.From
+	}
+	return req, diffName(row.File.Path, "(commit "+m.files.short+")"), true
+}
+
+// opensDiff says whether `enter` at the level on screen means a diff: a file of the Changes level, a row of
+// the files of a commit. On a commit of the Graph level it opens the files (opensFiles).
+func (m Model) opensDiff() bool { return m.level == keymap.GitChanges || m.onFiles() }
 
 // openDiff asks the router to open the diff of the row in the viewer. The router keeps this view
 // while the viewer is on screen and enters it again on `esc`, which must read nothing (resuming).

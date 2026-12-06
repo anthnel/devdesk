@@ -44,6 +44,19 @@ func TestEveryReadUsesAStableFormat(t *testing.T) {
 		}
 		switch s.Sub {
 		case "log":
+			if slices.Contains(s.Opts, "--name-status") {
+				// the files of a commit: one commit, no header, the first parent of a merge, a root
+				// shown whatever log.showRoot says, NUL-separated names, and no revision but the hash
+				for _, want := range []string{"-z", "--max-count=1", "--format=", "--diff-merges=first-parent", "--root", "-M", "--find-copies"} {
+					if !slices.Contains(s.Opts, want) {
+						t.Errorf("the files of a commit lack %s: %v", want, s.Opts)
+					}
+				}
+				if len(s.Revs) != 1 || !isHash(s.Revs[0]) || len(s.Paths) != 0 {
+					t.Errorf("the files of a commit: %v %v", s.Revs, s.Paths)
+				}
+				continue
+			}
 			for _, want := range []string{"-z", "--topo-order", "--branches", "--remotes", "--tags", logFormat} {
 				if !slices.Contains(s.Opts, want) {
 					t.Errorf("log lacks %s: %v", want, s.Opts)

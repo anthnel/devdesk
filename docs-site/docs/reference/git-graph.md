@@ -5,8 +5,8 @@ branches and its stash. Press `J` on a git repository in the Workspaces view to 
 and `esc` to come back to the same row, with its status read again. It has no `:` command:
 it needs a repository, and the Workspaces list is where you choose one.
 
-For now the view **only reads**. `enter` on a commit or on a changed file shows its diff
-(see [Diffs](#diffs)). The keys of the actions (switch, create or delete a
+For now the view **only reads**. `enter` on a commit lists the files it changed, `enter` on a file of that list or on a
+changed file shows its diff (see [The files of a commit](#the-files-of-a-commit) and [Diffs](#diffs)). The keys of the actions (switch, create or delete a
 branch, stage, commit, stash, fetch, publish) are in the header, greyed, and the footer
 says why when you press one. They are delivered one by one.
 
@@ -164,14 +164,44 @@ The list stops at 5000 files and says `and N more files not shown`. A directory 
 files counts as one entry. The status is read without taking git's index lock, so it works
 while another git command runs.
 
+## The files of a commit
+
+`enter` on a commit of the Graph level lists the files that commit changed, in a table of its own (Status and
+Path) in place of the commits. The tab row stays on Graph, the header counts the files, and the footer says
+`Commit 1a2b3c4d changed 12 files`. The first row, `All files`, is where the cursor starts: `enter` on it opens the diff of the
+whole commit, and `enter` on any other row opens the diff of that one file. `esc` in the viewer comes back to the
+list on the same row; `esc` on the list goes back to the commits on the same commit; `esc` again leaves the view.
+`tab` closes the list too, on its way to the next level. `/` filters the files by status or path.
+
+| Status | Means |
+|---|---|
+| `A added` | the commit created the file |
+| `M modified` | its content or its mode changed |
+| `D deleted` | the commit removed it |
+| `R renamed 88%` | moved, with the old and the new name (`old → new`) and how much of the content is the same |
+| `C copied 100%` | a copy of a file that is still there, with both names |
+| `T type changed` | a file that became a link or the other way round |
+
+A commit is compared with its **first parent** (a merge shows what the branch it brought in changed; the first commit of a
+history against nothing, so every file is added). The list does not say how many lines changed: git only counts them
+by reading every file of the commit, which would make a commit of thousands of files slow to list, so the diff is where
+to look. A commit that changed no file lists none and says `Commit 1a2b3c4d changed no file`. A list stops at 5000 files
+and says `Commit 1a2b3c4d changed 7312 files — 2312 not shown`, and `All files` still opens the whole diff; a commit so large
+that git's output is cut says `changed more than N files`.
+
+Names are exact and drawn as plain text (a line feed, an escape sequence or a leading `-` included), and the diff of a
+file you choose shows only that file, whatever its name looks like. A binary file, a deleted file and a submodule are
+shown as the diff says. The list is read when you press `enter` on a commit (one git command, two processes) and not when the
+view opens; on a partial clone whose git cannot refuse by itself, `enter` on a commit is greyed with the reason that a diff gives.
+
 ## Diffs
 
-`enter` on a commit of the Graph level, or on a file of the Changes level, opens its diff in the
+`enter` on a file of the files of a commit, or on a file of the Changes level, opens its diff in the
 viewer, coloured and scrollable. The viewer has its own keys (`/` to search, `w` to wrap, `n` for line
 numbers, `c` to turn the colours off, `d` to change the layout, see [Two columns](#two-columns)); `esc` there goes back to the same level and the same row, and reads
 nothing again.
 
-- A commit is shown against its **first parent**; the first commit of a history against nothing, so every
+- A commit (its `All files` row) is shown against its **first parent**; the first commit of a history against nothing, so every
   file is new. A merge shows what the branch it brought in added.
 - A staged file is shown as the index against the last commit, and an unstaged one as the working tree against
   the index. A file changed in both is two rows, so each shows its own. A renamed file shows the old name removed

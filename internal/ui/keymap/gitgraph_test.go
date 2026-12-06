@@ -25,7 +25,7 @@ var storyCode = regexp.MustCompile(`^GG-\d+[a-z]?$`)
 func TestEveryActionOfTheTableIsNamed(t *testing.T) {
 	want := []GitAction{
 		ActOpenView, ActLeave, ActNextLevel, ActPreviousLevel, ActFilter, ActRefresh, ActHelp,
-		ActFetch, ActPublish, ActShowDiff, ActCreateBranch, ActDeleteBranch, ActSwitchBranch,
+		ActFetch, ActPublish, ActShowDiff, ActShowFiles, ActCreateBranch, ActDeleteBranch, ActSwitchBranch,
 		ActTrackBranch, ActStage, ActUnstage, ActStageAll, ActCommit, ActStash, ActPop, ActDrop,
 	}
 	have := map[GitAction]bool{}

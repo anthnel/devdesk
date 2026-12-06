@@ -128,6 +128,10 @@ func TestAReadStopsWithItsContext(t *testing.T) {
 		"stashes":   func() error { _, err := ReadStashes(ctx, r.Root); return err },
 		"worktrees": func() error { _, err := ReadWorktrees(ctx, r.Root); return err },
 		"diff":      func() error { _, err := ReadDiff(ctx, r.Root, DiffRequest{Target: DiffWorktree}); return err },
+		"files": func() error {
+			_, err := ReadCommitFiles(ctx, r.Root, CommitFilesRequest{Commit: r.Head()})
+			return err
+		},
 	}
 	for name, read := range reads {
 		if err := read(); !errors.Is(err, context.Canceled) {

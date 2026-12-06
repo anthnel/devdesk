@@ -17,13 +17,14 @@ func (m Model) GetHelpContent() help.Content {
 		Title: "Git",
 		Description: "The history, the changes, the branches and the stash of one repository, read-only for now: " +
 			"the view reads the repository when it is opened and when you ask, never on a timer, and starts no program the repository names. " +
-			"Enter on a commit or on a changed file shows its diff in the viewer; the keys of the other actions are in the header, greyed, until the actions are delivered.",
+			"Enter on a commit lists the files it changed, and enter on a file or on a changed file shows its diff in the viewer; the keys of the other actions are in the header, greyed, until the actions are delivered.",
 		KeyBindings: gitgraph.HelpBindings(m.level),
 		Sections: []help.Section{
 			{
 				Title: "Levels",
 				Body: "Graph lists the commits, newest first, Changes the files of the working tree, Branches the local and remote branches and the tags, " +
-					"and Stash the stash entries. Press tab to go to the next level and shift+tab to the previous one; esc goes back to the workspaces list on the same repository.",
+					"and Stash the stash entries. Press tab to go to the next level and shift+tab to the previous one; esc goes back to the workspaces list on the same repository, " +
+					"or from the files of a commit back to the commits.",
 			},
 			{
 				Title: "Commits",
@@ -46,9 +47,18 @@ func (m Model) GetHelpContent() help.Content {
 					"The names are drawn as plain text, whatever they hold. When the repository has more than " + strconv.Itoa(gitread.MaxRefs) + " references of a kind, the footer says how many are not shown.",
 			},
 			{
+				Title: "Files of a commit",
+				Body: "On the Graph level enter lists the files the selected commit changed against its first parent (a merge against its first parent, the first commit against nothing), in a table of its own: " +
+					"each file says whether it was added, modified, deleted, renamed (with the old and the new name), copied or had its type changed. The first row, All files, is where the cursor starts: enter on it shows the diff of the whole commit, " +
+					"and enter on a file shows the diff of that file only. esc goes back to the commits on the same commit; tab closes the list and goes to the next level. " +
+					"Lines added and removed are not counted: git reads every file of the commit for that, which makes a very large commit slow to list. " +
+					"A commit that changed more than " + strconv.Itoa(gitread.MaxCommitFiles) + " files lists the first " + strconv.Itoa(gitread.MaxCommitFiles) + " and says how many are not shown; All files still shows them all. " +
+					"The list is read when you press enter and never when the view opens. The names are drawn as plain text, whatever they hold.",
+			},
+			{
 				Title: "Diffs",
-				Body: "On the Graph level enter shows what a commit changed, against its first parent; on the Changes level it shows what a file changed in the working tree or, for a staged file, in the index. " +
-					"The diff opens in the viewer, which colors it, scrolls it and searches it; esc there comes back to the same level and the same row, and reads nothing again. " +
+				Body: "On the files of a commit enter shows what the commit changed, in one file or in all; on the Changes level it shows what a file changed in the working tree or, for a staged file, in the index. " +
+					"The diff opens in the viewer, which colors it, scrolls it and searches it; esc there comes back to the same list and the same row, and reads nothing again. " +
 					"An untracked file has nothing to compare with, so enter is greyed on it. " +
 					"A diff is always the one of the raw content: an external diff program, a diff driver and a textconv filter that the repository names are never run, and the viewer says so. " +
 					"A binary file reads 'Binary files ... differ', a submodule shows the commit it points at, and a diff over 1 MB or 20000 lines is cut, with the number of lines it stops at. " +

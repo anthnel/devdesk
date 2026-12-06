@@ -55,6 +55,23 @@ var noFilterCases = map[string]noFilterCase{
 	"remote get-url": {readSpec("remote get-url", []string{"origin"}), "reads the URL of one remote of the configuration"},
 }
 
+// noFilterExtras are further Specs of a form of the table: the exact ones a read of the view starts,
+// when their options differ from the row's (a diff drawn as names and statuses, with the detection of
+// renames and copies) and the proof of the row does not already cover them.
+var noFilterExtras = map[string][]func(root string) Spec{
+	"log": {readSpec("log", []string{"HEAD"}, "--max-count=1", "--format=", "--diff-merges=first-parent",
+		"--name-status", "-z", "-M", "--find-copies", "--root")},
+}
+
+// specsOf is the Specs the matrix runs for a form: the row's, then its extras.
+func specsOf(sub, root string) []Spec {
+	out := []Spec{noFilterCases[sub].spec(root)}
+	for _, f := range noFilterExtras[sub] {
+		out = append(out, f(root))
+	}
+	return out
+}
+
 func TestTheTableOfFormsWithoutAListingIsExactlyThis(t *testing.T) {
 	want := slices.Sorted(maps.Keys(noFilterCases))
 	got := slices.Sorted(maps.Keys(noFilterForms))
@@ -188,13 +205,13 @@ func TestTheFormsWithoutAListingCannotStartAFilter(t *testing.T) {
 				// the first repository: the raw commands
 				raw := build(t, kind, at, false)
 				for _, sub := range forms {
-					c := noFilterCases[sub]
-					s := c.spec(raw.r.Root)
-					raw.r.TryWith(raw.r.Env(), callerArgs(s)...) // it may fail: the sentinel is no filter that answers
-					if calls := raw.sent.Calls(); len(calls) > 0 {
-						t.Errorf("the raw command of %q starts a filter driver, so the form cannot be in noFilterForms (%v)", sub, calls)
+					for _, s := range specsOf(sub, raw.r.Root) {
+						raw.r.TryWith(raw.r.Env(), callerArgs(s)...) // it may fail: the sentinel is no filter that answers
+						if calls := raw.sent.Calls(); len(calls) > 0 {
+							t.Errorf("the raw command of %q starts a filter driver, so the form cannot be in noFilterForms (%v)", sub, calls)
+						}
+						raw.sent.Reset()
 					}
-					raw.sent.Reset()
 				}
 				// the control: the command that converts the work tree starts the same sentinel
 				ctrl, _ := wakes(kind, raw.r.Root)
@@ -204,16 +221,17 @@ func TestTheFormsWithoutAListingCannotStartAFilter(t *testing.T) {
 				// the second one: the same repository, Run
 				run := build(t, kind, at, true)
 				for _, sub := range forms {
-					s := noFilterCases[sub].spec(run.r.Root)
-					res, err := Run(context.Background(), s)
-					if err != nil {
-						t.Errorf("Run(%s): %v\n%s", sub, err, res.Stderr)
+					for _, s := range specsOf(sub, run.r.Root) {
+						res, err := Run(context.Background(), s)
+						if err != nil {
+							t.Errorf("Run(%s %v): %v\n%s", sub, s.Opts, err, res.Stderr)
+						}
+						if res.Processes != 2 {
+							t.Errorf("Run(%s %v) started %d processes, want 2: the check and the command, no listing", sub, s.Opts, res.Processes)
+						}
+						run.sent.NoSentinel(t)
+						run.sent.Reset()
 					}
-					if res.Processes != 2 {
-						t.Errorf("Run(%s) started %d processes, want 2: the check and the command, no listing", sub, res.Processes)
-					}
-					run.sent.NoSentinel(t)
-					run.sent.Reset()
 				}
 				// a form that still lists stays silent too
 				_, listed := wakes(kind, run.r.Root)

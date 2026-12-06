@@ -44,7 +44,16 @@ func TestADiffOpensInTheViewerAndEscComesBackToTheSameRow(t *testing.T) {
 	})
 	defer stop()
 
-	// enter: the router puts the viewer on screen, with the git view as its origin
+	// enter lists the files of the commit (one command), a second enter on its first row, which stands for
+	// the whole commit, opens the diff: the router puts the viewer on screen, with the git view as its origin
+	pump(t, a, feedKey(t, a, testutil.Key("enter")))
+	if a.currentView != command.ViewGit {
+		t.Fatalf("enter on a commit left the git view for %q", a.currentView)
+	}
+	if len(observed) != 1 {
+		t.Errorf("the list of the files started %d git commands, want 1", len(observed))
+	}
+	observed = nil
 	pump(t, a, feedKey(t, a, testutil.Key("enter")))
 	if a.currentView != command.ViewViewer {
 		t.Fatalf("current view = %q, want the viewer", a.currentView)
@@ -65,7 +74,7 @@ func TestADiffOpensInTheViewerAndEscComesBackToTheSameRow(t *testing.T) {
 		t.Errorf("a diff started %d git commands, want 1", len(observed))
 	}
 
-	// esc: the git view is on screen again, on the commit that was open, and read nothing
+	// esc: the git view is on screen again, on the list of the files of that commit, and read nothing
 	before := reads.Load()
 	pump(t, a, feedKey(t, a, testutil.Key("esc")))
 	if a.currentView != command.ViewGit {
@@ -78,9 +87,58 @@ func TestADiffOpensInTheViewerAndEscComesBackToTheSameRow(t *testing.T) {
 	if held.Level() != keymap.GitGraph {
 		t.Errorf("back at %s", held.Level())
 	}
+	if hash, selected, ok := held.CommitFiles(); !ok || selected != "" || hash == "" {
+		t.Errorf("the files of the commit are not on screen as they were left: %q %q %v", hash, selected, ok)
+	}
 	got := ansi.Strip(held.Render())
-	if !strings.Contains(got, "adds c") {
+	if !strings.Contains(got, "src/c.txt") || !strings.Contains(got, "All files") {
 		t.Errorf("the list is not what it was:\n%s", got)
+	}
+	// esc once more closes the files and shows the commits on the commit that was open; a third leaves
+	pump(t, a, feedKey(t, a, testutil.Key("esc")))
+	held = a.views[command.ViewGit].(gitview.Model)
+	if _, _, ok := held.CommitFiles(); ok || !strings.Contains(ansi.Strip(held.Render()), "adds c") {
+		t.Errorf("esc did not go back to the commits:\n%s", ansi.Strip(held.Render()))
+	}
+}
+
+// The diff of one file of a commit opens in the viewer and esc comes back to the list on that file, with
+// nothing read again.
+func TestTheDiffOfOneFileOfACommitComesBackToTheSameFile(t *testing.T) {
+	old := gitview.SwapStatusSlowAfterForTest(time.Millisecond)
+	t.Cleanup(func() { gitview.SwapStatusSlowAfterForTest(old) })
+	r := gitrepo.New(t)
+	r.WriteFile("src/c.txt", "the third file\n")
+	r.WriteFile("src/d.txt", "the fourth file\n")
+	r.Git("add", "-A")
+	r.Git("commit", "-q", "-m", "adds c and d")
+
+	a := router(t, &bareView{})
+	_, cmd := a.Update(workspaces.OpenGitGraphMsg{Repo: r.Root})
+	pump(t, a, cmd)
+	pump(t, a, feedKey(t, a, testutil.Key("enter"))) // the files
+	pump(t, a, feedKey(t, a, testutil.Key("down")))  // src/c.txt
+	pump(t, a, feedKey(t, a, testutil.Key("down")))  // src/d.txt
+
+	pump(t, a, feedKey(t, a, testutil.Key("enter")))
+	v, ok := a.views[command.ViewViewer].(uiviewer.Model)
+	if a.currentView != command.ViewViewer || !ok {
+		t.Fatalf("current view = %q", a.currentView)
+	}
+	if screen := ansi.Strip(v.Render()); !strings.Contains(screen, "+the fourth file") || strings.Contains(screen, "the third file") {
+		t.Errorf("the diff of src/d.txt only was expected:\n%s", screen)
+	}
+
+	var reads atomic.Int64
+	stop := gitread.Observe(func(gitread.Event) { reads.Add(1) })
+	defer stop()
+	pump(t, a, feedKey(t, a, testutil.Key("esc")))
+	held := a.views[command.ViewGit].(gitview.Model)
+	if _, selected, ok := held.CommitFiles(); !ok || selected != "src/d.txt" {
+		t.Errorf("back on %q (open %v), want src/d.txt", selected, ok)
+	}
+	if reads.Load() != 0 {
+		t.Errorf("coming back made %d reads", reads.Load())
 	}
 }
 
@@ -94,6 +152,8 @@ func TestEscInTheViewerBeforeTheDiffAnswersLeavesTheGitViewHeld(t *testing.T) {
 	_, cmd := a.Update(workspaces.OpenGitGraphMsg{Repo: r.Root})
 	pump(t, a, cmd)
 
+	_, cmd = a.handleKeyMsg(testutil.Key("enter"))
+	pump(t, a, cmd) // the files of the commit
 	_, cmd = a.handleKeyMsg(testutil.Key("enter"))
 	var request uiviewer.OpenRequestMsg
 	for _, msg := range testutil.Msgs(cmd) {

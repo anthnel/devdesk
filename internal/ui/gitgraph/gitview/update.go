@@ -62,6 +62,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case StashesReadMsg:
 		return m.handleStashes(msg)
 
+	case CommitFilesReadMsg:
+		return m.handleCommitFiles(msg)
+
 	case shared.TerminalFocusMsg:
 		return m.handleTerminalFocus(msg)
 
@@ -179,6 +182,7 @@ func (m *Model) clearTables() {
 	m.changes.SetItems(nil)
 	m.branches.SetItems(nil)
 	m.stashes.SetItems(nil)
+	m.closeFiles()
 }
 
 // startOpeningReads starts, at the same time, every read that needs nothing another read will
@@ -397,10 +401,12 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	a := m.availability()
 	switch msg.String() {
 	case "esc":
-		return m, m.leaveCmd()
+		return m.handleEsc()
 	case "tab":
+		m.closeFiles()
 		m.level = m.shift(1)
 	case "shift+tab":
+		m.closeFiles()
 		m.level = m.shift(-1)
 	case "/":
 		return m, m.filterBar().ActivateSearch()
@@ -409,10 +415,7 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "up", "down", "pgup", "pgdown", "home", "end":
 		return m.handleMove(msg)
 	case "enter":
-		if a.Enter.Enabled() && m.opensDiff() {
-			return m.openDiff()
-		}
-		return m.refuse(a.Enter)
+		return m.handleEnter(a.Enter)
 	case keymap.New:
 		return m.refuse(a.New)
 	case keymap.Delete:
@@ -427,11 +430,35 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// handleEsc goes back one step: from the files of a commit to the commits, from a level to the
+// workspaces list. Cancelling the read of the files is part of closing them.
+func (m Model) handleEsc() (tea.Model, tea.Cmd) {
+	if m.files != nil {
+		m.closeFiles()
+		return m, nil
+	}
+	return m, m.leaveCmd()
+}
+
+// handleEnter is the key that opens something: the files of a commit at the Graph level, the diff of a
+// file or of a commit at the files of a commit and at the Changes level.
+func (m Model) handleEnter(a shortcut.Availability) (tea.Model, tea.Cmd) {
+	switch {
+	case !a.Enabled():
+		return m.refuse(a)
+	case m.opensFiles():
+		return m.openFiles()
+	case m.opensDiff():
+		return m.openDiff()
+	}
+	return m.refuse(a)
+}
+
 // handleMove moves the cursor of the level on screen. On the Graph level, reaching the last row of a
 // history that goes on reads the next page, and pressing down on the last row of one that does not
 // says so.
 func (m Model) handleMove(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	if m.level != keymap.GitGraph {
+	if m.level != keymap.GitGraph || m.files != nil {
 		return m, m.tableUpdate(msg)
 	}
 	wasLast := m.onLastCommit()
@@ -483,6 +510,9 @@ func (m Model) leaveCmd() tea.Cmd {
 
 // tableUpdate hands a message to the table of the level on screen.
 func (m *Model) tableUpdate(msg tea.Msg) tea.Cmd {
+	if m.onFiles() {
+		return m.files.table.Update(msg)
+	}
 	switch m.level {
 	case keymap.GitChanges:
 		return m.changes.Update(msg)
@@ -508,6 +538,9 @@ func (m *Model) resize(width, height int) {
 	m.changes.Resize(width, h)
 	m.branches.Resize(width, h)
 	m.stashes.Resize(width, h)
+	if m.files != nil {
+		m.files.table.Resize(width, h)
+	}
 }
 
 // logText is the text of an error for the log, with git's own words when it has them.

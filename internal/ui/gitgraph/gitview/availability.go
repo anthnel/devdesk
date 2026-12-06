@@ -70,6 +70,13 @@ func (m Model) selection() selection {
 		_, ok := m.stashes.Selected()
 		return selection{target: keymap.GitForeignStash, has: ok}
 	}
+	if m.files != nil {
+		row, ok := m.files.table.Selected()
+		if row.all {
+			return selection{target: keymap.GitAllFiles, has: ok}
+		}
+		return selection{target: keymap.GitCommitFile, has: ok}
+	}
 	_, ok := m.graph.Selected()
 	return selection{target: keymap.GitCommit, has: ok}
 }

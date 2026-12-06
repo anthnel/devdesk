@@ -49,6 +49,19 @@ func TestTheHelpOfEveryLevelIsTheTableAndOnlyKeysTheViewActsOn(t *testing.T) {
 	}
 }
 
+// The files of a commit are a state of the Graph level: its help is the same, and the keys it cites act there
+// too (esc closes the list, enter opens a diff).
+func TestTheHelpOfTheGraphLevelHoldsWhileTheFilesOfACommitAreOpen(t *testing.T) {
+	r := newRepo(t)
+	r.WriteFile("src/c.txt", "c\n")
+	commitAll(t, r, "adds c")
+	m := listed(t, opened(t, r.Root))
+	if !m.onFiles() {
+		t.Fatal("the files are not open")
+	}
+	gitgraphtest.AssertHelp(t, keymap.GitGraph, m.GetHelpContent(), helpCheck(m))
+}
+
 func TestTheHelpSaysWhatIsNotDeliveredAndNamesNoKeyOfWs(t *testing.T) {
 	m := opened(t, newRepo(t).Root)
 	c := m.GetHelpContent()

@@ -43,6 +43,14 @@ func diffOf(t *testing.T, m Model) (Model, *DiffSource) {
 	return next, src
 }
 
+// commitDiffOf opens the files of the commit under the cursor, reads them and opens the diff of the first
+// row, which is the whole commit: what `enter` on a commit was before the list of files existed.
+func commitDiffOf(t *testing.T, m Model) (Model, *DiffSource) {
+	t.Helper()
+	next, cmd := press(t, m, "enter")
+	return diffOf(t, drive(t, next, cmd))
+}
+
 // loaded is what the viewer holds once it has read a source, as the router builds it.
 func loaded(t *testing.T, src viewer.Source) uiviewer.Model {
 	t.Helper()
@@ -95,7 +103,7 @@ func TestEnterOnACommitOpensItsDiffInTheViewer(t *testing.T) {
 	if testutil.ShortcutDisabled(m.GetShortcuts(), "enter") {
 		t.Fatal("enter is greyed on a commit")
 	}
-	m, src := diffOf(t, m)
+	m, src := commitDiffOf(t, m)
 	if src.Kind() != viewer.KindDiff || src.Name() != "commit "+r.Head()[:8] {
 		t.Errorf("source: kind %q name %q", src.Kind(), src.Name())
 	}
@@ -117,7 +125,7 @@ func TestARootCommitIsADiffAgainstNothing(t *testing.T) {
 	m := opened(t, r.Root)
 	last := len(m.graph.Visible()) - 1
 	m.graph.SetCursor(last)
-	_, src := diffOf(t, m)
+	_, src := commitDiffOf(t, m)
 	text, _ := textOf(t, src)
 	if !strings.Contains(text, "new file mode") || !strings.Contains(text, "README.md") {
 		t.Errorf("root commit:\n%s", text)
@@ -392,7 +400,7 @@ func TestNoProgramOfTheRepositoryRunsForADiff(t *testing.T) {
 				}
 
 				g := onLevel(t, m, keymap.GitGraph)
-				_, commit := diffOf(t, g)
+				_, commit := commitDiffOf(t, g)
 				text, _ = textOf(t, commit)
 				if !strings.Contains(text, "+changed by the trap") {
 					t.Errorf("the commit diff is not the raw content's:\n%s", text)
@@ -538,7 +546,7 @@ func TestEscInTheViewerCancelsTheReadAndTheViewComesBackAsItWas(t *testing.T) {
 			return gitread.Diff{}, nil
 		}
 	}
-	m, src := diffOf(t, m)
+	m, src := commitDiffOf(t, m)
 	defer close(release)
 
 	v := uiviewer.NewWithSource(nil, src)
@@ -638,7 +646,7 @@ func TestLineEndingsAreFlaggedAndAutocrlfDoesNotChangeEveryLine(t *testing.T) {
 // the next entry reads as an entry.
 func TestAKeyAfterARequestTheRouterDidNotTakeClearsTheMark(t *testing.T) {
 	m := opened(t, newRepo(t).Root)
-	m, _ = diffOf(t, m)
+	m, _ = commitDiffOf(t, m)
 	m, _ = press(t, m, "down")
 	if m.resuming {
 		t.Fatal("a key left the view marked as left")
