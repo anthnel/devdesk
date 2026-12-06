@@ -201,9 +201,10 @@ marked more strongly, on both sides. In a narrower terminal the diff stays in on
   line over 4000 bytes, or two lines that share less than a quarter of their characters, are shown with the colour of the
   line alone. Past 200 by 200 characters a pair, or in a diff so large that the search would take long, a whole stretch
   between what the two lines share is marked rather than the characters inside it.
-- The tints are the `diff_added`, `diff_deleted`, `diff_added_changed` and `diff_deleted_changed` keys of a theme file; a
-  theme without them gets a tint of its own background. The text on them keeps the contrast of the theme's text, and
-  solarized light, whose text has little room, shows fainter tints; the `+` and `-` and the hatch say the same thing
+- An added line is tinted **green** and a removed line **red**, and the characters that changed are the same colour,
+  stronger. The tints are the `diff_added`, `diff_deleted`, `diff_added_changed` and `diff_deleted_changed` keys of a theme
+  file; a theme without them gets a green and a red of its own background's lightness. The text on them keeps the contrast of
+  the theme's text, and solarized light, whose text has little room, shows paler tints; the `+` and `-` and the hatch say the same thing
   without colour, and `c` turns the tints off.
 
 What a repository holds is as safe in two columns as in one: an escape sequence, a bidirectional mark or a control character

@@ -198,8 +198,8 @@ var (
 
 	// Backgrounds of a two-column diff (diffcolors.go): an added line, a removed line, and the
 	// characters that changed inside each. Overridable from a theme file (diff_added,
-	// diff_deleted, diff_added_changed, diff_deleted_changed); a theme without the keys gets a tint
-	// of its background towards its OK and error colours.
+	// diff_deleted, diff_added_changed, diff_deleted_changed); a theme without the keys gets a green
+	// and a red tint of its background's lightness (diffcolors.go).
 	ColorDiffAdded          color.Color
 	ColorDiffDeleted        color.Color
 	ColorDiffAddedChanged   color.Color

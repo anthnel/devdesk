@@ -50,7 +50,7 @@ func BenchmarkParseTwentyThousandLines(b *testing.B) {
 
 func BenchmarkRenderTwentyThousandLines(b *testing.B) {
 	d := Parse(bigDiff(20000))
-	opts := Options{Width: 200, Hatch: "╱", Sep: "│"}
+	opts := Options{Width: 200, Hatch: "╱", Sep: "│", Cut: "…"}
 	b.ResetTimer()
 	for range b.N {
 		Render(d, opts)

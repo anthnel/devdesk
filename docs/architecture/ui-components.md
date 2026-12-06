@@ -1334,14 +1334,15 @@ apart (`TestLaneColorsAreToldApartOnEveryTheme`; the shipped values are 27 or mo
 reused, which the graph tolerates because colour is never what identifies a lane: the strokes do.
 
 **Backgrounds of a two-column diff (GG-40).** `theme.ColorDiffAdded`, `ColorDiffDeleted`, `ColorDiffAddedChanged` and `ColorDiffDeletedChanged` are the tint
-of an added line, of a removed line and, stronger, of the characters that changed inside each. A theme file declares them as `diff_added`, `diff_deleted`,
-`diff_added_changed` and `diff_deleted_changed`; a theme without the keys falls back to a tint of its own background towards its OK and error colours
-(`blend`, 14 % and 28 %), and every shipped theme declares all four (`TestEveryShippedThemeDeclaresItsFourDiffColours`). The text on them is `ColorText`: each tint is the
-smallest step from the background that is 12 CIE76 away from the surface under it (the stronger one 12 from the line tint), and where that would take the text
-below 4.5:1 it stops at 4.55:1 (the text is at least 4.84:1 on a line tint and 4.55:1 on the stronger one), so
-`TestTextReachesItsContrastOnEveryDiffBackgroundOfEveryTheme` holds on the 13 themes. The floor on the distance is 3
-(`TestADiffBackgroundIsToldFromTheSurfaceUnderIt`) because solarized light has no headroom (its text is 4.9:1 on its own background): its tints are 3.3 to 4
-away, solarized dark 4.5 or more, one-dark 7 or more, and every other theme 10 or more. A tint is a background: the `+` and `-` stay in the text and an empty cell is hatched, so colour is never the only carrier.
+of an added line (green, HSL hue 130), of a removed line (red, hue 0) and, more saturated, of the characters that changed inside each. A theme file declares them as
+`diff_added`, `diff_deleted`, `diff_added_changed` and `diff_deleted_changed`, and every shipped theme declares all four
+(`TestEveryShippedThemeDeclaresItsFourDiffColours`); a theme without the keys falls back to `diffTint`, the background's own lightness moved 7 % and 13 % away
+from the text at saturation 40 % and 55 %, with the same two hues. The hue is the diff's, not the theme's OK and error colours (a pink error would give a violet removal): all 13 themes
+are held to green 90 to 160 degrees and red 340 to 20 (`TestAddedTintsAreGreenAndRemovedTintsAreRedOnEveryTheme`; the fallback too, on each theme's background). The text on them is `ColorText`: each shipped value is the tint nearest to 13 CIE76 from the surface under it
+(the characters from the line) that keeps the text at 4.5:1 or more, so `TestTextReachesItsContrastOnEveryDiffBackgroundOfEveryTheme` holds on the 13 themes. The floors are C* 8
+and 14, 10 CIE76 from the surface under a tint and between an added and a removed one (measured minimum 14.6); solarized light alone has soft floors (C* 5 and 8, and its
+removed characters 3 CIE76 from their line), because its text is 4.9:1 on its own background and a tint that keeps 4.5:1 is pale. The table of values is in the
+tests' failure messages, not in this file. A tint is a background: the `+` and `-` stay in the text and an empty cell is hatched, so colour is never the only carrier.
 
 ## Breadcrumb trails that fit — `theme.RenderTrail` (DEVDESK-769)
 

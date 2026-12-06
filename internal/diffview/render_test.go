@@ -7,9 +7,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/mattn/go-runewidth"
 )
 
-var opts41 = Options{Width: 41, Hatch: "╱", Sep: "│"}
+var opts41 = Options{Width: 41, Hatch: "╱", Sep: "│", Cut: "…"}
 
 func plain(l Line) string {
 	var b strings.Builder
@@ -104,7 +105,7 @@ func TestEveryLineHasExactlyTheWidthAsked(t *testing.T) {
 	text := modified + "@@ -20,3 +21,3 @@\n-wide 世界世界世界世界世界世界世界世界世界 end\n+tab\there\ttab\t\tx\t\t\t\t\ty\n ünï©ödé éééééééééééé \U0001F44D\U0001F3FD\U0001F44D\U0001F3FD\U0001F44D\U0001F3FD\U0001F44D\U0001F3FD\n"
 	d := Parse(text)
 	for width := 29; width <= 130; width++ {
-		res, ok := Render(d, Options{Width: width, Hatch: "╱", Sep: "│"})
+		res, ok := Render(d, Options{Width: width, Hatch: "╱", Sep: "│", Cut: "…"})
 		if !ok {
 			t.Fatalf("width %d refused", width)
 		}
@@ -150,7 +151,7 @@ func TestASearchKeepsTheRowsItMatchesAndMarksTheOccurrence(t *testing.T) {
 		}
 		return nil
 	}
-	res, _ := Render(d, Options{Width: 41, Hatch: "╱", Sep: "│", Matches: matches})
+	res, _ := Render(d, Options{Width: 41, Hatch: "╱", Sep: "│", Cut: "…", Matches: matches})
 	if len(res.Lines) != 1 {
 		t.Fatalf("%d lines kept: %q", len(res.Lines), plainLines(res))
 	}
@@ -211,10 +212,16 @@ func TestATabAdvancesToTheNextStop(t *testing.T) {
 }
 
 func TestTheSeparatorAndTheHatchMustBeOneCell(t *testing.T) {
-	res, _ := Render(Parse("@@ -1 +1 @@\n+x\n"), Options{Width: 41, Hatch: "世", Sep: "ab"})
+	res, _ := Render(Parse("@@ -1 +1 @@\n+x\n"), Options{Width: 41, Hatch: "世", Sep: "ab", Cut: "世"})
 	line := plain(res.Lines[1])
 	if !strings.HasPrefix(line, strings.Repeat("/", 20)+"|") || ansi.StringWidth(line) != 41 {
 		t.Errorf("line = %q", line)
+	}
+	// a cut mark that is too wide falls back to two dots, which are two cells
+	long := Parse("@@ -1 +1 @@\n " + strings.Repeat("x", 60) + "\n")
+	res, _ = Render(long, Options{Width: 41, Cut: "世世世"})
+	if got := plain(res.Lines[1]); !strings.Contains(got, "xxxxxxxxxxxx..") || ansi.StringWidth(got) != 41 {
+		t.Errorf("line = %q", got)
 	}
 }
 
@@ -230,7 +237,7 @@ func FuzzRender(f *testing.F) {
 		assertEveryLineOnceInOrder(t, "fuzz", text, d)
 		assertSpansAreSound(t, d)
 		width = 29 + (width%200+200)%200
-		res, ok := Render(d, Options{Width: width, Hatch: "╱", Sep: "│"})
+		res, ok := Render(d, Options{Width: width, Hatch: "╱", Sep: "│", Cut: "…"})
 		// the narrowest width that holds a gutter for the largest number and a text of minTextWidth cells
 		need := d.MinWidth()
 		if !ok {
@@ -246,6 +253,14 @@ func FuzzRender(f *testing.F) {
 		for i, l := range res.Lines {
 			if w := ansi.StringWidth(plain(l)); w != width {
 				t.Fatalf("line %d is %d cells, want %d: %q", i, w, width, plain(l))
+			}
+		}
+		// nothing a terminal measures differently from x/ansi is drawn: no selector, no lone regional indicator
+		for _, l := range res.Lines {
+			for _, seg := range l.Segs {
+				if strings.ContainsAny(seg.Text, "\uFE0E\uFE0F") {
+					t.Fatalf("a variation selector is drawn: %q", seg.Text)
+				}
 			}
 		}
 		// every document line is on screen when nothing is searched
@@ -283,6 +298,70 @@ func TestMinWidthIsTheNarrowestWidthThatIsLaidOut(t *testing.T) {
 		}
 		if _, ok := Render(d, Options{Width: d.MinWidth() - 1}); ok {
 			t.Errorf("%q: laid out one cell under its minimum, %d", text, d.MinWidth())
+		}
+	}
+}
+
+// The ASCII set the viewer picks where ambiguous-width characters are drawn on two cells: a hatch of
+// slashes, a bar, and two dots for a cut. Every line is still exactly the width asked.
+func TestTheAsciiGlyphsAreOneCellOrTwoAndKeepTheWidth(t *testing.T) {
+	d := Parse(modified + "@@ -20 +21 @@\n-" + strings.Repeat("a", 60) + "\n+" + strings.Repeat("b", 60) + "\n")
+	res, ok := Render(d, Options{Width: 41, Hatch: "/", Sep: "|", Cut: ".."})
+	if !ok {
+		t.Fatal("refused")
+	}
+	body := plainLines(res)
+	for _, want := range []string{strings.Repeat("/", 20) + "|", "aaaaaaaaaaaa..|", "bbbbbbbbbbbb..|"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the layout lacks %q:\n%s", want, body)
+		}
+	}
+	for _, l := range res.Lines {
+		if w := ansi.StringWidth(plain(l)); w != 41 {
+			t.Errorf("a line is %d cells: %q", w, plain(l))
+		}
+	}
+}
+
+// What a terminal draws in one cell and x/ansi measures as two must not be drawn as it is: the
+// variation selector is dropped and a lone regional indicator replaced, so the width the layout counts
+// is the width of the characters. The measure here is independent of x/ansi: the sum of the width of
+// each character (what a terminal without cluster support draws), and the width x/ansi gives the
+// output.
+func TestAClusterThatTerminalsMeasureDifferentlyIsDrawnWithoutWhatSplitsThem(t *testing.T) {
+	for _, tc := range []struct{ name, in, drawn string }{
+		{"a with the emoji selector", "a\uFE0F", "a"},
+		{"a slash with the emoji selector", "/\uFE0F", "/"},
+		{"a heart with the emoji selector", "\u2764\uFE0F", "\u2764"},
+		{"a sun with the text selector", "\u2600\uFE0E", "\u2600"},
+		{"a keycap", "1\uFE0F\u20E3", "1\u20E3"},
+		{"a watch, wide with or without", "\u231A\uFE0F", "\u231A"},
+		{"a lone regional indicator", "\U0001F1EB", "\uFFFD"},
+		{"a flag", "\U0001F1EB\U0001F1F7", "\U0001F1EB\U0001F1F7"},
+		{"three regional indicators", "\U0001F1EB\U0001F1F7\U0001F1E9", "\U0001F1EB\U0001F1F7\uFFFD"},
+		{"a selector with nothing before it", "\uFE0F", "\uFFFD"},
+	} {
+		res, ok := Render(Parse("@@ -1 +1 @@\n "+tc.in+"|\n"), opts41)
+		if !ok {
+			t.Fatal("refused")
+		}
+		line := plain(res.Lines[1])
+		if strings.ContainsAny(line, "\uFE0E\uFE0F") {
+			t.Errorf("%s: a selector is in %q", tc.name, line)
+		}
+		left, _, _ := strings.Cut(line, "│")
+		cell := strings.TrimRight(strings.TrimPrefix(left, "  1   "), " ")
+		if got := strings.TrimSuffix(cell, "|"); got != tc.drawn {
+			t.Errorf("%s: drawn %q, want %q", tc.name, got, tc.drawn)
+		}
+		// the independent measure: each character on its own, as a terminal that does not segment
+		// clusters draws it, equals the width asked, and so does x/ansi
+		sum := 0
+		for _, r := range line {
+			sum += runewidth.RuneWidth(r)
+		}
+		if sum != 41 || ansi.StringWidth(line) != 41 {
+			t.Errorf("%s: %q is %d cells by character and %d by cluster, want 41 by both", tc.name, line, sum, ansi.StringWidth(line))
 		}
 	}
 }

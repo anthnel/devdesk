@@ -53,8 +53,8 @@
   "lane_6": "#918718",
   "lane_7": "#ca213d",
   "lane_8": "#5f21ca",
-  "diff_added": "#daebdf",
-  "diff_deleted": "#f9e1e3",
-  "diff_added_changed": "#b5d5be",
-  "diff_deleted_changed": "#f2c4c8"
+  "diff_added": "#def2e1",
+  "diff_deleted": "#f3dddd",
+  "diff_added_changed": "#c7f2ce",
+  "diff_deleted_changed": "#eebfbf"
 }

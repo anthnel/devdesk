@@ -61,9 +61,11 @@ type Options struct {
 	// line. Nil means no search is running; otherwise only the rows that hold a matching line are
 	// laid out.
 	Matches func(doc int) []Span
-	// Hatch fills an empty cell and Sep separates the columns. Each must be one cell wide; the
-	// caller picks them for the terminal (box drawing, or ASCII where ambiguous characters are wide).
-	Hatch, Sep string
+	// Hatch fills an empty cell and Sep separates the columns; each must be one cell wide. Cut ends a
+	// text that is cut, one or two cells wide. The caller picks them for the terminal: box drawing
+	// and `…`, or ASCII where ambiguous characters are drawn on two cells. A value that does not fit
+	// is replaced by an ASCII one.
+	Hatch, Sep, Cut string
 }
 
 // Result is a layout.
@@ -76,8 +78,8 @@ type Result struct {
 // TabWidth is how far a tab advances: to the next multiple of it, counted from the start of the text.
 const TabWidth = 4
 
-// ellipsis marks a cut text. It is one cell wide.
-const ellipsis = "…"
+// maxCutWidth is the widest mark a cut text may end in.
+const maxCutWidth = 2
 
 // minTextWidth is the narrowest column of text Render lays out.
 const minTextWidth = 8
@@ -99,13 +101,17 @@ func (d *Doc) numWidth() int { return max(len(strconv.Itoa(d.MaxNum)), minNumWid
 // at least minTextWidth cells next to their numbers.
 func Render(d *Doc, o Options) (Result, bool) {
 	hatch, sep := oneCell(o.Hatch, "/"), oneCell(o.Sep, "|")
+	cut := o.Cut
+	if w := ansi.StringWidth(cut); cut == "" || w < 1 || w > maxCutWidth || hasBad(cut) {
+		cut = ".."
+	}
 	numW := d.numWidth()
 	colW := (o.Width - 1) / 2
 	textW := colW - numW - 3 // the number, a space, the sign, a space
 	if textW < minTextWidth {
 		return Result{}, false
 	}
-	l := layout{o: o, numW: numW, colW: colW, textW: textW, hatch: strings.Repeat(hatch, colW), sep: sep, seen: make([]bool, d.Lines+1)}
+	l := layout{o: o, numW: numW, colW: colW, textW: textW, hatch: strings.Repeat(hatch, colW), sep: sep, cut: cut, cutW: ansi.StringWidth(cut), seen: make([]bool, d.Lines+1)}
 	res := Result{Lines: make([]Line, 0, len(d.Rows)+len(d.Rows)/4)}
 	for i := range d.Rows {
 		if line, ok := l.row(&d.Rows[i]); ok {
@@ -131,7 +137,8 @@ func oneCell(s, fallback string) string {
 type layout struct {
 	o                 Options
 	numW, colW, textW int
-	hatch, sep        string
+	hatch, sep, cut   string
+	cutW              int
 	seen              []bool // by document line
 }
 
@@ -175,7 +182,7 @@ func (l *layout) full(r *Row) (Line, bool) {
 	case RowNote:
 		role = RoleNote
 	}
-	segs := drawText(nil, r.Text, nil, m, l.o.Width, role)
+	segs := drawText(nil, r.Text, nil, m, l.o.Width, role, l.cut, l.cutW)
 	return Line{Segs: segs, Docs: [2]int{r.Doc, r.Doc}}, true
 }
 
@@ -212,7 +219,7 @@ func (l *layout) cell(segs []Seg, c *Cell, match []Span) []Seg {
 		Seg{Text: strings.Repeat(" ", max(l.numW-len(num), 0)) + num + " ", Role: role, Gutter: true},
 		Seg{Text: sign + " ", Role: role},
 	)
-	return drawText(segs, c.Text, c.Changed, shift(match, c.Prefix, len(c.Text)), l.textW, role)
+	return drawText(segs, c.Text, c.Changed, shift(match, c.Prefix, len(c.Text)), l.textW, role, l.cut, l.cutW)
 }
 
 func roleOf(k CellKind) (Role, string) {
@@ -244,17 +251,17 @@ func shift(spans []Span, prefix, size int) []Span {
 }
 
 // drawText appends text as segments exactly width cells wide: tabs expanded, anything a terminal
-// could act on replaced, cut with an ellipsis when it is wider, padded when it is narrower. The
+// could act on replaced, cut with the cut mark when it is wider, padded when it is narrower. The
 // cut falls between grapheme clusters, never inside one.
 //
 // changed and match are byte ranges of text, in order and apart; a segment is split wherever
 // either begins or ends, and a tab or a replaced cluster carries the flags of the cluster it stands
 // for. A text narrower than the width is padded, so every cell and every line has the same width.
-func drawText(segs []Seg, text string, changed, match []Span, width int, role Role) []Seg {
+func drawText(segs []Seg, text string, changed, match []Span, width int, role Role, cutMark string, cutW int) []Seg {
 	limit := width
 	cut := overflows(text, width)
 	if cut {
-		limit = width - 1
+		limit = width - cutW
 	}
 
 	var cur strings.Builder
@@ -288,7 +295,7 @@ func drawText(segs []Seg, text string, changed, match []Span, width int, role Ro
 		segs = append(segs, Seg{Text: strings.Repeat(" ", pad), Role: role})
 	}
 	if cut {
-		segs = append(segs, Seg{Text: ellipsis, Role: role})
+		segs = append(segs, Seg{Text: cutMark, Role: role})
 	}
 	return segs
 }
@@ -354,6 +361,14 @@ const spaces = "                "
 const replacement = "�"
 
 // unit is what a cluster is drawn as, and how wide that is, at column col.
+//
+// A width has to be the one the terminal draws, or every cell after it moves. The width of a cluster
+// is the grapheme cluster width of x/ansi, which is what the tables measure with, and it is the one
+// a terminal that segments clusters (mode 2027) draws; a terminal that adds the width of each
+// character does not agree on a few clusters, and the diff is drawn without them: a variation selector
+// (U+FE0E, U+FE0F) is dropped, since x/ansi widens `a` + U+FE0F to two cells and the other terminals
+// keep one (`a`, `/`, `1`, a heart, whatever the base), and a regional indicator that is not part of a
+// flag pair is replaced.
 func unit(cluster string, w, col int) (string, int) {
 	if len(cluster) == 1 {
 		// One byte is nearly every cluster of a diff: printable ASCII passes, a tab advances, the rest
@@ -367,10 +382,34 @@ func unit(cluster string, w, col int) (string, int) {
 		}
 		return replacement, 1
 	}
-	if w <= 0 || startsWithMark(cluster) || hasBad(cluster) {
+	if hasBad(cluster) {
+		return replacement, 1
+	}
+	if strings.ContainsAny(cluster, selectors) {
+		cluster = strings.Map(dropSelector, cluster)
+		w = ansi.StringWidth(cluster)
+	}
+	if w <= 0 || startsWithMark(cluster) || loneRegional(cluster) {
 		return replacement, 1
 	}
 	return cluster, w
+}
+
+// selectors are the variation selectors that ask for the text (U+FE0E) or the emoji (U+FE0F) form.
+const selectors = "\uFE0E\uFE0F"
+
+func dropSelector(r rune) rune {
+	if r == '\uFE0E' || r == '\uFE0F' {
+		return -1
+	}
+	return r
+}
+
+// loneRegional reports a cluster that is one regional indicator, half of a flag: x/ansi measures it as
+// two cells and a terminal that adds the width of each character as one.
+func loneRegional(cluster string) bool {
+	r, n := utf8.DecodeRuneInString(cluster)
+	return n == len(cluster) && r >= 0x1F1E6 && r <= 0x1F1FF
 }
 
 // startsWithMark reports a cluster that opens with a combining mark.

@@ -105,8 +105,8 @@ type Theme struct {
 	Lane7 string `json:"lane_7,omitempty"`
 	Lane8 string `json:"lane_8,omitempty"`
 
-	// Backgrounds of a two-column diff (diffcolors.go, optional, a tint of the application background
-	// towards the OK and error colours when absent): a line that was added or removed, and the
+	// Backgrounds of a two-column diff (diffcolors.go, optional, a green and a red tint of the
+	// background's lightness when absent): a line that was added or removed, and the
 	// characters that changed inside it.
 	DiffAdded          string `json:"diff_added,omitempty"`
 	DiffDeleted        string `json:"diff_deleted,omitempty"`
@@ -185,11 +185,12 @@ func DefaultTheme() *Theme {
 		Lane6: "#e0d55c",
 		Lane7: "#e05c72",
 		Lane8: "#9c72e4",
-		// The tints of a two-column diff: text on each is 6:1 or more (diffcolors_test.go).
-		DiffAdded:          "#2d343b",
-		DiffDeleted:        "#402f42",
-		DiffAddedChanged:   "#3e4c49",
-		DiffDeletedChanged: "#634156",
+		// The tints of a two-column diff, green at hue 130 and red at hue 0: text on each is 7:1 or more
+		// (diffcolors_test.go).
+		DiffAdded:          "#243026",
+		DiffDeleted:        "#312020",
+		DiffAddedChanged:   "#1c3a21",
+		DiffDeletedChanged: "#3f1717",
 	}
 }
 
@@ -494,11 +495,11 @@ func ApplyTheme(t *Theme) {
 	}
 
 	// The backgrounds of a two-column diff (diffcolors.go). A theme written before the keys existed
-	// gets a tint of its own background towards its own OK and error colours.
-	ColorDiffAdded = applyColor(t.DiffAdded, blend(ColorBackground, ColorOK, diffLineBlend))
-	ColorDiffDeleted = applyColor(t.DiffDeleted, blend(ColorBackground, ColorError, diffLineBlend))
-	ColorDiffAddedChanged = applyColor(t.DiffAddedChanged, blend(ColorBackground, ColorOK, diffChangedBlend))
-	ColorDiffDeletedChanged = applyColor(t.DiffDeletedChanged, blend(ColorBackground, ColorError, diffChangedBlend))
+	// gets a green and a red tint of its own background's lightness (diffTint).
+	ColorDiffAdded = applyColor(t.DiffAdded, diffTint(ColorBackground, diffAddedHue, diffLineSat, diffLineShift))
+	ColorDiffDeleted = applyColor(t.DiffDeleted, diffTint(ColorBackground, diffDeletedHue, diffLineSat, diffLineShift))
+	ColorDiffAddedChanged = applyColor(t.DiffAddedChanged, diffTint(ColorBackground, diffAddedHue, diffChangedSat, diffChangedShift))
+	ColorDiffDeletedChanged = applyColor(t.DiffDeletedChanged, diffTint(ColorBackground, diffDeletedHue, diffChangedSat, diffChangedShift))
 
 	// A disabled shortcut's key (Rule 130), same kind of alias.
 	ColorShortcutDisabled = ColorDim

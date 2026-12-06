@@ -121,8 +121,7 @@ depends on the width:
   combining marks, emoji). It reports false below 8 cells of text a column.
 
 **The width.** `splitAutoWidth` = 120 cells of terminal opens a diff in two columns by itself; `splitMinWidth` = 80 is the least that
-`d` accepts (`Model.splitNeeds`: more when the gutter of a diff is so wide that a column of text would be under 8 cells, which a hunk header
-naming a ten-digit line number can cause; `Doc.MinWidth`). The layout is drawn in the width **less the two columns of the router's frame** (`frameBorders`): the router wraps a
+`d` accepts (`TestTheLeastWidthOfTwoColumnsHoldsTheWidestGutterTheParserAccepts` ties it to `Doc.MinWidth` for the widest gutter the parser accepts, a ten-digit line number). The layout is drawn in the width **less the two columns of the router's frame** (`frameBorders`): the router wraps a
 view's content to the inside of its border (`renderBody`), so a row of the full width would be wrapped into two. A cell is
 `number, sign, text`: the gutter is as wide as the largest line number of the diff (3 cells at least), then `+`, `-` or a blank, then
 the text; the text is **cut with `…`**, never wrapped, by grapheme clusters (`ansi.FirstGraphemeCluster`, the width the table
@@ -165,15 +164,24 @@ the source shows it and as raw bytes, in both columns, on the viewer's whole fra
 hold it.
 
 **Colours.** Four backgrounds, theme keys `diff_added`, `diff_deleted`, `diff_added_changed` and `diff_deleted_changed`
-(`theme.ColorDiffAdded`..., `internal/ui/theme/diffcolors.go`), declared by every shipped theme and, for a theme file that omits them, a
-tint of its own background towards its OK and error colours. The text on all four is `ColorText`, held to 4.5:1 on every theme
-(`TestTextReachesItsContrastOnEveryDiffBackgroundOfEveryTheme`, 13 themes; the shipped values are 4.55:1 or more on the stronger
-tints and 4.8:1 or more on the line tints) and each tint is at least CIE76 delta E 3 from the surface under it
-(`TestADiffBackgroundIsToldFromTheSurfaceUnderIt`); solarized light has no headroom (its text is 4.9:1 on its background, so a tint
-that keeps 4.5:1 is 3.3 to 4 away), solarized dark is 4.5 or more, one-dark 7 or more and the other themes 10 or more. **Colour is never the only carrier**: the sign is in the text, an
-empty cell opposite a surplus line is hatched, and with `c` the tints go and the signs and the hatch stay. The hatch and the
-separator are `╱` and `│`, or ASCII (`/` and `|`) where the width condition says ambiguous characters are wide (the choice of the
-lanes of the git view). Styles are built once per kind of segment and their escape sequences reused for every row
+(`theme.ColorDiffAdded`..., `internal/ui/theme/diffcolors.go`): an added line is **green** (HSL hue 130) and a removed line **red** (hue 0),
+and the changed characters are the same hue more saturated. The hue is the diff's own and is not borrowed from the theme's OK and error
+colours, which are a pink error on several themes and would give a violet removal; `TestAddedTintsAreGreenAndRemovedTintsAreRedOnEveryTheme`
+holds the hue of all 13 themes to 90 to 160 degrees (added) and 340 to 20 (removed), the shipped values are within 129 to 133 and 0.
+Every shipped theme declares the four; a theme file that omits them gets the background's own lightness moved 7 % (line) and 13 %
+(characters) away from the text, at saturation 40 % and 55 % (`diffTint`): green and red, with no promise on the text contrast. The text on
+all four is `ColorText`, held to 4.5:1 on every theme
+(`TestTextReachesItsContrastOnEveryDiffBackgroundOfEveryTheme`; each value was searched, per theme, as the tint nearest to 13 CIE76 from the
+surface under it that keeps the contrast: the text is 4.8:1 or more on a line tint and 4.83:1 or more on the stronger one, bar solarized
+light's removal at 4.61:1 and 4.52:1). Chroma is held to C* 8 on a line and 14 on the characters, the stronger tint to be stronger and
+within 8 degrees of its line's hue (`TestADiffTintShowsItsHueAndTheChangedCharactersShowItMore`); a tint is 10 CIE76 or more from the surface
+under it and an added one 10 or more from a removed one (`TestADiffTintIsToldFromTheSurfaceUnderItAndAddedFromRemoved`; the measured
+minimum of the added-removed distance is 14.6). **Solarized light is the one theme with soft floors**: its text is 4.9:1 on its own background,
+so a tint that keeps 4.5:1 is pale, and its removal has C* 5 and 8, and its changed characters are only 3 CIE76 from the line. Nothing else
+is soft. **Colour is never the only carrier**: the sign is in the text, an
+empty cell opposite a surplus line is hatched, and with `c` the tints go and the signs and the hatch stay. The hatch, the
+separator and the mark of a cut line are `╱`, `│` and `…`, or ASCII (`/`, `|` and two dots, two cells) where the width condition says ambiguous characters are wide (the choice of the
+lanes of the git view; `Options.Cut` is one or two cells, `TestTheAsciiSetIsUsedWhereAmbiguousCharactersAreWide`). Styles are built once per kind of segment and their escape sequences reused for every row
 (`newStyledRun`): rendering every segment of 14 500 rows through lipgloss was several times slower.
 
 **What it costs**, measured on a diff of 20 000 lines and 1.1 MB (hunks of context, modified lines, additions and removals; the
@@ -183,9 +191,19 @@ document in two columns is about 150 ms and in one column about 220 ms, both dom
 keystroke that keeps a few rows costs 8 ms. The rows are computed once per width (a resize, a search or `d` lays them out again; a
 frame draws nothing).
 
+**Widths a terminal does not agree on.** The width of a cell is the grapheme cluster width of `x/ansi`, the measure the tables use. A terminal that
+segments clusters (mode 2027) draws the same; one that adds the width of each character does not, on a few clusters, and every cell after them
+would move (the separator included). The layout draws those without what splits them (`unit`): a variation selector (U+FE0E, U+FE0F) is dropped (`x/ansi` measures `a` + U+FE0F, `/` + U+FE0F, a
+heart and `1` + U+FE0F + U+20E3 on two cells, the other terminals on one), and a regional indicator that is not half of a flag pair is
+replaced by `U+FFFD`. `TestAClusterThatTerminalsMeasureDifferentlyIsDrawnWithoutWhatSplitsThem` measures the output a second way, the sum of the width of each
+character, and `FuzzRender` holds that no selector is drawn. **Still known to differ and not corrected:** Thai and Lao vowel signs such as SARA AM
+(`x/ansi` counts the cluster as one, the sum is two), Hangul conjoining jamo sequences, Indic conjuncts such as a consonant, a virama and a consonant,
+and an emoji with a skin-tone modifier (two cells by cluster, four by character). A line holding one is exactly as wide as asked for a terminal that
+segments clusters and may shift the cells after it on one that does not; the one-column layout has the same measure.
+
 **Limits.** The wrap is not offered in two columns. Not run on native Windows, macOS or a terminal narrower than 80 cells; the
 two thresholds are measured against the width the router gives the view, which is the terminal's. Ambiguous-width glyphs
-follow the width condition and nothing else. A combining mark that starts a line of the diff is drawn as `U+FFFD` in two columns and as
+follow the width condition and nothing else, and U+FFFD, which the layout draws for what it cannot draw, is one of them. A combining mark that starts a line of the diff is drawn as `U+FFFD` in two columns and as
 it is in one.
 
 **`m` masks the values of an inspect (OC-13, DEVDESK-811, S9).** `Maskable` is

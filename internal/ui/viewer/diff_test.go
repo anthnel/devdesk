@@ -327,9 +327,23 @@ func TestTheNotesOfADiffAreInTheFooterInTwoColumnsToo(t *testing.T) {
 }
 
 func TestADiffWithNothingInItSaysSoInTwoColumns(t *testing.T) {
-	m := diffModel(t, "", 150)
+	// the sentence is the source's (the git view's DiffSource says it for an empty diff): in the footer
+	// of the viewer in two columns as in one, and the pane is not the "Nothing open" screen
+	src := annotatedSource{
+		fakeSource: fakeSource{name: "f.go (working tree)", kind: viewerpkg.KindDiff, content: ""},
+		notes:      []string{"No differences"},
+	}
+	m := NewWithSource(config.Default(), src)
+	m = feed(t, m, tea.WindowSizeMsg{Width: 150, Height: 20})
+	m = feed(t, m, resolve(t, m.Init())...)
+	if !m.split() {
+		t.Fatal("an empty diff is not laid out in two columns at 150 cells")
+	}
+	if !strings.Contains(footerOf(m), "No differences") {
+		t.Errorf("the footer says %q", footerOf(m))
+	}
 	if body := bodyOf(m); strings.Contains(body, "Nothing open") {
-		t.Errorf("an empty diff shows %q", body)
+		t.Errorf("an empty diff shows the empty viewer: %q", body)
 	}
 }
 
@@ -465,16 +479,46 @@ func TestTheTintsAreTheThemesOwn(t *testing.T) {
 	}
 }
 
-// A hunk header can name a line number of ten digits: the gutter takes room, and the width two columns are
-// asked for never falls under what the layout can hold (diffview refuses less, and the pane would say
-// two columns while drawing one).
-func TestTheWidthAskedForHoldsTheLayoutOfAnyHeader(t *testing.T) {
-	m := diffModel(t, "@@ -1073741824 +1073741824 @@\n-a\n+b\n", 80)
-	if need := m.splitNeeds(); need < m.diff.MinWidth()+frameBorders || need < splitMinWidth {
-		t.Errorf("two columns are asked for from %d, the layout needs %d", need, m.diff.MinWidth()+frameBorders)
+// Where ambiguous-width characters are drawn on two cells the pane uses ASCII for what it adds: the
+// bar between the columns, the hatch and the mark of a cut line. The rows keep their width.
+func TestTheAsciiSetIsUsedWhereAmbiguousCharactersAreWide(t *testing.T) {
+	orig := eastAsianWidth
+	eastAsianWidth = func() bool { return true }
+	t.Cleanup(func() { eastAsianWidth = orig })
+
+	text := sideBySide + "@@ -20 +21 @@\n-" + strings.Repeat("a", 200) + "\n+" + strings.Repeat("b", 200) + "\n"
+	m := diffModel(t, text, 150)
+	if !m.split() {
+		t.Fatal("not in two columns")
+	}
+	body := bodyOf(m)
+	for _, want := range []string{"|", "/////", "aaaa..", "bbbb.."} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the ASCII set lacks %q:\n%s", want, body)
+		}
+	}
+	for _, r := range []string{"│", "╱", "…"} {
+		if strings.Contains(body, r) {
+			t.Errorf("the pane drew %q although ambiguous characters are wide", r)
+		}
+	}
+	for i, line := range strings.Split(m.Render(), "\n") {
+		if w := ansi.StringWidth(line); w != 150 {
+			t.Fatalf("row %d is %d cells", i, w)
+		}
+	}
+}
+
+// splitMinWidth must hold the two columns of any diff the parser accepts. A hunk header can name a
+// line number of ten digits (the parser refuses more), which makes the widest gutter; if the layout
+// ever needed more than the least width `d` accepts, the pane would say two columns and draw one.
+func TestTheLeastWidthOfTwoColumnsHoldsTheWidestGutterTheParserAccepts(t *testing.T) {
+	m := diffModel(t, "@@ -1073741824 +1073741824 @@\n-a\n+b\n", splitMinWidth)
+	if need := m.diff.MinWidth() + frameBorders; need > splitMinWidth {
+		t.Fatalf("the widest gutter needs %d cells, splitMinWidth is %d", need, splitMinWidth)
 	}
 	m = feed(t, m, testutil.Key("d"))
 	if !m.split() || !strings.Contains(bodyOf(m), "│") {
-		t.Errorf("80 cells did not hold the two columns of a diff with ten-digit numbers:\n%s", bodyOf(m))
+		t.Errorf("%d cells did not hold the two columns of a diff with ten-digit numbers:\n%s", splitMinWidth, bodyOf(m))
 	}
 }

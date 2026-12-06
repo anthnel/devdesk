@@ -62,20 +62,11 @@ func (m Model) split() bool {
 	width := m.textViewport.Width()
 	switch m.diffLayout {
 	case diffSplit:
-		return width >= m.splitNeeds()
+		return width >= splitMinWidth
 	case diffAuto:
-		return width >= max(splitAutoWidth, m.splitNeeds())
+		return width >= splitAutoWidth
 	}
 	return false
-}
-
-// splitNeeds is the width two columns are asked for from: splitMinWidth, or more for a diff whose line
-// numbers are wide enough that the text of a column would be under diffview's floor.
-func (m Model) splitNeeds() int {
-	if m.diff == nil {
-		return splitMinWidth
-	}
-	return max(splitMinWidth, m.diff.MinWidth()+frameBorders)
 }
 
 // layoutKey is the availability of `d`: the document must be a diff, and a diff in one column needs
@@ -86,8 +77,8 @@ func (m Model) layoutKey() shortcut.Availability {
 		return shortcut.Unavailable(reasonNotADiff)
 	case m.split():
 		return shortcut.Availability{}
-	case m.textViewport.Width() < m.splitNeeds():
-		return shortcut.Unavailable(fmt.Sprintf(reasonTooNarrowSplit, m.splitNeeds()))
+	case m.textViewport.Width() < splitMinWidth:
+		return shortcut.Unavailable(fmt.Sprintf(reasonTooNarrowSplit, splitMinWidth))
 	}
 	return shortcut.Availability{}
 }
@@ -171,14 +162,15 @@ func (m *Model) parseDiff() {
 	}
 }
 
-// diffGlyphs are the hatch of the cell that faces nothing and the line between the columns: box
-// drawing, or ASCII where the terminal draws ambiguous-width characters on two cells, which would
-// shift every cell after them (the lanes of the git view make the same choice).
-func diffGlyphs() (hatch, sep string) {
+// diffGlyphs are the hatch of the cell that faces nothing, the line between the columns and the mark
+// of a cut text: box drawing and `…`, or ASCII (`/`, `|` and two dots) where the terminal draws
+// ambiguous-width characters on two cells, which would shift every cell after them (the lanes of
+// the git view make the same choice).
+func diffGlyphs() (hatch, sep, cut string) {
 	if eastAsianWidth() {
-		return "/", "|"
+		return "/", "|", ".."
 	}
-	return "╱", "│"
+	return "╱", "│", "…"
 }
 
 // eastAsianWidth is the width condition the tables measure with, a variable so a test can set it.
@@ -192,8 +184,8 @@ var eastAsianWidth = func() bool { return runewidth.DefaultCondition.EastAsianWi
 // a line is part of that text.
 func (m *Model) rebuildSplit() bool {
 	width := max(m.textViewport.Width()-frameBorders, 0)
-	hatch, sep := diffGlyphs()
-	opts := diffview.Options{Width: width, Hatch: hatch, Sep: sep}
+	hatch, sep, cut := diffGlyphs()
+	opts := diffview.Options{Width: width, Hatch: hatch, Sep: sep, Cut: cut}
 
 	query := strings.TrimSpace(m.bar.SearchQuery())
 	if query != "" {
