@@ -83,6 +83,7 @@ func TestInflightComparesBoundsForOneRunOnly(t *testing.T) {
 		want string
 	}{
 		{[]string{"-n", "1", r.Root}, "at most 4 commands at once"},
+		{[]string{"-n", "1", "-inflight", "0", r.Root}, "at most 4 commands at once"},
 		{[]string{"-n", "1", "-inflight", "6", r.Root}, "at most 6 commands at once"},
 		{[]string{"-n", "1", "-inflight", "1", r.Root}, "at most 1 commands at once"},
 		{[]string{"-n", "1", "-inflight", "8", r.Root}, "at most 8 commands at once"},
@@ -99,7 +100,7 @@ func TestInflightComparesBoundsForOneRunOnly(t *testing.T) {
 
 func TestTheUsageNamesTheInflightFlag(t *testing.T) {
 	_, errText, code := measureOf(t, "-inflight", "99", "x")
-	if code != 2 || !strings.Contains(errText, "-inflight N") {
+	if code != 2 || !strings.Contains(errText, "-inflight N") || !strings.Contains(errText, "0 or absent") {
 		t.Errorf("code %d, usage %q", code, errText)
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/anthnel/devdesk/internal/gitexec"
 )
@@ -210,9 +211,9 @@ func TestTheBoundServesAGatingCommandFirst(t *testing.T) {
 	start(t.Context(), "holder")
 	<-entered
 	start(t.Context(), "other")
-	waitForQueue(1)
+	waitForQueue(t, 1)
 	start(gatingReads(t.Context()), "gating")
-	waitForQueue(2)
+	waitForQueue(t, 2)
 	close(release)
 	wg.Wait()
 
@@ -221,10 +222,16 @@ func TestTheBoundServesAGatingCommandFirst(t *testing.T) {
 	}
 }
 
-// waitForQueue yields until n commands are in line. The goroutines are started by the test and
-// reach the queue without waiting for anything else, so this spins for a moment, not for a clock.
-func waitForQueue(n int) {
+// waitForQueue yields until n commands are in line, and fails the test after ten seconds. The
+// goroutines are started by the test and reach the queue without waiting for anything else, so this
+// spins for a moment, not for a clock.
+func waitForQueue(t *testing.T, n int) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
 	for slots.waiting() < n {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d commands in line after 10 s, want %d", slots.waiting(), n)
+		}
 		runtime.Gosched()
 	}
 }

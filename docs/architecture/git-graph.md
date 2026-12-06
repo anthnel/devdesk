@@ -1880,7 +1880,7 @@ given and the git on the `PATH`:
 3. the opening as the view starts it (the state, HEAD, commits, refs and stashes together, the status and the work trees from the answer about the state): the commands and processes,
    the longest chain of them (`Depth`, in commands and processes), the most that ran at once, and when each read answered, from the start of the opening, ending with the whole.
 
-`-inflight N` (1 to 16, default `gitread.MaxInFlight` = 4) measures with N commands allowed at once, through `gitread.SetLimitForMeasurement`, to compare bounds such as 4, 6 and 8 on a machine
+`-inflight N` (1 to 16; 0 or absent is the bound of DevDesk, `gitread.MaxInFlight` = 4) measures with N commands allowed at once, through `gitread.SetLimitForMeasurement`, to compare bounds such as 4, 6 and 8 on a machine
 where starting a process is slow (run the tool once for each and compare the `all` line): it changes the bound of that run only and puts it back, and DevDesk has no such setting.
 
 It prints durations, counts and the kind of repository and **nothing else**: no path (the one it is given is read to open the repository and never

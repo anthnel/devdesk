@@ -19,7 +19,7 @@
 // machine was left alone, is worth keeping apart: run it with -n 1 first.
 //
 // -inflight N measures the opening with N git commands allowed at once instead of
-// gitread.MaxInFlight (from 1 to maxInflight), to compare bounds such as 4, 6 and 8 on a machine
+// gitread.MaxInFlight (from 1 to maxInflight; 0 or absent is the bound of DevDesk), to compare bounds such as 4, 6 and 8 on a machine
 // where starting a process is slow. It changes the bound of this run of the tool only: it is no
 // setting of DevDesk, which reads none from its configuration or its environment.
 package main
@@ -49,12 +49,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("gitread-timing", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	runs := fs.Int("n", 3, "how many times each step is measured")
-	inflight := fs.Int("inflight", 0, fmt.Sprintf("git commands allowed at once, from 1 to %d (default %d, the bound of DevDesk)", maxInflight, gitread.MaxInFlight))
+	inflight := fs.Int("inflight", 0, fmt.Sprintf("git commands allowed at once, from 1 to %d; 0 or absent is the bound of DevDesk (%d)", maxInflight, gitread.MaxInFlight))
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	if fs.NArg() != 1 || *runs < 1 || *runs > 50 || *inflight < 0 || *inflight > maxInflight {
-		_, _ = fmt.Fprintf(stderr, "usage: gitread-timing [-n RUNS] [-inflight N] REPOSITORY   (RUNS from 1 to 50, N from 1 to %d)\n", maxInflight)
+		_, _ = fmt.Fprintf(stderr, "usage: gitread-timing [-n RUNS] [-inflight N] REPOSITORY   (RUNS from 1 to 50, N from 1 to %d, 0 or absent = the production bound)\n", maxInflight)
 		return 2
 	}
 	if *inflight > 0 {
