@@ -37,13 +37,15 @@ func parseConfigList(out string) ([]configEntry, error) {
 // listsConfig says whether a command reads the configuration of the repository to know what to
 // switch off: a Read command for the filter drivers (unless it is one of the forms that cannot
 // start one, noFilterForms), a Network command for the credential helpers and the ssh command of
-// the user's own files. WriteLocal and Commit read none: what they may do is gated by the audit of
-// the configuration, which reads it itself.
+// the user's own files, and every WriteLocal command for the hooks the configuration declares, by
+// name (git 2.54 turns off a hook by its name only, hook.<event>.enabled came with 2.55). It costs
+// a write one more process. Commit reads none: its hooks are the ones that run, and what it may do
+// is gated by the audit of the configuration, which reads it itself.
 func listsConfig(p Profile, sub string) bool {
 	switch p {
 	case Read:
 		return !noFilterForms[sub]
-	case Network:
+	case Network, WriteLocal:
 		return true
 	}
 	return false
@@ -77,6 +79,12 @@ func profileConfig(p Profile, hooksDir string, entries []configEntry) (cfg []kv,
 		// this is on and --recurse-submodules is given (the option is no form of ours, but the
 		// setting makes it the default of submodule.recurse). Ignored by an older git
 		{"submodule.propagateBranches", "false"},
+		// `git merge` starts the program git-merge-<name> for the strategy these two name, found in the
+		// exec path or on the PATH: a repository that names one runs it. The built-in strategies they
+		// are given here start no program ("recursive" is a name every git since the minimum knows,
+		// and is ort from 2.34); a merge that is a fast-forward uses neither
+		{"pull.twohead", "recursive"},
+		{"pull.octopus", "octopus"},
 		{"fetch.recurseSubmodules", "no"},
 		{"push.recurseSubmodules", "no"},
 		{"diff.submodule", "short"},
@@ -91,10 +99,11 @@ func profileConfig(p Profile, hooksDir string, entries []configEntry) (cfg []kv,
 	cfg = append(cfg, kv{"tag.gpgSign", "false"}, kv{"tag.forceSignAnnotated", "false"}, kv{"push.gpgSign", "false"})
 	if p != Commit {
 		// the hooks declared in the configuration (git 2.54: hook.<name>.command and .event) run
-		// wherever git runs the event they name, whatever core.hooksPath says: core.hooksPath is
-		// the directory of hooks, and these are another source. The setting of an event turns off
-		// every hook declared for it ("hook.<event>.enabled", which an older git ignores, as it
-		// ignores the rest of that section)
+		// wherever git runs the event they name, whatever core.hooksPath says: core.hooksPath is the
+		// directory of hooks, and these are another source. A hook is turned off by its name from git
+		// 2.54 (hookOverrides, from the listing, which every profile but Commit reads) and every hook
+		// of an event is turned off by the event from git 2.55 ("hook.<event>.enabled"); an older git
+		// ignores the keys it does not know, as it ignores the rest of that section
 		cfg = append(cfg, hookEventSwitches()...)
 		// a program of a signature format is a path nothing is at: git cannot start it, so it is
 		// never written to. `false` was a program found on the PATH, which git did start for a
@@ -171,7 +180,8 @@ var hookEvents = []string{
 	"p4-post-changelist", "p4-pre-submit",
 }
 
-// hookEventSwitches turns off, for every event, the hooks the configuration declares for it.
+// hookEventSwitches turns off, for every event, the hooks the configuration declares for it: the
+// setting git 2.55 added, which needs no listing. On git 2.54 only the name does (hookOverrides).
 func hookEventSwitches() []kv {
 	out := make([]kv, len(hookEvents))
 	for i, e := range hookEvents {
@@ -180,7 +190,7 @@ func hookEventSwitches() []kv {
 	return out
 }
 
-// hookOverrides turns off every hook the listing declares, by its name, in any file (the user's own
+// hookOverrides turns off every hook the listing declares, by its name (git 2.54 and later), in any file (the user's own
 // included: a hook of the user's configuration is as switched off as a hook of the user's hooks
 // directory is). The name is the middle of a `hook.<name>.<variable>` key and may hold dots.
 func hookOverrides(entries []configEntry) []kv {

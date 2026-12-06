@@ -94,3 +94,46 @@ func TestTheEmptyHooksDirectoryIsNotReusedAfterBeingReplacedOrOpened(t *testing.
 	_ = os.RemoveAll(second)
 	_ = os.RemoveAll(third)
 }
+
+// A TMPDIR that is a relative path makes MkdirTemp answer a relative name, which git would resolve
+// from the root of the work tree: the directory of hooks and the path of the program of a signature
+// format must name the directory made, wherever the work tree is.
+func TestAnEmptyHooksDirectoryIsAbsoluteWhateverTMPDIRIs(t *testing.T) {
+	skip.OnWindows(t, "TMPDIR is a unix variable")
+	emptyHooks.mu.Lock()
+	saved := emptyHooks.dir
+	emptyHooks.dir = ""
+	emptyHooks.mu.Unlock()
+	t.Cleanup(func() {
+		emptyHooks.mu.Lock()
+		emptyHooks.dir = saved
+		emptyHooks.mu.Unlock()
+	})
+	t.Chdir(t.TempDir())
+	if err := os.Mkdir("reltmp", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", "reltmp")
+
+	d, err := emptyHooksDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !filepath.IsAbs(d) {
+		t.Fatalf("the directory is %q: a relative name is resolved from the work tree by git", d)
+	}
+	if entries, err := os.ReadDir(d); err != nil || len(entries) != 0 {
+		t.Errorf("%q: %v %v", d, entries, err)
+	}
+	cfg, _ := profileConfig(Read, d, nil)
+	for _, key := range []string{"core.hooksPath", "gpg.program", "gpg.ssh.program"} {
+		if got := lookup(cfg, key); len(got) != 1 || !filepath.IsAbs(got[0]) {
+			t.Errorf("%s = %q is not absolute", key, got)
+		}
+	}
+	// and a command run in a repository elsewhere finds the directory empty, not a path of its own work tree
+	r := newRepo(t)
+	if res, err := Run(t.Context(), Spec{Repo: r.Root, Profile: Read, Sub: "config", Opts: []string{"--get"}, Revs: []string{"core.hooksPath"}}); err != nil || !filepath.IsAbs(res.Stdout[:len(res.Stdout)-1]) {
+		t.Errorf("core.hooksPath = %q (%v)", res.Stdout, err)
+	}
+}

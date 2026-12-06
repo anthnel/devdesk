@@ -55,6 +55,8 @@ func TestEveryProfileSwitchesOffTheCommonVectors(t *testing.T) {
 		"maintenance.auto":            "false",
 		"submodule.recurse":           "false",
 		"submodule.propagateBranches": "false",
+		"pull.twohead":                "recursive",
+		"pull.octopus":                "octopus",
 		"fetch.recurseSubmodules":     "no",
 		"push.recurseSubmodules":      "no",
 		"diff.submodule":              "short",

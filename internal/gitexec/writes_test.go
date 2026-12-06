@@ -377,3 +377,100 @@ func TestNoWriteFormReachesAnExternalDiff(t *testing.T) {
 		}
 	}
 }
+
+// `git merge` starts the program git-merge-<name> for the strategy pull.twohead names, found on
+// the PATH: a repository that names one would run it. The executor gives both settings a built-in
+// strategy, so a real merge of two lines of history starts no program. The raw merge is the
+// control: it does start it.
+func TestAMergeStartsNoStrategyProgramTheRepositoryNames(t *testing.T) {
+	skip.OnWindows(t, "the strategy program is a POSIX shell script found through the PATH")
+	useGlobalConfig(t, committer)
+	build := func(t *testing.T) (*gitrepo.Repo, *gitrepo.Sentinel) {
+		t.Helper()
+		sentinel := gitrepo.NewSentinel(t)
+		bin := t.TempDir()
+		if err := os.Symlink(sentinel.Script(), filepath.Join(bin, "git-merge-trapstrategy")); err != nil {
+			t.Skipf("no symbolic link here: %v", err)
+		}
+		t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+		r := newRepo(t)
+		// two lines of history that diverge: the merge is a real one, which asks for a strategy
+		base := r.Head()
+		r.Git("branch", "side", r.CommitFile("side.txt", "side\n", "side"))
+		r.Git("reset", "--hard", base)
+		r.CommitFile("main.txt", "main\n", "main")
+		r.SetConfig("pull.twohead", "trapstrategy")
+		return r, sentinel
+	}
+
+	control, cs := build(t)
+	control.Try("merge", "--no-edit", "side")
+	cs.SentinelExists(t)
+
+	r, s := build(t)
+	res, err := Run(t.Context(), Spec{Repo: r.Root, Profile: WriteLocal, Sub: "merge", Opts: []string{"--no-edit"}, Revs: []string{"side"}})
+	if err != nil {
+		t.Fatalf("the merge failed: %v\n%s", err, res.Stderr)
+	}
+	s.NoSentinel(t)
+	if got := r.Git("rev-list", "--count", "--merges", "HEAD"); got != "1" {
+		t.Errorf("the merge made %s merge commits, want 1", got)
+	}
+}
+
+// git 2.54 turns a hook declared in the configuration off by its name only; the setting by event
+// came with 2.55. A write must not depend on the second: the listing of the configuration that
+// WriteLocal reads names each hook, and the name alone, with the event settings taken away, is
+// enough. The raw command is the control. It runs from git 2.54 on (the vector is dated) and
+// skips, with its reason, on an older git, which has no such key.
+func TestAWriteTurnsAHookOffByItsNameAlone(t *testing.T) {
+	r := newRepo(t)
+	tr := r.Arm(gitrepo.HookConfig)
+	tr.Fire()
+	tr.SentinelExists(t) // the control: git runs the hook the configuration declares
+	tr.Reset()
+
+	saved := hookEvents
+	hookEvents = nil
+	t.Cleanup(func() { hookEvents = saved })
+
+	mustRun(t, Spec{Repo: r.Root, Profile: WriteLocal, Sub: "update-ref", Revs: []string{"refs/heads/by-name", "HEAD"}})
+	tr.NoSentinel(t)
+}
+
+// WriteLocal reads the listing of the configuration (one more process than before) and hands git
+// the name of every hook it holds, whatever git is there: the keys are plain configuration, which
+// an older git ignores. It is what keeps the hook of a `.git/config` from running during the
+// fast-forward of `F` of ws, which no audit gates (D209).
+func TestAWriteSendsTheNameOfEveryHookTheConfigurationDeclares(t *testing.T) {
+	useGlobalConfig(t, "[hook \"user\"]\n\tcommand = true\n\tevent = post-merge\n")
+	r := newRepo(t)
+	r.SetConfig("hook.mine.command", "true")
+	r.SetConfig("hook.mine.event", "reference-transaction")
+	calls := recordGit(t, nil)
+	res := mustRun(t, Spec{Repo: r.Root, Profile: WriteLocal, Sub: "branch", Opts: []string{"--list"}})
+	if res.Processes != 3 {
+		t.Errorf("a WriteLocal Run started %d processes, want 3 (the check, the listing, the command)", res.Processes)
+	}
+	var env []string
+	for i, argv := range calls.all() {
+		if len(argv) > 0 && argv[0] == "branch" {
+			env = calls.cmds[i].Env
+		}
+	}
+	for _, name := range []string{"mine", "user"} {
+		found := false
+		for i := 0; ; i++ {
+			k, ok := envValue(env, fmt.Sprintf("GIT_CONFIG_KEY_%d", i))
+			if !ok {
+				break
+			}
+			if v, _ := envValue(env, fmt.Sprintf("GIT_CONFIG_VALUE_%d", i)); k == "hook."+name+".enabled" && v == "false" {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("hook.%s.enabled=false was not sent to the command", name)
+		}
+	}
+}
