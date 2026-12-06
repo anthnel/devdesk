@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/anthnel/devdesk/internal/gitversion"
 )
@@ -114,6 +115,7 @@ type Trap struct {
 	cfg      armConfig
 	included bool
 	seq      int
+	staleSeq int
 }
 
 // vectorSpec says how a vector is armed and what raw git command starts it.
@@ -342,6 +344,41 @@ func setting(key string) func(*Trap) {
 func fireStatus(tr *Trap) Result { return tr.raw("status", "--porcelain") }
 func fireDiff(tr *Trap) Result   { return tr.raw("diff") }
 
+// fireStatusWritingIndex is fireStatus for a vector that only runs when status writes the
+// index (the post-index-change hook). A status writes it only if its refresh changed an
+// entry, and whether one did depends on the timestamps of the files against the index's own
+// (a file that was just written is "racily clean" only inside the clock's granularity, so
+// under load the refresh may find nothing to update and the hook stays silent). So the
+// harness first gives every tracked file a modification time the index has never seen, with
+// the content untouched: every entry whose content matches the index is then stale, and the
+// refresh must update it and write the index. The control is still the raw command.
+func fireStatusWritingIndex(tr *Trap) Result {
+	tr.r.w.t.Helper()
+	tr.staleTrackedFiles()
+	return fireStatus(tr)
+}
+
+// staleTrackedFiles moves the modification time of every tracked regular file to a time that
+// differs from the previous call's and from the present, and changes nothing else.
+func (tr *Trap) staleTrackedFiles() {
+	tr.r.w.t.Helper()
+	tr.staleSeq++
+	when := time.Unix(1_000_000_000+int64(tr.staleSeq), 0)
+	list := tr.r.w.must(tr.r.Root, tr.r.w.env, tr.r.w.harness("ls-files", "-z")...)
+	for _, rel := range strings.Split(list, "\x00") {
+		if rel == "" {
+			continue
+		}
+		path := tr.r.Path(filepath.FromSlash(rel))
+		if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		if err := os.Chtimes(path, when, when); err != nil {
+			tr.r.w.t.Fatalf("gitrepo: %v", err)
+		}
+	}
+}
+
 func fireCredential(tr *Trap) Result {
 	return tr.rawWith(tr.env(), credentialRequest, nil, "credential", "fill")
 }
@@ -450,9 +487,9 @@ var specs = map[Vector]vectorSpec{
 	HookReferenceTransaction: {hook("reference-transaction"), func(tr *Trap) Result {
 		return tr.raw("update-ref", "refs/heads/trap-ref", "HEAD")
 	}},
-	// The index entries the harness writes carry no stat data, so the first status refreshes
-	// and rewrites the index, which is what runs this hook.
-	HookPostIndexChange: {hook("post-index-change"), fireStatus},
+	// The hook runs when a status rewrites the index; fireStatusWritingIndex makes the
+	// entries stale first, so the rewrite does not depend on timing.
+	HookPostIndexChange: {hook("post-index-change"), fireStatusWritingIndex},
 	AlternateRefsCommand: {
 		func(tr *Trap) {
 			src := tr.r.Clone("trap-alternate-source")
