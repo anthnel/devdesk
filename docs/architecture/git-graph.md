@@ -1999,7 +1999,7 @@ object, and a tag of a tree or of a tag, which ends at no commit, shows `-`. `Up
 `%(upstream:track)` fields `ReadRefs` already reads (no field and no command were added, so the field count, the fuzz targets and the sentinel sweep are unchanged):
 `Tracking` is `⇡n ⇣m` with both numbers, as in the header, or `gone` when the upstream was deleted, and empty for a branch that tracks nothing. For a remote branch
 `Tracking` says `no local equivalent` when no local branch tracks it (`Upstream` equal to its name) and none is named like it without the name of the remote
-(`origin/feature` and a local `feature`; `lacksLocalBranch`), and `→ origin/main` for a symbolic reference such as `origin/HEAD`, which is never flagged. The words are
+(`origin/feature` and a local `feature`; the name of the remote is not known and may hold a slash, so each suffix after a slash is tried, `team/fork/main` matching a local `main`, and at worst the view says nothing; `lacksLocalBranch`), and `→ origin/main` for a symbolic reference such as `origin/HEAD`, which is never flagged. The words are
 text, so the mark is not colour alone, and `/` finds them (`no local`). The view makes no claim when the list of local branches is cut at `MaxRefs`: the branch that
 matches may be one it does not hold. Everything a name holds goes through `components.Printable` and is searched as text: a name that starts with a dash or is not
 ASCII is a cell like any other (`TestNamesThatReadAsOptionsOrAreNotASCIIAreShownAsPlainText`, on a real repository whose references were made with `update-ref`).

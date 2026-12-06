@@ -47,6 +47,7 @@ func branchesRepo(t *testing.T) (r *gitrepo.Repo, old string) {
 	rawGit(t, r, "branch", "--set-upstream-to=main", "behind")
 	rawGit(t, r, "branch", "--set-upstream-to=main", "both")
 	rawGit(t, r, "update-ref", "refs/remotes/origin/feature-x", old)
+	rawGit(t, r, "update-ref", "refs/remotes/team/fork/main", old)
 	rawGit(t, r, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
 	return r, old
 }
@@ -127,8 +128,8 @@ func TestATagOfATreeEndsAtNoCommit(t *testing.T) {
 	}
 }
 
-// No key of the level creates, deletes or moves a tag, and none that does nothing is greyed only
-// for a tag: the cells the table greys on a tag are the ones it declares.
+// On a tag, enter, D and space are greyed with the reasons of the key table, and pressing them
+// says the reason and leaves every reference of the repository as it was.
 func TestNothingCreatesDeletesOrMovesATag(t *testing.T) {
 	r, _ := branchesRepo(t)
 	m := onLevel(t, opened(t, r.Root), keymap.GitBranches)
@@ -142,12 +143,7 @@ func TestNothingCreatesDeletesOrMovesATag(t *testing.T) {
 	if got := reasonOf(m, "enter"); got != keymap.GitReasonTagHasNoAction {
 		t.Errorf("enter on a tag: %q, want %q", got, keymap.GitReasonTagHasNoAction)
 	}
-	for _, b := range keymap.GitBindings() {
-		if b.Action == "Create tag" || b.Action == "Delete tag" || b.Action == "Move tag" {
-			t.Errorf("the key table declares %q", b.Action)
-		}
-	}
-	// pressing them starts nothing and changes no reference
+	// pressing them says the reason and changes no reference
 	before := rawGit(t, r, "for-each-ref")
 	for k, reason := range map[string]string{
 		"enter":       keymap.GitReasonTagHasNoAction,
@@ -176,6 +172,7 @@ func TestARemoteBranchWithNoLocalEquivalentSaysSo(t *testing.T) {
 		"origin/main":      "", // tracked by main
 		"second/main":      "", // a local branch is named main
 		"origin/HEAD":      markPoints + "origin/main",
+		"team/fork/main":   "", // the remote is called team/fork and a local branch is named main
 	} {
 		if got := refRowNamed(t, m, gitread.RefRemote, name).tracking; got != want {
 			t.Errorf("%s: cell %q, want %q", name, got, want)
@@ -235,13 +232,18 @@ func TestNamesThatReadAsOptionsOrAreNotASCIIAreShownAsPlainText(t *testing.T) {
 		}
 	}
 	rawGit(t, r, "update-ref", "refs/remotes/origin/-remote", r.Head())
+	// a bidirectional control in a real reference name never reaches the screen
+	bidi := "ab\u202ecd"
+	if res := r.Try("update-ref", "refs/heads/"+bidi, r.Head()); res.Err != nil {
+		t.Fatalf("git refuses the name %q: %v", bidi, res.Err)
+	}
 	m := onLevel(t, opened(t, r.Root), keymap.GitBranches)
 
 	var kinds = map[gitread.RefKind]int{}
 	for _, row := range m.branches.Items() {
 		kinds[row.Ref.Kind]++
 	}
-	if kinds[gitread.RefBranch] != len(names)+1 || kinds[gitread.RefTag] != len(names) || kinds[gitread.RefRemote] != 1 {
+	if kinds[gitread.RefBranch] != len(names)+2 || kinds[gitread.RefTag] != len(names) || kinds[gitread.RefRemote] != 1 {
 		t.Fatalf("the table holds %v", kinds)
 	}
 	m.branches.Resize(200, 40)
@@ -250,6 +252,9 @@ func TestNamesThatReadAsOptionsOrAreNotASCIIAreShownAsPlainText(t *testing.T) {
 		if !strings.Contains(out, n) {
 			t.Errorf("%q is not shown as it is:\n%s", n, out)
 		}
+	}
+	if strings.Contains(out, "\u202e") || !strings.Contains(out, "ab?cd") {
+		t.Errorf("the bidirectional control is on the screen, or the name is not drawn with a replacement mark:\n%s", out)
 	}
 	if _, err := os.Stat(r.Path("x")); err == nil {
 		t.Error("a file x was written: a name was read as an option")

@@ -76,7 +76,7 @@ changes nothing in the repository.
   one behind (both numbers are always written), `gone` means the upstream was deleted. A branch that tracks nothing has both
   empty. `Upstream` is the first column to go when the terminal is narrow.
 - A remote branch that no local branch tracks, and that no local branch is named after (`origin/feature` and a local
-  `feature`), says `no local equivalent`. `/` finds them with `no local`. Nothing acts on them yet. A remote's own
+  `feature`, whatever the remote is called), says `no local equivalent`. `/` finds them with `no local`. Nothing acts on them yet. A remote's own
   `HEAD` shows where it points (`→ origin/main`) and is never marked.
 - Nothing creates, deletes or moves a tag: `enter` and `D` on a tag are greyed, and say so when you press them.
 - Names are drawn as plain text, in any script, and a name that starts with a dash is a name like any other.

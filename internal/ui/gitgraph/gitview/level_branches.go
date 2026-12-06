@@ -83,7 +83,8 @@ func branchTracking(r gitread.Ref) string {
 }
 
 // lacksLocalBranch reports, for each remote branch, whether no local branch matches it: one that
-// tracks it, or one named like it without the name of the remote (`main` for `origin/main`). It
+// tracks it, or one named like it without the name of the remote (`main` for `origin/main`, whatever
+// the remote is called, a slash included). It
 // claims nothing when the list of local branches is cut, since the branch that matches may be one
 // the list does not hold. A symbolic reference (`origin/HEAD`) is never one.
 func lacksLocalBranch(l gitread.RefList) map[string]bool {
@@ -103,12 +104,24 @@ func lacksLocalBranch(l gitread.RefList) map[string]bool {
 		if r.Symbolic != "" || tracked[r.Name] {
 			continue
 		}
-		if _, short, ok := strings.Cut(r.Name, "/"); ok && local[short] {
+		if namedLikeALocalBranch(r.Name, local) {
 			continue
 		}
 		out[r.Full] = true
 	}
 	return out
+}
+
+// namedLikeALocalBranch reports whether a local branch is named like the remote branch without
+// the name of its remote. The name of the remote is not known and may hold a slash (`team/fork`),
+// so every suffix after a slash is tried: at worst the view says nothing about a branch.
+func namedLikeALocalBranch(remote string, local map[string]bool) bool {
+	for i := 0; i < len(remote); i++ {
+		if remote[i] == '/' && local[remote[i+1:]] {
+			return true
+		}
+	}
+	return false
 }
 
 func refColumns() []datatable.Column[refRow] {
