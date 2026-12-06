@@ -156,9 +156,16 @@ form on a narrow one, down to `(detached)`; the footer always says it whole.
 Changes lists one row per file and per area, with what changed (`modified`, `added`,
 `deleted`, `renamed`, `copied`, `type changed`). A renamed file shows `old → new`. A
 conflict says the two sides (`both modified`, `deleted by us`, `added by them`...). A
-submodule is a row of its own, compared by the commit it points at (`submodule: new
-commits`): the view never looks inside it. Names are exact (spaces, accents, a line feed or
+submodule is a row of its own, never a file, compared by the commit it points at
+(`submodule: pointer modified`, `submodule: folder missing`): the view never looks inside it. Names are exact (spaces, accents, a line feed or
 a leading `-` included) and drawn as plain text.
+
+Because the view never looks inside a submodule, two states have no row: a submodule whose
+files you edited (or added files to) and a submodule that was never initialized (its folder is
+empty). Use `git status` in a terminal, or `git submodule status`, for those. DevDesk never
+updates, initializes or commits a submodule: even with `submodule.recurse=true` in your
+configuration, a switch or `F` runs with the recursion switched off, leaves the submodules where they
+are and says `Submodules are not updated by DevDesk`.
 
 The list stops at 5000 files and says `and N more files not shown`. A directory of untracked
 files counts as one entry. The status is read without taking git's index lock, so it works
@@ -311,6 +318,14 @@ sentences:
   holds the repository, whichever context started it. `F` in Workspaces is greyed with the same sentence while the view
   changes the repository, and a sync, a scan or a delete asked for by another way (an agent through MCP, for example) on
   a repository the view is changing is refused with it too. Reading (the graph, a diff, `ctrl+r`) stays possible.
+- `Git LFS is not installed: 3 file(s) would not be restored correctly`: the repository routes files to Git LFS
+  (a `filter=lfs` attribute on tracked paths) and your configuration declares the `lfs` filter, but no `git-lfs`
+  program is on the `PATH`. A switch, `F` or a staging would write pointer files or fail half way, so nothing is run
+  and the working tree is untouched. Install Git LFS, or remove its filter from your configuration, and try again.
+  `3+` means the repository holds more than 250 000 tracked paths and only that many were examined. A repository
+  that has the attribute and no declared filter is handled by git like any other. When `git-lfs` is installed the
+  action runs and says `This action may download LFS files from the network`; the download is bounded by the
+  command's own limit (one minute for a local change).
 - Stopping a change: `esc` in the view. `:jobs` lists it as a run of type `git-write` and cannot stop it. After `esc`
   (or after the view was left) `:jobs` reads the run `stopping`, then `cancelled`, even when the change was made before
   the cancellation reached it: the footer of the view then says `Done before the cancellation arrived`.

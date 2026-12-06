@@ -278,6 +278,10 @@ type Report struct {
 	EngineVersion string
 	GitAvailable  bool
 	GitVersion    string
+	// GitLFSAvailable says a `git-lfs` program is on the PATH (found, never run: the git view reads it
+	// to refuse a write that would leave LFS files unconverted, GG-12). Git also finds the program in
+	// its own exec path, which this does not look at.
+	GitLFSAvailable bool
 }
 
 // Status returns one tool's detection. A tool the report does not hold is
@@ -374,6 +378,7 @@ func Detect(tools config.ScanTools) Report {
 		r.GitAvailable = true
 		r.GitVersion = toolVersion(path, "--version")
 	}
+	_, r.GitLFSAvailable = locateBinary("", "git-lfs")
 	for _, tool := range toolTable {
 		set := tools.Tool(string(tool.ID))
 		image := orDefault(set.Image, tool.DefaultImage)

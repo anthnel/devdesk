@@ -1,0 +1,193 @@
+package gitgraph
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/anthnel/devdesk/internal/gitexec"
+	"github.com/anthnel/devdesk/internal/gitread"
+	"github.com/anthnel/devdesk/internal/scan"
+	"github.com/anthnel/devdesk/internal/ui/components"
+	"github.com/anthnel/devdesk/internal/ui/keymap"
+)
+
+var (
+	activeLFS = gitread.LFSUse{Files: 3, Complete: true, Filter: true}
+	withLFS   = LFSTool{Known: true, Installed: true}
+	noLFS     = LFSTool{Known: true}
+)
+
+// The actions the gate applies to are the ones whose commands convert files, and no other: the
+// declaration follows what the actions run.
+func TestTheGateAppliesToTheActionsThatConvertFiles(t *testing.T) {
+	converting := map[string]bool{"switch": true, "add": true, "merge": true, "stash push": true, "stash pop": true, "stash apply": true}
+	for _, a := range DeclaredActions() {
+		runs, ok := ActionRuns(a)
+		if !ok {
+			if TouchesFiles(a) {
+				t.Errorf("%q is not a write and is gated", a)
+			}
+			continue
+		}
+		want := slices.ContainsFunc(runs, func(r Run) bool { return converting[r.Sub] })
+		if got := TouchesFiles(a); got != want {
+			t.Errorf("%q runs %v: TouchesFiles = %v, want %v", a, runs, got, want)
+		}
+	}
+	for a := range filesTouched {
+		if _, ok := ActionRuns(a); !ok {
+			t.Errorf("%q is gated and declares no command", a)
+		}
+	}
+}
+
+// What the executor forces the recursion off on is what the notice is for.
+func TestTheRecursionNoticeIsForTheCommandsTheExecutorForcesItOffOn(t *testing.T) {
+	forced := map[string]bool{"switch": true, "fetch": true}
+	for _, a := range DeclaredActions() {
+		runs, ok := ActionRuns(a)
+		if !ok {
+			continue
+		}
+		want := slices.ContainsFunc(runs, func(r Run) bool { return forced[r.Sub] })
+		if got := RecursesSubmodules(a); got != want {
+			t.Errorf("%q runs %v: RecursesSubmodules = %v, want %v", a, runs, got, want)
+		}
+	}
+}
+
+func TestEveryActionThatTouchesFilesMeetsTheLFSRefusal(t *testing.T) {
+	for _, a := range DeclaredActions() {
+		codes, _ := ActionRefusals(a)
+		if got := slices.Contains(codes, CodeLFSNotInstalled); got != TouchesFiles(a) {
+			t.Errorf("%q: lists the LFS refusal = %v, touches files = %v", a, got, TouchesFiles(a))
+		}
+	}
+}
+
+func TestLFSNotInstalledRefusesEveryActionThatTouchesFiles(t *testing.T) {
+	for a := range filesTouched {
+		g := GateFiles(a, FilesFacts{LFS: activeLFS, Tool: noLFS})
+		if !g.Refused || g.Refusal.Text != "Git LFS is not installed: 3 file(s) would not be restored correctly" || len(g.Notices) != 0 {
+			t.Errorf("%q: %+v", a, g)
+		}
+		if g.Refusal.Code != CodeLFSNotInstalled || g.Refusal.Level != components.LevelWarning {
+			t.Errorf("%q: %+v", a, g.Refusal)
+		}
+		if r, ok := g.Refusal.Checked(); !ok || r != g.Refusal {
+			t.Errorf("%q: the refusal does not survive Checked: %+v", a, r)
+		}
+	}
+}
+
+func TestLFSInstalledWarnsThatTheActionMayDownload(t *testing.T) {
+	g := GateFiles(keymap.ActSwitchBranch, FilesFacts{LFS: activeLFS, Tool: withLFS})
+	if g.Refused || len(g.Notices) != 1 || g.Notices[0].Text != "This action may download LFS files from the network" || g.Notices[0].Level != components.LevelInfo {
+		t.Errorf("%+v", g)
+	}
+}
+
+// Without a driver, or without a routed path, git does nothing special: no refusal and no notice,
+// installed or not.
+func TestLFSThatDoesNothingSaysNothing(t *testing.T) {
+	for _, u := range []gitread.LFSUse{
+		{}, {Complete: true},
+		{Files: 4, Complete: true},                // routed, no driver
+		{Complete: true, Filter: true},            // a driver, nothing routed to it
+		{Files: 0, Complete: true, Filter: false}, // none
+	} {
+		for _, tool := range []LFSTool{{}, noLFS, withLFS} {
+			if g := GateFiles(keymap.ActFetch, FilesFacts{LFS: u, Tool: tool}); g.Refused || len(g.Notices) != 0 {
+				t.Errorf("%+v with %+v: %+v", u, tool, g)
+			}
+		}
+	}
+}
+
+// An action that converts no file is never gated, whatever LFS is.
+func TestAnActionThatConvertsNoFileIsNotGated(t *testing.T) {
+	for _, a := range []keymap.GitAction{keymap.ActCommit, keymap.ActCreateBranch, keymap.ActDeleteBranch, keymap.ActUnstage, keymap.ActDrop, keymap.ActPublish} {
+		if g := GateFiles(a, FilesFacts{LFS: activeLFS, Tool: noLFS}); g.Refused || len(g.Notices) != 0 {
+			t.Errorf("%q: %+v", a, g)
+		}
+	}
+}
+
+// A detection that has not answered is not the answer "absent": the action is not started on a guess,
+// and the sentence is the registry's one for a check that could not be made.
+func TestADetectionThatHasNotAnsweredRefusesAnActiveLFS(t *testing.T) {
+	g := GateFiles(keymap.ActStage, FilesFacts{LFS: activeLFS, Tool: LFSTool{}})
+	if !g.Refused || g.Refusal != ReasonCheckFailed {
+		t.Errorf("%+v", g)
+	}
+	if g := GateFiles(keymap.ActStage, FilesFacts{LFS: gitread.LFSUse{Files: 2, Complete: true}, Tool: LFSTool{}}); g.Refused {
+		t.Errorf("no driver, nothing to detect: %+v", g)
+	}
+}
+
+// Paths that were not all examined count as "at least": the sentence says "3+".
+func TestAnIncompleteCountIsALowerBound(t *testing.T) {
+	g := GateFiles(keymap.ActSwitchBranch, FilesFacts{LFS: gitread.LFSUse{Files: 3, Filter: true}, Tool: noLFS})
+	if g.Refusal.Text != "Git LFS is not installed: 3+ file(s) would not be restored correctly" {
+		t.Errorf("%q", g.Refusal.Text)
+	}
+	g = GateFiles(keymap.ActSwitchBranch, FilesFacts{LFS: gitread.LFSUse{Filter: true}, Tool: noLFS})
+	if !g.Refused || !strings.Contains(g.Refusal.Text, "0+") {
+		t.Errorf("an examination that found nothing and did not finish is the worst case: %+v", g)
+	}
+}
+
+// The user's configuration asked for the recursion: switch and F say it was set aside; the other
+// actions do not, and no configuration says nothing.
+func TestSubmoduleRecursionIsSaidForTheActionsItReaches(t *testing.T) {
+	for _, a := range []keymap.GitAction{keymap.ActSwitchBranch, keymap.ActTrackBranch, keymap.ActFetch} {
+		g := GateFiles(a, FilesFacts{Recursion: true})
+		if g.Refused || len(g.Notices) != 1 || g.Notices[0].Text != "Submodules are not updated by DevDesk" {
+			t.Errorf("%q: %+v", a, g)
+		}
+		if g := GateFiles(a, FilesFacts{}); len(g.Notices) != 0 {
+			t.Errorf("%q with no recursion: %+v", a, g)
+		}
+	}
+	for _, a := range []keymap.GitAction{keymap.ActStage, keymap.ActCommit, keymap.ActStash, keymap.ActPublish, keymap.ActUnstage} {
+		if g := GateFiles(a, FilesFacts{Recursion: true}); len(g.Notices) != 0 {
+			t.Errorf("%q: %+v", a, g)
+		}
+	}
+}
+
+func TestBothNoticesComeTogetherInOrder(t *testing.T) {
+	g := GateFiles(keymap.ActFetch, FilesFacts{LFS: activeLFS, Tool: withLFS, Recursion: true})
+	if g.Refused || len(g.Notices) != 2 || g.Notices[0] != ReasonLFSMayDownload || g.Notices[1] != ReasonSubmodulesNotUpdated {
+		t.Errorf("%+v", g)
+	}
+	// a refusal carries no notice
+	if g := GateFiles(keymap.ActFetch, FilesFacts{LFS: activeLFS, Tool: noLFS, Recursion: true}); !g.Refused || len(g.Notices) != 0 {
+		t.Errorf("%+v", g)
+	}
+}
+
+func TestLFSToolOfCopiesTheDetection(t *testing.T) {
+	if got := LFSToolOf(nil); got != (LFSTool{}) {
+		t.Errorf("no answer: %+v", got)
+	}
+	if got := LFSToolOf(&scan.Report{}); got != noLFS {
+		t.Errorf("absent: %+v", got)
+	}
+	if got := LFSToolOf(&scan.Report{GitLFSAvailable: true}); got != withLFS {
+		t.Errorf("present: %+v", got)
+	}
+}
+
+// What the gate decides for is a write the executor can run.
+func TestGatedActionsRunCommandsOfTheWriteProfiles(t *testing.T) {
+	for a := range filesTouched {
+		runs, _ := ActionRuns(a)
+		for _, r := range runs {
+			if r.Profile != gitexec.WriteLocal && r.Profile != gitexec.Network {
+				t.Errorf("%q: %v", a, r)
+			}
+		}
+	}
+}

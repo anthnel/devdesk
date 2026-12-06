@@ -85,9 +85,14 @@ func conflictWord(f gitread.StatusFile) string {
 	return "conflict"
 }
 
-// changeWord says what changed in the area of a row. A submodule is said as one: the status only
-// compares the commit it points at, so an unstaged change is "new commits" and a staged one is
-// the entry of the index that moved.
+// changeWord says what changed in the area of a row. A submodule is never said as a file: the word
+// starts with "submodule" and then says what the status can tell of it. The status compares only the
+// commit the submodule points at (`--ignore-submodules=dirty` is the executor's, so nothing inside it is
+// read and its own configuration is never run), so a changed commit is "pointer modified", in the
+// index or in the work tree, and the other states a status can print of a submodule (modified or
+// untracked content) are said when a status carries them and never appear in the one DevDesk reads. A
+// work tree folder that is gone is "folder missing"; an uninitialized submodule, whose folder is
+// empty, is unchanged for git and has no row.
 func changeWord(f gitread.StatusFile, a area) string {
 	letter := f.Index
 	if a == areaUnstaged {
@@ -96,22 +101,39 @@ func changeWord(f gitread.StatusFile, a area) string {
 	if !f.Submodule.Is {
 		return wordOf(letter)
 	}
-	if a == areaUnstaged && letter == 'M' {
-		var parts []string
-		if f.Submodule.CommitChanged {
-			parts = append(parts, "new commits")
-		}
-		if f.Submodule.ModifiedContent {
-			parts = append(parts, "modified content")
-		}
-		if f.Submodule.Untracked {
-			parts = append(parts, "untracked content")
-		}
-		if len(parts) > 0 {
-			return "submodule: " + strings.Join(parts, ", ")
-		}
+	return "submodule: " + submoduleWord(f.Submodule, letter, a)
+}
+
+func submoduleWord(s gitread.Submodule, letter byte, a area) string {
+	switch {
+	case letter == 'D' && a == areaUnstaged:
+		return "folder missing"
+	case letter == 'D':
+		return "deleted"
+	case letter == 'A':
+		return "added"
+	case letter == 'T':
+		return "type changed"
+	case letter != 'M':
+		return "changed"
 	}
-	return "submodule " + wordOf(letter)
+	if a == areaStaged {
+		return "pointer modified"
+	}
+	var parts []string
+	if s.CommitChanged {
+		parts = append(parts, "pointer modified")
+	}
+	if s.ModifiedContent {
+		parts = append(parts, "content modified")
+	}
+	if s.Untracked {
+		parts = append(parts, "untracked content")
+	}
+	if len(parts) == 0 {
+		return "modified"
+	}
+	return strings.Join(parts, ", ")
 }
 
 func wordOf(letter byte) string {

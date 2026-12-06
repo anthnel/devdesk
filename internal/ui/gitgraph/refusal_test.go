@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/anthnel/devdesk/internal/gitaudit"
+	"github.com/anthnel/devdesk/internal/gitread"
 	"github.com/anthnel/devdesk/internal/gitversion"
 	"github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/keymap"
@@ -31,6 +32,9 @@ var expectedLevel = map[Code]components.Level{
 	CodeRepositoryChanged:     components.LevelWarning,
 	CodeLockHeld:              components.LevelError,
 	CodeCheckFailed:           components.LevelError,
+	CodeLFSNotInstalled:       components.LevelWarning,
+	CodeLFSMayDownload:        components.LevelInfo,
+	CodeSubmodulesNotUpdated:  components.LevelInfo,
 	CodeWritesNeedLinux:       components.LevelWarning,
 	CodeHeadDetached:          components.LevelWarning,
 	CodeNoUpstream:            components.LevelWarning,
@@ -143,6 +147,9 @@ func TestTheSentencesTheStoriesFix(t *testing.T) {
 		{ReasonOperationRunning.Text, "An operation is already running on this repository"},
 		{ReasonRepositoryChanged.Text, "Repository changed since it was displayed — refreshed, try again"},
 		{LockHeld("index.lock").Text, "Another git process is running in this repository (index.lock)"},
+		{LFSNotInstalled(gitread.LFSUse{Files: 3, Complete: true}).Text, "Git LFS is not installed: 3 file(s) would not be restored correctly"},
+		{ReasonLFSMayDownload.Text, "This action may download LFS files from the network"},
+		{ReasonSubmodulesNotUpdated.Text, "Submodules are not updated by DevDesk"},
 		{LockHeld("refs/heads/x.lock").Text, "Another git process is running in this repository (refs/heads/x.lock)"},
 	}
 	for _, tc := range tests {

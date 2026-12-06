@@ -48,6 +48,12 @@ func readEverything(t *testing.T, r *gitrepo.Repo) {
 			t.Fatalf("ReadDiff %+v: %v", req, err)
 		}
 	}
+	if _, err := LFSInUse(ctx, r.Root); err != nil {
+		t.Fatalf("LFSInUse: %v", err)
+	}
+	if _, err := SubmoduleRecursion(ctx, r.Root); err != nil {
+		t.Fatalf("SubmoduleRecursion: %v", err)
+	}
 	for _, c := range []string{head.Commit, page.Commits[len(page.Commits)-1].Hash} {
 		if _, err := ReadCommitFiles(ctx, r.Root, CommitFilesRequest{Commit: c}); err != nil {
 			t.Fatalf("ReadCommitFiles %s: %v", c, err)

@@ -84,10 +84,10 @@ func (m Model) startWrite(w Write) (tea.Model, tea.Cmd) {
 	if !ok {
 		return m, gitgraph.ReasonOperationRunning.Post(&m.footer)
 	}
-	repo, op, r := m.repo, w.Op, m.reads
+	repo, op, r, tool := m.repo, w.Op, m.reads, gitgraph.LFSToolOf(m.tools)
 	run := jobs.NewImmediateRun(jobs.KindGitWrite, command.ViewGit, "", m.name, repo)
 	busy := func() tea.Msg { return WriteBusyMsg{Gen: gen, Repo: repo, Op: op} }
-	return m, jobs.StartExclusive(run, func(string) tea.Cmd { return writeCmd(ctx, gen, repo, w, basis, r) }, busy)
+	return m, jobs.StartExclusive(run, func(string) tea.Cmd { return writeCmd(ctx, gen, repo, w, basis, r, tool) }, busy)
 }
 
 // heldElsewhere reports whether a run holds the repository in the registry copy the view has: the
@@ -120,7 +120,7 @@ func (m Model) basis() (Basis, bool) {
 
 // writeCmd is the Cmd of a write: it checks, runs and answers with one message. A panic in the
 // story's commands becomes a failed result, so the run of the registry is always settled.
-func writeCmd(ctx context.Context, gen int, repo string, w Write, basis Basis, r reader) tea.Cmd {
+func writeCmd(ctx context.Context, gen int, repo string, w Write, basis Basis, r reader, tool gitgraph.LFSTool) tea.Cmd {
 	return func() (msg tea.Msg) {
 		defer func() {
 			if p := recover(); p != nil {
@@ -129,16 +129,16 @@ func writeCmd(ctx context.Context, gen int, repo string, w Write, basis Basis, r
 					Snapshot: Snapshot{Reread: RereadEverything}}
 			}
 		}()
-		return doWrite(ctx, gen, repo, w, basis, r)
+		return doWrite(ctx, gen, repo, w, basis, r, tool)
 	}
 }
 
 // doWrite is the body of the Cmd, apart from it so that a test runs it on its own.
-func doWrite(ctx context.Context, gen int, repo string, w Write, basis Basis, r reader) GitOpResultMsg {
+func doWrite(ctx context.Context, gen int, repo string, w Write, basis Basis, r reader, tool gitgraph.LFSTool) GitOpResultMsg {
 	if err := ctx.Err(); err != nil {
 		return ResultOf(gen, repo, w.Op, gitexec.Result{}, err, "", 0)
 	}
-	check := recheck(ctx, r, repo, basis, w.Refs)
+	check := recheck(ctx, r, repo, basis, w.Refs, w.Op, tool)
 	switch {
 	case check.cancelled:
 		return ResultOf(gen, repo, w.Op, gitexec.Result{}, context.Canceled, "", 0)
@@ -154,7 +154,9 @@ func doWrite(ctx context.Context, gen int, repo string, w Write, basis Basis, r 
 			return msg
 		}
 	}
-	return ResultOf(gen, repo, w.Op, res, err, w.Done, w.touched())
+	msg := ResultOf(gen, repo, w.Op, res, err, w.Done, w.touched())
+	msg.Notices = check.notices
+	return msg
 }
 
 // lockFailure recognizes git's refusal of a lock in the text of a command that failed: another

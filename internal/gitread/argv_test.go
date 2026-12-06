@@ -84,11 +84,28 @@ func TestEveryReadUsesAStableFormat(t *testing.T) {
 				t.Errorf("%s: %v", s.Sub, s.Opts)
 			}
 		case "symbolic-ref", "rev-parse", "config":
+		case "ls-files":
+			// the tracked paths, NUL-separated and in full, for the attributes of LFSInUse
+			for _, want := range []string{"-z", "--cached", "--full-name"} {
+				if !slices.Contains(s.Opts, want) {
+					t.Errorf("ls-files lacks %s: %v", want, s.Opts)
+				}
+			}
+		case "check-attr":
+			// every attribute that is set, one NUL-separated triple a path, the paths on the input
+			for _, want := range []string{"-a", "-z", "--stdin"} {
+				if !slices.Contains(s.Opts, want) {
+					t.Errorf("check-attr lacks %s: %v", want, s.Opts)
+				}
+			}
+			if s.Stdin == nil || len(s.Revs) != 0 || len(s.Paths) != 0 {
+				t.Errorf("check-attr takes its paths on the standard input: %v %v", s.Revs, s.Paths)
+			}
 		default:
 			t.Errorf("a command nobody listed: %s", s.Sub)
 		}
 	}
-	for _, sub := range []string{"log", "status", "for-each-ref", "stash list", "worktree list", "diff", "show", "symbolic-ref", "rev-parse", "config"} {
+	for _, sub := range []string{"log", "status", "for-each-ref", "stash list", "worktree list", "diff", "show", "symbolic-ref", "rev-parse", "config", "ls-files", "check-attr"} {
 		if !seen[sub] {
 			t.Errorf("no %s was started", sub)
 		}

@@ -243,14 +243,14 @@ func TestASubmoduleIsListedAsASubmodule(t *testing.T) {
 	if len(rows) != 1 || rows[0].File.Path != "libs/sub" || !rows[0].File.Submodule.Is {
 		t.Fatalf("rows = %+v, want the one submodule", rows)
 	}
-	if rows[0].Area != areaUnstaged || rows[0].what != "submodule: new commits" {
+	if rows[0].Area != areaUnstaged || rows[0].what != "submodule: pointer modified" {
 		t.Errorf("the submodule is %v %q", rows[0].Area, rows[0].what)
 	}
 
 	r.Git("add", "libs/sub")
 	m = onLevel(t, opened(t, r.Root), keymap.GitChanges)
 	rows = m.changes.Items()
-	if len(rows) != 1 || rows[0].Area != areaStaged || rows[0].what != "submodule modified" {
+	if len(rows) != 1 || rows[0].Area != areaStaged || rows[0].what != "submodule: pointer modified" {
 		t.Errorf("the staged submodule is %+v", rows)
 	}
 }
@@ -265,10 +265,10 @@ func TestTheWordsOfAConflictAndOfASubmodule(t *testing.T) {
 	}
 	sub := gitread.StatusFile{Kind: gitread.FileOrdinary, Index: '.', Worktree: 'M',
 		Submodule: gitread.Submodule{Is: true, CommitChanged: true, ModifiedContent: true, Untracked: true}}
-	if got := changeWord(sub, areaUnstaged); got != "submodule: new commits, modified content, untracked content" {
+	if got := changeWord(sub, areaUnstaged); got != "submodule: pointer modified, content modified, untracked content" {
 		t.Errorf("unstaged submodule: %q", got)
 	}
-	if got := changeWord(gitread.StatusFile{Index: 'D', Submodule: gitread.Submodule{Is: true}}, areaStaged); got != "submodule deleted" {
+	if got := changeWord(gitread.StatusFile{Index: 'D', Submodule: gitread.Submodule{Is: true}}, areaStaged); got != "submodule: deleted" {
 		t.Errorf("deleted submodule: %q", got)
 	}
 }

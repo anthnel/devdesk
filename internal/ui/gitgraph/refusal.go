@@ -53,6 +53,12 @@ const (
 	CodeLockHeld Code = "lock-held"
 	// CodeCheckFailed is a write refused because the check made right before it could not be made.
 	CodeCheckFailed Code = "check-failed"
+	// CodeLFSNotInstalled is a write that restores or stages files refused because they are routed
+	// to Git LFS, whose driver is declared, and the program is not on this machine (GG-12).
+	CodeLFSNotInstalled Code = "lfs-not-installed"
+	// CodeLFSMayDownload and CodeSubmodulesNotUpdated are notices that come with a write that ran (GG-12).
+	CodeLFSMayDownload       Code = "lfs-may-download"
+	CodeSubmodulesNotUpdated Code = "submodules-not-updated"
 
 	// The reasons of the greyed cells of the key table; their sentences are the table's own.
 	CodeCommitsNotDeleted Code = "commits-not-deletable"
@@ -227,6 +233,12 @@ var registry = []Entry{
 		Format: "Another git process is running in this repository (%s)", samples: []string{"index.lock"}},
 	{Code: CodeCheckFailed, Level: components.LevelError, Scope: ScopeRepository,
 		Format: "Could not check the repository before changing it — check logs"},
+	{Code: CodeLFSNotInstalled, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "Git LFS is not installed: %s file(s) would not be restored correctly", samples: []string{"3"}},
+	{Code: CodeLFSMayDownload, Level: components.LevelInfo, Scope: ScopeRepository,
+		Format: "This action may download LFS files from the network"},
+	{Code: CodeSubmodulesNotUpdated, Level: components.LevelInfo, Scope: ScopeRepository,
+		Format: "Submodules are not updated by DevDesk"},
 
 	{Code: CodeCommitsNotDeleted, Level: components.LevelWarning, Scope: ScopeCell, Format: keymap.GitReasonCommitsNotDeletable},
 	{Code: CodeOnlyChangesStages, Level: components.LevelWarning, Scope: ScopeCell, Format: keymap.GitReasonOnlyChangesStages},
@@ -284,6 +296,10 @@ var (
 	// ReasonCheckFailed is a write that did nothing because the repository could not be read
 	// right before it (GG-10): a write is never started on a guess.
 	ReasonCheckFailed = fixed(CodeCheckFailed)
+	// ReasonLFSMayDownload and ReasonSubmodulesNotUpdated are the notices a write that touches files
+	// carries (files.go).
+	ReasonLFSMayDownload       = fixed(CodeLFSMayDownload)
+	ReasonSubmodulesNotUpdated = fixed(CodeSubmodulesNotUpdated)
 )
 
 // build is the refusal of a code with the subjects its sentence holds.
