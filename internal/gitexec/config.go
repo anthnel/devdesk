@@ -3,8 +3,11 @@ package gitexec
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
+
+	"github.com/anthnel/devdesk/internal/gitversion"
 )
 
 // kv is one setting handed to git through the environment (GIT_CONFIG_COUNT and its
@@ -80,9 +83,13 @@ func profileConfig(p Profile, hooksDir string, entries []configEntry) (cfg []kv,
 		// setting makes it the default of submodule.recurse). Ignored by an older git
 		{"submodule.propagateBranches", "false"},
 		// `git merge` starts the program git-merge-<name> for the strategy these two name, found in the
-		// exec path or on the PATH: a repository that names one runs it. The built-in strategies they
-		// are given here start no program ("recursive" is a name every git since the minimum knows,
-		// and is ort from 2.34); a merge that is a fast-forward uses neither
+		// exec path or on the PATH: a repository that names one runs it. The strategies they are given
+		// here are built in: "octopus" is a script of git's own exec path and the default of a merge
+		// of more than two heads; "recursive" is a name every git since the minimum knows, and the one
+		// a profile sends when it does not know the version. Run sends "ort" from git 2.34 on
+		// (twoheadFor), which is what a merge of two heads uses there by default: a strategy of
+		// "recursive" would give the older backend to every real merge up to 2.49 (the alias to ort
+		// came with 2.50). A merge that is a fast-forward uses neither
 		{"pull.twohead", "recursive"},
 		{"pull.octopus", "octopus"},
 		{"fetch.recurseSubmodules", "no"},
@@ -167,10 +174,35 @@ func isHelperKey(key string) bool {
 	return strings.HasPrefix(key, "credential.") && strings.HasSuffix(key, ".helper")
 }
 
+// ortSince is the first release whose default strategy for two heads is ort, and the one the
+// executor then names for it.
+var ortSince = gitversion.Version{Major: 2, Minor: 34}
+
+// twoheadFor is the built-in strategy pull.twohead is given for a git of this version: the one that
+// git would use by default, so that a repository's own setting is replaced and nothing else changes.
+func twoheadFor(have gitversion.Version) string {
+	if have.AtLeast(ortSince) {
+		return "ort"
+	}
+	return "recursive"
+}
+
+// withTwohead sets the strategy of two heads, which profileConfig leaves at the one every git knows.
+func withTwohead(cfg []kv, have gitversion.Version) []kv {
+	out := slices.Clone(cfg)
+	for i := range out {
+		if out[i].key == "pull.twohead" {
+			out[i].value = twoheadFor(have)
+		}
+	}
+	return out
+}
+
 // hookEvents are the events git runs hooks for (githooks(5)): the names `hook.<name>.event` may
 // carry that git acts on. A name git does not know is an event nothing runs. A hook of an event a
-// later git adds is covered by hookOverrides where the configuration is listed, and by the audit,
-// which refuses the section whole, where it is not (WriteLocal).
+// later git adds is covered by hookOverrides, which turns each hook off by its name wherever the
+// configuration is listed (every profile but Commit), and by the audit, which refuses the section
+// whole before a write.
 var hookEvents = []string{
 	"applypatch-msg", "pre-applypatch", "post-applypatch", "pre-commit", "pre-merge-commit",
 	"prepare-commit-msg", "commit-msg", "post-commit", "pre-rebase", "post-checkout", "post-merge",

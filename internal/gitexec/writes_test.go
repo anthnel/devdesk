@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/anthnel/devdesk/internal/gitversion"
 	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 	"github.com/anthnel/devdesk/internal/testutil/skip"
 )
@@ -472,5 +473,61 @@ func TestAWriteSendsTheNameOfEveryHookTheConfigurationDeclares(t *testing.T) {
 		if !found {
 			t.Errorf("hook.%s.enabled=false was not sent to the command", name)
 		}
+	}
+}
+
+// The strategy of two heads is the one git would use by default, so that replacing the repository's
+// own setting changes nothing else: ort from git 2.34 on, recursive before (ort came with 2.33 and
+// is the default from 2.34; asking an older git for it would fail every real merge). Run reads the
+// version of the git that runs, and sends the strategy for it.
+func TestTheStrategyOfTwoHeadsIsTheDefaultOfTheGitThatRuns(t *testing.T) {
+	for _, tc := range []struct {
+		have gitversion.Version
+		want string
+	}{
+		{gitversion.Version{Major: 2, Minor: 32, Patch: 7}, "recursive"},
+		{gitversion.Version{Major: 2, Minor: 33, Patch: 1}, "recursive"},
+		{gitversion.Version{Major: 2, Minor: 34}, "ort"},
+		{gitversion.Version{Major: 2, Minor: 47, Patch: 3}, "ort"},
+		{gitversion.Version{Major: 2, Minor: 55}, "ort"},
+	} {
+		if got := twoheadFor(tc.have); got != tc.want {
+			t.Errorf("git %s: pull.twohead = %q, want %q", tc.have, got, tc.want)
+		}
+		cfg := withTwohead([]kv{{"a.b", "1"}, {"pull.twohead", "recursive"}, {"pull.octopus", "octopus"}}, tc.have)
+		if got := lookup(cfg, "pull.twohead"); !slices.Equal(got, []string{tc.want}) {
+			t.Errorf("git %s: withTwohead = %q", tc.have, got)
+		}
+		if got := lookup(cfg, "pull.octopus"); !slices.Equal(got, []string{"octopus"}) {
+			t.Errorf("git %s: pull.octopus = %q", tc.have, got)
+		}
+	}
+
+	// end to end, on the git of this machine: the command receives the strategy of its version
+	r := newRepo(t)
+	calls := recordGit(t, nil)
+	mustRun(t, Spec{Repo: r.Root, Profile: WriteLocal, Sub: "merge", Opts: []string{"--ff-only"}, Revs: []string{"HEAD"}})
+	have := gitrepo.GitVersion(t)
+	if have.IsZero() {
+		t.Skip("the version of git cannot be read here")
+	}
+	var env []string
+	for i, argv := range calls.all() {
+		if len(argv) > 0 && argv[0] == "merge" {
+			env = calls.cmds[i].Env
+		}
+	}
+	got := ""
+	for i := 0; ; i++ {
+		k, found := envValue(env, fmt.Sprintf("GIT_CONFIG_KEY_%d", i))
+		if !found {
+			break
+		}
+		if k == "pull.twohead" {
+			got, _ = envValue(env, fmt.Sprintf("GIT_CONFIG_VALUE_%d", i))
+		}
+	}
+	if want := twoheadFor(have); got != want {
+		t.Errorf("the merge received pull.twohead = %q on git %s, want %q", got, have, want)
 	}
 }
