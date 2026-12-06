@@ -17,6 +17,12 @@ import (
 // View() must stay read-only (Rule 110), and re-rendering five megabytes per
 // frame would not be viable even if it did not.
 func (m *Model) rebuildText() {
+	// A diff in two columns is laid out by internal/diffview from the rows it parsed once; what
+	// follows is the one-column layout, which is also what a diff falls back to when it cannot be
+	// drawn in two.
+	if m.split() && m.rebuildSplit() {
+		return
+	}
 	width := m.textViewport.Width()
 	query := strings.TrimSpace(m.bar.SearchQuery())
 	isLog := m.doc.Kind == viewer.KindLog
@@ -31,6 +37,7 @@ func (m *Model) rebuildText() {
 	var out []string
 	m.matchedLines = 0
 	m.rowOfLine = make(map[int]int, len(m.lines))
+	m.docOfRow = make([]int, 0, len(m.lines))
 
 	for _, line := range m.lines {
 		if isLog && !line.Level.Passes(m.minLevel) {
@@ -67,11 +74,13 @@ func (m *Model) rebuildText() {
 			// terminal's own from its last character to the right margin.
 			body := renderSegment(segment, line.Level, isLog)
 			out = append(out, theme.PadWithBg(m.renderGutter(line.Num, i == 0)+body, width))
+			m.docOfRow = append(m.docOfRow, line.Num)
 		}
 	}
 
 	if len(out) == 0 {
 		out = append(out, theme.PadWithBg(theme.DimStyle.Render(m.emptyTextMessage()), width))
+		m.docOfRow = append(m.docOfRow, 0)
 	}
 
 	m.textViewport.SetContent(strings.Join(out, "\n"))

@@ -196,6 +196,15 @@ var (
 	// lane_8); a theme without the keys falls back to the semantic palette.
 	ColorLanes [LaneColorCount]color.Color
 
+	// Backgrounds of a two-column diff (diffcolors.go): an added line, a removed line, and the
+	// characters that changed inside each. Overridable from a theme file (diff_added,
+	// diff_deleted, diff_added_changed, diff_deleted_changed); a theme without the keys gets a tint
+	// of its background towards its OK and error colours.
+	ColorDiffAdded          color.Color
+	ColorDiffDeleted        color.Color
+	ColorDiffAddedChanged   color.Color
+	ColorDiffDeletedChanged color.Color
+
 	// Severity colors (background + foreground pairs)
 	//
 	// A badge's text is ColorBackground on every level (D181), so the badge

@@ -13,7 +13,7 @@ security view already has:
 | `workspaces` | `enter` on a file | `viewer.FileSource` | detected |
 | `containers` | `enter` | `inspectSource` | JSON |
 | `containers` | `L` | `logsSource` | log |
-| the git view | `enter` on a commit or a changed file | `gitview.DiffSource` | diff |
+| the git view | `enter` on a commit or a changed file | `gitview.DiffSource` | diff, in one or two columns (`d`) |
 
 Two axes, and they are the whole interface: **display** (`f`) and **highlight**
 (`c`). "Plain text" is text with the colour off; a display of its own for it
@@ -100,6 +100,93 @@ reads in `Load` like any source, on the viewer's Cmd, so the pane never waits on
   and line or paragraph separator `<U+XXXX>`. Nothing it returns is acted on by a terminal (`FuzzVisibleNeverLeavesAControl`). A source calls it from
   `Load`; `viewer.Open` then finds nothing for `Normalize` to change.
 - **The name** a source gives is drawn in the title and the footer as it is: a source made of a repository's text makes it drawable first.
+
+**A diff in two columns (GG-40, DEVDESK-1003).** The old text on the left, the new text on the right, the lines aligned, a number
+on each side, the added and the removed lines tinted and the characters that changed inside a modified line tinted more. The
+layout lives in a pure package, `internal/diffview` (it imports nothing of the UI, git or exec), in two steps split on what
+depends on the width:
+
+- `Parse(text) *Doc` reads the unified text once per document, in `applyDocument` and `reshow` (`Model.parseDiff`, `Model.diff`).
+  The counts of a hunk header decide where the hunk ends, so a removed line that reads `-- x` (it is `--- x` in the diff) is content
+  and not the header of the next file. Inside a hunk a run of removed and added lines is one block: removed line n faces added line n
+  and the surplus faces an empty cell. A `\ No newline at end of file` stays with the line it follows, on that line's side (after a
+  context line it spans both columns). Everything the parser cannot place (a header it does not know, a combined diff, a hunk whose
+  counts do not add up, a `Binary files ... differ` line, a submodule's `Subproject commit`) is a full-width row: **every line of the
+  document is in a row, exactly once, and in each column the lines come in the order of the document** (`assertEveryLineOnceInOrder`,
+  `FuzzRender`). The text is cut into lines as the viewer cuts it (a trailing line feed makes no extra line), so document line n is
+  `Model.lines[n-1]`; `TestTheUnifiedLinesAndTheParsedLinesAreCountedAlike` holds the two.
+- `Render(doc, Options{Width, Matches, Hatch, Sep}) (Result, bool)` lays the rows out for one width and returns lines of plain
+  segments (`Seg{Text, Role, Gutter, Changed, Match}`): no colour and no escape sequence, the caller maps a role to a style. Every
+  line is exactly `Width` cells (`TestEveryLineHasExactlyTheWidthAsked`, `FuzzRender`, widths 29 to 228, wide characters, tabs,
+  combining marks, emoji). It reports false below 8 cells of text a column.
+
+**The width.** `splitAutoWidth` = 120 cells of terminal opens a diff in two columns by itself; `splitMinWidth` = 80 is the least that
+`d` accepts (`Model.splitNeeds`: more when the gutter of a diff is so wide that a column of text would be under 8 cells, which a hunk header
+naming a ten-digit line number can cause; `Doc.MinWidth`). The layout is drawn in the width **less the two columns of the router's frame** (`frameBorders`): the router wraps a
+view's content to the inside of its border (`renderBody`), so a row of the full width would be wrapped into two. A cell is
+`number, sign, text`: the gutter is as wide as the largest line number of the diff (3 cells at least), then `+`, `-` or a blank, then
+the text; the text is **cut with `…`**, never wrapped, by grapheme clusters (`ansi.FirstGraphemeCluster`, the width the table
+uses; a wide character that does not fit leaves a blank before the `…`), and a tab advances to the next multiple of 4 counted from the
+start of the text. Wrapping would have to keep both columns aligned, and a cut line is one the reader can still find in the unified
+text; `w` is therefore greyed in two columns.
+
+**The key is `d`** (`keymap.localToggles`, surface `viewer`). One availability, `Model.layoutKey()`, read by `GetShortcuts` and by the
+handler (Rule 130): not a diff (the key is not offered at all, as `v` is not for a document that is not a log, and pressing it says
+`Only a diff can be shown in two columns`), a diff in one column narrower than 80 (greyed, `Two columns need 80 columns or more`), and
+going back to one column, which is always possible. The layout is `diffAuto` (the width decides), or `diffSplit` / `diffUnified` once
+`d` was pressed; the choice lasts for the life of the viewer and is saved nowhere (no configuration key). A diff that is `diffSplit`
+in a window that becomes narrower than 80 is drawn in one column again and comes back when the window does. Toggling by `d` or
+crossing a threshold on a resize keeps the reader on the same line of the document (`topDocLine`, `restoreTop`, `docOfRow`). `w`, `n`
+and `g` are greyed in two columns with their reason (`reasonSplitNoWrap`, `reasonSplitNumbers`, `reasonSplitNoGoto`): the lines are cut,
+the numbers are the file's own and always shown, and the jump counts the lines of the one-column pane. The header says
+`diff · two columns`.
+
+**Search and copy read the unified text.** `/` and `s` run `viewer.MatchRanges` over `Model.lines` exactly as in one column, and a row is
+kept when any document line it stands for matches (a modified row stands for two); the occurrence is highlighted inside the cell, its
+range moved by the one byte of the `+` or `-` in front of the line, so a query that matches only that sign keeps the row and
+highlights nothing. The header counts the document lines on screen (`2/13`). `Y` copies `doc.Text`, the unified text: the layout never
+reaches the clipboard (`TestYCopiesTheUnifiedTextInTwoColumnsToo`). The notes of the source stay in the footer.
+
+**The changed characters.** Computed at `Parse`, for each pair of a removed and an added line that face each other, by a comparison
+of grapheme clusters (`internal/diffview/intra.go`): the clusters the two lines share at both ends are set aside, then a longest
+common subsequence of what is left (the table is `uint16`, the clusters are compared as numbers, exactly: no hash). Two changed
+stretches with one shared cluster between them are one. It is bounded on every side, and the bounds are the contract: a line over 4000
+bytes gets no inner highlight; a pair whose middles make a table over 40 000 cells (200 x 200) gets the whole stretch between the
+shared ends marked and no table; a document spends at most 20 000 000 units (clusters read and table cells) on all its pairs, then
+every pair gets the stretch marked; a pair that shares less than a quarter of its longer line gets none, since marking nearly every
+character says nothing the line colour does not. A cluster is never cut (`TestAGraphemeClusterIsNeverCut`).
+
+**Hostile text.** `viewer.Visible` runs upstream, before the layout, and nothing changes there. `diffview` still never lets
+a control character (the C1 range included), a format character or a line or paragraph separator reach a segment: a cluster that holds
+one, a cluster that takes no room and a combining mark with nothing to combine with are drawn as `U+FFFD` (a mark that follows a control
+character is a cluster of its own for the segmentation, and once the control is replaced it would join the replacement and change
+the width), and a tab is spaces. `TestNothingATerminalActsOnReachesASegment`, `TestNothingATerminalActsOnReachesEitherColumn` (the text as
+the source shows it and as raw bytes, in both columns, on the viewer's whole frame minus its own colour sequences) and `FuzzRender`
+hold it.
+
+**Colours.** Four backgrounds, theme keys `diff_added`, `diff_deleted`, `diff_added_changed` and `diff_deleted_changed`
+(`theme.ColorDiffAdded`..., `internal/ui/theme/diffcolors.go`), declared by every shipped theme and, for a theme file that omits them, a
+tint of its own background towards its OK and error colours. The text on all four is `ColorText`, held to 4.5:1 on every theme
+(`TestTextReachesItsContrastOnEveryDiffBackgroundOfEveryTheme`, 13 themes; the shipped values are 4.55:1 or more on the stronger
+tints and 4.8:1 or more on the line tints) and each tint is at least CIE76 delta E 3 from the surface under it
+(`TestADiffBackgroundIsToldFromTheSurfaceUnderIt`); solarized light has no headroom (its text is 4.9:1 on its background, so a tint
+that keeps 4.5:1 is 3.3 to 4 away), solarized dark is 4.5 or more, one-dark 7 or more and the other themes 10 or more. **Colour is never the only carrier**: the sign is in the text, an
+empty cell opposite a surplus line is hatched, and with `c` the tints go and the signs and the hatch stay. The hatch and the
+separator are `╱` and `│`, or ASCII (`/` and `|`) where the width condition says ambiguous characters are wide (the choice of the
+lanes of the git view). Styles are built once per kind of segment and their escape sequences reused for every row
+(`newStyledRun`): rendering every segment of 14 500 rows through lipgloss was several times slower.
+
+**What it costs**, measured on a diff of 20 000 lines and 1.1 MB (hunks of context, modified lines, additions and removals; the
+benchmarks assert nothing): `Parse` 15 ms, `Render` 26 ms (200 cells), the whole of `rebuildText` in two columns about 85 ms of which about
+half is the viewport measuring its own content (`bubbles/viewport` does it for every `SetContent`, in one column too); opening the
+document in two columns is about 150 ms and in one column about 220 ms, both dominated by the colouring of the unified text. A search
+keystroke that keeps a few rows costs 8 ms. The rows are computed once per width (a resize, a search or `d` lays them out again; a
+frame draws nothing).
+
+**Limits.** The wrap is not offered in two columns. Not run on native Windows, macOS or a terminal narrower than 80 cells; the
+two thresholds are measured against the width the router gives the view, which is the terminal's. Ambiguous-width glyphs
+follow the width condition and nothing else. A combining mark that starts a line of the diff is drawn as `U+FFFD` in two columns and as
+it is in one.
 
 **`m` masks the values of an inspect (OC-13, DEVDESK-811, S9).** `Maskable` is
 `Mask(raw, *secretenv.Matcher) ([]byte, int, error)`: the viewer keeps the bytes

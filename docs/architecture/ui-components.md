@@ -1333,6 +1333,16 @@ common starting lightness, so the contrast is the non-text 3:1 of WCAG 1.4.11 wi
 apart (`TestLaneColorsAreToldApartOnEveryTheme`; the shipped values are 27 or more apart). Past eight lanes a colour is
 reused, which the graph tolerates because colour is never what identifies a lane: the strokes do.
 
+**Backgrounds of a two-column diff (GG-40).** `theme.ColorDiffAdded`, `ColorDiffDeleted`, `ColorDiffAddedChanged` and `ColorDiffDeletedChanged` are the tint
+of an added line, of a removed line and, stronger, of the characters that changed inside each. A theme file declares them as `diff_added`, `diff_deleted`,
+`diff_added_changed` and `diff_deleted_changed`; a theme without the keys falls back to a tint of its own background towards its OK and error colours
+(`blend`, 14 % and 28 %), and every shipped theme declares all four (`TestEveryShippedThemeDeclaresItsFourDiffColours`). The text on them is `ColorText`: each tint is the
+smallest step from the background that is 12 CIE76 away from the surface under it (the stronger one 12 from the line tint), and where that would take the text
+below 4.5:1 it stops at 4.55:1 (the text is at least 4.84:1 on a line tint and 4.55:1 on the stronger one), so
+`TestTextReachesItsContrastOnEveryDiffBackgroundOfEveryTheme` holds on the 13 themes. The floor on the distance is 3
+(`TestADiffBackgroundIsToldFromTheSurfaceUnderIt`) because solarized light has no headroom (its text is 4.9:1 on its own background): its tints are 3.3 to 4
+away, solarized dark 4.5 or more, one-dark 7 or more, and every other theme 10 or more. A tint is a background: the `+` and `-` stay in the text and an empty cell is hatched, so colour is never the only carrier.
+
 ## Breadcrumb trails that fit — `theme.RenderTrail` (DEVDESK-769)
 
 A breadcrumb row (Rule 123) is a row of pills, `" label "` each, one cell apart. Its length follows the data (folder

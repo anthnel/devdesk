@@ -105,9 +105,10 @@ once.
     letter of this view that is not a filter: it groups the list by Compose
     project (sorted by project then name, no project last) and a second `g`
     gives back the previous order; `.` ends it, `z` keeps it.
-  - `f` `c` `w` `v` `t` `n` `g` `s` `m` (viewer): display, coloring, line
+  - `f` `c` `w` `v` `t` `n` `g` `s` `m` `d` (viewer): display, coloring, line
     wrapping, verbosity, timestamps, line numbers, go-to-line, search case
-    sensitivity, masked environment values of a container inspect (OC-13).
+    sensitivity, masked environment values of a container inspect (OC-13),
+    the layout of a diff (two columns or one).
   - `t` `u` `l` `e` `n` `z` (netdiag/Ports): protocol and state filters.
   - `u` `d` `z` (OCI Images tab): unused and dangling images, **cumulative**
     (OR), plus the reset; none on means every image (no default state, unlike
@@ -164,6 +165,10 @@ once.
     display, coloring is another, and a `c` that revealed the markers would
     be a second path to the same screen.
   - `w`: Soft wrap (text display).
+  - `d`: The layout of a diff, two aligned columns or the unified text. Only a
+    diff has one, so the key is not offered for any other document (Rule 130),
+    and it is greyed with its reason where the width cannot hold two columns.
+    In two columns `w`, `n` and `g` are greyed, with their reason.
   - `v`: Cycle the minimum log level shown (logs only).
   - `/`: Search — filters **and** highlights. Lines with no match disappear
     and every match in the remaining lines is highlighted: that is what says

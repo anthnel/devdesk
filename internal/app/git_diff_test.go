@@ -54,7 +54,8 @@ func TestADiffOpensInTheViewerAndEscComesBackToTheSameRow(t *testing.T) {
 		t.Fatalf("the viewer holds %T with origin %q", a.views[command.ViewViewer], v.OriginView)
 	}
 	screen := ansi.Strip(v.Render())
-	if !strings.Contains(screen, "src/c.txt") || !strings.Contains(screen, "+the third file") {
+	// 180 cells: the diff is in two columns, so the added line reads `+ the third file` on the right
+	if !strings.Contains(screen, "src/c.txt") || !strings.Contains(screen, "+ the third file") {
 		t.Errorf("the second commit's diff is not on screen:\n%s", screen)
 	}
 	if got := ansi.Strip(v.RenderFooter(120)); !strings.Contains(got, "External diff and textconv are disabled") {
@@ -119,5 +120,57 @@ func TestEscInTheViewerBeforeTheDiffAnswersLeavesTheGitViewHeld(t *testing.T) {
 	}
 	if _, held := a.views[command.ViewGit].(gitview.Model); !held {
 		t.Error("the git view is not held")
+	}
+}
+
+// GG-40: a diff opened from the git view is drawn in two columns from 120 cells, in the frame the
+// router gives the viewer: its lines are the width of what is left once the borders are taken off, so
+// the router does not wrap a row into two.
+func TestADiffFromTheGitViewIsDrawnInTwoColumnsInTheRoutersFrame(t *testing.T) {
+	old := gitview.SwapStatusSlowAfterForTest(time.Millisecond)
+	t.Cleanup(func() { gitview.SwapStatusSlowAfterForTest(old) })
+	r := gitrepo.New(t)
+	line := func(head string) string {
+		return head + " " + strings.Repeat("0123456789 abcdefghij klmnopqrst ", 3) + "\n"
+	}
+	r.CommitFile("a.txt", line("one")+line("two")+line("three"), "adds a")
+	r.CommitFile("a.txt", line("one")+line("TWO")+line("three")+line("four"), "edits a")
+
+	for _, tc := range []struct {
+		width int
+		split bool
+	}{{130, true}, {120, true}, {119, false}} {
+		a := routerAt(t, &bareView{}, tc.width, 30)
+		_, cmd := a.Update(workspaces.OpenGitGraphMsg{Repo: r.Root})
+		pump(t, a, cmd)
+		pump(t, a, feedKey(t, a, testutil.Key("enter")))
+		if a.currentView != command.ViewViewer {
+			t.Fatalf("width %d: current view = %q", tc.width, a.currentView)
+		}
+		rows := strings.Split(a.renderBody(false), "\n")
+		var edits, separators int
+		for _, row := range rows {
+			if w := ansi.StringWidth(row); w != tc.width {
+				t.Fatalf("width %d: a row is %d cells: %q", tc.width, w, ansi.Strip(row))
+			}
+			plain := ansi.Strip(row)
+			if strings.Contains(plain, "TWO") {
+				edits++
+			}
+			if strings.Count(plain, "│") == 3 { // the two borders and the separator
+				separators++
+			}
+		}
+		if got := separators > 0; got != tc.split {
+			t.Errorf("width %d: two columns = %v, want %v\n%s", tc.width, got, tc.split, ansi.Strip(strings.Join(rows, "\n")))
+		}
+		if edits != 1 {
+			t.Errorf("width %d: the added line is on %d rows, want 1 (a row was wrapped)", tc.width, edits)
+		}
+		// the key that toggles it is in the header of the viewer
+		v := a.views[command.ViewViewer].(uiviewer.Model)
+		if !testutil.HasShortcut(v.GetShortcuts(), "d") {
+			t.Errorf("width %d: d is not offered", tc.width)
+		}
 	}
 }
