@@ -80,6 +80,11 @@ type Model struct {
 	refsRead       bool
 	stashTruncated bool
 
+	// op is the write that runs, if one does (operation.go), and opOutput what the last one
+	// printed, drawable.
+	op       operation
+	opOutput string
+
 	// resuming says a diff was opened in the viewer and the router will enter the view again when
 	// the user comes back: that entry reads nothing, the tables are as they were left.
 	resuming bool
@@ -114,9 +119,18 @@ func (m Model) Repo() string { return m.repo }
 // Level is the level on screen.
 func (m Model) Level() keymap.GitLevel { return m.level }
 
-// Cancel ends the git processes of the reads under way. The router calls it when it replaces or
-// drops the view.
+// Cancel ends the git processes of the view: the reads under way and the write that runs. The
+// router calls it when it replaces or drops the view.
 func (m Model) Cancel() {
+	m.cancelReads()
+	if m.op.cancel != nil {
+		m.op.cancel()
+	}
+}
+
+// cancelReads ends the git processes of the reads of the current generation, and only those: a
+// refresh replaces its reads and leaves the write that runs alone.
+func (m Model) cancelReads() {
 	if m.cancel != nil {
 		m.cancel()
 	}

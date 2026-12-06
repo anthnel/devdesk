@@ -3,6 +3,7 @@ package gitgraph
 import (
 	"slices"
 
+	"github.com/anthnel/devdesk/internal/gitexec"
 	"github.com/anthnel/devdesk/internal/ui/keymap"
 )
 
@@ -69,4 +70,44 @@ func DeclaredActions() []keymap.GitAction {
 	}
 	slices.Sort(extra)
 	return append(out, extra...)
+}
+
+// Run is one git command an action starts: the profile it runs under and the subcommand, spelled
+// as gitexec.Spec.Sub spells it. The profile is what decides what the command may run (the
+// section "What runs, action by action" of docs/architecture/git-graph.md reads its columns).
+type Run struct {
+	Profile gitexec.Profile
+	Sub     string
+}
+
+// actionRuns declares, for every action of the key table that changes a repository, the commands
+// it starts, in the order it starts them. It is the registry the table "what runs, action by
+// action" is held to: an action of the table that writes and has no entry here fails the suite,
+// as does an entry whose command the profile does not list (gitexec.Allows), so a story that
+// delivers an action adds its commands here, its row to the table and its sentinel tests.
+//
+// The commands are what the action's story means to start; none of them is started by the view
+// yet, and the closed lists of the executor already hold the subcommand of each (a story that
+// needs another adds it to rules.go with its profile).
+var actionRuns = map[keymap.GitAction][]Run{
+	keymap.ActFetch:        {{gitexec.Network, "fetch"}, {gitexec.WriteLocal, "merge"}},
+	keymap.ActPublish:      {{gitexec.Network, "push"}},
+	keymap.ActCreateBranch: {{gitexec.WriteLocal, "branch"}},
+	keymap.ActDeleteBranch: {{gitexec.WriteLocal, "branch"}},
+	keymap.ActSwitchBranch: {{gitexec.WriteLocal, "switch"}},
+	keymap.ActTrackBranch:  {{gitexec.WriteLocal, "switch"}},
+	keymap.ActStage:        {{gitexec.WriteLocal, "add"}},
+	keymap.ActUnstage:      {{gitexec.WriteLocal, "restore"}},
+	keymap.ActStageAll:     {{gitexec.WriteLocal, "add"}},
+	keymap.ActCommit:       {{gitexec.Commit, "commit"}},
+	keymap.ActStash:        {{gitexec.WriteLocal, "stash push"}},
+	keymap.ActPop:          {{gitexec.WriteLocal, "stash pop"}},
+	keymap.ActDrop:         {{gitexec.WriteLocal, "stash drop"}},
+}
+
+// ActionRuns returns the commands an action starts, and whether the action is declared as one
+// that writes. A read or a navigation starts none here: its reads are the view's own.
+func ActionRuns(a keymap.GitAction) ([]Run, bool) {
+	runs, ok := actionRuns[a]
+	return slices.Clone(runs), ok
 }

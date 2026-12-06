@@ -109,6 +109,22 @@ type Refusal struct {
 // Availability is the reason as the one field the header and the handler read (Rule 130).
 func (r Refusal) Availability() shortcut.Availability { return shortcut.Unavailable(r.Text) }
 
+// Checked returns the refusal a message that crossed a goroutine may be shown as, and whether
+// it is one at all: its code is one of the registry's, its level the entry's, and its text the
+// entry's own when the sentence is fixed, or the sentence made drawable and masked (a subject
+// from a repository) when it is not. A refusal built by hand outside the registry is not one:
+// the view says what the registry says and nothing a message made up.
+func (r Refusal) Checked() (Refusal, bool) {
+	e, ok := Lookup(r.Code)
+	if !ok || e.Level != r.Level {
+		return Refusal{}, false
+	}
+	if e.Fixed() {
+		return e.refusal(), true
+	}
+	return Refusal{Code: e.Code, Level: e.Level, Text: sentence(r.Text)}, r.Text != ""
+}
+
 // Post puts the refusal in the footer of a view and returns the timer that expires it
 // (Rule 128): called from Update, and its Cmd returned.
 func (r Refusal) Post(f *components.FooterMessage) tea.Cmd {

@@ -492,3 +492,32 @@ func TestTheVersionReasonsAreMetWhereTheyAreRaised(t *testing.T) {
 		}
 	}
 }
+
+// A refusal that crossed a goroutine is shown as the registry says it, or not shown as one: a
+// code the registry does not hold, a level that is not the entry's and a text of a fixed
+// sentence that differs are all refused, and a subject from a repository is made drawable.
+func TestCheckedKeepsOnlyWhatTheRegistryHolds(t *testing.T) {
+	r, ok := ReasonNoUpstream.Checked()
+	if !ok || r != ReasonNoUpstream {
+		t.Errorf("a registry reason was not kept: %+v, %v", r, ok)
+	}
+	forged := ReasonNoUpstream
+	forged.Text = "Everything is fine"
+	if r, ok := forged.Checked(); !ok || r.Text != ReasonNoUpstream.Text {
+		t.Errorf("the text of a fixed sentence was not the registry's: %+v, %v", r, ok)
+	}
+	if _, ok := (Refusal{Code: "made-up", Level: components.LevelWarning, Text: "x"}).Checked(); ok {
+		t.Error("a code the registry does not hold was accepted")
+	}
+	wrongLevel := ReasonNoUpstream
+	wrongLevel.Level = components.LevelError
+	if _, ok := wrongLevel.Checked(); ok {
+		t.Error("a level that is not the entry's was accepted")
+	}
+	if r, ok := BranchElsewhere("a\x1b[2Jb").Checked(); !ok || strings.ContainsRune(r.Text, '\x1b') {
+		t.Errorf("a subject was not made drawable: %q, %v", r.Text, ok)
+	}
+	if _, ok := (Refusal{Code: CodeBranchElsewhere, Level: components.LevelWarning}).Checked(); ok {
+		t.Error("a sentence with a subject and no text was accepted")
+	}
+}

@@ -765,7 +765,7 @@ path a file name. `rev-parse` prints `--end-of-options` back unless `--verify` i
   `push` names a remote and a refspec.
 - `diff`, `show`, `log` and `stash list` get `--no-ext-diff --no-textconv`; `status` and the same four
   get `--ignore-submodules=dirty`; `fetch` and `ls-remote` get `--upload-pack=git-upload-pack`, `push`
-  gets `--receive-pack=git-receive-pack`. These are options because git keeps the first
+  gets `--receive-pack=git-receive-pack`, and `switch`, `restore`, `fetch` and `push` get `--no-recurse-submodules` ("What runs, action by action"). These are options because git keeps the first
   `remote.<name>.uploadpack`, `receivepack` and `core.gitProxy` it reads, so a value from the command
   line cannot replace the one in `.git/config`, and because `submodule.<name>.ignore` of `.git/config`
   beats a `-c diff.ignoreSubmodules` while the option of the command beats it.
@@ -1066,6 +1066,89 @@ gave in `Revs` are masked wherever git echoes them, as written and percent-decod
 (`unable to look up user:p%40ss@host`). The empty hooks directory is judged at each use (`Lstat`: a
 directory, not a link; mode 0700 and the user's own on unix; empty) and made again under a new name
 when it is not.
+
+## What runs, action by action
+
+A write is a command git runs on a repository nobody audited, so the question for each action is what else that command can start: a hook, a file system monitor, a filter driver, a program of a signature format, a credential helper, an ssh command. The answer is one table, kept equal to its declaration by tests (`internal/ui/gitgraph/whatruns_test.go`), in two halves: by profile (what each of the four profiles does with each thing that can make git run something) and by action (the profiles each action of the key table runs under, and the letters that follow).
+
+### Letters
+
+| Letter | Meaning |
+|---|---|
+| N | neutralised: the executor switches it off, whatever the repository or the user configured |
+| V | wanted: it runs, on purpose, and the story that runs it says so |
+| G | a program of the user's own files (the system and global configuration, the environment): it runs, and the view manages no authentication, no signing key and no filter of its own |
+| R | refused if the repository's own configuration holds it: the audit of the local configuration (GX-4) refuses the write before it starts, and the executor does not neutralise it |
+| – | not reachable: no form of the profile starts it, which a test shows on git |
+
+A cell of the table by action holds every letter any class of its group has in the profiles the action runs under, written in the order N, V, G, R.
+
+### By profile
+
+| Group | What runs | `Read` | `WriteLocal` | `Network` | `Commit` | Proof |
+|---|---|---|---|---|---|---|
+| Hooks | pre-commit, prepare-commit-msg, commit-msg, post-commit | N | N | N | V | `TestOnlyCommitLeavesTheHooksAlone`, `TestProfilesNeutraliseTheVectorsTheyMean` (`commit/pre-commit/commit` runs it), `TestCancellingACommitStopsTheHookAndItsChildren` |
+| Hooks | reference-transaction, post-index-change | N | N | N | V | `TestProfilesNeutraliseTheVectorsTheyMean` (`read/post-index-change/status`, `write-local/reference-transaction/update-ref`, `write-local/post-index-change/add`; `commit/reference-transaction/commit` and `commit/post-index-change/commit` run them) |
+| Hooks | post-checkout, post-merge, pre-push | N | N | N | – | `TestProfilesNeutraliseTheVectorsTheyMean` (`write-local/post-checkout/switch`, `write-local/post-merge/merge`, `network/pre-push/push`, `write-local/core.hooksPath/switch`), `TestSyncRunsNoHookOfTheRepository` |
+| core.fsmonitor | core.fsmonitor | N | N | N | N | `TestProfilesNeutraliseTheVectorsTheyMean` (`read/core.fsmonitor/status`, `write-local/core.fsmonitor/add`, `commit/core.fsmonitor/commit`), `TestEveryProfileSwitchesOffTheCommonVectors`, `TestTheSettingsReachTheProcessesGitStarts` |
+| Filter drivers | clean, smudge and process of the repository's configuration | N | R | R | R | `TestTheFormsWithoutAListingCannotStartAFilter`, `TestReadEmptiesEveryFilterDriver`, `TestEveryVectorOfTheHarnessIsRefusedAndNothingRuns` |
+| Filter drivers | clean, smudge and process of the user's files (git-lfs) | N | G | – | G | `TestReadSkipsTheUsersFilterDriversAndWriteLocalKeepsThem` |
+| External diff and textconv | diff.external, diff.<driver>.command, diff.<driver>.textconv | N | – | – | – | `TestDiffCommandsForceTheirSwitches`, `TestProfilesNeutraliseTheVectorsTheyMean` (`read/diff.external/diff`, `read/textconv/diff`, `read/diff.command/diff`), `TestNoWriteFormReachesAnExternalDiff` |
+| Signing | gpg.program, gpg.ssh.program, gpg.x509.program, commit.gpgSign, tag.gpgSign | N | N | N | G | `TestOnlyCommitMaySign`, `TestProfilesNeutraliseTheVectorsTheyMean` (`read/gpg.program/log.showSignature`, `write-local/gpg.program/merge with commit.gpgSign`, `write-local/gpg.program/tag with tag.gpgSign`) |
+| Signing | a signing program named by the repository's configuration | N | N | N | R | `TestEveryVectorOfTheHarnessIsRefusedAndNothingRuns`, `TestClassify` |
+| Credentials and ssh | credential.helper of the repository's configuration | N | N | N | N | `TestNetworkStartsTheUsersCredentialHelperAndNotTheRepositorys`, `TestNetworkFetchAndPushStartTheUsersCredentialHelperAndNotTheRepositorys`, `TestProfilesNeutraliseTheVectorsTheyMean` (`network/credential.helper/ls-remote`), `TestTheRepositorysCredentialHelperDoesStartUnderPlainGit` (the control) |
+| Credentials and ssh | credential.helper of the user's files | N | N | G | N | `TestNetworkStartsTheUsersCredentialHelperAndNotTheRepositorys`, `TestNetworkFetchAndPushStartTheUsersCredentialHelperAndNotTheRepositorys`, `TestOnlyNetworkStartsTheUsersCredentialHelper`, `TestNetworkPutsBackTheHelpersOfTheUsersFilesOnly` |
+| Credentials and ssh | core.askPass, GIT_ASKPASS, SSH_ASKPASS | N | N | N | N | `TestProfilesNeutraliseTheVectorsTheyMean` (`network/core.askPass/ls-remote`), `TestTheFixedVariablesAreSet` |
+| Credentials and ssh | core.sshCommand of the repository | N | N | N | N | `TestNetworkUsesTheUsersSSHCommandAndNotTheRepositorys`, `TestProfilesNeutraliseTheVectorsTheyMean` (`network/core.sshCommand/ls-remote`) |
+| Credentials and ssh | the user's ssh command (GIT_SSH_COMMAND, core.sshCommand of the user's files), with BatchMode | N | N | G | N | `TestSSHCommandIsBatchModeAndOnlyNetworkKeepsTheUsersOwn`, `TestNetworkTakesTheSSHCommandOfTheUsersFilesOnly` |
+| Other | remote.<r>.uploadpack, receivepack, core.gitProxy, protocol.ext, ext:: URLs | N | – | N | – | `TestTransportProgramsAreForcedByOption`, `TestCheckNetworkRefusesAFetchOfAGroupOrOfNothing`, `TestProfilesNeutraliseTheVectorsTheyMean` (`network/uploadpack/fetch`, `network/receivepack/push`, `network/core.gitProxy/ls-remote`, `network/protocol.ext/ls-remote`) |
+| Other | core.alternateRefsCommand | N | N | N | N | `TestProfilesNeutraliseTheVectorsTheyMean` (`network/core.alternateRefsCommand/fetch`), `TestEveryProfileSwitchesOffTheCommonVectors` |
+| Other | core.pager, pager.<command>, core.editor | N | N | N | N | `TestAPagerOfTheRepositoryNeverStarts`, `TestTheFixedVariablesAreSet`, `TestACommandCannotOpenTheTerminalOrWriteOnTheScreen` |
+| Other | merge.<name>.driver | – | R | – | – | `TestClassify`, `TestEveryVectorOfTheHarnessIsRefusedAndNothingRuns` |
+| Other | submodule recursion (submodule.recurse, --no-recurse-submodules) | N | N | N | N | `TestTheRecursionOptionIsForcedWhereGitAcceptsIt`, `TestACallerCannotSpellTheRecursionOption`, `TestGitSeesTheWriteSettingsOfEveryWriteProfile`, `TestEveryProfileSwitchesOffTheCommonVectors` |
+| Other | gc and maintenance (gc.auto, maintenance.auto) | N | N | N | N | `TestAWriteStartsNoMaintenance`, `TestGitSeesTheWriteSettingsOfEveryWriteProfile`, `TestEveryProfileSwitchesOffTheCommonVectors` |
+| Other | lazy fetch of a partial clone | N | N | V | N | `TestOnlyReadSkipsTheIndexLockAndOnlyNetworkMayFetchLazily`, `TestAReadOfAPartialCloneDownloadsNothingOnAnyGit` |
+
+### By action
+
+| Action | Key | Runs | Hooks | `core.fsmonitor` | Filter drivers | External diff and textconv | Signing | Credentials and ssh | Other | Sentinel tests |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Fetch and fast-forward | `F` | `fetch` (network), `merge` (write-local) | N | N | G/R | – | N | N/G | N/V/R | pending (GG-22) |
+| Publish | `Z` | `push` (network) | N | N | R | – | N | N/G | N/V | pending (GG-24a) |
+| Create branch | `N` | `branch` (write-local) | N | N | G/R | – | N | N | N/R | pending (GG-28) |
+| Stage | `space` | `add` (write-local) | N | N | G/R | – | N | N | N/R | pending (GG-31) |
+| Unstage | `space` | `restore` (write-local) | N | N | G/R | – | N | N | N/R | pending (GG-31) |
+| Stage all | `space` | `add` (write-local) | N | N | G/R | – | N | N | N/R | pending (GG-31) |
+| Commit | `N` | `commit` (commit) | V | N | G/R | – | G/R | N | N | pending (GG-32) |
+| Switch branch | `enter` | `switch` (write-local) | N | N | G/R | – | N | N | N/R | pending (GG-26a) |
+| Track remote branch | `enter` | `switch` (write-local) | N | N | G/R | – | N | N | N/R | pending (GG-30) |
+| Delete branch | `D` | `branch` (write-local) | N | N | G/R | – | N | N | N/R | pending (GG-29) |
+| Stash changes | `N` | `stash push` (write-local) | N | N | G/R | – | N | N | N/R | pending (GG-35) |
+| Pop stash entry | `enter` | `stash pop` (write-local) | N | N | G/R | – | N | N | N/R | pending (GG-36b) |
+| Drop stash entry | `D` | `stash drop` (write-local) | N | N | G/R | – | N | N | N/R | pending (GG-36a) |
+
+
+### How an action adds its row
+
+An action of the key table that changes a repository (a local or a remote write) is registered in `internal/ui/gitgraph/actions.go` (`actionRuns`) with the commands it starts, each with its profile; the table above has one row for it, derived from the profile table. `TestEveryWriteActionOfTheKeyTableDeclaresWhatItRuns` fails on a write that declares no command, on a command the profile does not list (`gitexec.Allows`) and on a declaration for an action that does not write; `TestTheDocumentSaysWhatEveryWriteActionRuns` fails on a row that is missing or differs from the declaration, and prints the rows the document must hold; `TestEveryTestTheTableNamesExists` fails on a test or a row of the matrix of the executor that the table names and that does not exist; `TestAPendingRowNamesTheStoryThatOwesItsTests` keeps a row that has no sentinel tests naming the story that owes them.
+
+The story that delivers an action therefore, in the same change: adds its commands to `actionRuns` (and to `rules.go`, with the profile, what it needs that the closed lists do not have); adds a class to the table by profile when the action can start something no class names; adds its sentinel tests (a trap of `internal/testutil/gitrepo` armed on two identical repositories, the raw command as the control, the code under test silent) and moves its action from pending to delivered in the declaration of the test, naming them; and begins and ends its write with the result message ("The result of a write", below).
+
+### What the table says that the story as first written did not
+
+- **A commit runs every hook git runs for a commit, not only the four that carry its name.** The `Commit` profile leaves `core.hooksPath` alone, so `reference-transaction` (the update of the branch) and `post-index-change` (the write of the index) run too: two rows of the matrix of the executor run them, with the raw command as the control. Neutralising those two inside a commit means handing git a directory that holds only the hooks that were listed, which is what GG-33a does (D210): until then the profile is the repository's hook directory and the table says V. `post-checkout`, `post-merge` and `pre-push` are neutralised in every profile that could meet them.
+- **`--no-recurse-submodules` is the executor's.** `switch`, `restore`, `fetch` and `push` get it in front of the caller's options (`noRecurseSubs`, `profile.go`), and a caller that spells it, or `--recurse-submodules`, is refused (the option left the lists of `rules.go`). It is forced only where git accepts it: `TestTheRecursionOptionIsForcedWhereGitAcceptsIt` asks `git <form> -h` for every write form, so a form added later that accepts it and is not forced fails, and a forced form that git does not know fails. `branch` of a newer git takes `--recurse-submodules` too (to create branches in the submodules); the minimum refuses it, so it cannot be forced, and `submodule.recurse=false` is what keeps it off. Every profile also carries the settings (`submodule.recurse=false`, `fetch.recurseSubmodules=no`, `push.recurseSubmodules=no`, `diff.submodule=short`, `status.submoduleSummary=false`); measured on git 2.47, the setting alone already ends the recursion of a fetch even when `submodule.<name>.fetchRecurseSubmodules` asks for it, so the option is the second line, not the first. `TestGitSeesTheWriteSettingsOfEveryWriteProfile` shows that git reports the settings in force, over a repository that asks for the opposite, in each of the three write profiles.
+- **No write starts a maintenance.** `gc.auto=0` and `maintenance.auto=false` are in every profile. `commit` and `merge` end with a maintenance run on a repository that has enough loose objects: `TestAWriteStartsNoMaintenance` makes one that has, shows that the raw command packs it (the control; the test skips with a reason when this git does not) and that the same command through its profile packs nothing. Either setting alone stops the run (`maintenance.auto=false` ends `maintenance run --auto`, `gc.auto=0` the `gc --auto` it would start), so that test cannot tell which one did; the test of the settings shows each reaches git.
+- **A credential helper of the repository is not started by a fetch or a push, and the user's is.** `TestNetworkFetchAndPushStartTheUsersCredentialHelperAndNotTheRepositorys` runs both against a server that answers 401 (git then asks for a credential), with a helper of the repository's `.git/config` (global and URL-scoped) and a helper of the user's file (global and URL-scoped): the user's sentinel runs and the repository's does not; `TestTheRepositorysCredentialHelperDoesStartUnderPlainGit` is the control. The view stores nothing and asks nothing: a command that needs a password fails with git's own message, which GG-21 names.
+- **A write has a bound and no terminal.** `TestEveryWriteIsBoundedAndHasNoInput` shows that `Run` gives each write profile its deadline (`WriteLocal` 1 min, `Network` 5 min, none for `Commit`, whose hooks are the user's and which the view warns about after `WarnAfter(Commit)`), keeps the `Spec`'s own, and starts git with no standard input; `TestEveryWriteStartsItsCommandInASessionOfItsOwn` shows each is started in a session of its own (Unix), which is what `TestACommandCannotOpenTheTerminalOrWriteOnTheScreen` proves leaves it no terminal ("Process control"). The Windows half (`CREATE_NO_WINDOW` and the job object) is `TestACommandIsStartedWithoutAWindowAndInAJob`, run by the informative Windows job only.
+- **A write form draws no patch**, so the external diff and textconv are not neutralised for it: `TestNoWriteFormReachesAnExternalDiff` runs `add`, `restore`, `switch`, `stash push` and `pop`, `commit` and `merge` on a repository armed with all three, with the raw `git diff` as the control, and none of them starts the program. A write form that does is to be given the switches of `diff` (`diffSubs`) and a row in the matrix.
+- **Filter drivers of the repository are refused, not neutralised, in a write** (a driver emptied on a write would store a pointer where the content belongs); the user's own (git-lfs) run. Whether a write may start is the audit's verdict, read again right before the write (GG-10); nothing here asks it.
+
+### What this table does not prove
+
+- It is the table of what the executor can start. Whether an action also starts something outside git (an editor, an agent, a pinentry) is the story's, and signing is GG-34's.
+- A letter is true on the git measured. Git 2.32 (the minimum job runs `gitexec`, `gitaudit` and `gitread`), macOS and Windows were not run for the rows that need a sentinel, which is skipped on Windows with a reason.
+- `merge.<name>.driver` and every local `filter.*` are R because the audit says so; the table does not make a write that skipped the audit safe.
 
 ## Migration of `internal/git`
 
@@ -2125,6 +2208,18 @@ on Changes and wherever there is no note, except a Warn: it is an Info and never
 `--no-optional-locks`, no refresh), and git keeps what it learned about every file in the index, so a work tree that git has not scanned since it was cloned is slow to read
 until a `git status` in a terminal has written it; the user page says the same. The text has no timer to expire and nothing in the view writes anything to make it faster.
 
+### The result of a write
+
+A write of the view is one Cmd that starts git through the executor and ends with one message, `GitOpResultMsg{Gen, Repo, Op, Outcome, Refusal, Detail, Output, Snapshot}` (`internal/ui/gitgraph/gitview/operation.go`), which implements `Answer`, so the router hands it back to the view wherever the user is without a case of its own. No action of the key table starts a write yet: the foundation is here, and each story that delivers one begins and ends it with the functions below.
+
+- **One operation at a time, numbered.** `beginOperation(op)` (in `Update`, Rule 110) refuses while another runs and otherwise gives the operation a number (`opGen`, a counter of the package like the reads', since the router builds the view again on a context switch) and a context of its own, which does **not** descend from the reads': a refresh that replaces the reads leaves the write alone. The Cmd gets the number and the context as values and answers with a message that carries the number.
+- **`Gen` drops a late result.** `handleOpResult` takes a result only when its number is the current one, its repository is this one and an operation runs; a result that arrives after the user cancelled (`esc`), after another operation began or with no number is dropped whole, so "Done" is never said for what the user stopped (`TestAResultAfterACancellationOrOfAnotherOperationIsDropped`). `esc` has one order: the write that runs (`cancelOperation`: its context ends, which ends the process group, the number moves on and the footer says `Cancelled`), else back to `ws`; leaving the view ends the write with the reads (`Model.Cancel`). `ctrl+r` while a write runs says `An operation is already running` and reads nothing.
+- **Four outcomes.** `OutcomeDone`; `OutcomeRefused` (nothing started, for a reason of the registry: the footer says the registry's sentence at the registry's level, and `Refusal.Checked` shows only a code the registry holds, a fixed sentence replaced by the registry's own and a subject made drawable and masked, so a refusal built outside the registry is not shown as one); `OutcomeFailed` (Error, one fixed sentence); `OutcomeCancelled`. `ResultOf(gen, repo, op, res, err, done, touched)` classifies what the executor answered.
+- **`Detail` is a fixed sentence.** The footer shows `Detail` through `FooterMessage` (Info for a success and a cancellation, the registry's level for a refusal, Error for a failure; Rule 128, with its timer), made drawable and bounded; for a failure it is one of `FailureDetail`'s sentences (`Git did not finish in time — check logs`, `Git failed — check logs`...) and never a fragment of what git printed. Git's own words are in `GitOpResultMsg.LogText()` and the log alone, credentials masked (`TestAFailedResultIsAFixedSentenceAndGitsWordsAreForTheLog`).
+- **`Output` is capped and drawable.** What the command printed (stdout then stderr) is cut at `MaxOutput` (64 KiB) when the message is built and again when the view takes it, and made drawable with `components.Printable` before `Model.Output()` gives it to a story that shows it (the output of a commit's hooks, GG-33a): an escape sequence of a hook never reaches the terminal (`TestTheOutputOfAWriteIsCappedAndDrawable`).
+- **`Snapshot` is what to read again, and only that.** `Snapshot{Reread}` is a set (`RereadHead`, `RereadStatus`, `RereadRefs`, `RereadCommits`, `RereadStashes`, `RereadEverything`); `startReread` begins a generation of reads for those and keeps the other tables as they are (a refusal reads nothing; a failure asks for what its write touches, since it may have changed some of it). The zero value says nothing changed. A story that needs more (the branch the cursor should land on, the hash of the commit just made) adds a field.
+- **Not here.** The serialisation of operations across views and the `jobs` registry (GG-11), the re-check of the state before a write and the refusal on `index.lock` (GG-10), the audit before a write (GG-10) and authentication (GG-21) are the stories of those names; this message is what they answer with.
+
 ### Measuring the opening
 
 `go run ./internal/gitread/cmd/gitread-timing [-n RUNS] [-inflight N] <repository>` (any platform; on Windows, from a checkout, in PowerShell or cmd) prints, for the repository it is
@@ -2176,7 +2271,7 @@ A failure of one level (`Cannot read this repository`) keeps the others: only th
 
 The level files and `Answer` are the seams: a story of a level changes its file and the `availability` function of its action, adds its messages to
 `gitview` (they implement `Answer` and reach the view without a case in the router), and adds its reasons to the registry. The Changes level has no
-`All changes` row yet (it comes with staging); a story that acts ends its action with `startRead` so the status is read again; the lanes of
+`All changes` row yet (it comes with staging); a story that acts ends its action with the result message ("The result of a write"), whose `Snapshot` says which reads to start again; the lanes of
 the graph are `gitgraph.Layout`'s, called with the `LaneState` of the page before (the view keeps it; see "Pages and the next read").
 
 ### Limits
