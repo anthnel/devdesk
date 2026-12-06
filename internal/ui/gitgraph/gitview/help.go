@@ -37,6 +37,14 @@ func (m Model) GetHelpContent() help.Content {
 					"The first " + strconv.Itoa(gitread.PageSize) + " commits are listed; when the history goes on, the footer says that older commits are not shown.",
 			},
 			{
+				Title: "Branches",
+				Body: "Branches lists the local branches, then the remote branches, then the tags, each with the short hash of the commit it points at; Type says which. " +
+					"A star marks the branch that is checked out. For a local branch, Upstream is the branch it tracks and Tracking is ⇡n commits ahead and ⇣m behind it, or 'gone' when the upstream was deleted. " +
+					"A remote branch that no local branch tracks and that no local branch is named after says 'no local equivalent'; the filter finds them by those words. " +
+					"A tag shows the commit it ends at, an annotated tag being followed to its commit, and nothing here creates, deletes or moves a tag. " +
+					"The names are drawn as plain text, whatever they hold. When the repository has more than " + strconv.Itoa(gitread.MaxRefs) + " references of a kind, the footer says how many are not shown.",
+			},
+			{
 				Title: "Status",
 				Body: "The header names the branch, the upstream it tracks and how far the branch is from it: ⇡n commits ahead, ⇣n behind. " +
 					"A detached HEAD says 'HEAD detached at <short hash>' in warning colour, and no branch is marked as the current one. " +
