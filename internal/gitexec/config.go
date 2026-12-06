@@ -2,8 +2,12 @@ package gitexec
 
 import (
 	"fmt"
+	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
+
+	"github.com/anthnel/devdesk/internal/gitversion"
 )
 
 // kv is one setting handed to git through the environment (GIT_CONFIG_COUNT and its
@@ -36,13 +40,15 @@ func parseConfigList(out string) ([]configEntry, error) {
 // listsConfig says whether a command reads the configuration of the repository to know what to
 // switch off: a Read command for the filter drivers (unless it is one of the forms that cannot
 // start one, noFilterForms), a Network command for the credential helpers and the ssh command of
-// the user's own files. WriteLocal and Commit read none: what they may do is gated by the audit of
-// the configuration, which reads it itself.
+// the user's own files, and every WriteLocal command for the hooks the configuration declares, by
+// name (git 2.54 turns off a hook by its name only, hook.<event>.enabled came with 2.55). It costs
+// a write one more process. Commit reads none: its hooks are the ones that run, and what it may do
+// is gated by the audit of the configuration, which reads it itself.
 func listsConfig(p Profile, sub string) bool {
 	switch p {
 	case Read:
 		return !noFilterForms[sub]
-	case Network:
+	case Network, WriteLocal:
 		return true
 	}
 	return false
@@ -72,6 +78,20 @@ func profileConfig(p Profile, hooksDir string, entries []configEntry) (cfg []kv,
 		{"maintenance.auto", "false"},
 		// a submodule is a repository with a configuration nobody read: git does not go in
 		{"submodule.recurse", "false"},
+		// git 2.39 and later: `git branch` creates and deletes branches in the submodules too when
+		// this is on and --recurse-submodules is given (the option is no form of ours, but the
+		// setting makes it the default of submodule.recurse). Ignored by an older git
+		{"submodule.propagateBranches", "false"},
+		// `git merge` starts the program git-merge-<name> for the strategy these two name, found in the
+		// exec path or on the PATH: a repository that names one runs it. The strategies they are given
+		// here are built in: "octopus" is a script of git's own exec path and the default of a merge
+		// of more than two heads; "recursive" is a name every git since the minimum knows, and the one
+		// a profile sends when it does not know the version. Run sends "ort" from git 2.34 on
+		// (twoheadFor), which is what a merge of two heads uses there by default: a strategy of
+		// "recursive" would give the older backend to every real merge up to 2.49 (the alias to ort
+		// came with 2.50). A merge that is a fast-forward uses neither
+		{"pull.twohead", "recursive"},
+		{"pull.octopus", "octopus"},
 		{"fetch.recurseSubmodules", "no"},
 		{"push.recurseSubmodules", "no"},
 		{"diff.submodule", "short"},
@@ -85,10 +105,22 @@ func profileConfig(p Profile, hooksDir string, entries []configEntry) (cfg []kv,
 	// reads a signature (%G?, %(signature)) says there is none instead of running it.
 	cfg = append(cfg, kv{"tag.gpgSign", "false"}, kv{"tag.forceSignAnnotated", "false"}, kv{"push.gpgSign", "false"})
 	if p != Commit {
+		// the hooks declared in the configuration (git 2.54: hook.<name>.command and .event) run
+		// wherever git runs the event they name, whatever core.hooksPath says: core.hooksPath is the
+		// directory of hooks, and these are another source. A hook is turned off by its name from git
+		// 2.54 (hookOverrides, from the listing, which every profile but Commit reads) and every hook
+		// of an event is turned off by the event from git 2.55 ("hook.<event>.enabled"); an older git
+		// ignores the keys it does not know, as it ignores the rest of that section
+		cfg = append(cfg, hookEventSwitches()...)
+		// a program of a signature format is a path nothing is at: git cannot start it, so it is
+		// never written to. `false` was a program found on the PATH, which git did start for a
+		// signature to verify, and which exited before it had read the payload: SIGPIPE ended the
+		// read (the answer is "no signature" instead, grade N)
+		none := noSignatureProgram(hooksDir)
 		cfg = append(cfg,
 			kv{"commit.gpgSign", "false"},
-			kv{"gpg.program", "false"}, kv{"gpg.openpgp.program", "false"},
-			kv{"gpg.x509.program", "false"}, kv{"gpg.ssh.program", "false"},
+			kv{"gpg.program", none}, kv{"gpg.openpgp.program", none},
+			kv{"gpg.x509.program", none}, kv{"gpg.ssh.program", none},
 			kv{"core.hooksPath", hooksDir})
 	}
 	if p == Network {
@@ -129,7 +161,19 @@ func profileConfig(p Profile, hooksDir string, entries []configEntry) (cfg []kv,
 		cfg = append(cfg, kv{"diff.renameLimit", renameLimit})
 		cfg = append(cfg, filterOverrides(entries)...)
 	}
+	if p != Commit {
+		// and each hook the listing names, whatever event its configuration gives it: a second
+		// line for the profiles that read the configuration, for an event the list above lacks
+		cfg = append(cfg, hookOverrides(entries)...)
+	}
 	return cfg, sshCmd
+}
+
+// noSignatureProgram is the program of a signature format for every profile but Commit: an
+// absolute path inside the empty hooks directory the executor made, where no file ever is (it is
+// judged empty at each use). Slashes, since git may hand a program to the shell.
+func noSignatureProgram(hooksDir string) string {
+	return filepath.ToSlash(filepath.Join(hooksDir, "no-signature-program"))
 }
 
 // renameLimit is the most files on each side of the detection of renames and copies a Read command
@@ -142,6 +186,80 @@ func isHelperKey(key string) bool {
 		return true
 	}
 	return strings.HasPrefix(key, "credential.") && strings.HasSuffix(key, ".helper")
+}
+
+// ortSince is the first release whose default strategy for two heads is ort, and the one the
+// executor then names for it.
+var ortSince = gitversion.Version{Major: 2, Minor: 34}
+
+// twoheadFor is the built-in strategy pull.twohead is given for a git of this version: the one that
+// git would use by default, so that a repository's own setting is replaced and nothing else changes.
+func twoheadFor(have gitversion.Version) string {
+	if have.AtLeast(ortSince) {
+		return "ort"
+	}
+	return "recursive"
+}
+
+// withTwohead sets the strategy of two heads, which profileConfig leaves at the one every git knows.
+func withTwohead(cfg []kv, have gitversion.Version) []kv {
+	out := slices.Clone(cfg)
+	for i := range out {
+		if out[i].key == "pull.twohead" {
+			out[i].value = twoheadFor(have)
+		}
+	}
+	return out
+}
+
+// hookEvents are the events git runs hooks for (githooks(5)): the names `hook.<name>.event` may
+// carry that git acts on. A name git does not know is an event nothing runs. A hook of an event a
+// later git adds is covered by hookOverrides, which turns each hook off by its name wherever the
+// configuration is listed (every profile but Commit), and by the audit, which refuses the section
+// whole before a write.
+var hookEvents = []string{
+	"applypatch-msg", "pre-applypatch", "post-applypatch", "pre-commit", "pre-merge-commit",
+	"prepare-commit-msg", "commit-msg", "post-commit", "pre-rebase", "post-checkout", "post-merge",
+	"pre-push", "pre-receive", "update", "proc-receive", "post-receive", "post-update",
+	"reference-transaction", "push-to-checkout", "pre-auto-gc", "post-rewrite", "sendemail-validate",
+	"fsmonitor-watchman", "post-index-change", "p4-changelist", "p4-prepare-changelist",
+	"p4-post-changelist", "p4-pre-submit",
+}
+
+// hookEventSwitches turns off, for every event, the hooks the configuration declares for it: the
+// setting git 2.55 added, which needs no listing. On git 2.54 only the name does (hookOverrides).
+func hookEventSwitches() []kv {
+	out := make([]kv, len(hookEvents))
+	for i, e := range hookEvents {
+		out[i] = kv{"hook." + e + ".enabled", "false"}
+	}
+	return out
+}
+
+// hookOverrides turns off every hook the listing declares, by its name (git 2.54 and later), in any file (the user's own
+// included: a hook of the user's configuration is as switched off as a hook of the user's hooks
+// directory is). The name is the middle of a `hook.<name>.<variable>` key and may hold dots.
+func hookOverrides(entries []configEntry) []kv {
+	names := map[string]bool{}
+	for _, e := range entries {
+		if !strings.HasPrefix(strings.ToLower(e.key), "hook.") {
+			continue
+		}
+		rest := e.key[len("hook."):]
+		if i := strings.LastIndex(rest, "."); i > 0 {
+			names[rest[:i]] = true
+		}
+	}
+	list := make([]string, 0, len(names))
+	for n := range names {
+		list = append(list, n)
+	}
+	sort.Strings(list)
+	out := make([]kv, len(list))
+	for i, n := range list {
+		out[i] = kv{"hook." + n + ".enabled", "false"}
+	}
+	return out
 }
 
 // filterOverrides empties every filter driver the configuration defines, wherever it

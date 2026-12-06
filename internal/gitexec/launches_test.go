@@ -68,6 +68,7 @@ func TestResultProcessesIsWhatRan(t *testing.T) {
 		{"a sub-verb in the table", Spec{Profile: Read, Sub: "stash list"}, []string{"rev-parse", "stash"}},
 		{"a form that lists", Spec{Profile: Read, Sub: "diff"}, []string{"rev-parse", "config", "diff"}},
 		{"show lists on purpose", Spec{Profile: Read, Sub: "show", Revs: []string{"HEAD"}}, []string{"rev-parse", "config", "show"}},
+		{"a write lists too, for the hooks the configuration declares", Spec{Profile: WriteLocal, Sub: "branch", Opts: []string{"--list"}}, []string{"rev-parse", "config", "branch"}},
 		{"a failing command", Spec{Profile: Read, Sub: "rev-parse", Opts: []string{"--verify"}, Revs: []string{"no-such-revision"}}, []string{"rev-parse", "rev-parse"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -97,16 +98,21 @@ func TestResultProcessesIsZeroForARefusedSpec(t *testing.T) {
 	}
 }
 
-// Only the Read profile lists less: the others keep what they read today. WriteLocal and Commit
-// read no listing (the audit of the configuration gates what they may do); Network always lists,
-// for the credential helpers and the ssh command of the user's own files, whatever the form.
+// Only the Read profile lists less: the others keep what they read. Commit reads no listing (its
+// hooks are the ones that run, and the audit of the configuration gates what it may do); Network
+// always lists, for the credential helpers and the ssh command of the user's own files, and
+// WriteLocal always lists, for the hooks the configuration declares (git 2.54 turns a hook off by
+// its name), whatever the form.
 func TestOnlyTheReadProfileLeavesTheListingOut(t *testing.T) {
 	for sub := range noFilterForms {
 		if !listsConfig(Network, sub) {
 			t.Errorf("a Network command of the form %q does not list", sub)
 		}
-		if listsConfig(WriteLocal, sub) || listsConfig(Commit, sub) {
-			t.Errorf("the listing of a write for %q changed: the table is for the Read profile", sub)
+		if !listsConfig(WriteLocal, sub) {
+			t.Errorf("a WriteLocal command of the form %q does not list: the table is for the Read profile", sub)
+		}
+		if listsConfig(Commit, sub) {
+			t.Errorf("a Commit command of the form %q lists", sub)
 		}
 		if listsConfig(Read, sub) {
 			t.Errorf("a Read command of the form %q lists", sub)

@@ -49,17 +49,20 @@ func TestParseConfigListReadsScopesKeysAndValues(t *testing.T) {
 // is the list, so dropping one is a test failure of its own.
 func TestEveryProfileSwitchesOffTheCommonVectors(t *testing.T) {
 	common := map[string]string{
-		"core.fsmonitor":            "",
-		"core.alternateRefsCommand": "",
-		"log.showSignature":         "false",
-		"merge.verifySignatures":    "false",
-		"gc.auto":                   "0",
-		"maintenance.auto":          "false",
-		"submodule.recurse":         "false",
-		"fetch.recurseSubmodules":   "no",
-		"push.recurseSubmodules":    "no",
-		"diff.submodule":            "short",
-		"status.submoduleSummary":   "false",
+		"core.fsmonitor":              "",
+		"core.alternateRefsCommand":   "",
+		"log.showSignature":           "false",
+		"merge.verifySignatures":      "false",
+		"gc.auto":                     "0",
+		"maintenance.auto":            "false",
+		"submodule.recurse":           "false",
+		"submodule.propagateBranches": "false",
+		"pull.twohead":                "recursive",
+		"pull.octopus":                "octopus",
+		"fetch.recurseSubmodules":     "no",
+		"push.recurseSubmodules":      "no",
+		"diff.submodule":              "short",
+		"status.submoduleSummary":     "false",
 	}
 	for p := Read; p <= Commit; p++ {
 		cfg, _ := profileConfig(p, "/hooks", nil)
@@ -245,7 +248,10 @@ func TestOnlyCommitMaySign(t *testing.T) {
 			switch {
 			case p == Commit && len(got) != 0:
 				t.Errorf("commit sets %s = %q: signing is what the user asked for", k, got)
-			case p != Commit && !slices.Equal(got, []string{"false"}):
+			case p != Commit && k == "commit.gpgSign" && !slices.Equal(got, []string{"false"}):
+				t.Errorf("%s: %s = %q", p, k, got)
+			case p != Commit && k != "commit.gpgSign" && !slices.Equal(got, []string{noSignatureProgram("/h")}):
+				// a path nothing is at, not a program of the PATH that git would start and write to
 				t.Errorf("%s: %s = %q", p, k, got)
 			}
 		}
@@ -268,6 +274,61 @@ func TestCheckNetworkRefusesAFetchOfAGroupOrOfNothing(t *testing.T) {
 	} {
 		if err := checkNetwork(tt.s, tt.entries); (err != nil) != tt.refused {
 			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+}
+
+// GG-9: git 2.54 reads hooks from the configuration (`hook.<name>.command` and `.event`) as well
+// as from a directory, and core.hooksPath only empties the directory. Every profile but Commit
+// turns off the hooks of every event, and the profiles that list the configuration turn off each
+// hook it names too. An older git ignores the keys, so the settings are sent whatever git is
+// there; what a git that has the section does with them is the matrix's (`hook.<name>.command`
+// rows, which run from git 2.54 on).
+func TestEveryProfileButCommitTurnsOffTheHooksOfTheConfiguration(t *testing.T) {
+	for p := Read; p <= Commit; p++ {
+		cfg, _ := profileConfig(p, "/hooks", nil)
+		for _, e := range hookEvents {
+			got := lookup(cfg, "hook."+e+".enabled")
+			switch {
+			case p == Commit && len(got) != 0:
+				t.Errorf("commit turns off the hooks of %s: its hooks are the ones that run", e)
+			case p != Commit && !slices.Equal(got, []string{"false"}):
+				t.Errorf("%s: hook.%s.enabled = %q, want false", p, e, got)
+			}
+		}
+	}
+	// the events the rest of the suite runs hooks for are in the list
+	for _, e := range []string{"pre-commit", "post-checkout", "post-merge", "pre-push", "reference-transaction", "post-index-change"} {
+		if !slices.Contains(hookEvents, e) {
+			t.Errorf("hookEvents lacks %s", e)
+		}
+	}
+}
+
+func TestEachHookTheListingNamesIsTurnedOff(t *testing.T) {
+	entries := []configEntry{
+		{"local", "hook.mine.command", "x"},
+		{"local", "hook.mine.event", "pre-commit"},
+		{"global", "hook.My.Dotted.name.event", "post-merge"},
+		{"worktree", "hook.pre-push.enabled", "true"},
+		{"local", "hook.jobs", "4"}, // a global setting, no name
+		{"local", "HOOK.Upper.COMMAND", "x"},
+		{"local", "user.name", "a"},
+	}
+	want := []kv{{"hook.My.Dotted.name.enabled", "false"}, {"hook.Upper.enabled", "false"}, {"hook.mine.enabled", "false"},
+		{"hook.pre-push.enabled", "false"}}
+	for _, p := range []Profile{Read, WriteLocal, Network} {
+		cfg, _ := profileConfig(p, "/hooks", entries)
+		got := cfg[len(cfg)-len(want):]
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: the hooks of the listing end as %v, want %v", p, got, want)
+		}
+	}
+	// a commit runs the hooks it is asked to, and names none of them
+	cfg, _ := profileConfig(Commit, "/hooks", entries)
+	for _, e := range cfg {
+		if strings.HasPrefix(e.key, "hook.") {
+			t.Errorf("commit sets %s", e.key)
 		}
 	}
 }

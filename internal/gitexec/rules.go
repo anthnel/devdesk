@@ -175,15 +175,14 @@ var rules = map[Profile]map[string]subRule{
 		"remote get-url": rule(o("--all", "--push")).revs(1, 1),
 	},
 	WriteLocal: {
-		"switch": rule(o("--create", "--detach", "-d", "--no-guess", "--no-recurse-submodules", "--track", "-t",
+		"switch": rule(o("--create", "--detach", "-d", "--no-guess", "--track", "-t",
 			"--no-track", "--quiet", "-q")),
 		"branch": rule(o("--list", "--delete", "--all", "-a", "--remotes", "-r", "--show-current", "--format",
 			"--contains", "--merged", "--no-merged", "--track", "--no-track", "--set-upstream-to",
 			"--unset-upstream", "--quiet", "-q")),
-		"add": rule(o("--update", "-u", "--all", "-A", "--intent-to-add", "-N", "--verbose", "-v", "--dry-run", "-n")),
-		"restore": rule(o("--staged", "--worktree", "-W", "--source", "--quiet", "-q",
-			"--no-recurse-submodules")),
-		"rm": rule(o("--cached", "--quiet", "-q", "--dry-run", "-n", "-r", "--ignore-unmatch")),
+		"add":     rule(o("--update", "-u", "--all", "-A", "--intent-to-add", "-N", "--verbose", "-v", "--dry-run", "-n")),
+		"restore": rule(o("--staged", "--worktree", "-W", "--source", "--quiet", "-q")),
+		"rm":      rule(o("--cached", "--quiet", "-q", "--dry-run", "-n", "-r", "--ignore-unmatch")),
 		"merge": rule(o("--ff-only", "--ff", "--no-ff", "--no-commit", "--squash", "--quiet", "-q", "--no-edit",
 			"--no-verify-signatures")),
 		"update-ref": rule(o("--no-deref", "-d", "--create-reflog", "--stdin", "-z")),
@@ -197,9 +196,9 @@ var rules = map[Profile]map[string]subRule{
 	},
 	Network: {
 		"fetch": rule(o("--prune", "--no-prune", "--prune-tags", "--no-prune-tags", "--tags", "--no-tags",
-			"--quiet", "-q", "--no-recurse-submodules", "--dry-run", "--depth=")).revs(1, -1),
+			"--quiet", "-q", "--dry-run", "--depth=")).revs(1, -1),
 		"push": rule(o("--porcelain", "--set-upstream", "-u", "--quiet", "-q", "--dry-run", "-n",
-			"--no-follow-tags", "--no-recurse-submodules", "--atomic")).revs(2, -1),
+			"--no-follow-tags", "--atomic")).revs(2, -1),
 		"ls-remote": rule(o("--heads", "--tags", "--refs", "--quiet", "-q", "--symref", "--sort")),
 	},
 	Commit: {
@@ -207,6 +206,10 @@ var rules = map[Profile]map[string]subRule{
 			"--cleanup=strip|whitespace|verbatim|default", "--no-status")).revs(0, 0),
 	},
 }
+
+// Allows reports whether a profile lists the subcommand, spelled as Spec.Sub spells it: the
+// one way a caller outside the package can ask the closed list, which it does not get to read.
+func Allows(p Profile, sub string) bool { return allowedSubs[p][sub] }
 
 // noFilterForms are the forms of the Read profile that cannot start a filter driver, so Run does
 // not read the configuration of the repository for them: the listing is used by the Read profile

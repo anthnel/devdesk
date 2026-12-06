@@ -40,6 +40,9 @@ func forcedOpts(p Profile, sub string) []string {
 		// still compared; what is changed inside it is not read.
 		out = append(out, "--ignore-submodules=dirty")
 	}
+	if noRecurseSubs[sub] {
+		out = append(out, "--no-recurse-submodules")
+	}
 	if p == Network {
 		switch sub {
 		case "fetch", "ls-remote":
@@ -50,6 +53,16 @@ func forcedOpts(p Profile, sub string) []string {
 	}
 	return out
 }
+
+// noRecurseSubs are the write forms that take --no-recurse-submodules: a switch and a restore
+// go into the submodules of the work tree to update them, a fetch and a push to fetch or push
+// their commits. Each gets the option from the executor, so no caller has to remember it and
+// none can leave it out. The settings of every profile say the same (submodule.recurse and the
+// fetch and push keys), and a setting is read from the configuration files a repository and a
+// user write; the option is the one of the command, which no file can overrule. It goes only
+// where git accepts it: a form that does not know the option fails on it (TestTheRecursionOptionIsForcedWhereGitAcceptsIt
+// asks git which forms take it).
+var noRecurseSubs = set("switch", "restore", "fetch", "push")
 
 func optName(o string) string {
 	name, _, _ := strings.Cut(o, "=")

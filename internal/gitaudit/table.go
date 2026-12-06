@@ -225,6 +225,10 @@ func init() {
 		plain("web", "browser"),
 		plain("gc", "recentobjectshook"),
 		plain("sendemail", "sendmailcmd"), per("sendemail", "sendmailcmd"),
+		// `git merge` picks the strategy named here and starts the program `git-merge-<name>` found
+		// in the exec path or on the PATH: a repository that names one runs whatever carries that
+		// name (a work tree script is not found, but a binary on the PATH of the user is)
+		plain("pull", "octopus", "twohead"),
 	)...)
 	put(Refused, ReasonWorkTree, "core.worktree")
 	put(Refused, ReasonHelper, per("remote", "vcs")...)
@@ -248,6 +252,11 @@ func init() {
 	putRefined(submoduleUpdate, "submodule.<name>.update")
 
 	sections["filter"] = func(parsedKey, entry, string) judgement { return pass(Refused, ReasonProgram) }
+	// a hook declared in the configuration (git 2.54: hook.<name>.command and .event) runs a command of
+	// the repository wherever git runs the event it names, whatever core.hooksPath says. Every variable
+	// of the section is refused, the ones that only switch or order a hook (enabled, parallel, jobs)
+	// included: a repository that has no hook to configure has no use for them
+	sections["hook"] = func(parsedKey, entry, string) judgement { return pass(Refused, ReasonProgram) }
 	sections["pager"] = pagerKey
 	sections["lfs"] = lfsKey
 	sections["alias"] = func(parsedKey, entry, string) judgement { return pass(Neutralized, ReasonNeverRun) }
@@ -256,7 +265,7 @@ func init() {
 	put(Neutralized, ReasonOverridden,
 		"gc.auto", "maintenance.auto", "log.showsignature", "merge.verifysignatures",
 		"submodule.recurse", "fetch.recursesubmodules", "push.recursesubmodules", "diff.submodule",
-		"status.submodulesummary", "tag.gpgsign", "tag.forcesignannotated", "push.gpgsign")
+		"status.submodulesummary", "submodule.propagatebranches", "tag.gpgsign", "tag.forcesignannotated", "push.gpgsign")
 
 	// --- Safe: settings git reads that start nothing. The table is closed and versioned:
 	// a key a repository carries that is not here is Unknown, and is added by whoever
@@ -303,7 +312,7 @@ func init() {
 		plain("user", "name", "email", "signingkey", "useconfigonly"),
 		plain("author", "name", "email"), plain("committer", "name", "email"),
 		plain("init", "defaultbranch"),
-		plain("pull", "rebase", "ff", "octopus", "twohead"),
+		plain("pull", "rebase", "ff"),
 		plain("push", "default", "followtags", "autosetupremote", "negotiate"),
 		plain("fetch", "prune", "prunetags", "parallel", "writecommitgraph", "all", "fsckobjects",
 			"negotiationalgorithm", "unpacklimit", "output"),
@@ -324,7 +333,7 @@ func init() {
 		plain("stash", "showstat", "showpatch", "showincludeuntracked"),
 		plain("checkout", "guess", "defaultremote", "workers"),
 		per("submodule", "path", "branch", "ignore", "active", "fetchrecursesubmodules", "shallow"),
-		plain("submodule", "active", "alternatelocation", "alternateerrorstrategy", "fetchjobs", "propagatebranches"),
+		plain("submodule", "active", "alternatelocation", "alternateerrorstrategy", "fetchjobs"),
 		plain("credential", "username", "usehttppath", "interactive"),
 		per("credential", "username", "usehttppath"),
 		both("http", "lowspeedlimit", "lowspeedtime", "postbuffer", "version", "useragent", "maxrequests",

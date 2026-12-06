@@ -27,8 +27,11 @@ func TestAVectorIsDatedOnlyWhenAGitAddedItsKeyLater(t *testing.T) {
 	if got := dated[GPGSSHProgram]; got != gv(2, 34, 0) {
 		t.Errorf("gpg.ssh.program is dated %v, want 2.34 (RelNotes 2.34.0: signing with SSH keys)", got)
 	}
-	if len(dated) != 1 {
-		t.Errorf("dated vectors = %v, want gpg.ssh.program alone", dated)
+	if got := dated[HookConfig]; got != gv(2, 54, 0) {
+		t.Errorf("hook.<name>.command is dated %v, want 2.54 (RelNotes 2.54.0: hooks defined in the configuration files)", got)
+	}
+	if len(dated) != 2 {
+		t.Errorf("dated vectors = %v, want gpg.ssh.program and hook.<name>.command alone", dated)
 	}
 }
 

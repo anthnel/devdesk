@@ -62,7 +62,7 @@ func readEverything(t *testing.T, r *gitrepo.Repo) {
 // the rest never run. The keys that name a program are also written into an included file and a
 // conditional include, which is where a repository can hide them from a look at .git/config.
 func TestNoReadStartsAProgramOfTheRepository(t *testing.T) {
-	included := map[gitrepo.Vector]bool{gitrepo.FSMonitor: true, gitrepo.FilterClean: true, gitrepo.Textconv: true, gitrepo.DiffExternal: true, gitrepo.CorePager: true}
+	included := map[gitrepo.Vector]bool{gitrepo.FSMonitor: true, gitrepo.FilterClean: true, gitrepo.Textconv: true, gitrepo.DiffExternal: true, gitrepo.CorePager: true, gitrepo.HookConfig: true}
 	for _, v := range gitrepo.Vectors() {
 		vias := []struct {
 			name string

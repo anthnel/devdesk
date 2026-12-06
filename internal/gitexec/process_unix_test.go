@@ -3,6 +3,7 @@
 package gitexec
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -101,5 +102,53 @@ func TestACommandEndedByASignalSaysWhich(t *testing.T) {
 	e = &ExitError{Sub: "log", Code: 128, Detail: "fatal: x"}
 	if want := "git log failed (exit 128): fatal: x"; e.Error() != want {
 		t.Errorf("Error() = %q, want %q", e.Error(), want)
+	}
+}
+
+// GG-9: the commands of the three profiles that write are started the way the process control
+// starts every command, in a session of their own, so a hook, an ssh or a credential helper they
+// start has no terminal to open (TestACommandCannotOpenTheTerminalOrWriteOnTheScreen is the
+// proof of what that means; this one is that every write goes through it).
+func TestEveryWriteStartsItsCommandInASessionOfItsOwn(t *testing.T) {
+	useGlobalConfig(t, committer)
+	realGit := gitCommand
+	for _, c := range []struct {
+		p    Profile
+		sub  string
+		opts []string
+		revs func(r string) []string
+	}{
+		{WriteLocal, "branch", []string{"--list"}, nil},
+		{Network, "ls-remote", nil, func(r string) []string { return []string{r} }},
+		{Commit, "commit", []string{"--allow-empty", "--message=m"}, nil},
+	} {
+		t.Run(c.p.String(), func(t *testing.T) {
+			r := newRepo(t)
+			var cmds []*exec.Cmd
+			recordGit(t, func(ctx context.Context, args ...string) *exec.Cmd {
+				cmd := realGit(ctx, args...)
+				cmds = append(cmds, cmd)
+				return cmd
+			})
+			s := Spec{Repo: r.Root, Profile: c.p, Sub: c.sub, Opts: c.opts}
+			if c.revs != nil {
+				s.Revs = c.revs(r.Root)
+			}
+			mustRun(t, s)
+			if len(cmds) == 0 {
+				t.Fatal("nothing was started")
+			}
+			for _, cmd := range cmds {
+				if cmd.Process == nil {
+					continue // the probe of the version answered from memory
+				}
+				if cmd.SysProcAttr == nil || !cmd.SysProcAttr.Setsid {
+					t.Errorf("git %v was started in the session of DevDesk, with its terminal", cmd.Args[1:])
+				}
+				if cmd.Stdin != nil {
+					t.Errorf("git %v has a standard input", cmd.Args[1:])
+				}
+			}
+		})
 	}
 }

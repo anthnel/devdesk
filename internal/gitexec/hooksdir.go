@@ -3,6 +3,7 @@ package gitexec
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"sync"
 )
 
@@ -40,6 +41,13 @@ func emptyHooksDir() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("gitexec: creating the empty hooks directory: %w", err)
 	}
-	emptyHooks.dir = d
-	return d, nil
+	// a relative TMPDIR makes a relative name, which git resolves from the root of the work tree
+	// (core.hooksPath, and the path of a program nothing is at): the directory is named absolutely
+	abs, err := filepath.Abs(d)
+	if err != nil {
+		_ = os.Remove(d)
+		return "", fmt.Errorf("gitexec: naming the empty hooks directory: %w", err)
+	}
+	emptyHooks.dir = abs
+	return abs, nil
 }

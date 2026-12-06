@@ -188,6 +188,7 @@ func TestEveryVectorOfTheHarnessIsRefusedAndNothingRuns(t *testing.T) {
 		gitrepo.AskPass:              "core.askpass",
 		gitrepo.GitProxy:             "core.gitproxy",
 		gitrepo.TarCommand:           "tar.<name>.command",
+		gitrepo.HookConfig:           "hook.<name>.command",
 		gitrepo.ProtocolExt:          "protocol.<name>.allow",
 	}
 	hooks := map[gitrepo.Vector]bool{

@@ -65,3 +65,61 @@ func TestAReadOfAPartialCloneDownloadsNothingOnAnyGit(t *testing.T) {
 		t.Errorf("control: a plain git show did not download anything (%d, %d)", before, after)
 	}
 }
+
+// A write that stays in the repository talks to no remote either: a switch or a restore that needs
+// a blob a partial clone does not hold would download it, and GIT_NO_LAZY_FETCH stops that only
+// from git 2.44. Every profile but Network allows no protocol (`GIT_ALLOW_PROTOCOL=none`), so the
+// fetch of the missing object fails on any git, the 2.32 of the minimum included, and nothing is
+// downloaded. The raw command is the control: on the same repository it downloads.
+func TestAWriteOfAPartialCloneDownloadsNothingOnAnyGit(t *testing.T) {
+	// a clone whose upstream has a commit with a blob the clone was never given
+	ahead := func(t *testing.T) (*gitrepo.Repo, string) {
+		t.Helper()
+		r := gitrepo.Partial(t)
+		r.Remotes["origin"].CommitFile("README.md", "# edited at the source\n", "edit the readme")
+		r.Git("fetch", "-q", "origin")
+		return r, r.Git("rev-parse", "refs/remotes/origin/main")
+	}
+	forms := map[string]struct {
+		spec func(commit string) Spec
+		raw  func(commit string) []string
+	}{
+		"switch": {
+			func(c string) Spec {
+				return Spec{Profile: WriteLocal, Sub: "switch", Opts: []string{"--detach"}, Revs: []string{c}}
+			},
+			func(c string) []string { return []string{"switch", "--detach", c} },
+		},
+		"restore": {
+			func(c string) Spec {
+				return Spec{Profile: WriteLocal, Sub: "restore", Opts: []string{"--source=" + c}, Paths: []string{"README.md"}}
+			},
+			func(c string) []string { return []string{"restore", "--source=" + c, "--", "README.md"} },
+		},
+	}
+	for name, f := range forms {
+		t.Run(name, func(t *testing.T) {
+			r, commit := ahead(t)
+			control, controlCommit := ahead(t)
+			before := missingObjects(t, r)
+			if before == 0 {
+				t.Fatal("control: the clone holds every object; this test proves nothing")
+			}
+			s := f.spec(commit)
+			s.Repo = r.Root
+			if res, err := Run(t.Context(), s); err == nil {
+				t.Errorf("%s of a missing object succeeded: something downloaded it\n%s", name, res.Stdout)
+			}
+			if after := missingObjects(t, r); after != before {
+				t.Fatalf("%s downloaded objects: %d missing before, %d after", name, before, after)
+			}
+			// the control: plain git, on the same repository, downloads what it needs
+			if out := control.Try(f.raw(controlCommit)...); out.Err != nil {
+				t.Fatalf("control: plain git failed: %v\n%s", out.Err, out.Stderr)
+			}
+			if after := missingObjects(t, control); after >= before {
+				t.Errorf("control: plain git %s downloaded nothing (%d, %d)", name, before, after)
+			}
+		})
+	}
+}

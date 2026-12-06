@@ -10,6 +10,7 @@ package gitgraph
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -108,6 +109,54 @@ type Refusal struct {
 
 // Availability is the reason as the one field the header and the handler read (Rule 130).
 func (r Refusal) Availability() shortcut.Availability { return shortcut.Unavailable(r.Text) }
+
+// Checked returns the refusal a message that crossed a goroutine may be shown as, and whether it
+// is one at all. The code must be one of the registry's, the level the entry's, and the text must
+// be the entry's own sentence with nothing but its subjects filled in: the text is rebuilt from the
+// entry's format and the subjects found in it, each made drawable and masked as the constructors
+// of the registry make them (a name through subject, a sentence of the audit through sentence), so
+// a text that is not the entry's sentence is no refusal of the registry and nothing of it is kept.
+func (r Refusal) Checked() (Refusal, bool) {
+	e, ok := Lookup(r.Code)
+	if !ok || e.Level != r.Level {
+		return Refusal{}, false
+	}
+	if e.Fixed() {
+		return e.refusal(), true
+	}
+	subjects, ok := subjectsOf(e.Format, r.Text)
+	if !ok {
+		return Refusal{}, false
+	}
+	clean := subject
+	if r.Code == CodeAuditRefused || r.Code == CodeAuditUnread {
+		clean = sentence
+	}
+	for i := range subjects {
+		subjects[i] = clean(subjects[i])
+	}
+	return e.refusal(subjects...), true
+}
+
+// subjectsOf finds the subjects a text holds for a format whose sentence has %s verbs: the text
+// must be the format with each verb replaced by something, and nothing else.
+func subjectsOf(format, text string) ([]string, bool) {
+	parts := strings.Split(format, "%s")
+	var b strings.Builder
+	b.WriteString("(?s)^")
+	for i, p := range parts {
+		if i > 0 {
+			b.WriteString("(.+?)")
+		}
+		b.WriteString(regexp.QuoteMeta(p))
+	}
+	b.WriteString("$")
+	m := regexp.MustCompile(b.String()).FindStringSubmatch(text)
+	if m == nil {
+		return nil, false
+	}
+	return m[1:], true
+}
 
 // Post puts the refusal in the footer of a view and returns the timer that expires it
 // (Rule 128): called from Update, and its Cmd returned.

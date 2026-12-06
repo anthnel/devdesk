@@ -62,6 +62,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case StashesReadMsg:
 		return m.handleStashes(msg)
 
+	case GitOpResultMsg:
+		return m.handleOpResult(msg)
+
 	case CommitFilesReadMsg:
 		return m.handleCommitFiles(msg)
 
@@ -108,7 +111,7 @@ func (m Model) handleEntered() (tea.Model, tea.Cmd) {
 // the first read goes out. It starts no git: the reads of git all start from its answer, at once
 // (startOpeningReads), so none waits for another that it does not need.
 func (m *Model) startRead() tea.Cmd {
-	m.Cancel()
+	m.cancelReads()
 	m.gen = nextGen()
 	m.ctx, m.cancel = context.WithCancel(context.Background())
 	m.pending = partFacts
@@ -171,7 +174,7 @@ func (m Model) failRepository(r gitgraph.Refusal) (tea.Model, tea.Cmd) {
 // answer is dropped (a cancellation says nothing). A failure of another read fails its level only
 // and cancels nothing. Cancelling changes no field of the model.
 func (m Model) failGeneration(r gitgraph.Refusal) (tea.Model, tea.Cmd) {
-	m.Cancel()
+	m.cancelReads()
 	return m.failRepository(r)
 }
 
@@ -433,6 +436,12 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 // handleEsc goes back one step: from the files of a commit to the commits, from a level to the
 // workspaces list. Cancelling the read of the files is part of closing them.
 func (m Model) handleEsc() (tea.Model, tea.Cmd) {
+	// one order: the open form or confirmation (none exists yet), else the write that runs, else the
+	// files of a commit, else back to the workspaces list
+	if m.op.running() {
+		cmd := m.cancelOperation()
+		return m, cmd
+	}
 	if m.files != nil {
 		m.closeFiles()
 		return m, nil
@@ -486,7 +495,7 @@ func (m Model) handleTerminalFocus(msg shared.TerminalFocusMsg) (tea.Model, tea.
 // handleRefresh reads the repository again, unless a read is under way: a second one would only
 // start the same processes twice.
 func (m Model) handleRefresh() (tea.Model, tea.Cmd) {
-	if m.reading() {
+	if m.reading() || m.op.running() {
 		return m, gitgraph.ReasonOperationRunning.Post(&m.footer)
 	}
 	return m, m.startRead()

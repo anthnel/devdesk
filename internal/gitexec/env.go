@@ -70,12 +70,15 @@ func environment(base []string, p Profile, cfg []kv, sshCmd string) []string {
 	return out
 }
 
-// allowedProtocols is GIT_ALLOW_PROTOCOL of a profile. A read never needs a remote, and a
-// partial clone makes git fetch the object a local command lacks, which GIT_NO_LAZY_FETCH
-// stops only from git 2.44: with no protocol allowed that fetch fails on every git, and the
-// read fails with git's own error instead of downloading. "none" is a name no transport has.
+// allowedProtocols is GIT_ALLOW_PROTOCOL of a profile. Only Network talks to a remote. Every
+// other profile allows no protocol at all, because a partial clone makes git fetch the object a
+// local command lacks, which GIT_NO_LAZY_FETCH stops only from git 2.44: with no protocol allowed
+// that fetch fails on every git, and the command fails with git's own error instead of
+// downloading. No form of Read, WriteLocal or Commit needs a transport: the whole suite runs
+// them under it, and TestAWriteOfAPartialCloneDownloadsNothingOnAnyGit shows the fetch it stops.
+// "none" is a name no transport has.
 func allowedProtocols(p Profile) string {
-	if p == Read {
+	if p != Network {
 		return "none"
 	}
 	return "file:git:http:https:ssh"

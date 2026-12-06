@@ -76,10 +76,10 @@ func TestTheFixedVariablesAreSet(t *testing.T) {
 			}
 		}
 		// ext:: and the other remote helpers are not transports of ours; and a read talks to no
-		// remote at all (below)
-		wantProtocols := "file:git:http:https:ssh"
-		if p == Read {
-			wantProtocols = "none"
+		// remote at all, nor does a write that stays in the repository
+		wantProtocols := "none"
+		if p == Network {
+			wantProtocols = "file:git:http:https:ssh"
 		}
 		if got, ok := envValue(env, "GIT_ALLOW_PROTOCOL"); !ok || got != wantProtocols {
 			t.Errorf("%s: GIT_ALLOW_PROTOCOL = %q (set %v), want %q", p, got, ok, wantProtocols)
