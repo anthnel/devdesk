@@ -179,7 +179,7 @@ func TestSetsHoldNoEmojiAndNoVariationSelector(t *testing.T) {
 	for _, g := range []Glyphs{Unicode, ASCII} {
 		for _, s := range []string{
 			g.Node, g.Vertical, g.Horizontal, g.DownLeft, g.DownRight, g.DownLeftRight, g.UpLeft, g.UpRight, g.UpLeftRight,
-			g.VerticalLeft, g.VerticalRight, g.Cross, g.Group, g.GroupNode,
+			g.VerticalLeft, g.VerticalRight, g.Cross, g.Group, g.GroupAfterNode,
 		} {
 			if s == "" {
 				t.Errorf("%s has an empty glyph", g.Name)
@@ -208,7 +208,7 @@ func TestTheASCIISetMeasuresTheSameWhateverTheTerminalSaysAndTheOtherDoesNot(t *
 	usual := &runewidth.Condition{EastAsianWidth: false}
 	all := func(g Glyphs) string {
 		return g.Node + g.Vertical + g.Horizontal + g.DownLeft + g.DownRight + g.DownLeftRight + g.UpLeft + g.UpRight +
-			g.UpLeftRight + g.VerticalLeft + g.VerticalRight + g.Cross + g.Group + g.GroupNode
+			g.UpLeftRight + g.VerticalLeft + g.VerticalRight + g.Cross + g.Group + g.GroupAfterNode
 	}
 	a := all(ASCII)
 	for _, r := range a {

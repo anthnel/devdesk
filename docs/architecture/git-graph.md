@@ -699,7 +699,7 @@ bounded; on 500 commits it costs 27 to 150 µs and the drawing 50 to 260 µs (be
 the layout returns is dropped, and the story that reads the next page keeps it and calls `Layout` with it, which gives the
 rows one call on both pages would give (`TestLayoutPagesEqualOneCall`). A page that answers `ErrStaleCursor` is that story's: it starts again from the empty state.
 
-**Measure, 500 commits, Intel Core Ultra 7 155H, `go test -bench -count=5`** (`SetItems` is `setCommits`: layout, rows, labels, the table's `SetItems`, its measure
+**Measure, 500 commits, a laptop-class x86-64 CPU, `go test -bench -count=5`** (`SetItems` is `setCommits`: layout, rows, labels, the table's `SetItems`, its measure
 and the column width; `View` is the table's frame at 100x30, 28 rows):
 
 | Synthetic history | `SetItems` | `View` | both |

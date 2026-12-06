@@ -38,7 +38,7 @@ const MinCells = CellsPerLane + markerCells
 // MaxCells is the widest graph: MaxLanes columns, the last without its stroke.
 const MaxCells = gitgraph.MaxLanes*CellsPerLane - 1
 
-// Glyphs is a set of glyphs. Every glyph is one rune and one cell; Group and GroupNode are two.
+// Glyphs is a set of glyphs. Every glyph is one rune and one cell; Group and GroupAfterNode are one cell in Unicode, two in ASCII, and a group slot is two cells either way.
 type Glyphs struct {
 	// Name says which set it is, for tests and logs.
 	Name string
@@ -51,9 +51,9 @@ type Glyphs struct {
 	DownLeft, DownRight, DownLeftRight string
 	UpLeft, UpRight, UpLeftRight       string
 	VerticalLeft, VerticalRight, Cross string
-	// Group stands for the columns a row does not draw. GroupNode is the same with the commit in
-	// front of it, for a commit that sits in one of those columns.
-	Group, GroupNode string
+	// Group stands for the columns a row does not draw. GroupAfterNode is what follows the commit
+	// in that slot when the commit sits in one of those columns.
+	Group, GroupAfterNode string
 	// ascii says the set is the ASCII one, whose glyphs follow another rule (see cell).
 	ascii bool
 }
@@ -64,7 +64,7 @@ var Unicode = Glyphs{
 	DownLeft: "╮", DownRight: "╭", DownLeftRight: "┬",
 	UpLeft: "╯", UpRight: "╰", UpLeftRight: "┴",
 	VerticalLeft: "┤", VerticalRight: "├", Cross: "┼",
-	Group: "…", GroupNode: "●…",
+	Group: "…", GroupAfterNode: "…",
 }
 
 // ASCII is the set of `* | / \ - +`, which every terminal draws on one cell.
@@ -73,7 +73,7 @@ var ASCII = Glyphs{
 	DownLeft: `\`, DownRight: "/", DownLeftRight: `\`,
 	UpLeft: `\`, UpRight: "/", UpLeftRight: `\`,
 	VerticalLeft: "+", VerticalRight: "+", Cross: "+",
-	Group: "..", GroupNode: "*.",
+	Group: "..", GroupAfterNode: ".",
 	ascii: true,
 }
 
@@ -137,7 +137,7 @@ func Draw(row gitgraph.Row, g Glyphs, maxCells int) Drawing {
 				lane = row.Cells[row.Column].Lane
 			}
 			d.add(g.Node, lane)
-			d.add(strings.TrimPrefix(g.GroupNode, g.Node), 0)
+			d.add(g.GroupAfterNode, 0)
 		default:
 			d.add(g.Group, 0)
 		}

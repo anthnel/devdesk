@@ -168,7 +168,7 @@ func DefaultTheme() *Theme {
 		TokenCacheWrite: "#f9e2af",
 		TokenCacheRead:  "#cdd0db",
 		// Lanes of the commit graph: eight hues, each at least 3.4:1 on the
-		// background and on the selected row, and 29 apart in CIE76 (lanes_test.go).
+		// background and on the selected row, and 27 or more apart in CIE76 (lanes_test.go).
 		Lane1: "#5c93e0",
 		Lane2: "#5ce088",
 		Lane3: "#e0935c",
