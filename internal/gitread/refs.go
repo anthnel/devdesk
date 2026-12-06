@@ -115,19 +115,105 @@ func (k RefKind) namespace() string {
 	return "refs/tags/"
 }
 
-// ReadRefs reads the local branches, the remote branches and the tags, each kind with its own
-// `for-each-ref` over its own namespace (never `--all`: the references of other tools, such
-// as refs/pull/ or refs/stash, are not read), the three started together. Each kind keeps at most MaxPerKind references,
-// sorted by name; when a kind has more, one more command counts them, so the view can say
-// "and n more" even for a repository with a hundred thousand branches.
+// ReadRefs reads the local branches, the remote branches and the tags with ONE `for-each-ref` over
+// the three namespaces (never `--all`: the references of other tools, such as refs/pull/ or
+// refs/stash, are not read), the kind of each reference read from the namespace its name starts
+// with. Each kind keeps at most MaxPerKind references, sorted by name.
+//
+// The one command is not enough when a kind has more than it keeps, when the references are more
+// than the command was asked for, or when its output was cut by the cap: then each kind is read with
+// a `for-each-ref` of its own, started together, and a kind with more than MaxPerKind has one more
+// command that counts them, so the view can say "and n more" even for a repository with a hundred
+// thousand branches. A repository that is under the caps, which is nearly every repository, costs
+// one command and not three.
 func ReadRefs(ctx context.Context, repo string, req RefsRequest) (RefList, error) {
 	v, err := doRefs(ctx, repo, req)
 	return v, fail("references", err)
 }
 
+// refKinds is the order the kinds are listed in, which is the order their namespaces sort in:
+// `--sort=refname` over the three at once puts the branches first, then the remote branches, then
+// the tags, and each kind in the order its own command would give.
+var refKinds = []RefKind{RefBranch, RefRemote, RefTag}
+
 func doRefs(ctx context.Context, repo string, req RefsRequest) (RefList, error) {
 	keep := capOr(req.MaxPerKind, MaxRefs)
-	kinds := []RefKind{RefBranch, RefRemote, RefTag}
+	if l, whole, err := readAllKinds(ctx, repo, keep); err != nil {
+		return RefList{}, err
+	} else if whole {
+		return l, nil
+	}
+	return readEachKind(ctx, repo, keep)
+}
+
+// readAllKinds reads the three namespaces with one command. whole is false when what it read is not
+// the whole answer (the output was cut, a kind holds more than keep, or the command stopped at its
+// count), and the caller reads each kind on its own.
+func readAllKinds(ctx context.Context, repo string, keep int) (l RefList, whole bool, err error) {
+	// one more than every kind may keep: reaching it means there may be references the command
+	// did not list
+	count := len(refKinds)*keep + 1
+	opts := []string{refsFormat, "--sort=refname", "--count=" + strconv.Itoa(count)}
+	revs := make([]string, len(refKinds))
+	for i, k := range refKinds {
+		revs[i] = k.namespace()
+	}
+	res, err := run(ctx, gitexec.Spec{Repo: repo, Profile: gitexec.Read, Sub: "for-each-ref", Opts: opts, Revs: revs, MaxOut: maxRefsOutput})
+	if errors.Is(err, gitexec.ErrOutputTooLarge) {
+		return RefList{}, false, nil
+	}
+	if err != nil {
+		return RefList{}, false, err
+	}
+	records, err := splitRefs(res.Stdout, false)
+	if err != nil {
+		return RefList{}, false, err
+	}
+	if len(records) >= count {
+		return RefList{}, false, nil
+	}
+	l.TotalExact = true
+	for _, f := range records {
+		kind, ok := kindOf(f[0])
+		if !ok {
+			l.Skipped++
+			continue
+		}
+		r, ok := refOf(kind, f)
+		if !ok {
+			l.Skipped++
+			continue
+		}
+		switch kind {
+		case RefBranch:
+			l.Branches = append(l.Branches, r)
+		case RefRemote:
+			l.Remotes = append(l.Remotes, r)
+		default:
+			l.Tags = append(l.Tags, r)
+		}
+	}
+	if len(l.Branches) > keep || len(l.Remotes) > keep || len(l.Tags) > keep {
+		return RefList{}, false, nil
+	}
+	l.TotalBranches, l.TotalRemotes, l.TotalTags = len(l.Branches), len(l.Remotes), len(l.Tags)
+	return l, true, nil
+}
+
+// kindOf is the kind of a reference by the namespace its name starts with.
+func kindOf(name string) (RefKind, bool) {
+	name = strings.TrimPrefix(name, "\n")
+	for _, k := range refKinds {
+		if strings.HasPrefix(name, k.namespace()) {
+			return k, true
+		}
+	}
+	return 0, false
+}
+
+// readEachKind reads each kind with a `for-each-ref` over its own namespace, the three started
+// together.
+func readEachKind(ctx context.Context, repo string, keep int) (RefList, error) {
 	type kindRead struct {
 		refs    []Ref
 		total   int
@@ -135,9 +221,9 @@ func doRefs(ctx context.Context, repo string, req RefsRequest) (RefList, error) 
 		skipped int
 		err     error
 	}
-	reads := make([]kindRead, len(kinds))
-	fns := make([]func(), len(kinds))
-	for i, kind := range kinds {
+	reads := make([]kindRead, len(refKinds))
+	fns := make([]func(), len(refKinds))
+	for i, kind := range refKinds {
 		fns[i] = func() {
 			r := &reads[i]
 			r.refs, r.total, r.exact, r.skipped, r.err = readKind(ctx, repo, kind, keep)
@@ -147,7 +233,7 @@ func doRefs(ctx context.Context, repo string, req RefsRequest) (RefList, error) 
 
 	var l RefList
 	l.TotalExact = true
-	for i, kind := range kinds {
+	for i, kind := range refKinds {
 		r := reads[i]
 		if r.err != nil {
 			return RefList{}, r.err
@@ -206,22 +292,35 @@ func countRefs(ctx context.Context, repo string, kind RefKind) (n int, exact boo
 	return strings.Count(res.Stdout, "\n"), !cut, nil
 }
 
-// parseRefs reads the output of for-each-ref with refsFormat for the references of one kind. It
-// keeps the first `keep` and counts them all in total. A record whose name is not in the
-// namespace of the kind, has no name or has no valid object is skipped and counted. truncated
-// says the output was cut by a cap, so that a record that is not whole is dropped; on an
+// splitRefs cuts the output of for-each-ref with refsFormat into its records of refFields fields.
+// truncated says the output was cut by a cap, so that a record that is not whole is dropped; on an
 // output that was not cut, one that is not whole is ErrUnexpectedOutput.
-func parseRefs(out string, kind RefKind, keep int, truncated bool) (refs []Ref, total, skipped int, err error) {
+func splitRefs(out string, truncated bool) ([][]string, error) {
 	tokens := strings.Split(out, "\x00")
 	if rest := tokens[len(tokens)-1]; rest != "" && rest != "\n" && !truncated {
-		return nil, 0, 0, ErrUnexpectedOutput
+		return nil, ErrUnexpectedOutput
 	}
 	tokens = tokens[:len(tokens)-1]
 	if len(tokens)%refFields != 0 && !truncated {
-		return nil, 0, 0, ErrUnexpectedOutput
+		return nil, ErrUnexpectedOutput
 	}
+	var records [][]string
 	for i := 0; i+refFields <= len(tokens); i += refFields {
-		f := tokens[i : i+refFields]
+		records = append(records, tokens[i:i+refFields])
+	}
+	return records, nil
+}
+
+// parseRefs reads the output of for-each-ref with refsFormat for the references of one kind. It
+// keeps the first `keep` and counts them all in total. A record whose name is not in the
+// namespace of the kind, has no name or has no valid object is skipped and counted (see
+// splitRefs for what a cut output does).
+func parseRefs(out string, kind RefKind, keep int, truncated bool) (refs []Ref, total, skipped int, err error) {
+	records, err := splitRefs(out, truncated)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	for _, f := range records {
 		r, ok := refOf(kind, f)
 		if !ok {
 			skipped++

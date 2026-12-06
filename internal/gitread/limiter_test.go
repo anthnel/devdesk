@@ -139,6 +139,14 @@ func TestOnlyTheReadsThatGateTheOpeningAreServedFirst(t *testing.T) {
 		return gitexec.Result{}, context.Canceled
 	}
 	t.Cleanup(func() { run = old })
+	oldInspect := inspect
+	inspect = func(ctx context.Context, _ string) (gitexec.Inspection, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		seen = append(seen, priorityOf(ctx))
+		return gitexec.Inspection{}, context.Canceled
+	}
+	t.Cleanup(func() { inspect = oldInspect })
 
 	repo := "/does/not/matter"
 	reads := map[string]struct {

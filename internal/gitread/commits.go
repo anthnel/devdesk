@@ -21,7 +21,7 @@ type CommitsRequest struct {
 }
 
 // ReadCommits reads one page of the history of every local branch, remote branch and tag,
-// and of HEAD: `log --topo-order -z --branches --remotes --tags HEAD`, never `--all`, which
+// and of HEAD: `log --topo-order -z --branches --remotes --tags --ignore-missing HEAD`, never `--all`, which
 // would add the references of other tools (refs/pull/, refs/notes/, refs/stash). The order is
 // topological, children before parents, which is what gitgraph.Layout needs, and it is the
 // same on every call for the same references.
@@ -53,18 +53,14 @@ func doCommits(ctx context.Context, repo string, req CommitsRequest) (CommitPage
 	if verify {
 		skip, take = skip-1, take+1 // and the commit before it: is it the one the cursor names?
 	}
-	opts := []string{"--topo-order", "-z", logFormat, "--branches", "--remotes", "--tags", "--max-count=" + strconv.Itoa(take)}
+	// HEAD that does not resolve (an unborn branch) is no revision: git refuses it, unless it is told
+	// to leave out what does not resolve, which it does in the same command (no `rev-parse` asks
+	// first). Only HEAD is a revision here, and it is written by the code.
+	opts := []string{"--topo-order", "-z", logFormat, "--branches", "--remotes", "--tags", "--ignore-missing", "--max-count=" + strconv.Itoa(take)}
 	if skip > 0 {
 		opts = append(opts, "--skip="+strconv.Itoa(skip))
 	}
-	var revs []string
-	// HEAD that does not resolve (an unborn branch) is no revision: git refuses it
-	if _, ok, err := resolveHead(ctx, repo); err != nil {
-		return CommitPage{}, err
-	} else if ok {
-		revs = []string{"HEAD"}
-	}
-	res, err := run(ctx, gitexec.Spec{Repo: repo, Profile: gitexec.Read, Sub: "log", Opts: opts, Revs: revs, MaxOut: maxLogOutput})
+	res, err := run(ctx, gitexec.Spec{Repo: repo, Profile: gitexec.Read, Sub: "log", Opts: opts, Revs: []string{"HEAD"}, MaxOut: maxLogOutput})
 	cut := errors.Is(err, gitexec.ErrOutputTooLarge)
 	if err != nil && !cut {
 		return CommitPage{}, err
