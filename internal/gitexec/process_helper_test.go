@@ -31,6 +31,7 @@ const (
 	modeLeavesPipe      = "leaves-pipe"       // starts a grandchild that keeps the output open, then exits 0
 	modeOpenTerminal    = "open-terminal"     // tries to open the controlling terminal and says what happened
 	modePrint           = "print"             // writes helperOutEnv and exits 0: what `git --version` would say
+	modePrintExit       = "print-exit"        // the same, and exits at once: nothing of the test binary's own is after it
 	modePrintGated      = "print-gated"       // as modePrint, once the file helperGateEnv exists
 	modeSleepIgnoreTerm = "sleep-ignore-term" // the grandchild of modeIgnoreTerm
 	// the two supervisors of the terminal test: the test binary, started with a controlling
@@ -82,6 +83,9 @@ func TestGitexecHelper(t *testing.T) {
 		openTerminal()
 	case modePrint:
 		_, _ = os.Stdout.WriteString(os.Getenv(helperOutEnv))
+	case modePrintExit:
+		_, _ = os.Stdout.WriteString(os.Getenv(helperOutEnv))
+		os.Exit(0)
 	case modePrintGated:
 		waitForGate(os.Getenv(helperGateEnv))
 		_, _ = os.Stdout.WriteString(os.Getenv(helperOutEnv))

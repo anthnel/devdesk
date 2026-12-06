@@ -133,7 +133,11 @@ var rules = map[Profile]map[string]subRule{
 			"--topo-order", "--date-order", "--author-date-order", "--branches", "--remotes", "--tags",
 			"--parents", "--decorate", "--no-decorate", "--first-parent", "--date", "--abbrev-commit",
 			"--no-merges", "--merges", "--follow", "--reverse", "--left-right", "--since", "--until",
-			"--author", "--grep", "--full-history", "--no-notes")),
+			"--author", "--grep", "--full-history", "--no-notes",
+			// a revision that does not resolve is left out instead of ending the command: the
+			// history of a repository whose HEAD names no commit yet is the history of its other
+			// references, which spares the read of the commit list a `rev-parse` to ask first
+			"--ignore-missing")),
 		"show": rule(with(diffOpts, "--format", "--pretty", "--abbrev-commit", "--no-notes", "--first-parent", "-m")),
 		"diff": rule(with(diffOpts, "--cached", "--staged", "--exit-code", "--quiet")),
 		"for-each-ref": rule(o("--format", "--sort", "--count=", "--merged", "--no-merged", "--contains",

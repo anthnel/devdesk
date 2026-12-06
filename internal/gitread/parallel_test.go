@@ -72,7 +72,10 @@ func TestTheCommandsOfOneReadStartTogether(t *testing.T) {
 	}{
 		{"state", 2, func(ctx context.Context) error { _, err := ReadState(ctx, r.Root); return err }},
 		{"head", 2, func(ctx context.Context) error { _, err := ReadHead(ctx, r.Root); return err }},
-		{"refs", 3, func(ctx context.Context) error { _, err := ReadRefs(ctx, r.Root, RefsRequest{}); return err }},
+		// one command for the three namespaces
+		{"refs", 1, func(ctx context.Context) error { _, err := ReadRefs(ctx, r.Root, RefsRequest{}); return err }},
+		// and the three kinds of a repository that is over the caps, one command each
+		{"refs, kind by kind", 3, func(ctx context.Context) error { _, err := readEachKind(ctx, r.Root, MaxRefs); return err }},
 	}
 	for _, tc := range reads {
 		t.Run(tc.name, func(t *testing.T) {
@@ -109,8 +112,9 @@ func TestNoMoreThanMaxInFlightRunAtOnce(t *testing.T) {
 	}
 	wg.Wait()
 
-	if got := tr.starts(); got != 4*(3+2+2) {
-		t.Fatalf("%d commands ran, want %d", got, 4*(3+2+2))
+	// the state is two commands, the head two, the references one
+	if got := tr.starts(); got != 4*(1+2+2) {
+		t.Fatalf("%d commands ran, want %d", got, 4*(1+2+2))
 	}
 	if got := tr.maxLive(); got != MaxInFlight {
 		t.Errorf("%d commands ran at once at most, want exactly MaxInFlight = %d", got, MaxInFlight)
@@ -118,8 +122,8 @@ func TestNoMoreThanMaxInFlightRunAtOnce(t *testing.T) {
 	if MaxInFlight != 4 {
 		t.Errorf("MaxInFlight is %d: the opening of a repository is bounded to 4 processes", MaxInFlight)
 	}
-	// 28 commands through 4 slots take at least 7 turns one after another
-	if got := Depth(tr.all()); got < 7 {
+	// 20 commands through 4 slots take at least 5 turns one after another
+	if got := Depth(tr.all()); got < 5 {
 		t.Errorf("depth %d: commands ran past the bound", got)
 	}
 }
@@ -129,7 +133,7 @@ func TestACommandStartsAsSoonAsASlotIsFree(t *testing.T) {
 	r := gitrepo.New(t)
 	defer SwapForTest(Seams{Latency: 30 * time.Millisecond, Limit: 1})()
 	tr := observed(t)
-	if _, err := ReadRefs(t.Context(), r.Root, RefsRequest{}); err != nil {
+	if _, err := readEachKind(t.Context(), r.Root, MaxRefs); err != nil {
 		t.Fatal(err)
 	}
 	if got := tr.maxLive(); got != 1 {
@@ -148,7 +152,7 @@ func TestACancelledReadKeepsNoSlotAndNoGoroutine(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 
 	done := make(chan error, 1)
-	go func() { _, err := ReadRefs(ctx, r.Root, RefsRequest{}); done <- err }()
+	go func() { _, err := readEachKind(ctx, r.Root, MaxRefs); done <- err }()
 	// one command holds the slot, two wait for it
 	deadline := time.Now().Add(10 * time.Second)
 	for slots.inUse() == 0 && time.Now().Before(deadline) {
