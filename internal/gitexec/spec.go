@@ -104,6 +104,11 @@ type Result struct {
 	// is an http(s) one: it is of another origin than the token was chosen for, or the
 	// configuration of the repository rewrites its URL or shapes the connection.
 	TokenWithheld bool
+	// WindowsHelper is true when a Network command ran with a credential helper of the user's own
+	// (system or global configuration) that is a Windows executable, which opens a window of its
+	// own where git's terminal prompt is off. A heuristic on the helper's value (".exe"), never a
+	// path or a name: it lets a message say a window may have opened.
+	WindowsHelper bool
 	// Processes is the number of git processes the Run started for the repository: the check
 	// that the folder is its top, the reading of its configuration (a Read form that cannot
 	// start a filter driver does not read it, noFilterForms), the question about a remote's URL

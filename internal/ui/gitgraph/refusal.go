@@ -11,12 +11,15 @@ package gitgraph
 import (
 	"fmt"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/anthnel/devdesk/internal/gitaudit"
+	"github.com/anthnel/devdesk/internal/gitnet"
 	"github.com/anthnel/devdesk/internal/gitversion"
 	"github.com/anthnel/devdesk/internal/logredact"
 	"github.com/anthnel/devdesk/internal/ui/components"
@@ -44,7 +47,14 @@ const (
 	CodeNoCommit              Code = "no-commit"
 	CodeBareRepository        Code = "bare-repository"
 	CodeBranchElsewhere       Code = "branch-elsewhere"
-	CodeRemoteFailed          Code = "remote-failed"
+	// The failures of a network operation (GG-21): a remote that did not answer, an ssh server that
+	// took no key, a credential only a terminal could give, a time limit, and the rest.
+	CodeCannotReach           Code = "cannot-reach"
+	CodeSSHKey                Code = "ssh-passphrase"
+	CodeAuthInteraction       Code = "auth-interaction"
+	CodeAuthInteractionWindow Code = "auth-interaction-window"
+	CodeNetworkTimeout        Code = "network-timeout"
+	CodeAuthOrNetwork         Code = "auth-or-network"
 	CodeOperationRunning      Code = "operation-running"
 	// CodeRepositoryChanged is a write refused because the repository is not what the view
 	// displayed when the key was pressed (GG-10).
@@ -90,6 +100,13 @@ type Entry struct {
 	Format string
 	// samples are the subjects Sample puts in a sentence that has verbs.
 	samples []string
+	// closed, when set, says whether the subjects a text was found to hold are the ones the
+	// sentence allows: a sentence whose subjects are drawn from a closed list (an operation, a
+	// reason) is no refusal of the registry with any other word in them.
+	closed func(subjects []string) bool
+	// parse, when set, finds the subjects of a text instead of the generic reading: a sentence
+	// whose first subject is free text and whose last is a closed phrase is cut from the end.
+	parse func(text string) ([]string, bool)
 }
 
 // Fixed reports whether the sentence is the same every time.
@@ -131,12 +148,16 @@ func (r Refusal) Checked() (Refusal, bool) {
 	if e.Fixed() {
 		return e.refusal(), true
 	}
-	subjects, ok := subjectsOf(e.Format, r.Text)
-	if !ok {
+	find := func(text string) ([]string, bool) { return subjectsOf(e.Format, text) }
+	if e.parse != nil {
+		find = e.parse
+	}
+	subjects, ok := find(r.Text)
+	if !ok || (e.closed != nil && !e.closed(subjects)) {
 		return Refusal{}, false
 	}
 	clean := subject
-	if r.Code == CodeAuditRefused || r.Code == CodeAuditUnread {
+	if r.Code == CodeAuditRefused || r.Code == CodeAuditUnread || r.Code == CodeAuthOrNetwork {
 		clean = sentence
 	}
 	for i := range subjects {
@@ -216,8 +237,24 @@ var registry = []Entry{
 		Format: "This is a bare repository"},
 	{Code: CodeBranchElsewhere, Level: components.LevelWarning, Scope: ScopeRepository,
 		Format: "Branch '%s' is checked out in another worktree", samples: []string{"feature/x"}},
-	{Code: CodeRemoteFailed, Level: components.LevelError, Scope: ScopeRepository,
-		Format: "Could not reach %s — check logs", samples: []string{"https://example.com/team/app.git"}},
+	{Code: CodeCannotReach, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "Cannot reach %s: %s", samples: []string{"origin", "connection refused"},
+		closed: func(s []string) bool { return slices.Contains(gitnet.Reasons(), s[1]) },
+		parse:  parseCannotReach},
+	{Code: CodeSSHKey, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "SSH key not accepted — it may need a passphrase: load it into an agent"},
+	{Code: CodeAuthInteraction, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "Authentication needs interaction: run git %s in a terminal once", samples: []string{"fetch"},
+		closed: func(s []string) bool { return gitnet.Operation(s[0]).Valid() }},
+	{Code: CodeAuthInteractionWindow, Level: components.LevelError, Scope: ScopeRepository,
+		Format:  "Authentication needs interaction: run git %s in a terminal once — a Windows helper may have opened a window",
+		samples: []string{"fetch"},
+		closed:  func(s []string) bool { return gitnet.Operation(s[0]).Valid() }},
+	{Code: CodeNetworkTimeout, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "%s timed out after %s s", samples: []string{"Fetch", "300"},
+		closed: func(s []string) bool { return gitnet.Operation(strings.ToLower(s[0])).Valid() && isSeconds(s[1]) }},
+	{Code: CodeAuthOrNetwork, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "Authentication or network failure: %s", samples: []string{"Host key verification failed"}},
 
 	{Code: CodeOperationRunning, Level: components.LevelWarning, Scope: ScopeOperation,
 		Format: "An operation is already running on this repository"},
@@ -350,8 +387,60 @@ func AuditUnread() Refusal {
 // out.
 func BranchElsewhere(branch string) Refusal { return build(CodeBranchElsewhere, subject(branch)) }
 
-// RemoteFailed is the failure to reach a remote. The remote is named without its credentials.
-func RemoteFailed(remote string) Refusal { return build(CodeRemoteFailed, subject(remote)) }
+// theRemote names the remote of a sentence when the caller has none to name.
+const theRemote = "the remote"
+
+// CannotReach is a remote that did not answer: "Cannot reach origin: connection refused". The
+// remote is named without its credentials; the reason is one of gitnet's closed list.
+func CannotReach(remote string, why gitnet.Reason) Refusal {
+	if remote == "" {
+		remote = theRemote
+	}
+	return build(CodeCannotReach, subject(remote), why.Text())
+}
+
+// parseCannotReach finds the remote and the reason in "Cannot reach <remote>: <reason>": the
+// reason is the closed phrase at the end, so a remote that holds ": " is still read whole.
+func parseCannotReach(text string) ([]string, bool) {
+	rest, ok := strings.CutPrefix(text, "Cannot reach ")
+	if !ok {
+		return nil, false
+	}
+	for _, why := range gitnet.Reasons() {
+		if remote, ok := strings.CutSuffix(rest, ": "+why); ok && remote != "" {
+			return []string{remote, why}, true
+		}
+	}
+	return nil, false
+}
+
+// isSeconds reports whether s is a count of seconds as the timeout sentence writes it.
+func isSeconds(s string) bool {
+	n, err := strconv.Atoi(s)
+	return err == nil && n > 0 && strconv.Itoa(n) == s
+}
+
+// NetworkFailure is the sentence of a network operation that failed, from what gitnet recognized:
+// one reason per class, none a fragment of git's words but the fallback's first line (made
+// drawable and masked). remote names the remote the operation addressed, seconds is the limit it
+// ran out of, and windowHelper says the user's own credential helper is a Windows program called
+// from WSL, which may have opened a window git could not report.
+func NetworkFailure(f gitnet.Failure, op gitnet.Operation, remote string, seconds int, windowHelper bool) Refusal {
+	switch f.Class {
+	case gitnet.ClassCannotReach:
+		return CannotReach(remote, f.Reason)
+	case gitnet.ClassSSHKey:
+		return fixed(CodeSSHKey)
+	case gitnet.ClassInteraction:
+		if windowHelper {
+			return build(CodeAuthInteractionWindow, string(op))
+		}
+		return build(CodeAuthInteraction, string(op))
+	case gitnet.ClassTimeout:
+		return build(CodeNetworkTimeout, op.Word(), strconv.Itoa(max(seconds, 1)))
+	}
+	return build(CodeAuthOrNetwork, sentence(f.Line))
+}
 
 // aLockFile stands for a lock whose place is not known: git said it met one and the path it printed
 // does not lie under the git directory.

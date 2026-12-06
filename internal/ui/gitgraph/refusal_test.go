@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/anthnel/devdesk/internal/gitaudit"
+	"github.com/anthnel/devdesk/internal/gitnet"
 	"github.com/anthnel/devdesk/internal/gitversion"
 	"github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/keymap"
@@ -37,7 +38,12 @@ var expectedLevel = map[Code]components.Level{
 	CodeNoCommit:              components.LevelWarning,
 	CodeBareRepository:        components.LevelWarning,
 	CodeBranchElsewhere:       components.LevelWarning,
-	CodeRemoteFailed:          components.LevelError,
+	CodeCannotReach:           components.LevelError,
+	CodeSSHKey:                components.LevelError,
+	CodeAuthInteraction:       components.LevelError,
+	CodeAuthInteractionWindow: components.LevelError,
+	CodeNetworkTimeout:        components.LevelError,
+	CodeAuthOrNetwork:         components.LevelError,
 	CodeCommitsNotDeleted:     components.LevelWarning,
 	CodeOnlyChangesStages:     components.LevelWarning,
 	CodeChangesNotDropped:     components.LevelWarning,
@@ -186,7 +192,7 @@ func TestTheAuditRefusalCarriesTheMessageOfTheFinding(t *testing.T) {
 
 // Criterion 4: a cause names the resource, and a secret is never shown.
 func TestAResourceIsNamedAndASecretIsMasked(t *testing.T) {
-	r := RemoteFailed("https://user:s3cr3t@example.com/team/app.git?token=abc#frag")
+	r := CannotReach("https://user:s3cr3t@example.com/team/app.git?token=abc#frag", gitnet.ReasonRefused)
 	for _, leak := range []string{"s3cr3t", "user:", "token=abc", "frag"} {
 		if strings.Contains(r.Text, leak) {
 			t.Errorf("the refusal leaks %q: %q", leak, r.Text)
@@ -207,7 +213,7 @@ func TestAResourceIsNamedAndASecretIsMasked(t *testing.T) {
 
 func TestAResourceIsDrawableAndBounded(t *testing.T) {
 	hostile := "evil\x1b[31m\x1b]0;title\x07 \u202e\nname" + strings.Repeat("x", 500)
-	for _, r := range []Refusal{BranchElsewhere(hostile), RemoteFailed(hostile), AuditRefused(gitaudit.Finding{Key: hostile, Class: gitaudit.Unknown, Count: 1})} {
+	for _, r := range []Refusal{BranchElsewhere(hostile), CannotReach(hostile, gitnet.ReasonRefused), AuditRefused(gitaudit.Finding{Key: hostile, Class: gitaudit.Unknown, Count: 1})} {
 		for _, c := range r.Text {
 			if c < 0x20 || c == 0x7f || c == 0x202e {
 				t.Errorf("%s: control or bidi character %U in %q", r.Code, c, r.Text)
@@ -480,7 +486,7 @@ func TestACredentialIsMaskedWhateverHidesIt(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			for _, r := range []Refusal{RemoteFailed(tc.remote), BranchElsewhere(tc.remote)} {
+			for _, r := range []Refusal{CannotReach(tc.remote, gitnet.ReasonResolve), BranchElsewhere(tc.remote)} {
 				for _, leak := range tc.leaks {
 					if strings.Contains(r.Text, leak) {
 						t.Errorf("%s leaks %q: %q", r.Code, leak, r.Text)
@@ -569,5 +575,97 @@ func TestCheckedKeepsOnlyWhatTheRegistryHolds(t *testing.T) {
 	}
 	if r, ok := GitTooOld(gitversion.Version{Major: 2, Minor: 30, Patch: 2}).Checked(); !ok || r.Text != GitTooOld(gitversion.Version{Major: 2, Minor: 30, Patch: 2}).Text {
 		t.Errorf("a sentence with two subjects was not rebuilt: %q, %v", r.Text, ok)
+	}
+}
+
+// The sentences of a failed network operation (GG-21): the ones the story fixes, character for
+// character, with the one it could not (the ssh key: ssh says the same for a key that needs a
+// passphrase and one the server does not know, so the sentence says "may").
+func TestTheSentencesOfANetworkFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		got  Refusal
+		want string
+	}{
+		{"unreachable", NetworkFailure(gitnet.Failure{Class: gitnet.ClassCannotReach, Reason: gitnet.ReasonRefused}, gitnet.Fetch, "origin", 300, false), "Cannot reach origin: connection refused"},
+		{"unreachable, no remote", NetworkFailure(gitnet.Failure{Class: gitnet.ClassCannotReach, Reason: gitnet.ReasonResolve}, gitnet.Push, "", 300, false), "Cannot reach the remote: could not resolve host"},
+		{"ssh key", NetworkFailure(gitnet.Failure{Class: gitnet.ClassSSHKey}, gitnet.Fetch, "origin", 300, false), "SSH key not accepted — it may need a passphrase: load it into an agent"},
+		{"interaction, fetch", NetworkFailure(gitnet.Failure{Class: gitnet.ClassInteraction}, gitnet.Fetch, "origin", 300, false), "Authentication needs interaction: run git fetch in a terminal once"},
+		{"interaction, push", NetworkFailure(gitnet.Failure{Class: gitnet.ClassInteraction}, gitnet.Push, "origin", 300, false), "Authentication needs interaction: run git push in a terminal once"},
+		{"interaction, a Windows helper", NetworkFailure(gitnet.Failure{Class: gitnet.ClassInteraction}, gitnet.Push, "origin", 300, true), "Authentication needs interaction: run git push in a terminal once — a Windows helper may have opened a window"},
+		{"timeout", NetworkFailure(gitnet.Failure{Class: gitnet.ClassTimeout}, gitnet.Fetch, "origin", 300, false), "Fetch timed out after 300 s"},
+		{"timeout, push", NetworkFailure(gitnet.Failure{Class: gitnet.ClassTimeout}, gitnet.Push, "origin", 60, false), "Push timed out after 60 s"},
+		{"timeout under a second", NetworkFailure(gitnet.Failure{Class: gitnet.ClassTimeout}, gitnet.Push, "origin", 0, false), "Push timed out after 1 s"},
+		{"fallback", NetworkFailure(gitnet.Failure{Class: gitnet.ClassOther, Line: "Host key verification failed"}, gitnet.Fetch, "origin", 300, false), "Authentication or network failure: Host key verification failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.got.Text != tc.want {
+				t.Errorf("text = %q, want %q", tc.got.Text, tc.want)
+			}
+			if tc.got.Level != components.LevelError {
+				t.Errorf("level = %v: a failed operation is an Error", tc.got.Level)
+			}
+			if c, ok := tc.got.Checked(); !ok || c != tc.got {
+				t.Errorf("the refusal does not survive Checked: %+v, %v", c, ok)
+			}
+		})
+	}
+}
+
+// The five sentences are the ones a fetch and a push can end in; no other action meets them.
+func TestOnlyANetworkActionMeetsANetworkFailure(t *testing.T) {
+	for _, a := range DeclaredActions() {
+		codes, _ := ActionRefusals(a)
+		network := a == keymap.ActFetch || a == keymap.ActPublish
+		for _, c := range networkRefusals {
+			if has := slices.Contains(codes, c); has != network {
+				t.Errorf("%s lists %q: %v, want %v", a, c, has, network)
+			}
+		}
+	}
+}
+
+// A remote name is drawable and masked, and a remote that holds ": " is read whole, since the reason
+// is the closed phrase at the end of the sentence.
+func TestARemoteIsNamedWhateverItHolds(t *testing.T) {
+	for _, remote := range []string{"origin", "a: b", "https://user:s3cret@host.example/x.git", "evil\x1b[31m\u202e"} {
+		r := CannotReach(remote, gitnet.ReasonRefused)
+		got, ok := r.Checked()
+		if !ok || got != r {
+			t.Errorf("%q: Checked = %+v, %v", remote, got, ok)
+		}
+		if strings.Contains(r.Text, "s3cret") || strings.ContainsAny(r.Text, "\x1b\u202e") {
+			t.Errorf("%q: %q", remote, r.Text)
+		}
+	}
+}
+
+// What crosses a goroutine is kept only when it is the registry's sentence with the words of a
+// closed list: a reason, an operation, a count of seconds.
+func TestCheckedRefusesAWordOutsideTheClosedLists(t *testing.T) {
+	for name, forged := range map[string]Refusal{
+		"a reason of its own":    {Code: CodeCannotReach, Level: components.LevelError, Text: "Cannot reach origin: run rm -rf"},
+		"no reason":              {Code: CodeCannotReach, Level: components.LevelError, Text: "Cannot reach origin"},
+		"an operation":           {Code: CodeAuthInteraction, Level: components.LevelError, Text: "Authentication needs interaction: run git rm -rf in a terminal once"},
+		"another operation":      {Code: CodeAuthInteractionWindow, Level: components.LevelError, Text: "Authentication needs interaction: run git clone in a terminal once — a Windows helper may have opened a window"},
+		"a timeout of words":     {Code: CodeNetworkTimeout, Level: components.LevelError, Text: "Fetch timed out after soon s"},
+		"a timeout of zero":      {Code: CodeNetworkTimeout, Level: components.LevelError, Text: "Fetch timed out after 0 s"},
+		"a signed timeout":       {Code: CodeNetworkTimeout, Level: components.LevelError, Text: "Fetch timed out after +5 s"},
+		"another operation word": {Code: CodeNetworkTimeout, Level: components.LevelError, Text: "Rm timed out after 5 s"},
+	} {
+		if got, ok := forged.Checked(); ok {
+			t.Errorf("%s was accepted: %q", name, got.Text)
+		}
+	}
+}
+
+// The fallback is the one sentence that holds free text, and it is drawable and masked.
+func TestTheFallbackSentenceIsDrawableAndMasked(t *testing.T) {
+	r := NetworkFailure(gitnet.Failure{Class: gitnet.ClassOther, Line: "bad \x1b[31m https://user:s3cret@host/x \u202e"}, gitnet.Push, "origin", 300, false)
+	if strings.Contains(r.Text, "s3cret") || strings.ContainsAny(r.Text, "\x1b\u202e") {
+		t.Errorf("%q", r.Text)
+	}
+	if c, ok := r.Checked(); !ok || c.Text != r.Text {
+		t.Errorf("Checked = %+v, %v", c, ok)
 	}
 }
