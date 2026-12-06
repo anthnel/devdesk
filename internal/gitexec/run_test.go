@@ -410,6 +410,8 @@ func TestMaskStderr(t *testing.T) {
 	}{
 		{"a URL of the text", "fatal: unable to access 'https://user:pw0rd@host.example/r.git/': timeout", nil,
 			[]string{"user", "pw0rd"}, []string{"host.example", "timeout"}},
+		{"an escape sequence in the user information", "fatal: unable to access 'https://us\x1b[31mer:pw0rd\x1b]8;;http://e\a@host.example/r.git/': timeout", nil,
+			[]string{"user", "pw0rd", "us\x1b"}, []string{"host.example", "timeout"}},
 		{"a secret in the shape of a host", "fatal: unable to look up tok3n:s3cret@127.0.0.1:1 (port 9418)",
 			[]string{"git://tok3n:s3cret@127.0.0.1:1/r"}, []string{"tok3n", "s3cret"}, []string{"127.0.0.1"}},
 		{"a token as the user of an https URL", "error: tkn_abc failed", []string{"https://tkn_abc@h.example/r"},

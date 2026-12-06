@@ -47,6 +47,9 @@ type Write struct {
 	Touched Reads
 	// Done is the sentence of the footer for a success.
 	Done string
+	// Network is set by an action that talks to a remote (a fetch, a push): a failure of its command
+	// is then named (network.go) and not given the generic sentence.
+	Network *Network
 	// Run starts the commands of the action through the executor and returns what it answered.
 	// It is called once, after the check, with the context of the operation. It touches nothing of
 	// the model (it runs in a Cmd, Rule 110).
@@ -151,6 +154,9 @@ func doWrite(ctx context.Context, gen int, repo string, w Write, basis Basis, r 
 	res, err := w.Run(ctx, repo)
 	if err != nil {
 		if msg, ok := lockFailure(ctx, gen, repo, w, res, err); ok {
+			return msg
+		}
+		if msg, ok := networkFailure(gen, repo, w, res, err, r); ok {
 			return msg
 		}
 	}

@@ -15,6 +15,12 @@ import (
 var writeRefusals = []Code{CodeWritesNeedLinux, CodeAuditRefused, CodeAuditUnread, CodeOperationRunning,
 	CodeRepositoryChanged, CodeLockHeld, CodeCheckFailed}
 
+// networkRefusals are the failures a command that talks to a remote can end in (GG-21): the
+// remote did not answer, ssh took no key, a credential only a terminal could give, the time limit,
+// and whatever else git said.
+var networkRefusals = []Code{CodeCannotReach, CodeSSHKey, CodeAuthInteraction, CodeAuthInteractionWindow,
+	CodeNetworkTimeout, CodeAuthOrNetwork}
+
 func writes(extra ...Code) []Code { return append(slices.Clone(writeRefusals), extra...) }
 
 // actionRefusals declares, for every action of the key table, the reasons of the registry it
@@ -36,8 +42,8 @@ var actionRefusals = map[keymap.GitAction][]Code{
 	keymap.ActShowDiff:      nil,
 	keymap.ActShowFiles:     nil,
 
-	keymap.ActFetch:        writes(CodeNoUpstream, CodeHeadDetached, CodeBareRepository, CodeRemoteFailed, CodeLFSNotInstalled),
-	keymap.ActPublish:      writes(CodeNoUpstream, CodeHeadDetached, CodeBareRepository, CodeRemoteFailed),
+	keymap.ActFetch:        writes(append([]Code{CodeNoUpstream, CodeHeadDetached, CodeBareRepository, CodeLFSNotInstalled}, networkRefusals...)...),
+	keymap.ActPublish:      writes(append([]Code{CodeNoUpstream, CodeHeadDetached, CodeBareRepository}, networkRefusals...)...),
 	keymap.ActCreateBranch: writes(CodeNoCommit),
 	keymap.ActDeleteBranch: writes(CodeBranchElsewhere),
 	keymap.ActSwitchBranch: writes(CodeBranchElsewhere, CodeLFSNotInstalled),

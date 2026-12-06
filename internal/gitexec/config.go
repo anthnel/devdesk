@@ -3,6 +3,7 @@ package gitexec
 import (
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -180,6 +181,29 @@ func noSignatureProgram(hooksDir string) string {
 // compares (diff.renameLimit): git's own default is 1000, which an exact-copy search over 990 modified
 // and 990 added files took three seconds to exhaust.
 const renameLimit = "400"
+
+// windowsHelperPattern finds a program that is a Windows executable in a helper value: `.exe`
+// ending a word or followed by a space or a quote ("/mnt/c/Program\ Files/Git/mingw64/bin/
+// git-credential-manager.exe get"), in any case.
+var windowsHelperPattern = regexp.MustCompile(`(?i)\.exe(?:[\s"']|$)`)
+
+// namesWindowsHelper reports whether a Network command would start a credential helper of the
+// user's own that is a Windows executable (git-credential-manager.exe called from WSL, git for
+// Windows' manager): the one kind of helper that opens a window of its own where a terminal prompt
+// was switched off, and which a message must say it may have. It reads the same trusted entries the
+// helpers are put back from, the value as written and never a path of the machine, and answers a
+// heuristic: a helper that is a wrapper script around such an executable is not seen.
+func namesWindowsHelper(p Profile, entries []configEntry) bool {
+	if p != Network {
+		return false
+	}
+	for _, e := range entries {
+		if trusted(e.scope) && isHelperKey(e.key) && windowsHelperPattern.MatchString(e.value) {
+			return true
+		}
+	}
+	return false
+}
 
 func isHelperKey(key string) bool {
 	if key == "credential.helper" {
