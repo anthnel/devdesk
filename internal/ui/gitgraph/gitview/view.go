@@ -59,6 +59,9 @@ func (m Model) branchLabel() string {
 }
 
 func (m Model) countLabel() string {
+	if m.onFiles() {
+		return "Files"
+	}
 	switch m.level {
 	case keymap.GitChanges:
 		return "Changes"
@@ -71,6 +74,9 @@ func (m Model) countLabel() string {
 }
 
 func (m Model) visibleRows() int {
+	if m.onFiles() {
+		return m.files.shown()
+	}
 	switch m.level {
 	case keymap.GitChanges:
 		return len(m.changes.Visible())
@@ -106,6 +112,9 @@ func (m Model) GetShortcuts() shortcut.Shortcuts {
 type words struct{ enter, create, remove string }
 
 func (m Model) actionWords() words {
+	if m.onFiles() {
+		return words{"Show diff", "Create branch", "Delete"}
+	}
 	switch m.level {
 	case keymap.GitChanges:
 		return words{"Show diff", "Commit", "Delete"}
@@ -114,7 +123,7 @@ func (m Model) actionWords() words {
 	case keymap.GitStash:
 		return words{"Apply stash", "Stash changes", "Drop stash"}
 	}
-	return words{"Show diff", "Create branch", "Delete"}
+	return words{"Show files", "Create branch", "Delete"}
 }
 
 // GetFooterHeight budgets the footer (Rules 124, 136): the filter bar when it is visible, the tab
@@ -148,6 +157,9 @@ func (m Model) View() tea.View { return tea.NewView(m.Render()) }
 // cannot be read and a filter with no match are the footer's and the header's to say, never the
 // body's.
 func (m Model) Render() string {
+	if m.onFiles() {
+		return m.files.table.View()
+	}
 	switch m.level {
 	case keymap.GitChanges:
 		return m.changes.View()

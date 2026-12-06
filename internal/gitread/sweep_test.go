@@ -48,6 +48,11 @@ func readEverything(t *testing.T, r *gitrepo.Repo) {
 			t.Fatalf("ReadDiff %+v: %v", req, err)
 		}
 	}
+	for _, c := range []string{head.Commit, page.Commits[len(page.Commits)-1].Hash} {
+		if _, err := ReadCommitFiles(ctx, r.Root, CommitFilesRequest{Commit: c}); err != nil {
+			t.Fatalf("ReadCommitFiles %s: %v", c, err)
+		}
+	}
 }
 
 // Looking at a repository runs nothing of it (GG-8, criteria 1 and 2): for every vector of the

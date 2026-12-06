@@ -130,6 +130,10 @@ func TestNoReadChangesAnythingUnderTheGitDirectory(t *testing.T) {
 			_, e := ReadDiff(t.Context(), r.Root, DiffRequest{Target: DiffCommit, Commit: r.Head()})
 			return e
 		},
+		"files of a commit": func(r *gitrepo.Repo) error {
+			_, e := ReadCommitFiles(t.Context(), r.Root, CommitFilesRequest{Commit: r.Head()})
+			return e
+		},
 	}
 	for name, read := range reads {
 		t.Run(name, func(t *testing.T) {

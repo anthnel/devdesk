@@ -26,6 +26,8 @@ type reader struct {
 	status    func(ctx context.Context, repo string, req gitread.StatusRequest) (gitread.Status, error)
 	refs      func(ctx context.Context, repo string, req gitread.RefsRequest) (gitread.RefList, error)
 	stashes   func(ctx context.Context, repo string) (gitread.StashList, error)
+	// files is the read of the files of a commit, started by `enter` on a commit.
+	files func(ctx context.Context, repo string, req gitread.CommitFilesRequest) (gitread.CommitFiles, error)
 	// diff is the read of a diff. The view does not call it: it hands it to the DiffSource, which
 	// the viewer reads from its own Cmd.
 	diff diffReader
@@ -63,6 +65,7 @@ var gitReads = reader{
 	status:    gitread.ReadStatus,
 	refs:      gitread.ReadRefs,
 	stashes:   gitread.ReadStashes,
+	files:     gitread.ReadCommitFiles,
 	diff:      gitread.ReadDiff,
 	folder:    statFolder,
 	foreign:   ownedByAnotherUser,
@@ -221,5 +224,14 @@ func readStashesCmd(ctx context.Context, gen int, repo string, r reader) tea.Cmd
 	return func() tea.Msg {
 		list, err := r.stashes(ctx, repo)
 		return StashesReadMsg{gen: gen, List: list, Err: err}
+	}
+}
+
+// readCommitFilesCmd reads the files one commit changed. It copies what it needs (Rule 110) and returns
+// one message; the model is not touched. risk is gitread.LazyFetchRisk, worked out in Update.
+func readCommitFilesCmd(ctx context.Context, seq int, repo string, r reader, commit string, risk bool) tea.Cmd {
+	return func() tea.Msg {
+		files, err := r.files(ctx, repo, gitread.CommitFilesRequest{Commit: commit, LazyFetchRisk: risk})
+		return CommitFilesReadMsg{seq: seq, Files: files, Err: err}
 	}
 }

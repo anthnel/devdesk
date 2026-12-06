@@ -114,6 +114,14 @@ type StashesReadMsg struct {
 	Err  error
 }
 
+// CommitFilesReadMsg is the answer of the read of the files of a commit. seq numbers the read, process
+// wide: an answer that is not the one of the list on screen is dropped.
+type CommitFilesReadMsg struct {
+	seq   int
+	Files gitread.CommitFiles
+	Err   error
+}
+
 // enteredMsg is the view's own signal that it was entered: Init cannot change the model, so it
 // returns it as a Cmd and Update starts the reads.
 type enteredMsg struct{}
@@ -128,4 +136,5 @@ func (MoreCommitsReadMsg) gitviewAnswer() {}
 func (StatusReadMsg) gitviewAnswer()      {}
 func (RefsReadMsg) gitviewAnswer()        {}
 func (StashesReadMsg) gitviewAnswer()     {}
+func (CommitFilesReadMsg) gitviewAnswer() {}
 func (enteredMsg) gitviewAnswer()         {}

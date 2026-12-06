@@ -51,6 +51,8 @@ const (
 	MaxCommits = 5000
 	// MaxFiles is the number of files of a status that are kept.
 	MaxFiles = 5000
+	// MaxCommitFiles is the number of files of a commit that are kept.
+	MaxCommitFiles = 5000
 	// MaxRefs is the number of references of one kind (local branches, remote branches,
 	// tags) that are kept.
 	MaxRefs = 5000
@@ -76,6 +78,9 @@ var (
 	maxStashOutput    int64 = 1 << 20
 	maxWorktreeOutput int64 = 1 << 20
 	maxConfigOutput   int64 = 64 << 10
+	// maxCommitFilesOutput is the most the list of the files of a commit reads: about a hundred
+	// thousand names; past it the count is a lower bound and the result says Truncated.
+	maxCommitFilesOutput int64 = 8 << 20
 )
 
 var (

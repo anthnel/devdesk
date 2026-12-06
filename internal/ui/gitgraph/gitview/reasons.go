@@ -24,6 +24,11 @@ var (
 	// nothing in the index or in HEAD to compare it with.
 	reasonUntrackedNoDiff = local("untracked-no-diff", components.LevelWarning,
 		"Untracked file: nothing to compare it with")
+	// reasonStateUnread is the reason of a read of a commit or a diff asked before the kind of the
+	// repository is known (a partial clone must be refused before anything starts, and that is not
+	// known yet). It lasts for the first command of an opening.
+	reasonStateUnread = local("state-unread", components.LevelWarning,
+		"Reading the repository — try again in a moment")
 	// reasonDiffNeedsRemote is the reason of a diff that would download the objects a partial
 	// clone left on its remote: a read never fetches.
 	reasonDiffNeedsRemote = local("diff-needs-remote", components.LevelWarning,

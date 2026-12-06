@@ -28,7 +28,12 @@ func (m Model) status() components.Status {
 		}
 		return components.Status{Text: "Reading the repository...", Activity: true}
 	}
-	if m.level == keymap.GitGraph && m.paging.reading {
+	if m.onFiles() {
+		if st, ok := m.files.status(); ok && m.repoFail == nil {
+			return st
+		}
+	}
+	if m.level == keymap.GitGraph && m.files == nil && m.paging.reading {
 		return components.Status{Text: noteReadingMore, Activity: true}
 	}
 	if m.repoFail != nil {
@@ -80,7 +85,7 @@ func (m Model) notes() (string, components.Level) {
 		level = components.LevelWarning
 		add(m.detachedSentence())
 	}
-	if m.haveState && f.State.Shallow && m.level == keymap.GitGraph {
+	if m.haveState && f.State.Shallow && m.level == keymap.GitGraph && m.files == nil {
 		add(noteShallow)
 	}
 	if m.haveState && f.State.Partial {
@@ -104,6 +109,9 @@ func (m Model) linkedNote() string {
 
 // levelNote says what the table on screen does not hold.
 func (m Model) levelNote() string {
+	if m.onFiles() {
+		return m.files.note()
+	}
 	switch m.level {
 	case keymap.GitChanges:
 		return m.statusInfo.note()
@@ -126,6 +134,9 @@ func (m Model) WantsBlink() bool { return m.status().Activity }
 // that is the one case the footer says "Reading" for, with the dot. A level whose read answered
 // with nothing says what the repository is instead.
 func (m Model) levelLoading() bool {
+	if m.onFiles() {
+		return false // the list says it is being read itself (commitFiles.status)
+	}
 	return m.activeRows(m.level) == 0 && m.pending&m.levelParts() != 0
 }
 

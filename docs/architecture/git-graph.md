@@ -224,8 +224,8 @@ After `Z` the free capitals are `Q` alone (`keymap.Free()`), and the declaration
 
 | Key | Acts on | Action | Meaning | Effect | Confirmation | Greyed or refused when | Story |
 |---|---|---|---|---|---|---|---|
-| `esc` | any row | Leave the view | Close the open form or confirmation; else cancel the operation that runs; else go back to ws | navigate | no | Never greyed | GG-13 |
-| `tab` | any row | Next level | Go to the next level of Graph, Changes, Branches and Stash; it does nothing while a form is open | navigate | no | Never greyed | GG-13 |
+| `esc` | any row | Leave the view | Close the open form or confirmation; else cancel the operation that runs; else, in the files of a commit, go back to the commits; else go back to ws | navigate | no | Never greyed | GG-13 |
+| `tab` | any row | Next level | Go to the next level of Graph, Changes, Branches and Stash; the files of a commit, if open, are closed; it does nothing while a form is open | navigate | no | Never greyed | GG-13 |
 | `shift+tab` | any row | Previous level | Go to the previous level | navigate | no | Never greyed | GG-13 |
 | `/` | any row | Filter rows | Filter the rows of the level by the text typed; the search holds the keyboard until enter or esc | navigate | no | Never greyed | GG-13 |
 | `ctrl+r` | any row | Read again | Read the repository again; nothing reads it on a timer | read | no | Ignored while a read is under way | GG-15 |
@@ -237,7 +237,9 @@ After `Z` the free capitals are `Q` alone (`keymap.Free()`), and the declaration
 
 | Key | Acts on | Action | Meaning | Effect | Confirmation | Greyed or refused when | Story |
 |---|---|---|---|---|---|---|---|
-| `enter` | commit | Show diff | Open the diff of the selected commit against its first parent in the viewer; esc there comes back here | read | no | A binary file, a diff over 1 MB and a submodule are shown as such, not refused; greyed on a partial clone whose diff would download an object | GG-19 |
+| `enter` | commit | Show files of the commit | List the files the selected commit changed against its first parent (a root commit against nothing, a merge against its first parent), with the status of each; esc comes back to the commits on the same row | read | no | Greyed on a partial clone whose list would download an object and until the kind of the repository is read; a commit that changed no file lists only All files, whose diff says no differences, and a list over 5000 files says how many are not shown | GG-41 |
+| `enter` | file of a commit | Show diff | Open the diff of the selected file of the commit in the viewer; esc there comes back to the list on the same row | read | no | A binary file, a deleted file, a diff over 1 MB and a submodule are shown as such, not refused; greyed on a partial clone whose diff would download an object | GG-41 |
+| `enter` | All files row | Show diff | Open the diff of the whole commit against its first parent in the viewer; esc there comes back to the list on the same row | read | no | A binary file, a diff over 1 MB and a submodule are shown as such, not refused; greyed on a partial clone whose diff would download an object | GG-19 |
 | `N` | any row | Create branch | Create a branch at the selected commit; the form is the confirmation | local write | the form | Greyed on a repository with no commit; a name git refuses or one that exists underlines the field | GG-28 |
 | `D` | any row | Greyed | — | — | — | Commits cannot be deleted here | GG-16 |
 | `space` | any row | Greyed | — | — | — | Only the Changes level stages files | GG-16 |
@@ -1596,6 +1598,7 @@ asked for a read (D209, D210: it gates the writes); the sweep below is what show
 | `ReadStashes` | `stash list -z` | `StashList{Entries, Truncated}` |
 | `ReadWorktrees` | `worktree list --porcelain -z` | `WorktreeList{Entries, Truncated}` |
 | `ReadDiff` | `diff -p` (work tree, or `--cached`), or `show -p -m --first-parent --format=` (a commit) | `Diff{Text, Lines, Truncated}` |
+| `ReadCommitFiles` | `log --max-count=1 --format= --diff-merges=first-parent --name-status -z -M --find-copies --root <commit>` (ONE command; see "The files of a commit") | `CommitFiles{Files, Total, Truncated}`, `Hidden()` |
 
 ### Formats
 
@@ -1667,6 +1670,7 @@ commit has no parent in the list; the page does not mark it (see the limits).
 | Status | `MaxFiles` 5 000 kept, 8 MiB of output | `Total` counts every entry read, `Hidden()` is "and n more", `Truncated` says `Total` is a lower bound |
 | References | `MaxRefs` 5 000 a kind, 8 MiB | the totals are counted by a second command (two bytes a reference, 4 MiB), exact up to two million; `TotalExact` says so |
 | Stashes, worktrees | 500 each, 1 MiB | `Truncated` |
+| Files of a commit | `MaxCommitFiles` 5 000 kept, 8 MiB of output | `Total` counts every record read, `Hidden()` is "n not shown", `Truncated` says `Total` is a lower bound |
 | Diff | 1 MiB and 20 000 lines | the text is cut at the last whole line (a single line longer than the cap is cut at a character, never inside one), `Truncated`, `Lines` counts the text kept |
 
 A record the output was cut in the middle of is **dropped, never parsed** (a path cut in the middle would be a real
@@ -1706,6 +1710,32 @@ tests prove that the two commands of `ReadState` and of `ReadHead` overlap, and 
 4 and never 5 run when many reads ask (`TestNoMoreThanMaxInFlightRunAtOnce`), and that with one slot they run one after another. `Limit()` is the bound in force.
 `SetLimitForMeasurement(n)` replaces it for the commands that start after the call and returns the function that puts it back: it is for `gitread-timing -inflight`, which compares bounds
 on a machine, and it is no setting of DevDesk (nothing reads it from the configuration or the environment, and `TestOnlyTheTimingToolSetsTheLimit` fails on any other caller).
+
+### The files of a commit
+
+`ReadCommitFiles(ctx, repo, CommitFilesRequest{Commit, MaxFiles, LazyFetchRisk})` (GG-41) is ONE `gitexec.Run` of `log` in the `Read` profile:
+`log --max-count=1 --format= --diff-merges=first-parent --name-status -z -M --find-copies --root <commit>`, the revision closed with `--` by the executor like every `log`. **The form was chosen on a real
+merge, a root commit and an empty one** (`TestReadCommitFilesOfAMergeIsAgainstItsFirstParent`, `...OfARootCommitAndAnEmptyOne`, `...IgnoresTheConfigurationOfLog`):
+
+- `diff-tree` was not added. It would be a new subcommand of the closed rules (and a new row of `noFilterForms` to prove), and it shows a merge as nothing without `-m` and a root as nothing without `--root`. `log` is already a form of the table, is
+  proven in `noFilterForms`, and costs no listing of the configuration: 2 processes, not 3.
+- **First parent of a merge**: `--diff-merges=first-parent`, spelled out so `log.diffMerges` of the repository or the user cannot change it (the explicit option exists from git 2.31, under the minimum 2.32); the same comparison as `ReadDiff`'s `show -m --first-parent`, so the list and
+  the diff of the whole commit say the same files. An octopus merge is compared with its first parent too. `--root` shows a root commit against nothing whatever `log.showRoot` says (a repository that sets it to `false` lists nothing without it: the test proves it). Three options were added to
+  the `log` rule and nothing else: `--root`, `--find-copies` (never the short `-C`, which stays refused with the other short forms) and `--diff-merges=first-parent` (the one value, a valued option spelled glued).
+- **Statuses**: `A`, `M`, `D`, `T`, and `R` and `C` with a score (`R088`) and two paths. `-M` and `--find-copies` are explicit so `diff.renames` changes nothing; a copy is found only from a file the commit also modified (no `--find-copies-harder`). **The detection is quadratic and the repository chooses its limit**: `diff.renameLimit` is a setting of the repository and the user (default 1000), and
+  raised to its maximum a commit of a few thousand near-identical files took as long as the 30 s timeout of the profile (measured with this exact command: 990 modified and 990 added files took 3 s at the default, against 9 ms with `-M` alone), so the `Read` profile sets `diff.renameLimit=400`
+  in the command scope (`profileConfig`, which beats the repository's and the user's files; `-l<n>` is not used, it is not in the closed list): past 400 files on each side git skips the inexact detection, an exact rename or copy is still found by hash, and the other files are listed as added
+  and deleted (160 000 pairs at most, a fraction of a second). The status, which asks for renames too, falls back the same way, and no other profile sets it
+  (`TestTheReadProfileBoundsTheRenameDetectionWhateverTheRepositorySays`, `TestReadCommitFilesIsBoundedWhateverTheRenameLimitOfTheRepositoryIs`: 3000 modified and 3000 added files with the limit raised to 32767 in the repository are listed as 3000 additions).
+  **What the detection reads**: not only the two trees. To measure how alike two files are, git reads attributes and may read the content of a file of the work tree that is clean (matches the index) instead of its blob; it never does for a file that a filter or a
+  line-ending conversion would touch, no program starts, and the output holds names and statuses only, so nothing of a file's content leaves git. The matrix of `noFilterForms` runs on a work tree where every file is routed through a driver, and the 26 vectors of the sweep stay silent. Renames and copies read blobs, so the same `LazyFetchRisk` refusal as a diff applies (`ErrWouldFetch`, nothing started); on a git with `GIT_NO_LAZY_FETCH` a missing blob fails the read instead of downloading it.
+- **No line counts.** `--numstat` is mutually exclusive with `--name-status` in git (the last output format wins), so the counts would need `--raw --numstat -z`, whose second listing joins the first by position, **and git would read every blob of the commit to produce them** (and the attributes, to tell a
+  binary file): for a commit of thousands of files that is the difference between a list in milliseconds and a read that reaches the 30 s timeout, so the list would fail where it is most needed. They are left out, and the user page and the help say so; a diff has them.
+- **Shape**: `-z` NUL-separated records, the field count the structure (a status token, then one path, or two after `R` or `C`); `parseCommitFiles` (`FuzzParseCommitFiles`) accepts nothing else: a status letter outside `AMDTRC`, a score on a status that has none, a score above 100 or signed, an empty path, a path where a status
+  is expected, a missing terminator on an output that was not cut are `ErrUnexpectedOutput` with nothing returned. An output cut at `maxCommitFilesOutput` (8 MiB, about a hundred thousand names) drops the record it cut and says `Truncated`; `Total` is then a lower bound, and `MaxCommitFiles` (5 000) bounds what is kept.
+  Names are **kept raw** (the view draws them with `Printable`) and `Commit` must be a full hash (`isHash`: a name, an option or a revision expression is `ErrInvalidRequest` before anything starts).
+- **Nothing of the repository runs.** `TestNoReadStartsAProgramOfTheRepository` (the 26 vectors, also through an include, a submodule, a worktree, a shallow clone, a locked index) and `TestNoReadChangesAnythingUnderTheGitDirectory` run it; `TestAReadOfAPartialCloneDownloadsNothing` runs it on a partial clone; the matrix `TestTheFormsWithoutAListingCannotStartAFilter` (`gitexec`)
+  also runs this exact `Spec` (`noFilterExtras`) against every filter kind and place, because the proof of the `log` row used other options. The static guards need no exception: `log` is a form of the `Read` profile.
 
 ### Hostile data
 
@@ -1823,6 +1853,7 @@ the key table (Graph, Changes, Branches, Stash) and **reads only**: every level 
 | `read.go`, `messages.go` | the reads as `Cmd`s over a `reader` seam, the generation counter, the messages (one per read: facts, state, HEAD, work trees, the four levels, the slow status) |
 | `availability.go`, `reasons.go`, `status.go` | the one availability of the keys, the reasons the registry does not hold yet, the derived line of the footer |
 | `level_graph.go`, `level_changes.go`, `level_branches.go`, `level_stash.go` | one file per level: its rows, its columns, how a read fills it |
+| `level_files.go` | the files of a commit, a sub-level of Graph: its rows, its read, its footer (GG-41) |
 | `graph_refs.go` | the references of the Graph level: which names end at a commit, the cell with its cap and `+N`, the weight of the column (GG-16) |
 | `owner_unix.go`, `owner_other.go` | the owner of the folder, for the one refusal of git that carries no words of its own |
 
@@ -1905,8 +1936,8 @@ The body is always the table (Rule 139). What a level does not show is in the fo
 
 ### The keys
 
-The keys that act are `esc`, `tab`, `shift+tab`, `/`, `ctrl+r`, `?`, the cursor keys of the table and, since GG-19, `enter` on a
-commit of Graph or a file of Changes (the diff, see "Diffs"). Every other key of the table (`enter` on the other levels, `N`, `D`,
+The keys that act are `esc`, `tab`, `shift+tab`, `/`, `ctrl+r`, `?`, the cursor keys of the table and `enter`: on a commit of Graph it lists
+its files (GG-41, see "The files of a commit"), on a file of that list or of Changes it shows the diff (GG-19, see "Diffs"). Every other key of the table (`enter` on the other levels, `N`, `D`,
 `space`, `F`, `Z`) is in the header at every level and **greyed**: `availability()` computes it once for the header and for the
 handler (Rule 130), and pressing it says the reason in the footer at Warn, and starts nothing. The reason is the first that applies, in this order: the
 greyed cell of the key table for the kind of row under the cursor (`Commits cannot be deleted here`, `Tags have no action here`,
@@ -2041,10 +2072,46 @@ track). A remote branch with no local equivalent has no action until the story t
 **The cap.** `ReadRefs` keeps `MaxRefs` (5 000) references of a kind and counts the others exactly; the footer says `and N more references not shown` (the sum of the
 three kinds, `refsNote`) and the header counts the rows shown. A repository with a few hundred tags lists them all: no cap smaller than `MaxRefs` is applied by the view.
 
+### The files of a commit
+
+GG-41 (DEVDESK-1004). `enter` on a commit of the Graph level opens **the files of the commit**, a sub-level of Graph and not a fifth level: the tab row
+still says Graph, `tab` and `shift+tab` close it on their way to the next level, `esc` closes it and puts the cursor back on the commit (a second `esc`
+leaves the view; the filter, when it holds the keyboard, takes the first `esc` as everywhere). The key table models it as two more kinds of row at the Graph
+level, `file of a commit` and `All files row`, each with its `enter` cell (Rule 130 needs every action key lit or greyed on every kind of row of a level: `N`, `D`,
+`space`, `F` and `Z` are already `any row`), so the help of Graph names them and `TestTheHelpOfTheGraphLevelHoldsWhileTheFilesOfACommitAreOpen` runs the help
+model test with the list open. `esc` and `tab` rows say what they do there.
+
+**Where the entry for the whole commit is: the first row.** Chosen over a key because the Changes level already has an "All changes row" in the key table, so the
+table of the view has a precedent for a first row that stands for the rest, and a row needs no new key and no new help line; the cursor starts on it, so
+`enter` twice is what `enter` was on a commit before the list existed. A commit that changed no file keeps that row, so the diff, which says `No differences`, stays one key away. It is a
+`fileRow{all: true}` of the same table; the filter matches it only through the text `All files`.
+
+**One read, when `enter` is pressed.** `Update` numbers the read (`filesSeq`, a counter of the package, never the model's: the router builds the view again on a context
+switch and a late answer of the old one must not match) and returns `readCommitFilesCmd`, which calls `gitread.ReadCommitFiles` with copies (Rule 110) and the
+`LazyFetchRisk` worked out in `Update`; the table is on screen at once, empty, and the footer says `Reading the files of the commit...` with the activity dot
+(`WantsBlink`), the body staying a table (Rule 139). The read has a context of its own, not the generation's: the files of a commit hash never change, so
+`ctrl+r` and the return of the focus of the terminal read the repository again and leave the list as it is, while `esc`, `tab` and leaving the view
+(`Model.CancelAll`, which the router calls when it drops the view; `Model.Cancel` ends the generation only: a refresh during the read of a list must not take the list's read with it, `TestARefreshWhileTheListIsReadDoesNotEndItsRead`) end the read; a read that ends with no answer while the list is open says `Reading the files was interrupted — press esc, then enter to read them again` and never `changed no file`; an answer whose number is not the list on screen's is dropped (`TestAStaleAnswerIsIgnoredAndEscCancelsTheRead`). Opening the view starts no
+command for it (`TestTheListIsReadWhenEnterIsPressedAndNeverAtTheOpening`; `TestAnOpeningStartsTheProcessesItIsCountedFor` is unchanged at 8 commands and 16
+processes): a list costs ONE command and **2 processes** (the check of the repository and the `log`, which is in `noFilterForms`), against 3 for the diff.
+
+**Rows.** `Status` (plain text, `A added`, `M modified`, `D deleted`, `R renamed 88%`, `C copied 100%`, `T type changed`; no colour of its own, like the Change column of the Changes level: a colour per status is not one of the declared exceptions of Rule 122)
+and `Path` (`old → new` for a rename or a copy, cut at its head, every name through `components.Printable`: an escape sequence, a bidirectional mark or a line feed in a name is
+drawn as what it is). There is no sort (git's order, by path) and no count of lines: see "The files of a commit" under Reading. **`enter` on a file** builds a
+`DiffRequest{Target: DiffCommit, Commit, Path}` (`fileDiffRequest`): the path is a file name (`Paths` after `--`, `GIT_LITERAL_PATHSPECS=1`), a renamed file adds `From` so both halves show, a copy does
+not (the old file is not part of what the commit did there). The document is named `src/a.txt (commit 1a2b3c4d)`. `enter` on a partial clone that would download an object is greyed
+with `Diff needs objects from the remote: not downloaded from a read-only view`, as for a diff, by the same `diffAvailability`, **and `enter` on a commit or a file is greyed until the kind of the repository is read**
+(`Reading the repository — try again in a moment`, `reasonStateUnread`): the risk is computed from the state, and a read that guessed "no" before it answered could download an object. It lasts for the first command of an opening, since the state is read with the others at once. A copy opens a diff that shows the file as wholly added: the request names the new path only, the old file is not part of what the commit did there.
+
+**The footer** is derived, in the note of the level: `Commit 1a2b3c4d changed 12 files`, `changed 1 file`, `changed no file`, `changed 7312 files — 2312 not shown`, and for an output git was stopped on
+`changed more than 40000 files — only the first 5000 are listed`; a failed read says `Cannot read the files of this commit — <first line of git's error>` (Error, the table stays, `esc` closes it). The count of the header is
+the files, the entry for the whole commit not counted. `Model.CommitFiles()` is the one exported reader of the state, for the router's test of the way back from the viewer
+(`TestTheDiffOfOneFileOfACommitComesBackToTheSameFile`: the list, the file and the cursor are as they were, no read made).
+
 ### Diffs
 
-GG-19 (DEVDESK-919). `enter` on a commit of the Graph level or on a file of the Changes level opens its diff in the document viewer
-(`docs/architecture/viewer.md`) and nothing else: no level, no new key. What is compared is fixed by the row (`diffRequest`, `diff.go`): a commit
+GG-19 (DEVDESK-919). `enter` on a row of the files of a commit (since GG-41; before it, on a commit itself) or on a file of the Changes level opens its diff in the document viewer
+(`docs/architecture/viewer.md`) and nothing else: no level, no new key. What is compared is fixed by the row (`diffRequest`, `diff.go`): a commit (the `All files` row)
 against its **first parent** (a root commit against nothing, `show -m --first-parent --format=`, so a merge shows what its side branch
 brought), a staged row as the index against HEAD (`--cached`; a rename passes both names, `DiffRequest.From`), an unstaged or conflicted row
 as the work tree against the index (a conflicted file shows git's combined diff). An **untracked file has no diff**: `enter` is greyed on it

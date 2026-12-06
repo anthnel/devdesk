@@ -80,6 +80,9 @@ type Model struct {
 	refsRead       bool
 	stashTruncated bool
 
+	// files is the list of the files of a commit when it is open on the Graph level, nil otherwise.
+	files *commitFiles
+
 	// resuming says a diff was opened in the viewer and the router will enter the view again when
 	// the user comes back: that entry reads nothing, the tables are as they were left.
 	resuming bool
@@ -122,6 +125,16 @@ func (m Model) Cancel() {
 	}
 }
 
+// CancelAll ends the reads of the generation and the read of the files of a commit. The router calls it
+// when it drops the view. Cancel does not end the files: a refresh starts a new generation and the files
+// of a commit hash do not depend on it, so it must not take the list's read with it.
+func (m Model) CancelAll() {
+	m.Cancel()
+	if m.files != nil {
+		m.files.cancel()
+	}
+}
+
 // Cancelled reports whether the reads of the current generation were ended: by a refresh that
 // replaced them, by esc, or by the router dropping the view.
 func (m Model) Cancelled() bool { return m.ctx != nil && m.ctx.Err() != nil }
@@ -147,6 +160,9 @@ func (m Model) reading() bool { return m.pending != 0 }
 
 // activeRows is the number of rows the table of the level holds, filter included.
 func (m *Model) activeRows(l keymap.GitLevel) int {
+	if l == keymap.GitGraph && m.files != nil {
+		return len(m.files.table.Items())
+	}
 	switch l {
 	case keymap.GitChanges:
 		return len(m.changes.Items())
@@ -161,6 +177,9 @@ func (m *Model) activeRows(l keymap.GitLevel) int {
 // filterBar is the filter bar of the level on screen: each level has its own (Rule 136). It
 // points into the model, so it has a pointer receiver.
 func (m *Model) filterBar() *components.FilterBar {
+	if m.onFiles() {
+		return m.files.table.FilterBar()
+	}
 	switch m.level {
 	case keymap.GitChanges:
 		return m.changes.FilterBar()
