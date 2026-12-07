@@ -24,7 +24,7 @@ import (
 
 // GG-11 (DEVDESK-915) at the router: a write of the git view is a run of the jobs registry, admitted
 // against the registry itself, ended by its result whether or not the view is still there, and refused
-// to MCP's cancel. The test-only action creates a branch with one WriteLocal command; no key starts it.
+// to MCP's cancel. The test-only action creates a branch with one WriteLocal command; no key starts it (F has its own test, git_fetch_test.go).
 
 func branchWrite(name string, run func(ctx context.Context, repo string) (gitexec.Result, error)) gitview.Write {
 	w := gitview.Write{

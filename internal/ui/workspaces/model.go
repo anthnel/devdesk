@@ -107,13 +107,6 @@ type Model struct {
 	// here until the summary is written.
 	syncUnreadable int
 
-	// syncMovedTags counts the tags the current sync moved to follow a remote
-	// that rewrote them, and syncFirstMovedTag names one as "repo: tag". Like
-	// syncUnreadable, it is not an outcome — a repository that moved a tag can
-	// be up to date, updated or skipped — so it waits here for the summary.
-	syncMovedTags     int
-	syncFirstMovedTag string
-
 	// syncTokenWithheld counts the repositories of the current sync that were fetched without
 	// the forge token although one was given. Not an outcome either: the summary says it.
 	syncTokenWithheld int

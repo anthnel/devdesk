@@ -3,6 +3,8 @@ package git
 import (
 	"net/url"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // What a git remote points at, in the one form the rest of the application can
@@ -66,4 +68,40 @@ func SameHost(remoteURL, forgeURL string) bool {
 		return false
 	}
 	return strings.EqualFold(remote, forge)
+}
+
+// MaxRemoteNameBytes bounds a remote name a sync accepts. Git has no limit; a name this long is
+// not one a person wrote.
+const MaxRemoteNameBytes = 255
+
+// ValidRemoteName reports whether a remote name may reach a command of git. It is the rule of
+// `git check-ref-format` for the name a remote has in `refs/remotes/<name>/...` (no `..`, no `@{`,
+// no character git refuses in a reference, no component that starts with a dot or ends in `.lock`,
+// no empty component, no trailing dot), and three rules of DevDesk's own: no name that starts with
+// a dash (an option, to any program that reads the name outside the executor's own closing of its
+// arguments), no character that is not printable (a control character, an escape, a bidirectional
+// mark or a zero-width one would change what the footer shows of it), and at most
+// MaxRemoteNameBytes. A name from a repository is the repository's own text: it is only ever a name
+// of the executor's Revs, after this check, and shown through the registry's subject.
+func ValidRemoteName(name string) bool {
+	if name == "" || len(name) > MaxRemoteNameBytes || !utf8.ValidString(name) {
+		return false
+	}
+	if name[0] == '-' || name[0] == '/' || strings.HasSuffix(name, "/") || strings.HasSuffix(name, ".") || name == "@" {
+		return false
+	}
+	if strings.Contains(name, "..") || strings.Contains(name, "@{") || strings.Contains(name, "//") {
+		return false
+	}
+	for _, r := range name {
+		if !unicode.IsGraphic(r) || unicode.IsSpace(r) || strings.ContainsRune("~^:?*[\\", r) {
+			return false
+		}
+	}
+	for _, component := range strings.Split(name, "/") {
+		if strings.HasPrefix(component, ".") || strings.HasSuffix(component, ".lock") {
+			return false
+		}
+	}
+	return true
 }

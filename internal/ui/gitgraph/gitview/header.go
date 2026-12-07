@@ -28,6 +28,11 @@ type tracking struct {
 	Known bool
 	// Upstream is the name of the branch tracked, as git has it; "" when there is none.
 	Upstream string
+	// Remote is the remote the upstream lives on as the configuration spells it ("." for a local
+	// branch), and RemoteKnown says the references told: the header of the status names the upstream
+	// and not its remote, so a branch known only from the status has none.
+	Remote      string
+	RemoteKnown bool
 	// Gone says the upstream is configured and no longer exists.
 	Gone bool
 	// HasCounts says Ahead and Behind are known.
@@ -50,7 +55,7 @@ func (m Model) tracking() tracking {
 			// a read of the references that failed): it speaks for HEAD only when it names it
 			if r.Current && r.Name == m.facts.Head.Branch {
 				return tracking{
-					Known: true, Upstream: r.Upstream, Gone: r.Track.Gone,
+					Known: true, Upstream: r.Upstream, Gone: r.Track.Gone, Remote: r.UpstreamRemote, RemoteKnown: true,
 					HasCounts: r.Upstream != "" && !r.Track.Gone, Ahead: r.Track.Ahead, Behind: r.Track.Behind,
 				}
 			}

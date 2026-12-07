@@ -42,7 +42,8 @@ var actionRefusals = map[keymap.GitAction][]Code{
 	keymap.ActShowDiff:      nil,
 	keymap.ActShowFiles:     nil,
 
-	keymap.ActFetch:        writes(append([]Code{CodeNoUpstream, CodeHeadDetached, CodeBareRepository, CodeLFSNotInstalled}, networkRefusals...)...),
+	keymap.ActFetch: writes(append([]Code{CodeNoUpstream, CodeHeadDetached, CodeBareRepository, CodeLFSNotInstalled,
+		CodeLocalChanges, CodeDiverged, CodeDivergedFetched, CodeRemoteNotFetchable}, networkRefusals...)...),
 	keymap.ActPublish:      writes(append([]Code{CodeNoUpstream, CodeHeadDetached, CodeBareRepository}, networkRefusals...)...),
 	keymap.ActCreateBranch: writes(CodeNoCommit),
 	keymap.ActDeleteBranch: writes(CodeBranchElsewhere),
@@ -96,9 +97,10 @@ type Run struct {
 // as does an entry whose command the profile does not list (gitexec.Allows), so a story that
 // delivers an action adds its commands here, its row to the table and its sentinel tests.
 //
-// The commands are what the action's story means to start; none of them is started by the view
-// yet, and the closed lists of the executor already hold the subcommand of each (a story that
-// needs another adds it to rules.go with its profile).
+// The commands are what the action's story means to start, in order, and the closed lists of the
+// executor hold the subcommand of each (a story that needs another adds it to rules.go with its
+// profile). `F` is the fetch and then the fast-forward only: never `pull` (guard
+// TestTheViewNeverPulls).
 var actionRuns = map[keymap.GitAction][]Run{
 	keymap.ActFetch:        {{gitexec.Network, "fetch"}, {gitexec.WriteLocal, "merge"}},
 	keymap.ActPublish:      {{gitexec.Network, "push"}},

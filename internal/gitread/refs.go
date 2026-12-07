@@ -45,6 +45,10 @@ type Ref struct {
 	Worktree string
 	// Upstream is the name of the branch a local branch tracks ("origin/main"), else empty.
 	Upstream string
+	// UpstreamRemote is the remote the upstream lives on, as `branch.<name>.remote` says it
+	// (`%(upstream:remotename)`: "origin", "." for an upstream that is a local branch); empty when
+	// the branch has no upstream. It is the repository's own text, never checked here.
+	UpstreamRemote string
 	// Track is how far the branch is from its upstream; meaningful when Upstream is not empty.
 	Track Track
 }
@@ -96,13 +100,13 @@ type RefsRequest struct {
 	MaxPerKind int
 }
 
-// refsFormat is the record of a reference: ten fields, each ended by a NUL (for-each-ref adds
+// refsFormat is the record of a reference: eleven fields, each ended by a NUL (for-each-ref adds
 // a line feed after the record). The references of a commit list come from here and not from
 // `%D` of `log`, which prints names in a form that cannot be told apart from one another.
 const refsFormat = "--format=%(refname)%00%(objectname)%00%(objecttype)%00%(*objectname)%00%(*objecttype)%00" +
-	"%(upstream)%00%(upstream:track)%00%(HEAD)%00%(symref)%00%(worktreepath)%00"
+	"%(upstream)%00%(upstream:track)%00%(HEAD)%00%(symref)%00%(worktreepath)%00%(upstream:remotename)%00"
 
-const refFields = 10
+const refFields = 11
 
 // namespace is the prefix of the references of a kind.
 func (k RefKind) namespace() string {
@@ -357,6 +361,7 @@ func refOf(kind RefKind, f []string) (Ref, bool) {
 		}
 		if f[5] != "" {
 			r.Upstream = strings.TrimPrefix(strings.TrimPrefix(f[5], "refs/remotes/"), "refs/heads/")
+			r.UpstreamRemote = f[10]
 			r.Track = parseTrack(f[6])
 		}
 	}

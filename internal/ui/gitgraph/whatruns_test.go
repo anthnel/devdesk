@@ -209,7 +209,10 @@ func writeActions() []writeAction {
 // delivered holds the actions whose sentinel tests exist, with the tests that show it. An action
 // absent here is pending: its row says so, with the story that owes the tests. A story that
 // delivers an action moves it here in the same change, and the suite checks the tests exist.
-var delivered = map[keymap.GitAction]string{}
+var delivered = map[keymap.GitAction]string{
+	keymap.ActFetch: "`TestFRunsNoHookOfTheRepository`, `TestSyncRunsNoHookOfTheRepository`, `TestSyncRunsNoProgramTheRepositoryConfigurationNames`, " +
+		"`TestFStaysAFastForwardWhateverPullIsConfiguredTo`, `TestFMovesNoTagAndDeletesNoReference`",
+}
 
 func runsCell(runs []Run) string {
 	var parts []string
@@ -463,6 +466,34 @@ func TestAPendingRowNamesTheStoryThatOwesItsTests(t *testing.T) {
 		}
 		if !strings.HasPrefix(last, "pending (GG-") {
 			t.Errorf("%q: the sentinel tests are %q, want pending with its story", w.action, last)
+		}
+	}
+}
+
+// F is the fetch and then `merge --ff-only`, never `git pull` (GG-22): no action declares a pull, no profile of the
+// executor allows one, and the key table has no key for it. The static half, which reads the source of the key's
+// code, is TestTheViewNeverPulls (internal/engineguard).
+func TestNoActionRunsAPullAndNoProfileAllowsOne(t *testing.T) {
+	for _, a := range DeclaredActions() {
+		runs, _ := ActionRuns(a)
+		for _, r := range runs {
+			if strings.HasPrefix(r.Sub, "pull") {
+				t.Errorf("the action %q declares %q", a, r.Sub)
+			}
+		}
+	}
+	for _, p := range []gitexec.Profile{gitexec.Read, gitexec.WriteLocal, gitexec.Network, gitexec.Commit} {
+		if gitexec.Allows(p, "pull") {
+			t.Errorf("the profile %s allows pull", p)
+		}
+	}
+	fetch, _ := ActionRuns(keymap.ActFetch)
+	if len(fetch) != 2 || fetch[0].Sub != "fetch" || fetch[0].Profile != gitexec.Network || fetch[1].Sub != "merge" || fetch[1].Profile != gitexec.WriteLocal {
+		t.Errorf("F runs %v, want a fetch of the Network profile and a merge of WriteLocal", fetch)
+	}
+	for _, b := range keymap.GitBindings() {
+		if strings.Contains(strings.ToLower(string(b.Action)), "pull") {
+			t.Errorf("the key %q is a pull: %q", b.Key, b.Action)
 		}
 	}
 }

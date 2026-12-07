@@ -18,7 +18,7 @@ import (
 
 // The result of a write (DEVDESK-909, GG-9): one message, handled in Update, dropped when its
 // number is not the current one, said through the one footer component, with no word of git in
-// it. No action of the key table starts a write yet, so the tests begin the operation the way a
+// it. Only F of the key table starts a write, so these tests begin the operation the way a
 // story will (beginOperation, in Update) and answer it themselves.
 
 var _ Answer = GitOpResultMsg{} // the router hands every Answer back to the view wherever the user is

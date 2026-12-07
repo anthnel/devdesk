@@ -15,9 +15,9 @@ import (
 func (m Model) GetHelpContent() help.Content {
 	return help.Content{
 		Title: "Git",
-		Description: "The history, the changes, the branches and the stash of one repository, read-only for now: " +
+		Description: "The history, the changes, the branches and the stash of one repository, read-only apart from F: " +
 			"the view reads the repository when it is opened and when you ask, never on a timer, and starts no program the repository names. " +
-			"Enter on a commit lists the files it changed, and enter on a file or on a changed file shows its diff in the viewer; the keys of the other actions are in the header, greyed, until the actions are delivered.",
+			"Enter on a commit lists the files it changed, and enter on a file or on a changed file shows its diff in the viewer; F fetches the remote of the upstream and fast-forwards the branch; the keys of the other actions are in the header, greyed, until the actions are delivered.",
 		KeyBindings: gitgraph.HelpBindings(m.level),
 		Sections: []help.Section{
 			{
@@ -66,6 +66,19 @@ func (m Model) GetHelpContent() help.Content {
 					"What a repository holds is shown as text and never acted on: escape sequences and other control characters are drawn as ␛ or <U+202E>, a carriage return as ␍. " +
 					"A path that starts with a dash or looks like a glob or a pathspec is a file name, and only that file is shown. " +
 					"On a partial clone that would download an object to show a diff, enter is greyed and says so.",
+			},
+			{
+				Title: "Fetching and fast-forwarding",
+				Body: "F fetches and fast-forwards like F in the workspaces list, with the same code, but it asks more first (see below). It fetches the remote of the branch's upstream, then moves the branch to the upstream's commit only if that is a fast-forward: " +
+					"no merge commit, no rebase, no stash, and never a pull, whatever pull.rebase, pull.ff or the branch's own settings say. The footer says 'Fetching origin...' while it runs, then " +
+					"'Fast-forwarded main: 3 commits' or 'Fetched origin: already up to date', and the graph and the counts are read again. " +
+					"It is greyed, with its reason in the footer when you press it and with nothing fetched, when the working tree has changes (staged, unstaged or untracked: the footer names a few files) and when the branch has diverged from its upstream, even when nothing is behind. " +
+					"The divergence is read from the remote branches the view shows, which are as old as the last fetch: after a force-push upstream a branch can look diverged until something fetches, and F of the workspaces list fetches first. " +
+					"It is also greyed with no upstream, on a detached HEAD, in a bare repository, when the upstream is a local branch, when its remote name is not valid or its remote could not be read, when the upstream is not tracked under its remote's own name (refs/remotes/<remote>/), and where Git writes are not available. " +
+					"It writes its branches only under refs/remotes/<remote>/ and moves no tag: whatever remote.<name>.fetch says, another local branch and a local tag keep their values, a tag the remote moved keeps its value here, and the remote-tracking branch of a branch the remote deleted stays. Tags that are new and that point into what was fetched are created, as git brings them, and none that exists is moved; a remote you do not trust can still create a tag named like a local branch of yours. Two remotes whose names nest (one called a/b and one called a) can write the same remote branch, which then changes at each fetch: that is git's default. " +
+					"A repository that fetches every tag (tagOpt = --tags) whose remote moved a tag makes git refuse the fetch: F fails, the branch is not moved and the remote branches are updated. " +
+					"A failure of the network, of the authentication or of the time limit is named, and the branch is not moved. esc stops it before the fast-forward starts; once it has started it finishes, so the working tree is never half updated, and the footer says 'Done before the cancellation arrived'. " +
+					"It uses your own credential helper or ssh agent: the forge token of DevDesk is only used by F in the workspaces list.",
 			},
 			{
 				Title: "Status",

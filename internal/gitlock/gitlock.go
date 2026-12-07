@@ -142,6 +142,10 @@ func errnoOf(err error) error {
 	return err
 }
 
+// ValidRef is validRef for a caller that builds the list of references it hands to Probe from a
+// repository's own text and keeps the ones a lock path can be made of.
+func ValidRef(ref string) bool { return validRef(ref) }
+
 // validRef accepts the full name of a reference a lock path can be made of: under refs/, clean,
 // no empty, "." or ".." element, no NUL, no backslash, not already a lock.
 func validRef(ref string) bool {
