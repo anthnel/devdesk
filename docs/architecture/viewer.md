@@ -13,7 +13,7 @@ security view already has:
 | `workspaces` | `enter` on a file | `viewer.FileSource` | detected |
 | `containers` | `enter` | `inspectSource` | JSON |
 | `containers` | `L` | `logsSource` | log |
-| the git view | `enter` on a commit or a changed file | `gitview.DiffSource` | diff, in one or two columns (`d`) |
+| the git view | `enter` on a commit or a changed file | `gitview.DiffSource` | diff, in one or two columns (`d`), the whole file or the changed lines (`a`) |
 
 Two axes, and they are the whole interface: **display** (`f`) and **highlight**
 (`c`). "Plain text" is text with the colour off; a display of its own for it
@@ -70,6 +70,7 @@ interfaces, probed by type assertion like `FooterView`:
 | `MaskLabeled` | the words of the header and footer of `m` | `volumeInspectSource` |
 | `Annotated` | the notes in the footer | `DiffSource` (GG-19) |
 | `Cancellable` | `esc` ends a read still running | `DiffSource` (GG-19) |
+| `Expandable` | `a` | `DiffSource` (GG-42) |
 
 One method each on purpose: `HeaderView`'s warning is about a view supplying two
 of four and satisfying none in silence — a one-method interface has no
@@ -190,6 +191,22 @@ half is the viewport measuring its own content (`bubbles/viewport` does it for e
 document in two columns is about 150 ms and in one column about 220 ms, both dominated by the colouring of the unified text. A search
 keystroke that keeps a few rows costs 8 ms. The rows are computed once per width (a resize, a search or `d` lays them out again; a
 frame draws nothing).
+
+**The whole file (GG-42, DEVDESK-1005).** A diff of one file opens with every line of the file, the changed ones marked among the unchanged ones, and `a` goes to
+the changed lines with their context and back, in one column and in two (the layout, the search and `Y` read the unified text as before; a whole-file diff is one hunk, which `diffview.Parse` places like any other).
+The producer decides the opening (`DiffSource.WholeFile()`, `docs/architecture/git-graph.md`, "Diffs"); the viewer only asks. `viewer.Expandable` is `WholeFile() bool` and
+`WithWholeFile(on) Source` (two methods, because the key's wording and the opening both need the state; the second returns a new source and leaves the old one able to read, as `WithTimestamps` returns one,
+Rule 110). **The key is `a`** (`keymap.localToggles`, surface `viewer`; the letters `f c w v t n g s m d` were taken, `Y O F V` and `ctrl+r` are the viewer's capitals, and `a` is "all"). One
+availability, `Model.wholeKey()`, read by `GetShortcuts` and by the handler (Rule 130): a document that is not a diff of this kind (not offered in the header, and pressing it says
+`Only a diff read from the repository can show its whole file`, so a `.patch` file in `:files` has no such key) and a read in progress (greyed, `Wait for the diff to be read — esc cancels it`: a second read started
+now could answer before the first and leave a diff on screen that is not the one the header names). The wording says which way it goes (`Show the whole file`, `Show the changed lines only`) and the header's Format
+says `diff · whole file` (and `diff · whole file · two columns`). The toggle is `toggleWholeFile`: it keeps `WithWholeFile(!WholeFile())` as `m.pending`, sets `loading` and returns `loadCmd`, so the
+new text arrives through the same `DocumentLoadedMsg` as a reload (`footer: Loading <name>...` with the activity dot, `esc` cancels through `Cancellable`). `m.source` is replaced by the candidate only when its text has arrived (`settlePending`): a read that fails or is cancelled leaves the old diff, the old header and the old wording of `a`, and `esc` cancels both the source and the candidate (`cancelReads`); `ctrl+r` is refused while a candidate reads (`TestAFailedReadingKeepsTheOldDiffAndItsWords`, `TestEscEndsTheCandidateReadToo`). **Where it lands:** a whole-file diff scrolls to
+its first changed line with three lines above it (`landOnFirstChange`, `wholeLanding`) unless that line is already on the first page, which keeps the header of the diff on screen for a change near the top;
+the changed-lines reading opens at the top as before. The layout the user chose (`d`) lasts across the toggle. **What it costs**, a whole file of 19 995 lines in one hunk (about 1.1 MB, a modified
+line every two thousand; `BenchmarkOpenAWholeFileOfTwentyThousandLines`, asserts nothing): `diffview.Parse` 4 ms and `Render` 36 ms (200 cells), opening it in one column about 370 ms and in two
+columns about 320 ms, `rebuildText` in two columns about 115 ms; the diff of the same size made of many small hunks (above) opens in 220 and 160 ms, the difference being the colouring of
+longer runs of unchanged lines. Tests: `diff_whole_test.go`.
 
 **Widths a terminal does not agree on.** The width of a cell is the grapheme cluster width of `x/ansi`, the measure the tables use. A terminal that
 segments clusters (mode 2027) draws the same; one that adds the width of each character does not, on a few clusters, and every cell after them

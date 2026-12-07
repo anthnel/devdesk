@@ -32,3 +32,22 @@ func TestTheGitViewPageDescribesTheTwoColumnsOfADiff(t *testing.T) {
 		}
 	}
 }
+
+func TestTheGitViewPageDescribesTheWholeFileOfADiff(t *testing.T) {
+	b, err := os.ReadFile(docsGitPage)
+	if err != nil {
+		t.Fatalf("the Git view page of the documentation is unreadable: %v", err)
+	}
+	page := string(b)
+	for _, want := range []string{
+		"### The whole file",
+		"`a` switches a diff between the two",
+		reasonNotWholeable,
+		reasonWholeReading,
+		"`diff · whole file`",
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page does not say %q", want)
+		}
+	}
+}

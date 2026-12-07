@@ -13,6 +13,10 @@ import (
 // nothing for it: Update builds the request from the row under the cursor and hands the viewer a
 // DiffSource, which reads when the viewer loads it (diff_source.go).
 //
+// A diff of one file opens with every line of it, the changed ones marked (a conflicted file excepted);
+// the diff of a commit or of "All files" opens with the changed lines and their context, and the
+// viewer's key shows the other.
+//
 // What is compared is fixed by the row and never typed: a commit against its first parent (a root
 // commit against nothing), a staged file as the index against HEAD, an unstaged or conflicted file as
 // the work tree against the index. An untracked file has no diff (the key is greyed with that reason).
@@ -51,9 +55,14 @@ func (m Model) diffRequest() (gitread.DiffRequest, string, bool) {
 		req.Path = row.File.Path
 		switch row.Area {
 		case areaStaged:
-			req.Target, req.From = gitread.DiffStaged, row.File.From
+			req.Target, req.From, req.WholeFile = gitread.DiffStaged, row.File.From, true
 			name = diffName(row.File.Path, fromStaged)
-		case areaUnstaged, areaConflict:
+		case areaUnstaged:
+			req.Target, req.WholeFile = gitread.DiffWorktree, true
+			name = diffName(row.File.Path, fromWorktree)
+		case areaConflict:
+			// git's combined diff of a conflict (`@@@`) is not a hunk the viewer lays out, and with the
+			// whole file the markers would be screens below its top: the changed lines show them.
 			req.Target = gitread.DiffWorktree
 			name = diffName(row.File.Path, fromWorktree)
 		default:
@@ -79,7 +88,10 @@ func (m Model) fileDiffRequest() (gitread.DiffRequest, string, bool) {
 	if row.all {
 		return req, "commit " + m.files.short, true
 	}
-	req.Path = row.File.Path
+	// One file opens whole, as in an editor: its unchanged lines among the changed ones. A commit or the
+	// whole tree keeps the changed lines, since every file of it whole would be most of the cap; the
+	// viewer's toggle goes either way.
+	req.Path, req.WholeFile = row.File.Path, true
 	if row.File.Status == 'R' {
 		req.From = row.File.From
 	}

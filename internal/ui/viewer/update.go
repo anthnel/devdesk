@@ -138,6 +138,7 @@ func (m *Model) resize(width, height int) {
 
 func (m Model) handleDocumentLoaded(msg DocumentLoadedMsg) (tea.Model, tea.Cmd) {
 	m.loading = false
+	m.settlePending(msg.Err)
 	if _, stoppable := m.source.(viewer.Cancellable); stoppable && errors.Is(msg.Err, context.Canceled) {
 		// The read was stopped on purpose (esc calls Cancel): nothing failed, and
 		// nobody is waiting for the answer. A source that cannot be stopped never
@@ -159,6 +160,7 @@ func (m Model) handleDocumentLoaded(msg DocumentLoadedMsg) (tea.Model, tea.Cmd) 
 	m.footer.Clear()
 	m.notes = msg.Notes
 	cmd := m.applyDocument(viewer.Open(msg.Name, msg.Kind, content))
+	m.landOnFirstChange()
 	if m.raw != nil {
 		cmd = tea.Batch(cmd, m.maskNotice())
 	}
@@ -291,9 +293,7 @@ func (m Model) goBack() (tea.Model, tea.Cmd) {
 	m = m.stopFollowing()
 	// A read still running stops with the document: it was started for this
 	// pane, and the router keeps the view, so nothing else would end it.
-	if src, ok := m.source.(viewer.Cancellable); ok {
-		src.Cancel()
-	}
+	m.cancelReads()
 	origin := m.OriginView
 	return m, func() tea.Msg { return BackToOriginMsg{Origin: origin} }
 }
@@ -301,6 +301,9 @@ func (m Model) goBack() (tea.Model, tea.Cmd) {
 func (m Model) reload() (tea.Model, tea.Cmd) {
 	if m.source == nil {
 		return m, nil
+	}
+	if m.pending != nil {
+		return m, m.footer.Warn(reasonWholeReading)
 	}
 	m.loading = true
 	return m, loadCmd(m.source)
@@ -333,6 +336,8 @@ func (m Model) handleTextKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.toggleWrap()
 	case "d":
 		return m.toggleDiffLayout()
+	case "a":
+		return m.toggleWholeFile()
 	case "v":
 		if !m.isLog() {
 			return m, nil

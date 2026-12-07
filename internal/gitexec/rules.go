@@ -265,8 +265,15 @@ var numericOpt = []struct {
 }{
 	{regexp.MustCompile(`^-[0-9]+$`), "-<n>"},
 	{regexp.MustCompile(`^-n[0-9]+$`), "-n<n>"},
-	{regexp.MustCompile(`^-U[0-9]+$`), "-U<n>"},
+	// -U takes at most seven digits: git keeps the number in an int and a value past 2^31 wraps to a
+	// negative one, which prints a diff of no content instead of failing. A longer one is not the
+	// option, so it is refused as an unknown one.
+	{regexp.MustCompile(`^-U[0-9]{1,7}$`), "-U<n>"},
 }
+
+// countValue is what `--unified=` may carry, the same bound as -U<n> (see numericOpt): at most seven
+// digits, no sign, no empty value.
+var countValue = regexp.MustCompile(`^[0-9]{1,7}$`)
 
 // refusedOpt reports whether an option is one of refusedOpts or a prefix of a long one.
 func refusedOpt(name string) bool {

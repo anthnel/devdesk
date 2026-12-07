@@ -238,8 +238,8 @@ type Surface struct {
 var localToggles = []Surface{
 	// g is "Group by project" here (OC-57): it orders the list by Compose project, then by name.
 	{"containers", "ui/containers/", []string{"r", "p", "s", "t", "u", "z", "g"}},
-	// d lays a diff out in two columns or in one (GG-40).
-	{"viewer", "ui/viewer/", []string{"f", "c", "w", "v", "t", "n", "g", "s", "m", "d"}},
+	// d lays a diff out in two columns or in one (GG-40); a shows a diff of the git view with every line of its file or with the changed lines only (GG-42).
+	{"viewer", "ui/viewer/", []string{"f", "c", "w", "v", "t", "n", "g", "s", "m", "d", "a"}},
 	{"netdiag/ports", "ui/netdiag/ports_model.go", []string{"t", "u", "l", "e", "n", "z"}},
 	{"netdiag/checks", "ui/netdiag/", []string{"p"}},
 	// The Images tab of the OCI view: unused, dangling, reset, and `m`, which reveals the

@@ -239,8 +239,8 @@ After `Z` the free capitals are `Q` alone (`keymap.Free()`), and the declaration
 | Key | Acts on | Action | Meaning | Effect | Confirmation | Greyed or refused when | Story |
 |---|---|---|---|---|---|---|---|
 | `enter` | commit | Show files of the commit | List the files the selected commit changed against its first parent (a root commit against nothing, a merge against its first parent), with the status of each; esc comes back to the commits on the same row | read | no | Greyed on a partial clone whose list would download an object and until the kind of the repository is read; a commit that changed no file lists only All files, whose diff says no differences, and a list over 5000 files says how many are not shown | GG-41 |
-| `enter` | file of a commit | Show diff | Open the diff of the selected file of the commit in the viewer; esc there comes back to the list on the same row | read | no | A binary file, a deleted file, a diff over 1 MB and a submodule are shown as such, not refused; greyed on a partial clone whose diff would download an object | GG-41 |
-| `enter` | All files row | Show diff | Open the diff of the whole commit against its first parent in the viewer; esc there comes back to the list on the same row | read | no | A binary file, a diff over 1 MB and a submodule are shown as such, not refused; greyed on a partial clone whose diff would download an object | GG-19 |
+| `enter` | file of a commit | Show diff | Open the diff of the selected file of the commit in the viewer; esc there comes back to the list on the same row | read | no | A binary file, a deleted file, a diff over 1 MiB and a submodule are shown as such, not refused; greyed on a partial clone whose diff would download an object | GG-41 |
+| `enter` | All files row | Show diff | Open the diff of the whole commit against its first parent in the viewer; esc there comes back to the list on the same row | read | no | A binary file, a diff over 1 MiB and a submodule are shown as such, not refused; greyed on a partial clone whose diff would download an object | GG-19 |
 | `N` | any row | Create branch | Create a branch at the selected commit; the form is the confirmation | local write | the form | Greyed on a repository with no commit; a name git refuses or one that exists underlines the field | GG-28 |
 | `D` | any row | Greyed | — | — | — | Commits cannot be deleted here | GG-16 |
 | `space` | any row | Greyed | — | — | — | Only the Changes level stages files | GG-16 |
@@ -249,8 +249,8 @@ After `Z` the free capitals are `Q` alone (`keymap.Free()`), and the declaration
 
 | Key | Acts on | Action | Meaning | Effect | Confirmation | Greyed or refused when | Story |
 |---|---|---|---|---|---|---|---|
-| `enter` | unstaged or untracked file | Show diff | Open the diff of the working-tree changes of the file in the viewer; esc there comes back here | read | no | Greyed on an untracked file, which has nothing to compare with, and on a partial clone whose diff would download an object; a binary file, a diff over 1 MB and a submodule are shown as such, not refused | GG-19 |
-| `enter` | staged file | Show diff | Open the diff of the staged changes of the file in the viewer; esc there comes back here | read | no | Greyed on a partial clone whose diff would download an object; a binary file, a diff over 1 MB and a submodule are shown as such, not refused | GG-19 |
+| `enter` | unstaged or untracked file | Show diff | Open the diff of the working-tree changes of the file in the viewer; esc there comes back here | read | no | Greyed on an untracked file, which has nothing to compare with, and on a partial clone whose diff would download an object; a binary file, a diff over 1 MiB and a submodule are shown as such, not refused | GG-19 |
+| `enter` | staged file | Show diff | Open the diff of the staged changes of the file in the viewer; esc there comes back here | read | no | Greyed on a partial clone whose diff would download an object; a binary file, a diff over 1 MiB and a submodule are shown as such, not refused | GG-19 |
 | `space` | unstaged or untracked file | Stage | Stage the file; ignored files are never forced in | local write | no — it moves one file into the index and the same key moves it back; no content changes | Refused while another git process holds the index lock, when the repository changed since it was displayed and when the repository defines a clean filter for the file | GG-31 |
 | `space` | staged file | Unstage | Unstage the file; its content stays as it is | local write | no — it moves one file out of the index and the same key moves it back; no content changes | Refused while another git process holds the index lock and when the repository changed since it was displayed | GG-31 |
 | `space` | All changes row | Stage all | Stage every change listed, after a confirmation that names the number of files; ignored files are never forced in | local write | always | Refused while another git process holds the index lock and when the repository changed since it was displayed | GG-31 |
@@ -1751,7 +1751,7 @@ a file name, a commit subject with a separator in it or a branch called `-p` can
   (`heads` sorts before `remotes` before `tags`, so each kind is in the order its own command gave); it asks for `3 x MaxPerKind + 1` records, and when the list
   reaches that, when a kind holds more than it keeps, or when the output was cut by the cap, each kind is read again with a command of its own and the count follows,
   which is the answer of one command a kind (`TestReadRefsOfOneCommandIsTheListOfOneCommandPerKind`).
-- **Diff:** `-p --no-color --no-renames [-U<n>]`, the path in `Paths` (a file name), the commit as a full hash
+- **Diff:** `-p --no-color --no-renames [-U<n>]` (`-U1000000` for `WholeFile`, see "Diffs"), the path in `Paths` (a file name), the commit as a full hash
   (`ErrInvalidRequest` for anything else, so a name is never a revision here). `From` is the old name of a rename
   (it needs a `Path`): both are paths, and since the diff has no rename detection a renamed file reads as the removal of
   the old name and the addition of the new one. The executor adds
@@ -2276,6 +2276,28 @@ pure package `internal/diffview`). The git view has no key for it and its key ta
 (`Y` copies the unified text, with the pictures of the controls). `TestADiffFromTheGitViewIsDrawnInTwoColumnsInTheRoutersFrame` (`internal/app`) opens the diff of a real
 commit through the router at 130, 120 and 119 cells and checks that every row is the width of the frame (the router wraps a line that is wider than its border) and
 that a row is not drawn twice.
+
+**The whole file (GG-42, DEVDESK-1005).** A diff of ONE file shows every line of the file, the unchanged ones among the added and removed ones, as one hunk; a diff of a whole
+commit (the `All files` row) shows the changed lines with their three lines of context, since every file of a commit whole would fill the cap. The default follows
+the opener, in `diffRequest` (`WholeFile` is set for a staged or unstaged file and for a file of a commit): a file of the Changes level (staged or not) and a file of a commit open whole, **a conflicted file does not**: `diff -U1000000` of a conflict is git's combined diff (`@@@`), which `diffview` keeps as meta lines and which has no first changed line to land on, so its markers would be screens below the top; it opens on the changed lines, and `a` still offers the whole file (`TestAConflictedFileOpensOnTheChangedLines`), `All files` opens on the
+changed lines (the Changes level has no whole-tree diff: `enter` on `All changes` is greyed). The viewer's `a` goes the other way and back
+(`viewer.Expandable`, `DiffSource.WithWholeFile`, `docs/architecture/viewer.md`): it is the viewer's key, so the key table of this view is untouched. The read is the same
+ONE bounded `Read` command with ONE more option of the closed list: `DiffRequest.WholeFile` makes `diffSpec` add `-U1000000` (`gitread.WholeFileContext`), and the caller can
+type no other number from this view (`Context` stays a field of the read layer, at most 1000, ignored when `WholeFile` is set). The value was chosen for what git does with it:
+git keeps the number in an `int`, and measured on git 2.47 `-U2147483647` still gives the whole file but `-U2147483648` and anything longer wrap to a negative number and print a diff
+with NO content, with no error (7 lines for a 50-line file). So the executor's `-U<n>` refuses more than seven digits (`^-U[0-9]{1,7}$`, `numericOpt`): such a spelling is
+no longer a numeric option, it is an unknown one (`TestRunRefusesAnInvalidSpecBeforeTouchingAnything`), and `1000000` is more than any file the caps let through (20 000 lines). The `--unified=<value>` form of the
+closed list has the same bound (`countValue`, `^[0-9]{1,7}$`: no sign, no empty value, no letter), so the two spellings of the context cannot overflow. `diff` and `show` are NOT in `noFilterForms` and are not added: a whole-file read of the work tree converts the same file the
+changed lines read converts, so the config listing and the sentinel matrix are unchanged. What the whole-file mode adds to the text that reaches the terminal is the unchanged
+lines, which come from the work tree or from blobs like the changed ones and go through `viewer.Visible` in the same `LoadAnnotated`
+(`TestTheUnchangedLinesOfAWholeFileAreNeutralisedToo`: escape, OSC 52, C1, bidi, CRLF in lines git marks unchanged, in the work tree, the index and a commit).
+**Memory and time are the caps' and nothing else**: git is stopped at 1 MiB + 1 byte of output (`MaxOut`) and the text is cut at 20 000 lines, so a 100 MB file costs what a 1 MiB one does, bar git
+reading both blobs, and the executor's 30 s timeout of the `Read` profile ends a read that is slow for another reason. A file longer than the cap is **cut like any diff**
+(`diff truncated at <n> lines`), and since the change may be past the cut the footer adds `changes may be below the cut — a shows them` (`noteDiffWholeCut`, only for a truncated whole-file
+read); `a` reads the changed lines, which show it (`TestWholeFileSaysWhatIsTrueOfALongFileABinaryAndASubmodule`). A binary file says `Binary files ... differ` and a submodule shows `Subproject commit`, whole file or not. A partial clone
+downloads nothing for it (`TestAReadOfAPartialCloneDownloadsNothing`, whole-file request included), and the 27-vector sweep and the untouched-git-directory test run the whole-file mode too
+(`readEverything`, `TestNoReadChangesAnythingUnderTheGitDirectory`, `TestNoProgramOfTheRepositoryRunsForAWholeFileDiff`). Reading the other way is another read, started by the viewer in its own Cmd under a new source
+(`WithWholeFile` returns a new `DiffSource`; the viewer keeps the old source, the header and the wording of `a` until the new text has arrived, so a failed read leaves the old diff); a press during a read is refused, which is what keeps the answer of the older read from landing after the newer one.
 
 **What the footer of the viewer says** (`viewer.Annotated`: notes that come with the reading, shown while the document is open, no timer):
 `diff truncated at <n> lines` when git's output was cut (`n` is the lines kept, at most 20 000, and fewer when the 1 MiB cap came first),

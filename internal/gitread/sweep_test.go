@@ -43,6 +43,11 @@ func readEverything(t *testing.T, r *gitrepo.Repo) {
 		{Target: DiffWorktree}, {Target: DiffWorktree, Path: "README.md"}, {Target: DiffStaged},
 		{Target: DiffCommit, Commit: head.Commit}, {Target: DiffCommit, Commit: head.Commit, Path: "README.md"},
 		{Target: DiffCommit, Commit: page.Commits[len(page.Commits)-1].Hash},
+		// the whole file of each: the context is the only thing that differs
+		{Target: DiffWorktree, WholeFile: true}, {Target: DiffWorktree, Path: "README.md", WholeFile: true},
+		{Target: DiffStaged, WholeFile: true}, {Target: DiffCommit, Commit: head.Commit, WholeFile: true},
+		{Target: DiffCommit, Commit: head.Commit, Path: "README.md", WholeFile: true},
+		{Target: DiffCommit, Commit: page.Commits[len(page.Commits)-1].Hash, WholeFile: true},
 	} {
 		if _, err := ReadDiff(ctx, r.Root, req); err != nil {
 			t.Fatalf("ReadDiff %+v: %v", req, err)

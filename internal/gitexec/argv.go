@@ -121,6 +121,8 @@ func checkOpt(r subRule, o string) (string, error) {
 		return "", fmt.Errorf("%q takes no value", name)
 	case spec.kind == optValued && !glued:
 		return "", fmt.Errorf("%q takes a value, written %s=<value> in the same element", name, name)
+	case name == "--unified" && !countValue.MatchString(strings.TrimPrefix(o, name+"=")):
+		return "", fmt.Errorf("%q takes a count of at most seven digits", name)
 	case spec.values != nil && !slices.Contains(spec.values, strings.TrimPrefix(o, name+"=")):
 		return "", fmt.Errorf("%q takes one of %s", name, strings.Join(spec.values, ", "))
 	}

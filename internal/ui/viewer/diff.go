@@ -48,6 +48,12 @@ const (
 	reasonSplitNumbers   = "Two columns always show the line numbers — d shows one column"
 	reasonSplitNoGoto    = "Go to line counts the lines of one column — d shows one column"
 	reasonTooNarrowSplit = "Two columns need %d columns or more"
+	// reasonNotWholeable is what `a` says on a document that has no other reading: a diff the viewer did not
+	// ask the repository for, or anything that is not a diff.
+	reasonNotWholeable = "Only a diff read from the repository can show its whole file"
+	// reasonWholeReading is what `a` says while the diff is being read: a second read started now could
+	// answer before the first and leave a diff on screen that is not the one the header names.
+	reasonWholeReading = "Wait for the diff to be read — esc cancels it"
 )
 
 // isDiff reports whether the document is a diff, which is what has a layout.
@@ -117,6 +123,88 @@ func (m Model) gotoKey() (tea.Model, tea.Cmd) {
 		return m, m.footer.Warn(a.Reason)
 	}
 	return m, m.activateGoto()
+}
+
+// wholeable is the source of a diff that reads both ways, which is what `a` needs.
+func (m Model) wholeable() (viewer.Expandable, bool) {
+	src, ok := m.source.(viewer.Expandable)
+	return src, ok && m.isDiff()
+}
+
+// wholeKey is the availability of `a`, one computation for the header and for the handler (Rule 130).
+func (m Model) wholeKey() shortcut.Availability {
+	switch _, ok := m.wholeable(); {
+	case !ok:
+		return shortcut.Unavailable(reasonNotWholeable)
+	case m.loading:
+		return shortcut.Unavailable(reasonWholeReading)
+	}
+	return shortcut.Availability{}
+}
+
+// toggleWholeFile is `a`. The other reading is another read of the repository, so the source that reads the
+// other way is loaded again, in a Cmd like every read the viewer does (Rule 110). It is only a candidate until
+// its text arrives (m.pending): the source, the header and the wording of the key keep saying what is on screen,
+// so a read that fails or is cancelled leaves the old diff and the old words, and a success replaces both.
+func (m Model) toggleWholeFile() (tea.Model, tea.Cmd) {
+	if a := m.wholeKey(); !a.Enabled() {
+		return m, m.footer.Warn(a.Reason)
+	}
+	src, _ := m.wholeable()
+	m.pending = src.WithWholeFile(!src.WholeFile())
+	m.loading = true
+	return m, loadCmd(m.pending)
+}
+
+// settlePending ends the candidate of `a` when its read answers: it becomes the source on success and is
+// dropped on a failure or a cancellation.
+func (m *Model) settlePending(err error) {
+	if m.pending != nil && err == nil {
+		m.source = m.pending
+	}
+	m.pending = nil
+}
+
+// cancelReads ends the reads a source of this viewer may have running: the source's own and the candidate's.
+func (m Model) cancelReads() {
+	if src, ok := m.source.(viewer.Cancellable); ok {
+		src.Cancel()
+	}
+	if src, ok := m.pending.(viewer.Cancellable); ok {
+		src.Cancel()
+	}
+}
+
+// wholeLanding is how many lines of the file stay above the first changed line when a whole file opens
+// there, the context git itself shows by default.
+const wholeLanding = 3
+
+// landOnFirstChange scrolls a whole-file diff to its first changed line, with a few lines above it: a file
+// that opens at its first line would leave the change screens away, which is the one place the reader
+// came to look at. A change that the first page already shows leaves the diff at its top, header
+// included; so does a diff with nothing changed or whose line is not on screen.
+func (m *Model) landOnFirstChange() {
+	if src, ok := m.wholeable(); !ok || !src.WholeFile() || m.diff == nil {
+		return
+	}
+	first := 0
+	for _, row := range m.diff.Rows {
+		if row.Kind != diffview.RowCode {
+			continue
+		}
+		if row.Old.Kind == diffview.CellDeleted {
+			first = row.Old.Doc
+		}
+		if row.New.Kind == diffview.CellAdded && (first == 0 || row.New.Doc < first) {
+			first = row.New.Doc
+		}
+		if first != 0 {
+			break
+		}
+	}
+	if first+wholeLanding > m.textViewport.Height() {
+		m.restoreTop(first - wholeLanding)
+	}
 }
 
 // toggleDiffLayout is `d`. It keeps the reader on the same line of the document.

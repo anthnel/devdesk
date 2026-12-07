@@ -39,6 +39,50 @@ func bigDiff(lines int) string {
 	return b.String()
 }
 
+// wholeFileDiff is the diff of one file of the cap's size read whole (GG-42): a single hunk of about
+// 19 995 lines, nearly all of them context, with a few modified lines among them.
+func wholeFileDiff(lines int) string {
+	var b strings.Builder
+	n := lines - 5
+	b.WriteString("diff --git a/pkg/big.go b/pkg/big.go\nindex 1111111..2222222 100644\n--- a/pkg/big.go\n+++ b/pkg/big.go\n")
+	fmt.Fprintf(&b, "@@ -1,%d +1,%d @@\n", n, n)
+	for i := range n {
+		if i%2000 == 1000 {
+			fmt.Fprintf(&b, "-\tres, err := svc.Do(ctx, req, opt%d, \"some literal text\", wait)\n+\tres, err := svc.Do(ctx, req, optX%d, \"some literal text\", tries)\n", i, i)
+			continue
+		}
+		fmt.Fprintf(&b, " \tres, err := svc.Do(ctx, req, opt%d, \"some literal text\")\n", i)
+	}
+	return b.String()
+}
+
+func BenchmarkParseAWholeFileOfTwentyThousandLines(b *testing.B) {
+	text := wholeFileDiff(20000)
+	b.SetBytes(int64(len(text)))
+	b.ResetTimer()
+	for range b.N {
+		Parse(text)
+	}
+}
+
+func BenchmarkRenderAWholeFileOfTwentyThousandLines(b *testing.B) {
+	d := Parse(wholeFileDiff(20000))
+	opts := Options{Width: 200, Hatch: "╱", Sep: "│", Cut: "…"}
+	b.ResetTimer()
+	for range b.N {
+		Render(d, opts)
+	}
+}
+
+func TestTheWholeFileDiffHoldsEveryLineOnceInOrder(t *testing.T) {
+	text := wholeFileDiff(20000)
+	d := Parse(text)
+	assertEveryLineOnceInOrder(t, "whole file", text, d)
+	if d.MaxNum < 19990 || len(d.Rows) < 19990 {
+		t.Errorf("%d rows, widest number %d", len(d.Rows), d.MaxNum)
+	}
+}
+
 func BenchmarkParseTwentyThousandLines(b *testing.B) {
 	text := bigDiff(20000)
 	b.SetBytes(int64(len(text)))

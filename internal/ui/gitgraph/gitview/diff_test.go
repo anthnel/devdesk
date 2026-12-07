@@ -173,7 +173,7 @@ func TestTheDiffIsColouredScrollableAndSaysWhatItIs(t *testing.T) {
 			lines = h.Value
 		}
 	}
-	if format != "diff" || lines == "" || lines == "0" {
+	if format != "diff · whole file" || lines == "" || lines == "0" {
 		t.Errorf("header: format %q lines %q", format, lines)
 	}
 	// scrollable: the end of the document is not the top of it
@@ -306,7 +306,7 @@ func TestBinaryFilesSubmodulesAndHugeDiffsAreShownAsSuch(t *testing.T) {
 	_, src = diffOf(t, atRow(t, m, areaUnstaged, "README.md"))
 	text, notes := textOf(t, src)
 	lines := strings.Count(text, "\n")
-	if len(text) > gitread.MaxDiffBytes || lines == 0 || len(notes) != 2 || notes[0] != "diff truncated at "+itoa(lines)+" lines" {
+	if len(text) > gitread.MaxDiffBytes || lines == 0 || len(notes) != 3 || notes[0] != "diff truncated at "+itoa(lines)+" lines" || notes[1] != noteDiffWholeCut {
 		t.Errorf("a diff over the cap: %d bytes, %d lines, notes %q", len(text), lines, notes)
 	}
 	v = loaded(t, src)

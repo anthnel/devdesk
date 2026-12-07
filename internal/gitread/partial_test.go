@@ -54,6 +54,10 @@ func TestAReadOfAPartialCloneDownloadsNothing(t *testing.T) {
 	if _, err := ReadDiff(t.Context(), r.Root, DiffRequest{Target: DiffCommit, Commit: commit}); err == nil {
 		t.Error("a diff that needs a missing object succeeded: something downloaded it")
 	}
+	// the whole file of that commit needs the same objects and no more: it fails the same way
+	if _, err := ReadDiff(t.Context(), r.Root, DiffRequest{Target: DiffCommit, Commit: commit, WholeFile: true}); err == nil {
+		t.Error("a whole-file diff that needs a missing object succeeded: something downloaded it")
+	}
 	if after := missingObjects(t, r); after != before {
 		t.Errorf("the reads downloaded objects: %d missing before, %d after", before, after)
 	}
