@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_013A9HkLi67MtxfWFTtdbjU8",
+  "agent_id": "a7fc54a60ea5cec6d",
+  "subagent_type": "dev-team:security-reviewer",
+  "task_description": "Re-check security fix PR 675",
+  "token_usage": {
+    "input_tokens": 40,
+    "cache_creation_tokens": 159858,
+    "cache_read_tokens": 2677189,
+    "output_tokens": 19322,
+    "api_call_count": 20
+  },
+  "started_at": "2026-12-07T14:11:49.768430249+01:00",
+  "completed_at": "2026-12-07T14:15:11.882857761+01:00"
+}
