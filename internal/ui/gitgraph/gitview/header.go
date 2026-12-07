@@ -35,6 +35,10 @@ type tracking struct {
 	RemoteKnown bool
 	// Gone says the upstream is configured and no longer exists.
 	Gone bool
+	// What a push of the branch needs, known only from the references: the whole name of the upstream
+	// (refs/remotes/origin/main), the reference it names on the remote (refs/heads/main), the remote a
+	// plain push would use, and the subject of the tip. The status header gives none of them.
+	UpstreamFull, UpstreamRef, PushRemote, Subject string
 	// HasCounts says Ahead and Behind are known.
 	HasCounts     bool
 	Ahead, Behind int
@@ -56,6 +60,7 @@ func (m Model) tracking() tracking {
 			if r.Current && r.Name == m.facts.Head.Branch {
 				return tracking{
 					Known: true, Upstream: r.Upstream, Gone: r.Track.Gone, Remote: r.UpstreamRemote, RemoteKnown: true,
+					UpstreamFull: r.UpstreamFull, UpstreamRef: r.UpstreamRef, PushRemote: r.PushRemote, Subject: r.Subject,
 					HasCounts: r.Upstream != "" && !r.Track.Gone, Ahead: r.Track.Ahead, Behind: r.Track.Behind,
 				}
 			}

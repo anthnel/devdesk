@@ -52,6 +52,11 @@ var recursing = map[keymap.GitAction]bool{
 	keymap.ActTrackBranch:  true,
 }
 
+// NeedsLFSFacts reports whether the check before the action reads how the repository uses Git LFS: the
+// actions that convert files, and a push, which is refused in a repository that routes files to LFS
+// (GG-24a).
+func NeedsLFSFacts(a keymap.GitAction) bool { return TouchesFiles(a) || a == keymap.ActPublish }
+
 // RecursesSubmodules reports whether the action is one the user's `submodule.recurse` would reach.
 func RecursesSubmodules(a keymap.GitAction) bool { return recursing[a] }
 
@@ -73,8 +78,10 @@ func LFSToolOf(tools *scan.Report) LFSTool {
 // FilesFacts is what the gate decides on.
 type FilesFacts struct {
 	// LFS is what gitread.LFSInUse read, Tool what the detection says of `git-lfs`.
-	LFS  gitread.LFSUse
-	Tool LFSTool
+	LFS gitread.LFSUse
+	// LFSRead says LFS was read: a zero LFSUse is "nothing was examined", not "no file is routed".
+	LFSRead bool
+	Tool    LFSTool
 	// Recursion is gitread.SubmoduleRecursion: the user's configuration asked for it.
 	Recursion bool
 }
@@ -100,6 +107,16 @@ type FilesGate struct {
 // program, or the paths were not all examined.
 func GateFiles(a keymap.GitAction, f FilesFacts) FilesGate {
 	var g FilesGate
+	if a == keymap.ActPublish {
+		// A push is refused where a path is routed to the lfs filter, whether or not the filter has a
+		// program on this machine, and where the paths were not all examined: DevDesk does not run the
+		// pre-push hook that uploads the objects, so a push would leave pointers the server cannot resolve.
+		// The criterion is LFSUse.InUse, the attributes alone (GG-24b owns the policy that replaces it).
+		if f.LFSRead && (f.LFS.InUse() || !f.LFS.Complete) {
+			return FilesGate{Refused: true, Refusal: ReasonPushLFS}
+		}
+		return g
+	}
 	if TouchesFiles(a) && f.LFS.Active() {
 		switch {
 		case !f.Tool.Known:

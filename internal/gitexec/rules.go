@@ -208,8 +208,12 @@ var rules = map[Profile]map[string]subRule{
 		// the repository's configuration adds to a fetch that names its own: without it git still applies
 		// `remote.<name>.fetch`, a forced refspec of which can overwrite a local branch or a tag.
 		"fetch": rule(o("--no-prune", "--no-prune-tags", "--refmap=<empty>", "--quiet", "-q", "--dry-run", "--depth=")).revs(1, -1),
-		"push": rule(o("--porcelain", "--set-upstream", "-u", "--quiet", "-q", "--dry-run", "-n",
-			"--no-follow-tags", "--atomic")).revs(2, -1),
+		// A push names its remote and ONE refspec, nothing else (GG-24a): `--porcelain` is the only way
+		// its result is read (a `--quiet` push prints nothing but "Done"), `--no-follow-tags` is forced by
+		// the executor (forcedOpts) and `--quiet` is left out so the line of the result is always there. No
+		// force of any kind, no `--mirror`, `--all`, `--tags`, `--delete`, `--prune` or `--push-option` is
+		// in the list, and what the two revisions may be is judged by checkPush.
+		"push":      rule(o("--porcelain", "--set-upstream", "-u", "--dry-run", "-n", "--atomic")).revs(2, 2),
 		"ls-remote": rule(o("--heads", "--tags", "--refs", "--quiet", "-q", "--symref", "--sort")),
 	},
 	Commit: {
@@ -257,7 +261,10 @@ var allowedSubs = func() map[Profile]map[string]bool {
 var refusedOpts = []string{"--upload-pack", "--receive-pack", "--exec", "--remote", "--output",
 	"--ext-diff", "--textconv", "--open-files-in-pager", "--paginate", "--show-signature",
 	"--gpg-sign", "--sign", "--submodule", "--recurse-submodules", "--force", "--force-create",
-	"--multiple", "-o", "-O", "-S", "-f", "-D", "-C"}
+	"--multiple", "-o", "-O", "-S", "-f", "-D", "-C",
+	// named for a push (GG-24a), so that the refusal says why and a shorter spelling of one is refused too:
+	// no option of any command takes a name that is one of these or a prefix of one
+	"--force-with-lease", "--force-if-includes", "--mirror", "--signed", "--repo", "--thin"}
 
 var numericOpt = []struct {
 	re    *regexp.Regexp

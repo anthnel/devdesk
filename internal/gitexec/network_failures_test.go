@@ -65,7 +65,7 @@ func TestTheClassifierReadsWhatThisGitSays(t *testing.T) {
 }
 
 func remoteName(string) []string { return []string{"origin"} }
-func pushRevs(string) []string   { return []string{"origin", "HEAD:refs/heads/topic"} }
+func pushRevs(string) []string   { return []string{"origin", "refs/heads/main:refs/heads/topic"} }
 
 func noProxyFor127(t *testing.T) {
 	t.Helper()

@@ -60,6 +60,10 @@ type Write struct {
 	// process, from what the view displays. It sees the model as startWrite does and starts nothing.
 	// The check made right before the command (recheck.go) still holds the basis it was asked on.
 	Precheck func(m Model) (gitgraph.Refusal, bool)
+	// OnCancel, when set, is called after Run when the operation ended by a cancellation and returns the
+	// sentence of the footer for it in place of the plain "Cancelled": a push that was started says the remote
+	// may have taken the branch, one that was not says nothing of the kind (empty keeps the plain sentence).
+	OnCancel func() string
 	// Network is set by an action that talks to a remote (a fetch, a push): a failure of its command
 	// is then named (network.go) and not given the generic sentence.
 	Network *Network
@@ -172,7 +176,7 @@ func doWrite(ctx context.Context, gen int, repo string, w Write, basis Basis, r 
 	}
 	res, err := w.Run(ctx, repo)
 	if err != nil {
-		if msg, ok := refusedByTheWrite(gen, repo, w, err); ok {
+		if msg, ok := refusedByTheWrite(gen, repo, w, res, err); ok {
 			return msg
 		}
 		if msg, ok := lockFailure(ctx, gen, repo, w, res, err); ok {
@@ -187,6 +191,11 @@ func doWrite(ctx context.Context, gen int, repo string, w Write, basis Basis, r 
 		done = w.Say()
 	}
 	msg := ResultOf(gen, repo, w.Op, res, err, done, w.touched())
+	if msg.Outcome == OutcomeCancelled && w.OnCancel != nil {
+		if note := w.OnCancel(); note != "" {
+			msg.Detail = note
+		}
+	}
 	msg.Notices = check.notices
 	return msg
 }
@@ -198,15 +207,30 @@ func doWrite(ctx context.Context, gen int, repo string, w Write, basis Basis, r 
 type refusalError struct {
 	refusal gitgraph.Refusal
 	reread  Reads
+	// failed says the command ran and what it answered is the failure the refusal names (a push the remote
+	// refused): the result is a failure with the registry's sentence, not a write that never started.
+	failed bool
+	// cause is what the log says of a failure.
+	cause error
 }
 
 func (e *refusalError) Error() string { return "refused: " + e.refusal.Text }
+func (e *refusalError) Unwrap() error { return e.cause }
 
-// refusedByTheWrite turns the refusal a Run returned into the result of a refused write.
-func refusedByTheWrite(gen int, repo string, w Write, err error) (GitOpResultMsg, bool) {
+// refusedByTheWrite turns the refusal a Run returned into the result of a refused write, or, for a refusal
+// that says the command ran and failed, into the result of a failure with the registry's sentence.
+func refusedByTheWrite(gen int, repo string, w Write, res gitexec.Result, err error) (GitOpResultMsg, bool) {
 	var refusal *refusalError
 	if !errors.As(err, &refusal) {
 		return GitOpResultMsg{}, false
+	}
+	if refusal.failed {
+		reread := refusal.reread
+		if reread == 0 {
+			reread = w.touched()
+		}
+		return GitOpResultMsg{Gen: gen, Repo: repo, Op: w.Op, Outcome: OutcomeFailed, Refusal: refusal.refusal, Detail: refusal.refusal.Text,
+			Output: SafeOutput(joinOutput(res)), Snapshot: Snapshot{Reread: reread}, cause: refusal}, true
 	}
 	return OpRefused(gen, repo, w.Op, refusal.refusal).WithReread(refusal.reread), true
 }

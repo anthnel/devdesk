@@ -127,6 +127,10 @@ func profileConfig(p Profile, hooksDir string, entries []configEntry) (cfg []kv,
 	if p == Network {
 		// a stalled transfer is stopped by git itself, which cleans up after it
 		cfg = append(cfg, kv{"http.lowSpeedLimit", "1000"}, kv{"http.lowSpeedTime", "60"})
+		// an empty push.pushOption empties the list every file made so far: a push option of the
+		// configuration is a string sent to the server (`merge_request.create` opens a merge request on
+		// GitLab), and a push of DevDesk sends none
+		cfg = append(cfg, kv{"push.pushOption", ""})
 	}
 	var trustedHelpers []kv
 	for _, e := range entries {
@@ -336,6 +340,9 @@ func filterDriver(key string) (string, bool) {
 // child process that does not get the --upload-pack option the executor forces, so the
 // program of a member remote would be the one .git/config names.
 func checkNetwork(s Spec, entries []configEntry) error {
+	if s.Profile == Network && s.Sub == "push" {
+		return checkPush(s, entries)
+	}
 	if s.Profile != Network || s.Sub != "fetch" {
 		return nil
 	}

@@ -59,6 +59,13 @@ func readEverything(t *testing.T, r *gitrepo.Repo) {
 	if _, err := SubmoduleRecursion(ctx, r.Root); err != nil {
 		t.Fatalf("SubmoduleRecursion: %v", err)
 	}
+	// the three commands the push of the view asks right before it starts (a remote that does not
+	// exist answers too: the command is the same)
+	for _, remote := range []string{"origin", "nowhere"} {
+		if _, err := ReadPushTarget(ctx, r.Root, head.Branch, remote); err != nil {
+			t.Fatalf("ReadPushTarget %s: %v", remote, err)
+		}
+	}
 	for _, c := range []string{head.Commit, page.Commits[len(page.Commits)-1].Hash} {
 		if _, err := ReadCommitFiles(ctx, r.Root, CommitFilesRequest{Commit: c}); err != nil {
 			t.Fatalf("ReadCommitFiles %s: %v", c, err)

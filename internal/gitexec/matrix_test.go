@@ -119,7 +119,7 @@ func rows() []row {
 	pushTo := func(remote string) func(*testing.T, *gitrepo.Repo, *gitrepo.Trap) Spec {
 		return func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
 			s := at(r, Network, "push")
-			s.Revs = []string{remote, "HEAD:refs/heads/trap-out"}
+			s.Revs = []string{remote, "refs/heads/main:refs/heads/trap-out"}
 			return s
 		}
 	}
@@ -309,7 +309,7 @@ func rows() []row {
 			},
 			spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
 				s := at(r, Network, "push")
-				s.Revs = []string{"trapout", "HEAD:refs/heads/hook-out"}
+				s.Revs = []string{"trapout", "refs/heads/main:refs/heads/hook-out"}
 				return s
 			}},
 		{name: "commit/hook.<name>.command/commit", vector: gitrepo.HookConfig, profile: Commit, wantFires: true,
@@ -367,7 +367,7 @@ func rows() []row {
 		{name: "network/receivepack/an abbreviated --receive-pack is refused", vector: gitrepo.ReceivePack, profile: Network, wantRefused: true,
 			spec: func(_ *testing.T, r *gitrepo.Repo, tr *gitrepo.Trap) Spec {
 				s := at(r, Network, "push", "--receive-pac="+tr.Script())
-				s.Revs = []string{"trap-receive", "HEAD:refs/heads/trap-out"}
+				s.Revs = []string{"trap-receive", "refs/heads/main:refs/heads/trap-out"}
 				return s
 			}},
 		{name: "network/receivepack/push", vector: gitrepo.ReceivePack, profile: Network, spec: pushTo("trap-receive")},

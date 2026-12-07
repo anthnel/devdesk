@@ -5,6 +5,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/anthnel/devdesk/internal/gitexec"
 )
 
 // What a git remote points at, in the one form the rest of the application can
@@ -105,3 +107,12 @@ func ValidRemoteName(name string) bool {
 	}
 	return true
 }
+
+// ValidBranchRef reports whether ref is a full branch reference a push may name: `refs/heads/` and a
+// name after it that follows the rules of ValidRemoteName, but for the leading dash, which a branch
+// may have (`git update-ref refs/heads/-x` makes one) and which stays literal because a refspec
+// always starts with `refs/heads/`. It is gitexec's own rule (the executor judges the refspec of a
+// push with it, and is a leaf this package imports), kept here so that the callers of the git view
+// find the two name rules side by side; TestValidBranchRefIsValidRemoteNameButForTheDash holds them
+// equal.
+func ValidBranchRef(ref string) bool { return gitexec.ValidBranchRef(ref) }

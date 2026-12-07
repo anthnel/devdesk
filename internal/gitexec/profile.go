@@ -48,7 +48,9 @@ func forcedOpts(p Profile, sub string) []string {
 		case "fetch", "ls-remote":
 			out = append(out, "--upload-pack=git-upload-pack")
 		case "push":
-			out = append(out, "--receive-pack=git-receive-pack")
+			// --no-follow-tags beats push.followTags=true of any file (the option is read after the
+			// configuration), so a push sends no tag whatever the repository or the user configured
+			out = append(out, "--receive-pack=git-receive-pack", "--no-follow-tags")
 		}
 	}
 	return out

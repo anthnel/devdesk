@@ -43,6 +43,9 @@ type reader struct {
 	// recursion into submodules, which the executor sets aside.
 	lfs       func(ctx context.Context, repo string) (gitread.LFSUse, error)
 	recursion func(ctx context.Context, repo string) (bool, error)
+	// pushTarget is what the push reads right before it runs (push.go): the branch as it is now, the kind
+	// of address its remote pushes to and whether the remote is a mirror.
+	pushTarget func(ctx context.Context, repo, branch, remote string) (gitread.PushTarget, error)
 	// folder says whether the folder of the repository is still there: a stat and nothing else.
 	folder func(repo string) error
 	// foreign says whether the folder belongs to another user than the one DevDesk runs as, which
@@ -70,22 +73,23 @@ func SwapStatusSlowAfterForTest(d time.Duration) time.Duration {
 
 // gitReads is the reader of production.
 var gitReads = reader{
-	state:     gitread.ReadState,
-	head:      gitread.ReadHead,
-	worktrees: gitread.ReadWorktrees,
-	commits:   gitread.ReadCommits,
-	status:    gitread.ReadStatus,
-	refs:      gitread.ReadRefs,
-	stashes:   gitread.ReadStashes,
-	files:     gitread.ReadCommitFiles,
-	diff:      gitread.ReadDiff,
-	audit:     gitaudit.Audit,
-	locks:     gitlock.Probe,
-	lfs:       gitread.LFSInUse,
-	recursion: gitread.SubmoduleRecursion,
-	folder:    statFolder,
-	foreign:   ownedByAnotherUser,
-	platform:  detectPlatform,
+	state:      gitread.ReadState,
+	head:       gitread.ReadHead,
+	worktrees:  gitread.ReadWorktrees,
+	commits:    gitread.ReadCommits,
+	status:     gitread.ReadStatus,
+	refs:       gitread.ReadRefs,
+	stashes:    gitread.ReadStashes,
+	files:      gitread.ReadCommitFiles,
+	diff:       gitread.ReadDiff,
+	audit:      gitaudit.Audit,
+	locks:      gitlock.Probe,
+	lfs:        gitread.LFSInUse,
+	recursion:  gitread.SubmoduleRecursion,
+	pushTarget: gitread.ReadPushTarget,
+	folder:     statFolder,
+	foreign:    ownedByAnotherUser,
+	platform:   detectPlatform,
 }
 
 func statFolder(repo string) error {
