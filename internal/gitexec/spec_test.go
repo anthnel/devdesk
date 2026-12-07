@@ -79,7 +79,7 @@ func TestDiffCommandsForceTheirSwitches(t *testing.T) {
 // loses to submodule.<name>.ignore of .git/config, so the commands that ask for it are given
 // the option.
 func TestStatusAndDiffsNeverAskASubmoduleForItsOwnStatus(t *testing.T) {
-	for _, sub := range []string{"status", "diff", "show", "log", "stash list"} {
+	for _, sub := range []string{"status", "diff", "diff-tree", "show", "log", "stash list"} {
 		if argv := buildArgv(Spec{Profile: Read, Sub: sub}); !slices.Contains(argv, "--ignore-submodules=dirty") {
 			t.Errorf("%s: %q", sub, argv)
 		}

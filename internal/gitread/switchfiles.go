@@ -145,12 +145,25 @@ type TargetFilters struct {
 // nothing has been run). `check-attr` only reads attributes: no driver, textconv or other program starts. The commit
 // is a full hash.
 func ReadTargetFilters(ctx context.Context, repo, commit string, paths []string) (TargetFilters, error) {
+	if !isHash(commit) {
+		return TargetFilters{}, ErrInvalidRequest
+	}
 	v, err := doTargetFilters(ctx, repo, commit, paths)
 	return v, fail("target filters", err)
 }
 
+// ReadWorktreeFilters reads the same attribute of the same paths as the work tree and the index of the repository say
+// it, the way git reads attributes when it writes a file: the `.gitattributes` files of the work tree, tracked or not,
+// ignored or not, and the index's for the directories that have none there. It is what covers what a commit cannot
+// say: a rule the branch does not change (the current branch has it too), an attribute file nobody tracks, and every
+// git from the minimum (`--source` is 2.40). The attributes of a branch that changes its own are the other read's.
+func ReadWorktreeFilters(ctx context.Context, repo string, paths []string) (TargetFilters, error) {
+	v, err := doTargetFilters(ctx, repo, "", paths)
+	return v, fail("work tree filters", err)
+}
+
 func doTargetFilters(ctx context.Context, repo, commit string, paths []string) (TargetFilters, error) {
-	if !isHash(commit) {
+	if commit != "" && !isHash(commit) {
 		return TargetFilters{}, ErrInvalidRequest
 	}
 	var in strings.Builder
@@ -164,9 +177,13 @@ func doTargetFilters(ctx context.Context, repo, commit string, paths []string) (
 	if in.Len() == 0 {
 		return TargetFilters{}, nil
 	}
+	opts := []string{"-z", "--stdin"}
+	if commit != "" {
+		opts = append(opts, "--source="+commit)
+	}
 	res, err := run(ctx, gitexec.Spec{
 		Repo: repo, Profile: gitexec.Read, Sub: "check-attr",
-		Opts: []string{"-z", "--stdin", "--source=" + commit}, Revs: []string{"filter"},
+		Opts: opts, Revs: []string{"filter"},
 		Stdin: strings.NewReader(in.String()), MaxOut: maxTargetAttrOutput,
 	})
 	cut := errors.Is(err, gitexec.ErrOutputTooLarge)

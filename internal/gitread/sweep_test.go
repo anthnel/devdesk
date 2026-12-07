@@ -85,6 +85,9 @@ func readEverything(t *testing.T, r *gitrepo.Repo) {
 	if _, err := ReadTargetFilters(ctx, r.Root, head.Commit, []string{"README.md", "src/a.txt"}); err != nil && !neededNewerGit(err) {
 		t.Fatalf("ReadTargetFilters: %v", err)
 	}
+	if _, err := ReadWorktreeFilters(ctx, r.Root, []string{"README.md", "src/a.txt"}); err != nil {
+		t.Fatalf("ReadWorktreeFilters: %v", err)
+	}
 	if head.Branch != "" {
 		if _, _, err := ReadBranchTip(ctx, r.Root, head.Branch); err != nil {
 			t.Fatalf("ReadBranchTip: %v", err)

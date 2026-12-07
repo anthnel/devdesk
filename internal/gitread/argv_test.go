@@ -133,10 +133,11 @@ func TestEveryReadUsesAStableFormat(t *testing.T) {
 				}
 			}
 		case "check-attr":
-			if slices.ContainsFunc(s.Opts, func(o string) bool { return strings.HasPrefix(o, "--source=") }) {
-				// the filter of the files a switch writes, as the target commit says it: one attribute, a hash as the source
-				if !slices.Contains(s.Opts, "-z") || !slices.Contains(s.Opts, "--stdin") || !slices.Equal(s.Revs, []string{"filter"}) || s.Stdin == nil || len(s.Paths) != 0 {
-					t.Errorf("the target filters: %v %v %v", s.Opts, s.Revs, s.Paths)
+			if len(s.Revs) == 1 {
+				// the filter of the files a switch writes, as the target commit says it (a hash as the source) or as the work
+				// tree does (none): one attribute, the paths on the input
+				if !slices.Contains(s.Opts, "-z") || !slices.Contains(s.Opts, "--stdin") || s.Revs[0] != "filter" || s.Stdin == nil || len(s.Paths) != 0 {
+					t.Errorf("the filters: %v %v %v", s.Opts, s.Revs, s.Paths)
 				}
 				for _, o := range s.Opts {
 					if v, ok := strings.CutPrefix(o, "--source="); ok && !isHash(v) {

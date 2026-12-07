@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -242,11 +243,11 @@ func (m Model) handleSwitch() (tea.Model, tea.Cmd) {
 	if r, held := m.heldElsewhere(); held {
 		return m, r.Post(&m.footer)
 	}
-	switch {
-	case m.dirty():
+	if m.dirty() || t.head.Detached {
+		// a tree with changes compares them with the branch, and a detached HEAD asks too: both read what the branch
+		// writes first, so that the question is never asked for a switch that would be refused, and says what it knows
+		// (Git LFS may download)
 		return m.startSwitchRead(t)
-	case t.head.Detached:
-		return m.openSwitch(t)
 	}
 	return m.startWrite(m.switchWrite(t))
 }
@@ -697,20 +698,19 @@ func ignoredRefusal(ctx context.Context, reads reader, repo, branch string, set 
 	}
 	hit, descend := gitgraph.IgnoredOverwrite(listed.Paths, set.Added)
 	cut := listed.Truncated
-	if len(descend) > gitread.MaxIgnoredUnder {
-		cut = true
-	} else if len(descend) > 0 {
-		dirs := make([]string, len(descend))
-		for i, d := range descend {
-			dirs[i] = strings.TrimSuffix(d, "/")
+	if len(descend) > 0 {
+		under, ok := narrowedTo(descend, set.Added)
+		if !ok {
+			cut = true
+		} else {
+			inner, err := reads.ignoredFiles(ctx, repo, under)
+			if err != nil {
+				return nil, err
+			}
+			more, _ := gitgraph.IgnoredOverwrite(inner.Paths, set.Added)
+			hit = append(hit, more...)
+			cut = cut || inner.Truncated
 		}
-		inner, err := reads.ignoredFiles(ctx, repo, dirs)
-		if err != nil {
-			return nil, err
-		}
-		more, _ := gitgraph.IgnoredOverwrite(inner.Paths, set.Added)
-		hit = append(hit, more...)
-		cut = cut || inner.Truncated
 	}
 	switch {
 	case len(hit) > 0:
@@ -724,22 +724,31 @@ func ignoredRefusal(ctx context.Context, reads reader, repo, branch string, set 
 }
 
 // filterGate reads which filter drivers the machine gives a program and, only where there is one (the common case
-// is none, which costs one process and ends it), which of them the attributes of the target commit route the files
-// the switch writes to. A git older than 2.40 cannot read the attributes of a commit, and an output cut at its cap
-// is not the whole answer: either is passed on as not judged, and the decision stays what it was before the
-// attributes were read (gitgraph.GateTarget).
+// is none, which costs one process and ends it), which of them route the files the switch writes, from two places
+// that are both read: the attributes of the work tree and the index (git's own reading, which holds the rules the
+// branch does not change and an attribute file nobody tracks, on every git from the minimum) and the attributes of
+// the target commit (git 2.40, which holds the rules the branch changes). A driver that either routes a file to counts.
+// A git older than 2.40, or an answer cut at its cap, is passed on as not judged: the changes to the attribute files
+// of the branch are then the conservative rule of gitgraph.GateTarget.
 func filterGate(ctx context.Context, reads reader, repo, branch, to string, set gitread.ChangedSet, tool gitgraph.LFSTool) (gitgraph.FilesGate, error) {
 	declared, err := reads.filterDrivers(ctx, repo)
 	if err != nil || len(declared) == 0 {
 		return gitgraph.FilesGate{}, err
 	}
-	written := writtenPaths(set)
+	// the attribute files and the server settings the branch changes, removals included: a file the branch removes
+	// stops overriding the rules above it
 	f := gitgraph.TargetFacts{Declared: declared, Judged: true,
-		AttributesChanged: hasBase(written, ".gitattributes"), LFSConfigChanged: hasBase(written, ".lfsconfig")}
-	if len(written) > 0 {
-		tf, err := reads.targetFilters(ctx, repo, to, written)
+		AttributesChanged: hasBase(set.Paths, ".gitattributes"), LFSConfigChanged: hasBase(set.Paths, ".lfsconfig")}
+	if written := writtenPaths(set); len(written) > 0 {
+		here, err := reads.worktreeFilters(ctx, repo, written)
+		if err != nil {
+			return gitgraph.FilesGate{}, err
+		}
+		f.Routed, f.Judged = here.Drivers, !here.Truncated
+		there, err := reads.targetFilters(ctx, repo, to, written)
 		if err == nil {
-			f.Routed, f.Judged = tf.Drivers, !tf.Truncated
+			f.Routed = mergeNames(f.Routed, there.Drivers)
+			f.Judged = f.Judged && !there.Truncated
 		} else if _, _, older := gitread.NeedsNewerGit(err); older {
 			f.Judged = false
 		} else {
@@ -747,6 +756,37 @@ func filterGate(ctx context.Context, reads reader, repo, branch, to string, set 
 		}
 	}
 	return gitgraph.GateTarget(branch, f, tool), nil
+}
+
+// mergeNames is the sorted union of two sorted lists of names.
+func mergeNames(a, b []string) []string {
+	out := slices.Concat(a, b)
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// narrowedTo says what the second listing of the ignored files asks about: the paths the branch adds under the
+// collapsed directories, as pathspecs, so that a huge ignored folder (`node_modules`) the branch adds one file in is
+// not listed whole; the directories themselves when the paths are too many for a command line and the directories
+// are not. ok is false when neither fits. A path that is an ignored file at an ancestor of an added path inside such a
+// directory is not asked for: git's own refusal is the net there.
+func narrowedTo(dirs, added []string) (under []string, ok bool) {
+	for _, a := range added {
+		for _, d := range dirs {
+			if strings.HasPrefix(a, d) { // d ends in a slash
+				under = append(under, a)
+				break
+			}
+		}
+	}
+	if len(under) <= gitread.MaxIgnoredUnder {
+		return under, true
+	}
+	under = under[:0]
+	for _, d := range dirs {
+		under = append(under, strings.TrimSuffix(d, "/"))
+	}
+	return under, len(under) <= gitread.MaxIgnoredUnder
 }
 
 // writtenPaths are the paths of the differences the switch writes: every one the target has.

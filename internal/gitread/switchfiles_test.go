@@ -269,3 +269,30 @@ func TestTheSwitchFilesAreReadWithTheReadProfileAndNeverNameTheRepository(t *tes
 		}
 	}
 }
+
+// The work tree's attributes are read on every git from the minimum, and hold what a commit's cannot: a rule the
+// branch does not change, an attribute file nobody tracks and one that is ignored.
+func TestTheFiltersOfTheWorkTreeAreReadOnEveryGit(t *testing.T) {
+	r := gitrepo.New(t)
+	r.CommitFile(".gitattributes", "*.bin filter=lfs\n", "a rule")
+	r.WriteFile(".git/info/exclude", "ignored/.gitattributes\n")
+	r.WriteFile("loose/.gitattributes", "*.enc filter=crypt\n") // untracked
+	r.WriteFile("ignored/.gitattributes", "*.sec filter=vault\n")
+	r.WriteFile("override/.gitattributes", "* -filter\n")
+	paths := []string{"a.bin", "loose/b.enc", "ignored/c.sec", "override/d.bin", "plain.txt"}
+	got, err := ReadWorktreeFilters(t.Context(), r.Root, paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"crypt", "lfs", "vault"}; !slices.Equal(got.Drivers, want) || got.Truncated {
+		t.Errorf("drivers = %q (truncated %v), want %q", got.Drivers, got.Truncated, want)
+	}
+	for _, bad := range []string{"", "a\x00b"} {
+		if _, err := ReadWorktreeFilters(t.Context(), r.Root, []string{bad}); !errors.Is(err, ErrInvalidRequest) {
+			t.Errorf("path %q: %v", bad, err)
+		}
+	}
+	if none, err := ReadWorktreeFilters(t.Context(), r.Root, nil); err != nil || len(none.Drivers) != 0 {
+		t.Errorf("no path: %+v, %v", none, err)
+	}
+}

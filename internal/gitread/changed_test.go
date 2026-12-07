@@ -305,3 +305,61 @@ func TestParseRawPathsSeparatesAddedFromRemoved(t *testing.T) {
 		t.Errorf("%+v, %v", got, err)
 	}
 }
+
+// A submodule the branch removes stays in the list whatever the repository or the user configured to ignore: the
+// list is what says a folder is a submodule, and a setting that hides it would turn a refusal off. The settings that
+// ignore a submodule are set in the repository's configuration, in a `.gitmodules` that is committed, and in the
+// user's own file (a `-c` setting is the executor's to refuse); the executor forces the option of the command.
+func TestASubmoduleIsListedWhateverTheConfigurationIgnores(t *testing.T) {
+	for name, arm := range map[string]func(t *testing.T, r *gitrepo.Repo){
+		"nothing": func(*testing.T, *gitrepo.Repo) {},
+		"submodule.<name>.ignore in .git/config": func(_ *testing.T, r *gitrepo.Repo) {
+			r.SetConfig("submodule.sub.ignore", "all")
+		},
+		"diff.ignoreSubmodules in .git/config": func(_ *testing.T, r *gitrepo.Repo) {
+			r.SetConfig("diff.ignoreSubmodules", "all")
+		},
+		"ignore in a committed .gitmodules": func(_ *testing.T, r *gitrepo.Repo) {
+			r.Git("config", "-f", ".gitmodules", "submodule.sub.ignore", "all")
+		},
+		"submodule.<name>.ignore in the user's file": func(t *testing.T, _ *gitrepo.Repo) {
+			userConfig(t, "[submodule \"sub\"]\n\tignore = all\n[diff]\n\tignoreSubmodules = all\n")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := gitrepo.New(t)
+			arm(t, r)
+			r.Git("config", "-f", ".gitmodules", "submodule.sub.path", "sub")
+			r.Git("config", "-f", ".gitmodules", "submodule.sub.url", "./sub")
+			other := r.Head()
+			r.Git("update-index", "--add", "--cacheinfo", "160000,"+other+",sub")
+			r.Git("add", "--", ".gitmodules")
+			r.Git("commit", "-q", "-m", "a submodule")
+			withSub := r.Head()
+			r.Git("rm", "-q", "--cached", "sub")
+			r.Git("commit", "-q", "-m", "gone")
+			got := pathsBetween(t, r, withSub, r.Head())
+			if !slices.Contains(got.Gitlinks, "sub") || !slices.Contains(got.Removed, "sub") {
+				t.Errorf("the submodule the branch removes is not listed: %+v", got)
+			}
+		})
+	}
+}
+
+// Which paths are added and removed is read from the modes the two trees give and from nothing the configuration
+// says: a setting that renames, ignores or filters changes none of it.
+func TestTheAddedAndRemovedPathsDoNotDependOnTheConfiguration(t *testing.T) {
+	r := gitrepo.New(t)
+	for k, v := range map[string]string{"diff.renames": "copies", "diff.ignoreSubmodules": "all", "diff.noprefix": "true", "diff.algorithm": "patience",
+		"core.quotePath": "true", "diff.context": "0", "status.relativePaths": "true"} {
+		r.SetConfig(k, v)
+	}
+	base := r.Head()
+	r.CommitFile("added.txt", "n\n", "add")
+	r.Git("rm", "-q", "src/a.txt")
+	r.Git("commit", "-q", "-m", "remove")
+	got := pathsBetween(t, r, base, r.Head())
+	if !slices.Equal(got.Added, []string{"added.txt"}) || !slices.Equal(got.Removed, []string{"src/a.txt"}) {
+		t.Errorf("added %q removed %q", got.Added, got.Removed)
+	}
+}

@@ -12,6 +12,7 @@ import (
 	"github.com/anthnel/devdesk/internal/gitread"
 	"github.com/anthnel/devdesk/internal/scan"
 	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
+	"github.com/anthnel/devdesk/internal/testutil/skip"
 	"github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/gitgraph"
 	"github.com/anthnel/devdesk/internal/ui/keymap"
@@ -189,7 +190,7 @@ func TestTheIgnoredFilesAreReadNarrowlyAndACapIsNeverAnAcceptance(t *testing.T) 
 			case tc.want != "" && (got.refusal == nil || got.refusal.Text != tc.want):
 				t.Errorf("refusal = %+v, want %q", got.refusal, tc.want)
 			}
-			if asked := len(calls) == 2; asked != tc.secondAsked || (asked && (len(calls[1]) != 1 || calls[1][0] != "D")) {
+			if asked := len(calls) == 2; asked != tc.secondAsked || (asked && (len(calls[1]) != 1 || calls[1][0] != "D/x")) {
 				t.Errorf("the listings asked for: %q", calls)
 			}
 		})
@@ -320,6 +321,10 @@ func fakeFilters(declared []string, paths []string, answer func() (gitread.Targe
 		},
 		filterDrivers: func(context.Context, string) ([]string, error) { return declared, nil },
 		targetFilters: func(context.Context, string, string, []string) (gitread.TargetFilters, error) { return answer() },
+		// the work tree says nothing the test does not say through the target
+		worktreeFilters: func(context.Context, string, []string) (gitread.TargetFilters, error) {
+			return gitread.TargetFilters{}, nil
+		},
 	}
 }
 
@@ -604,27 +609,309 @@ func TestAnIndexLockOrAChangedStateIsTheChecksBusinessAndChangesNothing(t *testi
 	}
 }
 
-// What a clean tree costs: the paths of the switch are one `diff-tree` with no listing of the configuration, and
-// the attributes are asked about only where a driver is declared.
-func TestACleanSwitchStartsNoProcessItDoesNotNeed(t *testing.T) {
+// What the checks of a switch cost, in processes as the executor counts them (the check of the repository and the
+// command, plus the listing of the configuration for a form that is not in `noFilterForms`): the paths the branches
+// differ on are one `diff-tree` (2 processes, `diff` was 3), but the checks as a whole start more than they did, and
+// the numbers below are the ones the documentation says. Without a driver declared the attributes are never asked.
+func TestWhatTheChecksOfASwitchCostInProcesses(t *testing.T) {
+	count := func(t *testing.T, r *gitrepo.Repo, from, to string) (processes int, subs int) {
+		t.Helper()
+		var events []gitread.Event
+		stop := gitread.Observe(func(e gitread.Event) { events = append(events, e) })
+		defer stop()
+		if _, err := inspectSwitch(t.Context(), gitReads, r.Root, "feat", from, to, gitgraph.LFSTool{Known: true, Installed: true}); err != nil {
+			t.Fatal(err)
+		}
+		stop()
+		return gitread.ProcessCount(events), len(events) / 2 // a start and an end for each command
+	}
+	t.Run("a branch that adds a file, no driver declared", func(t *testing.T) {
+		r := gitrepo.New(t)
+		skipIfTheMachineDeclaresLFS(t, r)
+		isolate(t)
+		featWith(t, r, map[string]string{"added.txt": "x\n"})
+		// diff-tree 2, ls-files of the ignored files 3, the drivers 2
+		if got, cmds := count(t, r, r.Head(), strings.TrimSpace(r.Git("rev-parse", "feat"))); got != 7 || cmds != 3 {
+			t.Errorf("%d processes in %d commands, want 7 in 3", got, cmds)
+		}
+	})
+	t.Run("a branch that adds nothing, no driver declared", func(t *testing.T) {
+		r := gitrepo.New(t)
+		skipIfTheMachineDeclaresLFS(t, r)
+		isolate(t)
+		worktreeBranch(t, r, "feat", func(dir string) {
+			mustRun(t, os.WriteFile(filepath.Join(dir, "README.md"), []byte("# edited\n"), 0o644))
+		})
+		// diff-tree 2, the drivers 2: the ignored files are not listed
+		if got, cmds := count(t, r, r.Head(), strings.TrimSpace(r.Git("rev-parse", "feat"))); got != 4 || cmds != 2 {
+			t.Errorf("%d processes in %d commands, want 4 in 2", got, cmds)
+		}
+	})
+	t.Run("a driver declared", func(t *testing.T) {
+		r := gitrepo.New(t)
+		featWith(t, r, map[string]string{"added.txt": "x\n"})
+		isolate(t)
+		userFile(t, userDeclaresCat)
+		// the same, and the attributes of the work tree and of the target commit, 3 each (they list the configuration)
+		want, wantCmds := 13, 5
+		if got, cmds := count(t, r, r.Head(), strings.TrimSpace(r.Git("rev-parse", "feat"))); got != want && got != want-3 || cmds != wantCmds && cmds != wantCmds-1 {
+			t.Errorf("%d processes in %d commands, want %d in %d (or without the read of the target on a git before 2.40)", got, cmds, want, wantCmds)
+		}
+	})
+}
+
+// A setting that tells git to ignore a submodule (in the repository's configuration, in a committed `.gitmodules`, in
+// the user's file) does not turn the refusal of a submodule the branch replaces off: the list of the paths the
+// branches differ on is read with the option of the command.
+func TestASubmoduleTheBranchRemovesIsRefusedWhateverTheConfigurationIgnores(t *testing.T) {
+	for name, arm := range map[string]func(t *testing.T, r *gitrepo.Repo){
+		"a committed .gitmodules": func(t *testing.T, r *gitrepo.Repo) {
+			r.Git("config", "-f", ".gitmodules", "submodule.libs/sub.ignore", "all")
+			r.Git("add", ".gitmodules")
+			r.Git("commit", "-q", "-m", "ignore the submodule")
+		},
+		"the user's file": func(t *testing.T, r *gitrepo.Repo) {
+			userFile(t, "[submodule \"libs/sub\"]\n\tignore = all\n[diff]\n\tignoreSubmodules = all\n")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := gitrepo.WithSubmodule(t)
+			arm(t, r)
+			worktreeBranch(t, r, "feat", func(dir string) { r.Git("-C", dir, "rm", "-q", "-f", "libs/sub") })
+			r.Submodules["libs/sub"].WriteFile("scratch.txt", "mine\n")
+			m := openedWritable(t, r.Root)
+			if name == "the user's file" {
+				arm(t, r)
+			}
+			before := snapshot(t, r) + snapshot(t, r.Submodules["libs/sub"])
+			runs := countSwitches(t)
+			s := pressEnterOn(t, m, "feat")
+			footer := s.after
+			if s.f != nil {
+				_, _ = s.finish(t)
+				footer = s.g.footer
+			}
+			if want := "Switching to feat would delete the files of a submodule: libs/sub — switch in a terminal"; !strings.HasPrefix(footer, want) {
+				t.Fatalf("footer %q, want %q", footer, want)
+			}
+			if runs.Load() != 0 {
+				t.Error("git was started")
+			}
+			if after := snapshot(t, r) + snapshot(t, r.Submodules["libs/sub"]); after != before {
+				t.Error("the repository changed")
+			}
+		})
+	}
+}
+
+// The second listing asks about the paths the branch adds, not the whole folder, so a huge ignored folder the branch
+// adds a file in is not listed file by file; with more added paths than a command line takes it asks about the folder.
+func TestTheSecondListingOfIgnoredFilesIsNarrowedToTheAddedPaths(t *testing.T) {
+	added := []string{"node_modules/a/index.js", "node_modules/b/index.js", "src/new.go"}
+	got, ok := narrowedTo([]string{"node_modules/"}, added)
+	if !ok || strings.Join(got, ",") != "node_modules/a/index.js,node_modules/b/index.js" {
+		t.Errorf("under = %q, %v", got, ok)
+	}
+	var many []string
+	for i := 0; i <= gitread.MaxIgnoredUnder; i++ {
+		many = append(many, "node_modules/p"+strings.Repeat("x", i)+"/f.js")
+	}
+	got, ok = narrowedTo([]string{"node_modules/"}, many)
+	if !ok || len(got) != 1 || got[0] != "node_modules" {
+		t.Errorf("too many paths: under = %q, %v", got, ok)
+	}
+}
+
+// ---- what a git older than 2.40 cannot say, and what a commit cannot say
+
+// withoutTargetAttributes makes the view's read of the attributes of a commit what a git older than 2.40 answers (the
+// executor refuses the form before anything starts), whatever git runs the test: the rest of the reads are real.
+func withoutTargetAttributes(rd *reader) {
+	rd.targetFilters = func(context.Context, string, string, []string) (gitread.TargetFilters, error) {
+		return gitread.TargetFilters{}, gitexec.ErrUnsupportedByGit{Form: "check-attr --source"}
+	}
+}
+
+// on tells a test to run its body on the real read of the attributes of a commit and, where git cannot read them, on
+// the answer of a git that cannot: the work tree's attributes and the conservative rule are real in both.
+func onBothReads(t *testing.T, body func(t *testing.T, tweak func(*reader))) {
+	t.Helper()
+	t.Run("a git that reads the attributes of a commit", func(t *testing.T) {
+		requireTargetAttributes(t)
+		body(t, func(*reader) {})
+	})
+	t.Run("a git that does not", func(t *testing.T) { body(t, withoutTargetAttributes) })
+}
+
+// The rule is the current branch's, the branch adds a file it routes and changes no rule: the files of the current
+// branch do not say LFS is in use (none uses it), and the target's attribute files are not changed, so the work tree's
+// say it. Refused without git-lfs on every git, announced with it.
+func TestARuleTheBranchDoesNotChangeStillRoutesTheFileItAdds(t *testing.T) {
+	onBothReads(t, func(t *testing.T, tweak func(*reader)) {
+		build := func(t *testing.T, installed bool) (*gitrepo.Repo, Model) {
+			r := gitrepo.New(t)
+			r.CommitFile(".gitattributes", gitattributesLFS, "the rule, with no file")
+			featWith(t, r, map[string]string{"big.bin": "a pointer\n"})
+			m := openedTweaked(t, r.Root, tweak)
+			userFile(t, userDeclaresTheLFS)
+			return r, withTools(t, m, lfsMachine(installed))
+		}
+		t.Run("no git-lfs", func(t *testing.T) {
+			r, m := build(t, false)
+			before := snapshot(t, r)
+			runs := countSwitches(t)
+			refusedBeforeGit(t, pressEnterOn(t, m, "feat"), runs, sentenceNoLFS, r, before)
+		})
+		t.Run("git-lfs there", func(t *testing.T) {
+			skipIfTheMachineDeclaresLFS(t, gitrepo.New(t)) // the driver of the test is `cat`
+			_, m := build(t, true)
+			s := pressEnterOn(t, m, "feat")
+			if _, res := s.finish(t); res.Outcome != OutcomeDone {
+				t.Fatalf("outcome %v, footer %q (%q)", res.Outcome, s.g.footer, res.LogText())
+			}
+			if want := sentenceDownload + " — Switched to feat"; s.g.footer != want {
+				t.Errorf("footer %q, want %q", s.g.footer, want)
+			}
+		})
+	})
+}
+
+// An attribute file nobody tracks (or ignores) in a folder the branch writes in is read by git when it writes the
+// file, and the attributes of a commit do not hold it: the work tree's do. The raw switch is the control and starts
+// the smudge program.
+func TestAnAttributeFileNobodyTracksStillRoutesTheFileTheBranchAdds(t *testing.T) {
+	skip.OnWindows(t, "the smudge program of the control is a shell command")
+	for _, ignored := range []bool{false, true} {
+		t.Run(map[bool]string{false: "untracked", true: "ignored"}[ignored], func(t *testing.T) {
+			sentinel := filepath.Join(t.TempDir(), "smudge-ran")
+			build := func(t *testing.T) (*gitrepo.Repo, Model) {
+				r := gitrepo.New(t)
+				featWith(t, r, map[string]string{"sub/x.enc": "x\n"})
+				if ignored {
+					r.WriteFile(".git/info/exclude", ".gitattributes\n")
+				}
+				r.WriteFile("sub/.gitattributes", "* filter=crypt\n")
+				m := openedWritable(t, r.Root)
+				userFile(t, "[filter \"crypt\"]\n\tsmudge = touch "+filepath.ToSlash(sentinel)+" && cat\n")
+				return r, m
+			}
+			control, _ := build(t)
+			control.Git("config", "filter.crypt.smudge", "touch "+filepath.ToSlash(sentinel)+" && cat")
+			if out := control.Try("switch", "-q", "feat"); out.Err != nil {
+				t.Fatalf("control: %v\n%s", out.Err, out.Stderr)
+			}
+			if _, err := os.Stat(sentinel); err != nil {
+				t.Skip("this git does not read an attribute file nobody tracks when it writes: nothing to refuse")
+			}
+			mustRun(t, os.Remove(sentinel))
+
+			r, m := build(t)
+			before := snapshot(t, r)
+			runs := countSwitches(t)
+			refusedBeforeGit(t, pressEnterOn(t, m, "feat"), runs, sentenceFilter, r, before)
+			if _, err := os.Stat(sentinel); err == nil {
+				t.Error("the smudge program ran")
+			}
+		})
+	}
+}
+
+// The branch removes the attribute file that kept a folder out of a rule above it, and adds a file in the folder: the
+// rule now routes it. On a git that reads the attributes of a commit they say so; on one that does not, the removal
+// of an attribute file is counted like a change of one.
+func TestARemovedAttributeFileThatKeptAFolderOutOfARuleIsSeen(t *testing.T) {
+	onBothReads(t, func(t *testing.T, tweak func(*reader)) {
+		r := gitrepo.New(t)
+		r.CommitFile(".gitattributes", "*.enc filter=crypt\n", "the rule")
+		r.CommitFile("sub/.gitattributes", "* -filter\n", "the exception")
+		worktreeBranch(t, r, "feat", func(dir string) {
+			r.Git("-C", dir, "rm", "-q", "sub/.gitattributes")
+			mustRun(t, os.MkdirAll(filepath.Join(dir, "sub"), 0o755))
+			mustRun(t, os.WriteFile(filepath.Join(dir, "sub", "n.enc"), []byte("x\n"), 0o644))
+		})
+		m := openedTweaked(t, r.Root, tweak)
+		userFile(t, userDeclaresCat)
+		before := snapshot(t, r)
+		runs := countSwitches(t)
+		refusedBeforeGit(t, pressEnterOn(t, m, "feat"), runs, sentenceFilter, r, before)
+	})
+}
+
+// The server settings of Git LFS the branch removes are a change like the others.
+func TestARemovedLFSConfigIsAChangeOfTheServer(t *testing.T) {
+	onBothReads(t, func(t *testing.T, tweak func(*reader)) {
+		r := gitrepo.New(t)
+		r.CommitFile(".gitattributes", gitattributesLFS, "the rule")
+		r.CommitFile(".lfsconfig", "[lfs]\n\turl = https://lfs.example.invalid/x\n", "the server")
+		worktreeBranch(t, r, "feat", func(dir string) {
+			r.Git("-C", dir, "rm", "-q", ".lfsconfig")
+			mustRun(t, os.WriteFile(filepath.Join(dir, "big.bin"), []byte("x\n"), 0o644))
+		})
+		m := openedTweaked(t, r.Root, tweak)
+		userFile(t, userDeclaresTheLFS)
+		m = withTools(t, m, lfsMachine(true))
+		before := snapshot(t, r)
+		runs := countSwitches(t)
+		refusedBeforeGit(t, pressEnterOn(t, m, "feat"), runs, sentenceLFSConf, r, before)
+	})
+}
+
+// A branch that changes only the files Git LFS is set up by, and writes no file the rules route, switches where a
+// git reads the attributes of a commit (the filter the test declares is its own); on a git that does not, the
+// conservative rule refuses it, as the first version of the switch did for every git.
+func TestABranchThatOnlyChangesTheLFSFilesSwitchesWhereGitCanReadThem(t *testing.T) {
+	for name, files := range map[string]map[string]string{
+		"attributes":        {".gitattributes": gitattributesLFS},
+		"nested attributes": {"sub/.gitattributes": gitattributesLFS, "sub/readme.txt": "x\n"},
+		"the server":        {".lfsconfig": "[lfs]\n\turl = https://lfs.example.invalid/x\n"},
+		"both, none routed": {".gitattributes": gitattributesLFS, ".lfsconfig": "[lfs]\n\turl = https://lfs.example.invalid/x\n", "a.txt": "x\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Run("a git that reads the attributes of a commit", func(t *testing.T) {
+				requireTargetAttributes(t)
+				r := gitrepo.New(t)
+				featWith(t, r, files)
+				m := openedWritable(t, r.Root)
+				userFile(t, userDeclaresTheLFS)
+				m = withTools(t, m, lfsMachine(false))
+				s := pressEnterOn(t, m, "feat")
+				if _, res := s.finish(t); res.Outcome != OutcomeDone {
+					t.Fatalf("outcome %v, footer %q (%q)", res.Outcome, s.g.footer, res.LogText())
+				}
+			})
+			t.Run("a git that does not", func(t *testing.T) {
+				r := gitrepo.New(t)
+				featWith(t, r, files)
+				m := openedTweaked(t, r.Root, withoutTargetAttributes)
+				userFile(t, userDeclaresTheLFS)
+				m = withTools(t, m, lfsMachine(false))
+				before := snapshot(t, r)
+				runs := countSwitches(t)
+				refusedBeforeGit(t, pressEnterOn(t, m, "feat"), runs, sentenceLFSConf, r, before)
+			})
+		})
+	}
+}
+
+// A detached HEAD reads what the branch writes before it asks, so that it never asks about a switch it would refuse,
+// and says what it knows in the question.
+func TestADetachedHeadReadsBeforeItAsks(t *testing.T) {
 	r := gitrepo.New(t)
-	skipIfTheMachineDeclaresLFS(t, r)
-	featWith(t, r, map[string]string{"added.txt": "x\n"})
-	m := openedWritable(t, r.Root)
-	var subs []string
-	m.reads.filterDrivers = func(ctx context.Context, repo string) ([]string, error) {
-		subs = append(subs, "config")
-		return gitread.ReadFilterDrivers(ctx, repo)
+	featWith(t, r, map[string]string{"ign": "theirs\n"})
+	r.Git("checkout", "-q", "--detach", "main")
+	r.WriteFile(".git/info/exclude", "ign\n")
+	r.WriteFile("ign", "mine\n")
+	runs := countSwitches(t)
+	s := pressEnterOn(t, openedWritable(t, r.Root), "feat")
+	footer := s.after
+	if s.f != nil {
+		_, _ = s.finish(t)
+		footer = s.g.footer
 	}
-	m.reads.targetFilters = func(context.Context, string, string, []string) (gitread.TargetFilters, error) {
-		t.Error("the attributes were read where no driver is declared")
-		return gitread.TargetFilters{}, nil
+	if !strings.HasPrefix(footer, sentenceIgnored+"ign") || runs.Load() != 0 || s.m.switchConfirm != nil {
+		t.Errorf("footer %q, %d switches, question open %v", footer, runs.Load(), s.m.switchConfirm != nil)
 	}
-	s := pressEnterOn(t, m, "feat")
-	if _, res := s.finish(t); res.Outcome != OutcomeDone {
-		t.Fatalf("outcome %v (%q)", res.Outcome, res.LogText())
-	}
-	if len(subs) == 0 {
-		t.Error("the drivers were never asked")
+	if read(t, r, "ign") != "mine\n" {
+		t.Error("the ignored file changed")
 	}
 }

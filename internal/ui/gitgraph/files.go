@@ -164,12 +164,17 @@ type TargetFacts struct {
 }
 
 // GateTarget decides what a switch does with the filter drivers the branch it goes to would put in play. Nothing
-// declared means nothing runs. A driver other than lfs that the machine declares and the attributes of the target
-// route files to is refused (the user's own program on files nobody looked at). Files routed to lfs are Git LFS's:
-// refused with no `git-lfs`, a notice that the switch may download with it, and refused when the branch also changes
-// `.lfsconfig` (the server the smudge talks to is not the one the check read). When the attributes of the target could
-// not be read in full (a git older than 2.40, a cut output) a change to `.gitattributes` (or `.lfsconfig`) where a
-// driver is declared is refused, as it always was: nothing is judged that was not read.
+// declared means nothing runs. A driver other than lfs that the machine declares and that routes a file the switch
+// writes is refused (the user's own program on files nobody looked at). Files routed to lfs are Git LFS's: refused with
+// no `git-lfs`, a notice that the switch may download with it, and refused when the branch also changes `.lfsconfig`,
+// removal included (the server the smudge talks to is not the one the check read). Routed holds what the attributes of
+// the work tree and of the target commit say together, so a driver found there decides whether or not Judged is true.
+//
+// Judged says the answer is the whole one: git could read the attributes of a commit and no output was cut. When it is
+// not, the attribute files the branch changes (AttributesChanged, removals included) cannot be read as the target has
+// them, and a change to one while a driver is declared is refused: with another driver declared, `switch-filter`,
+// with only lfs `switch-lfs-config`. Nothing is judged that was not read; what is not changed is still read from the
+// work tree, so the two cases differ only for the files the branch changes.
 func GateTarget(branch string, f TargetFacts, tool LFSTool) FilesGate {
 	if len(f.Declared) == 0 {
 		return FilesGate{}

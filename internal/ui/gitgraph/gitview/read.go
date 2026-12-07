@@ -59,6 +59,8 @@ type reader struct {
 	ignoredFiles  func(ctx context.Context, repo string, under []string) (gitread.IgnoredFiles, error)
 	filterDrivers func(ctx context.Context, repo string) ([]string, error)
 	targetFilters func(ctx context.Context, repo, commit string, paths []string) (gitread.TargetFilters, error)
+	// worktreeFilters is the same read as the attributes of the work tree and the index say it.
+	worktreeFilters func(ctx context.Context, repo string, paths []string) (gitread.TargetFilters, error)
 	// folder says whether the folder of the repository is still there: a stat and nothing else.
 	folder func(repo string) error
 	// foreign says whether the folder belongs to another user than the one DevDesk runs as, which
@@ -101,16 +103,17 @@ var gitReads = reader{
 	recursion:  gitread.SubmoduleRecursion,
 	pushTarget: gitread.ReadPushTarget,
 
-	changedPaths:  gitread.ReadPathsChangedBetween,
-	branchTip:     gitread.ReadBranchTip,
-	operation:     gitlock.InProgress,
-	holdsFiles:    folderHoldsFiles,
-	ignoredFiles:  gitread.ReadIgnoredFiles,
-	filterDrivers: gitread.ReadFilterDrivers,
-	targetFilters: gitread.ReadTargetFilters,
-	folder:        statFolder,
-	foreign:       ownedByAnotherUser,
-	platform:      detectPlatform,
+	changedPaths:    gitread.ReadPathsChangedBetween,
+	branchTip:       gitread.ReadBranchTip,
+	operation:       gitlock.InProgress,
+	holdsFiles:      folderHoldsFiles,
+	ignoredFiles:    gitread.ReadIgnoredFiles,
+	filterDrivers:   gitread.ReadFilterDrivers,
+	targetFilters:   gitread.ReadTargetFilters,
+	worktreeFilters: gitread.ReadWorktreeFilters,
+	folder:          statFolder,
+	foreign:         ownedByAnotherUser,
+	platform:        detectPlatform,
 }
 
 func statFolder(repo string) error {
