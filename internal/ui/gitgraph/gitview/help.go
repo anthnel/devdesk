@@ -69,13 +69,15 @@ func (m Model) GetHelpContent() help.Content {
 			},
 			{
 				Title: "Fetching and fast-forwarding",
-				Body: "F is the same action as F in the workspaces list. It fetches the remote of the branch's upstream, then moves the branch to the upstream's commit only if that is a fast-forward: " +
+				Body: "F fetches and fast-forwards like F in the workspaces list, with the same code, but it asks more first (see below). It fetches the remote of the branch's upstream, then moves the branch to the upstream's commit only if that is a fast-forward: " +
 					"no merge commit, no rebase, no stash, and never a pull, whatever pull.rebase, pull.ff or the branch's own settings say. The footer says 'Fetching origin...' while it runs, then " +
 					"'Fast-forwarded main: 3 commits' or 'Fetched origin: already up to date', and the graph and the counts are read again. " +
-					"It is refused, with nothing fetched, when the working tree has changes (staged, unstaged or untracked: the footer names a few files) and when the branch has diverged from its upstream. " +
-					"It is greyed with no upstream, on a detached HEAD, in a bare repository, when the upstream is a local branch or its remote name is not valid, and where Git writes are not available. " +
-					"It moves no tag and deletes no reference: a tag the remote moved keeps its value here, and the remote-tracking branch of a branch the remote deleted stays. " +
-					"A failure of the network, of the authentication or of the time limit is named, and the branch is not moved. esc stops it. " +
+					"It is greyed, with its reason in the footer when you press it and with nothing fetched, when the working tree has changes (staged, unstaged or untracked: the footer names a few files) and when the branch has diverged from its upstream, even when nothing is behind. " +
+					"The divergence is read from the remote branches the view shows, which are as old as the last fetch: after a force-push upstream a branch can look diverged until something fetches, and F of the workspaces list fetches first. " +
+					"It is also greyed with no upstream, on a detached HEAD, in a bare repository, when the upstream is a local branch, when its remote name is not valid or its remote could not be read, when the upstream is not tracked under its remote's own name (refs/remotes/<remote>/), and where Git writes are not available. " +
+					"It writes only under refs/remotes/<remote>/ and moves no tag: whatever remote.<name>.fetch says, another local branch and a local tag keep their values, a tag the remote moved keeps its value here, and the remote-tracking branch of a branch the remote deleted stays. Tags that are new and that point into what was fetched are brought, as git brings them. " +
+					"A repository that fetches every tag (tagOpt = --tags) whose remote moved a tag makes git refuse the fetch: F fails, the branch is not moved and the remote branches are updated. " +
+					"A failure of the network, of the authentication or of the time limit is named, and the branch is not moved. esc stops it before the fast-forward starts; once it has started it finishes, so the working tree is never half updated, and the footer says 'Done before the cancellation arrived'. " +
 					"It uses your own credential helper or ssh agent: the forge token of DevDesk is only used by F in the workspaces list.",
 			},
 			{

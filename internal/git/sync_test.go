@@ -247,8 +247,9 @@ func TestSyncLeavesATagTheRemoteRewroteWhereItWas(t *testing.T) {
 
 // A repository that asks for every tag (`tagOpt = --tags`) makes git itself refuse a tag the remote
 // moved ("would clobber existing tag") and end the fetch with an error, which a plain fetch does
-// from a terminal too. The sync says it failed, leaves the tag where it was and moves nothing: it
-// forces no tag to get around the configuration the repository chose.
+// from a terminal too. The sync says it failed and goes no further: the local tag keeps its value
+// and the branch is not fast-forwarded. The remote-tracking branches did move (the fetch had
+// already written them when git reported the refusal), which is what the sync is allowed to write.
 func TestSyncFailsOnATagTheRemoteRewroteWhenTheRepositoryFetchesEveryTag(t *testing.T) {
 	upstream, working := clonePair(t)
 	upstream.Git("tag", "v1")
@@ -267,6 +268,9 @@ func TestSyncFailsOnATagTheRemoteRewroteWhenTheRepositoryFetchesEveryTag(t *test
 	}
 	if working.Head() != head {
 		t.Error("the branch moved although the fetch failed")
+	}
+	if got := working.Git("rev-parse", "refs/remotes/origin/main"); got != upstream.Head() {
+		t.Errorf("origin/main = %s, want the remote's %s: the branches of the fetch are written", got, upstream.Head())
 	}
 }
 

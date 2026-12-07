@@ -308,30 +308,41 @@ Rule 111's sort menu.
 | nothing to pull | up to date — unpushed commits do not change that, sync is the pull direction |
 | local commits the remote lacks | **skipped**, `diverged — N commits ahead` |
 | uncommitted changes, untracked included | **skipped**, `uncommitted changes` |
-| detached HEAD, or no upstream | **skipped**, named |
+| detached HEAD, no upstream, or an upstream the fetch does not refresh | **skipped**, named |
 | the remote could not be reached | **failed** — the difference from a skip is whether the repository is as its owner left it, or DevDesk could not find out |
 
-**The fetch moves no tag and deletes no reference** (GG-22, DEVDESK-920; the user's decision of
-2026-12-07, which revises D74 and D209). It is a plain fetch of the remote the branch pulls from:
-`fetch --quiet --no-prune --no-prune-tags <remote>`, with no refspec of its own. A tag the remote
-re-cut keeps the value it has here (git's own fetch never updates a tag it already has, and the sync no
-longer forces `+refs/tags/*:refs/tags/*`, so the old "tags follow the remote" and its `MovedTags` count in
-the summary are gone), and the remote-tracking ref of a branch the remote deleted stays (the sync no longer
-prunes). `--no-prune` and `--no-prune-tags` are passed so that the user's own `fetch.prune`,
-`fetch.pruneTags` and `remote.<name>.prune` cannot prune either: a tag made here and never pushed is
+**The fetch writes under `refs/remotes/<remote>/` and nowhere else** (GG-22, DEVDESK-920; the user's decision of
+2026-12-07, which revises D74 and D209, and the rule that follows from it). It is
+`fetch --quiet --no-prune --no-prune-tags --refmap= <remote> +refs/heads/*:refs/remotes/<remote>/*`: it names its own
+refspec, built from the remote's name once `git.ValidRemoteName` accepted it, and `--refmap=` with an empty value switches
+off the refspecs of `remote.<name>.fetch`, which git otherwise applies to a fetch that names its own refspec as well: a
+forced one (`+refs/heads/main:refs/heads/feature`, `+refs/tags/*:refs/tags/*`, `+refs/*:refs/*`) overwrote another local
+branch, whose commit then lived only in the reflog, or moved a local tag, and `F` of `ws` is not audited
+(`TestSyncWritesNothingOutsideTheRemoteTrackingNamespaceWhateverTheConfigurationSays`: a forced refspec onto another
+branch, onto every branch, onto the tags, everything onto everything with a mirror, and every tag). A tag the remote re-cut
+keeps the value it has here (the sync no longer forces `+refs/tags/*:refs/tags/*`, so the old "tags follow the remote" and its
+`MovedTags` count in the summary are gone), a new tag git follows by itself (one that points into what it fetched) is
+brought and never overwrites one (`TestSyncBringsANewTagAndNeverAMovedOne`), and the remote-tracking ref of a branch the
+remote deleted stays (the sync no longer prunes). `--no-prune` and `--no-prune-tags` are passed so that the user's own
+`fetch.prune`, `fetch.pruneTags` and `remote.<name>.prune` cannot prune either: a tag made here and never pushed is
 someone's work, and the remote not having it says nothing (`TestSyncPrunesNothingWhateverTheConfigurationSays`,
-`TestSyncKeepsTheRemoteTrackingBranchesTheRemoteDeleted`, `TestSyncLeavesATagTheRemoteRewroteWhereItWas`).
-The options `--prune`, `--prune-tags`, `--tags` and `--no-tags` are not in the closed list of the `Network`
-fetch any more (`TestAFetchCannotPruneOrForceTags`). Two consequences, written down: a repository that
-asks for every tag (`remote.<name>.tagOpt = --tags`) now has git itself refuse a tag the remote moved
-(`would clobber existing tag`) and end the fetch with an error, as a plain `git fetch` does from a terminal, so the
-sync fails and moves nothing (`TestSyncFailsOnATagTheRemoteRewroteWhenTheRepositoryFetchesEveryTag`;
-the branch is not fast-forwarded, the tag keeps its value); and the footer no longer says `N tags moved`.
-The sync is `git.SyncContext`, which `F` of the git view calls too ("F: fetch and fast-forward" in
-`git-graph.md`): same remote, same executor, same refusals. The executor's minimum is **git 2.32** (D216,
-below); `TestSyncKeepsALocalTagEvenWhenFetchPruneTagsIsOn` became `TestSyncPrunesNothingWhateverTheConfigurationSays`,
-which sets each option on the repository; the package's `TestMain` cuts git off from the machine's global
-and system config, so no other test passes or fails on the developer's own `~/.gitconfig`.
+`TestSyncKeepsTheRemoteTrackingBranchesTheRemoteDeleted`, `TestSyncLeavesATagTheRemoteRewroteWhereItWas`). The options
+`--prune`, `--prune-tags`, `--tags` and `--no-tags` are not in the closed list of the `Network` fetch (`TestAFetchCannotPruneOrForceTags`),
+and `--refmap=` is there with the empty value only. Consequences, written down: a repository that tracks a single branch
+is fetched for all its branches; an upstream that lives outside `refs/remotes/<remote>/` is not refreshed by this fetch, so
+the sync does not fast-forward to it and says `upstream is not refreshed by the fetch`
+(`TestSyncDoesNotFastForwardToAnUpstreamTheFetchDoesNotRefresh`); a repository that asks for every tag
+(`remote.<name>.tagOpt = --tags`) has git itself refuse a tag the remote moved (`would clobber existing tag`) and end the fetch
+with an error, as a plain `git fetch` does from a terminal, so the sync fails: the local branch is not fast-forwarded and the tag
+keeps its value, but the remote-tracking branches were updated, which is what the sync is allowed to write
+(`TestSyncFailsOnATagTheRemoteRewroteWhenTheRepositoryFetchesEveryTag`); and the footer no longer says `N tags moved`.
+A stop (`esc` in the git view) is honored until the fast-forward starts; the fast-forward is then not interrupted, since a
+signal in the middle of the writing of the work tree would leave it half updated (`git-graph.md`, "F: fetch and fast-forward").
+The sync is `git.SyncContext`, which `F` of the git view calls too: same remote, same executor, same refusals; the two keys
+differ in that `ws` fetches first and then leaves a tree with changes or a diverged branch as it was, while the view refuses
+those before any fetch, and even when nothing is behind. The executor's minimum is **git 2.32** (D216, below); the
+package's `TestMain` cuts git off from the machine's global and system config, so no other test passes or fails on the
+developer's own `~/.gitconfig`.
 
 No merge commit, no rebase, no stash, and **never a push**. A divergence is a
 decision about someone's unpublished work, and a tool that guesses at it
@@ -450,9 +461,8 @@ Limits, written down:
   (a fast-forward merges nothing).
 - A remote that is a local path runs its `upload-pack` with the other repository's own
   configuration (the executor cannot hand it its settings).
-- A `remote.<name>.fetch` refspec the repository sets can overwrite local branches
-  (`+refs/heads/*:refs/heads/*`): it always could, and the profile does not look at refspecs. The sync
-  prunes nothing, so it deletes none. The filters of the user's own configuration (git-lfs's `smudge`) run on a
+- A `remote.<name>.fetch` refspec the repository sets is ignored by this fetch (`--refmap=` and a refspec of its
+  own), so it cannot overwrite a branch or a tag; the fetch brings every branch of the remote. The filters of the user's own configuration (git-lfs's `smudge`) run on a
   clone as they do on `git clone`.
 - Nothing older than git 2.47 was run here (2.32 is the harness's minimum), and Windows
   and macOS never.

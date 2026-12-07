@@ -108,6 +108,10 @@ func TestTheGitViewPageQuotesTheSentencesOfF(t *testing.T) {
 	page := readDoc(t, docsPage)
 	for _, sentence := range []string{
 		sentenceDiverged,
+		sentenceDivergedFetched,
+		gitgraph.RemoteNotFetchable(gitgraph.WhyUpstreamElsewhere).Text,
+		gitgraph.RemoteNotFetchable(gitgraph.WhyRemoteUnknown).Text,
+		DetailDoneBeforeCancel,
 		"Working tree has local changes: ",
 		"Fetching origin...",
 		"Fast-forwarded main: 3 commits",

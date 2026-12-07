@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/anthnel/devdesk/internal/git"
+	"github.com/anthnel/devdesk/internal/gitread"
 	"github.com/anthnel/devdesk/internal/jobs"
 	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 	"github.com/anthnel/devdesk/internal/testutil/skip"
@@ -24,6 +26,8 @@ import (
 const (
 	sentenceLocalChanges = "Working tree has local changes: "
 	sentenceDiverged     = "main has diverged from origin/main: nothing was changed"
+	// the same refusal found once the fetch ran: the branch was not moved, the remote-tracking references were
+	sentenceDivergedFetched = "main has diverged from origin/main: the branch was not moved"
 )
 
 // pair is a working copy and the repository it was cloned from, which a test advances.
@@ -50,6 +54,18 @@ type fetched struct {
 	status string
 }
 
+// greyed checks the key is greyed in the header with this reason: the header and the key read one
+// availability (Rule 130), so what the key refuses with is what the header greys it for.
+func greyedKey(t *testing.T, m Model, reason string) {
+	t.Helper()
+	if !testutil.ShortcutDisabled(m.GetShortcuts(), keymap.Fetch) {
+		t.Errorf("F is lit although it is refused with %q", reason)
+	}
+	if got := m.availability().Fetch.Reason; !strings.HasPrefix(got, reason) {
+		t.Errorf("the header says %q, want %q", got, reason)
+	}
+}
+
 func pressF(t *testing.T, m Model) fetched {
 	t.Helper()
 	g := newRig(t)
@@ -72,6 +88,7 @@ func (p fetched) finish(t *testing.T) (Model, GitOpResultMsg) {
 // refused checks that F started nothing and said sentence at Warn, and that no run was registered.
 func (p fetched) refused(t *testing.T, sentence string) {
 	t.Helper()
+
 	if p.f != nil {
 		t.Fatalf("F started a write: footer %q", p.after)
 	}
@@ -187,6 +204,7 @@ func TestFIsRefusedOnAWorkTreeWithChangesAndNamesTheFiles(t *testing.T) {
 			m := openedWritable(t, work.Root)
 			head, tracking := work.Head(), trackingRef(work)
 
+			greyedKey(t, m, sentenceLocalChanges)
 			p := pressF(t, m)
 
 			p.refused(t, sentenceLocalChanges)
@@ -210,6 +228,7 @@ func TestTheRefusalForChangesNamesAFewFilesAndCountsTheRest(t *testing.T) {
 		work.WriteFile(fmt.Sprintf("untracked-%02d.txt", i), "x\n")
 	}
 	m := openedWritable(t, work.Root)
+	greyedKey(t, m, sentenceLocalChanges)
 	p := pressF(t, m)
 	p.refused(t, sentenceLocalChanges)
 	if !strings.Contains(p.after, "untracked-00.txt, untracked-01.txt, untracked-02.txt and 27 more") && !strings.Contains(p.after, "and 27 more") {
@@ -230,6 +249,7 @@ func TestFIsRefusedOnADivergedBranch(t *testing.T) {
 		head, tracking := work.Head(), trackingRef(work)
 		ahead(up, 1) // a second upstream commit nobody fetched yet: a fetch would change the tracking ref
 
+		greyedKey(t, m, sentenceDiverged)
 		p := pressF(t, m)
 
 		p.refused(t, sentenceDiverged)
@@ -250,7 +270,7 @@ func TestFIsRefusedOnADivergedBranch(t *testing.T) {
 		}
 		m, res := p.finish(t)
 
-		if res.Outcome != OutcomeRefused || p.g.footer != sentenceDiverged || p.g.level != components.LevelWarning {
+		if res.Outcome != OutcomeRefused || p.g.footer != sentenceDivergedFetched || p.g.level != components.LevelWarning {
 			t.Fatalf("outcome %v, footer %q at %v", res.Outcome, p.g.footer, p.g.level)
 		}
 		if work.Head() != head {
@@ -678,4 +698,153 @@ func TestAFailedFastForwardIsNotNamedAsANetworkFailure(t *testing.T) {
 	if work.Head() != head {
 		t.Error("the branch moved although the fast-forward failed")
 	}
+}
+
+// A write asked for by another path than the key (startWrite called with the Write of F) meets the
+// same refusals: the Precheck reads the availability again.
+func TestTheWriteOfFIsRefusedByItsPrecheckWhateverStartedIt(t *testing.T) {
+	up, work := pair(t)
+	work.WriteFile("scratch.txt", "s\n")
+	ahead(up, 1)
+	m := openedWritable(t, work.Root)
+	g := newRig(t)
+
+	m, f, _ := g.begin(m, m.fetchWrite(m.tracking()))
+
+	if f != nil || !strings.HasPrefix(footerNow(m), sentenceLocalChanges) || len(g.reg.Snapshot()) != 0 {
+		t.Errorf("a refused write started: footer %q, runs %+v", footerNow(m), g.reg.Snapshot())
+	}
+}
+
+// An upstream the fetch does not refresh (it lives under another name than the remote's own) greys F
+// with the registry's reason, and so does a branch whose remote the references did not tell.
+func TestFIsGreyedWhenTheFetchWouldNotRefreshTheUpstream(t *testing.T) {
+	t.Run("another namespace", func(t *testing.T) {
+		up, work := pair(t)
+		work.Git("config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/other/*")
+		work.Git("update-ref", "refs/remotes/other/main", up.Head())
+		greyedWith(t, openedWritable(t, work.Root), "The upstream cannot be fetched: it is not tracked under its remote's own name")
+	})
+	t.Run("a remote the references did not tell", func(t *testing.T) {
+		_, work := pair(t)
+		m := openedWritable(t, work.Root)
+		m.refsRead = false // the read of the references failed: the status header names the upstream, not its remote
+		m.refs = gitread.RefList{}
+		greyedKey(t, m, "The upstream cannot be fetched: its remote could not be read")
+	})
+}
+
+// Whatever the repository's own configuration says of its fetch, F writes under refs/remotes/<remote>/
+// and nowhere else: another local branch that holds unpushed work and a local tag keep their values
+// (in ws too: TestSyncWritesNothingOutsideTheRemoteTrackingNamespaceWhateverTheConfigurationSays).
+func TestFWritesNothingOutsideTheRemoteTrackingNamespaceWhateverTheConfigurationSays(t *testing.T) {
+	for name, setup := range map[string][][3]string{
+		"a forced refspec onto another local branch": {{"--add", "remote.origin.fetch", "+refs/heads/main:refs/heads/feature"}},
+		"a forced refspec onto the tags":             {{"--add", "remote.origin.fetch", "+refs/tags/*:refs/tags/*"}},
+		"a forced refspec onto every local branch":   {{"--add", "remote.origin.fetch", "+refs/heads/*:refs/heads/*"}},
+		"a mirror": {{"", "remote.origin.mirror", "true"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			up, work := pair(t)
+			up.Git("tag", "v1")
+			work.Git("fetch", "--tags", "--quiet")
+			work.Git("checkout", "-q", "-b", "feature")
+			work.CommitFile("work.txt", "local unpushed work\n", "local unpushed work")
+			work.Git("checkout", "-q", "main")
+			feature, tag := work.Git("rev-parse", "feature"), work.Git("rev-parse", "v1")
+			up.CommitFile("second.txt", "two\n", "second")
+			up.Git("tag", "-f", "v1")
+			up.Git("tag", "v2")
+			for _, c := range setup {
+				args := []string{"config"}
+				if c[0] != "" {
+					args = append(args, c[0])
+				}
+				work.Git(append(args, c[1], c[2])...)
+			}
+			m := openedWritable(t, work.Root)
+
+			p := pressF(t, m)
+			_, res := p.finish(t)
+
+			if res.Outcome != OutcomeDone || p.g.footer != "Fast-forwarded main: 1 commit" {
+				t.Fatalf("outcome %v, footer %q (%q)", res.Outcome, p.g.footer, res.Detail)
+			}
+			if got := work.Git("rev-parse", "feature"); got != feature {
+				t.Errorf("another local branch moved to %s: its unpushed work was overwritten", got)
+			}
+			if got := work.Git("rev-parse", "v1"); got != tag {
+				t.Errorf("a local tag moved to %s", got)
+			}
+			if work.Git("tag", "--list", "v2") != "v2" {
+				t.Error("a new tag was not followed")
+			}
+		})
+	}
+}
+
+// esc between the fetch and the fast-forward ends the operation as cancelled with nothing moved, and
+// esc once the fast-forward started lets it finish: the work tree is whole and the result says so.
+func TestEscBetweenTheFetchAndTheFastForward(t *testing.T) {
+	for _, step := range []string{"fetched", "ready"} {
+		t.Run("before: "+step, func(t *testing.T) {
+			up, work := pair(t)
+			m := openedWritable(t, work.Root)
+			ahead(up, 1)
+			head := work.Head()
+			p := pressF(t, m)
+			if p.f == nil {
+				t.Fatalf("F started nothing: %q", p.after)
+			}
+			cancel := p.m.op.cancel
+			t.Cleanup(git.SwapSyncStepForTest(func(at string) {
+				if at == step {
+					cancel()
+				}
+			}))
+
+			m, res := p.finish(t)
+
+			if res.Outcome != OutcomeCancelled {
+				t.Errorf("outcome %v (%q), want cancelled: not a detached HEAD, not a repository that changed", res.Outcome, res.Detail)
+			}
+			if work.Head() != head || work.Git("status", "--porcelain") != "" || m.Running() {
+				t.Error("the branch moved, the work tree changed or the place is held")
+			}
+		})
+	}
+	t.Run("once the fast-forward started", func(t *testing.T) {
+		up, work := pair(t)
+		m := openedWritable(t, work.Root)
+		ahead(up, 20)
+		p := pressF(t, m)
+		if p.f == nil {
+			t.Fatalf("F started nothing: %q", p.after)
+		}
+		reached, release := make(chan struct{}), make(chan struct{})
+		t.Cleanup(git.SwapSyncStepForTest(func(at string) {
+			if at == "merging" {
+				close(reached)
+				<-release
+			}
+		}))
+		done := make(chan GitOpResultMsg, 1)
+		go func() { done <- p.f.work().(GitOpResultMsg) }()
+		<-reached
+
+		m, _ = press(t, p.m, "esc")
+		close(release)
+		res := <-done
+		m = p.g.settle(m, res)
+
+		if res.Outcome != OutcomeDone || p.g.footer != DetailDoneBeforeCancel {
+			t.Errorf("outcome %v, footer %q, want the fast-forward to finish and say so", res.Outcome, p.g.footer)
+		}
+		if work.Head() != up.Head() || work.Git("status", "--porcelain") != "" {
+			t.Errorf("the work tree is not whole: HEAD %s, status %q", work.Head(), work.Git("status", "--porcelain"))
+		}
+		if m.Running() {
+			t.Error("the place is held")
+		}
+	})
 }

@@ -301,37 +301,53 @@ level that was never read shows nothing and says why. Press `ctrl+r` once the re
 
 ## Fetching and fast-forwarding
 
-`F` does what `F` does in the Workspaces list, with the same code: it fetches the remote of the current branch's upstream,
-then moves the branch to the upstream's commit **only if that is a fast-forward**. It never makes a merge commit, never
+`F` fetches and fast-forwards like `F` in the Workspaces list, with the same code, but it asks more before it starts (see
+below). It fetches the remote of the current branch's upstream, then moves the branch to the upstream's commit **only if
+that is a fast-forward**. It never makes a merge commit, never
 rebases and never stashes, and it never runs `git pull`: `pull.rebase`, `pull.ff` and the settings of the branch
 (`branch.<name>.rebase`, `branch.<name>.mergeOptions`) have no say. There is no confirmation: it cannot lose work.
 
 While it runs the footer says `Fetching origin...`; when it ends it says `Fast-forwarded main: 3 commits` or
 `Fetched origin: already up to date`, and the graph, the branches and the `⇡n ⇣m` counts are read again. `esc` stops it.
 
-It is refused, and **nothing is fetched**, when:
+`F` is greyed, and **nothing is fetched**, when (the footer says the reason when you press it):
 
 | Situation | Footer |
 |---|---|
-| the working tree has changes (staged, unstaged or untracked) | `Working tree has local changes: a.go, b/c.go and 3 more` (a few names, then how many more; the Changes level lists them all) |
-| the branch has commits the upstream lacks and the upstream has commits the branch lacks | `main has diverged from origin/main: nothing was changed` (when only the fetch shows it, the branch and the working tree are untouched, but the remote-tracking branches were updated) |
+| the working tree has changes (staged, unstaged or untracked), even when nothing is behind | `Working tree has local changes: a.go, b/c.go and 3 more` (a few names, then how many more; the Changes level lists them all) |
+| the branch has commits the upstream lacks and the upstream has commits the branch lacks | `main has diverged from origin/main: nothing was changed` |
 
-`F` is greyed, and says why, with no upstream (or one that is gone), on a detached HEAD, in a bare repository, when the
+When the divergence only shows once the fetch has run, `F` says
+`main has diverged from origin/main: the branch was not moved`: the branch and the working tree are untouched, but the remote branches were updated. The first refusal is decided from
+the remote branches the view shows, which are as old as the last fetch: after a force-push upstream a branch can look
+diverged and stay refused until something fetches. `F` in the Workspaces list fetches first; a fetch-only action will come
+later.
+
+`F` is also greyed, and says why, with no upstream (or one that is gone), on a detached HEAD, in a bare repository, when the
 upstream is a local branch (`The upstream cannot be fetched: it is a local branch`), when the name of its remote is not a
-valid reference name (`The upstream cannot be fetched: its remote name is not valid`) and where the view's changes are
-not available. A network, authentication or time-limit failure is named (`Cannot reach origin: could not connect`) and
+valid reference name (`The upstream cannot be fetched: its remote name is not valid`), when its remote could not be read
+(`The upstream cannot be fetched: its remote could not be read`), when the upstream is not tracked under its remote's own name
+(`The upstream cannot be fetched: it is not tracked under its remote's own name`) and where the view's changes are not available. A network, authentication or time-limit failure is named (`Cannot reach origin: could not connect`) and
 the branch has not moved; the [checks below](#before-the-view-changes-anything) apply too.
 
-**It moves no tag and deletes no reference**, here and in Workspaces: a tag the remote moved keeps the value it has in
-your repository, and the remote-tracking branch of a branch the remote deleted stays, even when your git configuration
-asks to prune. Tags that are new on the remote are brought as `git fetch` brings them. A repository configured to
-fetch every tag (`remote.<name>.tagOpt = --tags`) whose remote moved a tag makes git refuse the fetch
-(`would clobber existing tag`): `F` fails and moves nothing, as `git fetch` does in a terminal.
+**It writes only under `refs/remotes/<remote>/`, moves no tag and deletes no reference**, here and in Workspaces:
+whatever `remote.<name>.fetch` says, another local branch and a local tag keep their values; a tag the remote moved keeps the
+value it has in your repository; and the remote-tracking branch of a branch the remote deleted stays, even when your git
+configuration asks to prune. Tags that are new on the remote and point into what was fetched are brought, as `git fetch`
+brings them. The fetch brings every branch of the remote, whatever the repository's own fetch lines list. A repository
+configured to fetch every tag (`remote.<name>.tagOpt = --tags`) whose remote moved a tag makes git refuse the fetch
+(`would clobber existing tag`): `F` fails, the local branch is not fast-forwarded and the tag keeps its value, but the remote
+branches were updated, as `git fetch` does in a terminal. The footer for that case is the generic network sentence; a
+sentence of its own will come.
+
+`esc` stops `F` until the fast-forward starts. Once it has started it finishes, so the working tree is never half
+updated, and the footer says `Done before the cancellation arrived`; a fast-forward that has to download many Git LFS
+files can run past the one minute a local change may take, and then fails.
 
 No hook of the repository, no file system monitor and no program its configuration names runs; your own credential helper
 and ssh agent are used. The view does not hold DevDesk's forge token: a repository that can only be reached with it is
 fetched from Workspaces. Not run: Windows and macOS (where the view's changes are greyed), a remote that asks for a login
-over https or ssh, git 2.32 beyond the CI job.
+over https or ssh, git 2.32 beyond the minimum version.
 
 ## Before the view changes anything
 

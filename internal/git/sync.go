@@ -31,14 +31,20 @@ import (
 //     `git pull` is never run, so `pull.rebase`, `pull.ff`, `branch.<b>.rebase`
 //     and `branch.<b>.mergeOptions` have no say in it.
 //
-//  3. **It moves no tag and deletes no reference.** The fetch is a plain one of the
-//     remote the branch pulls from: a tag the remote moved keeps the value it has
-//     here (a tag has no reflog, and a tool that rewrote it would lose the old target
-//     without a trace), and the remote-tracking branch of a branch the remote deleted
-//     stays (`--no-prune` and `--no-prune-tags` are passed so that `fetch.prune`,
+//  3. **It writes under `refs/remotes/<remote>/` and nowhere else.** The fetch names
+//     its own refspec, `+refs/heads/*:refs/remotes/<remote>/*`, and `--refmap=` with an
+//     empty value switches off the refspecs the repository's configuration would add
+//     (`remote.<name>.fetch`: a forced one could overwrite another local branch or a tag,
+//     and git applies it even to a fetch that names its own refspec unless told not to).
+//     A tag the remote moved keeps the value it has here (a tag has no reflog, and a tool
+//     that rewrote it would lose the old target without a trace; the tags git follows by
+//     itself, those that point into what it fetched, are brought as git brings them, never
+//     forced), and the remote-tracking branch of a branch the remote deleted stays
+//     (`--no-prune` and `--no-prune-tags` are passed so that `fetch.prune`,
 //     `fetch.pruneTags` and `remote.<name>.prune` cannot prune either). It used to
-//     force the tags and prune (D209, revised by the user on 2026-12-07): the one thing
-//     that reached beyond the branch is gone.
+//     force the tags and prune (D209, revised by the user on 2026-12-07). An upstream that
+//     lives under another name than `refs/remotes/<remote>/` is not refreshed by this
+//     fetch, so the sync does not fast-forward to it (SkipUpstreamElsewhere).
 //
 //  4. **It never pushes.** Sync is the pull direction. Publishing is a separate
 //     intent with separate failure modes, and nothing about "reconcile what
@@ -93,13 +99,22 @@ func SyncContext(ctx context.Context, repoPath string, opts SyncOptions) (SyncRe
 		if !ValidRemoteName(remote) {
 			return SyncResult{}, ErrInvalidRemoteName
 		}
-		res, err := fetch(ctx, repoPath, opts.Token, opts.TokenURL, []string{"--quiet", "--no-prune", "--no-prune-tags"}, remote)
+		// the refspec is built from the name that was just checked, by structure: a valid name holds no
+		// colon, star, space or dash at its start, so it cannot add a destination or turn into an option
+		refspec := "+refs/heads/*:refs/remotes/" + remote + "/*"
+		res, err := fetch(ctx, repoPath, opts.Token, opts.TokenURL,
+			[]string{"--quiet", "--no-prune", "--no-prune-tags", "--refmap="}, remote, refspec)
 		withheld = res.TokenWithheld
 		if err != nil {
 			return SyncResult{TokenWithheld: withheld}, &SyncError{Step: StepFetch, Result: res, Err: err}
 		}
+		syncStep(stepFetched)
 	}
-	result, err := reconcile(ctx, repoPath)
+	trackedUnder := ""
+	if configured {
+		trackedUnder = "refs/remotes/" + remote + "/"
+	}
+	result, err := reconcile(ctx, repoPath, trackedUnder)
 	if configured {
 		result.Remote = remote
 	}
@@ -176,17 +191,33 @@ func fetch(ctx context.Context, repoPath, token, tokenURL string, opts []string,
 }
 
 // reconcile decides, once everything is fetched, whether the branch can move.
-func reconcile(ctx context.Context, repoPath string) (SyncResult, error) {
+//
+// trackedUnder is the namespace the fetch refreshed ("refs/remotes/<remote>/"), "" when nothing was
+// fetched: an upstream outside it was not refreshed, so what `@{u}` says is as old as the last
+// fetch someone else made and the branch is not moved to it.
+func reconcile(ctx context.Context, repoPath, trackedUnder string) (SyncResult, error) {
 
 	// Order matters below: a repository can be several of these at once, and
 	// the first answer is the one that explains why nothing moved.
 	if _, err := read(ctx, repoPath, "symbolic-ref", []string{"--quiet"}, "HEAD"); err != nil {
+		// a command that the context ended says nothing about HEAD
+		if cerr := ctx.Err(); cerr != nil {
+			return SyncResult{}, cerr
+		}
 		return skipped(SkipDetached, "detached HEAD"), nil
 	}
-	upstream, err := read(ctx, repoPath, "rev-parse", []string{"--verify", "--abbrev-ref", "--symbolic-full-name"}, "@{u}")
+	full, err := read(ctx, repoPath, "rev-parse", []string{"--verify", "--symbolic-full-name"}, "@{u}")
 	if err != nil {
+		if cerr := ctx.Err(); cerr != nil {
+			return SyncResult{}, cerr
+		}
 		return skipped(SkipNoUpstream, "no upstream branch"), nil
 	}
+	full = strings.TrimSpace(full)
+	if trackedUnder != "" && !strings.HasPrefix(full, trackedUnder) {
+		return skipped(SkipUpstreamElsewhere, "upstream is not refreshed by the fetch"), nil
+	}
+	upstream := strings.TrimPrefix(strings.TrimPrefix(full, "refs/remotes/"), "refs/heads/")
 
 	behind, ahead, err := divergence(ctx, repoPath)
 	if err != nil {
@@ -214,8 +245,18 @@ func reconcile(ctx context.Context, repoPath string) (SyncResult, error) {
 		return result, nil
 	}
 
+	// A stop asked for before the merge starts is honored: nothing is moved. Once it starts it is not
+	// interrupted: ending the process group in the middle of the writing of the work tree would leave
+	// it half updated, and F refused afterwards for a tree that has changes. The merge ends by itself,
+	// and the executor bounds it with the time limit of its profile (a minute: a Git LFS smudge that
+	// downloads files can run past it, and then fails with git's own error).
+	syncStep(stepReady)
+	if err := ctx.Err(); err != nil {
+		return SyncResult{}, err
+	}
+	syncStep(stepMerging)
 	// only `merge --ff-only`: never `git pull`, so no setting of the user's makes it a merge or a rebase
-	res, err := gitexec.Run(ctx, gitexec.Spec{Repo: repoPath, Profile: gitexec.WriteLocal, Sub: "merge",
+	res, err := gitexec.Run(context.WithoutCancel(ctx), gitexec.Spec{Repo: repoPath, Profile: gitexec.WriteLocal, Sub: "merge",
 		Opts: []string{"--ff-only", "--quiet"}, Revs: []string{"@{u}"}})
 	if err != nil {
 		return SyncResult{}, &SyncError{Step: StepMerge, Result: res, Err: err}
@@ -320,6 +361,9 @@ const (
 	SkipDiverged
 	// SkipDirty: the work tree has changes, untracked files included.
 	SkipDirty
+	// SkipUpstreamElsewhere: the upstream is not under refs/remotes/<remote>/, which is the only place the
+	// fetch writes, so it was not refreshed.
+	SkipUpstreamElsewhere
 )
 
 // SyncResult is what one repository's sync established.
@@ -354,10 +398,16 @@ func skipped(skip SkipReason, why string) SyncResult {
 // nothing to fetch.
 func branchRemote(ctx context.Context, repoPath string) (remote string, configured bool, err error) {
 	remote = "origin"
-	if branch, err := read(ctx, repoPath, "symbolic-ref", []string{"--quiet", "--short"}, "HEAD"); err == nil {
-		if name, err := read(ctx, repoPath, "config", []string{"--get"}, "branch."+strings.TrimSpace(branch)+".remote"); err == nil {
+	branch, err := read(ctx, repoPath, "symbolic-ref", []string{"--quiet", "--short"}, "HEAD")
+	if err == nil {
+		name, err := read(ctx, repoPath, "config", []string{"--get"}, "branch."+strings.TrimSpace(branch)+".remote")
+		if err == nil {
 			remote = strings.TrimSpace(name)
+		} else if cerr := ctx.Err(); cerr != nil {
+			return "", false, cerr
 		}
+	} else if cerr := ctx.Err(); cerr != nil {
+		return "", false, cerr
 	}
 	out, err := read(ctx, repoPath, "remote", nil)
 	if err != nil {
@@ -415,3 +465,15 @@ func plural(n int, word string) string {
 	}
 	return strconv.Itoa(n) + " " + word + "s"
 }
+
+// The steps a sync tells syncStep it is at, between its commands: after the fetch, before the check
+// that honors a stop, and right before the fast-forward starts.
+const (
+	stepFetched = "fetched"
+	stepReady   = "ready"
+	stepMerging = "merging"
+)
+
+// syncStep is called at each step of a sync. It does nothing; a test replaces it
+// (SwapSyncStepForTest) to stop the sync at a place no real timing could reach.
+var syncStep = func(string) {}

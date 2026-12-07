@@ -1,6 +1,8 @@
 package gitview
 
 import (
+	"strings"
+
 	"github.com/anthnel/devdesk/internal/git"
 	"github.com/anthnel/devdesk/internal/gitread"
 	"github.com/anthnel/devdesk/internal/ui/gitgraph"
@@ -242,24 +244,35 @@ func (m Model) syncPreconditions() (shortcut.Availability, bool) {
 
 // fetchAvailability is F: the fetch of the remote of the upstream and the fast-forward. Beyond what it
 // shares with Z, it is greyed when that remote cannot be fetched by name (the upstream is a local
-// branch, or the name the configuration gives is not one a command may take: git.ValidRemoteName),
-// and on a platform that does not write (D211). Local changes and a diverged branch refuse the key
-// when it is pressed (fetchRefusal) and grey nothing, as the table says. Not knowing the remote yet
-// is not knowing it is a no.
+// branch, or the name the configuration gives is not one a command may take: git.ValidRemoteName; or
+// the references did not tell it, or the upstream is not under the remote's own name, which the fetch
+// does not refresh), on a platform that does not write (D211), and, from what the view displays, on a
+// work tree with changes and on a branch with commits on both sides of its upstream: the keys of the
+// table are greyed for what is known before the press, and the footer says the reason with the files or
+// the branches when the key is pressed (Rule 130; one computation for the header, the key and the
+// check of startWrite). Not knowing the remote or the status yet is not knowing it is a no.
 func (m Model) fetchAvailability() shortcut.Availability {
 	if a, ok := m.syncPreconditions(); ok {
 		return a
 	}
-	if t := m.tracking(); t.RemoteKnown {
-		switch {
-		case t.Remote == ".":
-			return gitgraph.RemoteNotFetchable(gitgraph.WhyUpstreamLocal).Availability()
-		case !git.ValidRemoteName(t.Remote):
-			return gitgraph.RemoteNotFetchable(gitgraph.WhyRemoteNameNotValid).Availability()
-		}
+	t := m.tracking()
+	switch {
+	case t.RemoteKnown && t.Remote == ".":
+		return gitgraph.RemoteNotFetchable(gitgraph.WhyUpstreamLocal).Availability()
+	case t.RemoteKnown && !git.ValidRemoteName(t.Remote):
+		return gitgraph.RemoteNotFetchable(gitgraph.WhyRemoteNameNotValid).Availability()
+	case t.RemoteKnown && !strings.HasPrefix(t.Upstream, t.Remote+"/"):
+		return gitgraph.RemoteNotFetchable(gitgraph.WhyUpstreamElsewhere).Availability()
+	case t.Known && !t.RemoteKnown && m.haveHead && m.pending&partRefs == 0:
+		// the references have answered (or failed) and the branch is not in them: the status
+		// header names the upstream and not its remote, so the remote will not be known
+		return gitgraph.RemoteNotFetchable(gitgraph.WhyRemoteUnknown).Availability()
 	}
 	if a, ok := m.writesRefusal(); ok {
 		return a
+	}
+	if r, refused := fetchRefusal(m); refused {
+		return r.Availability()
 	}
 	return shortcut.Availability{}
 }

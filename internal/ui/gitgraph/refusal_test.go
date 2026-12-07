@@ -46,6 +46,7 @@ var expectedLevel = map[Code]components.Level{
 	CodeBranchElsewhere:       components.LevelWarning,
 	CodeLocalChanges:          components.LevelWarning,
 	CodeDiverged:              components.LevelWarning,
+	CodeDivergedFetched:       components.LevelWarning,
 	CodeRemoteNotFetchable:    components.LevelWarning,
 	CodeCannotReach:           components.LevelError,
 	CodeSSHKey:                components.LevelError,
@@ -735,8 +736,21 @@ func TestTheRefusalForADivergedBranchNamesBothBranchesWithoutTheirCredentials(t 
 	}
 }
 
+func TestTheRefusalForADivergenceTheFetchRevealedSaysTheBranchWasNotMoved(t *testing.T) {
+	r := DivergedFetched("main", "origin/main")
+	if r.Text != "main has diverged from origin/main: the branch was not moved" || r.Level != components.LevelWarning {
+		t.Errorf("%+v", r)
+	}
+	if got, ok := r.Checked(); !ok || got != r {
+		t.Errorf("the registry does not take its own sentence back: %+v, %v", got, ok)
+	}
+	if strings.Contains(r.Text, "nothing was changed") {
+		t.Error("the sentence claims nothing was changed: the fetch moved the remote-tracking references")
+	}
+}
+
 func TestTheRefusalForARemoteThatCannotBeFetchedHasAClosedList(t *testing.T) {
-	for _, why := range []string{WhyUpstreamLocal, WhyRemoteNameNotValid, WhyRemoteNotConfigured} {
+	for _, why := range remoteWhys {
 		r := RemoteNotFetchable(why)
 		if got, ok := r.Checked(); !ok || got != r || r.Text != "The upstream cannot be fetched: "+why {
 			t.Errorf("%q: %+v, %v", why, got, ok)

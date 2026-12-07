@@ -295,7 +295,13 @@ func TestAFetchCannotPruneOrForceTags(t *testing.T) {
 			t.Errorf("fetch %s was accepted", o)
 		}
 	}
-	for _, o := range []string{"--no-prune", "--no-prune-tags"} {
+	for _, o := range []string{"--refmap=x", "--refmap=refs/heads/*:refs/remotes/o/*", "--refmap", "--refmap=+refs/*:refs/*"} {
+		s := Spec{Repo: absentRepo, Profile: Network, Sub: "fetch", Opts: []string{o}, Revs: []string{"origin"}}
+		if err := s.validate(); err == nil {
+			t.Errorf("fetch %s was accepted: only an empty --refmap= is", o)
+		}
+	}
+	for _, o := range []string{"--no-prune", "--no-prune-tags", "--refmap="} {
 		s := Spec{Repo: absentRepo, Profile: Network, Sub: "fetch", Opts: []string{o}, Revs: []string{"origin"}}
 		if err := s.validate(); err != nil {
 			t.Errorf("fetch %s: %v", o, err)

@@ -49,8 +49,11 @@ const (
 	CodeBranchElsewhere       Code = "branch-elsewhere"
 	// The refusals of F (GG-22): a work tree with changes, a branch that has diverged from its upstream,
 	// and an upstream whose remote cannot be fetched.
-	CodeLocalChanges       Code = "local-changes"
-	CodeDiverged           Code = "diverged"
+	CodeLocalChanges Code = "local-changes"
+	CodeDiverged     Code = "diverged"
+	// CodeDivergedFetched is the same refusal found once the fetch ran: the branch was not moved, and
+	// the remote-tracking references were.
+	CodeDivergedFetched    Code = "diverged-after-fetch"
 	CodeRemoteNotFetchable Code = "remote-not-fetchable"
 	// The failures of a network operation (GG-21): a remote that did not answer, an ssh server that
 	// took no key, a credential only a terminal could give, a time limit, and the rest.
@@ -252,6 +255,8 @@ var registry = []Entry{
 		Format: "Working tree has local changes: %s", samples: []string{"a.go, b/c.go and 3 more"}},
 	{Code: CodeDiverged, Level: components.LevelWarning, Scope: ScopeRepository,
 		Format: "%s has diverged from %s: nothing was changed", samples: []string{"main", "origin/main"}},
+	{Code: CodeDivergedFetched, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "%s has diverged from %s: the branch was not moved", samples: []string{"main", "origin/main"}},
 	{Code: CodeRemoteNotFetchable, Level: components.LevelWarning, Scope: ScopeRepository,
 		Format: "The upstream cannot be fetched: %s", samples: []string{"its remote name is not valid"},
 		closed: func(s []string) bool { return slices.Contains(remoteWhys, s[0]) }},
@@ -472,9 +477,21 @@ const (
 	WhyUpstreamLocal       = "it is a local branch"
 	WhyRemoteNameNotValid  = "its remote name is not valid"
 	WhyRemoteNotConfigured = "its remote is not configured"
+	// WhyUpstreamElsewhere is an upstream that is not under refs/remotes/<remote>/, the only place the
+	// fetch writes: it would not be refreshed.
+	WhyUpstreamElsewhere = "it is not tracked under its remote's own name"
+	// WhyRemoteUnknown is a branch whose remote the references did not tell.
+	WhyRemoteUnknown = "its remote could not be read"
 )
 
-var remoteWhys = []string{WhyUpstreamLocal, WhyRemoteNameNotValid, WhyRemoteNotConfigured}
+var remoteWhys = []string{WhyUpstreamLocal, WhyRemoteNameNotValid, WhyRemoteNotConfigured, WhyUpstreamElsewhere, WhyRemoteUnknown}
+
+// DivergedFetched is Diverged for a divergence the fetch revealed: "main has diverged from
+// origin/main: the branch was not moved". It does not say nothing was changed, since the fetch
+// moved the remote-tracking references.
+func DivergedFetched(branch, upstream string) Refusal {
+	return build(CodeDivergedFetched, subject(branch), subject(upstream))
+}
 
 // RemoteNotFetchable is the refusal of F when the remote of the upstream cannot be fetched, for one
 // of the closed reasons above.

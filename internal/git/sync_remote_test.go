@@ -3,10 +3,12 @@ package git
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/anthnel/devdesk/internal/gitexec"
+	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 )
 
 // GG-22 (DEVDESK-920): the remote a sync fetches, the settings of `git pull` it does not obey, and
@@ -261,5 +263,172 @@ func TestSyncStopsWithItsContext(t *testing.T) {
 	}
 	if working.Head() != head {
 		t.Error("the branch moved")
+	}
+}
+
+// unsafeFetchSetups are the configurations that would make a plain `git fetch` write outside
+// refs/remotes/<remote>/: a forced refspec to another local branch, to every local branch, to the tags
+// or to everything, a mirror, and a repository that fetches every tag. Each is a line of the
+// repository's own configuration, which the audit classes as safe and `F` of `ws` is not audited for.
+var unsafeFetchSetups = map[string][][3]string{
+	"a forced refspec onto another local branch": {{"--add", "remote.origin.fetch", "+refs/heads/main:refs/heads/feature"}},
+	"a forced refspec onto every local branch":   {{"--add", "remote.origin.fetch", "+refs/heads/*:refs/heads/*"}},
+	"a forced refspec onto the tags":             {{"--add", "remote.origin.fetch", "+refs/tags/*:refs/tags/*"}},
+	"everything onto everything":                 {{"", "remote.origin.fetch", "+refs/*:refs/*"}, {"", "remote.origin.mirror", "true"}},
+	"every tag":                                  {{"", "remote.origin.tagOpt", "--tags"}},
+}
+
+// onlyTheRemoteTrackingNamespaceMoves is the proof the sync writes under refs/remotes/<remote>/ and
+// nowhere else, whatever the configuration of the repository says: a local branch other than the
+// current one that holds unpushed work, and a local tag, keep their values while the remote moved both.
+func onlyTheRemoteTrackingNamespaceMoves(t *testing.T, setup [][3]string) (upstream, working *gitrepo.Repo, err error) {
+	t.Helper()
+	upstream, working = clonePair(t)
+	upstream.Git("tag", "v1")
+	working.Git("fetch", "--tags", "--quiet")
+	working.Git("checkout", "-q", "-b", "feature")
+	working.CommitFile("work.txt", "local unpushed work\n", "local unpushed work")
+	working.Git("checkout", "-q", "main")
+	feature, tag := working.Git("rev-parse", "feature"), working.Git("rev-parse", "v1")
+	upstream.CommitFile("second.txt", "two\n", "second")
+	upstream.Git("tag", "-f", "v1")
+	upstream.Git("tag", "v2") // a new tag, on a commit the fetch brings
+	for _, c := range setup {
+		args := []string{"config"}
+		if c[0] != "" {
+			args = append(args, c[0])
+		}
+		working.Git(append(args, c[1], c[2])...)
+	}
+
+	_, err = Sync(working.Root, SyncOptions{})
+
+	if got := working.Git("rev-parse", "feature"); got != feature {
+		t.Errorf("another local branch moved: %s, want %s (its unpushed work is only in the reflog now)", got, feature)
+	}
+	if got := working.Git("rev-parse", "v1"); got != tag {
+		t.Errorf("a local tag moved: %s, want %s", got, tag)
+	}
+	return upstream, working, err
+}
+
+func TestSyncWritesNothingOutsideTheRemoteTrackingNamespaceWhateverTheConfigurationSays(t *testing.T) {
+	for name, setup := range unsafeFetchSetups {
+		t.Run(name, func(t *testing.T) {
+			upstream, working, err := onlyTheRemoteTrackingNamespaceMoves(t, setup)
+			if name == "every tag" {
+				// git itself refuses a tag the remote moved when every tag is fetched: see the test below
+				if err == nil {
+					t.Error("the sync did not fail on a moved tag with tagOpt = --tags")
+				}
+				return
+			}
+			if name == "everything onto everything" {
+				// the upstream of the branch is then main itself, which no fetch of ours refreshes
+				result, err := Sync(working.Root, SyncOptions{})
+				if err != nil || result.Skip != SkipUpstreamElsewhere {
+					t.Errorf("a second Sync = %+v, %v, want it to leave a branch whose upstream is not refreshed", result, err)
+				}
+				if got := working.Git("rev-parse", "refs/remotes/origin/main"); got != upstream.Head() {
+					t.Errorf("origin/main = %s, want %s", got, upstream.Head())
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Sync() error = %v", err)
+			}
+			if working.Head() != upstream.Head() {
+				t.Errorf("HEAD = %s, want the fast-forward to the upstream's %s", working.Head(), upstream.Head())
+			}
+			if got := working.Git("rev-parse", "refs/remotes/origin/main"); got != upstream.Head() {
+				t.Errorf("origin/main = %s, want %s", got, upstream.Head())
+			}
+		})
+	}
+}
+
+// The tags git follows by itself are still brought, and never forced: the one that is new arrives,
+// the one the remote moved does not.
+func TestSyncBringsANewTagAndNeverAMovedOne(t *testing.T) {
+	upstream, working, err := onlyTheRemoteTrackingNamespaceMoves(t, nil)
+	if err != nil {
+		t.Fatalf("Sync() error = %v", err)
+	}
+	if got := working.Git("tag", "--list", "v2"); got != "v2" {
+		t.Errorf("a new tag on the commits the fetch brought was not followed: %q", got)
+	}
+	if working.Git("rev-parse", "v2") != upstream.Git("rev-parse", "v2") {
+		t.Error("the new tag is not the remote's")
+	}
+}
+
+// An upstream that lives outside refs/remotes/<remote>/ is not refreshed by a fetch that writes only
+// there, so the branch is not moved to a value that is as old as someone else's last fetch.
+func TestSyncDoesNotFastForwardToAnUpstreamTheFetchDoesNotRefresh(t *testing.T) {
+	upstream, working := clonePair(t)
+	working.Git("config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/other/*")
+	working.Git("update-ref", "refs/remotes/other/main", upstream.Head())
+	upstream.CommitFile("second.txt", "two\n", "second")
+	head := working.Head()
+
+	result, err := Sync(working.Root, SyncOptions{})
+
+	if err != nil || result.Outcome != SyncSkipped || result.Skip != SkipUpstreamElsewhere {
+		t.Fatalf("Sync = %+v, %v", result, err)
+	}
+	if working.Head() != head {
+		t.Error("the branch moved")
+	}
+}
+
+// A stop asked for between the fetch and the fast-forward is honored: nothing is moved and the work
+// tree is as it was, whichever read the stop met.
+func TestSyncStopsBetweenTheFetchAndTheFastForward(t *testing.T) {
+	for _, step := range []string{"fetched", "ready"} {
+		t.Run(step, func(t *testing.T) {
+			upstream, working := clonePair(t)
+			upstream.CommitFile("second.txt", "two\n", "second")
+			head := working.Head()
+			ctx, cancel := context.WithCancel(t.Context())
+			t.Cleanup(SwapSyncStepForTest(func(at string) {
+				if at == step {
+					cancel()
+				}
+			}))
+
+			result, err := SyncContext(ctx, working.Root, SyncOptions{})
+
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("SyncContext() = %+v, %v, want a cancellation (not a detached HEAD, nor no upstream)", result, err)
+			}
+			if working.Head() != head || working.Git("status", "--porcelain") != "" {
+				t.Error("the branch moved or the work tree changed")
+			}
+		})
+	}
+}
+
+// A stop that arrives once the fast-forward has started does not interrupt it: a process group ended in
+// the middle of the writing of the work tree would leave it half updated. The merge completes and the
+// work tree is whole.
+func TestSyncDoesNotInterruptTheFastForwardOnceItStarted(t *testing.T) {
+	upstream, working := clonePair(t)
+	for i := range 20 {
+		upstream.CommitFile(fmt.Sprintf("f%02d.txt", i), "x\n", "add")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(SwapSyncStepForTest(func(at string) {
+		if at == "merging" {
+			cancel()
+		}
+	}))
+
+	result, err := SyncContext(ctx, working.Root, SyncOptions{})
+
+	if err != nil || result.Outcome != SyncUpdated {
+		t.Fatalf("SyncContext() = %+v, %v: the stop interrupted the merge", result, err)
+	}
+	if working.Head() != upstream.Head() || working.Git("status", "--porcelain") != "" {
+		t.Errorf("the work tree is not whole: HEAD %s, status %q", working.Head(), working.Git("status", "--porcelain"))
 	}
 }

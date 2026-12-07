@@ -57,7 +57,7 @@ func (m Model) fetchWrite(t tracking) Write {
 		Refs:     []string{"refs/heads/" + branch, "refs/remotes/" + upstream},
 		Network:  &Network{Op: gitnet.Fetch, Remote: remote},
 		Running:  "Fetching " + gitgraph.Subject(remote) + "...",
-		Precheck: fetchRefusal,
+		Precheck: fetchPrecheck,
 		Run: func(ctx context.Context, repo string) (gitexec.Result, error) {
 			return outcome.run(ctx, repo, branch, remote)
 		},
@@ -65,13 +65,27 @@ func (m Model) fetchWrite(t tracking) Write {
 	}
 }
 
-// fetchRefusal is what F is refused for whatever the repository holds when the key is pressed: a work
-// tree with changes (staged, unstaged, untracked or in conflict: `merge --ff-only` may overwrite or
-// refuse them, and a tool that fast-forwards over someone's edits has lost them) and a branch that
-// has commits its upstream lacks and the other way round. Both are read from what the view displays;
-// the check right before the command holds that display (a status that moved is a refusal of its
-// own) and the sync decides again from what it reads once it has fetched. The fetch is not started
-// for either: a refused F touches nothing, the remote-tracking references included.
+// fetchPrecheck is the check startWrite makes before it numbers the operation: the same availability
+// the header and the key read, read again, so a write asked for by another path than the key meets the
+// same refusals. A reason of fetchAvailability is posted at Warn, as the key says it.
+func fetchPrecheck(m Model) (gitgraph.Refusal, bool) {
+	if a := m.fetchAvailability(); !a.Enabled() {
+		return gitgraph.Refusal{Level: components.LevelWarning, Text: a.Reason}, true
+	}
+	return gitgraph.Refusal{}, false
+}
+
+// fetchRefusal is what greys F from what the view displays: a work tree with changes (staged,
+// unstaged, untracked or in conflict: `merge --ff-only` may overwrite or refuse them, and a tool that
+// fast-forwards over someone's edits has lost them) and a branch that has commits its upstream lacks
+// and the other way round. The check right before the command holds that display (a status that moved
+// is a refusal of its own) and the sync decides again from what it reads once it has fetched. The fetch
+// is not started for either: a refused F touches nothing, the remote-tracking references included.
+//
+// The divergence is read from the remote-tracking references the view displays, which are as old as
+// the last fetch: an upstream force-pushed backwards since can leave a branch that looks diverged
+// refused until something fetches (F of ws does, and a fetch-only action is not delivered yet). The
+// help of the view and the documentation say so.
 func fetchRefusal(m Model) (gitgraph.Refusal, bool) {
 	if m.statusInfo.Read && m.dirty() {
 		paths, total := m.changedPaths()
@@ -124,7 +138,10 @@ func (o *fetchOutcome) run(ctx context.Context, repo, branch, remote string) (gi
 	}
 	// the sync fetched and then declined: the references moved, so everything is read again
 	if res.Skip == git.SkipDiverged {
-		return gitexec.Result{}, &refusalError{refusal: gitgraph.Diverged(branch, res.Upstream), reread: RereadEverything}
+		return gitexec.Result{}, &refusalError{refusal: gitgraph.DivergedFetched(branch, res.Upstream), reread: RereadEverything}
+	}
+	if res.Skip == git.SkipUpstreamElsewhere {
+		return gitexec.Result{}, &refusalError{refusal: gitgraph.RemoteNotFetchable(gitgraph.WhyUpstreamElsewhere), reread: RereadEverything}
 	}
 	// detached, no upstream, a dirty tree: none of these can be, the check right before the command
 	// holds them. If one is, the repository is not what the view showed.
