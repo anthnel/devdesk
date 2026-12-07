@@ -161,6 +161,11 @@ type TargetFacts struct {
 	// AttributesChanged says the paths differ on a `.gitattributes`, LFSConfigChanged on an `.lfsconfig` the target has:
 	// what an answer that is not Judged decides on.
 	AttributesChanged, LFSConfigChanged bool
+	// UntrackedAttributes says an attribute file that no commit and no index tracks is in the work tree, in a folder
+	// the switch writes in or above it. Where the branch changes attribute files too, the work tree's and the
+	// commit's attributes can each hold half of a rule (a macro defined in one, used by the other) and no read of
+	// either says what git will do.
+	UntrackedAttributes bool
 }
 
 // GateTarget decides what a switch does with the filter drivers the branch it goes to would put in play. Nothing
@@ -169,6 +174,9 @@ type TargetFacts struct {
 // no `git-lfs`, a notice that the switch may download with it, and refused when the branch also changes `.lfsconfig`,
 // removal included (the server the smudge talks to is not the one the check read). Routed holds what the attributes of
 // the work tree and of the target commit say together, so a driver found there decides whether or not Judged is true.
+//
+// UntrackedAttributes with a change to attribute files is refused whatever they say (`switch-attributes`): that is
+// the one case where the two reads can both be right and git still does something neither says.
 //
 // Judged says the answer is the whole one: git could read the attributes of a commit and no output was cut. When it is
 // not, the attribute files the branch changes (AttributesChanged, removals included) cannot be read as the target has
@@ -198,6 +206,8 @@ func GateTarget(branch string, f TargetFacts, tool LFSTool) FilesGate {
 	switch {
 	case other, !f.Judged && f.AttributesChanged && declaredOther:
 		return FilesGate{Refused: true, Refusal: SwitchFilter(branch)}
+	case f.AttributesChanged && f.UntrackedAttributes:
+		return FilesGate{Refused: true, Refusal: SwitchAttributes(branch)}
 	case !f.Judged && declared[lfsDriver] && (f.AttributesChanged || f.LFSConfigChanged),
 		f.Judged && lfs && f.LFSConfigChanged:
 		return FilesGate{Refused: true, Refusal: SwitchLFSConfig(branch)}

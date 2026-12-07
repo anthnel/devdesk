@@ -296,3 +296,56 @@ func TestTheFiltersOfTheWorkTreeAreReadOnEveryGit(t *testing.T) {
 		t.Errorf("no path: %+v, %v", none, err)
 	}
 }
+
+// A staged attribute file is the one git uses at a checkout, whatever the work tree holds in its place: the user stages
+// `*.dat filter=evil` and empties the file on disk. The work tree's read says nothing, the index's says the driver.
+func TestTheFiltersOfTheIndexAreReadWhateverTheWorkTreeHolds(t *testing.T) {
+	r := gitrepo.New(t)
+	r.WriteFile(".gitattributes", "*.dat filter=evil\n")
+	r.Git("add", ".gitattributes")
+	r.WriteFile(".gitattributes", "")
+	paths := []string{"x.dat", "plain.txt"}
+	here, err := ReadWorktreeFilters(t.Context(), r.Root, paths)
+	if err != nil || len(here.Drivers) != 0 {
+		t.Fatalf("the work tree says %+v, %v: the control needs it to see nothing", here, err)
+	}
+	got, err := ReadIndexFilters(t.Context(), r.Root, paths)
+	if err != nil || !slices.Equal(got.Drivers, []string{"evil"}) {
+		t.Errorf("the index says %+v, %v", got, err)
+	}
+	for _, bad := range []string{"", "a\x00b"} {
+		if _, err := ReadIndexFilters(t.Context(), r.Root, []string{bad}); !errors.Is(err, ErrInvalidRequest) {
+			t.Errorf("path %q: %v", bad, err)
+		}
+	}
+}
+
+// Which of some paths are files of the work tree that the index does not track, ignored or not.
+func TestTheFilesTheIndexDoesNotTrackAreFoundAmongSomePaths(t *testing.T) {
+	r := gitrepo.New(t)
+	r.WriteFile(".git/info/exclude", "ignored/.gitattributes\n")
+	r.WriteFile("loose/.gitattributes", "x\n")
+	r.WriteFile("ignored/.gitattributes", "x\n")
+	r.CommitFile("tracked/.gitattributes", "x\n", "tracked")
+	got, err := ReadUntrackedAmong(t.Context(), r.Root, []string{".gitattributes", "loose/.gitattributes", "ignored/.gitattributes", "tracked/.gitattributes", "none/.gitattributes"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(got)
+	if want := []string{"ignored/.gitattributes", "loose/.gitattributes"}; !slices.Equal(got, want) {
+		t.Errorf("untracked = %q, want %q", got, want)
+	}
+	if none, err := ReadUntrackedAmong(t.Context(), r.Root, nil); err != nil || len(none) != 0 {
+		t.Errorf("no path: %q, %v", none, err)
+	}
+	for _, bad := range [][]string{{""}, {"a\x00b"}, make([]string, MaxUntrackedAmong+1)} {
+		if _, err := ReadUntrackedAmong(t.Context(), r.Root, bad); !errors.Is(err, ErrInvalidRequest) {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+	// a name that looks like a pathspec is a file name
+	r.WriteFile("*", "x\n")
+	if got, err := ReadUntrackedAmong(t.Context(), r.Root, []string{"*"}); err != nil || !slices.Equal(got, []string{"*"}) {
+		t.Errorf("a star: %q, %v", got, err)
+	}
+}

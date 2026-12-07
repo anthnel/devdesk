@@ -724,12 +724,15 @@ func ignoredRefusal(ctx context.Context, reads reader, repo, branch string, set 
 }
 
 // filterGate reads which filter drivers the machine gives a program and, only where there is one (the common case
-// is none, which costs one process and ends it), which of them route the files the switch writes, from two places
-// that are both read: the attributes of the work tree and the index (git's own reading, which holds the rules the
-// branch does not change and an attribute file nobody tracks, on every git from the minimum) and the attributes of
-// the target commit (git 2.40, which holds the rules the branch changes). A driver that either routes a file to counts.
-// A git older than 2.40, or an answer cut at its cap, is passed on as not judged: the changes to the attribute files
-// of the branch are then the conservative rule of gitgraph.GateTarget.
+// is none, which costs one process and ends it), which of them route the files the switch writes, from three places
+// that are all read: the attributes of the work tree (git's own reading, which holds the rules the branch does not
+// change and an attribute file nobody tracks, on every git from the minimum), of the index alone (a staged attribute
+// file the work tree does not hold) and of the target commit (git 2.40, which holds the rules the branch changes). A
+// driver that any of them routes a file to counts. A git older than 2.40, or an answer cut at its cap, is passed on
+// as not judged: the changes to the attribute files of the branch are then the conservative rule of
+// gitgraph.GateTarget. Where the branch changes attribute files and the work tree holds one no commit and no index
+// tracks (untrackedAttributes), the reads do not say what git will do (a macro defined in one and used by the other),
+// and that is refused by itself.
 func filterGate(ctx context.Context, reads reader, repo, branch, to string, set gitread.ChangedSet, tool gitgraph.LFSTool) (gitgraph.FilesGate, error) {
 	declared, err := reads.filterDrivers(ctx, repo)
 	if err != nil || len(declared) == 0 {
@@ -739,23 +742,58 @@ func filterGate(ctx context.Context, reads reader, repo, branch, to string, set 
 	// stops overriding the rules above it
 	f := gitgraph.TargetFacts{Declared: declared, Judged: true,
 		AttributesChanged: hasBase(set.Paths, ".gitattributes"), LFSConfigChanged: hasBase(set.Paths, ".lfsconfig")}
-	if written := writtenPaths(set); len(written) > 0 {
-		here, err := reads.worktreeFilters(ctx, repo, written)
+	written := writtenPaths(set)
+	if len(written) == 0 {
+		return gitgraph.GateTarget(branch, f, tool), nil
+	}
+	if f.AttributesChanged {
+		untracked, known, err := untrackedAttributes(ctx, reads, repo, written)
 		if err != nil {
 			return gitgraph.FilesGate{}, err
 		}
-		f.Routed, f.Judged = here.Drivers, !here.Truncated
-		there, err := reads.targetFilters(ctx, repo, to, written)
-		if err == nil {
-			f.Routed = mergeNames(f.Routed, there.Drivers)
-			f.Judged = f.Judged && !there.Truncated
-		} else if _, _, older := gitread.NeedsNewerGit(err); older {
-			f.Judged = false
-		} else {
+		f.UntrackedAttributes = untracked
+		f.Judged = known
+	}
+	for _, read := range []func(context.Context, string, []string) (gitread.TargetFilters, error){reads.worktreeFilters, reads.indexFilters} {
+		got, err := read(ctx, repo, written)
+		if err != nil {
 			return gitgraph.FilesGate{}, err
 		}
+		f.Routed, f.Judged = mergeNames(f.Routed, got.Drivers), f.Judged && !got.Truncated
+	}
+	there, err := reads.targetFilters(ctx, repo, to, written)
+	if err == nil {
+		f.Routed = mergeNames(f.Routed, there.Drivers)
+		f.Judged = f.Judged && !there.Truncated
+	} else if _, _, older := gitread.NeedsNewerGit(err); older {
+		f.Judged = false
+	} else {
+		return gitgraph.FilesGate{}, err
 	}
 	return gitgraph.GateTarget(branch, f, tool), nil
+}
+
+// untrackedAttributes says an attribute file that the index does not track is in the work tree at the top or in a
+// folder of a path the switch writes. known is false when there are more folders than one read takes: nothing was
+// asked, and the caller treats the answer as not judged.
+func untrackedAttributes(ctx context.Context, reads reader, repo string, written []string) (untracked, known bool, err error) {
+	dirs := map[string]bool{".gitattributes": true}
+	for _, p := range written {
+		for i := 0; i < len(p); i++ {
+			if p[i] == '/' {
+				dirs[p[:i+1]+".gitattributes"] = true
+			}
+		}
+	}
+	if len(dirs) > gitread.MaxUntrackedAmong {
+		return false, false, nil
+	}
+	paths := make([]string, 0, len(dirs))
+	for d := range dirs {
+		paths = append(paths, d)
+	}
+	found, err := reads.untrackedAmong(ctx, repo, paths)
+	return len(found) > 0, true, err
 }
 
 // mergeNames is the sorted union of two sorted lists of names.

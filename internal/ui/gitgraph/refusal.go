@@ -68,6 +68,9 @@ const (
 	// one that would run a filter program of the machine, other than Git LFS, on the files it writes (GG-26b).
 	CodeSwitchIgnored Code = "switch-ignored"
 	CodeSwitchFilter  Code = "switch-filter"
+	// CodeSwitchAttributes is a switch that changes attribute files while a folder it writes in has one no commit and
+	// no index holds.
+	CodeSwitchAttributes Code = "switch-attributes"
 	// The refusals of F (GG-22): a work tree with changes, a branch that has diverged from its upstream,
 	// and an upstream whose remote cannot be fetched.
 	CodeLocalChanges Code = "local-changes"
@@ -319,6 +322,8 @@ var registry = []Entry{
 		Format: "Ignored files would be overwritten by switching to %s: %s", samples: []string{"feature/x", ".env, build/out.js and 3 more"}},
 	{Code: CodeSwitchFilter, Level: components.LevelWarning, Scope: ScopeRepository,
 		Format: "Switching to %s would run a filter program of this machine on its files: switch in a terminal", samples: []string{"feature/x"}},
+	{Code: CodeSwitchAttributes, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "Switching to %s changes attribute files while one of this repository's is tracked nowhere: switch in a terminal", samples: []string{"feature/x"}},
 	{Code: CodeSwitchIncomplete, Level: components.LevelError, Scope: ScopeRepository,
 		Format: "Switch did not complete: HEAD is on %s — check logs", samples: []string{"main"}},
 	{Code: CodeLocalChanges, Level: components.LevelWarning, Scope: ScopeRepository,

@@ -57,6 +57,7 @@ var expectedLevel = map[Code]components.Level{
 	CodeSwitchLFSConfig:       components.LevelWarning,
 	CodeSwitchIgnored:         components.LevelWarning,
 	CodeSwitchFilter:          components.LevelWarning,
+	CodeSwitchAttributes:      components.LevelWarning,
 	CodeLocalChanges:          components.LevelWarning,
 	CodeDiverged:              components.LevelWarning,
 	CodeDivergedFetched:       components.LevelWarning,

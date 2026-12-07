@@ -325,6 +325,10 @@ func fakeFilters(declared []string, paths []string, answer func() (gitread.Targe
 		worktreeFilters: func(context.Context, string, []string) (gitread.TargetFilters, error) {
 			return gitread.TargetFilters{}, nil
 		},
+		indexFilters: func(context.Context, string, []string) (gitread.TargetFilters, error) {
+			return gitread.TargetFilters{}, nil
+		},
+		untrackedAmong: func(context.Context, string, []string) ([]string, error) { return nil, nil },
 	}
 }
 
@@ -652,37 +656,32 @@ func TestWhatTheChecksOfASwitchCostInProcesses(t *testing.T) {
 		featWith(t, r, map[string]string{"added.txt": "x\n"})
 		isolate(t)
 		userFile(t, userDeclaresCat)
-		// the same, and the attributes of the work tree and of the target commit, 3 each (they list the configuration)
-		want, wantCmds := 13, 5
+		// the same, and the attributes of the work tree, of the index and of the target commit, 3 each (they list the configuration)
+		want, wantCmds := 16, 6
 		if got, cmds := count(t, r, r.Head(), strings.TrimSpace(r.Git("rev-parse", "feat"))); got != want && got != want-3 || cmds != wantCmds && cmds != wantCmds-1 {
 			t.Errorf("%d processes in %d commands, want %d in %d (or without the read of the target on a git before 2.40)", got, cmds, want, wantCmds)
 		}
 	})
 }
 
-// A setting that tells git to ignore a submodule (in the repository's configuration, in a committed `.gitmodules`, in
-// the user's file) does not turn the refusal of a submodule the branch replaces off: the list of the paths the
-// branches differ on is read with the option of the command.
+// A setting that tells git to ignore a submodule (in the repository's configuration, in the `.gitmodules` of the work
+// tree) does not turn the refusal of a submodule the branch replaces off: the list of the paths the branches differ on
+// is read with the option of the command (the control of the read is in gitread's tests).
 func TestASubmoduleTheBranchRemovesIsRefusedWhateverTheConfigurationIgnores(t *testing.T) {
 	for name, arm := range map[string]func(t *testing.T, r *gitrepo.Repo){
-		"a committed .gitmodules": func(t *testing.T, r *gitrepo.Repo) {
+		"the .gitmodules of the work tree": func(t *testing.T, r *gitrepo.Repo) {
 			r.Git("config", "-f", ".gitmodules", "submodule.libs/sub.ignore", "all")
-			r.Git("add", ".gitmodules")
-			r.Git("commit", "-q", "-m", "ignore the submodule")
 		},
-		"the user's file": func(t *testing.T, r *gitrepo.Repo) {
-			userFile(t, "[submodule \"libs/sub\"]\n\tignore = all\n[diff]\n\tignoreSubmodules = all\n")
+		"the repository's configuration": func(t *testing.T, r *gitrepo.Repo) {
+			r.SetConfig("submodule.libs/sub.ignore", "all")
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := gitrepo.WithSubmodule(t)
-			arm(t, r)
 			worktreeBranch(t, r, "feat", func(dir string) { r.Git("-C", dir, "rm", "-q", "-f", "libs/sub") })
+			arm(t, r)
 			r.Submodules["libs/sub"].WriteFile("scratch.txt", "mine\n")
 			m := openedWritable(t, r.Root)
-			if name == "the user's file" {
-				arm(t, r)
-			}
 			before := snapshot(t, r) + snapshot(t, r.Submodules["libs/sub"])
 			runs := countSwitches(t)
 			s := pressEnterOn(t, m, "feat")
@@ -913,5 +912,137 @@ func TestADetachedHeadReadsBeforeItAsks(t *testing.T) {
 	}
 	if read(t, r, "ign") != "mine\n" {
 		t.Error("the ignored file changed")
+	}
+}
+
+// ---- what the reads cannot say when attributes come from several places
+
+const sentenceAttributes = "Switching to feat changes attribute files while one of this repository's is tracked nowhere: switch in a terminal"
+
+// evilFilter is a filter driver whose smudge program leaves a sentinel file: the raw `git switch` of a control runs it
+// where git would, the switch of the view must not.
+type evilFilter struct{ sentinel, command string }
+
+func newEvilFilter(t *testing.T) evilFilter {
+	t.Helper()
+	sentinel := filepath.Join(t.TempDir(), "smudge-ran")
+	return evilFilter{sentinel: sentinel, command: "touch " + filepath.ToSlash(sentinel) + " && cat"}
+}
+
+// declare writes the driver where the view's executor reads it, the user's own file.
+func (e evilFilter) declare(t *testing.T) {
+	t.Helper()
+	userFile(t, "[filter \"evil\"]\n\tsmudge = "+e.command+"\n")
+}
+
+// ran says the smudge program started since the last call, and forgets it.
+func (e evilFilter) ran(t *testing.T) bool {
+	t.Helper()
+	if _, err := os.Stat(e.sentinel); err != nil {
+		return false
+	}
+	mustRun(t, os.Remove(e.sentinel))
+	return true
+}
+
+// controlRuns runs the raw switch on a repository built like the one under test and says the smudge program started.
+func (e evilFilter) controlRuns(t *testing.T, build func(t *testing.T) *gitrepo.Repo) bool {
+	t.Helper()
+	r := build(t)
+	r.Git("config", "filter.evil.smudge", e.command)
+	if out := r.Try("switch", "-q", "feat"); out.Err != nil {
+		t.Fatalf("control: %v\n%s", out.Err, out.Stderr)
+	}
+	return e.ran(t)
+}
+
+// A macro defined in an attribute file only the work tree holds (the top one, ignored or not tracked) and used by an
+// attribute file only the branch has: neither the work tree's attributes nor the commit's say alone that the file goes
+// through the driver, and git runs it (the raw switch is the control). The same with the halves the other way round.
+func TestAMacroOfTheWorkTreeUsedByTheBranchIsRefused(t *testing.T) {
+	skip.OnWindows(t, "the smudge program of the control is a shell command")
+	for name, tc := range map[string]struct {
+		files   map[string]string // what the branch has
+		loose   map[string]string // what only the work tree has
+		exclude string
+	}{
+		"the top file untracked": {
+			map[string]string{"sub/.gitattributes": "*.dat m\n", "sub/x.dat": "x\n"},
+			map[string]string{".gitattributes": "[attr]m filter=evil\n"}, ""},
+		"the top file ignored": {
+			map[string]string{"sub/.gitattributes": "*.dat m\n", "sub/x.dat": "x\n"},
+			map[string]string{".gitattributes": "[attr]m filter=evil\n"}, ".gitattributes\n"},
+		"the use untracked, the macro in the branch": {
+			map[string]string{".gitattributes": "[attr]m filter=evil\n", "sub/x.dat": "x\n"},
+			map[string]string{"sub/.gitattributes": "*.dat m\n"}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ev := newEvilFilter(t)
+			build := func(t *testing.T) *gitrepo.Repo {
+				r := gitrepo.New(t)
+				featWith(t, r, tc.files)
+				if tc.exclude != "" {
+					r.WriteFile(".git/info/exclude", tc.exclude)
+				}
+				for p, c := range tc.loose {
+					r.WriteFile(p, c)
+				}
+				return r
+			}
+			if !ev.controlRuns(t, build) {
+				t.Skip("this git does not run the program for this layout: nothing to refuse")
+			}
+			r := build(t)
+			m := openedWritable(t, r.Root)
+			ev.declare(t)
+			before := snapshot(t, r)
+			runs := countSwitches(t)
+			refusedBeforeGit(t, pressEnterOn(t, m, "feat"), runs, sentenceAttributes, r, before)
+			if ev.ran(t) {
+				t.Error("the smudge program ran")
+			}
+		})
+	}
+}
+
+// A staged attribute file the user emptied on disk is the one git uses at a checkout (the index is read before the
+// work tree): the raw switch runs the program, the work tree's attributes say nothing, and the index's say the driver.
+func TestAStagedAttributeFileTheWorkTreeNoLongerHoldsIsRead(t *testing.T) {
+	skip.OnWindows(t, "the smudge program of the control is a shell command")
+	ev := newEvilFilter(t)
+	build := func(t *testing.T) *gitrepo.Repo {
+		r := gitrepo.New(t)
+		featWith(t, r, map[string]string{"x.dat": "x\n"})
+		r.WriteFile(".gitattributes", "*.dat filter=evil\n")
+		r.Git("add", ".gitattributes")
+		r.WriteFile(".gitattributes", "")
+		return r
+	}
+	if !ev.controlRuns(t, build) {
+		t.Skip("this git does not read the staged attribute file when it writes: nothing to refuse")
+	}
+	r := build(t)
+	m := openedWritable(t, r.Root)
+	ev.declare(t)
+	before := snapshot(t, r)
+	runs := countSwitches(t)
+	refusedBeforeGit(t, pressEnterOn(t, m, "feat"), runs, sentenceFilter, r, before)
+	if ev.ran(t) {
+		t.Error("the smudge program ran")
+	}
+}
+
+// Attribute files the work tree holds that the index tracks, equal to the branch's, are no reason: a branch that
+// changes an attribute file is refused only for the one tracked nowhere.
+func TestATrackedAttributeFileIsNoReasonToRefuseABranchThatChangesAttributes(t *testing.T) {
+	requireTargetAttributes(t)
+	r := gitrepo.New(t)
+	r.CommitFile(".gitattributes", "*.txt -text\n", "attributes")
+	featWith(t, r, map[string]string{"sub/.gitattributes": "*.dat -text\n", "sub/x.dat": "x\n"})
+	m := openedWritable(t, r.Root)
+	userFile(t, userDeclaresCat)
+	s := pressEnterOn(t, m, "feat")
+	if _, res := s.finish(t); res.Outcome != OutcomeDone {
+		t.Fatalf("outcome %v, footer %q (%q)", res.Outcome, s.g.footer, res.LogText())
 	}
 }

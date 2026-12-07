@@ -148,7 +148,7 @@ func ReadTargetFilters(ctx context.Context, repo, commit string, paths []string)
 	if !isHash(commit) {
 		return TargetFilters{}, ErrInvalidRequest
 	}
-	v, err := doTargetFilters(ctx, repo, commit, paths)
+	v, err := doTargetFilters(ctx, repo, commit, false, paths)
 	return v, fail("target filters", err)
 }
 
@@ -158,11 +158,20 @@ func ReadTargetFilters(ctx context.Context, repo, commit string, paths []string)
 // say: a rule the branch does not change (the current branch has it too), an attribute file nobody tracks, and every
 // git from the minimum (`--source` is 2.40). The attributes of a branch that changes its own are the other read's.
 func ReadWorktreeFilters(ctx context.Context, repo string, paths []string) (TargetFilters, error) {
-	v, err := doTargetFilters(ctx, repo, "", paths)
+	v, err := doTargetFilters(ctx, repo, "", false, paths)
 	return v, fail("work tree filters", err)
 }
 
-func doTargetFilters(ctx context.Context, repo, commit string, paths []string) (TargetFilters, error) {
+// ReadIndexFilters reads the same attribute of the same paths from the index alone (`check-attr --cached`): the
+// attribute files that are staged, whatever the work tree holds in their place. A checkout reads the index before the
+// work tree, and a staged `.gitattributes` the user emptied on disk is the one git uses; the read of the work tree
+// does not see it.
+func ReadIndexFilters(ctx context.Context, repo string, paths []string) (TargetFilters, error) {
+	v, err := doTargetFilters(ctx, repo, "", true, paths)
+	return v, fail("index filters", err)
+}
+
+func doTargetFilters(ctx context.Context, repo, commit string, cached bool, paths []string) (TargetFilters, error) {
 	if commit != "" && !isHash(commit) {
 		return TargetFilters{}, ErrInvalidRequest
 	}
@@ -180,6 +189,9 @@ func doTargetFilters(ctx context.Context, repo, commit string, paths []string) (
 	opts := []string{"-z", "--stdin"}
 	if commit != "" {
 		opts = append(opts, "--source="+commit)
+	}
+	if cached {
+		opts = append(opts, "--cached")
 	}
 	res, err := run(ctx, gitexec.Spec{
 		Repo: repo, Profile: gitexec.Read, Sub: "check-attr",
@@ -228,4 +240,40 @@ func wholePaths(out string, truncated bool) ([]string, error) {
 		return nil, ErrUnexpectedOutput
 	}
 	return paths, nil
+}
+
+// MaxUntrackedAmong is how many paths ReadUntrackedAmong may be asked about at once: they are pathspecs on the command
+// line, so the number is bounded, and a caller that has more says it could not check.
+const MaxUntrackedAmong = 256
+
+// ReadUntrackedAmong says which of the paths are files of the work tree that the index does not track, ignored or
+// not: `ls-files -z --others` with no ignore option lists both, and only those given (literal pathspecs, a file or a
+// folder) are looked at. It is how a `.gitattributes` that no commit and no index holds is found: git reads it when it
+// writes a file under its folder, and a commit's attributes do not hold it. Nothing is opened.
+func ReadUntrackedAmong(ctx context.Context, repo string, paths []string) ([]string, error) {
+	v, err := doUntrackedAmong(ctx, repo, paths)
+	return v, fail("untracked files", err)
+}
+
+func doUntrackedAmong(ctx context.Context, repo string, paths []string) ([]string, error) {
+	if len(paths) > MaxUntrackedAmong {
+		return nil, ErrInvalidRequest
+	}
+	for _, p := range paths {
+		if p == "" || strings.ContainsRune(p, 0) {
+			return nil, ErrInvalidRequest
+		}
+	}
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	res, err := run(ctx, gitexec.Spec{
+		Repo: repo, Profile: gitexec.Read, Sub: "ls-files", MaxOut: maxIgnoredOutput,
+		Opts: []string{"-z", "--others"}, Paths: paths,
+	})
+	cut := errors.Is(err, gitexec.ErrOutputTooLarge)
+	if err != nil && !cut {
+		return nil, err
+	}
+	return wholePaths(res.Stdout, cut)
 }

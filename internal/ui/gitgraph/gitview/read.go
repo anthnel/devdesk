@@ -61,6 +61,10 @@ type reader struct {
 	targetFilters func(ctx context.Context, repo, commit string, paths []string) (gitread.TargetFilters, error)
 	// worktreeFilters is the same read as the attributes of the work tree and the index say it.
 	worktreeFilters func(ctx context.Context, repo string, paths []string) (gitread.TargetFilters, error)
+	// indexFilters is the same read as the index alone says it, and untrackedAmong says which of the paths are files
+	// of the work tree that the index does not track.
+	indexFilters   func(ctx context.Context, repo string, paths []string) (gitread.TargetFilters, error)
+	untrackedAmong func(ctx context.Context, repo string, paths []string) ([]string, error)
 	// folder says whether the folder of the repository is still there: a stat and nothing else.
 	folder func(repo string) error
 	// foreign says whether the folder belongs to another user than the one DevDesk runs as, which
@@ -111,6 +115,8 @@ var gitReads = reader{
 	filterDrivers:   gitread.ReadFilterDrivers,
 	targetFilters:   gitread.ReadTargetFilters,
 	worktreeFilters: gitread.ReadWorktreeFilters,
+	indexFilters:    gitread.ReadIndexFilters,
+	untrackedAmong:  gitread.ReadUntrackedAmong,
 	folder:          statFolder,
 	foreign:         ownedByAnotherUser,
 	platform:        detectPlatform,

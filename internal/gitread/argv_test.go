@@ -116,9 +116,17 @@ func TestEveryReadUsesAStableFormat(t *testing.T) {
 		case "ls-files":
 			if slices.Contains(s.Opts, "--others") {
 				// the ignored files of the work tree (a switch): NUL-separated, from the ignore files only, whole or narrowed
-				for _, want := range []string{"-z", "--ignored", "--exclude-standard"} {
-					if !slices.Contains(s.Opts, want) {
-						t.Errorf("the ignored files lack %s: %v", want, s.Opts)
+				want := []string{"-z", "--ignored", "--exclude-standard"}
+				if !slices.Contains(s.Opts, "--ignored") {
+					// the files among some paths that the index does not track, ignored or not: no ignore option at all
+					want = []string{"-z"}
+					if len(s.Paths) == 0 || slices.Contains(s.Opts, "--exclude-standard") {
+						t.Errorf("the untracked files take paths and no ignore option: %v %v", s.Opts, s.Paths)
+					}
+				}
+				for _, w := range want {
+					if !slices.Contains(s.Opts, w) {
+						t.Errorf("the ignored files lack %s: %v", w, s.Opts)
 					}
 				}
 				if len(s.Revs) != 0 {

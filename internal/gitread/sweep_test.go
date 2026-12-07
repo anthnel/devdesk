@@ -88,6 +88,12 @@ func readEverything(t *testing.T, r *gitrepo.Repo) {
 	if _, err := ReadWorktreeFilters(ctx, r.Root, []string{"README.md", "src/a.txt"}); err != nil {
 		t.Fatalf("ReadWorktreeFilters: %v", err)
 	}
+	if _, err := ReadIndexFilters(ctx, r.Root, []string{"README.md", "src/a.txt"}); err != nil {
+		t.Fatalf("ReadIndexFilters: %v", err)
+	}
+	if _, err := ReadUntrackedAmong(ctx, r.Root, []string{".gitattributes", "src/.gitattributes"}); err != nil {
+		t.Fatalf("ReadUntrackedAmong: %v", err)
+	}
 	if head.Branch != "" {
 		if _, _, err := ReadBranchTip(ctx, r.Root, head.Branch); err != nil {
 			t.Fatalf("ReadBranchTip: %v", err)

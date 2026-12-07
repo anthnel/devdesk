@@ -306,43 +306,57 @@ func TestParseRawPathsSeparatesAddedFromRemoved(t *testing.T) {
 	}
 }
 
-// A submodule the branch removes stays in the list whatever the repository or the user configured to ignore: the
-// list is what says a folder is a submodule, and a setting that hides it would turn a refusal off. The settings that
-// ignore a submodule are set in the repository's configuration, in a `.gitmodules` that is committed, and in the
-// user's own file (a `-c` setting is the executor's to refuse); the executor forces the option of the command.
+// A submodule the branch removes or moves stays in the list whatever the repository configured to ignore: the list is
+// what says a folder is a submodule, and a setting that hides it would turn a refusal off. Two settings hide it from a
+// `diff-tree` that is not given the option (measured on git 2.47.3, and the raw command below is the control that
+// shows it): `submodule.<name>.ignore` in the repository's configuration, and `ignore` in the `.gitmodules` of the WORK
+// TREE (the one of a branch not checked out has no effect). The executor forces the option of the command, which beats
+// both. `diff.ignoreSubmodules` has no effect on `diff-tree` at all, so it is not a case.
 func TestASubmoduleIsListedWhateverTheConfigurationIgnores(t *testing.T) {
-	for name, arm := range map[string]func(t *testing.T, r *gitrepo.Repo){
-		"nothing": func(*testing.T, *gitrepo.Repo) {},
-		"submodule.<name>.ignore in .git/config": func(_ *testing.T, r *gitrepo.Repo) {
+	for name, arm := range map[string]struct {
+		do     func(r *gitrepo.Repo)
+		hidden bool // the raw command loses the line
+	}{
+		"nothing": {func(*gitrepo.Repo) {}, false},
+		"submodule.<name>.ignore in .git/config": {func(r *gitrepo.Repo) {
 			r.SetConfig("submodule.sub.ignore", "all")
-		},
-		"diff.ignoreSubmodules in .git/config": func(_ *testing.T, r *gitrepo.Repo) {
-			r.SetConfig("diff.ignoreSubmodules", "all")
-		},
-		"ignore in a committed .gitmodules": func(_ *testing.T, r *gitrepo.Repo) {
+		}, true},
+		"ignore in the .gitmodules of the work tree": {func(r *gitrepo.Repo) {
 			r.Git("config", "-f", ".gitmodules", "submodule.sub.ignore", "all")
-		},
-		"submodule.<name>.ignore in the user's file": func(t *testing.T, _ *gitrepo.Repo) {
-			userConfig(t, "[submodule \"sub\"]\n\tignore = all\n[diff]\n\tignoreSubmodules = all\n")
-		},
+		}, true},
 	} {
-		t.Run(name, func(t *testing.T) {
-			r := gitrepo.New(t)
-			arm(t, r)
-			r.Git("config", "-f", ".gitmodules", "submodule.sub.path", "sub")
-			r.Git("config", "-f", ".gitmodules", "submodule.sub.url", "./sub")
-			other := r.Head()
-			r.Git("update-index", "--add", "--cacheinfo", "160000,"+other+",sub")
-			r.Git("add", "--", ".gitmodules")
-			r.Git("commit", "-q", "-m", "a submodule")
-			withSub := r.Head()
-			r.Git("rm", "-q", "--cached", "sub")
-			r.Git("commit", "-q", "-m", "gone")
-			got := pathsBetween(t, r, withSub, r.Head())
-			if !slices.Contains(got.Gitlinks, "sub") || !slices.Contains(got.Removed, "sub") {
-				t.Errorf("the submodule the branch removes is not listed: %+v", got)
-			}
-		})
+		for _, change := range []string{"removed", "moved"} {
+			t.Run(name+"/"+change, func(t *testing.T) {
+				r := gitrepo.New(t)
+				r.Git("config", "-f", ".gitmodules", "submodule.sub.path", "sub")
+				r.Git("config", "-f", ".gitmodules", "submodule.sub.url", "./sub")
+				other := r.Head()
+				r.Git("update-index", "--add", "--cacheinfo", "160000,"+other+",sub")
+				r.Git("add", "--", ".gitmodules")
+				r.Git("commit", "-q", "-m", "a submodule")
+				withSub := r.Head()
+				if change == "removed" {
+					r.Git("rm", "-q", "--cached", "sub")
+				} else {
+					r.Git("update-index", "--cacheinfo", "160000,"+withSub+",sub")
+				}
+				r.Git("commit", "-q", "-m", change)
+				arm.do(r) // the work tree and the configuration, after the commits: what a switch finds
+
+				// the control: the raw command, with no option, loses the line where the setting hides it and keeps it where not
+				raw := r.Git("diff-tree", "-r", "-z", "--raw", "--no-renames", withSub, r.Head())
+				if hasLine := strings.Contains(raw, "160000"); hasLine == arm.hidden {
+					t.Fatalf("control: the raw diff-tree keeps the line = %v, want %v", hasLine, !arm.hidden)
+				}
+				got := pathsBetween(t, r, withSub, r.Head())
+				if !slices.Contains(got.Paths, "sub") {
+					t.Fatalf("the submodule is not in the list: %+v", got)
+				}
+				if change == "removed" && (!slices.Contains(got.Gitlinks, "sub") || !slices.Contains(got.Removed, "sub")) {
+					t.Errorf("the submodule the branch removes is not said: %+v", got)
+				}
+			})
+		}
 	}
 }
 

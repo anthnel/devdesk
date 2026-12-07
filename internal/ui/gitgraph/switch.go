@@ -121,6 +121,12 @@ func SwitchIgnored(branch string, paths []string, total int) Refusal {
 // machine other than Git LFS (`filter=crypt`): the program is the user's own and would run on files nobody looked at.
 func SwitchFilter(branch string) Refusal { return build(CodeSwitchFilter, subject(branch)) }
 
+// SwitchAttributes is the refusal of a switch that changes attribute files while the work tree holds one that no
+// commit and no index tracks, in a folder the switch writes in: git reads the attributes of the new index first and
+// the work tree's for what the index lacks, so a macro defined in one of them and used by the other makes a file
+// go through a driver neither the work tree's attributes nor the commit's say alone.
+func SwitchAttributes(branch string) Refusal { return build(CodeSwitchAttributes, subject(branch)) }
+
 // SwitchLFSConfig is the refusal of a switch that changes `.gitattributes` or `.lfsconfig` in a repository whose
 // configuration declares the `lfs` filter: the attributes and the server of the branch it goes to are not the
 // ones the check read, so what the user's own smudge program would do is not known.
