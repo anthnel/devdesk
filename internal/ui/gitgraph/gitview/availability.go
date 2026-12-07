@@ -15,7 +15,7 @@ import (
 // it and the handler refuses with it (Rule 130). The keys are the same at every level; what
 // changes is the action each means and the reason it is greyed.
 //
-// The diff of `enter` and `F` are delivered so far; the other actions end in reasonNotYet. A story
+// The diff of `enter`, `F` and `Z` are delivered so far; the other actions end in reasonNotYet. A story
 // that delivers one makes its function return the zero Availability where the action applies and keeps
 // every reason before it: the state of the repository, the cell of the table, the platform.
 type actionSet struct {
@@ -275,12 +275,4 @@ func (m Model) fetchAvailability() shortcut.Availability {
 		return r.Availability()
 	}
 	return shortcut.Availability{}
-}
-
-// publishAvailability is Z: no story has delivered it, so it ends where every write does.
-func (m Model) publishAvailability() shortcut.Availability {
-	if a, ok := m.syncPreconditions(); ok {
-		return a
-	}
-	return m.writeEnd()
 }

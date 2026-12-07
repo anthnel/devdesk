@@ -91,6 +91,9 @@ type Model struct {
 	// replaced by every jobs.ChangedMsg, never a lock of the view's own.
 	jobs []jobs.Run
 
+	// push is the confirmation of Z while it is open, nil otherwise (push.go).
+	push *pushConfirm
+
 	// files is the list of the files of a commit when it is open on the Graph level, nil otherwise.
 	files *commitFiles
 
@@ -213,7 +216,7 @@ func (m *Model) filterBar() *components.FilterBar {
 
 // InEditMode tells the router the filter has the keyboard: a letter is text, and ? and q are not
 // keys of the router.
-func (m Model) InEditMode() bool { return m.filterBar().InEditMode() }
+func (m Model) InEditMode() bool { return m.push != nil || m.filterBar().InEditMode() }
 
 // gitVersion is the version the detection read, and whether it could be.
 func (m Model) gitVersion() (gitversion.Version, bool) {

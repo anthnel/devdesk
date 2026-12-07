@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/anthnel/devdesk/internal/gitnet"
 	"github.com/anthnel/devdesk/internal/gitread"
 	"github.com/anthnel/devdesk/internal/gitversion"
 	"github.com/anthnel/devdesk/internal/ui/gitgraph"
@@ -120,6 +121,33 @@ func TestTheGitViewPageQuotesTheSentencesOfF(t *testing.T) {
 		gitgraph.RemoteNotFetchable(gitgraph.WhyRemoteNameNotValid).Text,
 		"Cannot reach origin: could not connect",
 		"git pull",
+	} {
+		if !strings.Contains(page, sentence) {
+			t.Errorf("the page does not quote %q", sentence)
+		}
+	}
+}
+
+func TestTheGitViewPageQuotesTheSentencesOfAPush(t *testing.T) {
+	page := readDoc(t, docsPage)
+	for _, sentence := range []string{
+		gitgraph.PushNoUpstream("main").Text,
+		gitgraph.PushUpstreamGone("origin/main").Text,
+		gitgraph.PushDiverged("main", "origin/main").Text,
+		gitgraph.NothingToPush("main", "origin/main").Text,
+		gitgraph.PushRemoteDiffers("main", "fork", "origin").Text,
+		gitgraph.RemoteNotPushable(gitgraph.WhyRemoteIsFolder).Text,
+		gitgraph.ReasonPushLFS.Text,
+		gitgraph.ReasonPushLFSUnchecked.Text,
+		gitgraph.RemoteNotPushable(gitgraph.WhyRemoteSeveralAddresses).Text,
+		gitgraph.PushRejectedBehind("origin/main", "main").Text,
+		"Push 3 commits to origin/main?",
+		"Only main is sent: never forced, no tag.",
+		"Pushing to origin...",
+		"Pushed 3 commits to origin/main",
+		DetailCancelledPush,
+		gitgraph.WithPushTail(gitgraph.CannotReach("origin", gitnet.ReasonConnect), gitgraph.TailNothingPushed).Text,
+		"The remote refused the push, nothing was pushed: the server said: ",
 	} {
 		if !strings.Contains(page, sentence) {
 			t.Errorf("the page does not quote %q", sentence)

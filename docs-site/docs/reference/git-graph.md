@@ -5,10 +5,11 @@ branches and its stash. Press `J` on a git repository in the Workspaces view to 
 and `esc` to come back to the same row, with its status read again. It has no `:` command:
 it needs a repository, and the Workspaces list is where you choose one.
 
-For now the view **only reads**, with one exception: `F`, which fetches and fast-forwards (see
-[Fetching and fast-forwarding](#fetching-and-fast-forwarding)). `enter` on a commit lists the files it changed, `enter` on a file of that list or on a
+For now the view **only reads**, with two exceptions: `F`, which fetches and fast-forwards (see
+[Fetching and fast-forwarding](#fetching-and-fast-forwarding)), and `Z`, which pushes the current branch to its upstream (see
+[Pushing](#pushing)). `enter` on a commit lists the files it changed, `enter` on a file of that list or on a
 changed file shows its diff (see [The files of a commit](#the-files-of-a-commit) and [Diffs](#diffs)). The keys of the other actions (switch, create or delete a
-branch, stage, commit, stash, publish) are in the header, greyed, and the footer
+branch, stage, commit, stash) are in the header, greyed, and the footer
 says why when you press one. They are delivered one by one.
 
 ## Opening it
@@ -371,9 +372,54 @@ and ssh agent are used. The view does not hold DevDesk's forge token: a reposito
 fetched from Workspaces. Not run: Windows and macOS (where the view's changes are greyed), a remote that asks for a login
 over https or ssh, git 2.32 beyond the minimum version.
 
+## Pushing
+
+`Z` pushes the current branch to its upstream and **nothing else**. It asks first: a confirmation says
+`Push 3 commits to origin/main?`, shows the subject of the last commit and says `Only main is sent: never forced, no tag.`
+`Cancel` has the focus, `←` `→` choose and `enter` answers, so pressing `Z` and then `enter` sends nothing. While it runs the footer says
+`Pushing to origin...`; when it ends it says `Pushed 3 commits to origin/main` (or `origin/main was already up to date`), and the graph,
+the branches and the `⇡n ⇣m` counts are read again.
+
+What is sent is one reference: the branch, to the reference its upstream names on the remote
+(`git push --porcelain origin refs/heads/main:refs/heads/main`). **It is never forced, never deletes a reference and never sends another
+branch or a tag**, whatever your configuration says: `remote.<name>.push`, `remote.<name>.mirror`, `push.default`,
+`push.followTags`, `push.recurseSubmodules`, `push.gpgSign` and a push option have no say, and no hook of the repository (`pre-push`,
+`reference-transaction`) and no program it names runs. If the remote has commits the branch lacks, its server refuses the push and
+the footer says `origin/main has commits main lacks: nothing was pushed — press F first`. The server decides: the counts the view shows
+come from the last fetch.
+
+`Z` is greyed, and **nothing is sent**, when (the footer says the reason when you press it):
+
+| Situation | Footer |
+|---|---|
+| no upstream | `No upstream for main: creating one is not supported yet` |
+| the upstream was deleted | `origin/main no longer exists: creating it is not supported yet` |
+| the branch has diverged from its upstream | `main has diverged from origin/main: nothing was pushed — merge or rebase it in a terminal` |
+| nothing to send | `Nothing to push: main has no commit origin/main lacks` |
+| a plain `git push` would use another remote | `main pushes to fork, not to origin: push it in a terminal` |
+| the upstream is a local branch, is not tracked under its remote's own name, or has a remote or a branch name that is not valid | `The upstream cannot be pushed to: ...` |
+| a detached HEAD, a bare repository, a platform where changes are not available | the reasons `F` has |
+
+Right before git runs, the view reads the branch, the remote's address and its settings once more. A remote that is **a folder on this machine** (a
+path or a `file://` address) is refused (`The upstream cannot be pushed to: its remote is a folder on this machine`): git would start the receiving
+repository's own program here, with its hooks, and nothing DevDesk sets reaches them (checked: a `post-receive` hook of a local remote runs under the
+settings of a push). Push to such a remote in a terminal. A mirror, a remote that is not configured and an address that is not http, https, ssh or git are
+refused the same way, and so is a remote with **more than one address** (`The upstream cannot be pushed to: its remote has several addresses`): git pushes to every one of them, and one of them could be a folder. **A repository that routes files to Git LFS is refused**
+(`Push is refused in a Git LFS repository: DevDesk does not run the pre-push hook that uploads LFS objects`): DevDesk runs no hook, so it
+cannot upload the objects a pointer stands for. A repository of more than 250 000 tracked paths, too large to be examined, is refused too, with a sentence that does not say it uses LFS (`Push is refused: too many files to check whether this repository uses Git LFS`).
+
+A network, authentication or time-limit failure is named and says whether anything was sent, for instance
+`Nothing was pushed — Cannot reach origin: could not connect`, or `It may have reached the remote (F checks) — Push timed out after 300 s`. `esc` stops the push and
+says `Cancelled — it may have reached the remote: press F to check`: F fetches, and the counts then tell. When the server refuses the update (a hook, a
+protected branch) the footer says `The remote refused the push, nothing was pushed: the server said: <its words>`; the words are the server's, shown as
+text and cut. Your own credential helper and ssh agent are used.
+
+Not run: Windows and macOS (the key is greyed), a remote that asks for a login over https or ssh, and git 2.32 beyond the minimum version. The lines
+git prints for a rejection were read on git 2.47.3 only; a git that words them otherwise gives the generic failure sentence.
+
 ## Before the view changes anything
 
-Only `F` changes a repository so far. The checks every change goes through are in place, and say these
+`F` and `Z` change a repository so far. The checks every change goes through are in place, and say these
 sentences:
 
 - `Repository changed since it was displayed — refreshed, try again`: right before a change the view reads the

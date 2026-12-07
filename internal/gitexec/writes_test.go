@@ -208,7 +208,7 @@ func TestNetworkFetchAndPushStartTheUsersCredentialHelperAndNotTheRepositorys(t 
 			return Spec{Repo: r.Root, Profile: Network, Sub: "fetch", Revs: []string{url}}
 		},
 		"push": func(r *gitrepo.Repo) Spec {
-			return Spec{Repo: r.Root, Profile: Network, Sub: "push", Revs: []string{url, "HEAD:refs/heads/from-the-view"}}
+			return Spec{Repo: r.Root, Profile: Network, Sub: "push", Revs: []string{"srv", "refs/heads/main:refs/heads/from-the-view"}}
 		},
 	}
 	users := map[string]func(g *gitrepo.Sentinel) string{
@@ -225,6 +225,8 @@ func TestNetworkFetchAndPushStartTheUsersCredentialHelperAndNotTheRepositorys(t 
 				r := newRepo(t)
 				r.AddConfig("credential.helper", local.Script())
 				r.AddConfig("credential."+hostURL+".helper", local.Script())
+				// a push names a configured remote, never a URL
+				r.SetConfig("remote.srv.url", url)
 
 				_, err := Run(t.Context(), spec(r))
 				if err == nil {

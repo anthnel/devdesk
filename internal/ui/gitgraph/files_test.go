@@ -2,6 +2,7 @@ package gitgraph
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/anthnel/devdesk/internal/gitexec"
@@ -193,5 +194,28 @@ func TestGatedActionsRunCommandsOfTheWriteProfiles(t *testing.T) {
 				t.Errorf("%q: %v", a, r)
 			}
 		}
+	}
+}
+
+// A push is refused where a path is routed to Git LFS, and a repository too large to be examined that no
+// examined path routes to LFS says that instead of claiming it uses LFS.
+func TestAPushIsRefusedInAnLFSRepositoryAndSaysSoOnlyWhenItIs(t *testing.T) {
+	for name, tc := range map[string]struct {
+		facts FilesFacts
+		want  *Refusal
+	}{
+		"not read":                    {FilesFacts{}, nil},
+		"no LFS, examined":            {FilesFacts{LFSRead: true, LFS: gitread.LFSUse{Complete: true}}, nil},
+		"LFS paths":                   {FilesFacts{LFSRead: true, LFS: gitread.LFSUse{Files: 2, Complete: true}}, &ReasonPushLFS},
+		"LFS paths, not all examined": {FilesFacts{LFSRead: true, LFS: gitread.LFSUse{Files: 2}}, &ReasonPushLFS},
+		"too large to examine":        {FilesFacts{LFSRead: true, LFS: gitread.LFSUse{}}, &ReasonPushLFSUnchecked},
+	} {
+		g := GateFiles(keymap.ActPublish, tc.facts)
+		if tc.want == nil && g.Refused || tc.want != nil && (!g.Refused || g.Refusal != *tc.want) {
+			t.Errorf("%s: %+v", name, g)
+		}
+	}
+	if ReasonPushLFSUnchecked.Text == ReasonPushLFS.Text || strings.Contains(ReasonPushLFSUnchecked.Text, "LFS repository") {
+		t.Error("the sentence for a repository that was not examined claims it uses LFS")
 	}
 }

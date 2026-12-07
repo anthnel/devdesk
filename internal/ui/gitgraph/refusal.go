@@ -64,6 +64,20 @@ const (
 	CodeNetworkTimeout        Code = "network-timeout"
 	CodeAuthOrNetwork         Code = "auth-or-network"
 	CodeOperationRunning      Code = "operation-running"
+	// The refusals and the results of Z (GG-24a): a branch with no upstream or a gone one (creating one
+	// is GG-25's), an upstream whose remote cannot be pushed to by name, a branch that pushes to another
+	// remote than its upstream's, a diverged branch, nothing to send, a Git LFS repository (the hook that
+	// uploads its objects is not run: GG-24b decides what replaces it), the server's two refusals.
+	CodePushNoUpstream     Code = "push-no-upstream"
+	CodePushUpstreamGone   Code = "push-upstream-gone"
+	CodeRemoteNotPushable  Code = "remote-not-pushable"
+	CodePushRemoteDiffers  Code = "push-remote-differs"
+	CodePushDiverged       Code = "diverged-push"
+	CodeNothingToPush      Code = "nothing-to-push"
+	CodePushLFS            Code = "push-lfs"
+	CodePushLFSUnchecked   Code = "push-lfs-unchecked"
+	CodePushRejectedBehind Code = "push-rejected-behind"
+	CodePushRemoteRefused  Code = "push-remote-refused"
 	// CodeRepositoryChanged is a write refused because the repository is not what the view
 	// displayed when the key was pressed (GG-10).
 	CodeRepositoryChanged Code = "repository-changed"
@@ -162,6 +176,11 @@ func (r Refusal) Checked() (Refusal, bool) {
 	if e.Fixed() {
 		return e.refusal(), true
 	}
+	// a failure of a push says whether anything was sent, in one of two closed phrases at its end
+	tail := PushTail(0)
+	if networkCodes[r.Code] {
+		r.Text, tail = cutPushTail(r.Text)
+	}
 	find := func(text string) ([]string, bool) { return subjectsOf(e.Format, text) }
 	if e.parse != nil {
 		find = e.parse
@@ -171,13 +190,15 @@ func (r Refusal) Checked() (Refusal, bool) {
 		return Refusal{}, false
 	}
 	clean := subject
-	if r.Code == CodeAuditRefused || r.Code == CodeAuditUnread || r.Code == CodeAuthOrNetwork {
+	if r.Code == CodeAuditRefused || r.Code == CodeAuditUnread || r.Code == CodeAuthOrNetwork || r.Code == CodePushRemoteRefused {
 		clean = sentence
 	}
 	for i := range subjects {
 		subjects[i] = clean(subjects[i])
 	}
-	return e.refusal(subjects...), true
+	out := e.refusal(subjects...)
+	out.Text = tail.text() + out.Text
+	return out, true
 }
 
 // subjectsOf finds the subjects a text holds for a format whose sentence has %s verbs: the text
@@ -279,6 +300,28 @@ var registry = []Entry{
 	{Code: CodeAuthOrNetwork, Level: components.LevelError, Scope: ScopeRepository,
 		Format: "Authentication or network failure: %s", samples: []string{"Host key verification failed"}},
 
+	{Code: CodePushNoUpstream, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "No upstream for %s: creating one is not supported yet", samples: []string{"main"}},
+	{Code: CodePushUpstreamGone, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "%s no longer exists: creating it is not supported yet", samples: []string{"origin/main"}},
+	{Code: CodeRemoteNotPushable, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "The upstream cannot be pushed to: %s", samples: []string{"its remote name is not valid"},
+		closed: func(s []string) bool { return slices.Contains(pushWhys, s[0]) }},
+	{Code: CodePushRemoteDiffers, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "%s pushes to %s, not to %s: push it in a terminal", samples: []string{"main", "fork", "origin"}},
+	{Code: CodePushDiverged, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "%s has diverged from %s: nothing was pushed — merge or rebase it in a terminal", samples: []string{"main", "origin/main"}},
+	{Code: CodeNothingToPush, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "Nothing to push: %s has no commit %s lacks", samples: []string{"main", "origin/main"}},
+	{Code: CodePushLFS, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "Push is refused in a Git LFS repository: DevDesk does not run the pre-push hook that uploads LFS objects"},
+	{Code: CodePushLFSUnchecked, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "Push is refused: too many files to check whether this repository uses Git LFS"},
+	{Code: CodePushRejectedBehind, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "%s has commits %s lacks: nothing was pushed — press F first", samples: []string{"origin/main", "main"}},
+	{Code: CodePushRemoteRefused, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "The remote refused the push, nothing was pushed: the server said: %s", samples: []string{"pre-receive hook declined"}},
+
 	{Code: CodeOperationRunning, Level: components.LevelWarning, Scope: ScopeOperation,
 		Format: "An operation is already running on this repository"},
 	{Code: CodeRepositoryChanged, Level: components.LevelWarning, Scope: ScopeRepository,
@@ -344,6 +387,13 @@ var (
 	ReasonNoCommit         = fixed(CodeNoCommit)
 	ReasonBareRepository   = fixed(CodeBareRepository)
 	ReasonOperationRunning = fixed(CodeOperationRunning)
+	// ReasonPushLFS is a push refused in a repository that routes files to Git LFS (GG-24a): the pre-push
+	// hook that uploads them is not run by DevDesk, and a push without it leaves pointers the server
+	// cannot resolve. GG-24b owns what replaces the refusal.
+	ReasonPushLFS = fixed(CodePushLFS)
+	// ReasonPushLFSUnchecked is the same refusal for a repository too large to be examined for Git LFS
+	// (more than gitread.MaxLFSPaths tracked paths): it does not say the repository uses LFS.
+	ReasonPushLFSUnchecked = fixed(CodePushLFSUnchecked)
 	// ReasonRepositoryChanged is a write that did nothing because what the view showed is no
 	// longer what the repository holds (GG-10).
 	ReasonRepositoryChanged = fixed(CodeRepositoryChanged)
@@ -555,6 +605,133 @@ func NetworkFailure(f gitnet.Failure, op gitnet.Operation, remote string, second
 		return build(CodeNetworkTimeout, op.Word(), strconv.Itoa(max(seconds, 1)))
 	}
 	return build(CodeAuthOrNetwork, sentence(f.Line))
+}
+
+// networkCodes are the reasons of a failed network operation: the ones whose sentence a push ends with
+// a tail.
+var networkCodes = map[Code]bool{CodeCannotReach: true, CodeSSHKey: true, CodeAuthInteraction: true,
+	CodeAuthInteractionWindow: true, CodeNetworkTimeout: true, CodeAuthOrNetwork: true}
+
+// PushTail says, at the start of the sentence of a push that failed, whether anything was sent: the one
+// fact a person who pressed Z needs after "could not reach", and the one DevDesk can say only for the
+// failures that happen before a reference is updated. It comes first because the footer is cut from its
+// end: a long reason or remote name loses its last words, never the fact.
+type PushTail uint8
+
+const (
+	// TailNone is a sentence with no tail: a fetch's, or a failure that says nothing of what was sent.
+	TailNone PushTail = iota
+	// TailNothingPushed is a failure that came before any reference was updated: the remote is as it was.
+	TailNothingPushed
+	// TailMayHaveReached is a failure at a moment the remote may or may not have taken the branch: a time
+	// limit, a transfer that stopped. F (the fetch) is the way to find out.
+	TailMayHaveReached
+)
+
+func (t PushTail) text() string {
+	switch t {
+	case TailNothingPushed:
+		return "Nothing was pushed — "
+	case TailMayHaveReached:
+		return "It may have reached the remote (F checks) — "
+	}
+	return ""
+}
+
+// cutPushTail takes the tail a sentence starts with off it.
+func cutPushTail(text string) (string, PushTail) {
+	for _, t := range []PushTail{TailNothingPushed, TailMayHaveReached} {
+		if base, ok := strings.CutPrefix(text, t.text()); ok {
+			return base, t
+		}
+	}
+	return text, TailNone
+}
+
+// MayHaveReached is the tail of a push that ended when the user asked it to stop, as a sentence of its own.
+const MayHaveReached = "it may have reached the remote: press F to check"
+
+// WithPushTail puts the tail at the end of the sentence of a network failure. A refusal that is not one
+// of the network reasons is returned as it was.
+func WithPushTail(r Refusal, t PushTail) Refusal {
+	if networkCodes[r.Code] {
+		r.Text = t.text() + r.Text
+	}
+	return r
+}
+
+// maxPushFallbackCells keeps the first line git printed short enough that the tail of a push still fits
+// the footer of an 80-column terminal, which is cut from its end.
+const maxPushFallbackCells = 60
+
+// PushNetworkFailure is NetworkFailure for a push: the same sentence, and a tail that says whether
+// anything was sent. The first line of an unrecognized failure is cut so the tail is not.
+func PushNetworkFailure(f gitnet.Failure, remote string, seconds int, windowHelper bool, t PushTail) Refusal {
+	if f.Class == gitnet.ClassOther {
+		f.Line = ansi.Truncate(f.Line, maxPushFallbackCells, "…")
+	}
+	return WithPushTail(NetworkFailure(f, gitnet.Push, remote, seconds, windowHelper), t)
+}
+
+// The reasons an upstream cannot be pushed to, besides the ones it cannot be fetched for: a closed list.
+const (
+	WhyBranchNameNotValid = "its branch name is not valid"
+	WhyRemoteIsMirror     = "its remote is a mirror"
+	// WhyRemoteIsFolder is a remote whose URL is a path on this machine: the repository it names would run its own hooks here.
+	WhyRemoteIsFolder = "its remote is a folder on this machine"
+	// WhyRemoteKind is an address that is no http, https, ssh or git one: a helper (`ext::`), another scheme.
+	WhyRemoteKind = "its remote is not an http, https, ssh or git address"
+	// WhyRemoteSeveralAddresses is a remote with more than one push address: git pushes to every one of them.
+	WhyRemoteSeveralAddresses = "its remote has several addresses"
+)
+
+var pushWhys = append(slices.Clone(remoteWhys), WhyBranchNameNotValid, WhyRemoteIsMirror, WhyRemoteIsFolder, WhyRemoteKind, WhyRemoteSeveralAddresses)
+
+// PushNoUpstream is Z on a branch that tracks nothing: "No upstream for main: creating one is not
+// supported yet".
+func PushNoUpstream(branch string) Refusal { return build(CodePushNoUpstream, subject(branch)) }
+
+// PushUpstreamGone is Z on a branch whose upstream was deleted: "origin/main no longer exists:
+// creating it is not supported yet".
+func PushUpstreamGone(upstream string) Refusal { return build(CodePushUpstreamGone, subject(upstream)) }
+
+// RemoteNotPushable is Z when the remote of the upstream cannot be pushed to, for one of the closed reasons.
+func RemoteNotPushable(why string) Refusal {
+	if !slices.Contains(pushWhys, why) {
+		panic("gitgraph: " + why + " is not a reason an upstream cannot be pushed to")
+	}
+	return build(CodeRemoteNotPushable, why)
+}
+
+// PushRemoteDiffers is Z on a branch a plain push would send to another remote than the one its
+// upstream is on ("main pushes to fork, not to origin: push it in a terminal"): the refspec would aim
+// at a remote other than the one the confirmation names.
+func PushRemoteDiffers(branch, pushRemote, remote string) Refusal {
+	return build(CodePushRemoteDiffers, subject(branch), subject(pushRemote), subject(remote))
+}
+
+// PushDiverged is Z on a branch with commits on both sides of its upstream.
+func PushDiverged(branch, upstream string) Refusal {
+	return build(CodePushDiverged, subject(branch), subject(upstream))
+}
+
+// NothingToPush is Z on a branch that is not ahead of its upstream.
+func NothingToPush(branch, upstream string) Refusal {
+	return build(CodeNothingToPush, subject(branch), subject(upstream))
+}
+
+// PushRejectedBehind is a push the remote refused because it has commits the branch lacks.
+func PushRejectedBehind(upstream, branch string) Refusal {
+	return build(CodePushRejectedBehind, subject(upstream), subject(branch))
+}
+
+// PushRemoteRefused is a push the server received and refused: its reason is the server's text, shown
+// behind the phrase that says so, cleaned and bounded.
+func PushRemoteRefused(reason string) Refusal {
+	if strings.TrimSpace(reason) == "" {
+		reason = "no reason given"
+	}
+	return build(CodePushRemoteRefused, sentence(reason))
 }
 
 // aLockFile stands for a lock whose place is not known: git said it met one and the path it printed

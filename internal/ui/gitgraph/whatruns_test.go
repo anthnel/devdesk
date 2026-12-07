@@ -212,6 +212,8 @@ func writeActions() []writeAction {
 var delivered = map[keymap.GitAction]string{
 	keymap.ActFetch: "`TestFRunsNoHookOfTheRepository`, `TestSyncRunsNoHookOfTheRepository`, `TestSyncRunsNoProgramTheRepositoryConfigurationNames`, " +
 		"`TestFStaysAFastForwardWhateverPullIsConfiguredTo`, `TestFMovesNoTagAndDeletesNoReference`",
+	keymap.ActPublish: "`TestZRunsNoHookOfTheRepository`, `TestZPushesOnlyTheCurrentBranch`, `TestZRefusesARemoteThatIsAFolderOfThisMachine`, " +
+		"`TestAPushSendsOnlyTheBranchItWasGivenWhateverTheConfigurationSays`",
 }
 
 func runsCell(runs []Run) string {

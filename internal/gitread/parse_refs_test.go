@@ -4,12 +4,13 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
-// refRecord is one record of the for-each-ref format: eleven fields, each ended by a NUL, then
+// refRecord is one record of the for-each-ref format: fourteen fields, each ended by a NUL, then
 // the line feed for-each-ref adds.
 func refRecord(f ...string) string {
-	for len(f) < 11 {
+	for len(f) < refFields {
 		f = append(f, "")
 	}
 	return strings.Join(f, "\x00") + "\x00\n"
@@ -34,6 +35,9 @@ func TestParseRefsReadsABranch(t *testing.T) {
 	}
 	if l := refs[2]; l.Upstream != "" || l.UpstreamRemote != "" || l.Track != (Track{}) {
 		t.Errorf("no upstream: %+v", l)
+	}
+	if main.UpstreamFull != "refs/remotes/origin/main" || main.UpstreamRef != "" || main.PushRemote != "" || main.Subject != "" {
+		t.Errorf("main, the new fields: %+v", main)
 	}
 	if g := refs[3]; !g.Track.Gone || g.Upstream != "origin/gone" || g.UpstreamRemote != "up/stream" {
 		t.Errorf("gone upstream: %+v", g)
@@ -188,4 +192,25 @@ func FuzzParseRefs(f *testing.F) {
 			}
 		}
 	})
+}
+
+// Where a push of a branch goes and what its tip says: the reference the upstream names on the remote,
+// the whole name of the upstream, the remote a plain push would use and the subject, raw and bounded.
+func TestParseRefsReadsWhereAPushGoesAndTheSubject(t *testing.T) {
+	long := strings.Repeat("é", MaxSubjectBytes) // two bytes each: the cut falls inside one
+	out := refRecord("refs/heads/main", h('a'), "commit", "", "", "refs/remotes/origin/main", "[ahead 2]", "*", "", "", "origin",
+		"refs/heads/trunk", "fork", "Fix the \x1b[31mthing") +
+		refRecord("refs/heads/long", h('b'), "commit", "", "", "", "", " ", "", "", "", "", "", long) +
+		refRecord("refs/remotes/origin/main", h('c'), "commit", "", "", "", "", "", "", "", "", "", "", "a remote branch")
+	refs, _, _, err := parseRefs(out, RefBranch, 100, false)
+	if err != nil || len(refs) != 2 {
+		t.Fatalf("%v %d", err, len(refs))
+	}
+	m := refs[0]
+	if m.UpstreamFull != "refs/remotes/origin/main" || m.UpstreamRef != "refs/heads/trunk" || m.PushRemote != "fork" || m.Subject != "Fix the \x1b[31mthing" {
+		t.Errorf("main: %+v", m)
+	}
+	if got := refs[1].Subject; len(got) > MaxSubjectBytes || !utf8.ValidString(got) || got == "" {
+		t.Errorf("a long subject is cut at a character: %d bytes, valid %v", len(got), utf8.ValidString(got))
+	}
 }

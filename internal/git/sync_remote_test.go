@@ -432,3 +432,36 @@ func TestSyncDoesNotInterruptTheFastForwardOnceItStarted(t *testing.T) {
 		t.Errorf("the work tree is not whole: HEAD %s, status %q", working.Head(), working.Git("status", "--porcelain"))
 	}
 }
+
+// The branch rule of a push is the remote-name rule with one difference, the leading dash: a name
+// is a branch exactly when it is a valid name, or a valid name after a dash.
+func TestValidBranchRefIsValidRemoteNameButForTheDash(t *testing.T) {
+	for _, name := range []string{"main", "feature/x", "a.b", "a b", "a..b", "x.lock", ".x", "a/", "/a", "é", "a\x1bb", "a\u202eb", "@", "a@{b", "", "-", "-x", "-x/y", "a/-b"} {
+		want := ValidRemoteName(name)
+		if rest, dashed := strings.CutPrefix(name, "-"); dashed {
+			want = ValidRemoteName("x" + rest) // the dash is the one thing a branch may start with
+		}
+		if got := ValidBranchRef("refs/heads/" + name); got != want {
+			t.Errorf("refs/heads/%q: ValidBranchRef = %v, want %v", name, got, want)
+		}
+	}
+	for _, ref := range []string{"main", "refs/tags/v1", "refs/remotes/origin/main", "refs/heads/"} {
+		if ValidBranchRef(ref) {
+			t.Errorf("%q is accepted", ref)
+		}
+	}
+}
+
+func FuzzValidBranchRefAgreesWithTheRemoteNameRule(f *testing.F) {
+	for _, s := range []string{"main", "-x", "a b", "a..b", "x.lock", ""} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, name string) {
+		if strings.HasPrefix(name, "-") {
+			return
+		}
+		if ValidBranchRef("refs/heads/"+name) != ValidRemoteName(name) {
+			t.Fatalf("%q: the two rules disagree", name)
+		}
+	})
+}

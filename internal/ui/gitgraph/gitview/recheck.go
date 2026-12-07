@@ -130,10 +130,11 @@ var errToolsUnanswered = errors.New("git-lfs detection has not answered")
 func filesFacts(ctx context.Context, r reader, repo string, op keymap.GitAction, tool gitgraph.LFSTool) (gitgraph.FilesFacts, error) {
 	f := gitgraph.FilesFacts{Tool: tool}
 	var err error
-	if gitgraph.TouchesFiles(op) && r.lfs != nil {
+	if gitgraph.NeedsLFSFacts(op) && r.lfs != nil {
 		if f.LFS, err = r.lfs(ctx, repo); err != nil {
 			return f, err
 		}
+		f.LFSRead = true
 	}
 	if gitgraph.RecursesSubmodules(op) && r.recursion != nil {
 		// the setting only gives a notice: a read that fails is no reason to refuse the write (the

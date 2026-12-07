@@ -1,0 +1,664 @@
+package gitview
+
+import (
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/anthnel/devdesk/internal/jobs"
+	"github.com/anthnel/devdesk/internal/testutil/canary"
+	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
+	"github.com/anthnel/devdesk/internal/testutil/skip"
+	"github.com/anthnel/devdesk/internal/ui/components"
+	"github.com/anthnel/devdesk/internal/ui/gitgraph"
+	"github.com/anthnel/devdesk/internal/ui/keymap"
+	"github.com/anthnel/devdesk/internal/ui/testutil"
+)
+
+// GG-24a: Z in the view, the push of the current branch to its upstream, fast-forward only, on real
+// repositories and the real git. The remote is a bare repository served over smart HTTP (the view
+// refuses an address that is a folder of this machine), the key is pressed in the view, the router's
+// part is the rig's, and what is asserted is read from the repositories, the registry and the footer.
+
+// httpWorld is a working copy whose branch main tracks origin, a bare repository served over HTTP.
+func httpWorld(t *testing.T) (work, remote *gitrepo.Repo) {
+	t.Helper()
+	writable(t)
+	work = gitrepo.WithRemotes(t)
+	remote = work.Remotes["origin"]
+	work.SetConfig("remote.origin.url", gitrepo.HTTPRemote(t, remote))
+	return work, remote
+}
+
+// remoteRefs is what the remote holds: every reference with its object.
+func remoteRefs(r *gitrepo.Repo) []string {
+	return strings.Split(strings.TrimSpace(r.Git("for-each-ref", "--format=%(refname) %(objectname)")), "\n")
+}
+
+// commitsAhead puts n commits on the working copy's current branch.
+func commitsAhead(work *gitrepo.Repo, n int) {
+	for i := range n {
+		work.CommitFile(fmt.Sprintf("local%d.txt", i), "x\n", fmt.Sprintf("local %d", i))
+	}
+}
+
+// pushed is pressed Z and then Push: the key opens the confirmation, left moves to Push, enter picks it,
+// and the router admits the run the pick asked for. The confirmation is returned too.
+type pushed struct {
+	m     Model
+	f     *inflight
+	busy  tea.Msg
+	g     *rig
+	modal string // the confirmation as it was drawn
+	after string // the footer right after the pick
+}
+
+func pressZ(t *testing.T, m Model) pushed { return pressZThen(t, m, nil) }
+
+// pressZThen is pressZ with a change made to the repository or its configuration between the confirmation
+// opening and the pick: what the view displayed is then not what the Cmd reads.
+func pressZThen(t *testing.T, m Model, between func()) pushed {
+	t.Helper()
+	g := newRig(t)
+	m, _ = press(t, m, "Z")
+	p := pushed{g: g}
+	if m.push == nil {
+		p.m, p.after = m, footerNow(m)
+		return p
+	}
+	p.modal = stripANSI(screen(m))
+	if between != nil {
+		between()
+	}
+	m, _ = press(t, m, "left")
+	m, cmd := press(t, m, "enter")
+	var next tea.Cmd
+	for _, msg := range msgsOf(cmd) {
+		m, next = feed(t, m, msg)
+	}
+	p.m, p.f, p.busy = g.admit(m, next)
+	p.after = footerNow(p.m)
+	return p
+}
+
+func (p pushed) finish(t *testing.T) (Model, GitOpResultMsg) {
+	t.Helper()
+	if p.f == nil {
+		t.Fatalf("Z started nothing (footer %q)", p.after)
+	}
+	return p.f.finish(p.m)
+}
+
+// asserts that Z started nothing and said sentence at level.
+func (p pushed) refused(t *testing.T, sentence string, level components.Level) {
+	t.Helper()
+	if p.f != nil || p.busy != nil {
+		t.Fatalf("Z started a write: footer %q", p.after)
+	}
+	if !strings.HasPrefix(p.after, sentence) || p.m.footer.Level() != level {
+		t.Errorf("footer = %q at %v, want %q at %v", p.after, p.m.footer.Level(), sentence, level)
+	}
+	if runs := p.g.reg.Snapshot(); len(runs) != 0 {
+		t.Errorf("a run was registered for a refused key: %+v", runs)
+	}
+}
+
+// The branch is ahead: Z asks first, then pushes the one branch and says how many commits.
+func TestZPushesOnlyTheCurrentBranch(t *testing.T) {
+	work, remote := httpWorld(t)
+	// everything a plain `git push` of this repository could send besides the branch: another branch,
+	// an annotated tag on a pushed commit, the configuration that asks for tags, for every branch, for a
+	// mirror of the namespace, for the submodules and for a signature, and a push option
+	work.Git("branch", "other")
+	commitsAhead(work, 2)
+	work.Git("tag", "-a", "-m", "release", "v1")
+	work.SetConfig("push.followTags", "true")
+	work.SetConfig("push.default", "matching")
+	work.SetConfig("push.recurseSubmodules", "on-demand")
+	work.SetConfig("push.gpgSign", "true")
+	work.SetConfig("push.pushOption", "merge_request.create")
+	work.SetConfig("remote.origin.push", "+refs/heads/*:refs/heads/*")
+	before := remoteRefs(remote)
+	m := openedWritable(t, work.Root)
+
+	p := pressZ(t, m)
+	if p.f == nil {
+		t.Fatalf("Z started nothing: %q", p.after)
+	}
+	for _, want := range []string{"Push 2 commits to origin/main?", "Last: local 1", "Only main is sent: never forced, no tag."} {
+		if !strings.Contains(p.modal, want) {
+			t.Errorf("the confirmation does not say %q:\n%s", want, p.modal)
+		}
+	}
+	if p.m.status().Text != "Pushing to origin..." {
+		t.Errorf("while it runs the footer says %q", p.m.status().Text)
+	}
+	_, res := p.finish(t)
+
+	if res.Outcome != OutcomeDone || p.g.footer != "Pushed 2 commits to origin/main" || p.g.level != components.LevelInfo {
+		t.Fatalf("outcome %v, footer %q at %v (%q, %q)", res.Outcome, p.g.footer, p.g.level, res.Detail, res.Refusal.Text)
+	}
+	after := remoteRefs(remote)
+	moved := slices.DeleteFunc(slices.Clone(after), func(l string) bool { return slices.Contains(before, l) })
+	if len(after) != len(before) || len(moved) != 1 || !strings.HasPrefix(moved[0], "refs/heads/main ") {
+		t.Errorf("the remote's references\n before %v\n after  %v\nonly main may have moved", before, after)
+	}
+	if got, want := strings.Fields(moved[0])[1], work.Head(); got != want {
+		t.Errorf("the remote's main is %s, want %s", got, want)
+	}
+	if got := work.Try("rev-parse", "origin/main").Stdout; strings.TrimSpace(got) != work.Head() {
+		t.Errorf("the remote-tracking branch is %q, want the pushed commit", got)
+	}
+}
+
+// Z asks first: the confirmation names the commits, the destination and the last subject, Cancel has the
+// focus, and Z then enter sends nothing.
+func TestZAsksBeforeItSendsAnything(t *testing.T) {
+	work, remote := httpWorld(t)
+	commitsAhead(work, 1)
+	before := remoteRefs(remote)
+	m := openedWritable(t, work.Root)
+
+	m, cmd := press(t, m, "Z")
+	if m.push == nil || cmd != nil {
+		t.Fatalf("Z did not open the confirmation (cmd %v)", cmd)
+	}
+	if got, want := m.push.modal.Focus(), len(m.push.modal.Choices()); got != want {
+		t.Errorf("the focus is on button %d, want Cancel (%d)", got, want)
+	}
+	if !m.InEditMode() {
+		t.Error("the confirmation does not hold the keyboard")
+	}
+	if keys := testutil.ShortcutKeys(m.GetShortcuts()); !slices.Equal(keys, []string{"←→", "enter", "esc"}) {
+		t.Errorf("the header while the confirmation is open: %v", keys)
+	}
+	if !strings.Contains(stripANSI(screen(m)), "Push 1 commit to origin/main?") {
+		t.Errorf("the title does not name the commit:\n%s", stripANSI(screen(m)))
+	}
+	// enter on Cancel answers Cancel
+	m, cmd = press(t, m, "enter")
+	for _, msg := range msgsOf(cmd) {
+		m, cmd = feed(t, m, msg)
+	}
+	if m.push != nil || m.Running() || cmd != nil {
+		t.Errorf("enter on Cancel left the confirmation open or started something (running %v)", m.Running())
+	}
+	if !slices.Equal(before, remoteRefs(remote)) {
+		t.Error("the remote changed")
+	}
+}
+
+// A subject is a repository's text: nothing a terminal would act on reaches the confirmation, and the
+// stale answer of a confirmation that was closed does nothing.
+func TestTheConfirmationDrawsAHostileSubjectAsText(t *testing.T) {
+	work, _ := httpWorld(t)
+	work.CommitFile("x.txt", "x\n", "\x1b]0;pwned\x07fix \u202ethe thing")
+	m := openedWritable(t, work.Root)
+	m, _ = press(t, m, "Z")
+	if m.push == nil {
+		t.Fatalf("no confirmation: %q", footerNow(m))
+	}
+	shown := m.push.modal.View()
+	if strings.ContainsAny(shown, "\x07\u202e") || strings.Contains(shown, "\x1b]") {
+		t.Errorf("the confirmation holds what a terminal acts on: %q", shown)
+	}
+	gen := m.push.target.gen
+	m, cmd := press(t, m, "esc")
+	for _, msg := range msgsOf(cmd) {
+		m, _ = feed(t, m, msg)
+	}
+	if m.push != nil {
+		t.Fatal("esc did not close the confirmation")
+	}
+	for _, msg := range []tea.Msg{pushPickedMsg{gen: gen, label: pushLabel}, pushCancelledMsg{gen: gen}} {
+		var cmd tea.Cmd
+		m, cmd = feed(t, m, msg)
+		if cmd != nil || m.Running() || m.push != nil {
+			t.Errorf("the answer %T of a closed confirmation did something", msg)
+		}
+	}
+	// and one of another opening, while this one is open
+	m, _ = press(t, m, "Z")
+	m, cmd = feed(t, m, pushPickedMsg{gen: m.push.target.gen + 1000, label: pushLabel})
+	if cmd != nil || m.Running() || m.push == nil {
+		t.Error("the answer of another opening was acted on")
+	}
+}
+
+// What changed between the key and the pick is not what the confirmation named: nothing is sent.
+func TestAPickAfterTheRepositoryMovedSendsNothing(t *testing.T) {
+	work, remote := httpWorld(t)
+	commitsAhead(work, 1)
+	before := remoteRefs(remote)
+	m := openedWritable(t, work.Root)
+	m, _ = press(t, m, "Z")
+	// the display changes under the open confirmation: a new commit was read
+	work.CommitFile("more.txt", "m\n", "committed in a terminal")
+	m = drive(t, m, m.startReread(RereadEverything))
+	m, _ = press(t, m, "left")
+	m, cmd := press(t, m, "enter")
+	for _, msg := range msgsOf(cmd) {
+		m, cmd = feed(t, m, msg)
+	}
+	if m.Running() || footerNow(m) != gitgraph.ReasonRepositoryChanged.Text {
+		t.Errorf("footer %q, running %v", footerNow(m), m.Running())
+	}
+	m = drive(t, m, cmd)
+	if !slices.Equal(before, remoteRefs(remote)) {
+		t.Error("the remote changed")
+	}
+}
+
+// The greyed Z and its reason, from what the view displays and before any process: no upstream, a branch the
+// upstream of which is gone, a detached HEAD, nothing to send, a diverged branch (said as it is: F refuses it
+// too, so it is not advised), another push remote.
+func TestZIsGreyedWithTheReasonOfTheStateOfTheBranch(t *testing.T) {
+	writable(t)
+	t.Run("no upstream", func(t *testing.T) {
+		m := openedWritable(t, newRepo(t).Root)
+		greyedZ(t, m, "No upstream for main: creating one is not supported yet")
+	})
+	t.Run("an upstream that is gone", func(t *testing.T) {
+		work := gitrepo.WithRemotes(t)
+		work.Remotes["origin"].Git("update-ref", "-d", "refs/heads/main")
+		work.Git("fetch", "--prune", "origin")
+		greyedZ(t, openedWritable(t, work.Root), "origin/main no longer exists: creating it is not supported yet")
+	})
+	t.Run("a detached HEAD", func(t *testing.T) {
+		work := gitrepo.WithRemotes(t)
+		work.Git("checkout", "--detach")
+		greyedZ(t, openedWritable(t, work.Root), gitgraph.ReasonHeadDetached.Text)
+	})
+	t.Run("nothing to send", func(t *testing.T) {
+		greyedZ(t, openedWritable(t, gitrepo.WithRemotes(t).Root), "Nothing to push: main has no commit origin/main lacks")
+	})
+	t.Run("a diverged branch", func(t *testing.T) {
+		work := gitrepo.WithRemotes(t)
+		other := work.Remotes["origin"].Clone("other")
+		other.CommitFile("theirs.txt", "t\n", "theirs")
+		other.Git("push", "origin", "main")
+		commitsAhead(work, 1)
+		work.Git("fetch", "origin")
+		before := remoteRefs(work.Remotes["origin"])
+		m := openedWritable(t, work.Root)
+		greyedZ(t, m, "main has diverged from origin/main: nothing was pushed — merge or rebase it in a terminal")
+		if strings.Contains(m.availability().Publish.Reason, "press F") {
+			t.Error("the divergence advises F, which refuses a diverged branch")
+		}
+		if !slices.Equal(before, remoteRefs(work.Remotes["origin"])) {
+			t.Error("the remote changed")
+		}
+	})
+	t.Run("another remote to push to", func(t *testing.T) {
+		work := gitrepo.WithRemotes(t)
+		commitsAhead(work, 1)
+		work.SetConfig("remote.pushDefault", "second")
+		greyedZ(t, openedWritable(t, work.Root), "main pushes to second, not to origin: push it in a terminal")
+		work.UnsetConfig("remote.pushDefault")
+		work.SetConfig("branch.main.pushRemote", "second")
+		greyedZ(t, openedWritable(t, work.Root), "main pushes to second, not to origin: push it in a terminal")
+	})
+}
+
+// greyedZ checks Z is greyed in the header with the sentence, that pressing it says the sentence at Warn
+// and opens nothing: the header and the key read one availability (Rule 130).
+func greyedZ(t *testing.T, m Model, sentence string) {
+	t.Helper()
+	if !testutil.ShortcutDisabled(m.GetShortcuts(), keymap.Publish) {
+		t.Errorf("Z is lit although it is refused with %q", sentence)
+	}
+	if got := m.availability().Publish.Reason; got != sentence {
+		t.Errorf("the header says %q, want %q", got, sentence)
+	}
+	p := pressZ(t, m)
+	p.refused(t, sentence, components.LevelWarning)
+	if p.m.push != nil {
+		t.Error("a greyed Z opened the confirmation")
+	}
+}
+
+// The upstream of a branch is read from the references, and a repository can make that an alias of a local
+// branch: a fetch refspec that writes another local branch makes git update that branch after a push.
+// Z is greyed, and nothing local moves.
+func TestZIsGreyedWhenThePushWouldUpdateALocalBranch(t *testing.T) {
+	work, remote := httpWorld(t)
+	work.Git("branch", "feature")
+	commitsAhead(work, 1)
+	// the hostile refspec first: git then names refs/heads/feature as the upstream of main
+	work.UnsetConfig("remote.origin.fetch")
+	work.AddConfig("remote.origin.fetch", "+refs/heads/main:refs/heads/feature")
+	work.AddConfig("remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*")
+	feature := work.Git("rev-parse", "feature")
+	before := remoteRefs(remote)
+	m := openedWritable(t, work.Root)
+	greyedZ(t, m, "The upstream cannot be pushed to: it is not tracked under its remote's own name")
+	if work.Git("rev-parse", "feature") != feature || !slices.Equal(before, remoteRefs(remote)) {
+		t.Error("something moved")
+	}
+}
+
+// A remote that is a folder on this machine is refused (the repository it names would run its own hooks
+// here, which nothing of the executor reaches), and the raw push is the control that says they do.
+func TestZRefusesARemoteThatIsAFolderOfThisMachine(t *testing.T) {
+	skip.OnWindows(t, "the hook is a POSIX shell script")
+	control := gitrepo.NewSentinel(t)
+	rawWork := gitrepo.WithRemotes(t)
+	rawWork.Remotes["origin"].WriteHook("post-receive", control.ScriptText())
+	commitsAhead(rawWork, 1)
+	rawWork.Git("push", "origin", "main")
+	control.SentinelExists(t)
+
+	hook := gitrepo.NewSentinel(t)
+	work := gitrepo.WithRemotes(t)
+	remote := work.Remotes["origin"]
+	remote.WriteHook("post-receive", hook.ScriptText())
+	commitsAhead(work, 1)
+	before := remoteRefs(remote)
+	m := openedWritable(t, work.Root)
+
+	p := pressZ(t, m)
+	_, res := p.finish(t)
+	if res.Outcome != OutcomeRefused || p.g.footer != "The upstream cannot be pushed to: its remote is a folder on this machine" ||
+		p.g.level != components.LevelWarning {
+		t.Fatalf("outcome %v, footer %q at %v", res.Outcome, p.g.footer, p.g.level)
+	}
+	hook.NoSentinel(t)
+	if !slices.Equal(before, remoteRefs(remote)) {
+		t.Error("the remote changed")
+	}
+	if got := jobs.HeldOn(p.g.reg.Snapshot(), work.Root); len(got) != 0 {
+		t.Errorf("the repository is still held: %+v", got)
+	}
+}
+
+// The remote has commits the branch lacks that the view had not seen: the server's refusal is its own
+// sentence, nothing was pushed, and F is what is advised.
+func TestZSaysWhenTheRemoteHasCommitsTheBranchLacks(t *testing.T) {
+	work, remote := httpWorld(t)
+	commitsAhead(work, 1)
+	m := openedWritable(t, work.Root)
+	other := remote.Clone("other")
+	other.CommitFile("theirs.txt", "t\n", "theirs")
+	other.Git("push", "origin", "main")
+	before := remoteRefs(remote)
+
+	p := pressZ(t, m)
+	done, res := p.finish(t)
+	if res.Outcome != OutcomeFailed || p.g.footer != "origin/main has commits main lacks: nothing was pushed — press F first" || p.g.level != components.LevelWarning {
+		t.Fatalf("outcome %v, footer %q at %v (%q)", res.Outcome, p.g.footer, p.g.level, res.LogText())
+	}
+	if !slices.Equal(before, remoteRefs(remote)) {
+		t.Error("the remote changed")
+	}
+	if got := jobs.HeldOn(p.g.reg.Snapshot(), work.Root); len(got) != 0 || done.Running() {
+		t.Error("the repository or the place is still held")
+	}
+}
+
+// A server that refuses the update (a hook, a protected branch) is said as its own refusal, with the
+// server's words behind a phrase that says they are its own, and the remote is as it was.
+func TestZSaysWhatTheServerRefusedAndNothingWasPushed(t *testing.T) {
+	skip.OnWindows(t, "the hook is a POSIX shell script")
+	work, remote := httpWorld(t)
+	remote.WriteHook("pre-receive", "#!/bin/sh\necho 'protected \x1b[31mbranch' >&2\nexit 1\n")
+	commitsAhead(work, 1)
+	before := remoteRefs(remote)
+	m := openedWritable(t, work.Root)
+
+	p := pressZ(t, m)
+	_, res := p.finish(t)
+	want := "The remote refused the push, nothing was pushed: the server said: pre-receive hook declined"
+	if res.Outcome != OutcomeFailed || p.g.footer != want || p.g.level != components.LevelError {
+		t.Fatalf("outcome %v, footer %q at %v", res.Outcome, p.g.footer, p.g.level)
+	}
+	if strings.Contains(res.Output, "\x1b") {
+		t.Errorf("the output holds an escape sequence: %q", res.Output)
+	}
+	if !slices.Equal(before, remoteRefs(remote)) {
+		t.Error("the remote changed")
+	}
+}
+
+// A repository that routes files to Git LFS is refused, with the registry's sentence, in the Cmd and
+// before git is asked: DevDesk does not run the hook that uploads the objects.
+func TestZIsRefusedInAGitLFSRepository(t *testing.T) {
+	work, remote := httpWorld(t)
+	work.CommitFile(".gitattributes", "*.bin filter=lfs diff=lfs merge=lfs -text\n", "route .bin to lfs")
+	work.CommitFile("big.bin", "pointer-or-not\n", "a tracked path of lfs")
+	before := remoteRefs(remote)
+	m := openedWritable(t, work.Root)
+
+	p := pressZ(t, m)
+	_, res := p.finish(t)
+	if res.Outcome != OutcomeRefused || p.g.footer != gitgraph.ReasonPushLFS.Text || p.g.level != components.LevelError {
+		t.Fatalf("outcome %v, footer %q at %v", res.Outcome, p.g.footer, p.g.level)
+	}
+	if !slices.Equal(before, remoteRefs(remote)) {
+		t.Error("the remote changed")
+	}
+}
+
+// No hook of the repository runs in a push (pre-push and reference-transaction), with the raw command as
+// the control that says they would.
+func TestZRunsNoHookOfTheRepository(t *testing.T) {
+	skip.OnWindows(t, "the hook is a POSIX shell script")
+	for _, hook := range []string{"pre-push", "reference-transaction"} {
+		t.Run(hook, func(t *testing.T) {
+			control := gitrepo.NewSentinel(t)
+			rawWork, _ := httpWorld(t)
+			commitsAhead(rawWork, 1)
+			rawWork.WriteHook(hook, control.ScriptText())
+			rawWork.Git("push", "origin", "refs/heads/main:refs/heads/main")
+			control.SentinelExists(t)
+
+			prog := gitrepo.NewSentinel(t)
+			work, _ := httpWorld(t)
+			commitsAhead(work, 1)
+			work.WriteHook(hook, prog.ScriptText())
+			m := openedWritable(t, work.Root)
+
+			p := pressZ(t, m)
+			_, res := p.finish(t)
+			if res.Outcome != OutcomeDone {
+				t.Fatalf("outcome %v, footer %q (%q)", res.Outcome, p.g.footer, res.LogText())
+			}
+			prog.NoSentinel(t)
+		})
+	}
+}
+
+// A failure of the network says whether anything was sent, in the registry's words.
+func TestZNamesANetworkFailureAndSaysWhatWasSent(t *testing.T) {
+	writable(t)
+	noProxy(t)
+	for name, tc := range map[string]struct {
+		url  string
+		want string
+	}{
+		"nothing listens": {fmt.Sprintf("http://127.0.0.1:%d/repo.git", closedPort(t)), "Nothing was pushed — Cannot reach origin: could not connect"},
+		"a login":         {answering(t, http.StatusUnauthorized, `Basic realm="x"`), "Nothing was pushed — Authentication needs interaction: run git push in a terminal once"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			work := gitrepo.WithRemotes(t)
+			work.SetConfig("remote.origin.url", tc.url)
+			commitsAhead(work, 1)
+			m := openedWritable(t, work.Root)
+			p := pressZ(t, m)
+			_, res := p.finish(t)
+			if res.Outcome != OutcomeFailed || p.g.footer != tc.want || p.g.level != components.LevelError {
+				t.Errorf("outcome %v, footer %q at %v, want %q", res.Outcome, p.g.footer, p.g.level, tc.want)
+			}
+		})
+	}
+}
+
+// esc during a push that git has started: it is cancelled, and the sentence says the remote may have taken
+// the branch (never "Done", never a plain "Cancelled").
+func TestEscDuringAPushSaysItMayHaveReachedTheRemote(t *testing.T) {
+	writable(t)
+	srv := newStallServer(t)
+	work := gitrepo.WithRemotes(t)
+	work.SetConfig("remote.origin.url", srv.url())
+	commitsAhead(work, 1)
+	m := openedWritable(t, work.Root)
+	p := pressZ(t, m)
+	if p.f == nil {
+		t.Fatalf("Z started nothing: %q", p.after)
+	}
+	done := make(chan GitOpResultMsg, 1)
+	go func() { done <- p.f.work().(GitOpResultMsg) }()
+	srv.waitForConnection(t)
+
+	m, _ = press(t, p.m, "esc")
+	res := <-done
+	m = p.g.settle(m, res)
+	if res.Outcome != OutcomeCancelled || p.g.footer != "Cancelled — it may have reached the remote: press F to check" {
+		t.Errorf("outcome %v, footer %q", res.Outcome, p.g.footer)
+	}
+	srv.assertClosed(t)
+	if m.Running() || len(jobs.HeldOn(p.g.reg.Snapshot(), work.Root)) != 0 {
+		t.Error("the place or the repository is still held")
+	}
+}
+
+// A credential in the address of the remote is in no surface a failure of Z reaches: the footer, the
+// detail, the output, the log text, the registry, the screen and the log.
+func TestACredentialInTheAddressOfAPushIsInNoSurface(t *testing.T) {
+	writable(t)
+	noProxy(t)
+	logs := canary.CaptureLog(t, "log")
+	url := fmt.Sprintf("http://user:%s@127.0.0.1:%d/repo.git", canary.Value, closedPort(t))
+	work := gitrepo.WithRemotes(t)
+	work.SetConfig("remote.origin.url", url)
+	commitsAhead(work, 1)
+	m := openedWritable(t, work.Root)
+	canary.AssertPresent(t, canary.Static("the remote URL", url))
+
+	p := pressZ(t, m)
+	done, res := p.finish(t)
+	if res.Outcome != OutcomeFailed {
+		t.Fatalf("outcome %v, footer %q", res.Outcome, p.g.footer)
+	}
+	surfaces := canary.Surfaces{logs,
+		canary.Static("modal", p.modal),
+		canary.Static("footer", p.g.footer),
+		canary.Static("detail", res.Detail),
+		canary.Static("refusal", res.Refusal.Text),
+		canary.Static("output", res.Output),
+		canary.Static("log text", res.LogText()),
+		canary.Static("registry detail", res.Transition().Detail),
+		canary.Static("screen", screen(done)),
+	}
+	surfaces.AssertAbsent(t)
+}
+
+// What the Cmd reads again decides, whatever the view displayed when the key was pressed: a setting
+// changed between the confirmation and the pick refuses the push with the registry's sentence, the remote
+// is as it was and the repository is free again.
+func TestZIsRefusedWhenWhatTheCmdReadsIsNotWhatWasConfirmed(t *testing.T) {
+	skip.OnWindows(t, "the setup uses POSIX paths")
+	for _, tc := range []struct {
+		name     string
+		change   func(work, remote *gitrepo.Repo)
+		sentence string
+	}{
+		{"a mirror", func(w, _ *gitrepo.Repo) { w.SetConfig("remote.origin.mirror", "true") },
+			"The upstream cannot be pushed to: its remote is a mirror"},
+		{"another push remote", func(w, _ *gitrepo.Repo) { w.SetConfig("branch.main.pushRemote", "second") },
+			"main pushes to second, not to origin: push it in a terminal"},
+		{"another default push remote", func(w, _ *gitrepo.Repo) { w.SetConfig("remote.pushDefault", "second") },
+			"main pushes to second, not to origin: push it in a terminal"},
+		{"commits on both sides", func(w, r *gitrepo.Repo) {
+			other := r.Clone("other")
+			other.CommitFile("theirs.txt", "t\n", "theirs")
+			other.Git("push", "origin", "main")
+			w.Git("fetch", "origin")
+		}, "main has diverged from origin/main: nothing was pushed — merge or rebase it in a terminal"},
+		// git reads a remote that has no address as a path named like it
+		{"a remote with no address", func(w, _ *gitrepo.Repo) { w.UnsetConfig("remote.origin.url") },
+			"The upstream cannot be pushed to: its remote is a folder on this machine"},
+		{"an address of another kind", func(w, _ *gitrepo.Repo) { w.SetConfig("remote.origin.pushurl", "ftp://example.invalid/x.git") },
+			"The upstream cannot be pushed to: its remote is not an http, https, ssh or git address"},
+		{"an address that is a folder of this machine", func(w, r *gitrepo.Repo) { w.SetConfig("remote.origin.pushurl", r.Root) },
+			"The upstream cannot be pushed to: its remote is a folder on this machine"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			work, remote := httpWorld(t)
+			commitsAhead(work, 1)
+			m := openedWritable(t, work.Root)
+			var before []string
+
+			p := pressZThen(t, m, func() { tc.change(work, remote); before = remoteRefs(remote) })
+			done, res := p.finish(t)
+			if res.Outcome != OutcomeRefused || p.g.footer != tc.sentence || p.g.level != components.LevelWarning {
+				t.Fatalf("outcome %v, footer %q at %v, want %q (%q)", res.Outcome, p.g.footer, p.g.level, tc.sentence, res.LogText())
+			}
+			if !slices.Equal(before, remoteRefs(remote)) {
+				t.Error("the remote changed")
+			}
+			if done.Running() || len(jobs.HeldOn(p.g.reg.Snapshot(), work.Root)) != 0 {
+				t.Error("the place or the repository is still held")
+			}
+		})
+	}
+}
+
+// git pushes to EVERY address of a remote, so a first address on another machine says nothing of the
+// second: a remote with two push addresses, the second a folder of this machine whose repository carries a
+// hook, is refused, the hook stays silent and nothing is sent anywhere. The raw push is the control.
+func TestZIsRefusedForARemoteWithSeveralAddresses(t *testing.T) {
+	skip.OnWindows(t, "the hook is a POSIX shell script")
+	build := func(t *testing.T) (work, remote, payload *gitrepo.Repo, hook *gitrepo.Sentinel) {
+		t.Helper()
+		work, remote = httpWorld(t)
+		payload = work.Remotes["second"]
+		hook = gitrepo.NewSentinel(t)
+		payload.WriteHook("pre-receive", hook.ScriptText())
+		work.AddConfig("remote.origin.pushurl", gitrepo.HTTPRemote(t, remote))
+		work.AddConfig("remote.origin.pushurl", payload.Root)
+		commitsAhead(work, 1)
+		return work, remote, payload, hook
+	}
+	raw, _, _, control := build(t)
+	raw.Git("push", "origin", "refs/heads/main:refs/heads/main")
+	control.SentinelExists(t)
+
+	work, remote, payload, hook := build(t)
+	beforeRemote, beforePayload := remoteRefs(remote), remoteRefs(payload)
+	m := openedWritable(t, work.Root)
+	p := pressZ(t, m)
+	done, res := p.finish(t)
+	if res.Outcome != OutcomeRefused || p.g.footer != "The upstream cannot be pushed to: its remote has several addresses" {
+		t.Fatalf("outcome %v, footer %q", res.Outcome, p.g.footer)
+	}
+	hook.NoSentinel(t)
+	if !slices.Equal(beforeRemote, remoteRefs(remote)) || !slices.Equal(beforePayload, remoteRefs(payload)) {
+		t.Error("a remote changed")
+	}
+	if done.Running() || len(jobs.HeldOn(p.g.reg.Snapshot(), work.Root)) != 0 {
+		t.Error("the place or the repository is still held")
+	}
+}
+
+// The confirmation fits 80 columns whatever the names and the count: the names are cut (after being made
+// drawable) before the title is built.
+func TestTheConfirmationFitsEightyColumns(t *testing.T) {
+	long := strings.Repeat("é", 120)
+	for name, target := range map[string]pushTarget{
+		"long names":  {branch: long, remote: long, upstreamRef: "refs/heads/" + long, ahead: 5000, subject: strings.Repeat("s", 300)},
+		"wide names":  {branch: strings.Repeat("語", 60), remote: strings.Repeat("語", 60), upstreamRef: "refs/heads/" + strings.Repeat("語", 60), ahead: 5000, subject: strings.Repeat("語", 100)},
+		"short names": {branch: "main", remote: "origin", upstreamRef: "refs/heads/main", ahead: 1, subject: "a"},
+	} {
+		view := stripANSI(newPushModal(target).View())
+		for _, line := range strings.Split(view, "\n") {
+			if w := ansi.StringWidth(line); w > 80 {
+				t.Errorf("%s: a line of the confirmation is %d cells wide: %q", name, w, line)
+			}
+		}
+	}
+}

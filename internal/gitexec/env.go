@@ -2,6 +2,7 @@ package gitexec
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -66,6 +67,24 @@ func environment(base []string, p Profile, cfg []kv, sshCmd string) []string {
 		out = append(out,
 			fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", i, c.key),
 			fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", i, c.value))
+	}
+	return out
+}
+
+// pushProtocols is GIT_ALLOW_PROTOCOL of a push: the network transports and not `file`. For a path or a
+// `file://` address git starts `git-receive-pack` on THIS machine, in the repository the address names, and
+// that repository runs its own hooks here (pre-receive, update, post-receive, reference-transaction...),
+// which no setting of the pushing command reaches (measured). With `file` not allowed git refuses the
+// transport before it starts anything, and GIT_ALLOW_PROTOCOL beats `protocol.*.allow` of the repository.
+const pushProtocols = "git:http:https:ssh"
+
+// withoutFileProtocol replaces the protocols a Network command allows with those of a push.
+func withoutFileProtocol(env []string) []string {
+	out := slices.Clone(env)
+	for i, e := range out {
+		if strings.HasPrefix(e, "GIT_ALLOW_PROTOCOL=") {
+			out[i] = "GIT_ALLOW_PROTOCOL=" + pushProtocols
+		}
 	}
 	return out
 }

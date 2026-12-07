@@ -27,7 +27,7 @@ import (
 )
 
 // GG-21 (DEVDESK-917): the failure of a network operation is named, and never blocks. F has its own
-// tests (fetch_test.go) and no key starts a push yet, so these tests run the machinery with test-only
+// tests (fetch_test.go) and Z has its own tests (push_test.go), so these tests run the machinery with test-only
 // writes that do what the story's will: one Network command through the executor, with the Network
 // descriptor of its Write, on real repositories and the real git, against real servers on the loopback.
 
@@ -54,14 +54,14 @@ func fetchWrite(timeout time.Duration) Write {
 
 // pushWrite is the same for a push of HEAD to a branch of the remote.
 func pushWrite(timeout time.Duration) Write {
-	n := &Network{Op: gitnet.Push, Remote: "origin", Timeout: timeout}
+	n := &Network{Op: gitnet.Push, Remote: "origin", Timeout: timeout, Tail: (&pushOutcome{}).tail}
 	return Write{
 		Op:      keymap.ActPublish,
 		Network: n,
 		Touched: RereadRefs,
 		Done:    "Pushed",
 		Run: func(ctx context.Context, repo string) (gitexec.Result, error) {
-			return gitexec.Run(ctx, n.NetworkSpec(gitexec.Spec{Repo: repo, Sub: "push", Revs: []string{"origin", "HEAD:refs/heads/topic"}}))
+			return gitexec.Run(ctx, n.NetworkSpec(gitexec.Spec{Repo: repo, Sub: "push", Revs: []string{"origin", "refs/heads/main:refs/heads/topic"}}))
 		},
 	}
 }
@@ -157,8 +157,9 @@ func TestANetworkFailureIsNamed(t *testing.T) {
 		{"a remote that is gone", func(t *testing.T) (*gitrepo.Repo, string, func(*testing.T, *Model)) {
 			return repoWithRemote(t, gone(t)), "Cannot reach origin: repository not found", nil
 		}, func() Write { return fetchWrite(0) }},
+		// a push is never given the file transport, so the remote that is gone is a server that does not have it
 		{"a push to a remote that is gone", func(t *testing.T) (*gitrepo.Repo, string, func(*testing.T, *Model)) {
-			return repoWithRemote(t, gone(t)), "Cannot reach origin: repository not found", nil
+			return repoWithRemote(t, answering(t, http.StatusNotFound, "")), "Nothing was pushed — Cannot reach origin: repository not found", nil
 		}, func() Write { return pushWrite(0) }},
 		{"nothing listens", func(t *testing.T) (*gitrepo.Repo, string, func(*testing.T, *Model)) {
 			noProxy(t)
@@ -171,7 +172,7 @@ func TestANetworkFailureIsNamed(t *testing.T) {
 			return repoWithRemote(t, answering(t, http.StatusUnauthorized, `Basic realm="x"`)), sentenceInteractionFetch, nil
 		}, func() Write { return fetchWrite(0) }},
 		{"the same, for a push", func(t *testing.T) (*gitrepo.Repo, string, func(*testing.T, *Model)) {
-			return repoWithRemote(t, answering(t, http.StatusUnauthorized, `Basic realm="x"`)), "Authentication needs interaction: run git push in a terminal once", nil
+			return repoWithRemote(t, answering(t, http.StatusUnauthorized, `Basic realm="x"`)), "Nothing was pushed — Authentication needs interaction: run git push in a terminal once", nil
 		}, func() Write { return pushWrite(0) }},
 		{"a user name in the URL and no password", func(t *testing.T) (*gitrepo.Repo, string, func(*testing.T, *Model)) {
 			url := strings.Replace(answering(t, http.StatusUnauthorized, `Basic realm="x"`), "http://", "http://someone@", 1)

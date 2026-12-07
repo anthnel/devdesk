@@ -72,6 +72,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.jobs = msg.Runs
 		return m, nil
 
+	case pushPickedMsg:
+		return m.handlePushPicked(msg)
+
+	case pushCancelledMsg:
+		return m.handlePushCancelled(msg)
+
 	case CommitFilesReadMsg:
 		return m.handleCommitFiles(msg)
 
@@ -102,6 +108,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // handleEntered starts the reads of the repository, or, for a view built with no repository,
 // says so and goes back to the workspaces list.
 func (m Model) handleEntered() (tea.Model, tea.Cmd) {
+	// a confirmation left open while the view was elsewhere is not the question of this entry
+	m.closePush()
 	if m.repo == "" {
 		return m, tea.Batch(m.footer.Info("No repository selected"), m.leaveCmd())
 	}
@@ -393,6 +401,9 @@ func (m Model) handleStashes(msg StashesReadMsg) (tea.Model, tea.Cmd) {
 // handlePaste hands pasted text to the filter while it has the keyboard; with no field focused
 // a paste is dropped, never read as keys (Rule 111).
 func (m Model) handlePaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
+	if m.push != nil {
+		return m, nil
+	}
 	if m.InEditMode() {
 		return m, m.tableUpdate(msg)
 	}
@@ -405,6 +416,9 @@ func (m Model) handlePaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 // of the key table is greyed, and pressing it says why (Rule 130) from the availability the
 // header reads.
 func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	if m.push != nil {
+		return m.updatePushModal(msg)
+	}
 	if m.InEditMode() {
 		return m, m.tableUpdate(msg)
 	}
@@ -435,7 +449,7 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case keymap.Fetch:
 		return m.handleFetch(a.Fetch)
 	case keymap.Publish:
-		return m.refuse(a.Publish)
+		return m.handlePublish(a.Publish)
 	}
 	return m, nil
 }
@@ -443,7 +457,7 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 // handleEsc goes back one step: from the files of a commit to the commits, from a level to the
 // workspaces list. Cancelling the read of the files is part of closing them.
 func (m Model) handleEsc() (tea.Model, tea.Cmd) {
-	// one order: the open form or confirmation (none exists yet), else the write that runs, else the
+	// one order: the open confirmation (it holds the keyboard and answers esc itself), else the write that runs, else the
 	// files of a commit, else back to the workspaces list
 	if m.op.running() {
 		cmd := m.cancelOperation()

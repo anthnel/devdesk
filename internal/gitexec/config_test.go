@@ -260,7 +260,7 @@ func TestOnlyCommitMaySign(t *testing.T) {
 
 // git runs the group of remotes of a fetch in children that do not get --upload-pack.
 func TestCheckNetworkRefusesAFetchOfAGroupOrOfNothing(t *testing.T) {
-	groups := []configEntry{{"local", "remotes.both", "a b"}}
+	groups := []configEntry{{"local", "remotes.both", "a b"}, {"local", "remote.both.url", "x"}}
 	for name, tt := range map[string]struct {
 		s       Spec
 		entries []configEntry
@@ -269,7 +269,7 @@ func TestCheckNetworkRefusesAFetchOfAGroupOrOfNothing(t *testing.T) {
 		"a remote":                {Spec{Profile: Network, Sub: "fetch", Revs: []string{"origin"}}, groups, false},
 		"a group":                 {Spec{Profile: Network, Sub: "fetch", Revs: []string{"both"}}, groups, true},
 		"nothing":                 {Spec{Profile: Network, Sub: "fetch"}, groups, true},
-		"a push":                  {Spec{Profile: Network, Sub: "push", Revs: []string{"both"}}, groups, false},
+		"a push":                  {Spec{Profile: Network, Sub: "push", Revs: []string{"both", "refs/heads/a:refs/heads/a"}}, groups, false},
 		"a group of other config": {Spec{Profile: Network, Sub: "fetch", Revs: []string{"remotes"}}, []configEntry{{"local", "remote.remotes.url", "x"}}, false},
 	} {
 		if err := checkNetwork(tt.s, tt.entries); (err != nil) != tt.refused {

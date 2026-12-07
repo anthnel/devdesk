@@ -32,6 +32,9 @@ type Network struct {
 	// the default of the Network profile. The Spec of the story's Run is given the same value
 	// (NetworkSpec does it), so the sentence never states another limit than the one that ran.
 	Timeout time.Duration
+	// Tail, set by a push, says for a failure it recognized whether anything was sent; it ends the
+	// sentence. Unset, a push says the remote may have taken the branch, the safe thing to say.
+	Tail func(f gitnet.Failure) gitgraph.PushTail
 }
 
 // limit is the time limit the command ran under.
@@ -75,7 +78,15 @@ func networkFailure(gen int, repo string, w Write, res gitexec.Result, err error
 		return GitOpResultMsg{}, false
 	}
 	failure := gitnet.Classify(gitnet.Input{Stderr: res.Stderr, TimedOut: timedOut})
-	refusal := gitgraph.NetworkFailure(failure, n.Op, n.Remote, n.seconds(), res.WindowsHelper && underWSL(r))
+	windowHelper := res.WindowsHelper && underWSL(r)
+	refusal := gitgraph.NetworkFailure(failure, n.Op, n.Remote, n.seconds(), windowHelper)
+	if n.Op == gitnet.Push {
+		tail := gitgraph.TailMayHaveReached
+		if n.Tail != nil {
+			tail = n.Tail(failure)
+		}
+		refusal = gitgraph.PushNetworkFailure(failure, n.Remote, n.seconds(), windowHelper, tail)
+	}
 	cause := fmt.Errorf("%s %s: %w (git said: %s)", n.Op, w.Op, err, gitnet.FirstLine(res.Stderr))
 	return GitOpResultMsg{Gen: gen, Repo: repo, Op: w.Op, Outcome: OutcomeFailed, Refusal: refusal, Detail: refusal.Text,
 		Output: SafeOutput(joinOutput(res)), Snapshot: Snapshot{Reread: w.touched()}, cause: cause}, true

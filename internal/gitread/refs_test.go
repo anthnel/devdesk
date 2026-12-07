@@ -208,3 +208,30 @@ func TestReadRefsNamesTheRemoteOfAnUpstream(t *testing.T) {
 		t.Errorf("upstreams and their remotes: %v", got)
 	}
 }
+
+// A branch says where a push of it goes (the reference its upstream names on the remote, the whole
+// name of the upstream, the remote a plain push would use) and what its tip says, from the one
+// command that reads the references.
+func TestReadRefsSaysWhereABranchPushesAndWhatItsTipSays(t *testing.T) {
+	r := gitrepo.WithRemotes(t)
+	r.CommitFile("local.txt", "x\n", "the tip of main")
+	rawGit(t, r, "config", "remote.pushDefault", "second")
+	rawGit(t, r, "branch", "lone")
+	l := readRefs(t, r, RefsRequest{})
+	var main, lone Ref
+	for _, b := range l.Branches {
+		switch b.Name {
+		case "main":
+			main = b
+		case "lone":
+			lone = b
+		}
+	}
+	if main.UpstreamFull != "refs/remotes/origin/main" || main.UpstreamRef != "refs/heads/main" || main.UpstreamRemote != "origin" ||
+		main.PushRemote != "second" || main.Subject != "the tip of main" {
+		t.Errorf("main: %+v", main)
+	}
+	if lone.UpstreamFull != "" || lone.UpstreamRef != "" || lone.PushRemote != "second" || lone.Subject != "the tip of main" {
+		t.Errorf("a branch with no upstream: %+v", lone)
+	}
+}

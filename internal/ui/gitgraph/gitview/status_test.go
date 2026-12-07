@@ -536,9 +536,12 @@ func TestAListThatDoesNotHoldTheCurrentBranchFallsBackToTheStatus(t *testing.T) 
 // registry's reason, and the same branch with one does not.
 func TestFetchAndPublishFollowTheUpstreamTheHeaderShows(t *testing.T) {
 	noUpstream := opened(t, newRepo(t).Root)
-	for _, key := range []string{keymap.Fetch, keymap.Publish} {
-		if got := reasonOf(noUpstream, key); got != gitgraph.ReasonNoUpstream.Text {
-			t.Errorf("%s with no upstream: %q, want %q", key, got, gitgraph.ReasonNoUpstream.Text)
+	for key, want := range map[string]string{
+		keymap.Fetch:   gitgraph.ReasonNoUpstream.Text,
+		keymap.Publish: gitgraph.PushNoUpstream("main").Text, // Z names the branch and says creating one is GG-25's
+	} {
+		if got := reasonOf(noUpstream, key); got != want {
+			t.Errorf("%s with no upstream: %q, want %q", key, got, want)
 		}
 	}
 	tracked := opened(t, gitrepo.WithRemotes(t).Root)

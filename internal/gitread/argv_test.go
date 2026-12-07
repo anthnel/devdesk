@@ -29,7 +29,7 @@ func TestEveryReadUsesAStableFormat(t *testing.T) {
 		}
 		for _, o := range s.Opts {
 			for _, bad := range []string{"--all", "--color", "--ignore-submodules", "--ext-diff", "--textconv", "--paginate", "--show-signature", "--decorate", "--output", "--recurse-submodules"} {
-				if strings.HasPrefix(o, bad) {
+				if strings.HasPrefix(o, bad) && (bad != "--all" || s.Sub != "remote get-url") {
 					t.Errorf("%s has the option %s", s.Sub, o)
 				}
 			}
@@ -72,8 +72,16 @@ func TestEveryReadUsesAStableFormat(t *testing.T) {
 				t.Errorf("status leaves the untracked files to the configuration: %v", s.Opts)
 			}
 		case "for-each-ref":
-			if !slices.ContainsFunc(s.Opts, func(o string) bool { return strings.HasPrefix(o, "--format=") }) || len(s.Revs) == 0 || slices.ContainsFunc(s.Revs, func(r string) bool { return !strings.HasSuffix(r, "/") }) {
+			// a namespace (ending in a slash), or the one branch the push of the view asks about, just before it
+			oneBranch := len(s.Revs) == 1 && strings.HasPrefix(s.Revs[0], "refs/heads/") && !strings.HasSuffix(s.Revs[0], "/")
+			if !slices.ContainsFunc(s.Opts, func(o string) bool { return strings.HasPrefix(o, "--format=") }) || len(s.Revs) == 0 ||
+				(!oneBranch && slices.ContainsFunc(s.Revs, func(r string) bool { return !strings.HasSuffix(r, "/") })) {
 				t.Errorf("for-each-ref: %v %v", s.Opts, s.Revs)
+			}
+		case "remote get-url":
+			// the address a push of the remote would use, rewrites applied: one remote, `--push --all`
+			if !slices.Equal(s.Opts, []string{"--push", "--all"}) || len(s.Revs) != 1 {
+				t.Errorf("remote get-url: %v %v", s.Opts, s.Revs)
 			}
 		case "stash list", "worktree list":
 			if !slices.Contains(s.Opts, "-z") {

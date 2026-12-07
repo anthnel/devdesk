@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/anthnel/devdesk/internal/gitexec"
 )
@@ -49,6 +50,20 @@ type Ref struct {
 	// (`%(upstream:remotename)`: "origin", "." for an upstream that is a local branch); empty when
 	// the branch has no upstream. It is the repository's own text, never checked here.
 	UpstreamRemote string
+	// UpstreamFull is the whole name of the upstream as git has it ("refs/remotes/origin/main", or
+	// "refs/heads/dev" for a local branch), the one the remote-tracking update of a push is made on.
+	UpstreamFull string
+	// UpstreamRef is the reference the upstream names ON THE REMOTE (`%(upstream:remoteref)`, the
+	// `branch.<name>.merge` value: "refs/heads/main"): where a push of the branch goes. The
+	// repository's own text, never checked here.
+	UpstreamRef string
+	// PushRemote is the remote a plain `git push` of the branch would use (`%(push:remotename)`:
+	// `branch.<name>.pushRemote`, else `remote.pushDefault`, else the upstream's remote); empty when
+	// git names none.
+	PushRemote string
+	// Subject is the first line of the commit the branch is on, raw and cut at MaxSubjectBytes, for a
+	// local branch only.
+	Subject string
 	// Track is how far the branch is from its upstream; meaningful when Upstream is not empty.
 	Track Track
 }
@@ -104,9 +119,13 @@ type RefsRequest struct {
 // a line feed after the record). The references of a commit list come from here and not from
 // `%D` of `log`, which prints names in a form that cannot be told apart from one another.
 const refsFormat = "--format=%(refname)%00%(objectname)%00%(objecttype)%00%(*objectname)%00%(*objecttype)%00" +
-	"%(upstream)%00%(upstream:track)%00%(HEAD)%00%(symref)%00%(worktreepath)%00%(upstream:remotename)%00"
+	"%(upstream)%00%(upstream:track)%00%(HEAD)%00%(symref)%00%(worktreepath)%00%(upstream:remotename)%00" +
+	"%(upstream:remoteref)%00%(push:remotename)%00%(contents:subject)%00"
 
-const refFields = 11
+const refFields = 14
+
+// MaxSubjectBytes bounds the subject of a branch tip a reference carries.
+const MaxSubjectBytes = 200
 
 // namespace is the prefix of the references of a kind.
 func (k RefKind) namespace() string {
@@ -362,10 +381,26 @@ func refOf(kind RefKind, f []string) (Ref, bool) {
 		if f[5] != "" {
 			r.Upstream = strings.TrimPrefix(strings.TrimPrefix(f[5], "refs/remotes/"), "refs/heads/")
 			r.UpstreamRemote = f[10]
+			r.UpstreamFull = f[5]
+			r.UpstreamRef = f[11]
 			r.Track = parseTrack(f[6])
 		}
+		r.PushRemote = f[12]
+		r.Subject = cutSubject(f[13])
 	}
 	return r, true
+}
+
+// cutSubject keeps at most MaxSubjectBytes of a subject, cut at a character boundary.
+func cutSubject(s string) string {
+	if len(s) <= MaxSubjectBytes {
+		return s
+	}
+	cut := MaxSubjectBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
 }
 
 // parseTrack reads `%(upstream:track)`: "", "[ahead 1]", "[behind 2]", "[ahead 1, behind 2]"

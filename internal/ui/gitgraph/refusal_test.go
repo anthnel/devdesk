@@ -54,6 +54,16 @@ var expectedLevel = map[Code]components.Level{
 	CodeAuthInteractionWindow: components.LevelError,
 	CodeNetworkTimeout:        components.LevelError,
 	CodeAuthOrNetwork:         components.LevelError,
+	CodePushNoUpstream:        components.LevelWarning,
+	CodePushUpstreamGone:      components.LevelWarning,
+	CodeRemoteNotPushable:     components.LevelWarning,
+	CodePushRemoteDiffers:     components.LevelWarning,
+	CodePushDiverged:          components.LevelWarning,
+	CodeNothingToPush:         components.LevelWarning,
+	CodePushLFS:               components.LevelError,
+	CodePushLFSUnchecked:      components.LevelError,
+	CodePushRejectedBehind:    components.LevelWarning,
+	CodePushRemoteRefused:     components.LevelError,
 	CodeCommitsNotDeleted:     components.LevelWarning,
 	CodeOnlyChangesStages:     components.LevelWarning,
 	CodeChangesNotDropped:     components.LevelWarning,
@@ -765,4 +775,54 @@ func TestTheRefusalForARemoteThatCannotBeFetchedHasAClosedList(t *testing.T) {
 		}
 	}()
 	RemoteNotFetchable("whatever git said")
+}
+
+// The sentences of a push (GG-24a): the tail that says whether anything was sent is one of two from a
+// closed list, comes back through Checked and is accepted on the network sentences alone; the server's
+// reason is cleaned; the reasons an upstream cannot be pushed to are a closed list.
+func TestThePushSentencesAndTheirTails(t *testing.T) {
+	base := NetworkFailure(gitnet.Failure{Class: gitnet.ClassCannotReach, Reason: gitnet.ReasonConnect}, gitnet.Push, "origin", 300, false)
+	for tail, want := range map[PushTail]string{
+		TailNone:           "Cannot reach origin: could not connect",
+		TailNothingPushed:  "Nothing was pushed — Cannot reach origin: could not connect",
+		TailMayHaveReached: "It may have reached the remote (F checks) — Cannot reach origin: could not connect",
+	} {
+		r := WithPushTail(base, tail)
+		if r.Text != want {
+			t.Errorf("tail %d: %q, want %q", tail, r.Text, want)
+		}
+		if got, ok := r.Checked(); !ok || got != r {
+			t.Errorf("tail %d: Checked() = %+v, %v", tail, got, ok)
+		}
+	}
+	for name, r := range map[string]Refusal{
+		"an invented tail":                   {Code: CodeCannotReach, Level: base.Level, Text: "Your data is gone — " + base.Text},
+		"a tail on a sentence that has none": {Code: CodeLockHeld, Level: components.LevelError, Text: "Nothing was pushed — " + LockHeld("index.lock").Text},
+		"a reason outside the list":          {Code: CodeRemoteNotPushable, Level: components.LevelWarning, Text: "The upstream cannot be pushed to: because I said so"},
+	} {
+		if got, ok := r.Checked(); ok && got.Text == r.Text {
+			t.Errorf("%s was accepted: %+v", name, got)
+		}
+	}
+	// the fallback's line is cut; the tail comes first, so the footer, which is cut from its end, keeps it
+	long := gitnet.Failure{Class: gitnet.ClassOther, Line: strings.Repeat("x", 150)}
+	if r := PushNetworkFailure(long, "origin", 300, false, TailMayHaveReached); !strings.HasPrefix(r.Text, TailMayHaveReached.text()) || len(r.Text) > 170 {
+		t.Errorf("the fallback of a push: %q", r.Text)
+	}
+	// the server's reason: cleaned, behind the phrase that says it is the server's
+	r := PushRemoteRefused("\x1b[31mprotected\x1b[0m branch https://u:s3cret@h/x")
+	if strings.ContainsAny(r.Text, "\x1b") || strings.Contains(r.Text, "s3cret") || !strings.HasPrefix(r.Text, "The remote refused the push, nothing was pushed: the server said: protected branch") {
+		t.Errorf("the server's reason: %q", r.Text)
+	}
+	if got, ok := r.Checked(); !ok || got.Text != r.Text {
+		t.Errorf("Checked: %+v %v", got, ok)
+	}
+	if PushRemoteRefused("  ").Text != "The remote refused the push, nothing was pushed: the server said: no reason given" {
+		t.Error("a server that gave no reason")
+	}
+	for _, why := range pushWhys {
+		if _, ok := RemoteNotPushable(why).Checked(); !ok {
+			t.Errorf("the reason %q is not accepted by Checked", why)
+		}
+	}
 }

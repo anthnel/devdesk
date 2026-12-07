@@ -180,7 +180,7 @@ func TestReadRefsSkipsWhatIsNoReferenceOfTheNamespaces(t *testing.T) {
 	records := func(names ...string) string {
 		var sb strings.Builder
 		for _, n := range names {
-			fmt.Fprintf(&sb, "%s\x00%s\x00commit\x00\x00\x00\x00\x00 \x00\x00\x00\x00\n", n, strings.Repeat("a", 40))
+			fmt.Fprintf(&sb, "%s\x00%s\x00commit\x00\x00\x00\x00\x00 \x00\x00\x00\x00\x00\x00\x00\n", n, strings.Repeat("a", 40))
 		}
 		return sb.String()
 	}

@@ -15,9 +15,9 @@ import (
 func (m Model) GetHelpContent() help.Content {
 	return help.Content{
 		Title: "Git",
-		Description: "The history, the changes, the branches and the stash of one repository, read-only apart from F: " +
+		Description: "The history, the changes, the branches and the stash of one repository, read-only apart from F and Z: " +
 			"the view reads the repository when it is opened and when you ask, never on a timer, and starts no program the repository names. " +
-			"Enter on a commit lists the files it changed, and enter on a file or on a changed file shows its diff in the viewer; F fetches the remote of the upstream and fast-forwards the branch; the keys of the other actions are in the header, greyed, until the actions are delivered.",
+			"Enter on a commit lists the files it changed, and enter on a file or on a changed file shows its diff in the viewer; F fetches the remote of the upstream and fast-forwards the branch; Z pushes the branch to its upstream and nothing else; the keys of the other actions are in the header, greyed, until the actions are delivered.",
 		KeyBindings: gitgraph.HelpBindings(m.level),
 		Sections: []help.Section{
 			{
@@ -79,6 +79,18 @@ func (m Model) GetHelpContent() help.Content {
 					"A repository that fetches every tag (tagOpt = --tags) whose remote moved a tag makes git refuse the fetch: F fails, the branch is not moved and the remote branches are updated. " +
 					"A failure of the network, of the authentication or of the time limit is named, and the branch is not moved. esc stops it before the fast-forward starts; once it has started it finishes, so the working tree is never half updated, and the footer says 'Done before the cancellation arrived'. " +
 					"It uses your own credential helper or ssh agent: the forge token of DevDesk is only used by F in the workspaces list.",
+			},
+			{
+				Title: "Pushing",
+				Body: "Z pushes the current branch to its upstream, after a confirmation that names how many commits are sent, where, and the subject of the last one: ←→ chooses Push or Cancel (Cancel has the focus) and enter answers. " +
+					"The push is one explicit reference, the branch to the reference its upstream names on the remote, and nothing else: never forced, no branch is deleted, no other branch and no tag is sent, " +
+					"whatever remote.<name>.push, push.default, push.followTags, push.recurseSubmodules, push.gpgSign, remote.<name>.mirror or a push option say, and a hook of the repository (pre-push included) is not run. " +
+					"When the remote has commits the branch lacks the server refuses and the footer says 'press F first'; a branch that has diverged is refused with nothing sent, and F refuses it too, so merge or rebase it in a terminal. " +
+					"Z is greyed with no upstream or a gone one (creating one is not supported yet), on a detached HEAD, in a bare repository, with nothing to send, on a diverged branch, when the branch pushes to another remote than its upstream's (branch.<name>.pushRemote or remote.pushDefault), " +
+					"when the upstream is a local branch or is not tracked under its remote's own name, and where Git writes are not available. " +
+					"It is refused, with nothing sent, in a repository that routes files to Git LFS (DevDesk does not run the hook that uploads them), when the remote is a folder on this machine (the repository it names would run its own hooks here: push it in a terminal), a mirror, not configured or not an http, https, ssh or git address. " +
+					"A failure of the network, of the authentication or of the time limit is named, and says whether anything was sent; esc stops the push and says it may have reached the remote, which F checks. " +
+					"The remote branches the counts come from are as old as the last fetch: the server decides whether the push is a fast-forward.",
 			},
 			{
 				Title: "Status",

@@ -308,7 +308,7 @@ var gitBindings = []GitBinding{
 		Key: Publish, Action: ActPublish, Scope: GitScopeView, On: GitAny,
 		Effect: GitWriteRemote, Confirm: GitAlwaysConfirm, Family: "publish",
 		Meaning: "Push the current branch to its upstream, fast-forward only, by an explicit refspec, after a confirmation that names the commits and the destination; never forced, never more than the current branch",
-		When:    "Greyed on a detached HEAD, on a bare repository and in a Git LFS repository; refused with no upstream, on a diverged branch, with a push remote other than the upstream, while an operation is already running on the repository and when the network or the authentication fails",
+		When:    "Greyed on a detached HEAD, on a bare repository, with no upstream or a gone one, with nothing to send, on a diverged branch, with a push remote other than the upstream, when the upstream is a local branch or is not tracked under its remote's own name, and outside Linux and WSL2; refused (nothing is sent) in a Git LFS repository, when the remote is a folder on this machine, a mirror or not configured, when the remote has commits the branch lacks or its server refuses the update, while an operation is already running on the repository and when the network or the authentication fails",
 		Story:   "GG-24a",
 	},
 
