@@ -88,8 +88,8 @@ func TestEveryReadUsesAStableFormat(t *testing.T) {
 				t.Errorf("%s lacks -z: %v", s.Sub, s.Opts)
 			}
 		case "diff", "show":
-			if s.Sub == "diff" && slices.Contains(s.Opts, "--name-only") {
-				// the paths two commits differ on (a switch): names only, NUL-separated, a rename listing its old
+			if s.Sub == "diff" && slices.Contains(s.Opts, "--raw") {
+				// the paths two commits differ on (a switch): the raw form with the modes, NUL-separated, a rename listing its old
 				// path too, the two commits and no path
 				for _, want := range []string{"-z", "--no-renames"} {
 					if !slices.Contains(s.Opts, want) {

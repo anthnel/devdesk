@@ -446,21 +446,21 @@ and an ignored file the other branch tracks is never replaced: git refuses.
   on (`Checking what differs from feat...`; `esc` ends it). If one of your files is among them the switch is refused, with nothing changed and git not started:
   `Local changes would be overwritten by switching to feat: a.go, b/c.go and 3 more`. Commit or stash them in a terminal first. The check is stricter than git: a staged file
   equal on both branches is refused too. When the changes cannot all be compared (a status or a list of differences too large) the
-  footer says `Too many files to check before switching to feat: commit or stash your changes first`.
+  footer says `Too many files to check before switching to feat: switch in a terminal`.
 - **Changes that go along** are named in a confirmation: `Your local changes go with you: a.go, scratch.txt`, `None of them differs between the two branches.`
   `Cancel` has the focus, `←` `→` choose and `enter` answers.
 - **A detached HEAD** asks too, even with a clean tree: `HEAD is detached at 1a2b3c4: commits that are on no branch can only be found again in the reflog.`
 
 `enter` is greyed, and says why when you press it: `Already on main` for the current branch; `feat is checked out at ~/work/feat` for a branch
 another work tree has; `This branch name cannot be switched to from DevDesk — use a terminal` for `HEAD` or `-`;
-`A merge is in progress: finish or abort it in a terminal` (also a rebase, a cherry-pick, a revert or an `am` session);
+`A merge is in progress: finish or abort it in a terminal` (also a rebase, a cherry-pick, a revert or an `am` session; `A cherry-pick or revert` when only the sequencer is left);
 `Resolve the conflicts before switching: a.go` while the index holds conflicts; `Partial clone: switching may need files that are never downloaded from here — switch in a terminal`
 (a clone that left objects on its remote could fail in the middle of the checkout, with files half written); and `Git writes are available on Linux and WSL2 only for now`.
-A branch deleted or moved since the list was read says `Branch not found` or `Repository changed since it was displayed — refreshed, try again`.
+A switch is also refused, with nothing changed, when the other branch **replaces a submodule whose folder holds files** with a file, a link, a directory or nothing (`Switching to feat would delete the files of a submodule: libs/sub — switch in a terminal`): git does not look inside a submodule when it compares, and the switch would delete the folder and what is in it. The check is conservative: a clean submodule that has files is refused too, and one that stays a submodule, or was never initialized, is not. It is also refused when the other branch changes a `.gitattributes` or a `.lfsconfig` and your Git configuration sets Git LFS up (`Switching to feat changes .gitattributes or .lfsconfig and Git LFS is set up: switch in a terminal`): DevDesk cannot tell what Git LFS would then download. A branch deleted or moved since the list was read says `Branch not found` or `Repository changed since it was displayed — refreshed, try again`.
 
 No hook of the repository runs (`post-checkout` included, which Git LFS uses to make lockable files read-only), nor a filter or a program the repository names;
 your own Git LFS filter does, so a repository that routes files to LFS is checked as for `F`. Once git has started the switch it is **not interrupted**:
-`esc` says `Cancelling...` and then `Done before the cancellation arrived` when it finished. If git fails in the middle (a full disk, a smudge that fails, five minutes without
+`esc` says `Switching can't be interrupted once started`. If git fails in the middle (a full disk, a smudge that fails, five minutes without
 an answer) the footer says `Switch did not complete: HEAD is on main — check logs`: HEAD and the index are the ones before, some files of the other branch may be written, and your changes are untouched; look
 at the Changes level and finish in a terminal. What git said is in the log.
 

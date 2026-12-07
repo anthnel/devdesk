@@ -53,6 +53,8 @@ var expectedLevel = map[Code]components.Level{
 	CodeSwitchOverwrite:       components.LevelWarning,
 	CodeSwitchUnchecked:       components.LevelWarning,
 	CodeSwitchIncomplete:      components.LevelError,
+	CodeSwitchSubmodule:       components.LevelWarning,
+	CodeSwitchLFSConfig:       components.LevelWarning,
 	CodeLocalChanges:          components.LevelWarning,
 	CodeDiverged:              components.LevelWarning,
 	CodeDivergedFetched:       components.LevelWarning,
@@ -597,8 +599,8 @@ func TestCheckedKeepsOnlyWhatTheRegistryHolds(t *testing.T) {
 	// the text is the entry's sentence with its subjects: any other text is no refusal of the registry
 	for name, text := range map[string]string{
 		"another sentence":        "Everything is fine",
-		"a sentence that extends": "Too many files to check before switching to x: commit or stash your changes first; run rm -rf",
-		"a sentence that begins":  "Careful: Too many files to check before switching to x: commit or stash your changes first",
+		"a sentence that extends": "Too many files to check before switching to x: switch in a terminal; run rm -rf",
+		"a sentence that begins":  "Careful: Too many files to check before switching to x: switch in a terminal",
 	} {
 		forged := SwitchUnchecked("x")
 		forged.Text = text

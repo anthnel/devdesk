@@ -2,6 +2,7 @@ package gitread
 
 import (
 	"errors"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -36,7 +37,7 @@ func TestThePathsTwoCommitsDifferOnAreListed(t *testing.T) {
 	}
 }
 
-// A rename lists the old path too: `--name-only` alone would list the new one only, and a modified file
+// A rename lists the old path too: `--raw` or `--name-only` with renames detected would list the new one only, and a modified file
 // at the old name would then look safe.
 func TestARenameListsTheOldPathAndTheNew(t *testing.T) {
 	r := gitrepo.New(t)
@@ -200,5 +201,85 @@ func TestTheTipOfABranchIsReadAndAMissingBranchIsAFact(t *testing.T) {
 		if _, _, err := ReadBranchTip(t.Context(), r.Root, bad); !errors.Is(err, ErrInvalidRequest) {
 			t.Errorf("%q: err = %v", bad, err)
 		}
+	}
+}
+
+// A path that is a submodule in the first commit and is not one in the second is said, with the paths: the
+// work tree of a submodule is no part of the status of the repository, and a switch removes it. A submodule that
+// stays one, at another commit, is a path that differs and nothing more.
+func TestASubmoduleTheTargetReplacesIsSaid(t *testing.T) {
+	skip.OnWindows(t, "a symbolic link needs a privilege there")
+	r := gitrepo.New(t)
+	other := r.Head()
+	r.Git("update-index", "--add", "--cacheinfo", "160000,"+other+",sub")
+	r.Git("commit", "-q", "-m", "a submodule")
+	withSub := r.Head()
+	branch := func(name string, change func()) string {
+		r.Git("switch", "-q", "--create", name, withSub)
+		if err := os.RemoveAll(r.Path("sub")); err != nil {
+			t.Fatal(err)
+		}
+		change()
+		r.Git("commit", "-q", "-m", name)
+		tip := r.Head()
+		r.Git("switch", "-q", "main")
+		return tip
+	}
+	asFile := branch("as-file", func() {
+		r.Git("rm", "-q", "--cached", "sub")
+		r.WriteFile("sub", "a file now\n")
+		r.Git("add", "--", "sub")
+	})
+	asTree := branch("as-tree", func() {
+		r.Git("rm", "-q", "--cached", "sub")
+		r.WriteFile("sub/inner.txt", "x\n")
+		r.Git("add", "--", "sub/inner.txt")
+	})
+	asLink := branch("as-link", func() {
+		r.Git("rm", "-q", "--cached", "sub")
+		if err := os.Symlink("README.md", r.Path("sub")); err != nil {
+			t.Fatal(err)
+		}
+		r.Git("add", "--", "sub")
+	})
+	gone := branch("gone", func() { r.Git("rm", "-q", "--cached", "sub") })
+	moved := branch("moved", func() { r.Git("update-index", "--cacheinfo", "160000,"+withSub+",sub") })
+
+	for name, tip := range map[string]string{"a file": asFile, "a directory of files": asTree, "a link": asLink, "nothing": gone} {
+		got := pathsBetween(t, r, withSub, tip)
+		if !slices.Contains(got.Gitlinks, "sub") {
+			t.Errorf("%s: the submodule is not said to be replaced: %+v", name, got)
+		}
+	}
+	got := pathsBetween(t, r, withSub, moved)
+	if !slices.Equal(got.Paths, []string{"sub"}) || len(got.Gitlinks) != 0 {
+		t.Errorf("a submodule that stays one: %+v", got)
+	}
+	// from a commit that has no submodule, a file that appears is no replacement
+	if got := pathsBetween(t, r, other, asFile); len(got.Gitlinks) != 0 {
+		t.Errorf("a file added where nothing was: %+v", got)
+	}
+}
+
+func TestParseRawPathsRefusesAnOutputThatIsNotTheShape(t *testing.T) {
+	for _, out := range []string{":100644 100644 a b M\x00", "x 100644 100644 a b M\x00p\x00", ":100644 100644 a b M\x00p", ":100644 M\x00p\x00"} {
+		if _, err := parseRawPaths(out, false); !errors.Is(err, ErrUnexpectedOutput) {
+			t.Errorf("%q: err = %v", out, err)
+		}
+	}
+	got, err := parseRawPaths(":160000 100644 a b T\x00s\x00:100644 100644 a b M\x00half", true)
+	if err != nil || !got.Truncated || !slices.Equal(got.Paths, []string{"s"}) || !slices.Equal(got.Gitlinks, []string{"s"}) {
+		t.Errorf("a cut output: %+v, %v", got, err)
+	}
+}
+
+func TestTheLFSFilterIsAskedAlone(t *testing.T) {
+	r := gitrepo.New(t)
+	if got, err := ReadLFSFilterDeclared(t.Context(), r.Root); err != nil || got {
+		t.Fatalf("no filter: %v, %v", got, err)
+	}
+	r.SetConfig("filter.lfs.smudge", "git-lfs smudge -- %f")
+	if got, err := ReadLFSFilterDeclared(t.Context(), r.Root); err != nil || !got {
+		t.Fatalf("a filter: %v, %v", got, err)
 	}
 }

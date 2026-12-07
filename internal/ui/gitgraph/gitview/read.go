@@ -51,6 +51,10 @@ type reader struct {
 	changedPaths func(ctx context.Context, repo, from, to string) (gitread.ChangedSet, error)
 	branchTip    func(ctx context.Context, repo, branch string) (string, bool, error)
 	operation    func(ctx context.Context, repo string) (gitlock.Operation, error)
+	// holdsFiles says whether the folder of a submodule has files in it, and lfsFilter whether the configuration
+	// declares the `lfs` filter: what a switch asks about the paths the branches differ on.
+	holdsFiles func(repo, rel string) (bool, error)
+	lfsFilter  func(ctx context.Context, repo string) (bool, error)
 	// folder says whether the folder of the repository is still there: a stat and nothing else.
 	folder func(repo string) error
 	// foreign says whether the folder belongs to another user than the one DevDesk runs as, which
@@ -96,6 +100,8 @@ var gitReads = reader{
 	changedPaths: gitread.ReadPathsChangedBetween,
 	branchTip:    gitread.ReadBranchTip,
 	operation:    gitlock.InProgress,
+	holdsFiles:   folderHoldsFiles,
+	lfsFilter:    gitread.ReadLFSFilterDeclared,
 	folder:       statFolder,
 	foreign:      ownedByAnotherUser,
 	platform:     detectPlatform,

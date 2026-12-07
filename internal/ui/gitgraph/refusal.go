@@ -60,6 +60,10 @@ const (
 	CodeSwitchOverwrite     Code = "switch-overwrite"
 	CodeSwitchUnchecked     Code = "switch-unchecked"
 	CodeSwitchIncomplete    Code = "switch-incomplete"
+	// CodeSwitchSubmodule is a switch that would delete the files of a submodule the work tree holds, and
+	// CodeSwitchLFSConfig one that changes the files Git LFS is set up by while it is.
+	CodeSwitchSubmodule Code = "switch-submodule"
+	CodeSwitchLFSConfig Code = "switch-lfs-config"
 	// The refusals of F (GG-22): a work tree with changes, a branch that has diverged from its upstream,
 	// and an upstream whose remote cannot be fetched.
 	CodeLocalChanges Code = "local-changes"
@@ -301,8 +305,12 @@ var registry = []Entry{
 	{Code: CodeSwitchOverwrite, Level: components.LevelWarning, Scope: ScopeRepository,
 		Format: "Local changes would be overwritten by switching to %s: %s", samples: []string{"feature/x", "a.go, b/c.go and 3 more"}},
 	{Code: CodeSwitchUnchecked, Level: components.LevelWarning, Scope: ScopeRepository,
-		Format:  "Too many files to check before switching to %s: commit or stash your changes first",
+		Format:  "Too many files to check before switching to %s: switch in a terminal",
 		samples: []string{"feature/x"}},
+	{Code: CodeSwitchSubmodule, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "Switching to %s would delete the files of a submodule: %s — switch in a terminal", samples: []string{"feature/x", "libs/sub"}},
+	{Code: CodeSwitchLFSConfig, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "Switching to %s changes .gitattributes or .lfsconfig and Git LFS is set up: switch in a terminal", samples: []string{"feature/x"}},
 	{Code: CodeSwitchIncomplete, Level: components.LevelError, Scope: ScopeRepository,
 		Format: "Switch did not complete: HEAD is on %s — check logs", samples: []string{"main"}},
 	{Code: CodeLocalChanges, Level: components.LevelWarning, Scope: ScopeRepository,

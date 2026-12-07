@@ -4,6 +4,8 @@ import (
 	"os"
 	"strings"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/anthnel/devdesk/internal/gitlock"
 	"github.com/anthnel/devdesk/internal/gitread"
 	"github.com/anthnel/devdesk/internal/logredact"
@@ -14,7 +16,10 @@ import (
 // that is pure: which changed files of the work tree a switch could overwrite.
 
 // maxBranchPathCells bounds the place of a work tree in a sentence: its end is what tells two apart.
-const maxBranchPathCells = 40
+const (
+	maxBranchPathCells      = 36
+	maxElsewhereBranchCells = 22
+)
 
 // homeDir is the home folder a path is written relative to; a seam, so a test fixes it.
 var homeDir = func() string {
@@ -43,7 +48,7 @@ func pathSubject(path string) string {
 // where: "feature/x is checked out at ~/work/feature-x". The path is the one `for-each-ref` gave
 // (`%(worktreepath)`), raw, and is made a path subject here.
 func BranchElsewhere(branch, path string) Refusal {
-	return build(CodeBranchElsewhere, subject(branch), pathSubject(path))
+	return build(CodeBranchElsewhere, ansi.Truncate(subject(branch), maxElsewhereBranchCells, "…"), pathSubject(path))
 }
 
 // AlreadyOn is the refusal of a switch to the branch that is checked out.
@@ -62,11 +67,11 @@ var ReasonSwitchPartialClone = fixed(CodeSwitchPartialClone)
 
 // operationPhrases are the closed words a sentence about an unfinished operation may hold, one per
 // operation gitlock detects.
-var operationPhrases = []string{"A merge", "A rebase", "A cherry-pick", "A revert", "An am session"}
+var operationPhrases = []string{"A merge", "A rebase", "A cherry-pick", "A revert", "An am session", "A cherry-pick or revert"}
 
 var operationPhrase = map[gitlock.Operation]string{
 	gitlock.OpMerge: "A merge", gitlock.OpRebase: "A rebase", gitlock.OpCherryPick: "A cherry-pick",
-	gitlock.OpRevert: "A revert", gitlock.OpAm: "An am session",
+	gitlock.OpRevert: "A revert", gitlock.OpAm: "An am session", gitlock.OpSequence: "A cherry-pick or revert",
 }
 
 // OperationInProgress is the refusal of a switch in the middle of a merge, a rebase, a cherry-pick, a
@@ -95,6 +100,18 @@ func SwitchOverwrite(branch string, paths []string, total int) Refusal {
 // SwitchUnchecked is the refusal of a switch whose changed files could not all be compared with the other
 // branch: a status or a list of differences cut at its cap. Nothing is said of any file.
 func SwitchUnchecked(branch string) Refusal { return build(CodeSwitchUnchecked, subject(branch)) }
+
+// SwitchSubmodule is the refusal of a switch that would replace a submodule whose work tree holds files: the
+// files of a submodule are no part of the status of the repository that holds it, so they cannot be told from
+// nothing, and the switch deletes them. The paths are the submodule's, in the order git listed them.
+func SwitchSubmodule(branch string, paths []string, total int) Refusal {
+	return build(CodeSwitchSubmodule, subject(branch), subject(fileList(paths, total)))
+}
+
+// SwitchLFSConfig is the refusal of a switch that changes `.gitattributes` or `.lfsconfig` in a repository whose
+// configuration declares the `lfs` filter: the attributes and the server of the branch it goes to are not the
+// ones the check read, so what the user's own smudge program would do is not known.
+func SwitchLFSConfig(branch string) Refusal { return build(CodeSwitchLFSConfig, subject(branch)) }
 
 // SwitchIncomplete is the failure of a switch git began and did not finish, with where HEAD is now: a
 // branch name, or a few words when HEAD is detached or could not be read. It is the one sentence of a

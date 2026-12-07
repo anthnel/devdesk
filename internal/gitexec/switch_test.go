@@ -41,6 +41,7 @@ func TestTheSwitchOfTheViewIsOneExactCommand(t *testing.T) {
 func TestASwitchCannotForceDiscardMergeOrDetach(t *testing.T) {
 	for _, opt := range []string{
 		"--force", "-f", "--discard-changes", "--orphan", "--detach", "-d", "--merge", "-m", "--conflict=merge", "--conflict",
+		"--create", "--create=x", "-c", "-C", "--force-create=x",
 		"--guess", "--overwrite-ignore", "--ignore-other-worktrees", "--autostash", "--force-create", "-C", "-c",
 		"--recurse-submodules", "--no-recurse-submodules", "--recurse-submodules=on-demand",
 		// shorter spellings git resolves
@@ -212,4 +213,18 @@ func readFile(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+// checkSwitch refuses a creation by name on its own, whatever the closed list of options says: the list may one
+// day take the form for another story, and this check has to be changed with it.
+func TestCheckSwitchRefusesEveryFormThatCreatesABranch(t *testing.T) {
+	for _, opt := range []string{"--create=x", "-c", "-C", "--force-create=x"} {
+		s := switchSpec("main", append([]string{opt}, switchOpts...)...)
+		if err := checkSwitch(s); !errors.Is(err, ErrInvalidSpec) {
+			t.Errorf("%s: err = %v", opt, err)
+		}
+	}
+	if err := checkSwitch(switchSpec("main", switchOpts...)); err != nil {
+		t.Errorf("the switch of the view: %v", err)
+	}
 }

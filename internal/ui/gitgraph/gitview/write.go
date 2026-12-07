@@ -64,6 +64,9 @@ type Write struct {
 	// sentence of the footer for it in place of the plain "Cancelled": a push that was started says the remote
 	// may have taken the branch, one that was not says nothing of the kind (empty keeps the plain sentence).
 	OnCancel func() string
+	// Uninterruptible is set by a write that must not be stopped once its command has started (a checkout killed
+	// half way leaves files of the other branch in the work tree): esc then says so and cancels nothing.
+	Uninterruptible bool
 	// Network is set by an action that talks to a remote (a fetch, a push): a failure of its command
 	// is then named (network.go) and not given the generic sentence.
 	Network *Network
@@ -109,7 +112,7 @@ func (m Model) startWrite(w Write) (tea.Model, tea.Cmd) {
 	if !ok {
 		return m, gitgraph.ReasonOperationRunning.Post(&m.footer)
 	}
-	m.op.label = w.Running
+	m.op.label, m.op.uninterruptible = w.Running, w.Uninterruptible
 	repo, op, r, tool := m.repo, w.Op, m.reads, gitgraph.LFSToolOf(m.tools)
 	run := jobs.NewImmediateRun(jobs.KindGitWrite, command.ViewGit, "", m.name, repo)
 	busy := func() tea.Msg { return WriteBusyMsg{Gen: gen, Repo: repo, Op: op} }

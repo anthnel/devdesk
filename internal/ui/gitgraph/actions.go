@@ -50,7 +50,7 @@ var actionRefusals = map[keymap.GitAction][]Code{
 	keymap.ActCreateBranch: writes(CodeNoCommit),
 	keymap.ActDeleteBranch: writes(CodeBranchElsewhere),
 	keymap.ActSwitchBranch: writes(CodeAlreadyOn, CodeBranchElsewhere, CodeBranchNotFound, CodeBranchNameUnsafe, CodeOperationInProgress,
-		CodeConflictsUnresolved, CodeSwitchPartialClone, CodeSwitchOverwrite, CodeSwitchUnchecked, CodeSwitchIncomplete,
+		CodeConflictsUnresolved, CodeSwitchPartialClone, CodeSwitchOverwrite, CodeSwitchUnchecked, CodeSwitchIncomplete, CodeSwitchSubmodule, CodeSwitchLFSConfig,
 		CodeBareRepository, CodeLFSNotInstalled),
 	keymap.ActTrackBranch: writes(CodeLFSNotInstalled),
 	keymap.ActStage:       writes(CodeLFSNotInstalled),

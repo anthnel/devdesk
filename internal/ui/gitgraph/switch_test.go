@@ -104,7 +104,7 @@ func TestTheSwitchSentencesTheStoryFixes(t *testing.T) {
 		"overwritten":   {SwitchOverwrite("feat", []string{"a.go", "b/c.go"}, 2).Text, "Local changes would be overwritten by switching to feat: a.go, b/c.go"},
 		"overwritten 5": {SwitchOverwrite("feat", []string{"a.go", "b/c.go", "d", "e", "f"}, 5).Text, "Local changes would be overwritten by switching to feat: a.go, b/c.go, d and 2 more"},
 		"elsewhere":     {BranchElsewhere("feat", "/srv/wt/feat").Text, "feat is checked out at /srv/wt/feat"},
-		"unchecked":     {SwitchUnchecked("feat").Text, "Too many files to check before switching to feat: commit or stash your changes first"},
+		"unchecked":     {SwitchUnchecked("feat").Text, "Too many files to check before switching to feat: switch in a terminal"},
 		"incomplete":    {SwitchIncomplete("main").Text, "Switch did not complete: HEAD is on main — check logs"},
 		"conflicts":     {ConflictsUnresolved([]string{"a.go"}, 1).Text, "Resolve the conflicts before switching: a.go"},
 		"operation":     {OperationInProgress(gitlock.OpRebase).Text, "A rebase is in progress: finish or abort it in a terminal"},
@@ -167,5 +167,37 @@ func TestAWorktreePathIsFoldedToTheHomeAndCutFromItsFront(t *testing.T) {
 	}
 	if w := ansi.StringWidth(strings.TrimPrefix(got, "b is checked out at ")); w > 40 {
 		t.Errorf("the path is %d cells", w)
+	}
+}
+
+// The sentence about a branch another work tree has is whole on an 80-column footer, which is cut from its end:
+// the name of the branch is cut so that the place survives.
+func TestTheSentenceOfABranchElsewhereFitsEightyColumns(t *testing.T) {
+	old := homeDir
+	homeDir = func() string { return "/home/me" }
+	t.Cleanup(func() { homeDir = old })
+	long := strings.Repeat("branch-", 20)
+	path := "/home/me/" + strings.Repeat("work/", 20) + "tree"
+	got := BranchElsewhere(long, path).Text
+	if w := ansi.StringWidth(got); w > 78 {
+		t.Errorf("%d cells: %q", w, got)
+	}
+	if !strings.HasSuffix(got, "work/tree") {
+		t.Errorf("the end of the path was cut: %q", got)
+	}
+	if r, ok := BranchElsewhere(long, path).Checked(); !ok || r.Text != got {
+		t.Errorf("Checked = %q, %v", r.Text, ok)
+	}
+}
+
+func TestTheSubmoduleAndLFSSentences(t *testing.T) {
+	if got := SwitchSubmodule("feat", []string{"libs/sub", "b/c"}, 2).Text; got != "Switching to feat would delete the files of a submodule: libs/sub, b/c — switch in a terminal" {
+		t.Error(got)
+	}
+	if got := SwitchLFSConfig("feat").Text; got != "Switching to feat changes .gitattributes or .lfsconfig and Git LFS is set up: switch in a terminal" {
+		t.Error(got)
+	}
+	if got := OperationInProgress(gitlock.OpSequence).Text; got != "A cherry-pick or revert is in progress: finish or abort it in a terminal" {
+		t.Error(got)
 	}
 }

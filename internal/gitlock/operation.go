@@ -19,12 +19,16 @@ const (
 	OpCherryPick Operation = "cherry-pick"
 	OpRevert     Operation = "revert"
 	OpAm         Operation = "am"
+	// OpSequence is a cherry-pick or a revert of several commits that stopped between two: the `sequencer`
+	// directory says an operation of the sequencer is under way and not which of the two (its todo list does,
+	// which is not read).
+	OpSequence Operation = "cherry-pick or revert"
 )
 
 // Operations lists the operations Detect can answer, in the order it looks for them: the closed list a
 // sentence of the registry may name.
 func Operations() []Operation {
-	return []Operation{OpRebase, OpAm, OpMerge, OpCherryPick, OpRevert}
+	return []Operation{OpRebase, OpAm, OpMerge, OpCherryPick, OpRevert, OpSequence}
 }
 
 // Detect looks for the files git leaves while an operation is under way, in the git directory of the
@@ -53,7 +57,7 @@ func Detect(gitDir string) (Operation, error) {
 		{"MERGE_HEAD", func() (Operation, error) { return OpMerge, nil }},
 		{"CHERRY_PICK_HEAD", func() (Operation, error) { return OpCherryPick, nil }},
 		{"REVERT_HEAD", func() (Operation, error) { return OpRevert, nil }},
-		{"sequencer", func() (Operation, error) { return OpCherryPick, nil }},
+		{"sequencer", func() (Operation, error) { return OpSequence, nil }},
 	}
 	for _, s := range steps {
 		found, err := has(s.file)

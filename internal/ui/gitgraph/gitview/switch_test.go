@@ -22,6 +22,7 @@ import (
 	"github.com/anthnel/devdesk/internal/gitread"
 	"github.com/anthnel/devdesk/internal/jobs"
 	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
+	"github.com/anthnel/devdesk/internal/testutil/skip"
 	"github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/gitgraph"
 	"github.com/anthnel/devdesk/internal/ui/gitgraph/gitgraphtest"
@@ -924,8 +925,12 @@ func TestAFailedSwitchSaysWhereHeadIsAndKeepsGitsWordsForTheLog(t *testing.T) {
 		"untracked files it would overwrite": {gitexec.Result{Stderr: "error: The following untracked working tree files would be overwritten by checkout:\n\tnew.txt\nPlease move or remove them before you switch branches.\nAborting\n"},
 			&gitexec.ExitError{Sub: "switch", Code: 1},
 			"Local changes would be overwritten by switching to feat: new.txt", OutcomeRefused, components.LevelWarning},
-		"an operation": {gitexec.Result{Stderr: "fatal: cannot switch branch while rebasing\n"}, &gitexec.ExitError{Sub: "switch", Code: 128},
-			"A rebase is in progress: finish or abort it in a terminal", OutcomeRefused, components.LevelWarning},
+		"the directories that would lose untracked files": {gitexec.Result{Stderr: "error: Updating the following directories would lose untracked files in them:\n\tdocs\n\nAborting\n"},
+			&gitexec.ExitError{Sub: "switch", Code: 1},
+			"Local changes would be overwritten by switching to feat: docs", OutcomeRefused, components.LevelWarning},
+		"untracked files that would be removed": {gitexec.Result{Stderr: "error: The following untracked working tree files would be removed by checkout:\n\ta.txt\nPlease move or remove them before you switch branches.\nAborting\n"},
+			&gitexec.ExitError{Sub: "switch", Code: 1},
+			"Local changes would be overwritten by switching to feat: a.txt", OutcomeRefused, components.LevelWarning},
 		"a branch another work tree has": {gitexec.Result{Stderr: "fatal: 'feat' is already used by worktree at '/secret/path'\n"}, &gitexec.ExitError{Sub: "switch", Code: 128},
 			"feat is checked out at another worktree", OutcomeRefused, components.LevelWarning},
 		"the older wording": {gitexec.Result{Stderr: "fatal: 'feat' is already checked out at '/secret/path'\n"}, &gitexec.ExitError{Sub: "switch", Code: 128},
@@ -1001,7 +1006,7 @@ func TestEscEndsTheReadOfWhatDiffers(t *testing.T) {
 		}
 	}
 	// the answer of the ended read, late
-	late := switchReadMsg{seq: seq, gen: gen, repo: m.repo, set: gitread.ChangedSet{}}
+	late := switchReadMsg{seq: seq, gen: gen, repo: m.repo, checks: switchChecks{}}
 	m, cmd2 := feed(t, m, late)
 	if m.switchConfirm != nil || cmd2 != nil {
 		t.Error("the answer of a read that was ended opened a question")
@@ -1047,19 +1052,19 @@ func TestAnAnswerOfAnotherReadOrAnotherOpeningDoesNothing(t *testing.T) {
 	}
 }
 
-// esc after git started: the switch goes on to its end and is said as one that ended before the cancellation
-// arrived; the result of another operation is dropped.
-func TestEscAfterTheSwitchStartedDoesNotInterruptIt(t *testing.T) {
+// esc once the switch runs says that it cannot be interrupted, cancels nothing and leaves the registry's run as it
+// is (it does not read `stopping`): git is given a context that is never cancelled, and the result is the plain one.
+func TestEscWhileTheSwitchRunsSaysItCannotBeInterrupted(t *testing.T) {
 	r := gitrepo.New(t)
 	branchWithFile(r, "feat", "f.txt", "x\n")
 	m := openedWritable(t, r.Root)
 	started, release := make(chan struct{}), make(chan struct{})
-	var ctxErr atomic.Value
+	var undisturbed atomic.Bool
 	old := switchRun
 	switchRun = func(ctx context.Context, s gitexec.Spec) (gitexec.Result, error) {
 		close(started)
 		<-release
-		ctxErr.Store(ctx.Err() == nil)
+		undisturbed.Store(ctx.Err() == nil)
 		return old(ctx, s)
 	}
 	t.Cleanup(func() { switchRun = old })
@@ -1068,31 +1073,36 @@ func TestEscAfterTheSwitchStartedDoesNotInterruptIt(t *testing.T) {
 	out := make(chan GitOpResultMsg, 1)
 	go func() { out <- s.f.work().(GitOpResultMsg) }()
 	<-started
-	stopping, _ := press(t, s.m, "esc")
-	if got := stopping.footer.Text(); got != noteCancelling {
+	afterEsc, cmd := press(t, s.m, "esc")
+	if got := afterEsc.footer.Text(); got != "Switching can't be interrupted once started" {
 		t.Errorf("esc says %q", got)
+	}
+	if afterEsc.op.stopping {
+		t.Error("the operation reads stopping")
+	}
+	for _, msg := range msgsOf(cmd) {
+		if _, ok := msg.(jobs.CancelTargetMsg); ok {
+			t.Error("the registry was asked to stop the run")
+		}
 	}
 	close(release)
 	res := <-out
-	final := s.g.settle(stopping, res)
-	if res.Outcome != OutcomeDone || s.g.footer != DetailDoneBeforeCancel {
+	final := s.g.settle(afterEsc, res)
+	if res.Outcome != OutcomeDone || s.g.footer != "Switched to feat" {
 		t.Fatalf("outcome %v, footer %q", res.Outcome, s.g.footer)
 	}
-	if ok, _ := ctxErr.Load().(bool); !ok {
-		t.Error("git was given the cancelled context: it would have been killed half way")
-	}
-	if head(r) != "refs/heads/feat" {
-		t.Errorf("HEAD = %q", head(r))
+	if !undisturbed.Load() || head(r) != "refs/heads/feat" {
+		t.Errorf("git was given a cancelled context, or HEAD = %q", head(r))
 	}
 	// a result of another operation changes nothing
-	got, cmd := feed(t, final, GitOpResultMsg{Gen: s.m.op.gen + 100, Repo: r.Root, Op: keymap.ActSwitchBranch, Outcome: OutcomeFailed, Detail: "x"})
-	if cmd != nil || got.footer.Text() != final.footer.Text() {
+	got, c2 := feed(t, final, GitOpResultMsg{Gen: s.m.op.gen + 100, Repo: r.Root, Op: keymap.ActSwitchBranch, Outcome: OutcomeFailed, Detail: "x"})
+	if c2 != nil || got.footer.Text() != final.footer.Text() {
 		t.Error("a result that was not the operation's was taken")
 	}
 }
 
-// esc after git started and the switch failed says where HEAD is, not that it was cancelled.
-func TestAFailedSwitchAfterEscIsNotTheCancellation(t *testing.T) {
+// A failure after esc is the failure, with where HEAD is.
+func TestAFailedSwitchAfterEscIsStillAFailure(t *testing.T) {
 	r := gitrepo.New(t)
 	branchWithFile(r, "feat", "f.txt", "x\n")
 	m := openedWritable(t, r.Root)
@@ -1108,9 +1118,9 @@ func TestAFailedSwitchAfterEscIsNotTheCancellation(t *testing.T) {
 	out := make(chan GitOpResultMsg, 1)
 	go func() { out <- s.f.work().(GitOpResultMsg) }()
 	<-started
-	stopping, _ := press(t, s.m, "esc")
+	afterEsc, _ := press(t, s.m, "esc")
 	close(release)
-	s.g.settle(stopping, <-out)
+	s.g.settle(afterEsc, <-out)
 	if s.g.footer != "Switch did not complete: HEAD is on main — check logs" || s.g.level != components.LevelError {
 		t.Errorf("footer %q at %v", s.g.footer, s.g.level)
 	}
@@ -1149,7 +1159,7 @@ func TestTheHeaderAndTheHelpOfTheSwitch(t *testing.T) {
 	for _, sec := range c.Sections {
 		text.WriteString(sec.Title + " " + sec.Body)
 	}
-	for _, want := range []string{"Switching branches", "never forced", "README or src", "Switched to <branch>", "post-checkout", "partial clone", "Done before the cancellation arrived"} {
+	for _, want := range []string{"Switching branches", "never forced", "README or src", "Switched to <branch>", "post-checkout", "partial clone", "Switching can't be interrupted once started", "replaces"} {
 		if !strings.Contains(text.String(), want) {
 			t.Errorf("the help does not say %q", want)
 		}
@@ -1170,7 +1180,7 @@ func openedTweaked(t *testing.T, repo string, tweak func(r *reader)) Model {
 // Changes that cannot all be compared with the other branch are refused with nothing said of any file: a status
 // cut at its cap, and a list of differences cut at its own.
 func TestAChangeThatCannotBeComparedIsRefusedBeforeGitIsAsked(t *testing.T) {
-	want := "Too many files to check before switching to feat: commit or stash your changes first"
+	want := "Too many files to check before switching to feat: switch in a terminal"
 	t.Run("a status that lists fewer files than git printed", func(t *testing.T) {
 		r := gitrepo.New(t)
 		branchWithFile(r, "feat", "f.txt", "x\n")
@@ -1380,11 +1390,218 @@ func TestTheGitViewPageQuotesTheSentencesOfASwitch(t *testing.T) {
 		gitgraph.SwitchUnchecked("feat").Text,
 		gitgraph.SwitchIncomplete("main").Text,
 		gitgraph.ReasonBranchNotFound.Text,
+		gitgraph.SwitchSubmodule("feat", []string{"libs/sub"}, 1).Text, gitgraph.SwitchLFSConfig("feat").Text, noteUninterruptible,
 		"Switched to feat", "Switching to feat...", "Your local changes go with you:", "None of them differs between the two branches.",
 		noteCheckingSwitch("feat")[:len("Checking what differs")],
 	} {
 		if !strings.Contains(page, sentence) {
 			t.Errorf("the page does not quote %q", sentence)
 		}
+	}
+}
+
+// worktreeBranch makes a branch at main by editing a second work tree of the repository, so that the work tree
+// under test is not touched: change runs in that folder, and what it leaves is committed.
+func worktreeBranch(t *testing.T, r *gitrepo.Repo, name string, change func(dir string)) {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "wt-"+name)
+	r.Git("worktree", "add", "-q", "-b", name, dir, "main")
+	change(dir)
+	r.Git("-C", dir, "add", "-A")
+	r.Git("-C", dir, "commit", "-q", "-m", name)
+	r.Git("worktree", "remove", "--force", dir)
+}
+
+// The status of a repository is read with the content of its submodules ignored, so a submodule with a file nobody
+// committed looks as clean as one that has none; a branch that turns the submodule into a file, a link, a
+// directory of files or nothing makes git delete the folder with the file, with exit 0. The view refuses it, for
+// a clean tree as for one with changes, with git never asked, and every byte as it was.
+func TestASwitchThatReplacesASubmoduleWithFilesIsRefused(t *testing.T) {
+	skip.OnWindows(t, "a symbolic link needs a privilege there")
+	replacements := map[string]func(dir string){
+		"a file": func(dir string) {
+			mustRun(t, os.RemoveAll(filepath.Join(dir, "libs", "sub")))
+			mustRun(t, os.WriteFile(filepath.Join(dir, "libs", "sub"), []byte("a file now\n"), 0o644))
+		},
+		"a link": func(dir string) {
+			mustRun(t, os.RemoveAll(filepath.Join(dir, "libs", "sub")))
+			mustRun(t, os.Symlink("../README.md", filepath.Join(dir, "libs", "sub")))
+		},
+		"a directory of files": func(dir string) {
+			mustRun(t, os.RemoveAll(filepath.Join(dir, "libs", "sub")))
+			mustRun(t, os.WriteFile(filepath.Join(dir, "libs", "sub-placeholder"), nil, 0o644))
+			mustRun(t, os.Remove(filepath.Join(dir, "libs", "sub-placeholder")))
+			mustRun(t, os.MkdirAll(filepath.Join(dir, "libs", "sub"), 0o755))
+			mustRun(t, os.WriteFile(filepath.Join(dir, "libs", "sub", "tracked.txt"), []byte("t\n"), 0o644))
+		},
+	}
+	// what the submodule holds that nobody committed
+	holds := map[string]func(r *gitrepo.Repo){
+		"an untracked file": func(r *gitrepo.Repo) { r.Submodules["libs/sub"].WriteFile("scratch.txt", "mine\n") },
+		"a modified file":   func(r *gitrepo.Repo) { r.Submodules["libs/sub"].WriteFile("lib.txt", "edited inside\n") },
+	}
+	for rname, replace := range replacements {
+		for hname, hold := range holds {
+			for _, dirty := range []bool{false, true} {
+				name := rname + "/" + hname + map[bool]string{false: "/clean tree", true: "/tree with changes"}[dirty]
+				t.Run(name, func(t *testing.T) {
+					r := gitrepo.WithSubmodule(t)
+					worktreeBranch(t, r, "target", func(dir string) {
+						r.Git("-C", dir, "rm", "-q", "-f", "libs/sub")
+						replace(dir)
+					})
+					hold(r)
+					if dirty {
+						r.WriteFile("scratch.txt", "an unrelated change\n")
+					}
+					before := snapshot(t, r) + "\n" + snapshot(t, r.Submodules["libs/sub"])
+					runs := countSwitches(t)
+					m := openedWritable(t, r.Root)
+					s := pressEnterOn(t, m, "target")
+					footer := s.after
+					if s.f != nil {
+						_, res := s.finish(t)
+						if res.Outcome != OutcomeRefused {
+							t.Fatalf("outcome %v (%q)", res.Outcome, res.LogText())
+						}
+						footer = s.g.footer
+					}
+					want := "Switching to target would delete the files of a submodule: libs/sub — switch in a terminal"
+					if !strings.HasPrefix(footer, want) {
+						t.Fatalf("footer %q, want %q", footer, want)
+					}
+					if after := snapshot(t, r) + "\n" + snapshot(t, r.Submodules["libs/sub"]); after != before {
+						t.Errorf("the repository changed:\n%s\n---\n%s", before, after)
+					}
+					if runs.Load() != 0 || s.m.switchConfirm != nil {
+						t.Errorf("git was started (%d) or a question opened", runs.Load())
+					}
+				})
+			}
+		}
+	}
+}
+
+func mustRun(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A submodule that stays one, at another commit, is left alone by the switch and is no obstacle; one that was never
+// initialized has an empty folder and is none either.
+func TestASwitchThatLeavesASubmoduleItIsAtAnotherCommitGoes(t *testing.T) {
+	r := gitrepo.WithSubmodule(t)
+	worktreeBranch(t, r, "moved", func(dir string) {
+		r.Git("-C", dir, "update-index", "--cacheinfo", "160000,"+r.Head()+",libs/sub")
+	})
+	r.Submodules["libs/sub"].WriteFile("scratch.txt", "mine\n")
+	m := openedWritable(t, r.Root)
+	s := pressEnterOn(t, m, "moved")
+	if _, res := s.finish(t); res.Outcome != OutcomeDone {
+		t.Fatalf("outcome %v, footer %q (%q)", res.Outcome, s.g.footer, res.LogText())
+	}
+	if got := read(t, r.Submodules["libs/sub"], "scratch.txt"); got != "mine\n" {
+		t.Errorf("the submodule's file changed: %q", got)
+	}
+}
+
+func TestASwitchThatReplacesAnEmptySubmoduleFolderGoes(t *testing.T) {
+	r := gitrepo.WithSubmodule(t)
+	worktreeBranch(t, r, "gone", func(dir string) { r.Git("-C", dir, "rm", "-q", "-f", "libs/sub") })
+	mustRun(t, os.RemoveAll(r.Path("libs", "sub")))
+	mustRun(t, os.MkdirAll(r.Path("libs", "sub"), 0o755))
+	m := openedWritable(t, r.Root)
+	s := pressEnterOn(t, m, "gone")
+	if _, res := s.finish(t); res.Outcome != OutcomeDone {
+		t.Fatalf("outcome %v, footer %q (%q)", res.Outcome, s.g.footer, res.LogText())
+	}
+}
+
+// A branch that changes .gitattributes or .lfsconfig, in a repository the user's own configuration sets Git LFS
+// up for, is refused: what the smudge would do is not what the check read. Without the filter it switches.
+func TestASwitchThatChangesTheLFSSettingsIsRefusedWhereLFSIsSetUp(t *testing.T) {
+	for _, file := range []string{".gitattributes", ".lfsconfig", "sub/.gitattributes"} {
+		for _, declared := range []bool{true, false} {
+			t.Run(file+map[bool]string{true: "/filter declared", false: "/no filter"}[declared], func(t *testing.T) {
+				r := gitrepo.New(t)
+				branchWithFile(r, "lfs", file, "*.bin filter=lfs diff=lfs merge=lfs -text\n")
+				m := openedWritable(t, r.Root) // isolates HOME
+				if declared {
+					mustRun(t, os.WriteFile(filepath.Join(os.Getenv("HOME"), ".gitconfig"), []byte("[filter \"lfs\"]\n\tsmudge = git-lfs smudge -- %f\n\tclean = git-lfs clean -- %f\n"), 0o644))
+				}
+				before := snapshot(t, r)
+				runs := countSwitches(t)
+				s := pressEnterOn(t, m, "lfs")
+				if !declared {
+					if _, res := s.finish(t); res.Outcome != OutcomeDone {
+						t.Fatalf("outcome %v (%q)", res.Outcome, res.LogText())
+					}
+					return
+				}
+				_, res := s.finish(t)
+				want := "Switching to lfs changes .gitattributes or .lfsconfig and Git LFS is set up: switch in a terminal"
+				if res.Outcome != OutcomeRefused || s.g.footer != want || runs.Load() != 0 {
+					t.Fatalf("outcome %v, footer %q, %d switches", res.Outcome, s.g.footer, runs.Load())
+				}
+				if snapshot(t, r) != before {
+					t.Error("the repository changed")
+				}
+			})
+		}
+	}
+}
+
+// What is known from the display greys the key: the changed files are not all listed.
+func TestAStatusThatIsNotWholeGreysTheKeyWithItsReason(t *testing.T) {
+	r := gitrepo.New(t)
+	branchWithFile(r, "feat", "f.txt", "x\n")
+	r.WriteFile("scratch.txt", "mine\n")
+	m := openedTweaked(t, r.Root, func(rd *reader) {
+		real := rd.status
+		rd.status = func(ctx context.Context, repo string, req gitread.StatusRequest) (gitread.Status, error) {
+			st, err := real(ctx, repo, req)
+			st.Total += 6000
+			return st, err
+		}
+	})
+	m = onBranches(t, m, "feat")
+	want := "Too many files to check before switching to feat: switch in a terminal"
+	if got := reasonOf(m, "enter"); got != want {
+		t.Errorf("enter says %q", got)
+	}
+	for _, sc := range m.GetShortcuts() {
+		if sc.Key == "enter" && !sc.Disabled {
+			t.Error("enter is lit")
+		}
+	}
+}
+
+// The smudge program of a filter driver runs when a checkout writes a file the driver is routed to. The target
+// changes README.md, which the armed attribute routes through the driver of the repository: a plain `git switch`
+// starts it (the control, on a second identical repository), the switch of the view never does (the audit
+// refuses the driver before git is asked, and nothing else would start it).
+func TestASwitchRunsNoSmudgeProgramOfTheRepository(t *testing.T) {
+	build := func() (*gitrepo.Repo, *gitrepo.Trap) {
+		r := gitrepo.New(t)
+		tr := r.Arm(gitrepo.FilterSmudge) // commits the attribute: the target has it too
+		worktreeBranch(t, r, "feat", func(dir string) {
+			mustRun(t, os.WriteFile(filepath.Join(dir, "README.md"), []byte("# on the target\n"), 0o644))
+		})
+		tr.Reset() // the second work tree was checked out through the driver
+		return r, tr
+	}
+	raw, control := build()
+	if out := raw.Try("switch", "-q", "feat"); out.Err != nil {
+		t.Fatalf("control: %v\n%s", out.Err, out.Stderr)
+	}
+	control.SentinelExists(t)
+
+	r, tr := build()
+	outcome, footer := switchThroughTheView(t, r, "feat")
+	tr.NoSentinel(t)
+	if outcome != OutcomeRefused || !strings.Contains(footer, "filter") && !strings.Contains(footer, "setting") {
+		t.Errorf("outcome %v, footer %q: the audit was expected to refuse a driver of the repository", outcome, footer)
 	}
 }

@@ -85,7 +85,7 @@ func TestTheFilesOfTheOtherOperationsAreRecognized(t *testing.T) {
 		"rebase-merge": {func(t *testing.T, d string) { mkdir(t, d, "rebase-merge") }, OpRebase},
 		"a sequencer alone": {func(t *testing.T, d string) {
 			mkdir(t, d, "sequencer")
-		}, OpCherryPick},
+		}, OpSequence},
 		"MERGE_HEAD":       {func(t *testing.T, d string) { touch(t, d, "MERGE_HEAD") }, OpMerge},
 		"REVERT_HEAD":      {func(t *testing.T, d string) { touch(t, d, "REVERT_HEAD") }, OpRevert},
 		"CHERRY_PICK_HEAD": {func(t *testing.T, d string) { touch(t, d, "CHERRY_PICK_HEAD") }, OpCherryPick},
@@ -102,7 +102,7 @@ func TestTheFilesOfTheOtherOperationsAreRecognized(t *testing.T) {
 }
 
 func TestEveryOperationIsInTheClosedList(t *testing.T) {
-	for _, op := range []Operation{OpMerge, OpRebase, OpCherryPick, OpRevert, OpAm} {
+	for _, op := range []Operation{OpMerge, OpRebase, OpCherryPick, OpRevert, OpAm, OpSequence} {
 		if !slices.Contains(Operations(), op) {
 			t.Errorf("%q is not listed", op)
 		}

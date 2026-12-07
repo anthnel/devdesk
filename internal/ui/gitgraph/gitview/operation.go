@@ -319,6 +319,8 @@ type operation struct {
 	cancel context.CancelFunc
 	// label is what the derived line of the footer says while it runs (Write.Running).
 	label string
+	// uninterruptible says esc cannot stop it (Write.Uninterruptible): it asks nothing of the context.
+	uninterruptible bool
 	// stopping says the user asked it to stop: the context is ended and the footer says so, and the
 	// operation stays until its result comes, which is what frees the place
 	stopping bool
@@ -357,6 +359,9 @@ func (m *Model) cancelOperation() tea.Cmd {
 	if !m.op.running() {
 		return nil
 	}
+	if m.op.uninterruptible {
+		return m.footer.Info(noteUninterruptible)
+	}
 	var mark tea.Cmd
 	if !m.op.stopping {
 		m.op.stopping = true
@@ -368,6 +373,9 @@ func (m *Model) cancelOperation() tea.Cmd {
 	}
 	return tea.Batch(m.footer.Info(noteCancelling), mark)
 }
+
+// noteUninterruptible is what esc says while a write that cannot be stopped runs.
+const noteUninterruptible = "Switching can't be interrupted once started"
 
 // noteCancelling is what the footer says while a write that was asked to stop has not answered.
 const noteCancelling = "Cancelling..."
@@ -436,11 +444,6 @@ func (m *Model) postResult(msg GitOpResultMsg, stopping bool) tea.Cmd {
 		}
 		log.Printf("ERROR [ui/gitgraph] %s refused for a reason the registry does not hold", msg.Op)
 		return m.footer.Warn("Not done — check logs")
-	}
-	// a switch git began and did not finish says where HEAD is, even when a stop was asked: the switch is not
-	// interrupted once it has started, so the failure is not the cancellation
-	if r, ok := msg.Refusal.Checked(); ok && r.Code == gitgraph.CodeSwitchIncomplete {
-		return r.Post(&m.footer)
 	}
 	if stopping {
 		return m.footer.Info(DetailCancelled)

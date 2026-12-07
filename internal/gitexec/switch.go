@@ -17,7 +17,8 @@ package gitexec
 //     with. A name that starts with a dash is accepted: after the executor's `--end-of-options` it is
 //     literal, and it is a legal branch name.
 //
-// A switch that creates a branch (`--create`) is not judged here: it is the story that creates one.
+// A switch that creates a branch (`--create`, `-c`, `-C`, `--force-create`) is refused: no option for it is in the
+// list of the rule, and checkSwitch says so by name, so a story that adds one has to change this check too.
 
 // SwitchableBranch reports whether name is a branch name a switch of the view may be given: the rules
 // above, for a caller that wants to grey the action before it builds a Spec.
@@ -31,8 +32,10 @@ func checkSwitch(s Spec) error {
 	for _, o := range s.Opts {
 		given[optName(o)] = true
 	}
-	if given["--create"] {
-		return nil
+	for _, create := range []string{"--create", "-c", "-C", "--force-create"} {
+		if given[create] {
+			return invalid("a switch of the view creates no branch")
+		}
 	}
 	if len(s.Revs) != 1 || len(s.Paths) != 0 {
 		return invalid("a switch names one branch and no path")

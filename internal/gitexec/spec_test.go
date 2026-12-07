@@ -268,7 +268,6 @@ func TestTheOptionsTheViewNeedsPass(t *testing.T) {
 	ok(Read, "archive", "--format=zip", "--prefix=x/")
 	ok(Read, "remote", "-v")
 	ok(Read, "remote get-url")
-	ok(WriteLocal, "switch", "--create=x", "--no-guess")
 	ok(WriteLocal, "branch", "--delete")
 	ok(Network, "fetch", "--no-prune", "--no-prune-tags")
 	ok(Commit, "commit", "--message=m", "--cleanup=strip")
