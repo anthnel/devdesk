@@ -243,6 +243,57 @@ func TestAWriteWhoseViewWasDroppedStillEndsItsRunAtTheRouter(t *testing.T) {
 	}
 }
 
+// A write that cannot be stopped (a switch once git started) is not marked as asked to stop when its view is
+// dropped: the run keeps reading running, and its real result settles it as done.
+func TestDroppingTheViewDoesNotMarkAnUninterruptibleWrite(t *testing.T) {
+	b := newWriteBench(t)
+	started, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	w := branchWrite("topic", func(ctx context.Context, repo string) (gitexec.Result, error) {
+		once.Do(func() { close(started) })
+		<-release
+		return gitexec.Result{}, nil
+	})
+	w.Uninterruptible = true
+	var work tea.Cmd
+	for _, msg := range testutil.Msgs(b.start(t, w)) {
+		if start, ok := msg.(jobs.StartMsg); ok {
+			_, work = b.a.Update(start)
+		}
+	}
+	answer := make(chan tea.Msg, 1)
+	go func() {
+		for _, msg := range testutil.Msgs(work) {
+			if _, ok := msg.(gitview.GitOpResultMsg); ok {
+				answer <- msg
+			}
+		}
+	}()
+	select {
+	case <-started:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the write never started")
+	}
+	b.a.dropGitView()
+	if run := b.writes()[0]; run.Cancelled() || run.Finished() {
+		t.Errorf("the run of a write that cannot be stopped was marked: cancelled=%v finished=%v", run.Cancelled(), run.Finished())
+	}
+	close(release)
+	var result tea.Msg
+	select {
+	case result = <-answer:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the write did not end")
+	}
+	b.a.Update(result)
+	if runs := b.writes(); len(runs) != 1 || runs[0].State() != jobs.RunDone {
+		t.Errorf("runs = %+v, want one done", runs)
+	}
+	if len(b.held()) != 0 {
+		t.Error("the repository is still held")
+	}
+}
+
 // esc asks the registry to mark the run, and `:jobs` and MCP cannot stop a write that started.
 func TestMCPCannotStopAGitWriteThatHasStarted(t *testing.T) {
 	a := router(t, &bareView{})

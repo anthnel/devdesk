@@ -47,6 +47,23 @@ const (
 	CodeNoCommit              Code = "no-commit"
 	CodeBareRepository        Code = "bare-repository"
 	CodeBranchElsewhere       Code = "branch-elsewhere"
+	// The refusals and the failure of a switch (GG-26a): the branch is the current one or is gone, its name is
+	// one a switch cannot take literally, an operation is unfinished or the index holds conflicts, the clone
+	// is partial, a changed file is one the two branches differ on (or too many files to tell), and a
+	// switch that git began and did not finish.
+	CodeAlreadyOn           Code = "already-on"
+	CodeBranchNotFound      Code = "branch-not-found"
+	CodeBranchNameUnsafe    Code = "branch-name-unsafe"
+	CodeOperationInProgress Code = "operation-in-progress"
+	CodeConflictsUnresolved Code = "conflicts-unresolved"
+	CodeSwitchPartialClone  Code = "switch-partial-clone"
+	CodeSwitchOverwrite     Code = "switch-overwrite"
+	CodeSwitchUnchecked     Code = "switch-unchecked"
+	CodeSwitchIncomplete    Code = "switch-incomplete"
+	// CodeSwitchSubmodule is a switch that would delete the files of a submodule the work tree holds, and
+	// CodeSwitchLFSConfig one that changes the files Git LFS is set up by while it is.
+	CodeSwitchSubmodule Code = "switch-submodule"
+	CodeSwitchLFSConfig Code = "switch-lfs-config"
 	// The refusals of F (GG-22): a work tree with changes, a branch that has diverged from its upstream,
 	// and an upstream whose remote cannot be fetched.
 	CodeLocalChanges Code = "local-changes"
@@ -271,7 +288,31 @@ var registry = []Entry{
 	{Code: CodeBareRepository, Level: components.LevelWarning, Scope: ScopeRepository,
 		Format: "This is a bare repository"},
 	{Code: CodeBranchElsewhere, Level: components.LevelWarning, Scope: ScopeRepository,
-		Format: "Branch '%s' is checked out in another worktree", samples: []string{"feature/x"}},
+		Format: "%s is checked out at %s", samples: []string{"feature/x", "~/work/feature-x"}},
+	{Code: CodeAlreadyOn, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "Already on %s", samples: []string{"main"}},
+	{Code: CodeBranchNotFound, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "Branch not found"},
+	{Code: CodeBranchNameUnsafe, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "This branch name cannot be switched to from DevDesk — use a terminal"},
+	{Code: CodeOperationInProgress, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "%s is in progress: finish or abort it in a terminal", samples: []string{"A merge"},
+		closed: func(s []string) bool { return slices.Contains(operationPhrases, s[0]) }},
+	{Code: CodeConflictsUnresolved, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "Resolve the conflicts before switching: %s", samples: []string{"a.go, b/c.go and 3 more"}},
+	{Code: CodeSwitchPartialClone, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "Partial clone: switching may need files that are never downloaded from here — switch in a terminal"},
+	{Code: CodeSwitchOverwrite, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "Local changes would be overwritten by switching to %s: %s", samples: []string{"feature/x", "a.go, b/c.go and 3 more"}},
+	{Code: CodeSwitchUnchecked, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format:  "Too many files to check before switching to %s: switch in a terminal",
+		samples: []string{"feature/x"}},
+	{Code: CodeSwitchSubmodule, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "Switching to %s would delete the files of a submodule: %s — switch in a terminal", samples: []string{"feature/x", "libs/sub"}},
+	{Code: CodeSwitchLFSConfig, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "Switching to %s changes .gitattributes or .lfsconfig and Git LFS is set up: switch in a terminal", samples: []string{"feature/x"}},
+	{Code: CodeSwitchIncomplete, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "Switch did not complete: HEAD is on %s — check logs", samples: []string{"main"}},
 	{Code: CodeLocalChanges, Level: components.LevelWarning, Scope: ScopeRepository,
 		Format: "Working tree has local changes: %s", samples: []string{"a.go, b/c.go and 3 more"}},
 	{Code: CodeDiverged, Level: components.LevelWarning, Scope: ScopeRepository,
@@ -466,10 +507,6 @@ func AuditUnread() Refusal {
 	return AuditRefused(gitaudit.Finding{Reason: gitaudit.ReasonUnreadable})
 }
 
-// BranchElsewhere is the refusal of an action on a branch that another worktree has checked
-// out.
-func BranchElsewhere(branch string) Refusal { return build(CodeBranchElsewhere, subject(branch)) }
-
 // The files a refusal for local changes names, and how much of each: the sentence stays one line of
 // the footer, and the whole list is the Changes level.
 const (
@@ -483,6 +520,13 @@ const (
 // (the file name is what tells two paths apart), and the whole list is cut so that the count of the
 // rest is always there.
 func LocalChanges(paths []string, total int) Refusal {
+	return build(CodeLocalChanges, subject(fileList(paths, total)))
+}
+
+// fileList writes the files a refusal names: up to maxNamedFiles, each made drawable and cut from its front
+// (the file name is what tells two paths apart), then how many are left, and "3 files" or "a file" when no
+// name is known. The count of the rest is always there, whatever the names took.
+func fileList(paths []string, total int) string {
 	var named []string
 	for _, p := range paths {
 		if len(named) == maxNamedFiles {
@@ -490,20 +534,17 @@ func LocalChanges(paths []string, total int) Refusal {
 		}
 		named = append(named, endCells(components.Printable(p), maxFileNameCells))
 	}
-	var list string
-	switch {
-	case len(named) == 0:
-		list = strconv.Itoa(max(total, 1)) + " files"
+	if len(named) == 0 {
 		if total <= 1 {
-			list = "a file"
+			return "a file"
 		}
-	default:
-		list = strings.Join(named, ", ")
-		if rest := total - len(named); rest > 0 {
-			list += " and " + strconv.Itoa(rest) + " more"
-		}
+		return strconv.Itoa(total) + " files"
 	}
-	return build(CodeLocalChanges, subject(list))
+	list := strings.Join(named, ", ")
+	if rest := total - len(named); rest > 0 {
+		list += " and " + strconv.Itoa(rest) + " more"
+	}
+	return list
 }
 
 // endCells keeps the last n cells of s, with an ellipsis in front when it cut.

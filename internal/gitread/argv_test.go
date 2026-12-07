@@ -88,10 +88,33 @@ func TestEveryReadUsesAStableFormat(t *testing.T) {
 				t.Errorf("%s lacks -z: %v", s.Sub, s.Opts)
 			}
 		case "diff", "show":
+			if s.Sub == "diff" && slices.Contains(s.Opts, "--raw") {
+				// the paths two commits differ on (a switch): the raw form with the modes, NUL-separated, a rename listing its old
+				// path too, the two commits and no path
+				for _, want := range []string{"-z", "--no-renames"} {
+					if !slices.Contains(s.Opts, want) {
+						t.Errorf("the changed paths lack %s: %v", want, s.Opts)
+					}
+				}
+				if len(s.Revs) != 2 || !isHash(s.Revs[0]) || !isHash(s.Revs[1]) || len(s.Paths) != 0 {
+					t.Errorf("the changed paths: %v %v", s.Revs, s.Paths)
+				}
+				continue
+			}
 			if !slices.Contains(s.Opts, "--no-color") || !slices.Contains(s.Opts, "-p") {
 				t.Errorf("%s: %v", s.Sub, s.Opts)
 			}
 		case "symbolic-ref", "rev-parse", "config":
+		case "ls-tree":
+			// the paths of a tree, from nothing: recursive, NUL-separated, names only, from the top of the work tree
+			for _, want := range []string{"-r", "-z", "--name-only", "--full-tree"} {
+				if !slices.Contains(s.Opts, want) {
+					t.Errorf("ls-tree lacks %s: %v", want, s.Opts)
+				}
+			}
+			if len(s.Revs) != 1 || !isHash(s.Revs[0]) || len(s.Paths) != 0 {
+				t.Errorf("ls-tree: %v %v", s.Revs, s.Paths)
+			}
 		case "ls-files":
 			// the tracked paths, NUL-separated and in full, for the attributes of LFSInUse
 			for _, want := range []string{"-z", "--cached", "--full-name", "--deduplicate"} {
@@ -113,7 +136,7 @@ func TestEveryReadUsesAStableFormat(t *testing.T) {
 			t.Errorf("a command nobody listed: %s", s.Sub)
 		}
 	}
-	for _, sub := range []string{"log", "status", "for-each-ref", "stash list", "worktree list", "diff", "show", "symbolic-ref", "rev-parse", "config", "ls-files", "check-attr"} {
+	for _, sub := range []string{"log", "status", "for-each-ref", "stash list", "worktree list", "diff", "show", "symbolic-ref", "rev-parse", "config", "ls-files", "check-attr", "ls-tree"} {
 		if !seen[sub] {
 			t.Errorf("no %s was started", sub)
 		}

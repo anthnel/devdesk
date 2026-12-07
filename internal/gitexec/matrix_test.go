@@ -149,7 +149,11 @@ func rows() []row {
 	showSignature := func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) { r.SetConfig("log.showSignature", "true") }
 	switchNew := func(p Profile) func(*testing.T, *gitrepo.Repo, *gitrepo.Trap) Spec {
 		return func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
-			return at(r, p, "switch", "--create=trap-new")
+			// the branch that is checked out: a checkout still runs post-checkout for it, and a branch to create
+			// is no switch of the view (GG-26a)
+			s := at(r, p, "switch")
+			s.Opts, s.Revs = []string{"--no-guess", "--no-overwrite-ignore"}, []string{"main"}
+			return s
 		}
 	}
 

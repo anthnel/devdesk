@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/anthnel/devdesk/internal/gitexec"
+	"github.com/anthnel/devdesk/internal/gitlock"
 	"github.com/anthnel/devdesk/internal/gitversion"
 )
 
@@ -23,6 +24,11 @@ type RepoState struct {
 	// Hooks says which of the hooks a push would start the repository holds (GG-24b). DevDesk starts none
 	// of them; the view says so in the confirmation of a push. Never set for a bare repository.
 	Hooks PushHooks
+	// Operation is the merge, rebase, cherry-pick, revert or am session the work tree is in the middle of
+	// (GG-26a), from the files git leaves in the git directory of the work tree: found with the facts the check
+	// of the repository already gave, so no process is added. Never set for a bare repository. A directory that
+	// could not be searched leaves it empty: the check before a switch looks again and refuses on its own.
+	Operation gitlock.Operation
 }
 
 // ReadState reads the kind of the repository: ONE `rev-parse` that also checks the repository (the
@@ -61,6 +67,7 @@ func doState(ctx context.Context, repo string) (RepoState, error) {
 	s.Partial = conf.partial
 	if !s.Bare {
 		s.Hooks = probePushHooks(repo, got.CommonDir, conf.hooksPath, conf.hooks)
+		s.Operation, _ = gitlock.Detect(got.GitDir)
 	}
 	return s, nil
 }

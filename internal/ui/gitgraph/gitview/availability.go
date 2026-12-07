@@ -15,7 +15,7 @@ import (
 // it and the handler refuses with it (Rule 130). The keys are the same at every level; what
 // changes is the action each means and the reason it is greyed.
 //
-// The diff of `enter`, `F` and `Z` are delivered so far; the other actions end in reasonNotYet. A story
+// The diff of `enter`, the switch of `enter` on a branch, `F` and `Z` are delivered so far; the other actions end in reasonNotYet. A story
 // that delivers one makes its function return the zero Availability where the action applies and keeps
 // every reason before it: the state of the repository, the cell of the table, the platform.
 type actionSet struct {
@@ -168,18 +168,6 @@ func (m Model) diffAvailability() shortcut.Availability {
 		return reasonUntrackedNoDiff.Availability()
 	}
 	return shortcut.Availability{}
-}
-
-func (m Model) switchAvailability(s selection) shortcut.Availability {
-	switch {
-	case s.target == keymap.GitRemoteBranch:
-		return reasonNotYet.Availability()
-	case m.bare():
-		return gitgraph.ReasonBareRepository.Availability()
-	case s.ref.Worktree != "" && !s.ref.Current:
-		return gitgraph.BranchElsewhere(s.ref.Name).Availability()
-	}
-	return m.writeEnd()
 }
 
 // newAvailability is N: a branch at Graph and Branches, a commit at Changes, a stash at Stash.

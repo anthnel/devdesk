@@ -319,6 +319,8 @@ type operation struct {
 	cancel context.CancelFunc
 	// label is what the derived line of the footer says while it runs (Write.Running).
 	label string
+	// uninterruptible says esc cannot stop it (Write.Uninterruptible): it asks nothing of the context.
+	uninterruptible bool
 	// stopping says the user asked it to stop: the context is ended and the footer says so, and the
 	// operation stays until its result comes, which is what frees the place
 	stopping bool
@@ -328,6 +330,10 @@ func (o operation) running() bool { return o.gen != 0 }
 
 // Running reports whether a write of the view is under way, one that is stopping included.
 func (m Model) Running() bool { return m.op.running() }
+
+// Uninterruptible reports whether the write that runs cannot be stopped by the user once its command started
+// (Write.Uninterruptible): the router, which drops the view, does not mark its run as asked to stop either.
+func (m Model) Uninterruptible() bool { return m.op.running() && m.op.uninterruptible }
 
 // Output is what the last write printed, drawable, for a story that shows it.
 func (m Model) Output() string { return m.opOutput }
@@ -357,6 +363,9 @@ func (m *Model) cancelOperation() tea.Cmd {
 	if !m.op.running() {
 		return nil
 	}
+	if m.op.uninterruptible {
+		return m.footer.Info(noteUninterruptible)
+	}
 	var mark tea.Cmd
 	if !m.op.stopping {
 		m.op.stopping = true
@@ -368,6 +377,9 @@ func (m *Model) cancelOperation() tea.Cmd {
 	}
 	return tea.Batch(m.footer.Info(noteCancelling), mark)
 }
+
+// noteUninterruptible is what esc says while a write that cannot be stopped runs.
+const noteUninterruptible = "Switching can't be interrupted once started"
 
 // noteCancelling is what the footer says while a write that was asked to stop has not answered.
 const noteCancelling = "Cancelling..."
@@ -499,6 +511,7 @@ func (m *Model) startReread(reads Reads) tea.Cmd {
 	}
 	m.cancelReads()
 	m.dropLFSRead()
+	m.dropSwitchRead()
 	m.gen = nextGen()
 	m.ctx, m.cancel = context.WithCancel(context.Background())
 	m.pending = 0

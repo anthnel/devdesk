@@ -58,6 +58,11 @@ func (s Spec) validate() error {
 			return invalid("Paths[%d] is empty or holds a NUL", i)
 		}
 	}
+	if s.Profile == WriteLocal && sub == "switch" {
+		if err := checkSwitch(s); err != nil {
+			return err
+		}
+	}
 	if s.Timeout < 0 || s.MaxOut < 0 {
 		return invalid("Timeout and MaxOut cannot be negative")
 	}

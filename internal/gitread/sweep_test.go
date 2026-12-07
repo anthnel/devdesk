@@ -66,6 +66,18 @@ func readEverything(t *testing.T, r *gitrepo.Repo) {
 			t.Fatalf("ReadPushTarget %s: %v", remote, err)
 		}
 	}
+	// the paths a switch would write: between two commits, and from nothing (an unborn branch)
+	last := page.Commits[len(page.Commits)-1].Hash
+	for _, pair := range [][2]string{{head.Commit, last}, {"", head.Commit}} {
+		if _, err := ReadPathsChangedBetween(ctx, r.Root, pair[0], pair[1]); err != nil {
+			t.Fatalf("ReadPathsChangedBetween %v: %v", pair, err)
+		}
+	}
+	if head.Branch != "" {
+		if _, _, err := ReadBranchTip(ctx, r.Root, head.Branch); err != nil {
+			t.Fatalf("ReadBranchTip: %v", err)
+		}
+	}
 	for _, c := range []string{head.Commit, page.Commits[len(page.Commits)-1].Hash} {
 		if _, err := ReadCommitFiles(ctx, r.Root, CommitFilesRequest{Commit: c}); err != nil {
 			t.Fatalf("ReadCommitFiles %s: %v", c, err)

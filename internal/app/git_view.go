@@ -59,11 +59,14 @@ func (a *App) handleGitGraphLeave(_ gitview.LeaveMsg) (tea.Model, tea.Cmd) {
 // (GG-11). The mark is found by the target, the run being admitted or not: an esc pressed before the
 // router admitted the write marks nothing, which is only cosmetic (the context of the write ended, so
 // the result is a cancellation). The result may say the write was made before the cancellation
-// reached it: the run then reads cancelled although the repository holds the change.
+// reached it: the run then reads cancelled although the repository holds the change. A write that cannot be
+// stopped (Write.Uninterruptible) is left alone: its result alone settles the run.
 func (a *App) dropGitView() {
 	if held, ok := a.views[command.ViewGit].(gitview.Model); ok {
 		held.CancelAll()
-		if held.Running() {
+		// a write that cannot be stopped (a switch, once git started) is not marked either: `:jobs` would read it
+		// stopping and then cancelled for a checkout that was made, and its real result settles the run
+		if held.Running() && !held.Uninterruptible() {
 			if id, found := a.jobs.FindItem(jobs.KindGitWrite, held.Repo()); found {
 				a.jobs.Cancel(id)
 			}

@@ -28,6 +28,9 @@ func (m Model) status() components.Status {
 	if m.lfsRead != nil {
 		return components.Status{Text: noteCheckingLFS, Activity: true}
 	}
+	if m.switchPre != nil {
+		return components.Status{Text: noteCheckingSwitch(m.switchPre.target.branch), Activity: true}
+	}
 	if m.levelLoading() {
 		if m.level == keymap.GitChanges && m.statusSlow {
 			return components.Status{Text: noteStatusSlow, Activity: true}

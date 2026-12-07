@@ -15,9 +15,9 @@ import (
 func (m Model) GetHelpContent() help.Content {
 	return help.Content{
 		Title: "Git",
-		Description: "The history, the changes, the branches and the stash of one repository, read-only apart from F and Z: " +
+		Description: "The history, the changes, the branches and the stash of one repository, read-only apart from F, Z and the switch of a branch: " +
 			"the view reads the repository when it is opened and when you ask, never on a timer, and starts no program the repository names. " +
-			"Enter on a commit lists the files it changed, and enter on a file or on a changed file shows its diff in the viewer; F fetches the remote of the upstream and fast-forwards the branch; Z pushes the branch to its upstream and nothing else; the keys of the other actions are in the header, greyed, until the actions are delivered.",
+			"Enter on a commit lists the files it changed, and enter on a file or on a changed file shows its diff in the viewer; F fetches the remote of the upstream and fast-forwards the branch; Z pushes the branch to its upstream and nothing else; enter on a local branch of the Branches level switches to it; the keys of the other actions are in the header, greyed, until the actions are delivered.",
 		KeyBindings: gitgraph.HelpBindings(m.level),
 		Sections: []help.Section{
 			{
@@ -93,6 +93,16 @@ func (m Model) GetHelpContent() help.Content {
 					"It is also refused, with nothing sent, when the remote is a folder on this machine (the repository it names would run its own hooks here: push it in a terminal), a mirror, not configured or not an http, https, ssh or git address. " +
 					"A failure of the network, of the authentication or of the time limit is named, and says whether anything was sent; esc stops the push and says it may have reached the remote, which F checks. " +
 					"The remote branches the counts come from are as old as the last fetch: the server decides whether the push is a fast-forward.",
+			},
+			{
+				Title: "Switching branches",
+				Body: "Enter on a local branch of the Branches level switches to it, never forced: DevDesk starts one command, 'git switch' with the name taken literally, so a branch called README or src is a branch and never a file, " +
+					"and no option that discards, merges or stashes your changes exists. A remote-only branch is not guessed into a local one. On a clean working tree the switch starts at once and the footer says 'Switched to <branch>'. " +
+					"With changes in the working tree DevDesk first reads which files the two branches differ on: if a changed file (staged, not staged or untracked) is one of them the switch is refused, with nothing changed, and the footer names a few files; " +
+					"otherwise a confirmation says that your changes go with you, and git moves only HEAD. A detached HEAD asks too, since the commits that are on no branch are left behind. An ignored file that the other branch tracks is never replaced: git refuses. " +
+					"Enter is greyed on the current branch, on a branch checked out in another work tree (the footer says where), on a name DevDesk cannot give git literally (HEAD, -), during a merge, rebase, cherry-pick, revert or am, while the index holds conflicts, in a partial clone (files may be missing) and where Git writes are not available. " +
+					"A repository with more changed files than the Changes level lists is refused too: the files cannot all be compared. A submodule the other branch replaces is refused when its folder holds files, because a status does not see what is inside a submodule and a switch deletes it; and a branch that changes .gitattributes or .lfsconfig is refused where Git LFS is set up. The switch cannot be stopped once git has started it (the five-minute limit still applies): esc then says 'Switching can't be interrupted once started'; " +
+					"a switch that fails half way says where HEAD is and what git said is in the log. A repository that routes files to Git LFS is checked the same way as for F, and a hook of the repository (post-checkout) does not run.",
 			},
 			{
 				Title: "Status",
