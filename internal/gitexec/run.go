@@ -133,6 +133,9 @@ func run(ctx context.Context, s Spec, launched *launches) (Result, error) {
 		}
 	}
 	env := environment(base, s.Profile, cfg, ssh)
+	if s.Profile == Network && sub == "push" {
+		env = withoutFileProtocol(env)
+	}
 
 	stdout, stderr, code, err := execute(ctx, s.Repo, env, s.Stdin, maxOut, buildArgv(s)...)
 	res := Result{Stdout: stdout, Stderr: maskStderr(stderr, append(slices.Clone(s.Revs), configURLs(entries, s.Revs)...)), ExitCode: code, TokenWithheld: withheld,

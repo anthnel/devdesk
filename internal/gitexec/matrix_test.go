@@ -305,7 +305,7 @@ func rows() []row {
 		{name: "network/hook.<name>.command/push", vector: gitrepo.HookConfig, profile: Network,
 			setup: func(t *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) {
 				// a named remote: the push updates its tracking reference in this repository, which is the event
-				r.Git("remote", "add", "trapout", gitrepo.Bare(t).Root)
+				r.Git("remote", "add", "trapout", gitrepo.HTTPRemote(t, gitrepo.Bare(t)))
 			},
 			spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
 				s := at(r, Network, "push")
@@ -370,8 +370,16 @@ func rows() []row {
 				s.Revs = []string{"trap-receive", "refs/heads/main:refs/heads/trap-out"}
 				return s
 			}},
-		{name: "network/receivepack/push", vector: gitrepo.ReceivePack, profile: Network, spec: pushTo("trap-receive")},
-		{name: "network/pre-push/push", vector: gitrepo.HookPrePush, profile: Network, spec: pushTo("trap-push")},
+		// A push is never given the `file` transport (pushProtocols): git refuses a path before it starts anything,
+		// so the receive-pack program of the repository cannot be reached and the command fails. The row keeps its
+		// meaning (the program is never started, and the raw control shows git would) and is the proof that it fails
+		// closed: TestAPushToALocalPathOrFileURLStartsNothing shows the same for the hooks of the receiving side.
+		{name: "network/receivepack/push", vector: gitrepo.ReceivePack, profile: Network, mayFail: true, spec: pushTo("trap-receive")},
+		// over HTTP, where the push goes through: the hook of the repository that pushes is not run
+		{name: "network/pre-push/push", vector: gitrepo.HookPrePush, profile: Network, spec: pushTo("trap-push"),
+			setup: func(t *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) {
+				r.SetConfig("remote.trap-push.url", gitrepo.HTTPRemote(t, gitrepo.Bare(t)))
+			}},
 		{name: "network/core.alternateRefsCommand/fetch", vector: gitrepo.AlternateRefsCommand, profile: Network,
 			spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
 				s := at(r, Network, "fetch")

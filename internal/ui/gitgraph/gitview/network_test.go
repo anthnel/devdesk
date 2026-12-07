@@ -157,8 +157,9 @@ func TestANetworkFailureIsNamed(t *testing.T) {
 		{"a remote that is gone", func(t *testing.T) (*gitrepo.Repo, string, func(*testing.T, *Model)) {
 			return repoWithRemote(t, gone(t)), "Cannot reach origin: repository not found", nil
 		}, func() Write { return fetchWrite(0) }},
+		// a push is never given the file transport, so the remote that is gone is a server that does not have it
 		{"a push to a remote that is gone", func(t *testing.T) (*gitrepo.Repo, string, func(*testing.T, *Model)) {
-			return repoWithRemote(t, gone(t)), "Nothing was pushed — Cannot reach origin: repository not found", nil
+			return repoWithRemote(t, answering(t, http.StatusNotFound, "")), "Nothing was pushed — Cannot reach origin: repository not found", nil
 		}, func() Write { return pushWrite(0) }},
 		{"nothing listens", func(t *testing.T) (*gitrepo.Repo, string, func(*testing.T, *Model)) {
 			noProxy(t)

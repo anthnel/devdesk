@@ -44,6 +44,39 @@ func problems(name string, src []byte) []string {
 			add(imp.Pos(), "imports "+path)
 		}
 	}
+	// the `--all` of the Opts of a Spec whose Sub is `remote get-url`, and no other
+	allowedAll := map[token.Pos]bool{}
+	ast.Inspect(f, func(n ast.Node) bool {
+		lit, ok := n.(*ast.CompositeLit)
+		if !ok {
+			return true
+		}
+		var isGetURL bool
+		var opts ast.Expr
+		for _, e := range lit.Elts {
+			kv, ok := e.(*ast.KeyValueExpr)
+			if !ok {
+				continue
+			}
+			key, _ := kv.Key.(*ast.Ident)
+			val, _ := kv.Value.(*ast.BasicLit)
+			switch {
+			case key != nil && key.Name == "Sub" && val != nil && val.Value == `"remote get-url"`:
+				isGetURL = true
+			case key != nil && key.Name == "Opts":
+				opts = kv.Value
+			}
+		}
+		if isGetURL && opts != nil {
+			ast.Inspect(opts, func(c ast.Node) bool {
+				if b, ok := c.(*ast.BasicLit); ok && b.Value == `"--all"` {
+					allowedAll[b.Pos()] = true
+				}
+				return true
+			})
+		}
+		return true
+	})
 	ast.Inspect(f, func(n ast.Node) bool {
 		switch x := n.(type) {
 		case *ast.SelectorExpr:
@@ -55,8 +88,8 @@ func problems(name string, src []byte) []string {
 				v, _ := strconv.Unquote(x.Value)
 				for _, bad := range []string{"--all", "--ignore-submodules", "--ext-diff", "--textconv", "--color", "--paginate", "--output", "--recurse-submodules", "--show-signature"} {
 					// `--all` is the option that reads every reference, and no read of the package spells it, but for
-					// push.go's `remote get-url --push --all`, where it means every address of a remote
-					if bad == "--all" && filepath.Base(name) == "push.go" {
+					// the Opts of a `remote get-url`, where it means every address of a remote
+					if bad == "--all" && allowedAll[x.Pos()] {
 						continue
 					}
 					if strings.HasPrefix(v, bad) {
@@ -98,15 +131,16 @@ func TestThePackageStartsGitOnlyThroughTheReadProfile(t *testing.T) {
 // the detector sees what it is meant to see
 func TestTheGuardSeesWhatItForbids(t *testing.T) {
 	bad := map[string]string{
-		"os/exec":        `package x; import "os/exec"; var _ = exec.Command`,
-		"a view":         `package x; import _ "github.com/anthnel/devdesk/internal/ui/components"`,
-		"a write":        `package x; import "github.com/anthnel/devdesk/internal/gitexec"; var _ = gitexec.WriteLocal`,
-		"the network":    `package x; import "github.com/anthnel/devdesk/internal/gitexec"; var _ = gitexec.Network`,
-		"a commit":       `package x; import "github.com/anthnel/devdesk/internal/gitexec"; var _ = gitexec.Commit`,
-		"all references": `package x; var _ = []string{"--all"}`,
-		"an ext diff":    `package x; var _ = "--ext-diff"`,
-		"a recursion":    `package x; var _ = "--recurse-submodules=yes"`,
-		"a color":        `package x; var _ = "--color=always"`,
+		"--all of another read": `package x; import "github.com/anthnel/devdesk/internal/gitexec"; var _ = gitexec.Spec{Sub: "for-each-ref", Opts: []string{"--all"}}`,
+		"os/exec":               `package x; import "os/exec"; var _ = exec.Command`,
+		"a view":                `package x; import _ "github.com/anthnel/devdesk/internal/ui/components"`,
+		"a write":               `package x; import "github.com/anthnel/devdesk/internal/gitexec"; var _ = gitexec.WriteLocal`,
+		"the network":           `package x; import "github.com/anthnel/devdesk/internal/gitexec"; var _ = gitexec.Network`,
+		"a commit":              `package x; import "github.com/anthnel/devdesk/internal/gitexec"; var _ = gitexec.Commit`,
+		"all references":        `package x; var _ = []string{"--all"}`,
+		"an ext diff":           `package x; var _ = "--ext-diff"`,
+		"a recursion":           `package x; var _ = "--recurse-submodules=yes"`,
+		"a color":               `package x; var _ = "--color=always"`,
 	}
 	for name, src := range bad {
 		if len(problems("x.go", []byte(src))) == 0 {

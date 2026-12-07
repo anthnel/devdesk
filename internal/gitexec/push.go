@@ -84,12 +84,27 @@ func checkPush(s Spec, entries []configEntry) error {
 	if remoteMirrors(entries, remote) {
 		return invalid("the remote of a push is a mirror")
 	}
+	if emptyAddress(entries, remote) {
+		// since git 2.46 an empty `url` or `pushurl` empties the list read so far: `url=A`, `url=B`, `pushurl=`
+		// would count as one address while git pushes to A and B
+		return invalid("the remote of a push has an empty address")
+	}
 	if n := pushAddresses(entries, remote); n != 1 {
 		// git pushes to EVERY url of a remote (every `pushurl`, or every `url` when it has no `pushurl`), and
 		// a caller that judged the first one has judged nothing of the others
 		return invalid("the remote of a push has %d addresses, a push goes to exactly one", n)
 	}
 	return nil
+}
+
+// emptyAddress says the remote has a `url` or a `pushurl` with no value, in any file.
+func emptyAddress(entries []configEntry, name string) bool {
+	for _, e := range entries {
+		if (e.key == "remote."+name+".url" || e.key == "remote."+name+".pushurl") && strings.TrimSpace(e.value) == "" {
+			return true
+		}
+	}
+	return false
 }
 
 // pushAddresses is how many addresses a push of the remote goes to: its `pushurl` values when it has any,

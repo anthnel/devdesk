@@ -142,6 +142,7 @@ func pushWorld(t *testing.T) (r, remote *gitrepo.Repo) {
 	useGlobalConfig(t, committer)
 	r = gitrepo.WithRemotes(t)
 	remote = r.Remotes["origin"]
+	r.SetConfig("remote.origin.url", gitrepo.HTTPRemote(t, remote))
 	r.SetConfig("remote.origin.push", "+refs/heads/*:refs/heads/*")
 	r.SetConfig("push.default", "matching")
 	r.SetConfig("push.followTags", "true")
@@ -187,6 +188,7 @@ func TestABranchNamedWithADashIsPushedLiterally(t *testing.T) {
 	useGlobalConfig(t, committer)
 	r := gitrepo.WithRemotes(t)
 	remote := r.Remotes["origin"]
+	r.SetConfig("remote.origin.url", gitrepo.HTTPRemote(t, remote))
 	r.Git("update-ref", "refs/heads/-x", "HEAD")
 	mustRun(t, Spec{Repo: r.Root, Profile: Network, Sub: "push", Opts: []string{"--porcelain"},
 		Revs: []string{"origin", "refs/heads/-x:refs/heads/-x"}})
@@ -221,6 +223,7 @@ func TestAPushOptionOfTheConfigurationIsNotSent(t *testing.T) {
 		useGlobalConfig(t, committer)
 		r = gitrepo.WithRemotes(t)
 		remote = r.Remotes["origin"]
+		r.SetConfig("remote.origin.url", gitrepo.HTTPRemote(t, remote))
 		out = filepath.Join(t.TempDir(), "options")
 		remote.SetConfig("receive.advertisePushOptions", "true")
 		remote.WriteHook("pre-receive", "#!/bin/sh\nprintf '%s:%s' \"$GIT_PUSH_OPTION_COUNT\" \"$GIT_PUSH_OPTION_0\" > "+out+"\n")
@@ -289,5 +292,88 @@ func TestAPushToARemoteWithSeveralAddressesStartsNothing(t *testing.T) {
 	hook.NoSentinel(t)
 	if !slices.Equal(beforeFirst, refsOf(first)) || !slices.Equal(beforePayload, refsOf(payload)) {
 		t.Error("a remote changed")
+	}
+}
+
+// A push is never given the `file` transport: for a path or a `file://` address git starts receive-pack on THIS
+// machine, and the repository the address names runs its own hooks here, which no setting of the pushing command
+// reaches (the raw push is the control). With `file` out of GIT_ALLOW_PROTOCOL the push fails before git starts
+// anything, wherever the address came from: a writer of .git/config that changes the address after the view
+// judged it cannot make a push run a program.
+func TestAPushToALocalPathOrFileURLStartsNothing(t *testing.T) {
+	skip.OnWindows(t, "the hook is a POSIX shell script")
+	for name, address := range map[string]func(remote *gitrepo.Repo) string{
+		"a path":     func(r *gitrepo.Repo) string { return r.Root },
+		"a file URL": func(r *gitrepo.Repo) string { return "file://" + r.Root },
+	} {
+		t.Run(name, func(t *testing.T) {
+			build := func(t *testing.T) (work, remote *gitrepo.Repo, hook *gitrepo.Sentinel) {
+				t.Helper()
+				useGlobalConfig(t, committer)
+				work = gitrepo.WithRemotes(t)
+				remote = work.Remotes["origin"]
+				hook = gitrepo.NewSentinel(t)
+				remote.WriteHook("pre-receive", hook.ScriptText())
+				work.SetConfig("remote.origin.url", address(remote))
+				work.CommitFile("more.txt", "x", "one commit past the remote's")
+				return work, remote, hook
+			}
+			raw, _, control := build(t)
+			raw.Git("push", "origin", "refs/heads/main:refs/heads/main")
+			control.SentinelExists(t)
+
+			work, remote, hook := build(t)
+			before := refsOf(remote)
+			_, err := Run(t.Context(), Spec{Repo: work.Root, Profile: Network, Sub: "push", Opts: []string{"--porcelain"},
+				Revs: []string{"origin", "refs/heads/main:refs/heads/main"}})
+			var exit *ExitError
+			if !errors.As(err, &exit) {
+				t.Fatalf("err = %v, want the failure of git", err)
+			}
+			hook.NoSentinel(t)
+			if !slices.Equal(before, refsOf(remote)) {
+				t.Error("the remote changed")
+			}
+		})
+	}
+}
+
+// Since git 2.46 an empty `url` or `pushurl` empties the list read so far, so a count of the values would say one
+// address where git pushes to two: any empty value is refused, and nothing is started (the raw push is the control
+// on a git that has the behavior, the sentinels of both addresses run).
+func TestAPushToARemoteWithAnEmptyAddressStartsNothing(t *testing.T) {
+	skip.OnWindows(t, "the hook is a POSIX shell script")
+	for name, key := range map[string]string{"pushurl": "pushurl", "url": "url"} {
+		t.Run(name, func(t *testing.T) {
+			useGlobalConfig(t, committer)
+			work := gitrepo.WithRemotes(t)
+			a, b := work.Remotes["origin"], work.Remotes["second"]
+			hookA, hookB := gitrepo.NewSentinel(t), gitrepo.NewSentinel(t)
+			a.WriteHook("pre-receive", hookA.ScriptText())
+			b.WriteHook("pre-receive", hookB.ScriptText())
+			work.UnsetConfig("remote.origin.url")
+			work.AddConfig("remote.origin.url", a.Root)
+			work.AddConfig("remote.origin.url", b.Root)
+			work.AddConfig("remote.origin."+key, "")
+			work.CommitFile("more.txt", "x", "one commit past the remote's")
+
+			if key == "pushurl" {
+				// the control: the raw push of this configuration goes to both addresses (a git before 2.46 reads the
+				// empty value as an address and fails, which says nothing about this test: it is then skipped)
+				work.Try("push", "origin", "refs/heads/main:refs/heads/main")
+				if len(hookA.Calls()) == 0 || len(hookB.Calls()) == 0 {
+					t.Skip("this git does not read an empty pushurl as a reset: the raw push did not go to both addresses")
+				}
+				hookA.Reset()
+				hookB.Reset()
+			}
+			_, err := Run(t.Context(), Spec{Repo: work.Root, Profile: Network, Sub: "push", Opts: []string{"--porcelain"},
+				Revs: []string{"origin", "refs/heads/main:refs/heads/main"}})
+			if !errors.Is(err, ErrInvalidSpec) {
+				t.Fatalf("err = %v, want ErrInvalidSpec", err)
+			}
+			hookA.NoSentinel(t)
+			hookB.NoSentinel(t)
+		})
 	}
 }
