@@ -301,7 +301,7 @@ var gitBindings = []GitBinding{
 		Family: "sync",
 		Meaning: "Fetch the remote of the upstream, then fast-forward the current branch: " +
 			"the same key and the same action as F in ws, and no separate pull key",
-		When:  "Greyed with no upstream (as ws skips a branch with no upstream), on a detached HEAD and on a bare repository; refused with local changes, on a diverged branch and when the network or the authentication fails",
+		When:  "Greyed with no upstream or a gone one (as ws skips a branch with no upstream), on a detached HEAD, on a bare repository, when the upstream is a local branch, is not tracked under its remote's own name or has a remote name that is not valid or not read, outside Linux and WSL2, with local changes and on a diverged branch (the footer says which files or branches when the key is pressed); refused while another operation runs and when the network or the authentication fails",
 		Story: "GG-22",
 	},
 	{

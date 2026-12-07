@@ -61,8 +61,13 @@ var optionalNames = set("--abbrev", "--porcelain", "--short", "--decorate", "--f
 	"--batch-check", "--abbrev-ref", "--pretty", "--stat", "--track", "--branches", "--remotes", "--tags",
 	"--no-walk", "--ignored", "--hash")
 
+// emptyValue stands, in the spelling of an option, for the one value that is the empty string:
+// `--name=<empty>` is accepted as `--name=` and as nothing else.
+const emptyValue = "<empty>"
+
 // o builds the option table of a rule. A bare "--name" is classified by valuedNames and
-// optionalNames; "--name=" is a value of any kind, "--name=a|b" one of a list. The numeric
+// optionalNames; "--name=" is a value of any kind, "--name=a|b" one of a list, "--name=<empty>"
+// the empty value only. The numeric
 // forms of a count are spelled "-<n>", "-n<n>" and "-U<n>". An option that a git newer than the
 // minimum added ends in the release that did, "-z@2.36": the executor refuses it on an older
 // git, and a git that does not know an option the lists do not date fails
@@ -80,6 +85,8 @@ func o(items ...string) map[string]optSpec {
 		switch {
 		case hasEq && vals == "":
 			spec = optSpec{kind: optValued}
+		case hasEq && vals == emptyValue:
+			spec = optSpec{kind: optValued, values: []string{""}}
 		case hasEq:
 			spec = optSpec{kind: optValued, values: strings.Split(vals, "|")}
 		case valuedNames[name]:
@@ -195,8 +202,12 @@ var rules = map[Profile]map[string]subRule{
 		"symbolic-ref": rule(o("--short", "--quiet", "-q")).revs(1, 2),
 	},
 	Network: {
-		"fetch": rule(o("--prune", "--no-prune", "--prune-tags", "--no-prune-tags", "--tags", "--no-tags",
-			"--quiet", "-q", "--dry-run", "--depth=")).revs(1, -1),
+		// no `--prune`, `--prune-tags`, `--tags` or `--no-tags`: a fetch of DevDesk deletes no reference
+		// and forces no tag (GG-22), and passes the two `--no-prune` forms so that the user's `fetch.prune`
+		// cannot do it either. `--refmap=` with its value empty (and only that) switches off the refspecs
+		// the repository's configuration adds to a fetch that names its own: without it git still applies
+		// `remote.<name>.fetch`, a forced refspec of which can overwrite a local branch or a tag.
+		"fetch": rule(o("--no-prune", "--no-prune-tags", "--refmap=<empty>", "--quiet", "-q", "--dry-run", "--depth=")).revs(1, -1),
 		"push": rule(o("--porcelain", "--set-upstream", "-u", "--quiet", "-q", "--dry-run", "-n",
 			"--no-follow-tags", "--atomic")).revs(2, -1),
 		"ls-remote": rule(o("--heads", "--tags", "--refs", "--quiet", "-q", "--symref", "--sort")),

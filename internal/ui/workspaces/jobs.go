@@ -270,9 +270,6 @@ func (m Model) syncSummary(run jobs.Run) string {
 	if failed > 0 {
 		parts = append(parts, strconv.Itoa(failed)+" failed ("+firstFailed+") — check logs")
 	}
-	if m.syncMovedTags > 0 {
-		parts = append(parts, sharedcomponents.Plural(m.syncMovedTags, "tag", "tags")+" moved ("+m.syncFirstMovedTag+")")
-	}
 	if m.syncTokenWithheld > 0 {
 		parts = append(parts, sharedcomponents.Plural(m.syncTokenWithheld, "repository", "repositories")+" fetched without the forge token — check logs")
 	}

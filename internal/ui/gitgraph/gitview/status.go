@@ -12,8 +12,8 @@ import (
 // statusSlowAfter. A fixed sentence: it names nothing of the repository.
 const noteStatusSlow = "Reading the status is slow — run git status once in a terminal"
 
-// status is the derived line of the footer, with no timer for its text (Rule 128). In this order: the
-// load of the level on screen while its table is empty (the dot, never a body: Rule 139), the read of
+// status is the derived line of the footer, with no timer for its text (Rule 128). In this order: what
+// the write that runs says of itself ("Fetching origin..."), the load of the level on screen while its table is empty (the dot, never a body: Rule 139), the read of
 // a next page of commits (the dot, with the rows kept), why the
 // repository cannot be read, why the level could not be read, what stops git from being used at all
 // (a git that is absent, too old or whose version cannot be read), what the repository is, and a
@@ -22,6 +22,9 @@ const noteStatusSlow = "Reading the status is slow — run git status once in a 
 // The load is the load of THIS level: the reads answer one by one, so a level that has its answer
 // (or its rows) does not say "Reading" because another is still under way.
 func (m Model) status() components.Status {
+	if m.op.running() && m.op.label != "" {
+		return components.Status{Text: m.op.label, Activity: true}
+	}
 	if m.levelLoading() {
 		if m.level == keymap.GitChanges && m.statusSlow {
 			return components.Status{Text: noteStatusSlow, Activity: true}

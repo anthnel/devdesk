@@ -6,36 +6,36 @@ import (
 	"testing"
 )
 
-// refRecord is one record of the for-each-ref format: ten fields, each ended by a NUL, then
+// refRecord is one record of the for-each-ref format: eleven fields, each ended by a NUL, then
 // the line feed for-each-ref adds.
 func refRecord(f ...string) string {
-	for len(f) < 10 {
+	for len(f) < 11 {
 		f = append(f, "")
 	}
 	return strings.Join(f, "\x00") + "\x00\n"
 }
 
 func TestParseRefsReadsABranch(t *testing.T) {
-	out := refRecord("refs/heads/main", h('a'), "commit", "", "", "refs/remotes/origin/main", "[ahead 2, behind 1]", "*", "", "/repo") +
-		refRecord("refs/heads/feature", h('b'), "commit", "", "", "refs/remotes/origin/feature", "", " ", "", "/elsewhere") +
+	out := refRecord("refs/heads/main", h('a'), "commit", "", "", "refs/remotes/origin/main", "[ahead 2, behind 1]", "*", "", "/repo", "origin") +
+		refRecord("refs/heads/feature", h('b'), "commit", "", "", "refs/remotes/origin/feature", "", " ", "", "/elsewhere", "origin") +
 		refRecord("refs/heads/lone", h('c'), "commit", "", "", "", "", " ", "", "") +
-		refRecord("refs/heads/orphaned", h('d'), "commit", "", "", "refs/remotes/origin/gone", "[gone]", " ", "", "")
+		refRecord("refs/heads/orphaned", h('d'), "commit", "", "", "refs/remotes/origin/gone", "[gone]", " ", "", "", "up/stream")
 	refs, total, skipped, err := parseRefs(out, RefBranch, 100, false)
 	if err != nil || total != 4 || skipped != 0 || len(refs) != 4 {
 		t.Fatalf("total=%d skipped=%d refs=%d err=%v", total, skipped, len(refs), err)
 	}
 	main := refs[0]
 	if main.Name != "main" || main.Full != "refs/heads/main" || main.Kind != RefBranch || main.Commit != h('a') || main.Target != h('a') ||
-		!main.Current || main.Worktree != "" || main.Upstream != "origin/main" || main.Track != (Track{Ahead: 2, Behind: 1}) {
+		!main.Current || main.Worktree != "" || main.Upstream != "origin/main" || main.UpstreamRemote != "origin" || main.Track != (Track{Ahead: 2, Behind: 1}) {
 		t.Errorf("main: %+v", main)
 	}
 	if f := refs[1]; f.Current || f.Worktree != "/elsewhere" || f.Upstream != "origin/feature" || f.Track != (Track{}) {
 		t.Errorf("feature checked out elsewhere, in sync: %+v", f)
 	}
-	if l := refs[2]; l.Upstream != "" || l.Track != (Track{}) {
+	if l := refs[2]; l.Upstream != "" || l.UpstreamRemote != "" || l.Track != (Track{}) {
 		t.Errorf("no upstream: %+v", l)
 	}
-	if g := refs[3]; !g.Track.Gone || g.Upstream != "origin/gone" {
+	if g := refs[3]; !g.Track.Gone || g.Upstream != "origin/gone" || g.UpstreamRemote != "up/stream" {
 		t.Errorf("gone upstream: %+v", g)
 	}
 }
@@ -164,7 +164,7 @@ func names(refs []Ref) string {
 }
 
 func FuzzParseRefs(f *testing.F) {
-	f.Add(refRecord("refs/heads/a", h('a'), "commit", "", "", "refs/remotes/o/a", "[ahead 1]", "*", "", "/p"), 1, false)
+	f.Add(refRecord("refs/heads/a", h('a'), "commit", "", "", "refs/remotes/o/a", "[ahead 1]", "*", "", "/p", "o"), 1, false)
 	f.Add(refRecord("refs/tags/a", h('a'), "tag", h('b'), "commit")+"refs/tags/b\x00", 5, true)
 	f.Fuzz(func(t *testing.T, out string, keep int, truncated bool) {
 		if keep < 0 || keep > 20 {

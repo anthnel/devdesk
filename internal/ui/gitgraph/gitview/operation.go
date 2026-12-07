@@ -29,7 +29,7 @@ import (
 // cancellation is never said as a plain success: "Done before the cancellation arrived", or
 // "Cancelled". The same model as the cluster operations.
 //
-// No action of the key table starts one yet: each story that delivers a write starts it with
+// F starts one (fetch.go) and no other action does yet: each story that delivers a write starts it with
 // startWrite (write.go), which numbers it, checks the repository again right before it (recheck.go),
 // registers it as a run of the jobs registry so that `ws` and a second write see it (GG-11), and
 // ends it with the message below; the story gives it the command to run and adds its row to the
@@ -312,6 +312,8 @@ type operation struct {
 	gen    int
 	op     keymap.GitAction
 	cancel context.CancelFunc
+	// label is what the derived line of the footer says while it runs (Write.Running).
+	label string
 	// stopping says the user asked it to stop: the context is ended and the footer says so, and the
 	// operation stays until its result comes, which is what frees the place
 	stopping bool

@@ -75,7 +75,6 @@ func (m Model) startSync() (tea.Model, tea.Cmd) {
 	}
 
 	m.syncUnreadable = entry.SubRepoSkipped
-	m.syncMovedTags, m.syncFirstMovedTag = 0, ""
 	m.syncTokenWithheld = 0
 	m.syncGitRefusal = ""
 	return m, jobs.Start(m.syncRun(toSync), batchSyncCmd(toSync, m.syncSpec()))
@@ -107,7 +106,6 @@ func (m Model) handleWorkspaceSyncComplete(msg WorkspaceSyncCompleteMsg) (tea.Mo
 	if msg.Error != nil {
 		log.Printf("ERROR [workspaces] sync %s: %v", msg.RepoPath, msg.Error)
 	}
-	m.recordMovedTags(msg.RepoPath, msg.MovedTags)
 	if msg.TokenWithheld {
 		m.syncTokenWithheld++
 	}
@@ -136,7 +134,6 @@ func (m Model) handleWorkspaceSyncComplete(msg WorkspaceSyncCompleteMsg) (tea.Mo
 	why := m.syncGitRefusal
 	m.syncGitRefusal = ""
 	m.syncUnreadable = 0
-	m.syncMovedTags, m.syncFirstMovedTag = 0, ""
 	withheld := m.syncTokenWithheld > 0
 	m.syncTokenWithheld = 0
 	if why != "" {
@@ -149,22 +146,6 @@ func (m Model) handleWorkspaceSyncComplete(msg WorkspaceSyncCompleteMsg) (tea.Mo
 		return m, m.footer.Warn(summary)
 	}
 	return m, m.footer.Info(summary)
-}
-
-// recordMovedTags keeps what the summary says about rewritten tags, and logs
-// every one of them: a tag has no reflog, so the log is the only place the
-// move is written down.
-func (m *Model) recordMovedTags(repoPath string, tags []string) {
-	for _, tag := range tags {
-		log.Printf("INFO [workspaces] sync %s: tag %s moved to follow the remote", repoPath, tag)
-	}
-	if len(tags) == 0 {
-		return
-	}
-	if m.syncFirstMovedTag == "" {
-		m.syncFirstMovedTag = pathBaseName(repoPath) + ": " + tags[0]
-	}
-	m.syncMovedTags += len(tags)
 }
 
 // settledSyncRun returns the sync run holding a repository, if that run has

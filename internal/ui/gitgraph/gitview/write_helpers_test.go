@@ -87,6 +87,21 @@ type inflight struct {
 func (g *rig) begin(m Model, w Write) (Model, *inflight, tea.Msg) {
 	g.t.Helper()
 	m, cmd := m.startWriteM(g.t, w)
+	return g.admit(m, cmd)
+}
+
+// pressed is begin for a key: the key is pressed in the view, and the router admits the run the key
+// asked for, if it asked for one (nil inflight: the key said why it did not in the footer).
+func (g *rig) pressed(m Model, key string) (Model, *inflight, tea.Msg) {
+	g.t.Helper()
+	m, cmd := press(g.t, m, key)
+	return g.admit(m, cmd)
+}
+
+// admit is what the router does with the Cmd a key returned: it admits the start message as a run of
+// the registry unless another run holds the repository.
+func (g *rig) admit(m Model, cmd tea.Cmd) (Model, *inflight, tea.Msg) {
+	g.t.Helper()
 	var start jobs.StartMsg
 	got := false
 	for _, msg := range msgsOf(cmd) {

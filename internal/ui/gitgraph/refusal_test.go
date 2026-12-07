@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/anthnel/devdesk/internal/gitaudit"
 	"github.com/anthnel/devdesk/internal/gitnet"
 	"github.com/anthnel/devdesk/internal/gitread"
@@ -42,6 +44,10 @@ var expectedLevel = map[Code]components.Level{
 	CodeNoCommit:              components.LevelWarning,
 	CodeBareRepository:        components.LevelWarning,
 	CodeBranchElsewhere:       components.LevelWarning,
+	CodeLocalChanges:          components.LevelWarning,
+	CodeDiverged:              components.LevelWarning,
+	CodeDivergedFetched:       components.LevelWarning,
+	CodeRemoteNotFetchable:    components.LevelWarning,
 	CodeCannotReach:           components.LevelError,
 	CodeSSHKey:                components.LevelError,
 	CodeAuthInteraction:       components.LevelError,
@@ -676,4 +682,87 @@ func TestTheFallbackSentenceIsDrawableAndMasked(t *testing.T) {
 	if c, ok := r.Checked(); !ok || c.Text != r.Text {
 		t.Errorf("Checked = %+v, %v", c, ok)
 	}
+}
+
+// The refusals of F (GG-22) carry the repository's own text, which is made drawable and cut before it
+// reaches a sentence, and the count of the files left out is always in it.
+func TestTheRefusalForLocalChangesNamesAFewFilesAndCountsTheRest(t *testing.T) {
+	for name, tc := range map[string]struct {
+		paths []string
+		total int
+		want  string
+	}{
+		"one file":    {[]string{"a.go"}, 1, "Working tree has local changes: a.go"},
+		"three files": {[]string{"a.go", "b/c.go", "d.go"}, 3, "Working tree has local changes: a.go, b/c.go, d.go"},
+		"more":        {[]string{"a.go", "b.go", "c.go", "d.go"}, 40, "Working tree has local changes: a.go, b.go, c.go and 37 more"},
+		"none listed": {nil, 5000, "Working tree has local changes: 5000 files"},
+		"a long path": {[]string{"internal/ui/gitgraph/gitview/status.go"}, 1, "Working tree has local changes: …iew/status.go"},
+		"escape":      {[]string{"a\x1b[31mb"}, 1, "Working tree has local changes: " + components.Printable("a\x1b[31mb")},
+		"bidi":        {[]string{"a\u202eb"}, 1, "Working tree has local changes: " + components.Printable("a\u202eb")},
+		"a lone file": {nil, 1, "Working tree has local changes: a file"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := LocalChanges(tc.paths, tc.total)
+			if r.Text != tc.want || r.Level != components.LevelWarning || r.Code != CodeLocalChanges {
+				t.Errorf("%+v, want text %q", r, tc.want)
+			}
+			if strings.ContainsAny(r.Text, "\x1b\u202e") {
+				t.Errorf("the sentence keeps a control or bidirectional character: %q", r.Text)
+			}
+			if again, ok := r.Checked(); !ok || again != r {
+				t.Errorf("the registry does not take its own sentence back: %+v, %v", again, ok)
+			}
+			if w := ansi.StringWidth(r.Text); w > ansi.StringWidth("Working tree has local changes: ")+maxSubjectCells {
+				t.Errorf("the sentence is %d cells wide", w)
+			}
+		})
+	}
+}
+
+func TestTheRefusalForADivergedBranchNamesBothBranchesWithoutTheirCredentials(t *testing.T) {
+	r := Diverged("main", "origin/main")
+	if r.Text != "main has diverged from origin/main: nothing was changed" || r.Level != components.LevelWarning {
+		t.Errorf("%+v", r)
+	}
+	hostile := Diverged("x\x1b[31m", "https://user:pw@host/p")
+	if strings.Contains(hostile.Text, "\x1b") || strings.Contains(hostile.Text, "pw") {
+		t.Errorf("the sentence keeps an escape sequence or a password: %q", hostile.Text)
+	}
+	if _, ok := hostile.Checked(); !ok {
+		t.Error("the registry refuses its own sentence")
+	}
+	if _, ok := (Refusal{Code: CodeDiverged, Level: components.LevelWarning, Text: "nothing was changed"}).Checked(); ok {
+		t.Error("a text that is not the sentence was taken for it")
+	}
+}
+
+func TestTheRefusalForADivergenceTheFetchRevealedSaysTheBranchWasNotMoved(t *testing.T) {
+	r := DivergedFetched("main", "origin/main")
+	if r.Text != "main has diverged from origin/main: the branch was not moved" || r.Level != components.LevelWarning {
+		t.Errorf("%+v", r)
+	}
+	if got, ok := r.Checked(); !ok || got != r {
+		t.Errorf("the registry does not take its own sentence back: %+v, %v", got, ok)
+	}
+	if strings.Contains(r.Text, "nothing was changed") {
+		t.Error("the sentence claims nothing was changed: the fetch moved the remote-tracking references")
+	}
+}
+
+func TestTheRefusalForARemoteThatCannotBeFetchedHasAClosedList(t *testing.T) {
+	for _, why := range remoteWhys {
+		r := RemoteNotFetchable(why)
+		if got, ok := r.Checked(); !ok || got != r || r.Text != "The upstream cannot be fetched: "+why {
+			t.Errorf("%q: %+v, %v", why, got, ok)
+		}
+	}
+	if _, ok := (Refusal{Code: CodeRemoteNotFetchable, Level: components.LevelWarning, Text: "The upstream cannot be fetched: evil: connection refused https://u:pw@h"}).Checked(); ok {
+		t.Error("a reason outside the closed list was taken for the registry's")
+	}
+	defer func() {
+		if recover() == nil {
+			t.Error("a reason outside the closed list was built")
+		}
+	}()
+	RemoteNotFetchable("whatever git said")
 }
