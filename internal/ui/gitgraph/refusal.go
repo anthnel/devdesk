@@ -64,6 +64,10 @@ const (
 	// CodeSwitchLFSConfig one that changes the files Git LFS is set up by while it is.
 	CodeSwitchSubmodule Code = "switch-submodule"
 	CodeSwitchLFSConfig Code = "switch-lfs-config"
+	// CodeSwitchIgnored is a switch that would overwrite an ignored file the other branch tracks, and CodeSwitchFilter
+	// one that would run a filter program of the machine, other than Git LFS, on the files it writes (GG-26b).
+	CodeSwitchIgnored Code = "switch-ignored"
+	CodeSwitchFilter  Code = "switch-filter"
 	// The refusals of F (GG-22): a work tree with changes, a branch that has diverged from its upstream,
 	// and an upstream whose remote cannot be fetched.
 	CodeLocalChanges Code = "local-changes"
@@ -311,6 +315,10 @@ var registry = []Entry{
 		Format: "Switching to %s would delete the files of a submodule: %s — switch in a terminal", samples: []string{"feature/x", "libs/sub"}},
 	{Code: CodeSwitchLFSConfig, Level: components.LevelWarning, Scope: ScopeRepository,
 		Format: "Switching to %s changes .gitattributes or .lfsconfig and Git LFS is set up: switch in a terminal", samples: []string{"feature/x"}},
+	{Code: CodeSwitchIgnored, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "Ignored files would be overwritten by switching to %s: %s", samples: []string{"feature/x", ".env, build/out.js and 3 more"}},
+	{Code: CodeSwitchFilter, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "Switching to %s would run a filter program of this machine on its files: switch in a terminal", samples: []string{"feature/x"}},
 	{Code: CodeSwitchIncomplete, Level: components.LevelError, Scope: ScopeRepository,
 		Format: "Switch did not complete: HEAD is on %s — check logs", samples: []string{"main"}},
 	{Code: CodeLocalChanges, Level: components.LevelWarning, Scope: ScopeRepository,

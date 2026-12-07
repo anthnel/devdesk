@@ -87,20 +87,18 @@ func TestEveryReadUsesAStableFormat(t *testing.T) {
 			if !slices.Contains(s.Opts, "-z") {
 				t.Errorf("%s lacks -z: %v", s.Sub, s.Opts)
 			}
-		case "diff", "show":
-			if s.Sub == "diff" && slices.Contains(s.Opts, "--raw") {
-				// the paths two commits differ on (a switch): the raw form with the modes, NUL-separated, a rename listing its old
-				// path too, the two commits and no path
-				for _, want := range []string{"-z", "--no-renames"} {
-					if !slices.Contains(s.Opts, want) {
-						t.Errorf("the changed paths lack %s: %v", want, s.Opts)
-					}
+		case "diff-tree":
+			// the paths two commits differ on (a switch): two trees, the raw form with the modes, NUL-separated, a rename
+			// listing its old path too, the two commits and no path
+			for _, want := range []string{"-r", "-z", "--raw", "--no-renames"} {
+				if !slices.Contains(s.Opts, want) {
+					t.Errorf("the changed paths lack %s: %v", want, s.Opts)
 				}
-				if len(s.Revs) != 2 || !isHash(s.Revs[0]) || !isHash(s.Revs[1]) || len(s.Paths) != 0 {
-					t.Errorf("the changed paths: %v %v", s.Revs, s.Paths)
-				}
-				continue
 			}
+			if len(s.Revs) != 2 || !isHash(s.Revs[0]) || !isHash(s.Revs[1]) || len(s.Paths) != 0 {
+				t.Errorf("the changed paths: %v %v", s.Revs, s.Paths)
+			}
+		case "diff", "show":
 			if !slices.Contains(s.Opts, "--no-color") || !slices.Contains(s.Opts, "-p") {
 				t.Errorf("%s: %v", s.Sub, s.Opts)
 			}
@@ -116,6 +114,18 @@ func TestEveryReadUsesAStableFormat(t *testing.T) {
 				t.Errorf("ls-tree: %v %v", s.Revs, s.Paths)
 			}
 		case "ls-files":
+			if slices.Contains(s.Opts, "--others") {
+				// the ignored files of the work tree (a switch): NUL-separated, from the ignore files only, whole or narrowed
+				for _, want := range []string{"-z", "--ignored", "--exclude-standard"} {
+					if !slices.Contains(s.Opts, want) {
+						t.Errorf("the ignored files lack %s: %v", want, s.Opts)
+					}
+				}
+				if len(s.Revs) != 0 {
+					t.Errorf("the ignored files take no revision: %v", s.Revs)
+				}
+				continue
+			}
 			// the tracked paths, NUL-separated and in full, for the attributes of LFSInUse
 			for _, want := range []string{"-z", "--cached", "--full-name", "--deduplicate"} {
 				if !slices.Contains(s.Opts, want) {
@@ -123,6 +133,18 @@ func TestEveryReadUsesAStableFormat(t *testing.T) {
 				}
 			}
 		case "check-attr":
+			if slices.ContainsFunc(s.Opts, func(o string) bool { return strings.HasPrefix(o, "--source=") }) {
+				// the filter of the files a switch writes, as the target commit says it: one attribute, a hash as the source
+				if !slices.Contains(s.Opts, "-z") || !slices.Contains(s.Opts, "--stdin") || !slices.Equal(s.Revs, []string{"filter"}) || s.Stdin == nil || len(s.Paths) != 0 {
+					t.Errorf("the target filters: %v %v %v", s.Opts, s.Revs, s.Paths)
+				}
+				for _, o := range s.Opts {
+					if v, ok := strings.CutPrefix(o, "--source="); ok && !isHash(v) {
+						t.Errorf("the source of the attributes is %q, not a hash", v)
+					}
+				}
+				continue
+			}
 			// every attribute that is set, one NUL-separated triple a path, the paths on the input
 			for _, want := range []string{"-a", "-z", "--stdin"} {
 				if !slices.Contains(s.Opts, want) {

@@ -59,7 +59,7 @@ func TestTheGitViewPageQuotesTheSentencesTheViewSays(t *testing.T) {
 		gitgraph.ReasonSubmodulesNotUpdated.Text,
 		gitgraph.LFSNotInstalled(gitread.LFSUse{Files: 3, Complete: true}).Text,
 		"restart DevDesk after installing Git LFS",
-		"switch to a branch that **adds** LFS paths",
+		"judged on the branch it goes to",
 	} {
 		if !strings.Contains(page, sentence) {
 			t.Errorf("the page does not quote %q", sentence)

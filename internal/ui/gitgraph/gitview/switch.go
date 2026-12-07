@@ -73,6 +73,8 @@ type switchTarget struct {
 	// carried are the changed files that go with the user, in the order the status gave them, and total how many.
 	carried []string
 	total   int
+	// notes are what the read said about the files the switch would write, to say before it (Git LFS may download).
+	notes []string
 }
 
 // sameAs says the target is the one the view displays now, apart from the number and the list of files: the
@@ -259,8 +261,9 @@ func (m Model) startSwitchRead(t switchTarget) (tea.Model, tea.Cmd) {
 	seq := int(switchReadSeq.Add(1))
 	m.switchPre = &switchPreRead{seq: seq, gen: m.gen, target: t, cancel: cancel}
 	reads, repo, gen, branch, from, to := m.reads, m.repo, m.gen, t.branch, t.head.Head, t.tip
+	tool := gitgraph.LFSToolOf(m.tools)
 	return m, func() tea.Msg {
-		checks, err := inspectSwitch(ctx, reads, repo, branch, from, to)
+		checks, err := inspectSwitch(ctx, reads, repo, branch, from, to, tool)
 		return switchReadMsg{seq: seq, gen: gen, repo: repo, checks: checks, err: err}
 	}
 }
@@ -321,6 +324,9 @@ func (m Model) handleSwitchRead(msg switchReadMsg) (tea.Model, tea.Cmd) {
 	if held, busy := m.heldElsewhere(); busy {
 		return m, held.Post(&m.footer)
 	}
+	for _, n := range msg.checks.notices {
+		t.notes = append(t.notes, n.Text)
+	}
 	return m.openSwitch(t)
 }
 
@@ -354,6 +360,9 @@ func newSwitchModal(t switchTarget) *components.ChoiceModal {
 	}
 	if t.head.Detached {
 		lines = append(lines, "HEAD is detached at "+shortHash(t.head.Head)+": commits that are on no branch can only be found again in the reflog.")
+	}
+	for _, n := range t.notes {
+		lines = append(lines, n+".")
 	}
 	for i, l := range lines {
 		lines[i] = ansi.Wrap(l, switchModalCells, "")
@@ -422,7 +431,8 @@ func (m Model) handleSwitchPicked(msg switchPickedMsg) (tea.Model, tea.Cmd) {
 // switchWrite is the Write of the switch, from copies of what was frozen (Rule 110). Everything is read again
 // when it ends: the branch, the graph, the status and the stashes all change with HEAD.
 func (m Model) switchWrite(t switchTarget) Write {
-	reads, branch := m.reads, t.branch
+	reads, branch, tool := m.reads, t.branch, gitgraph.LFSToolOf(m.tools)
+	var notes []gitgraph.Refusal // what Run read about the files the switch writes, said with the result
 	return Write{
 		Op:       keymap.ActSwitchBranch,
 		Refs:     []string{"refs/heads/" + branch},
@@ -433,8 +443,9 @@ func (m Model) switchWrite(t switchTarget) Write {
 		// the user cannot stop git once it has started (only the time limit does): esc says so instead of asking for a
 		// cancellation that cannot come
 		Uninterruptible: true,
+		Notes:           func() []gitgraph.Refusal { return notes },
 		Run: func(ctx context.Context, repo string) (gitexec.Result, error) {
-			return runSwitch(ctx, repo, reads, t)
+			return runSwitch(ctx, repo, reads, t, tool, &notes)
 		},
 	}
 }
@@ -447,7 +458,7 @@ var switchOpts = []string{"--no-guess", "--no-overwrite-ignore"}
 // (WithoutCancel) and `esc` says it cannot be interrupted, since a checkout killed half way leaves the files of
 // the other branch in the work tree. Only the time limit (switchTimeout) ends it, and what that leaves is said
 // by classifySwitch as an incomplete switch.
-func runSwitch(ctx context.Context, repo string, reads reader, t switchTarget) (gitexec.Result, error) {
+func runSwitch(ctx context.Context, repo string, reads reader, t switchTarget, tool gitgraph.LFSTool, notes *[]gitgraph.Refusal) (gitexec.Result, error) {
 	if err := ctx.Err(); err != nil {
 		return gitexec.Result{}, &localStepError{err: err}
 	}
@@ -469,20 +480,21 @@ func runSwitch(ctx context.Context, repo string, reads reader, t switchTarget) (
 	case op != gitlock.OpNone:
 		return gitexec.Result{}, &refusalError{refusal: gitgraph.OperationInProgress(op), reread: RereadEverything}
 	}
-	checks, err := inspectSwitch(ctx, reads, repo, t.branch, t.head.Head, t.tip)
+	checks, err := inspectSwitch(ctx, reads, repo, t.branch, t.head.Head, t.tip, tool)
 	switch {
 	case err != nil && ctx.Err() != nil:
 		return gitexec.Result{}, &localStepError{err: ctx.Err()}
 	case err != nil:
 		return gitexec.Result{}, &refusalError{refusal: gitgraph.ReasonCheckFailed, cause: err}
 	case checks.refusal != nil:
-		return gitexec.Result{}, &refusalError{refusal: *checks.refusal, reread: RereadStatus}
+		return gitexec.Result{}, &refusalError{refusal: *checks.refusal, reread: RereadStatus, cause: checks.cause}
 	case checks.set.Truncated:
 		return gitexec.Result{}, &refusalError{refusal: gitgraph.SwitchUnchecked(t.branch), reread: RereadStatus}
 	}
 	if err := ctx.Err(); err != nil {
 		return gitexec.Result{}, &localStepError{err: err}
 	}
+	*notes = checks.notices
 	res, err := switchRun(context.WithoutCancel(ctx), gitexec.Spec{
 		Repo: repo, Profile: gitexec.WriteLocal, Sub: "switch", Opts: switchOpts, Revs: []string{t.branch}, Timeout: switchTimeout,
 	})
@@ -592,70 +604,173 @@ func (m Model) renderSwitch() string {
 }
 
 // switchChecks is what the Cmd of a switch reads about the two branches: the paths they differ on and, from them,
-// the refusal that applies, if any.
+// the refusal that applies, if any, or the notices the switch carries.
 type switchChecks struct {
 	set     gitread.ChangedSet
 	refusal *gitgraph.Refusal
+	// cause is why a refusal was made when the log has something to say about it.
+	cause error
+	// notices are said with the result, and before it when a confirmation opens.
+	notices []gitgraph.Refusal
 }
 
 // inspectSwitch reads what differs between the commit HEAD is on and the tip of the branch, and decides what
 // the status of the repository cannot say. It runs in a Cmd (the folders it looks at are read here, never in
 // Update), both before the confirmation of a tree with changes and right before git for every switch, a clean
-// tree included.
+// tree included. The first refusal of these ends it, in this order:
 //
 //   - A submodule the branch replaces (a file, a link, a directory of files, nothing) whose work tree holds files
 //     is refused: its files are no part of the status of the repository (the executor reads a status with the
 //     content of submodules ignored), so a submodule with a file nobody committed looks as clean as one that has
 //     none, and a switch deletes the folder. A submodule that stays one, and an empty folder of one that was
 //     never initialized, are let through. The check is conservative: a submodule that is clean and populated is
-//     refused too, which costs a switch in a terminal and never a file.
-//   - A branch that changes `.gitattributes` or `.lfsconfig`, in a repository whose configuration declares the
-//     `lfs` filter, is refused: the attributes and the server of the branch it goes to are not the ones the
-//     check of the files read (those of the branch that is checked out), and the user's own smudge program would
-//     run on files and talk to a server nobody looked at. GG-26b judges the target's attributes; until then this is
-//     conservative on the two names, wherever they are.
+//     refused too, which costs a switch in a terminal and never a file (proving it clean would take a second
+//     repository's status with its own nested submodules, its ignored files and the history of an embedded git
+//     directory, and the files of a submodule are never opened from here).
+//   - An ignored file of the work tree at a path the branch tracks and the current commit does not is refused
+//     (ignoredRefusal): git would replace it without a word if it were not told to refuse, and it is told to.
+//   - The filter drivers the branch's attributes put in play (filterGate): Git LFS needs `git-lfs` and may download,
+//     another driver of the machine is refused.
 //
 // A list cut at its cap says nothing of the paths past it: the caller refuses it (after it has looked for a hit in
 // what was read, which is a truer thing to say).
-func inspectSwitch(ctx context.Context, reads reader, repo, branch, from, to string) (switchChecks, error) {
+func inspectSwitch(ctx context.Context, reads reader, repo, branch, from, to string, tool gitgraph.LFSTool) (switchChecks, error) {
 	set, err := reads.changedPaths(ctx, repo, from, to)
 	if err != nil {
 		return switchChecks{}, err
 	}
 	c := switchChecks{set: set}
+	if r, err := submoduleRefusal(reads, repo, branch, set); err != nil || r != nil {
+		c.refusal = r
+		return c, err
+	}
+	if r, err := ignoredRefusal(ctx, reads, repo, branch, set); err != nil || r != nil {
+		c.refusal = r
+		return c, err
+	}
+	gate, err := filterGate(ctx, reads, repo, branch, to, set, tool)
+	if err != nil {
+		return c, err
+	}
+	if gate.Refused {
+		c.refusal = &gate.Refusal
+		if gate.Refusal.Code == gitgraph.CodeCheckFailed {
+			c.cause = errToolsUnanswered
+		}
+		return c, nil
+	}
+	c.notices = gate.Notices
+	return c, nil
+}
+
+// submoduleRefusal is the refusal of a branch that replaces a submodule whose folder holds files.
+func submoduleRefusal(reads reader, repo, branch string, set gitread.ChangedSet) (*gitgraph.Refusal, error) {
 	var populated []string
 	for _, p := range set.Gitlinks {
 		holds, err := reads.holdsFiles(repo, p)
 		if err != nil {
-			return c, err
+			return nil, err
 		}
 		if holds {
 			populated = append(populated, p)
 		}
 	}
-	if len(populated) > 0 {
-		r := gitgraph.SwitchSubmodule(branch, populated, len(populated))
-		c.refusal = &r
-		return c, nil
+	if len(populated) == 0 {
+		return nil, nil
 	}
-	if touchesLFSSettings(set.Paths) {
-		declared, err := reads.lfsFilter(ctx, repo)
-		if err != nil {
-			return c, err
-		}
-		if declared {
-			r := gitgraph.SwitchLFSConfig(branch)
-			c.refusal = &r
-			return c, nil
-		}
-	}
-	return c, nil
+	r := gitgraph.SwitchSubmodule(branch, populated, len(populated))
+	return &r, nil
 }
 
-// touchesLFSSettings says a path of the list is a file Git LFS is configured by, at any level.
-func touchesLFSSettings(paths []string) bool {
+// ignoredRefusal is the refusal of a branch that tracks a file where the work tree holds an ignored one. The paths the
+// branch adds are compared with the ignored files git lists, directories collapsed to one entry; a collapsed
+// directory the branch adds a path under is listed again file by file (a build folder the branch also commits some
+// of). A listing cut at its cap, or more such directories than one read may take, is `switch-unchecked`: a cap is
+// never an acceptance, after a hit already seen is said. Nothing is read when the branch adds nothing.
+func ignoredRefusal(ctx context.Context, reads reader, repo, branch string, set gitread.ChangedSet) (*gitgraph.Refusal, error) {
+	if len(set.Added) == 0 {
+		return nil, nil
+	}
+	listed, err := reads.ignoredFiles(ctx, repo, nil)
+	if err != nil {
+		return nil, err
+	}
+	hit, descend := gitgraph.IgnoredOverwrite(listed.Paths, set.Added)
+	cut := listed.Truncated
+	if len(descend) > gitread.MaxIgnoredUnder {
+		cut = true
+	} else if len(descend) > 0 {
+		dirs := make([]string, len(descend))
+		for i, d := range descend {
+			dirs[i] = strings.TrimSuffix(d, "/")
+		}
+		inner, err := reads.ignoredFiles(ctx, repo, dirs)
+		if err != nil {
+			return nil, err
+		}
+		more, _ := gitgraph.IgnoredOverwrite(inner.Paths, set.Added)
+		hit = append(hit, more...)
+		cut = cut || inner.Truncated
+	}
+	switch {
+	case len(hit) > 0:
+		r := gitgraph.SwitchIgnored(branch, hit, len(hit))
+		return &r, nil
+	case cut:
+		r := gitgraph.SwitchUnchecked(branch)
+		return &r, nil
+	}
+	return nil, nil
+}
+
+// filterGate reads which filter drivers the machine gives a program and, only where there is one (the common case
+// is none, which costs one process and ends it), which of them the attributes of the target commit route the files
+// the switch writes to. A git older than 2.40 cannot read the attributes of a commit, and an output cut at its cap
+// is not the whole answer: either is passed on as not judged, and the decision stays what it was before the
+// attributes were read (gitgraph.GateTarget).
+func filterGate(ctx context.Context, reads reader, repo, branch, to string, set gitread.ChangedSet, tool gitgraph.LFSTool) (gitgraph.FilesGate, error) {
+	declared, err := reads.filterDrivers(ctx, repo)
+	if err != nil || len(declared) == 0 {
+		return gitgraph.FilesGate{}, err
+	}
+	written := writtenPaths(set)
+	f := gitgraph.TargetFacts{Declared: declared, Judged: true,
+		AttributesChanged: hasBase(written, ".gitattributes"), LFSConfigChanged: hasBase(written, ".lfsconfig")}
+	if len(written) > 0 {
+		tf, err := reads.targetFilters(ctx, repo, to, written)
+		if err == nil {
+			f.Routed, f.Judged = tf.Drivers, !tf.Truncated
+		} else if _, _, older := gitread.NeedsNewerGit(err); older {
+			f.Judged = false
+		} else {
+			return gitgraph.FilesGate{}, err
+		}
+	}
+	return gitgraph.GateTarget(branch, f, tool), nil
+}
+
+// writtenPaths are the paths of the differences the switch writes: every one the target has.
+func writtenPaths(set gitread.ChangedSet) []string {
+	if len(set.Removed) == 0 {
+		return set.Paths
+	}
+	gone := make(map[string]bool, len(set.Removed))
+	for _, p := range set.Removed {
+		gone[p] = true
+	}
+	written := make([]string, 0, len(set.Paths))
+	for _, p := range set.Paths {
+		if !gone[p] {
+			written = append(written, p)
+		}
+	}
+	return written
+}
+
+// hasBase says a path of the list is a file named so, at any level.
+func hasBase(paths []string, name string) bool {
 	for _, p := range paths {
-		if base := p[strings.LastIndexByte(p, '/')+1:]; base == ".gitattributes" || base == ".lfsconfig" {
+		if p[strings.LastIndexByte(p, '/')+1:] == name {
 			return true
 		}
 	}

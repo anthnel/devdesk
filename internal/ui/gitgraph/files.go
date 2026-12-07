@@ -124,11 +124,8 @@ func GateFiles(a keymap.GitAction, f FilesFacts) FilesGate {
 		return g
 	}
 	if TouchesFiles(a) && f.LFS.Active() {
-		switch {
-		case !f.Tool.Known:
-			return FilesGate{Refused: true, Refusal: ReasonCheckFailed}
-		case !f.Tool.Installed:
-			return FilesGate{Refused: true, Refusal: LFSNotInstalled(f.LFS)}
+		if refused, ok := lfsToolRefusal(f.Tool, f.LFS); ok {
+			return FilesGate{Refused: true, Refusal: refused}
 		}
 		g.Notices = append(g.Notices, ReasonLFSMayDownload)
 	}
@@ -137,6 +134,79 @@ func GateFiles(a keymap.GitAction, f FilesFacts) FilesGate {
 	}
 	return g
 }
+
+// lfsToolRefusal is what Git LFS being needed asks of the machine: the detection answered and `git-lfs` is there.
+func lfsToolRefusal(tool LFSTool, u gitread.LFSUse) (Refusal, bool) {
+	switch {
+	case !tool.Known:
+		return ReasonCheckFailed, true
+	case !tool.Installed:
+		return LFSNotInstalled(u), true
+	}
+	return Refusal{}, false
+}
+
+// TargetFacts is what a switch learned of the filter drivers the files it writes would go through, beyond what the
+// checkout of the current branch said (FilesFacts): the attributes of the branch it goes to.
+type TargetFacts struct {
+	// Declared are the filter drivers the configuration gives a program a checkout runs (gitread.ReadFilterDrivers);
+	// none declared means no filter can run and nothing else is asked.
+	Declared []string
+	// Routed are the drivers the attributes of the target give the paths the switch writes
+	// (gitread.TargetFilters.Drivers), the values of the `filter` attribute.
+	Routed []string
+	// Judged says Routed is the whole answer: git was new enough to read the attributes of a commit and its output was
+	// not cut. When it is not, the decision stays conservative (below).
+	Judged bool
+	// AttributesChanged says the paths differ on a `.gitattributes`, LFSConfigChanged on an `.lfsconfig` the target has:
+	// what an answer that is not Judged decides on.
+	AttributesChanged, LFSConfigChanged bool
+}
+
+// GateTarget decides what a switch does with the filter drivers the branch it goes to would put in play. Nothing
+// declared means nothing runs. A driver other than lfs that the machine declares and the attributes of the target
+// route files to is refused (the user's own program on files nobody looked at). Files routed to lfs are Git LFS's:
+// refused with no `git-lfs`, a notice that the switch may download with it, and refused when the branch also changes
+// `.lfsconfig` (the server the smudge talks to is not the one the check read). When the attributes of the target could
+// not be read in full (a git older than 2.40, a cut output) a change to `.gitattributes` (or `.lfsconfig`) where a
+// driver is declared is refused, as it always was: nothing is judged that was not read.
+func GateTarget(branch string, f TargetFacts, tool LFSTool) FilesGate {
+	if len(f.Declared) == 0 {
+		return FilesGate{}
+	}
+	declared := make(map[string]bool, len(f.Declared))
+	declaredOther := false
+	for _, d := range f.Declared {
+		declared[d] = true
+		declaredOther = declaredOther || d != lfsDriver
+	}
+	var lfs, other bool
+	for _, d := range f.Routed {
+		switch {
+		case !declared[d]:
+		case d == lfsDriver:
+			lfs = true
+		default:
+			other = true
+		}
+	}
+	switch {
+	case other, !f.Judged && f.AttributesChanged && declaredOther:
+		return FilesGate{Refused: true, Refusal: SwitchFilter(branch)}
+	case !f.Judged && declared[lfsDriver] && (f.AttributesChanged || f.LFSConfigChanged),
+		f.Judged && lfs && f.LFSConfigChanged:
+		return FilesGate{Refused: true, Refusal: SwitchLFSConfig(branch)}
+	case lfs:
+		if refused, ok := lfsToolRefusal(tool, gitread.LFSUse{}); ok {
+			return FilesGate{Refused: true, Refusal: refused}
+		}
+		return FilesGate{Notices: []Refusal{ReasonLFSMayDownload}}
+	}
+	return FilesGate{}
+}
+
+// lfsDriver is the name Git LFS gives its filter driver.
+const lfsDriver = "lfs"
 
 // LFSNotInstalled is the refusal of a write on files Git LFS would convert, with no `git-lfs` on
 // the machine: "Git LFS is not installed: 3 file(s) would not be restored correctly". When not every

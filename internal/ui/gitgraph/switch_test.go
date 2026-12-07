@@ -201,3 +201,64 @@ func TestTheSubmoduleAndLFSSentences(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+// What the work tree holds that git ignores, against what the other branch adds: the same path, a directory where
+// a file is and the other way round, and a collapsed directory that has to be looked into.
+func TestAnIgnoredFileTheTargetAddsIsAHit(t *testing.T) {
+	for name, tt := range map[string]struct {
+		ignored, added []string
+		hit, descend   []string
+	}{
+		"the same file":                 {[]string{".env"}, []string{".env"}, []string{".env"}, nil},
+		"nothing added":                 {[]string{".env"}, nil, nil, nil},
+		"nothing ignored":               {nil, []string{".env"}, nil, nil},
+		"another file":                  {[]string{".env"}, []string{".envrc"}, nil, nil},
+		"a directory where a file is":   {[]string{"ign"}, []string{"ign/x"}, []string{"ign"}, nil},
+		"a deep directory":              {[]string{"a/b"}, []string{"a/b/c/d"}, []string{"a/b"}, nil},
+		"a file where a folder is":      {[]string{"E/"}, []string{"E"}, []string{"E/"}, nil},
+		"a file where a folder is deep": {[]string{"a/E/"}, []string{"a/E"}, []string{"a/E/"}, nil},
+		"an ignored file under it":      {[]string{"E/y"}, []string{"E"}, []string{"E/y"}, nil},
+		"a folder with a file added":    {[]string{"D/"}, []string{"D/x"}, nil, []string{"D/"}},
+		"a folder with a file deeper":   {[]string{"D/"}, []string{"D/a/b"}, nil, []string{"D/"}},
+		"a folder nothing is added in":  {[]string{"D/"}, []string{"E/x"}, nil, nil},
+		"a sibling with the same start": {[]string{"build"}, []string{"build2/x", "builder"}, nil, nil},
+		"twice":                         {[]string{"a", "a", "b/"}, []string{"a", "b/x"}, []string{"a"}, []string{"b/"}},
+		"trailing slash on an addition": {[]string{"f"}, []string{"f/"}, []string{"f"}, nil},
+	} {
+		hit, descend := IgnoredOverwrite(tt.ignored, tt.added)
+		if !slices.Equal(hit, tt.hit) || !slices.Equal(descend, tt.descend) {
+			t.Errorf("%s: hit %q descend %q, want %q and %q", name, hit, descend, tt.hit, tt.descend)
+		}
+	}
+}
+
+func FuzzIgnoredOverwrite(f *testing.F) {
+	f.Add("a/b", "a", "c")
+	f.Add("dir/", "dir/x", "")
+	f.Add("a", "a/b/c", "a/b")
+	f.Fuzz(func(t *testing.T, ignored, a1, a2 string) {
+		hit, descend := IgnoredOverwrite([]string{ignored}, []string{a1, a2})
+		if len(hit)+len(descend) > 1 || (len(hit) == 1 && hit[0] != ignored) || (len(descend) == 1 && descend[0] != ignored) {
+			t.Fatalf("the answer is not a part of the listing: %q %q for %q", hit, descend, ignored)
+		}
+		if len(hit) == 1 && len(descend) == 1 {
+			t.Fatal("one entry is a hit and to be looked into")
+		}
+		if p := strings.TrimSuffix(ignored, "/"); p != "" && p == strings.TrimSuffix(a1, "/") && len(hit) != 1 {
+			t.Fatalf("%q does not overlap the same path", ignored)
+		}
+	})
+}
+
+func TestTheIgnoredAndFilterSentences(t *testing.T) {
+	if got := SwitchIgnored("feat", []string{".env", "build/out.js", "a"}, 5).Text; got != "Ignored files would be overwritten by switching to feat: .env, build/out.js, a and 2 more" {
+		t.Error(got)
+	}
+	if got := SwitchFilter("feat").Text; got != "Switching to feat would run a filter program of this machine on its files: switch in a terminal" {
+		t.Error(got)
+	}
+	// a hostile name is drawn, never an escape sequence
+	if got := SwitchIgnored("f\x1b[2Jx", []string{"a\x1b[2Jb"}, 1).Text; strings.ContainsRune(got, 0x1b) {
+		t.Errorf("an escape sequence reached the sentence: %q", got)
+	}
+}

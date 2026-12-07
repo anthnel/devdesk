@@ -26,6 +26,7 @@ var knownSince = []struct {
 	{Read, "worktree list", "-z", v(2, 36, 0), "RelNotes 2.36.0: `git worktree list -z`"},
 	{Read, "ls-tree", "--object-only", v(2, 36, 0), "RelNotes 2.36.0: `ls-tree --oid-only` (named `--object-only` in the final release)"},
 	{Read, "cat-file", "-Z", v(2, 42, 0), "RelNotes 2.42.0: `cat-file -Z`"},
+	{Read, "check-attr", "--source", v(2, 40, 0), "RelNotes 2.40.0: `git check-attr --source=<tree-ish>`"},
 }
 
 // A form the release notes date after the minimum and that is listed carries its version, so

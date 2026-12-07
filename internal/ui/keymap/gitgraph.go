@@ -393,7 +393,7 @@ var gitBindings = []GitBinding{
 		Key: keyEnter, Action: ActSwitchBranch, Scope: GitScopeView, Levels: []GitLevel{GitBranches}, On: GitLocalBranch,
 		Effect: GitWriteLocal, Confirm: GitConfirmWhenRisky,
 		Meaning: "Switch to the local branch, never forced; a confirmation first when local changes are carried over or HEAD is detached",
-		When:    "Greyed on the current branch, on a branch checked out in another worktree, during a merge, rebase, cherry-pick, revert or am, with unresolved conflicts and in a partial clone; refused when local changes would be overwritten",
+		When:    "Greyed on the current branch, on a branch checked out in another worktree, during a merge, rebase, cherry-pick, revert or am, with unresolved conflicts and in a partial clone; refused when local changes or ignored files would be overwritten, a submodule would lose its files or Git LFS or another filter program would be needed",
 		Story:   "GG-26a",
 	},
 	{

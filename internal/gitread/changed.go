@@ -22,6 +22,10 @@ type ChangedSet struct {
 	// Paths are the paths as git printed them, relative to the top of the work tree, not quoted (the output is
 	// NUL-separated), in the order git printed them. A file that was renamed is listed under both names.
 	Paths []string
+	// Added are the paths the second commit has and the first has not (a switch creates them, or writes them where the
+	// work tree may hold an ignored file the branch is about to replace), Removed the ones the first has and the second
+	// has not. Every path of an unborn first commit is added. A path that is in neither is in both and differs.
+	Added, Removed []string
 	// Gitlinks are the paths that are a submodule in the first commit and not in the second: a file, a link, a
 	// directory of tracked files or nothing. A switch to the second commit removes what the work tree holds at
 	// such a path, and a submodule's own files are not in the status of the repository that holds it (the executor
@@ -34,14 +38,18 @@ type ChangedSet struct {
 	Truncated bool
 }
 
-const gitlinkMode = "160000"
+const (
+	gitlinkMode = "160000"
+	absentMode  = "000000"
+)
 
 // ReadPathsChangedBetween lists the paths that differ between the commit from and the commit to, both full
 // hashes. An empty from is the unborn branch: every path of to differs from nothing. The command is
-// `diff --raw -z --no-renames <from> <to>`, or `ls-tree -r -z --name-only --full-tree <to>` for no from:
-// `--no-renames` is what makes a rename list its old path too, and the raw form, which prints the mode of each
-// side, is what says a path was a submodule. The executor adds `--no-ext-diff --no-textconv` and the submodule
-// setting as for any diff. A submodule is a path whose commit differs, never looked into.
+// `diff-tree -r -z --raw --no-renames <from> <to>`, or `ls-tree -r -z --name-only --full-tree <to>` for no from:
+// `diff-tree` compares two trees and can read nothing else (it needs no listing of the configuration, as `diff`
+// does, which also compares a work tree), `--no-renames` is what makes a rename list its old path too, and the raw
+// form, which prints the mode of each side, is what says a path was a submodule or is new. A submodule is a path
+// whose commit differs, never looked into.
 func ReadPathsChangedBetween(ctx context.Context, repo, from, to string) (ChangedSet, error) {
 	v, err := doPathsChanged(ctx, repo, from, to)
 	return v, fail("changed paths", err)
@@ -55,7 +63,7 @@ func doPathsChanged(ctx context.Context, repo, from, to string) (ChangedSet, err
 	if from == "" {
 		spec.Sub, spec.Opts, spec.Revs = "ls-tree", []string{"-r", "-z", "--name-only", "--full-tree"}, []string{to}
 	} else {
-		spec.Sub, spec.Opts, spec.Revs = "diff", []string{"--raw", "-z", "--no-renames"}, []string{from, to}
+		spec.Sub, spec.Opts, spec.Revs = "diff-tree", []string{"-r", "-z", "--raw", "--no-renames"}, []string{from, to}
 	}
 	res, err := run(ctx, spec)
 	cut := errors.Is(err, gitexec.ErrOutputTooLarge)
@@ -71,24 +79,15 @@ func doPathsChanged(ctx context.Context, repo, from, to string) (ChangedSet, err
 // parseChangedPaths reads NUL-terminated paths. On an output that was cut, what follows the last NUL is half
 // a path and is dropped; on one that was not, anything that does not end in a NUL is ErrUnexpectedOutput.
 func parseChangedPaths(out string, truncated bool) (ChangedSet, error) {
-	if out == "" {
-		return ChangedSet{Truncated: truncated}, nil
+	paths, err := wholePaths(out, truncated)
+	if err != nil {
+		return ChangedSet{}, err
 	}
-	parts := strings.Split(out, "\x00")
-	if parts[len(parts)-1] != "" && !truncated {
-		return ChangedSet{}, ErrUnexpectedOutput
-	}
-	set := ChangedSet{Truncated: truncated}
-	for _, p := range parts[:len(parts)-1] {
-		if p == "" {
-			return ChangedSet{}, ErrUnexpectedOutput
-		}
-		set.Paths = append(set.Paths, p)
-	}
-	return set, nil
+	// from nothing, every path is new
+	return ChangedSet{Paths: paths, Added: paths, Truncated: truncated}, nil
 }
 
-// parseRawPaths reads the output of `diff --raw -z --no-renames`: for each path a record
+// parseRawPaths reads the output of `diff-tree -r -z --raw --no-renames`: for each path a record
 // `:<mode> <mode> <object> <object> <status>` and the path, both NUL-terminated. A record cut by the cap is
 // dropped; on an output that was not cut, a record that is not in the shape is ErrUnexpectedOutput.
 func parseRawPaths(out string, truncated bool) (ChangedSet, error) {
@@ -116,15 +115,14 @@ func parseRawPaths(out string, truncated bool) (ChangedSet, error) {
 		if fields[0] == gitlinkMode && fields[1] != gitlinkMode {
 			set.Gitlinks = append(set.Gitlinks, parts[i+1])
 		}
+		if fields[0] == absentMode && fields[1] != absentMode {
+			set.Added = append(set.Added, parts[i+1])
+		}
+		if fields[1] == absentMode && fields[0] != absentMode {
+			set.Removed = append(set.Removed, parts[i+1])
+		}
 	}
 	return set, nil
-}
-
-// ReadLFSFilterDeclared says whether a configuration file, of any scope, gives the `lfs` filter driver a
-// program: one `config --get-regexp` and nothing over the tracked paths, which `LFSInUse` also reads.
-func ReadLFSFilterDeclared(ctx context.Context, repo string) (bool, error) {
-	v, err := lfsFilterDefined(ctx, repo)
-	return v, fail("lfs filter", err)
 }
 
 // ReadBranchTip reads the commit a local branch is on right now: `rev-parse --verify --quiet

@@ -152,6 +152,10 @@ var rules = map[Profile]map[string]subRule{
 			"--root", "--find-copies", "--diff-merges=first-parent")),
 		"show": rule(with(diffOpts, "--format", "--pretty", "--abbrev-commit", "--no-notes", "--first-parent", "-m")),
 		"diff": rule(with(diffOpts, "--cached", "--staged", "--exit-code", "--quiet")),
+		// Two trees and nothing else (GG-26b): `diff-tree` has no work tree mode, which is why it can be a form without the
+		// listing of the configuration (noFilterForms) where `diff` cannot. The raw form with the modes, NUL-separated,
+		// recursive, is what the list of the paths a switch writes is read from.
+		"diff-tree": rule(o("-r", "-z", "--raw", "--no-renames")).revs(2, 2),
 		"for-each-ref": rule(o("--format", "--sort", "--count=", "--merged", "--no-merged", "--contains",
 			"--no-contains", "--points-at", "--ignore-case")),
 		"status": rule(o("--porcelain", "-z", "--branch", "-b", "--short", "-s", "--untracked-files=no|normal|all",
@@ -171,7 +175,9 @@ var rules = map[Profile]map[string]subRule{
 			"--hash", "--abbrev")),
 		"describe": rule(o("--tags", "--always", "--abbrev", "--long", "--exact-match", "--match",
 			"--exclude", "--first-parent", "--candidates")),
-		"check-attr": rule(o("-a", "--all", "-z", "--cached", "--stdin")),
+		// `--source` reads the attributes of a commit instead of the work tree and the index (git 2.40): what a
+		// switch asks to know which filter driver the files it writes would go through (GG-26b)
+		"check-attr": rule(o("-a", "--all", "-z", "--cached", "--stdin", "--source=@2.40")),
 		// the built-in formats only: any other is a `tar.<format>.command` the repository may define
 		"archive": rule(o("--format=tar|zip", "--prefix")),
 		// only the reading forms: one of the flags below, so `git config key value` (a write) is out
@@ -246,7 +252,7 @@ func Allows(p Profile, sub string) bool { return allowedSubs[p][sub] }
 // pay for not having to prove it. TestTheFormsWithoutAListingCannotStartAFilter shows that each
 // form here cannot start a filter, wherever a driver is declared.
 var noFilterForms = set("rev-parse", "symbolic-ref", "for-each-ref", "show-ref", "rev-list", "log",
-	"stash list", "worktree list", "ls-tree", "merge-base", "config", "remote", "remote get-url")
+	"stash list", "worktree list", "ls-tree", "diff-tree", "merge-base", "config", "remote", "remote get-url")
 
 // allowedSubs is the list of subcommands of each profile.
 var allowedSubs = func() map[Profile]map[string]bool {

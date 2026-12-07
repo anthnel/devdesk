@@ -219,3 +219,53 @@ func TestAPushIsRefusedInAnLFSRepositoryAndSaysSoOnlyWhenItIs(t *testing.T) {
 		t.Error("the sentence for a repository that was not examined claims it uses LFS")
 	}
 }
+
+// The decision on the drivers the branch a switch goes to would put in play, on the facts alone: it holds on any
+// machine, whatever its own configuration declares.
+func TestTheTargetOfASwitchIsJudgedByItsDrivers(t *testing.T) {
+	lfs, crypt := []string{"lfs"}, []string{"crypt"}
+	both := []string{"crypt", "lfs"}
+	for name, tt := range map[string]struct {
+		f      TargetFacts
+		tool   LFSTool
+		code   Code // the refusal, "" for none
+		notice bool
+	}{
+		"nothing declared, nothing runs":      {TargetFacts{Routed: lfs, Judged: true}, withLFS, "", false},
+		"nothing routed":                      {TargetFacts{Declared: lfs, Judged: true, AttributesChanged: true}, noLFS, "", false},
+		"routed but not declared":             {TargetFacts{Declared: lfs, Routed: crypt, Judged: true}, withLFS, "", false},
+		"lfs routed, git-lfs there":           {TargetFacts{Declared: lfs, Routed: lfs, Judged: true}, withLFS, "", true},
+		"lfs routed, no git-lfs":              {TargetFacts{Declared: lfs, Routed: lfs, Judged: true}, noLFS, CodeLFSNotInstalled, false},
+		"lfs routed, detection unanswered":    {TargetFacts{Declared: lfs, Routed: lfs, Judged: true}, LFSTool{}, CodeCheckFailed, false},
+		"lfs routed, the server changes":      {TargetFacts{Declared: lfs, Routed: lfs, Judged: true, LFSConfigChanged: true}, withLFS, CodeSwitchLFSConfig, false},
+		"the server changes, nothing routed":  {TargetFacts{Declared: lfs, Judged: true, LFSConfigChanged: true}, withLFS, "", false},
+		"another driver routed":               {TargetFacts{Declared: crypt, Routed: crypt, Judged: true}, withLFS, CodeSwitchFilter, false},
+		"another driver beside lfs":           {TargetFacts{Declared: both, Routed: both, Judged: true}, withLFS, CodeSwitchFilter, false},
+		"another driver, lfs only declared":   {TargetFacts{Declared: lfs, Routed: both, Judged: true}, withLFS, "", true},
+		"unjudged, attributes, lfs declared":  {TargetFacts{Declared: lfs, AttributesChanged: true}, withLFS, CodeSwitchLFSConfig, false},
+		"unjudged, server, lfs declared":      {TargetFacts{Declared: lfs, LFSConfigChanged: true}, withLFS, CodeSwitchLFSConfig, false},
+		"unjudged, attributes, crypt":         {TargetFacts{Declared: crypt, AttributesChanged: true}, withLFS, CodeSwitchFilter, false},
+		"unjudged, nothing changed":           {TargetFacts{Declared: lfs}, withLFS, "", false},
+		"unjudged, only the server, crypt":    {TargetFacts{Declared: crypt, LFSConfigChanged: true}, withLFS, "", false},
+		"cut output that found lfs, no tool":  {TargetFacts{Declared: lfs, Routed: lfs}, noLFS, CodeLFSNotInstalled, false},
+		"cut output that found another":       {TargetFacts{Declared: both, Routed: crypt}, withLFS, CodeSwitchFilter, false},
+		"unjudged, attributes, both declared": {TargetFacts{Declared: both, AttributesChanged: true}, withLFS, CodeSwitchFilter, false},
+	} {
+		g := GateTarget("feat", tt.f, tt.tool)
+		switch {
+		case tt.code == "" && g.Refused, tt.code != "" && (!g.Refused || g.Refusal.Code != tt.code):
+			t.Errorf("%s: refused %v as %q, want %q", name, g.Refused, g.Refusal.Code, tt.code)
+		case tt.notice != (len(g.Notices) == 1 && g.Notices[0].Code == CodeLFSMayDownload):
+			t.Errorf("%s: notices %v, want the download notice: %v", name, g.Notices, tt.notice)
+		case g.Refused && len(g.Notices) > 0:
+			t.Errorf("%s: a refusal with notices", name)
+		}
+	}
+}
+
+func TestTheTargetGateSaysSomeFilesWhenItCannotCount(t *testing.T) {
+	g := GateTarget("feat", TargetFacts{Declared: []string{"lfs"}, Routed: []string{"lfs"}, Judged: true}, noLFS)
+	if g.Refusal.Text != "Git LFS is not installed: some files would not be restored correctly" {
+		t.Error(g.Refusal.Text)
+	}
+}

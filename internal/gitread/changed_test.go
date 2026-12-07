@@ -144,7 +144,7 @@ func TestTheChangedPathsAreReadWithTheReadProfile(t *testing.T) {
 	pathsBetween(t, r, r.Head(), r.Head())
 	pathsBetween(t, r, "", r.Head())
 	specs := rec.all()
-	if len(specs) != 2 || specs[0].Sub != "diff" || specs[1].Sub != "ls-tree" {
+	if len(specs) != 2 || specs[0].Sub != "diff-tree" || specs[1].Sub != "ls-tree" {
 		t.Fatalf("specs = %+v", specs)
 	}
 	for _, s := range specs {
@@ -153,7 +153,7 @@ func TestTheChangedPathsAreReadWithTheReadProfile(t *testing.T) {
 		}
 	}
 	if !slices.Contains(specs[0].Opts, "--no-renames") {
-		t.Error("the diff may collapse a rename to its new name")
+		t.Error("the comparison may collapse a rename to its new name")
 	}
 }
 
@@ -273,21 +273,35 @@ func TestParseRawPathsRefusesAnOutputThatIsNotTheShape(t *testing.T) {
 	}
 }
 
-func TestTheLFSFilterIsAskedAlone(t *testing.T) {
+// A path is added when the first commit has none, removed when the second has none, and neither when both do: the
+// check for an ignored file a switch would overwrite reads the added ones.
+func TestThePathsAreToldAddedRemovedOrChanged(t *testing.T) {
 	r := gitrepo.New(t)
-	r.SetConfig("filter.lfs.smudge", "git-lfs smudge -- %f")
-	if got, err := ReadLFSFilterDeclared(t.Context(), r.Root); err != nil || !got {
-		t.Fatalf("a filter: %v, %v", got, err)
+	base := r.Head()
+	r.CommitFile("README.md", "# changed\n", "edit")
+	r.CommitFile("added.txt", "n\n", "add")
+	r.Git("rm", "-q", "src/a.txt")
+	r.Git("commit", "-q", "-m", "remove")
+	got := pathsBetween(t, r, base, r.Head())
+	if want := []string{"added.txt"}; !slices.Equal(got.Added, want) {
+		t.Errorf("added = %q, want %q", got.Added, want)
+	}
+	if want := []string{"src/a.txt"}; !slices.Equal(got.Removed, want) {
+		t.Errorf("removed = %q, want %q", got.Removed, want)
+	}
+	if !slices.Contains(got.Paths, "README.md") || len(got.Paths) != 3 {
+		t.Errorf("paths = %q", got.Paths)
+	}
+	// from nothing every path is added, and none is removed
+	all := pathsBetween(t, r, "", r.Head())
+	if !slices.Equal(all.Added, all.Paths) || len(all.Removed) != 0 {
+		t.Errorf("from nothing: added %q removed %q of %q", all.Added, all.Removed, all.Paths)
 	}
 }
 
-// Where nothing declares the filter the answer is no. A machine with git-lfs installed declares it in its system
-// file, which the executor reads whatever the harness isolates, so the test is skipped there (the one above and the
-// pure ones hold the same logic on any machine).
-func TestTheLFSFilterIsNotDeclaredWhereNothingDeclaresIt(t *testing.T) {
-	r := gitrepo.New(t)
-	skipIfTheMachineDeclaresLFS(t, r)
-	if got, err := ReadLFSFilterDeclared(t.Context(), r.Root); err != nil || got {
-		t.Fatalf("no filter: %v, %v", got, err)
+func TestParseRawPathsSeparatesAddedFromRemoved(t *testing.T) {
+	got, err := parseRawPaths(":000000 100644 a b A\x00new\x00:100644 000000 a b D\x00old\x00:100644 100644 a b M\x00same\x00", false)
+	if err != nil || !slices.Equal(got.Added, []string{"new"}) || !slices.Equal(got.Removed, []string{"old"}) || len(got.Paths) != 3 {
+		t.Errorf("%+v, %v", got, err)
 	}
 }

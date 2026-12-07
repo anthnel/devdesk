@@ -161,4 +161,4 @@ func buildArgv(s Spec) []string {
 // file called HEAD, whatever --end-of-options came before, so a repository that carries such
 // a file would make every read fail. A "--" after the revisions says that none of them is a
 // path; it is added even when the caller gave no path.
-var closesRevs = set("log", "show", "diff", "rev-list")
+var closesRevs = set("log", "show", "diff", "diff-tree", "rev-list")

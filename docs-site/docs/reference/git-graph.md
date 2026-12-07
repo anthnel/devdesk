@@ -438,7 +438,7 @@ git prints for a rejection were read on git 2.47.3 only; a git that words them o
 command, `git switch` with the branch name taken literally: a branch called `README` or `src` is a branch and never restores the
 file of that name, and a name that starts with a dash is a name. It never discards, merges or stashes your changes, and no
 option that forces exists. A branch that only exists on a remote is not switched to by guessing (`enter` is greyed on it for now),
-and an ignored file the other branch tracks is never replaced: git refuses.
+and an ignored file the other branch tracks is never replaced (below).
 
 - **A clean working tree** switches at once. The footer says `Switching to feat...`, then `Switched to feat`, and the graph, the status and the
   branches are read again.
@@ -456,7 +456,13 @@ another work tree has; `This branch name cannot be switched to from DevDesk — 
 `A merge is in progress: finish or abort it in a terminal` (also a rebase, a cherry-pick, a revert or an `am` session; `A cherry-pick or revert` when only the sequencer is left);
 `Resolve the conflicts before switching: a.go` while the index holds conflicts; `Partial clone: switching may need files that are never downloaded from here — switch in a terminal`
 (a clone that left objects on its remote could fail in the middle of the checkout, with files half written); and `Git writes are available on Linux and WSL2 only for now`.
-A switch is also refused, with nothing changed, when the other branch **replaces a submodule whose folder holds files** with a file, a link, a directory or nothing (`Switching to feat would delete the files of a submodule: libs/sub — switch in a terminal`): git does not look inside a submodule when it compares, and the switch would delete the folder and what is in it. The check is conservative: a clean submodule that has files is refused too, and one that stays a submodule, or was never initialized, is not. It is also refused when the other branch changes a `.gitattributes` or a `.lfsconfig` and your Git configuration sets Git LFS up (`Switching to feat changes .gitattributes or .lfsconfig and Git LFS is set up: switch in a terminal`): DevDesk cannot tell what Git LFS would then download. A branch deleted or moved since the list was read says `Branch not found` or `Repository changed since it was displayed — refreshed, try again`.
+A switch is also refused, with nothing changed, when the other branch **replaces a submodule whose folder holds files** with a file, a link, a directory or nothing (`Switching to feat would delete the files of a submodule: libs/sub — switch in a terminal`): git does not look inside a submodule when it compares, and the switch would delete the folder and what is in it. The check is conservative: a clean submodule that has files is refused too, and one that stays a submodule, or was never initialized, is not (telling a clean submodule from one with work in it would take a status inside a second repository, with its own nested submodules and ignored files, and DevDesk opens no file of a submodule). A submodule that stays on the old commit after a switch shows as a modified pointer in the Changes level (`submodule: pointer modified`) with nothing lost; `submodule.recurse=true` in your configuration changes nothing, since DevDesk never updates a submodule, and the footer says `Submodules are not updated by DevDesk`.
+
+- **An ignored file the other branch tracks** is looked for before git is asked, for a clean tree as for one with changes: if your working tree holds an ignored file (`.env`, a build folder) at a path the other branch has and the current commit has not, the switch is refused with the file untouched: `Ignored files would be overwritten by switching to feat: .env, build/out.js and 3 more`. Git itself is told to refuse too, so a file DevDesk could not see is still never replaced. Past the cap on what DevDesk lists the footer says `Too many files to check before switching to feat: switch in a terminal`.
+- **Git LFS and other filters** are judged on the branch you switch to, not on the one you are on: DevDesk reads the attributes of the target commit (git 2.40 or later) for the files the switch writes. Files sent to the `lfs` filter with no `git-lfs` on the machine are refused (`Git LFS is not installed: some files would not be restored correctly`); with `git-lfs` the switch goes ahead and the footer starts with `This action may download LFS files from the network`, and the confirmation of a switch that has changes to carry says it too. A branch that only changes `.gitattributes` and writes no file the rules send to a filter is not refused. A file sent to another filter program that your configuration declares (`filter=crypt`) is refused (`Switching to feat would run a filter program of this machine on its files: switch in a terminal`), and so is a branch that changes the Git LFS server (`.lfsconfig`) while sending files to LFS (`Switching to feat changes .gitattributes or .lfsconfig and Git LFS is set up: switch in a terminal`). On a git older than 2.40 the attributes of a commit cannot be read: a branch that changes `.gitattributes` or `.lfsconfig` is then refused where a filter is declared, as before, and a rule the branch does not change is not looked at.
+- **A lock or a change under the key** (an `index.lock`, a file that appeared since the view read the repository) is the check before every change: nothing is modified and the footer says it.
+
+A branch deleted or moved since the list was read says `Branch not found` or `Repository changed since it was displayed — refreshed, try again`.
 
 No hook of the repository runs (`post-checkout` included, which Git LFS uses to make lockable files read-only), nor a filter or a program the repository names;
 your own Git LFS filter does, so a repository that routes files to LFS is checked as for `F`. You cannot stop the switch once git has started it:
@@ -495,9 +501,9 @@ sentences:
   handled by git like any other. When `git-lfs` is installed the action runs and its footer starts with
   `This action may download LFS files from the network`; the download is bounded by the command's own limit (one
   minute for a local change). When both this and the submodule sentence apply, only the first is said.
-  Two limits: a switch to a branch that **adds** LFS paths is judged on the paths the repository has now, not on the
-  ones it is about to check out; and DevDesk looks for `git-lfs` once, when it starts (and again when the location of a
-  tool in the configuration changes), so **restart DevDesk after installing Git LFS**.
+  Two limits: the sentence above for the other actions is judged on the paths the repository has now (a switch is
+  judged on the branch it goes to, "Switching a branch"); and DevDesk looks for `git-lfs` once, when it starts (and
+  again when the location of a tool in the configuration changes), so **restart DevDesk after installing Git LFS**.
 - Stopping a change: `esc` in the view. `:jobs` lists it as a run of type `git-write` and cannot stop it. After `esc`
   (or after the view was left) `:jobs` reads the run `stopping`, then `cancelled`, even when the change was made before
   the cancellation reached it: the footer of the view then says `Done before the cancellation arrived`.
