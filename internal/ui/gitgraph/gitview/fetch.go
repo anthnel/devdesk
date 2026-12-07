@@ -3,11 +3,13 @@ package gitview
 import (
 	"context"
 	"errors"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/anthnel/devdesk/internal/git"
 	"github.com/anthnel/devdesk/internal/gitexec"
+	"github.com/anthnel/devdesk/internal/gitlock"
 	"github.com/anthnel/devdesk/internal/gitnet"
 	"github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/gitgraph"
@@ -54,7 +56,7 @@ func (m Model) fetchWrite(t tracking) Write {
 	var outcome fetchOutcome
 	return Write{
 		Op:       keymap.ActFetch,
-		Refs:     []string{"refs/heads/" + branch, "refs/remotes/" + upstream},
+		Refs:     m.fetchRefs(branch, upstream, remote),
 		Network:  &Network{Op: gitnet.Fetch, Remote: remote},
 		Running:  "Fetching " + gitgraph.Subject(remote) + "...",
 		Precheck: fetchPrecheck,
@@ -63,6 +65,28 @@ func (m Model) fetchWrite(t tracking) Write {
 		},
 		Say: func() string { return outcome.say(branch, remote) },
 	}
+}
+
+// maxFetchLocks bounds the references of the remote whose lock the check looks for.
+const maxFetchLocks = 256
+
+// fetchRefs are the references whose lock the check before the write looks for: the branch the merge
+// moves and the remote-tracking references the fetch writes, which are every `refs/remotes/<remote>/*`.
+// The prefix cannot be probed (a lock is a file of a known name), so each one the references read
+// know of is declared, the upstream first, at most maxFetchLocks: a reference the fetch creates, or one
+// past the bound, is met by git itself, and the failure that says it cannot lock one is read as the
+// registry's lock sentence (lockFailure).
+func (m Model) fetchRefs(branch, upstream, remote string) []string {
+	refs := []string{"refs/heads/" + branch, "refs/remotes/" + upstream}
+	for _, r := range m.refs.Remotes {
+		if len(refs) >= maxFetchLocks {
+			break
+		}
+		if strings.HasPrefix(r.Name, remote+"/") && r.Full != refs[1] && gitlock.ValidRef(r.Full) {
+			refs = append(refs, r.Full)
+		}
+	}
+	return refs
 }
 
 // fetchPrecheck is the check startWrite makes before it numbers the operation: the same availability

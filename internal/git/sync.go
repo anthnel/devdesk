@@ -31,20 +31,25 @@ import (
 //     `git pull` is never run, so `pull.rebase`, `pull.ff`, `branch.<b>.rebase`
 //     and `branch.<b>.mergeOptions` have no say in it.
 //
-//  3. **It writes under `refs/remotes/<remote>/` and nowhere else.** The fetch names
+//  3. **It writes its branches under `refs/remotes/<remote>/` and moves no reference elsewhere.** The fetch names
 //     its own refspec, `+refs/heads/*:refs/remotes/<remote>/*`, and `--refmap=` with an
 //     empty value switches off the refspecs the repository's configuration would add
 //     (`remote.<name>.fetch`: a forced one could overwrite another local branch or a tag,
 //     and git applies it even to a fetch that names its own refspec unless told not to).
 //     A tag the remote moved keeps the value it has here (a tag has no reflog, and a tool
 //     that rewrote it would lose the old target without a trace; the tags git follows by
-//     itself, those that point into what it fetched, are brought as git brings them, never
-//     forced), and the remote-tracking branch of a branch the remote deleted stays
+//     itself, those that point into what it fetched, are brought as git brings them: it
+//     creates new tags under `refs/tags/`, never moves one), and the remote-tracking branch of a branch the remote deleted stays
 //     (`--no-prune` and `--no-prune-tags` are passed so that `fetch.prune`,
 //     `fetch.pruneTags` and `remote.<name>.prune` cannot prune either). It used to
 //     force the tags and prune (D209, revised by the user on 2026-12-07). An upstream that
 //     lives under another name than `refs/remotes/<remote>/` is not refreshed by this
-//     fetch, so the sync does not fast-forward to it (SkipUpstreamElsewhere).
+//     fetch, so the sync does not fast-forward to it (SkipUpstreamElsewhere). Known limits:
+//     a remote that is hostile can create a tag named like a local branch (`git rev-parse
+//     <name>` prefers the tag; the merge of F names `@{u}` and is not concerned), and two
+//     remotes named `X/Y` and `X`, the second with a branch `Y/z`, write the same
+//     `refs/remotes/X/Y/z` (git's own default: only remote-tracking references are lost, and
+//     the next fetch rebuilds them).
 //
 //  4. **It never pushes.** Sync is the pull direction. Publishing is a separate
 //     intent with separate failure modes, and nothing about "reconcile what

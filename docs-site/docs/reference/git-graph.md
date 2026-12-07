@@ -330,11 +330,14 @@ valid reference name (`The upstream cannot be fetched: its remote name is not va
 (`The upstream cannot be fetched: it is not tracked under its remote's own name`) and where the view's changes are not available. A network, authentication or time-limit failure is named (`Cannot reach origin: could not connect`) and
 the branch has not moved; the [checks below](#before-the-view-changes-anything) apply too.
 
-**It writes only under `refs/remotes/<remote>/`, moves no tag and deletes no reference**, here and in Workspaces:
+**It writes its branches only under `refs/remotes/<remote>/`, moves no tag and deletes no reference**, here and in Workspaces:
 whatever `remote.<name>.fetch` says, another local branch and a local tag keep their values; a tag the remote moved keeps the
 value it has in your repository; and the remote-tracking branch of a branch the remote deleted stays, even when your git
-configuration asks to prune. Tags that are new on the remote and point into what was fetched are brought, as `git fetch`
-brings them. The fetch brings every branch of the remote, whatever the repository's own fetch lines list. A repository
+configuration asks to prune. Tags that are new on the remote and point into what was fetched are created, as `git fetch`
+brings them, and none that exists is moved (a remote you do not trust can still create a tag named like one of your
+branches, which `git rev-parse <name>` then prefers; the fast-forward of `F` is not affected). Two remotes whose names
+nest (`X/Y` and `X`) can write the same remote branch, whose value then changes at each fetch: that is git's own
+default, and only remote branches are lost. The fetch brings every branch of the remote, whatever the repository's own fetch lines list. A repository
 configured to fetch every tag (`remote.<name>.tagOpt = --tags`) whose remote moved a tag makes git refuse the fetch
 (`would clobber existing tag`): `F` fails, the local branch is not fast-forwarded and the tag keeps its value, but the remote
 branches were updated, as `git fetch` does in a terminal. The footer for that case is the generic network sentence; a

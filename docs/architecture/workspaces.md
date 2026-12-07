@@ -311,7 +311,7 @@ Rule 111's sort menu.
 | detached HEAD, no upstream, or an upstream the fetch does not refresh | **skipped**, named |
 | the remote could not be reached | **failed** — the difference from a skip is whether the repository is as its owner left it, or DevDesk could not find out |
 
-**The fetch writes under `refs/remotes/<remote>/` and nowhere else** (GG-22, DEVDESK-920; the user's decision of
+**The fetch writes its branches under `refs/remotes/<remote>/` and moves no other reference** (GG-22, DEVDESK-920; the user's decision of
 2026-12-07, which revises D74 and D209, and the rule that follows from it). It is
 `fetch --quiet --no-prune --no-prune-tags --refmap= <remote> +refs/heads/*:refs/remotes/<remote>/*`: it names its own
 refspec, built from the remote's name once `git.ValidRemoteName` accepted it, and `--refmap=` with an empty value switches
@@ -322,7 +322,7 @@ branch, whose commit then lived only in the reflog, or moved a local tag, and `F
 branch, onto every branch, onto the tags, everything onto everything with a mirror, and every tag). A tag the remote re-cut
 keeps the value it has here (the sync no longer forces `+refs/tags/*:refs/tags/*`, so the old "tags follow the remote" and its
 `MovedTags` count in the summary are gone), a new tag git follows by itself (one that points into what it fetched) is
-brought and never overwrites one (`TestSyncBringsANewTagAndNeverAMovedOne`), and the remote-tracking ref of a branch the
+created under `refs/tags/` and never moves one (`TestSyncBringsANewTagAndNeverAMovedOne`), and the remote-tracking ref of a branch the
 remote deleted stays (the sync no longer prunes). `--no-prune` and `--no-prune-tags` are passed so that the user's own
 `fetch.prune`, `fetch.pruneTags` and `remote.<name>.prune` cannot prune either: a tag made here and never pushed is
 someone's work, and the remote not having it says nothing (`TestSyncPrunesNothingWhateverTheConfigurationSays`,

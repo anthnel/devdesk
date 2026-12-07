@@ -848,3 +848,78 @@ func TestEscBetweenTheFetchAndTheFastForward(t *testing.T) {
 		}
 	})
 }
+
+// A lock another process holds on a remote-tracking reference the fetch would write is met before
+// the fetch when the view knows the reference, and by git itself when it does not: both are said with
+// the registry's sentence for a lock, never with the network's fallback.
+func TestFSaysALockOnARemoteTrackingReferenceWithTheRegistrysSentence(t *testing.T) {
+	t.Run("a reference the view knows", func(t *testing.T) {
+		up, work := pair(t)
+		up.Git("branch", "x")
+		work.Git("fetch", "--quiet")
+		m := openedWritable(t, work.Root)
+		ahead(up, 1)
+		lockAt(t, work, "refs/remotes/origin/x.lock")
+		head, tracking := work.Head(), trackingRef(work)
+
+		p := pressF(t, m)
+		if p.f == nil {
+			t.Fatalf("F started nothing: %q", p.after)
+		}
+		_, res := p.finish(t)
+
+		if res.Outcome != OutcomeRefused || p.g.footer != sentenceLock("refs/remotes/origin/x.lock") {
+			t.Errorf("outcome %v, footer %q", res.Outcome, p.g.footer)
+		}
+		if work.Head() != head || trackingRef(work) != tracking {
+			t.Error("the check let the fetch start")
+		}
+	})
+	t.Run("a reference the fetch creates", func(t *testing.T) {
+		up, work := pair(t)
+		m := openedWritable(t, work.Root)
+		up.Git("branch", "fresh")
+		lockAt(t, work, "refs/remotes/origin/fresh.lock")
+		head := work.Head()
+
+		p := pressF(t, m)
+		if p.f == nil {
+			t.Fatalf("F started nothing: %q", p.after)
+		}
+		_, res := p.finish(t)
+
+		if res.Outcome != OutcomeFailed || res.Refusal.Code != gitgraph.CodeLockHeld ||
+			p.g.footer != sentenceLock("refs/remotes/origin/fresh.lock") || p.g.level != components.LevelError {
+			t.Errorf("outcome %v, refusal %+v, footer %q at %v: the lock git met is not said as a lock", res.Outcome, res.Refusal, p.g.footer, p.g.level)
+		}
+		if work.Head() != head {
+			t.Error("the branch moved")
+		}
+	})
+}
+
+// The references of the remote the view knows are declared to the check, the upstream first, and one a
+// lock path cannot be made of is left out rather than refusing the key.
+func TestTheFetchDeclaresTheRemoteTrackingReferencesItKnows(t *testing.T) {
+	up, work := pair(t)
+	up.Git("branch", "x")
+	up.Git("branch", "dir/y")
+	work.Git("fetch", "--quiet")
+	m := openedWritable(t, work.Root)
+
+	got := m.fetchRefs("main", "origin/main", "origin")
+
+	want := map[string]bool{"refs/heads/main": true, "refs/remotes/origin/main": true, "refs/remotes/origin/x": true, "refs/remotes/origin/dir/y": true}
+	for _, r := range got {
+		delete(want, r)
+	}
+	if len(want) != 0 || got[0] != "refs/heads/main" || got[1] != "refs/remotes/origin/main" {
+		t.Errorf("refs = %v, missing %v", got, want)
+	}
+	m.refs.Remotes = append(m.refs.Remotes, gitread.Ref{Kind: gitread.RefRemote, Name: "origin/bad.lock", Full: "refs/remotes/origin/bad.lock"})
+	for _, r := range m.fetchRefs("main", "origin/main", "origin") {
+		if strings.HasSuffix(r, ".lock") {
+			t.Errorf("%q is declared: no lock path can be made of it", r)
+		}
+	}
+}
