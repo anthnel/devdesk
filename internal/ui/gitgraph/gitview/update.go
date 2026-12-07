@@ -131,6 +131,7 @@ func (m *Model) startRead() tea.Cmd {
 	m.ctx, m.cancel = context.WithCancel(context.Background())
 	m.pending = partFacts
 	m.repoFail = nil
+	m.lfs = lfsKnowledge{}
 	m.paging.reset()
 	m.endSlowStatus()
 	return readFactsCmd(m.gen, m.repo, m.reads)

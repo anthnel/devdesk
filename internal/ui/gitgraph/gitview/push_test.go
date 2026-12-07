@@ -3,6 +3,8 @@ package gitview
 import (
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/anthnel/devdesk/internal/gitread"
 	"github.com/anthnel/devdesk/internal/jobs"
 	"github.com/anthnel/devdesk/internal/testutil/canary"
 	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
@@ -433,13 +436,236 @@ func TestZIsRefusedInAGitLFSRepository(t *testing.T) {
 	before := remoteRefs(remote)
 	m := openedWritable(t, work.Root)
 
+	// not known yet: the key is lit, and the check before the push is what refuses
+	if !testutil.ShortcutEnabled(m.GetShortcuts(), keymap.Publish) {
+		t.Fatalf("Z is greyed before anything read how the repository uses LFS: %q", m.availability().Publish.Reason)
+	}
 	p := pressZ(t, m)
-	_, res := p.finish(t)
+	m, res := p.finish(t)
 	if res.Outcome != OutcomeRefused || p.g.footer != gitgraph.ReasonPushLFS.Text || p.g.level != components.LevelError {
 		t.Fatalf("outcome %v, footer %q at %v", res.Outcome, p.g.footer, p.g.level)
 	}
 	if !slices.Equal(before, remoteRefs(remote)) {
 		t.Error("the remote changed")
+	}
+	// the check read it, so the key is greyed from now on, with the same sentence
+	greyedByLFS(t, m, gitgraph.ReasonPushLFS)
+	if !slices.Equal(before, remoteRefs(remote)) {
+		t.Error("the remote changed")
+	}
+}
+
+// greyedByLFS checks Z is greyed in the header with the refusal's sentence, and that pressing it says the
+// sentence at Error (the level of the registry, not the Warn of a greyed key), opens no confirmation and
+// registers no run.
+func greyedByLFS(t *testing.T, m Model, want gitgraph.Refusal) {
+	t.Helper()
+	if !testutil.ShortcutDisabled(m.GetShortcuts(), keymap.Publish) {
+		t.Errorf("Z is lit although the repository is known to use LFS")
+	}
+	if got := m.availability().Publish.Reason; got != want.Text {
+		t.Errorf("the header says %q, want %q", got, want.Text)
+	}
+	p := pressZ(t, m)
+	p.refused(t, want.Text, components.LevelError)
+	if p.m.push != nil {
+		t.Error("a greyed Z opened the confirmation")
+	}
+}
+
+// F reads how the repository uses LFS before it converts a file, and tells the view: Z is greyed after it
+// without a read of its own, and the remote of the test receives nothing.
+func TestZIsGreyedOnceAFetchHasReadThatTheRepositoryUsesLFS(t *testing.T) {
+	work, remote := httpWorld(t)
+	work.CommitFile(".gitattributes", "*.bin filter=lfs diff=lfs merge=lfs -text\n", "route .bin to lfs")
+	work.CommitFile("big.bin", "pointer-or-not\n", "a tracked path of lfs")
+	before := remoteRefs(remote)
+	m := openedWritable(t, work.Root)
+	if !testutil.ShortcutEnabled(m.GetShortcuts(), keymap.Publish) {
+		t.Fatalf("Z is greyed before anything read how the repository uses LFS: %q", m.availability().Publish.Reason)
+	}
+
+	m, res := pressF(t, m).finish(t)
+	if res.LFS == nil || !res.LFS.InUse() {
+		t.Fatalf("the check of F did not tell the view how LFS is used: %+v", res.LFS)
+	}
+	greyedByLFS(t, m, gitgraph.ReasonPushLFS)
+	if !slices.Equal(before, remoteRefs(remote)) {
+		t.Error("the remote changed")
+	}
+}
+
+// What the view knows of LFS goes with the next full read of the repository, so a `.gitattributes` changed in
+// a terminal is read again; the check before the push is the safety net in the meantime and after.
+func TestTheKnowledgeOfLFSGoesWithTheNextFullRead(t *testing.T) {
+	work, _ := httpWorld(t)
+	work.CommitFile(".gitattributes", "*.bin filter=lfs diff=lfs merge=lfs -text\n", "route .bin to lfs")
+	work.CommitFile("big.bin", "x\n", "a tracked path of lfs")
+	m := openedWritable(t, work.Root)
+	m, _ = pressZ(t, m).finish(t)
+	greyedByLFS(t, m, gitgraph.ReasonPushLFS)
+
+	work.Git("rm", "--quiet", "--cached", "big.bin") // staged in a terminal: no path of LFS is tracked any more
+	m = pressed(t, m, "ctrl+r")
+	if !testutil.ShortcutEnabled(m.GetShortcuts(), keymap.Publish) {
+		t.Errorf("Z is still greyed after ctrl+r: %q", m.availability().Publish.Reason)
+	}
+}
+
+// The view believed the repository did not use LFS, and it does by the time of the push (an attribute added
+// outside DevDesk's sight): the check before the push refuses the same, and the remote receives nothing.
+func TestAPushIsRefusedWhenTheRepositoryTurnedUpToUseLFSAfterTheViewReadIt(t *testing.T) {
+	work, remote := httpWorld(t)
+	work.CommitFile("big.bin", "x\n", "a tracked path")
+	commitsAhead(work, 1)
+	before := remoteRefs(remote)
+	m := openedWritable(t, work.Root)
+	m, res := pressF(t, m).finish(t)
+	if res.LFS == nil || res.LFS.InUse() {
+		t.Fatalf("the check of F should have read that LFS is not used: %+v", res.LFS)
+	}
+	if !testutil.ShortcutEnabled(m.GetShortcuts(), keymap.Publish) {
+		t.Fatalf("Z is greyed for a repository known not to use LFS: %q", m.availability().Publish.Reason)
+	}
+
+	p := pressZThen(t, m, func() {
+		// an attribute of the repository's own, outside the work tree: it changes neither HEAD nor the status
+		info := filepath.Join(work.Root, ".git", "info")
+		if err := os.MkdirAll(info, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(info, "attributes"), []byte("*.bin filter=lfs\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	})
+	m, res = p.finish(t)
+	if res.Outcome != OutcomeRefused || p.g.footer != gitgraph.ReasonPushLFS.Text || p.g.level != components.LevelError {
+		t.Fatalf("outcome %v, footer %q at %v", res.Outcome, p.g.footer, p.g.level)
+	}
+	if !slices.Equal(before, remoteRefs(remote)) {
+		t.Error("the remote changed")
+	}
+	greyedByLFS(t, m, gitgraph.ReasonPushLFS)
+}
+
+// A repository too large to examine is greyed with its own sentence once the view knows it, and says nothing
+// of LFS being used; a repository known not to use LFS leaves the key alone.
+func TestWhatIsKnownOfLFSDecidesTheGreyOfZ(t *testing.T) {
+	for name, tc := range map[string]struct {
+		known bool
+		use   gitread.LFSUse
+		want  gitgraph.Refusal
+		grey  bool
+	}{
+		"not read yet":          {false, gitread.LFSUse{Files: 3, Complete: true}, gitgraph.Refusal{}, false},
+		"files routed to LFS":   {true, gitread.LFSUse{Files: 3, Complete: true}, gitgraph.ReasonPushLFS, true},
+		"too many files":        {true, gitread.LFSUse{Complete: false}, gitgraph.ReasonPushLFSUnchecked, true},
+		"some routed, not all":  {true, gitread.LFSUse{Files: 1, Complete: false}, gitgraph.ReasonPushLFS, true},
+		"read and not used":     {true, gitread.LFSUse{Complete: true}, gitgraph.Refusal{}, false},
+		"filter alone, no path": {true, gitread.LFSUse{Complete: true, Filter: true}, gitgraph.Refusal{}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var m Model
+			m.lfs = lfsKnowledge{known: tc.known, use: tc.use}
+			got, ok := m.pushLFSRefusal()
+			if ok != tc.grey || got != tc.want {
+				t.Errorf("pushLFSRefusal = %+v, %v; want %+v, %v", got, ok, tc.want, tc.grey)
+			}
+		})
+	}
+}
+
+// The hooks of a push the repository has are said in the confirmation, one line each, and none runs: the
+// push goes through with the hook's sentinel silent, where the raw command starts it (the control).
+func TestTheConfirmationSaysTheHooksOfThePushDoNotRun(t *testing.T) {
+	skip.OnWindows(t, "the hook is a POSIX shell script")
+	const prePush = "This repository's pre-push hook does not run from DevDesk"
+	const refTx = "This repository's reference-transaction hook does not run from DevDesk"
+	for name, tc := range map[string]struct {
+		hooks []string
+		say   []string
+	}{
+		"pre-push":                     {[]string{"pre-push"}, []string{prePush}},
+		"reference-transaction":        {[]string{"reference-transaction"}, []string{refTx}},
+		"both":                         {[]string{"pre-push", "reference-transaction"}, []string{prePush, refTx}},
+		"none":                         {nil, nil},
+		"a hook a push does not start": {[]string{"post-commit"}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			control := gitrepo.NewSentinel(t)
+			rawWork, _ := httpWorld(t)
+			commitsAhead(rawWork, 1)
+			for _, h := range tc.hooks {
+				rawWork.WriteHook(h, control.ScriptText())
+			}
+			rawWork.Git("push", "origin", "refs/heads/main:refs/heads/main")
+			if len(tc.hooks) > 0 && tc.hooks[0] != "post-commit" {
+				control.SentinelExists(t)
+			}
+
+			prog := gitrepo.NewSentinel(t)
+			work, remote := httpWorld(t)
+			commitsAhead(work, 1)
+			for _, h := range tc.hooks {
+				work.WriteHook(h, prog.ScriptText())
+			}
+			p := pressZ(t, openedWritable(t, work.Root))
+			if p.f == nil {
+				t.Fatalf("Z started nothing: %q", p.after)
+			}
+			for _, line := range []string{prePush, refTx} {
+				if got, want := strings.Contains(p.modal, line), slices.Contains(tc.say, line); got != want {
+					t.Errorf("the confirmation says %q: %v, want %v:\n%s", line, got, want, p.modal)
+				}
+			}
+			if _, res := p.finish(t); res.Outcome != OutcomeDone {
+				t.Fatalf("outcome %v, footer %q (%q)", res.Outcome, p.g.footer, res.LogText())
+			}
+			prog.NoSentinel(t)
+			if got := strings.TrimSpace(remote.Git("rev-parse", "refs/heads/main")); got != work.Head() {
+				t.Errorf("the remote's main is %s, want %s", got, work.Head())
+			}
+		})
+	}
+}
+
+// The hooks git LFS installs (`git lfs install`) are in the repository and no file is routed to LFS: the
+// push is the one of GG-24a, with the hook neutralised, and says so.
+func TestAPushWithTheHookOfGitLFSAndNoLFSFileFollowsGG24a(t *testing.T) {
+	skip.OnWindows(t, "the hook is a POSIX shell script")
+	const lfsBody = "command -v git-lfs >/dev/null 2>&1 || { echo >&2 'This repository is configured for Git LFS but git-lfs was not found on your path.'; exit 2; }\n" +
+		"git lfs pre-push \"$@\"\n"
+	hook := func(s *gitrepo.Sentinel) string { return strings.TrimSuffix(s.ScriptText(), "exit 0\n") + lfsBody }
+
+	control := gitrepo.NewSentinel(t)
+	rawWork, _ := httpWorld(t)
+	commitsAhead(rawWork, 1)
+	rawWork.WriteHook("pre-push", hook(control))
+	rawWork.Try("push", "origin", "refs/heads/main:refs/heads/main") // may fail for want of git-lfs: it started the hook
+	control.SentinelExists(t)
+
+	prog := gitrepo.NewSentinel(t)
+	work, remote := httpWorld(t)
+	commitsAhead(work, 1)
+	work.WriteHook("pre-push", hook(prog))
+	m := openedWritable(t, work.Root)
+	if !testutil.ShortcutEnabled(m.GetShortcuts(), keymap.Publish) {
+		t.Fatalf("Z is greyed by a hook alone: %q", m.availability().Publish.Reason)
+	}
+	p := pressZ(t, m)
+	if p.f == nil {
+		t.Fatalf("Z started nothing: %q", p.after)
+	}
+	if !strings.Contains(p.modal, "This repository's pre-push hook does not run from DevDesk") {
+		t.Errorf("the confirmation does not say the hook does not run:\n%s", p.modal)
+	}
+	_, res := p.finish(t)
+	if res.Outcome != OutcomeDone || p.g.footer != "Pushed 1 commit to origin/main" {
+		t.Fatalf("outcome %v, footer %q (%q)", res.Outcome, p.g.footer, res.LogText())
+	}
+	prog.NoSentinel(t)
+	if got := strings.TrimSpace(remote.Git("rev-parse", "refs/heads/main")); got != work.Head() {
+		t.Errorf("the remote's main is %s, want %s", got, work.Head())
 	}
 }
 
@@ -653,6 +879,7 @@ func TestTheConfirmationFitsEightyColumns(t *testing.T) {
 		"long names":  {branch: long, remote: long, upstreamRef: "refs/heads/" + long, ahead: 5000, subject: strings.Repeat("s", 300)},
 		"wide names":  {branch: strings.Repeat("語", 60), remote: strings.Repeat("語", 60), upstreamRef: "refs/heads/" + strings.Repeat("語", 60), ahead: 5000, subject: strings.Repeat("語", 100)},
 		"short names": {branch: "main", remote: "origin", upstreamRef: "refs/heads/main", ahead: 1, subject: "a"},
+		"both hooks":  {branch: long, remote: long, upstreamRef: "refs/heads/" + long, ahead: 5000, subject: "a", hooks: gitread.PushHooks{PrePush: true, ReferenceTransaction: true}},
 	} {
 		view := stripANSI(newPushModal(target).View())
 		for _, line := range strings.Split(view, "\n") {

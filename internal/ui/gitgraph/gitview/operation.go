@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/anthnel/devdesk/internal/gitexec"
+	"github.com/anthnel/devdesk/internal/gitread"
 	"github.com/anthnel/devdesk/internal/jobs"
 	"github.com/anthnel/devdesk/internal/logredact"
 	"github.com/anthnel/devdesk/internal/ui/components"
@@ -129,6 +130,10 @@ type GitOpResultMsg struct {
 	// Notices are reasons of the registry the footer says with the sentence of a write that was made:
 	// the action may have downloaded LFS files, the submodules were left alone (files.go).
 	Notices []gitgraph.Refusal
+
+	// LFS is how the repository uses Git LFS when the check before the write read it (the actions that
+	// convert files and a push): the view keeps it to grey Z (lfs.go). Nil when nothing was read.
+	LFS *gitread.LFSUse
 
 	// cause is the error behind a failure, for the log.
 	cause error
@@ -389,7 +394,11 @@ func (m Model) handleOpResult(msg GitOpResultMsg) (tea.Model, tea.Cmd) {
 	footer := m.postResult(msg, stopping)
 	// a refusal that is the view being out of date (GG-10) asks for the reads too; the other
 	// constructors leave the zero set on it, which reads nothing
-	return m, tea.Batch(footer, m.startReread(msg.Snapshot.Reread))
+	reread := m.startReread(msg.Snapshot.Reread)
+	// after the reads: a whole new generation forgets what was known, and what this check read is the
+	// newest of it
+	m.lfs.learn(msg.LFS)
+	return m, tea.Batch(footer, reread)
 }
 
 // handleWriteBusy takes the router's refusal to admit a write: nothing was started, so the place

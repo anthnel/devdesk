@@ -50,6 +50,10 @@ type pushTarget struct {
 	upstreamRef  string // "refs/heads/main", the reference it updates on the remote
 	ahead        int
 	subject      string
+	// hooks are the hooks of a push the repository has, as the view read them when it opened the
+	// repository: the confirmation says DevDesk does not run them (GG-24b). They are no part of what is
+	// pushed, so a change in them is no reason to refuse the pick.
+	hooks gitread.PushHooks
 }
 
 // refspec is the one reference pushed and where it goes: the branch, then the upstream's own name on the
@@ -64,7 +68,7 @@ func (t pushTarget) destination() string {
 // sameAs says the target is the one the view displays now, apart from the number and the subject: the
 // same branch at the same commit, the same upstream and the same count.
 func (t pushTarget) sameAs(o pushTarget) bool {
-	t.gen, t.subject, o.gen, o.subject = 0, "", 0, ""
+	t.gen, t.subject, t.hooks, o.gen, o.subject, o.hooks = 0, "", gitread.PushHooks{}, 0, "", gitread.PushHooks{}
 	return t == o
 }
 
@@ -122,6 +126,9 @@ func (m Model) publishAvailability() shortcut.Availability {
 	if a, ok := m.writesRefusal(); ok {
 		return a
 	}
+	if r, ok := m.pushLFSRefusal(); ok {
+		return r.Availability()
+	}
 	if t.HasCounts && t.Ahead > 0 && t.Behind > 0 {
 		return gitgraph.PushDiverged(m.facts.Head.Branch, t.Upstream).Availability()
 	}
@@ -160,15 +167,25 @@ func (m Model) notPushable(t tracking) (string, bool) {
 // and the key read, read again, so a write asked for by another path than the key meets the same refusals.
 func publishPrecheck(m Model) (gitgraph.Refusal, bool) {
 	if a := m.publishAvailability(); !a.Enabled() {
-		return gitgraph.Refusal{Level: components.LevelWarning, Text: a.Reason}, true
+		return m.publishRefusal(a), true
 	}
 	return gitgraph.Refusal{}, false
+}
+
+// publishRefusal is the reason Z is greyed with, at the level it is said at: a Warn, as every greyed key
+// says its reason, except the refusal of a repository that uses Git LFS, which is an Error of the
+// registry (the push would leave pointers the server cannot resolve).
+func (m Model) publishRefusal(a shortcut.Availability) gitgraph.Refusal {
+	if r, ok := m.pushLFSRefusal(); ok && r.Text == a.Reason {
+		return r
+	}
+	return gitgraph.Refusal{Level: components.LevelWarning, Text: a.Reason}
 }
 
 // handlePublish is the Z key: it opens the confirmation. It reads nothing and starts nothing.
 func (m Model) handlePublish(a shortcut.Availability) (tea.Model, tea.Cmd) {
 	if !a.Enabled() {
-		return m.refuse(a)
+		return m, m.publishRefusal(a).Post(&m.footer)
 	}
 	target, ok := m.pushTargetNow()
 	if !ok || m.reading() || m.repoFail != nil {
@@ -190,7 +207,7 @@ func (m Model) pushTargetNow() (pushTarget, bool) {
 	}
 	return pushTarget{
 		branch: m.facts.Head.Branch, head: m.facts.Head.Commit, remote: t.Remote, upstream: t.Upstream,
-		upstreamFull: t.UpstreamFull, upstreamRef: t.UpstreamRef, ahead: t.Ahead, subject: t.Subject,
+		upstreamFull: t.UpstreamFull, upstreamRef: t.UpstreamRef, ahead: t.Ahead, subject: t.Subject, hooks: m.facts.State.Hooks,
 	}, true
 }
 
@@ -216,7 +233,28 @@ func newPushModal(t pushTarget) *components.ChoiceModal {
 		last = pushNoSubject
 	}
 	message := pushLastSubjectLabel + last + "\n\n" + fmt.Sprintf(pushNeverForcedFmt, cut(components.Printable(t.branch), pushBranchCells))
+	for _, name := range hookNames(t.hooks) {
+		message += "\n" + fmt.Sprintf(pushHookNoticeFmt, name)
+	}
 	return components.NewChoiceModal(title, message, pushLabel)
+}
+
+// pushHookNoticeFmt is the line the confirmation adds for each hook of the push the repository has: the
+// push is started with every hook switched off, so the hook that checks or prepares the push (the one
+// that uploads LFS objects, a test run before a push) does not run, and the user is told before the push
+// leaves instead of finding out after.
+const pushHookNoticeFmt = "This repository's %s hook does not run from DevDesk"
+
+// hookNames are the hooks of a push the repository has, in the order git would start them.
+func hookNames(h gitread.PushHooks) []string {
+	var names []string
+	if h.PrePush {
+		names = append(names, gitread.HookPrePush)
+	}
+	if h.ReferenceTransaction {
+		names = append(names, gitread.HookReferenceTransaction)
+	}
+	return names
 }
 
 // closePush drops the confirmation, whichever way it ended.
@@ -264,7 +302,7 @@ func (m Model) handlePushPicked(msg pushPickedMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if a := m.publishAvailability(); !a.Enabled() {
-		return m.refuse(a)
+		return m, m.publishRefusal(a).Post(&m.footer)
 	}
 	now, ok := m.pushTargetNow()
 	if !ok || !target.sameAs(now) {

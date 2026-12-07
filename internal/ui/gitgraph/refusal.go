@@ -67,7 +67,7 @@ const (
 	// The refusals and the results of Z (GG-24a): a branch with no upstream or a gone one (creating one
 	// is GG-25's), an upstream whose remote cannot be pushed to by name, a branch that pushes to another
 	// remote than its upstream's, a diverged branch, nothing to send, a Git LFS repository (the hook that
-	// uploads its objects is not run: GG-24b decides what replaces it), the server's two refusals.
+	// uploads its objects is not run), the server's two refusals.
 	CodePushNoUpstream     Code = "push-no-upstream"
 	CodePushUpstreamGone   Code = "push-upstream-gone"
 	CodeRemoteNotPushable  Code = "remote-not-pushable"
@@ -389,7 +389,7 @@ var (
 	ReasonOperationRunning = fixed(CodeOperationRunning)
 	// ReasonPushLFS is a push refused in a repository that routes files to Git LFS (GG-24a): the pre-push
 	// hook that uploads them is not run by DevDesk, and a push without it leaves pointers the server
-	// cannot resolve. GG-24b owns what replaces the refusal.
+	// cannot resolve (GG-24b: the key is greyed with it once the view has read it).
 	ReasonPushLFS = fixed(CodePushLFS)
 	// ReasonPushLFSUnchecked is the same refusal for a repository too large to be examined for Git LFS
 	// (more than gitread.MaxLFSPaths tracked paths): it does not say the repository uses LFS.

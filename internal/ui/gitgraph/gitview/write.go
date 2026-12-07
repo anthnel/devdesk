@@ -172,7 +172,9 @@ func doWrite(ctx context.Context, gen int, repo string, w Write, basis Basis, r 
 		if check.cause != nil {
 			log.Printf("ERROR [ui/gitgraph] %s refused: %s", w.Op, gitgraph.Drawable(logText(check.cause)))
 		}
-		return OpRefused(gen, repo, w.Op, check.refusal).WithReread(check.reread)
+		refused := OpRefused(gen, repo, w.Op, check.refusal).WithReread(check.reread)
+		refused.LFS = check.lfs
+		return refused
 	}
 	res, err := w.Run(ctx, repo)
 	if err != nil {
@@ -197,6 +199,7 @@ func doWrite(ctx context.Context, gen int, repo string, w Write, basis Basis, r 
 		}
 	}
 	msg.Notices = check.notices
+	msg.LFS = check.lfs
 	return msg
 }
 

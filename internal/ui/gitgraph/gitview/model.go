@@ -93,6 +93,8 @@ type Model struct {
 
 	// push is the confirmation of Z while it is open, nil otherwise (push.go).
 	push *pushConfirm
+	// lfs is what a check before a write learned of how the repository uses Git LFS (lfs.go).
+	lfs lfsKnowledge
 
 	// files is the list of the files of a commit when it is open on the Graph level, nil otherwise.
 	files *commitFiles

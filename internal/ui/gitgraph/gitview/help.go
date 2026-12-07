@@ -84,11 +84,13 @@ func (m Model) GetHelpContent() help.Content {
 				Title: "Pushing",
 				Body: "Z pushes the current branch to its upstream, after a confirmation that names how many commits are sent, where, and the subject of the last one: ←→ chooses Push or Cancel (Cancel has the focus) and enter answers. " +
 					"The push is one explicit reference, the branch to the reference its upstream names on the remote, and nothing else: never forced, no branch is deleted, no other branch and no tag is sent, " +
-					"whatever remote.<name>.push, push.default, push.followTags, push.recurseSubmodules, push.gpgSign, remote.<name>.mirror or a push option say, and a hook of the repository (pre-push included) is not run. " +
+					"whatever remote.<name>.push, push.default, push.followTags, push.recurseSubmodules, push.gpgSign, remote.<name>.mirror or a push option say. " +
+					"No hook of the repository runs: pre-push and reference-transaction are never started by DevDesk, and the confirmation says so for each the repository has ('This repository's pre-push hook does not run from DevDesk'); if your tests run before a push, run them in a terminal. " +
 					"When the remote has commits the branch lacks the server refuses and the footer says 'press F first'; a branch that has diverged is refused with nothing sent, and F refuses it too, so merge or rebase it in a terminal. " +
 					"Z is greyed with no upstream or a gone one (creating one is not supported yet), on a detached HEAD, in a bare repository, with nothing to send, on a diverged branch, when the branch pushes to another remote than its upstream's (branch.<name>.pushRemote or remote.pushDefault), " +
 					"when the upstream is a local branch or is not tracked under its remote's own name, and where Git writes are not available. " +
-					"It is refused, with nothing sent, in a repository that routes files to Git LFS (DevDesk does not run the hook that uploads them), when the remote is a folder on this machine (the repository it names would run its own hooks here: push it in a terminal), a mirror, not configured or not an http, https, ssh or git address. " +
+					"A repository that routes files to Git LFS is not pushed from here, with nothing sent, because DevDesk does not run the hook that uploads the objects: Z is greyed with that reason once DevDesk has read it (F or a push attempt does; ctrl+r forgets it and the next check reads it again), and a push started before that is refused the same. " +
+					"It is also refused, with nothing sent, when the remote is a folder on this machine (the repository it names would run its own hooks here: push it in a terminal), a mirror, not configured or not an http, https, ssh or git address. " +
 					"A failure of the network, of the authentication or of the time limit is named, and says whether anything was sent; esc stops the push and says it may have reached the remote, which F checks. " +
 					"The remote branches the counts come from are as old as the last fetch: the server decides whether the push is a fast-forward.",
 			},

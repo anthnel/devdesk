@@ -44,6 +44,9 @@ type verdict struct {
 	cause     error
 	// notices are what the result of a write that was made says besides its own sentence (files.go).
 	notices []gitgraph.Refusal
+	// lfs is how the repository uses Git LFS when the check read it and the repository was the one the
+	// view displayed (a repository that changed meanwhile says nothing reliable about it).
+	lfs *gitread.LFSUse
 }
 
 func refuse(r gitgraph.Refusal, reread Reads, cause error) verdict {
@@ -114,9 +117,20 @@ func recheck(ctx context.Context, r reader, repo string, basis Basis, refs []str
 		if gate.Refusal.Code == gitgraph.CodeCheckFailed {
 			cause = errToolsUnanswered // the sentence says "check logs": the log says what
 		}
-		return refuse(gate.Refusal, 0, cause)
+		v := refuse(gate.Refusal, 0, cause)
+		v.lfs = lfsRead(facts)
+		return v
 	}
-	return verdict{notices: gate.Notices}
+	return verdict{notices: gate.Notices, lfs: lfsRead(facts)}
+}
+
+// lfsRead is what the check read of the use of Git LFS, to be told to the view.
+func lfsRead(f gitgraph.FilesFacts) *gitread.LFSUse {
+	if !f.LFSRead {
+		return nil
+	}
+	u := f.LFS
+	return &u
 }
 
 // errToolsUnanswered is why a write on files LFS would convert was refused with the check-failed sentence:
