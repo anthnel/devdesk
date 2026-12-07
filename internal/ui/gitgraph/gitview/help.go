@@ -62,7 +62,7 @@ func (m Model) GetHelpContent() help.Content {
 					"The diff opens in the viewer, which colors it, scrolls it and searches it; esc there comes back to the same list and the same row, and reads nothing again. " +
 					"An untracked file has nothing to compare with, so enter is greyed on it. " +
 					"A diff is always the one of the raw content: an external diff program, a diff driver and a textconv filter that the repository names are never run, and the viewer says so. " +
-					"A binary file reads 'Binary files ... differ', a submodule shows the commit it points at, and a diff over 1 MB or 20000 lines is cut, with the number of lines it stops at. " +
+					"A binary file reads 'Binary files ... differ', a submodule shows the commit it points at, and a diff over 1 MiB or 20000 lines is cut, with the number of lines it stops at. " +
 					"What a repository holds is shown as text and never acted on: escape sequences and other control characters are drawn as ␛ or <U+202E>, a carriage return as ␍. " +
 					"A path that starts with a dash or looks like a glob or a pathspec is a file name, and only that file is shown. " +
 					"On a partial clone that would download an object to show a diff, enter is greyed and says so.",

@@ -260,6 +260,10 @@ var numericOpt = []struct {
 	{regexp.MustCompile(`^-U[0-9]{1,7}$`), "-U<n>"},
 }
 
+// countValue is what `--unified=` may carry, the same bound as -U<n> (see numericOpt): at most seven
+// digits, no sign, no empty value.
+var countValue = regexp.MustCompile(`^[0-9]{1,7}$`)
+
 // refusedOpt reports whether an option is one of refusedOpts or a prefix of a long one.
 func refusedOpt(name string) bool {
 	for _, r := range refusedOpts {

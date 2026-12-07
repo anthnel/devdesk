@@ -1,6 +1,7 @@
 package viewer
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -22,6 +23,8 @@ type wholeSource struct {
 	hunks, whole string
 	on           bool
 	reads        *int
+	// failWhole makes the whole-file reading fail, as a repository that cannot be read would.
+	failWhole *bool
 }
 
 func (s wholeSource) Name() string         { return s.name }
@@ -29,6 +32,9 @@ func (s wholeSource) Kind() viewerpkg.Kind { return viewerpkg.KindDiff }
 func (s wholeSource) WholeFile() bool      { return s.on }
 func (s wholeSource) Load() ([]byte, error) {
 	*s.reads++
+	if s.on && s.failWhole != nil && *s.failWhole {
+		return nil, errors.New("the repository could not be read")
+	}
 	if s.on {
 		return []byte(s.whole), nil
 	}
@@ -176,5 +182,75 @@ func TestTheHeaderWordsSayWhichWayAGoes(t *testing.T) {
 	hunks, _ := wholeModel(t, false, 100)
 	if d := descriptionOf(hunks.GetShortcuts(), "a"); d != "Show the whole file" {
 		t.Errorf("on the changed lines a says %q", d)
+	}
+}
+
+// A reading that fails leaves the diff that was on screen and the words that go with it: the header and
+// the key keep saying the old state until the new text has arrived.
+func TestAFailedReadingKeepsTheOldDiffAndItsWords(t *testing.T) {
+	hunks, whole := wholeDiffTexts()
+	reads, fail := new(int), new(bool)
+	src := wholeSource{name: "f.go (working tree)", hunks: viewerpkg.Visible(hunks), whole: viewerpkg.Visible(whole), reads: reads, failWhole: fail}
+	m := NewWithSource(config.Default(), src)
+	m = feed(t, m, tea.WindowSizeMsg{Width: 100, Height: 20})
+	m = feed(t, m, resolve(t, m.Init())...)
+	before := m.doc.Text
+
+	*fail = true
+	m, cmd := step(t, m, testutil.Key("a"))
+	if m.pending == nil {
+		t.Fatal("a kept no candidate")
+	}
+	m = feed(t, m, resolve(t, cmd)...)
+	if m.pending != nil || m.loading || m.doc.Text != before {
+		t.Fatalf("pending %v, loading %v, the document changed", m.pending != nil, m.loading)
+	}
+	if label := m.formatLabel(); label != "diff" {
+		t.Errorf("the header says %q after a failed reading", label)
+	}
+	if d := descriptionOf(m.GetShortcuts(), "a"); d != "Show the whole file" {
+		t.Errorf("a says %q after a failed reading", d)
+	}
+	if !strings.Contains(warnOf(m), "Failed to open") && m.footer.Text() == "" {
+		t.Error("the failure says nothing")
+	}
+
+	// the old source is still the one, and the key works again once the repository answers
+	*fail = false
+	m, cmd = step(t, m, testutil.Key("a"))
+	m = feed(t, m, resolve(t, cmd)...)
+	if m.formatLabel() != "diff · whole file" || !strings.Contains(m.doc.Text, " line 1\n") {
+		t.Errorf("the second try: label %q", m.formatLabel())
+	}
+}
+
+// stoppable counts the Cancel calls of every source it made, the way a DiffSource ends its read.
+type stoppable struct {
+	wholeSource
+	cancels *int
+}
+
+func (s stoppable) Cancel() { *s.cancels++ }
+func (s stoppable) WithWholeFile(on bool) viewerpkg.Source {
+	s.wholeSource = s.wholeSource.WithWholeFile(on).(wholeSource)
+	return s
+}
+
+// esc while the other reading is on its way ends that read, and the source's own.
+func TestEscEndsTheCandidateReadToo(t *testing.T) {
+	hunks, whole := wholeDiffTexts()
+	cancels := new(int)
+	src := stoppable{wholeSource{name: "f.go (working tree)", hunks: hunks, whole: whole, reads: new(int)}, cancels}
+	m := NewWithSource(config.Default(), src)
+	m.OriginView = "git"
+	m = feed(t, m, tea.WindowSizeMsg{Width: 100, Height: 20})
+	m = feed(t, m, resolve(t, m.Init())...)
+	m, _ = step(t, m, testutil.Key("a"))
+	if m.pending == nil {
+		t.Fatal("a kept no candidate")
+	}
+	step(t, m, testutil.Key("esc"))
+	if *cancels != 2 {
+		t.Errorf("esc cancelled %d sources, want the source and its candidate", *cancels)
 	}
 }

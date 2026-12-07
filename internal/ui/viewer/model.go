@@ -43,7 +43,10 @@ type Model struct {
 	// discarded after the first read: reload, follow and the timestamps toggle
 	// are all questions for the origin, not for the bytes.
 	source viewer.Source
-	doc    viewer.Document
+	// pending is the source `a` asked for while its first reading is on its way: it replaces source when
+	// that reading succeeds and is dropped when it does not.
+	pending viewer.Source
+	doc     viewer.Document
 	// notes are what an Annotated source said about its last reading: a state of
 	// the document, shown in the footer for as long as it is open.
 	notes []string

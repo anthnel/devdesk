@@ -70,7 +70,7 @@ func TestADiffOfOneFileOpensWholeAndACommitOpensChangedLines(t *testing.T) {
 	}
 }
 
-func TestTheOtherReadingIsAnotherSourceAndLeavesTheFirstAsItWas(t *testing.T) {
+func TestTheOtherReadingIsAnotherSourceAndTheFirstStillReads(t *testing.T) {
 	r := newRepo(t)
 	r.CommitFile("src/c.txt", sixtyLines("old\n"), "adds c")
 	r.WriteFile("src/c.txt", sixtyLines("new\n"))
@@ -87,9 +87,9 @@ func TestTheOtherReadingIsAnotherSourceAndLeavesTheFirstAsItWas(t *testing.T) {
 	if got := strings.Count(hunks, "\n unchanged line"); got != 6 {
 		t.Errorf("the changed lines carry %d unchanged ones, want git's three on each side", got)
 	}
-	// the first source was cancelled by the switch: nothing is left to wait for it
-	if _, _, err := src.LoadAnnotated(); err == nil {
-		t.Error("the replaced source can still read")
+	// the first source is untouched: the viewer keeps it until the other one has read
+	if text, _ := textOf(t, src); !strings.Contains(text, "@@ -1,60 +1,60 @@") {
+		t.Errorf("the first source reads another text:\n%s", text)
 	}
 	// and the other one reads
 	if again, _ := textOf(t, other); again != hunks {
@@ -244,5 +244,37 @@ func TestWholeFileSaysWhatIsTrueOfALongFileABinaryAndASubmodule(t *testing.T) {
 	_, sub := diffOf(t, atRow(t, m, areaUnstaged, "libs/sub"))
 	if text, _ := textOf(t, sub); !strings.Contains(text, "Subproject commit") {
 		t.Errorf("submodule:\n%s", text)
+	}
+}
+
+// A conflicted file opens on the changed lines: git's combined diff of it (`@@@`) is not a hunk the
+// viewer lays out, and with the whole file its markers would be screens below the top. `a` still offers
+// the other reading.
+func TestAConflictedFileOpensOnTheChangedLines(t *testing.T) {
+	r := newRepo(t)
+	r.CommitFile("src/c.txt", sixtyLines("base\n"), "adds c")
+	r.Git("switch", "--create", "side")
+	r.CommitFile("src/c.txt", sixtyLines("side\n"), "side")
+	r.Git("switch", "main")
+	r.CommitFile("src/c.txt", sixtyLines("main\n"), "main")
+	if res := r.Try("merge", "side"); res.Err == nil {
+		t.Fatal("control: the merge did not conflict")
+	}
+	m := opened(t, r.Root)
+
+	_, src := diffOf(t, atRow(t, m, areaConflict, "src/c.txt"))
+	if src.WholeFile() {
+		t.Fatal("a conflicted file opens whole")
+	}
+	text, _ := textOf(t, src)
+	if !strings.Contains(text, "@@@") || !strings.Contains(text, "<<<<<<<") {
+		t.Fatalf("the combined diff of the conflict:\n%s", text)
+	}
+	v := loaded(t, src)
+	if got := shown(v); !strings.Contains(got, "<<<<<<<") || !strings.Contains(got, ">>>>>>>") {
+		t.Errorf("the markers of the conflict are not on screen:\n%s", got)
+	}
+	if !testutil.ShortcutEnabled(v.GetShortcuts(), "a") {
+		t.Error("a is not offered on a conflicted file")
 	}
 }

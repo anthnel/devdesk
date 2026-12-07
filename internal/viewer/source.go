@@ -47,8 +47,9 @@ type Expandable interface {
 	Source
 	// WholeFile says which of the two the source reads now.
 	WholeFile() bool
-	// WithWholeFile returns the same source reading the other way, and leaves this one as it is: a
-	// command may hold it (Rule 110), as with WithTimestamps.
+	// WithWholeFile returns the same source reading the other way, and leaves this one as it is, still
+	// able to read: a command may hold it (Rule 110), as with WithTimestamps, and the viewer keeps it
+	// until the new one has read once, so a failed reading leaves the old diff and its words.
 	WithWholeFile(on bool) Source
 }
 

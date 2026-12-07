@@ -142,17 +142,37 @@ func (m Model) wholeKey() shortcut.Availability {
 	return shortcut.Availability{}
 }
 
-// toggleWholeFile is `a`. The other reading is another read of the repository, so the source is replaced by
-// the one that reads the other way and loaded again, in a Cmd like every read the viewer does (Rule 110); the
-// document, its layout and what is searched are those of the new text once it arrives.
+// toggleWholeFile is `a`. The other reading is another read of the repository, so the source that reads the
+// other way is loaded again, in a Cmd like every read the viewer does (Rule 110). It is only a candidate until
+// its text arrives (m.pending): the source, the header and the wording of the key keep saying what is on screen,
+// so a read that fails or is cancelled leaves the old diff and the old words, and a success replaces both.
 func (m Model) toggleWholeFile() (tea.Model, tea.Cmd) {
 	if a := m.wholeKey(); !a.Enabled() {
 		return m, m.footer.Warn(a.Reason)
 	}
 	src, _ := m.wholeable()
-	m.source = src.WithWholeFile(!src.WholeFile())
+	m.pending = src.WithWholeFile(!src.WholeFile())
 	m.loading = true
-	return m, loadCmd(m.source)
+	return m, loadCmd(m.pending)
+}
+
+// settlePending ends the candidate of `a` when its read answers: it becomes the source on success and is
+// dropped on a failure or a cancellation.
+func (m *Model) settlePending(err error) {
+	if m.pending != nil && err == nil {
+		m.source = m.pending
+	}
+	m.pending = nil
+}
+
+// cancelReads ends the reads a source of this viewer may have running: the source's own and the candidate's.
+func (m Model) cancelReads() {
+	if src, ok := m.source.(viewer.Cancellable); ok {
+		src.Cancel()
+	}
+	if src, ok := m.pending.(viewer.Cancellable); ok {
+		src.Cancel()
+	}
 }
 
 // wholeLanding is how many lines of the file stay above the first changed line when a whole file opens

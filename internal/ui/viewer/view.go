@@ -399,7 +399,7 @@ func (m Model) GetHelpContent() help.Content {
 				Title: "Diffs",
 				Body: "A diff opened from the git view is colored by what a line is: added lines, removed lines, the @@ line of each hunk and the header of each file. " +
 					"c turns the coloring off. The footer says what the reading did not show whole: that an external diff program and textconv filters are never run, " +
-					"so the diff is the one of the raw content, whatever the repository configures; that the diff stops where it was cut, at 1 MB or at 20000 lines; or that it holds nothing. " +
+					"so the diff is the one of the raw content, whatever the repository configures; that the diff stops where it was cut, at 1 MiB or at 20000 lines; or that it holds nothing. " +
 					"What a repository holds is shown and never acted on: an escape sequence, a bidirectional mark or any other control character is drawn as text (an escape as ␛, " +
 					"a mark as <U+202E>) and a carriage return, which says a line ends in CRLF, as ␍. Y copies the text as it is shown here, and ctrl+r reads the diff again. " +
 					"Esc stops a read that has not finished and goes back to the git view, on the row the diff was opened from.",

@@ -33,8 +33,8 @@ const (
 	// was read, or a commit that changed no file.
 	noteDiffEmpty = "No differences"
 	// noteDiffWholeCut follows the cut of a whole-file diff: the lines that changed may be past it, which
-	// the same diff with only the changed lines (the viewer's toggle) would show.
-	noteDiffWholeCut = "whole file, so the changes may be below the cut"
+	// the same diff with only the changed lines would show. The key is the viewer's (`a`, viewer.Expandable).
+	noteDiffWholeCut = "changes may be below the cut — a shows them"
 )
 
 // diffCutNote says where a diff that is longer than the cap stops.
@@ -74,10 +74,9 @@ func newDiffSource(repo string, req gitread.DiffRequest, name string, read diffR
 func (s *DiffSource) WholeFile() bool { return s.req.WholeFile }
 
 // WithWholeFile is the same diff read the other way. It returns a source rather than changing this one,
-// as WithTimestamps does: a command may hold this one (Rule 110). The read this one may still have
-// running is ended, since nothing is left to wait for it.
+// as WithTimestamps does: a command may hold this one (Rule 110), and the viewer keeps it until the other
+// reading has arrived, so a failed one leaves it usable.
 func (s *DiffSource) WithWholeFile(on bool) viewer.Source {
-	s.cancel()
 	req := s.req
 	req.WholeFile = on
 	return newDiffSource(s.repo, req, s.name, s.read)
