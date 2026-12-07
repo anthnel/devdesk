@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_017qo6mrNnqKAuFZ5aZ4j9As",
+  "agent_id": "a446c1c49a6cda718",
+  "subagent_type": "dev-team:reviewer",
+  "task_description": "Review PR 675 GG-24a",
+  "token_usage": {
+    "input_tokens": 46,
+    "cache_creation_tokens": 224356,
+    "cache_read_tokens": 3806454,
+    "output_tokens": 28064,
+    "api_call_count": 22
+  },
+  "started_at": "2026-12-07T13:47:46.411884724+01:00",
+  "completed_at": "2026-12-07T13:55:16.36489495+01:00"
+}
