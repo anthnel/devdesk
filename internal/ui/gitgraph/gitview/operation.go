@@ -331,6 +331,10 @@ func (o operation) running() bool { return o.gen != 0 }
 // Running reports whether a write of the view is under way, one that is stopping included.
 func (m Model) Running() bool { return m.op.running() }
 
+// Uninterruptible reports whether the write that runs cannot be stopped by the user once its command started
+// (Write.Uninterruptible): the router, which drops the view, does not mark its run as asked to stop either.
+func (m Model) Uninterruptible() bool { return m.op.running() && m.op.uninterruptible }
+
 // Output is what the last write printed, drawable, for a story that shows it.
 func (m Model) Output() string { return m.opOutput }
 

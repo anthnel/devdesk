@@ -1072,7 +1072,7 @@ func TestEscWhileTheSwitchRunsSaysItCannotBeInterrupted(t *testing.T) {
 	s := pressEnterOn(t, m, "feat")
 	out := make(chan GitOpResultMsg, 1)
 	go func() { out <- s.f.work().(GitOpResultMsg) }()
-	<-started
+	waitStarted(t, started)
 	afterEsc, cmd := press(t, s.m, "esc")
 	if got := afterEsc.footer.Text(); got != "Switching can't be interrupted once started" {
 		t.Errorf("esc says %q", got)
@@ -1117,7 +1117,7 @@ func TestAFailedSwitchAfterEscIsStillAFailure(t *testing.T) {
 	s := pressEnterOn(t, m, "feat")
 	out := make(chan GitOpResultMsg, 1)
 	go func() { out <- s.f.work().(GitOpResultMsg) }()
-	<-started
+	waitStarted(t, started)
 	afterEsc, _ := press(t, s.m, "esc")
 	close(release)
 	s.g.settle(afterEsc, <-out)
@@ -1528,6 +1528,11 @@ func TestASwitchThatChangesTheLFSSettingsIsRefusedWhereLFSIsSetUp(t *testing.T) 
 				r := gitrepo.New(t)
 				branchWithFile(r, "lfs", file, "*.bin filter=lfs diff=lfs merge=lfs -text\n")
 				m := openedWritable(t, r.Root) // isolates HOME
+				if !declared {
+					// a machine with git-lfs installed declares the filter in its system file, which is read whatever
+					// the test isolates: the pure test below holds the same decision there
+					skipIfTheMachineDeclaresLFS(t, r)
+				}
 				if declared {
 					mustRun(t, os.WriteFile(filepath.Join(os.Getenv("HOME"), ".gitconfig"), []byte("[filter \"lfs\"]\n\tsmudge = git-lfs smudge -- %f\n\tclean = git-lfs clean -- %f\n"), 0o644))
 				}
@@ -1603,5 +1608,50 @@ func TestASwitchRunsNoSmudgeProgramOfTheRepository(t *testing.T) {
 	tr.NoSentinel(t)
 	if outcome != OutcomeRefused || !strings.Contains(footer, "filter") && !strings.Contains(footer, "setting") {
 		t.Errorf("outcome %v, footer %q: the audit was expected to refuse a driver of the repository", outcome, footer)
+	}
+}
+
+// The decision on the LFS settings, with the answer of the configuration given: it holds on any machine, whatever
+// the system file of the one that runs it declares.
+func TestTheLFSSettingsDecisionDoesNotDependOnTheMachine(t *testing.T) {
+	read := func(declared bool) reader {
+		return reader{
+			changedPaths: func(context.Context, string, string, string) (gitread.ChangedSet, error) {
+				return gitread.ChangedSet{Paths: []string{"docs/.gitattributes", "a.go"}}, nil
+			},
+			lfsFilter:  func(context.Context, string) (bool, error) { return declared, nil },
+			holdsFiles: func(string, string) (bool, error) { return false, nil },
+		}
+	}
+	got, err := inspectSwitch(t.Context(), read(true), "/r", "feat", "", "")
+	if err != nil || got.refusal == nil || got.refusal.Code != gitgraph.CodeSwitchLFSConfig {
+		t.Errorf("declared: %+v, %v", got.refusal, err)
+	}
+	got, err = inspectSwitch(t.Context(), read(false), "/r", "feat", "", "")
+	if err != nil || got.refusal != nil {
+		t.Errorf("not declared: %+v, %v", got.refusal, err)
+	}
+	// no settings file among the differences: the configuration is not even asked
+	rd := read(true)
+	rd.changedPaths = func(context.Context, string, string, string) (gitread.ChangedSet, error) {
+		return gitread.ChangedSet{Paths: []string{"a.go"}}, nil
+	}
+	rd.lfsFilter = func(context.Context, string) (bool, error) {
+		t.Error("the configuration was read for nothing")
+		return true, nil
+	}
+	if got, err := inspectSwitch(t.Context(), rd, "/r", "feat", "", ""); err != nil || got.refusal != nil {
+		t.Errorf("no settings file: %+v, %v", got.refusal, err)
+	}
+}
+
+// waitStarted waits for git to be started by the write the test holds, and fails the test instead of hanging when
+// the write ended before it (a refusal the test did not expect).
+func waitStarted(t *testing.T, started <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-started:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the switch never reached git: it was refused before")
 	}
 }

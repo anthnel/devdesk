@@ -275,11 +275,19 @@ func TestParseRawPathsRefusesAnOutputThatIsNotTheShape(t *testing.T) {
 
 func TestTheLFSFilterIsAskedAlone(t *testing.T) {
 	r := gitrepo.New(t)
-	if got, err := ReadLFSFilterDeclared(t.Context(), r.Root); err != nil || got {
-		t.Fatalf("no filter: %v, %v", got, err)
-	}
 	r.SetConfig("filter.lfs.smudge", "git-lfs smudge -- %f")
 	if got, err := ReadLFSFilterDeclared(t.Context(), r.Root); err != nil || !got {
 		t.Fatalf("a filter: %v, %v", got, err)
+	}
+}
+
+// Where nothing declares the filter the answer is no. A machine with git-lfs installed declares it in its system
+// file, which the executor reads whatever the harness isolates, so the test is skipped there (the one above and the
+// pure ones hold the same logic on any machine).
+func TestTheLFSFilterIsNotDeclaredWhereNothingDeclaresIt(t *testing.T) {
+	r := gitrepo.New(t)
+	skipIfTheMachineDeclaresLFS(t, r)
+	if got, err := ReadLFSFilterDeclared(t.Context(), r.Root); err != nil || got {
+		t.Fatalf("no filter: %v, %v", got, err)
 	}
 }

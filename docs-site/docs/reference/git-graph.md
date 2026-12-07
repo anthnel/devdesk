@@ -459,8 +459,8 @@ another work tree has; `This branch name cannot be switched to from DevDesk — 
 A switch is also refused, with nothing changed, when the other branch **replaces a submodule whose folder holds files** with a file, a link, a directory or nothing (`Switching to feat would delete the files of a submodule: libs/sub — switch in a terminal`): git does not look inside a submodule when it compares, and the switch would delete the folder and what is in it. The check is conservative: a clean submodule that has files is refused too, and one that stays a submodule, or was never initialized, is not. It is also refused when the other branch changes a `.gitattributes` or a `.lfsconfig` and your Git configuration sets Git LFS up (`Switching to feat changes .gitattributes or .lfsconfig and Git LFS is set up: switch in a terminal`): DevDesk cannot tell what Git LFS would then download. A branch deleted or moved since the list was read says `Branch not found` or `Repository changed since it was displayed — refreshed, try again`.
 
 No hook of the repository runs (`post-checkout` included, which Git LFS uses to make lockable files read-only), nor a filter or a program the repository names;
-your own Git LFS filter does, so a repository that routes files to LFS is checked as for `F`. Once git has started the switch it is **not interrupted**:
-`esc` says `Switching can't be interrupted once started`. If git fails in the middle (a full disk, a smudge that fails, five minutes without
+your own Git LFS filter does, so a repository that routes files to LFS is checked as for `F`. You cannot stop the switch once git has started it:
+`esc` says `Switching can't be interrupted once started`. The five-minute limit still applies: past it DevDesk ends git, which is a failure like the others. If git fails in the middle (a full disk, a smudge that fails, five minutes without
 an answer) the footer says `Switch did not complete: HEAD is on main — check logs`: HEAD and the index are the ones before, some files of the other branch may be written, and your changes are untouched; look
 at the Changes level and finish in a terminal. What git said is in the log.
 

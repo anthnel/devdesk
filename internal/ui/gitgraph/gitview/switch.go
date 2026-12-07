@@ -52,8 +52,10 @@ import (
 // (recheck.go) and the Run (tip, unfinished operation) read them once more. Git stays the last net: it has no
 // force option here, and what it refuses is read from its words and said as the registry says it.
 
-// switchTimeout is how long the switch of a large work tree or an LFS smudge may take. It is never cut
-// short by a stop once git started: a checkout killed half way leaves files of the other branch behind.
+// switchTimeout is how long the switch of a large work tree or an LFS smudge may take. The user cannot cut a
+// switch short once git started (a checkout killed half way leaves files of the other branch behind), but this
+// limit does: past it the executor ends git's process group, which is what `Switch did not complete: HEAD is on
+// <branch>` then says. It is a ceiling and not a wish: lowering it is a decision about large work trees.
 const switchTimeout = 5 * time.Minute
 
 // switchRun starts the switch. It is the executor in production; a test replaces it to make git fail in a way
@@ -428,7 +430,8 @@ func (m Model) switchWrite(t switchTarget) Write {
 		Done:     "Switched to " + gitgraph.Subject(branch),
 		Running:  "Switching to " + gitgraph.Subject(branch) + "...",
 		Precheck: func(m Model) (gitgraph.Refusal, bool) { return m.switchPrecheck(branch) },
-		// git is never stopped once it has started: esc says so instead of asking for a cancellation that cannot come
+		// the user cannot stop git once it has started (only the time limit does): esc says so instead of asking for a
+		// cancellation that cannot come
 		Uninterruptible: true,
 		Run: func(ctx context.Context, repo string) (gitexec.Result, error) {
 			return runSwitch(ctx, repo, reads, t)
@@ -440,9 +443,10 @@ func (m Model) switchWrite(t switchTarget) Write {
 var switchOpts = []string{"--no-guess", "--no-overwrite-ignore"}
 
 // runSwitch reads the branch and the work tree once more and, when they are what the confirmation named,
-// switches. Once git has started it is not stopped: a checkout killed half way leaves the files of the other
-// branch in the work tree, so a stop asked meanwhile is said only when git ended (`Done before the
-// cancellation arrived`).
+// switches. Once git has started the user cannot stop it: the context git runs under is never cancelled
+// (WithoutCancel) and `esc` says it cannot be interrupted, since a checkout killed half way leaves the files of
+// the other branch in the work tree. Only the time limit (switchTimeout) ends it, and what that leaves is said
+// by classifySwitch as an incomplete switch.
 func runSwitch(ctx context.Context, repo string, reads reader, t switchTarget) (gitexec.Result, error) {
 	if err := ctx.Err(); err != nil {
 		return gitexec.Result{}, &localStepError{err: err}
