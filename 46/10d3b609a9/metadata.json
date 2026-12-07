@@ -1,0 +1,48 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "4610d3b609a9",
+  "strategy": "manual-commit",
+  "branch": "feat/gg-26a-switch-branch",
+  "checkpoints_count": 5,
+  "files_touched": [
+    "docs/backlog.md"
+  ],
+  "sessions": [
+    {
+      "metadata": "/46/10d3b609a9/0/metadata.json",
+      "transcript": "/46/10d3b609a9/0/full.jsonl",
+      "compact_transcript": "/46/10d3b609a9/0/transcript.jsonl",
+      "content_hash": "/46/10d3b609a9/0/content_hash.txt",
+      "prompt": "/46/10d3b609a9/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 28,
+    "cache_creation_tokens": 26023,
+    "cache_read_tokens": 2953586,
+    "output_tokens": 9551,
+    "api_call_count": 9,
+    "subagent_tokens": {
+      "input_tokens": 270,
+      "cache_creation_tokens": 2015091,
+      "cache_read_tokens": 52195477,
+      "output_tokens": 144094,
+      "api_call_count": 132
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 769,
+    "layers": {
+      "betterleaks": 251,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 160,
+      "credentialed_uri": 136,
+      "entropy": 125,
+      "key_context": 198,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
