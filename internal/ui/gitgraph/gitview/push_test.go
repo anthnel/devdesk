@@ -1,6 +1,8 @@
 package gitview
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -14,6 +16,7 @@ import (
 
 	"github.com/anthnel/devdesk/internal/gitread"
 	"github.com/anthnel/devdesk/internal/jobs"
+	"github.com/anthnel/devdesk/internal/scan"
 	"github.com/anthnel/devdesk/internal/testutil/canary"
 	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 	"github.com/anthnel/devdesk/internal/testutil/skip"
@@ -50,6 +53,20 @@ func commitsAhead(work *gitrepo.Repo, n int) {
 	}
 }
 
+// pressZSettled presses Z and, when the key started the read of how the repository uses Git LFS, runs it and
+// hands the view its answer: what the key does once the read is in, with the rest of what it returned.
+func pressZSettled(t *testing.T, m Model) (Model, tea.Cmd) {
+	t.Helper()
+	m, cmd := press(t, m, "Z")
+	var rest tea.Cmd
+	for _, msg := range msgsOf(cmd) {
+		if _, ok := msg.(pushLFSReadMsg); ok {
+			m, rest = feed(t, m, msg)
+		}
+	}
+	return m, rest
+}
+
 // pushed is pressed Z and then Push: the key opens the confirmation, left moves to Push, enter picks it,
 // and the router admits the run the pick asked for. The confirmation is returned too.
 type pushed struct {
@@ -68,7 +85,7 @@ func pressZ(t *testing.T, m Model) pushed { return pressZThen(t, m, nil) }
 func pressZThen(t *testing.T, m Model, between func()) pushed {
 	t.Helper()
 	g := newRig(t)
-	m, _ = press(t, m, "Z")
+	m, _ = pressZSettled(t, m)
 	p := pushed{g: g}
 	if m.push == nil {
 		p.m, p.after = m, footerNow(m)
@@ -167,7 +184,7 @@ func TestZAsksBeforeItSendsAnything(t *testing.T) {
 	before := remoteRefs(remote)
 	m := openedWritable(t, work.Root)
 
-	m, cmd := press(t, m, "Z")
+	m, cmd := pressZSettled(t, m)
 	if m.push == nil || cmd != nil {
 		t.Fatalf("Z did not open the confirmation (cmd %v)", cmd)
 	}
@@ -202,7 +219,7 @@ func TestTheConfirmationDrawsAHostileSubjectAsText(t *testing.T) {
 	work, _ := httpWorld(t)
 	work.CommitFile("x.txt", "x\n", "\x1b]0;pwned\x07fix \u202ethe thing")
 	m := openedWritable(t, work.Root)
-	m, _ = press(t, m, "Z")
+	m, _ = pressZSettled(t, m)
 	if m.push == nil {
 		t.Fatalf("no confirmation: %q", footerNow(m))
 	}
@@ -226,7 +243,7 @@ func TestTheConfirmationDrawsAHostileSubjectAsText(t *testing.T) {
 		}
 	}
 	// and one of another opening, while this one is open
-	m, _ = press(t, m, "Z")
+	m, _ = pressZSettled(t, m)
 	m, cmd = feed(t, m, pushPickedMsg{gen: m.push.target.gen + 1000, label: pushLabel})
 	if cmd != nil || m.Running() || m.push == nil {
 		t.Error("the answer of another opening was acted on")
@@ -239,7 +256,7 @@ func TestAPickAfterTheRepositoryMovedSendsNothing(t *testing.T) {
 	commitsAhead(work, 1)
 	before := remoteRefs(remote)
 	m := openedWritable(t, work.Root)
-	m, _ = press(t, m, "Z")
+	m, _ = pressZSettled(t, m)
 	// the display changes under the open confirmation: a new commit was read
 	work.CommitFile("more.txt", "m\n", "committed in a terminal")
 	m = drive(t, m, m.startReread(RereadEverything))
@@ -427,8 +444,9 @@ func TestZSaysWhatTheServerRefusedAndNothingWasPushed(t *testing.T) {
 	}
 }
 
-// A repository that routes files to Git LFS is refused, with the registry's sentence, in the Cmd and
-// before git is asked: DevDesk does not run the hook that uploads the objects.
+// A repository that routes files to Git LFS: the key is lit while nothing has read how the repository uses
+// LFS, and pressing it starts ONE read (in a Cmd), then posts the registry's refusal at Error, with no
+// confirmation, no run and nothing sent; the key is greyed from then on.
 func TestZIsRefusedInAGitLFSRepository(t *testing.T) {
 	work, remote := httpWorld(t)
 	work.CommitFile(".gitattributes", "*.bin filter=lfs diff=lfs merge=lfs -text\n", "route .bin to lfs")
@@ -436,23 +454,32 @@ func TestZIsRefusedInAGitLFSRepository(t *testing.T) {
 	before := remoteRefs(remote)
 	m := openedWritable(t, work.Root)
 
-	// not known yet: the key is lit, and the check before the push is what refuses
+	// not known yet: the key is lit, and the press reads it
 	if !testutil.ShortcutEnabled(m.GetShortcuts(), keymap.Publish) {
 		t.Fatalf("Z is greyed before anything read how the repository uses LFS: %q", m.availability().Publish.Reason)
 	}
+	read, cmd := press(t, m, "Z")
+	if read.lfsRead == nil || cmd == nil || read.push != nil {
+		t.Fatalf("Z did not start the read (read %v, cmd %v, confirmation %v)", read.lfsRead != nil, cmd != nil, read.push != nil)
+	}
+	if got := read.status(); got.Text != noteCheckingLFS || !got.Activity {
+		t.Errorf("while it reads the footer says %+v", got)
+	}
+	// a second press while it runs starts nothing
+	if again, c := press(t, read, "Z"); c != nil || again.lfsRead != read.lfsRead {
+		t.Error("a second Z started a second read")
+	}
+
 	p := pressZ(t, m)
-	m, res := p.finish(t)
-	if res.Outcome != OutcomeRefused || p.g.footer != gitgraph.ReasonPushLFS.Text || p.g.level != components.LevelError {
-		t.Fatalf("outcome %v, footer %q at %v", res.Outcome, p.g.footer, p.g.level)
+	p.refused(t, gitgraph.ReasonPushLFS.Text, components.LevelError)
+	if p.m.push != nil || p.m.lfsRead != nil {
+		t.Error("the refusal left a confirmation or a read behind")
 	}
 	if !slices.Equal(before, remoteRefs(remote)) {
 		t.Error("the remote changed")
 	}
-	// the check read it, so the key is greyed from now on, with the same sentence
-	greyedByLFS(t, m, gitgraph.ReasonPushLFS)
-	if !slices.Equal(before, remoteRefs(remote)) {
-		t.Error("the remote changed")
-	}
+	// the read was kept: greyed from now on, with the same sentence
+	greyedByLFS(t, p.m, gitgraph.ReasonPushLFS)
 }
 
 // greyedByLFS checks Z is greyed in the header with the refusal's sentence, and that pressing it says the
@@ -473,25 +500,48 @@ func greyedByLFS(t *testing.T, m Model, want gitgraph.Refusal) {
 	}
 }
 
-// F reads how the repository uses LFS before it converts a file, and tells the view: Z is greyed after it
-// without a read of its own, and the remote of the test receives nothing.
-func TestZIsGreyedOnceAFetchHasReadThatTheRepositoryUsesLFS(t *testing.T) {
+// An F that a repository's LFS refuses (the driver is declared and no git-lfs is there) read how it uses LFS and
+// nothing was written, so the view keeps it: Z is greyed after it without a read of its own. An F that
+// was made does not teach: the fast-forward may have changed what the attributes say.
+func TestZIsGreyedOnceARefusedFetchHasReadThatTheRepositoryUsesLFS(t *testing.T) {
 	work, remote := httpWorld(t)
 	work.CommitFile(".gitattributes", "*.bin filter=lfs diff=lfs merge=lfs -text\n", "route .bin to lfs")
 	work.CommitFile("big.bin", "pointer-or-not\n", "a tracked path of lfs")
 	before := remoteRefs(remote)
 	m := openedWritable(t, work.Root)
-	if !testutil.ShortcutEnabled(m.GetShortcuts(), keymap.Publish) {
-		t.Fatalf("Z is greyed before anything read how the repository uses LFS: %q", m.availability().Publish.Reason)
-	}
+	userFile(t, userDeclaresTheLFS)
+	m = withTools(t, m, &scan.Report{GitAvailable: true, GitLFSAvailable: false})
 
 	m, res := pressF(t, m).finish(t)
-	if res.LFS == nil || !res.LFS.InUse() {
-		t.Fatalf("the check of F did not tell the view how LFS is used: %+v", res.LFS)
+	if res.Outcome != OutcomeRefused || res.LFS == nil || !res.LFS.InUse() {
+		t.Fatalf("outcome %v, LFS %+v: the check of F should have refused and told the view", res.Outcome, res.LFS)
 	}
 	greyedByLFS(t, m, gitgraph.ReasonPushLFS)
 	if !slices.Equal(before, remoteRefs(remote)) {
 		t.Error("the remote changed")
+	}
+}
+
+// What a check read BEFORE a write that was made is not kept: an F that fast-forwarded may have brought or
+// removed the paths routed to LFS, and a Z greyed on the old answer would be greyed wrongly.
+func TestWhatAWriteThatWasMadeReadOfLFSIsNotKept(t *testing.T) {
+	use := &gitread.LFSUse{Files: 2, Complete: true}
+	for name, tc := range map[string]struct {
+		msg  GitOpResultMsg
+		want bool
+	}{
+		"a fetch that was made":      {GitOpResultMsg{Op: keymap.ActFetch, Outcome: OutcomeDone, LFS: use}, false},
+		"a fetch that failed":        {GitOpResultMsg{Op: keymap.ActFetch, Outcome: OutcomeFailed, LFS: use}, false},
+		"a fetch that was refused":   {GitOpResultMsg{Op: keymap.ActFetch, Outcome: OutcomeRefused, LFS: use}, true},
+		"a push that was made":       {GitOpResultMsg{Op: keymap.ActPublish, Outcome: OutcomeDone, LFS: use}, true},
+		"a push that was refused":    {GitOpResultMsg{Op: keymap.ActPublish, Outcome: OutcomeRefused, LFS: use}, true},
+		"a write that converts none": {GitOpResultMsg{Op: keymap.ActCommit, Outcome: OutcomeDone, LFS: use}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := teachesLFS(tc.msg); got != tc.want {
+				t.Errorf("teachesLFS = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
 
@@ -502,7 +552,7 @@ func TestTheKnowledgeOfLFSGoesWithTheNextFullRead(t *testing.T) {
 	work.CommitFile(".gitattributes", "*.bin filter=lfs diff=lfs merge=lfs -text\n", "route .bin to lfs")
 	work.CommitFile("big.bin", "x\n", "a tracked path of lfs")
 	m := openedWritable(t, work.Root)
-	m, _ = pressZ(t, m).finish(t)
+	m = pressZ(t, m).m
 	greyedByLFS(t, m, gitgraph.ReasonPushLFS)
 
 	work.Git("rm", "--quiet", "--cached", "big.bin") // staged in a terminal: no path of LFS is tracked any more
@@ -512,21 +562,15 @@ func TestTheKnowledgeOfLFSGoesWithTheNextFullRead(t *testing.T) {
 	}
 }
 
-// The view believed the repository did not use LFS, and it does by the time of the push (an attribute added
-// outside DevDesk's sight): the check before the push refuses the same, and the remote receives nothing.
+// The press read that the repository does not use LFS and opened the confirmation, and it does by the time of
+// the pick (an attribute added outside DevDesk's sight): the check before the push refuses the same, and the
+// remote receives nothing.
 func TestAPushIsRefusedWhenTheRepositoryTurnedUpToUseLFSAfterTheViewReadIt(t *testing.T) {
 	work, remote := httpWorld(t)
 	work.CommitFile("big.bin", "x\n", "a tracked path")
 	commitsAhead(work, 1)
 	before := remoteRefs(remote)
 	m := openedWritable(t, work.Root)
-	m, res := pressF(t, m).finish(t)
-	if res.LFS == nil || res.LFS.InUse() {
-		t.Fatalf("the check of F should have read that LFS is not used: %+v", res.LFS)
-	}
-	if !testutil.ShortcutEnabled(m.GetShortcuts(), keymap.Publish) {
-		t.Fatalf("Z is greyed for a repository known not to use LFS: %q", m.availability().Publish.Reason)
-	}
 
 	p := pressZThen(t, m, func() {
 		// an attribute of the repository's own, outside the work tree: it changes neither HEAD nor the status
@@ -538,7 +582,7 @@ func TestAPushIsRefusedWhenTheRepositoryTurnedUpToUseLFSAfterTheViewReadIt(t *te
 			t.Fatal(err)
 		}
 	})
-	m, res = p.finish(t)
+	m, res := p.finish(t)
 	if res.Outcome != OutcomeRefused || p.g.footer != gitgraph.ReasonPushLFS.Text || p.g.level != components.LevelError {
 		t.Fatalf("outcome %v, footer %q at %v", res.Outcome, p.g.footer, p.g.level)
 	}
@@ -887,5 +931,117 @@ func TestTheConfirmationFitsEightyColumns(t *testing.T) {
 				t.Errorf("%s: a line of the confirmation is %d cells wide: %q", name, w, line)
 			}
 		}
+	}
+}
+
+// The read a press of Z starts is numbered: an answer that is not the one this press waits for does nothing,
+// esc and a new generation end it, and none of them leaves a confirmation or a run.
+func TestTheReadOfZIsNumberedAndEndedByEscAndByAReread(t *testing.T) {
+	work, remote := httpWorld(t)
+	commitsAhead(work, 1)
+	before := remoteRefs(remote)
+	m := openedWritable(t, work.Root)
+
+	m, cmd := press(t, m, "Z")
+	r := m.lfsRead
+	if r == nil || cmd == nil {
+		t.Fatal("Z did not start the read")
+	}
+	for name, bad := range map[string]pushLFSReadMsg{
+		"another read":       {seq: r.seq + 1, gen: m.gen, repo: m.repo},
+		"another generation": {seq: r.seq, gen: m.gen + 1, repo: m.repo},
+		"another repository": {seq: r.seq, gen: m.gen, repo: filepath.Join(m.repo, "elsewhere")},
+	} {
+		n, c := feed(t, m, bad)
+		if n.push != nil || n.lfsRead != r || c != nil {
+			t.Errorf("%s: the answer was acted on", name)
+		}
+	}
+
+	// esc ends it; the answer that comes anyway does nothing
+	ended, _ := press(t, m, "esc")
+	if ended.lfsRead != nil || ended.push != nil || ended.status().Text == noteCheckingLFS {
+		t.Error("esc did not end the read")
+	}
+	for _, msg := range msgsOf(cmd) {
+		if n, _ := feed(t, ended, msg); n.push != nil || n.lfsRead != nil {
+			t.Error("the answer of a read that esc ended opened something")
+		}
+	}
+
+	// a new generation ends it too
+	again, cmd := press(t, m, "ctrl+r")
+	if again.lfsRead != nil {
+		t.Error("ctrl+r did not end the read")
+	}
+	again = drive(t, again, cmd)
+	for _, msg := range msgsOf(r.cancelCmd(t, m)) {
+		if n, _ := feed(t, again, msg); n.push != nil {
+			t.Error("the answer of an older generation opened the confirmation")
+		}
+	}
+	if !slices.Equal(before, remoteRefs(remote)) {
+		t.Error("the remote changed")
+	}
+}
+
+// cancelCmd is the Cmd of the read this press started, run again on its own: what it answers.
+func (r *pushLFSRead) cancelCmd(t *testing.T, m Model) tea.Cmd {
+	t.Helper()
+	return func() tea.Msg {
+		use, err := m.reads.lfs(t.Context(), m.repo)
+		return pushLFSReadMsg{seq: r.seq, gen: r.gen, repo: m.repo, use: use, err: err}
+	}
+}
+
+// A read that fails opens the confirmation (not knowing is neither yes nor no) and the check before the push
+// refuses the push for want of an answer; a view with no read of it at all refuses the same, fail closed.
+func TestAPushIsRefusedWhenHowTheRepositoryUsesLFSCannotBeRead(t *testing.T) {
+	for name, set := range map[string]func(m *Model){
+		"a read that fails": func(m *Model) {
+			m.reads.lfs = func(context.Context, string) (gitread.LFSUse, error) { return gitread.LFSUse{}, errors.New("boom") }
+		},
+		"no read at all": func(m *Model) { m.reads.lfs = nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			work, remote := httpWorld(t)
+			commitsAhead(work, 1)
+			before := remoteRefs(remote)
+			m := openedWritable(t, work.Root)
+			set(&m)
+
+			p := pressZ(t, m)
+			if p.f == nil {
+				t.Fatalf("the confirmation did not open: %q", p.after)
+			}
+			_, res := p.finish(t)
+			if res.Outcome != OutcomeRefused || p.g.footer != gitgraph.ReasonCheckFailed.Text {
+				t.Fatalf("outcome %v, footer %q", res.Outcome, p.g.footer)
+			}
+			if !slices.Equal(before, remoteRefs(remote)) {
+				t.Error("the remote changed")
+			}
+		})
+	}
+}
+
+// What the read found changes the push between the press and its answer: the confirmation does not open on a
+// picture that is no longer the view's.
+func TestTheAnswerOfTheReadOfZForAnotherPushOpensNothing(t *testing.T) {
+	work, _ := httpWorld(t)
+	commitsAhead(work, 1)
+	m := openedWritable(t, work.Root)
+	m, cmd := press(t, m, "Z")
+	work.CommitFile("more.txt", "m\n", "committed in a terminal")
+	// the display moves under the read without a new generation (a partial read of HEAD and the counts)
+	m.lfsRead.target.ahead++
+	for _, msg := range msgsOf(cmd) {
+		m, _ = feed(t, m, msg)
+	}
+	if m.push != nil || m.lfsRead != nil {
+		t.Errorf("the confirmation opened for a push that is not the one asked for (footer %q)", footerNow(m))
+	}
+	if got := footerNow(m); got != gitgraph.ReasonRepositoryChanged.Text {
+		t.Errorf("footer %q, want %q", got, gitgraph.ReasonRepositoryChanged.Text)
 	}
 }

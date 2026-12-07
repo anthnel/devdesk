@@ -60,7 +60,7 @@ func doState(ctx context.Context, repo string) (RepoState, error) {
 	}
 	s.Partial = conf.partial
 	if !s.Bare {
-		s.Hooks = probePushHooks(repo, got.CommonDir, conf.hooksPath, conf.hasHooksPath)
+		s.Hooks = probePushHooks(repo, got.CommonDir, conf.hooksPath, conf.hooks)
 	}
 	return s, nil
 }
@@ -89,9 +89,10 @@ type stateConfig struct {
 	partial bool
 	// hooksPath is the value of core.hooksPath git would use if the executor did not replace it: the last
 	// value of any scope but the command line's (the executor writes its own there, an empty directory, so
-	// the value in force in this process says nothing about the hooks the repository has).
-	hooksPath    string
-	hasHooksPath bool
+	// the value in force in this process says nothing about the hooks the repository has). A key with no
+	// value is hooksUnknown, which never keeps an earlier value.
+	hooksPath string
+	hooks     hooksSetting
 }
 
 func readStateConfig(ctx context.Context, repo string) (stateConfig, error) {
@@ -105,8 +106,13 @@ func readStateConfig(ctx context.Context, repo string) (stateConfig, error) {
 	if err != nil {
 		return stateConfig{}, err
 	}
+	return parseStateConfig(res.Stdout)
+}
+
+// parseStateConfig reads the output of `config --get-regexp --show-scope -z` for stateKeys.
+func parseStateConfig(out string) (stateConfig, error) {
 	// with --show-scope and -z each entry is "<scope> NUL <key> LF <value> NUL"
-	fields := strings.Split(res.Stdout, "\x00")
+	fields := strings.Split(out, "\x00")
 	fields = fields[:len(fields)-1]
 	if len(fields)%2 != 0 {
 		return stateConfig{}, ErrUnexpectedOutput
@@ -118,8 +124,12 @@ func readStateConfig(ctx context.Context, repo string) (stateConfig, error) {
 		switch {
 		case key == "":
 		case key == "core.hookspath":
-			if scope != "command" && hasValue {
-				c.hooksPath, c.hasHooksPath = value, true
+			switch {
+			case scope == "command":
+			case hasValue:
+				c.hooksPath, c.hooks = value, hooksSet
+			default:
+				c.hooksPath, c.hooks = "", hooksUnknown
 			}
 		case strings.HasPrefix(key, "extensions."):
 			c.partial = true

@@ -95,6 +95,8 @@ type Model struct {
 	push *pushConfirm
 	// lfs is what a check before a write learned of how the repository uses Git LFS (lfs.go).
 	lfs lfsKnowledge
+	// lfsRead is the read of how the repository uses LFS a press of Z waits for, nil when none runs (lfs.go).
+	lfsRead *pushLFSRead
 
 	// files is the list of the files of a commit when it is open on the Graph level, nil otherwise.
 	files *commitFiles

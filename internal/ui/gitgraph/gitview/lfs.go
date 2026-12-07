@@ -1,6 +1,13 @@
 package gitview
 
 import (
+	"context"
+	"errors"
+	"log"
+	"sync/atomic"
+
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/anthnel/devdesk/internal/gitread"
 	"github.com/anthnel/devdesk/internal/ui/gitgraph"
 	"github.com/anthnel/devdesk/internal/ui/keymap"
@@ -42,4 +49,93 @@ func (m Model) pushLFSRefusal() (gitgraph.Refusal, bool) {
 	}
 	g := gitgraph.GateFiles(keymap.ActPublish, gitgraph.FilesFacts{LFS: m.lfs.use, LFSRead: true})
 	return g.Refusal, g.Refused
+}
+
+// The read of Z. A press of Z in a view that has not learned how the repository uses LFS starts ONE read of
+// it, in a Cmd (Rule 110: nothing is read in Update), and the answer either posts the refusal at Error or
+// opens the confirmation. It is numbered like the confirmations are: an answer that is not the one this
+// press waits for (another generation, another repository, a press that was abandoned) does nothing, a
+// second press while it runs does nothing, esc ends it, and what it read is kept like what a check reads.
+// The check before the push still reads LFS again in the Cmd and refuses: this read spares the confirmation,
+// it never lets a push through.
+
+// pushLFSSeq numbers the reads of the whole process, so that the answer of a read of a view the router
+// built again cannot be taken for the new view's.
+var pushLFSSeq atomic.Int64
+
+// pushLFSRead is the read a press of Z waits for.
+type pushLFSRead struct {
+	seq    int
+	gen    int
+	target pushTarget
+	cancel context.CancelFunc
+}
+
+// pushLFSReadMsg is the answer of the read of Z.
+type pushLFSReadMsg struct {
+	seq  int
+	gen  int
+	repo string
+	use  gitread.LFSUse
+	err  error
+}
+
+func (pushLFSReadMsg) gitviewAnswer() {}
+
+// noteCheckingLFS is what the footer says while the read of Z runs.
+const noteCheckingLFS = "Checking whether this repository uses Git LFS..."
+
+// startPushLFSRead starts the read for a press of Z whose confirmation is for target.
+func (m Model) startPushLFSRead(target pushTarget) (tea.Model, tea.Cmd) {
+	base := m.ctx
+	if base == nil {
+		base = context.Background()
+	}
+	ctx, cancel := context.WithCancel(base)
+	seq := int(pushLFSSeq.Add(1))
+	m.lfsRead = &pushLFSRead{seq: seq, gen: m.gen, target: target, cancel: cancel}
+	read, repo, gen := m.reads.lfs, m.repo, m.gen
+	return m, func() tea.Msg {
+		use, err := read(ctx, repo)
+		return pushLFSReadMsg{seq: seq, gen: gen, repo: repo, use: use, err: err}
+	}
+}
+
+// dropLFSRead ends the read of Z that runs, if any: its answer, when it comes, is not waited for.
+func (m *Model) dropLFSRead() {
+	if m.lfsRead != nil {
+		m.lfsRead.cancel()
+		m.lfsRead = nil
+	}
+}
+
+// handlePushLFSRead takes the answer of the read of Z: the refusal at Error when the repository uses LFS
+// (or is too large to tell), else the confirmation, for the push the key was pressed for.
+func (m Model) handlePushLFSRead(msg pushLFSReadMsg) (tea.Model, tea.Cmd) {
+	r := m.lfsRead
+	if r == nil || r.seq != msg.seq || r.gen != msg.gen || msg.gen != m.gen || msg.repo != m.repo {
+		return m, nil
+	}
+	m.dropLFSRead()
+	switch {
+	case errors.Is(msg.err, context.Canceled):
+		return m, nil
+	case msg.err != nil:
+		// not knowing is not a no, and not a yes: the confirmation opens, and the check right before the push
+		// reads it again and refuses a repository that uses LFS
+		log.Printf("WARN [ui/gitgraph] push: how the repository uses Git LFS could not be read: %s", gitgraph.Drawable(logText(msg.err)))
+	default:
+		m.lfs.learn(&msg.use)
+	}
+	if a := m.publishAvailability(); !a.Enabled() {
+		return m, m.publishRefusal(a).Post(&m.footer)
+	}
+	now, ok := m.pushTargetNow()
+	if !ok || !r.target.sameAs(now) {
+		return m, tea.Batch(gitgraph.ReasonRepositoryChanged.Post(&m.footer), m.startReread(RereadEverything))
+	}
+	if held, busy := m.heldElsewhere(); busy {
+		return m, held.Post(&m.footer)
+	}
+	return m.openPush(now)
 }

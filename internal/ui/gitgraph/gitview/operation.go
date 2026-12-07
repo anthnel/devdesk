@@ -397,7 +397,9 @@ func (m Model) handleOpResult(msg GitOpResultMsg) (tea.Model, tea.Cmd) {
 	reread := m.startReread(msg.Snapshot.Reread)
 	// after the reads: a whole new generation forgets what was known, and what this check read is the
 	// newest of it
-	m.lfs.learn(msg.LFS)
+	if teachesLFS(msg) {
+		m.lfs.learn(msg.LFS)
+	}
 	return m, tea.Batch(footer, reread)
 }
 
@@ -496,6 +498,7 @@ func (m *Model) startReread(reads Reads) tea.Cmd {
 		return m.startRead()
 	}
 	m.cancelReads()
+	m.dropLFSRead()
 	m.gen = nextGen()
 	m.ctx, m.cancel = context.WithCancel(context.Background())
 	m.pending = 0
@@ -522,4 +525,11 @@ func (m *Model) startReread(reads Reads) tea.Cmd {
 		cmds = append(cmds, m.startStatus())
 	}
 	return tea.Batch(cmds...)
+}
+
+// teachesLFS says what a result read of the use of Git LFS may be kept. A check reads it BEFORE its write, so
+// after a write that converted files (a fast-forward that brings or removes a path routed to LFS) it may be
+// out of date: it is kept only when nothing was written, a refusal, and for a push, which converts no file.
+func teachesLFS(msg GitOpResultMsg) bool {
+	return msg.Outcome == OutcomeRefused || msg.Op == keymap.ActPublish || !gitgraph.TouchesFiles(msg.Op)
 }

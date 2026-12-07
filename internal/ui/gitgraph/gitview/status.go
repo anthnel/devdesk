@@ -25,6 +25,9 @@ func (m Model) status() components.Status {
 	if m.op.running() && m.op.label != "" {
 		return components.Status{Text: m.op.label, Activity: true}
 	}
+	if m.lfsRead != nil {
+		return components.Status{Text: noteCheckingLFS, Activity: true}
+	}
 	if m.levelLoading() {
 		if m.level == keymap.GitChanges && m.statusSlow {
 			return components.Status{Text: noteStatusSlow, Activity: true}

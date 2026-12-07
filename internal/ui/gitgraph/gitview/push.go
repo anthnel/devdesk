@@ -182,8 +182,13 @@ func (m Model) publishRefusal(a shortcut.Availability) gitgraph.Refusal {
 	return gitgraph.Refusal{Level: components.LevelWarning, Text: a.Reason}
 }
 
-// handlePublish is the Z key: it opens the confirmation. It reads nothing and starts nothing.
+// handlePublish is the Z key: it opens the confirmation, after the one read of how the repository uses Git
+// LFS when no check has read it yet (lfs.go). It reads nothing itself (Rule 110).
 func (m Model) handlePublish(a shortcut.Availability) (tea.Model, tea.Cmd) {
+	if m.lfsRead != nil {
+		// the read this key started is still running: one at a time, and the footer says what it does
+		return m, nil
+	}
 	if !a.Enabled() {
 		return m, m.publishRefusal(a).Post(&m.footer)
 	}
@@ -194,6 +199,14 @@ func (m Model) handlePublish(a shortcut.Availability) (tea.Model, tea.Cmd) {
 	if r, held := m.heldElsewhere(); held {
 		return m, r.Post(&m.footer)
 	}
+	if !m.lfs.known && m.reads.lfs != nil {
+		return m.startPushLFSRead(target)
+	}
+	return m.openPush(target)
+}
+
+// openPush opens the confirmation for a target the view displays.
+func (m Model) openPush(target pushTarget) (tea.Model, tea.Cmd) {
 	target.gen = int(pushGeneration.Add(1))
 	m.push = &pushConfirm{target: target, modal: newPushModal(target)}
 	return m, nil
