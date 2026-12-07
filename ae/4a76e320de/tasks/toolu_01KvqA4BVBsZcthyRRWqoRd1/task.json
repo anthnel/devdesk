@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01KvqA4BVBsZcthyRRWqoRd1",
+  "agent_id": "a647c83a2a79ce051",
+  "subagent_type": "dev-team:security-reviewer",
+  "task_description": "Security review PR 678",
+  "token_usage": {
+    "input_tokens": 46,
+    "cache_creation_tokens": 184757,
+    "cache_read_tokens": 3484295,
+    "output_tokens": 32045,
+    "api_call_count": 23
+  },
+  "started_at": "2026-12-07T18:41:16.032864736+01:00",
+  "completed_at": "2026-12-07T18:48:23.562121739+01:00"
+}

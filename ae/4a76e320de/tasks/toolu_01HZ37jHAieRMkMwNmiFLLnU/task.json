@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01HZ37jHAieRMkMwNmiFLLnU",
+  "agent_id": "a0f54543542d4a949",
+  "subagent_type": "dev-team:reviewer",
+  "task_description": "Review PR 678 GG-26b",
+  "token_usage": {
+    "input_tokens": 66,
+    "cache_creation_tokens": 337654,
+    "cache_read_tokens": 8332645,
+    "output_tokens": 40203,
+    "api_call_count": 32
+  },
+  "started_at": "2026-12-07T18:41:16.034483598+01:00",
+  "completed_at": "2026-12-07T18:46:55.779087716+01:00"
+}
