@@ -195,8 +195,10 @@ var rules = map[Profile]map[string]subRule{
 		"symbolic-ref": rule(o("--short", "--quiet", "-q")).revs(1, 2),
 	},
 	Network: {
-		"fetch": rule(o("--prune", "--no-prune", "--prune-tags", "--no-prune-tags", "--tags", "--no-tags",
-			"--quiet", "-q", "--dry-run", "--depth=")).revs(1, -1),
+		// no `--prune`, `--prune-tags`, `--tags` or `--no-tags`: a fetch of DevDesk deletes no reference
+		// and forces no tag (GG-22), and passes the two `--no-prune` forms so that the user's `fetch.prune`
+		// cannot do it either
+		"fetch": rule(o("--no-prune", "--no-prune-tags", "--quiet", "-q", "--dry-run", "--depth=")).revs(1, -1),
 		"push": rule(o("--porcelain", "--set-upstream", "-u", "--quiet", "-q", "--dry-run", "-n",
 			"--no-follow-tags", "--atomic")).revs(2, -1),
 		"ls-remote": rule(o("--heads", "--tags", "--refs", "--quiet", "-q", "--symref", "--sort")),

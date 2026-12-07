@@ -41,7 +41,10 @@ func TestReadRefsOfARepositoryWithRemotesAndTags(t *testing.T) {
 	if !main.Current || main.Upstream != "origin/main" || main.Track != (Track{Ahead: 1}) || main.Commit != r.Head() {
 		t.Errorf("main: %+v", main)
 	}
-	if side := l.Branches[1]; side.Current || side.Upstream != "" || side.Commit != head {
+	if main.UpstreamRemote != "origin" {
+		t.Errorf("main tracks a branch of the remote %q", main.UpstreamRemote)
+	}
+	if side := l.Branches[1]; side.Current || side.Upstream != "" || side.UpstreamRemote != "" || side.Commit != head {
 		t.Errorf("side: %+v", side)
 	}
 	if hd := l.Remotes[0]; hd.Symbolic != "refs/remotes/origin/main" {
@@ -179,5 +182,29 @@ func TestReadRefsOutputCap(t *testing.T) {
 	l := readRefs(t, r, RefsRequest{})
 	if l.TotalExact || l.TotalBranches < len(l.Branches) || len(l.Branches) == 0 {
 		t.Errorf("a count that was cut is not exact: %+v", l)
+	}
+}
+
+// The remote of an upstream is what `branch.<name>.remote` says, a remote whose name holds a slash
+// included, and "." for an upstream that is a local branch: the name cannot be got by cutting the
+// upstream at its first slash.
+func TestReadRefsNamesTheRemoteOfAnUpstream(t *testing.T) {
+	r := gitrepo.New(t)
+	rawGit(t, r, "remote", "add", "up/stream", "/nonexistent")
+	setRef(t, r, "refs/remotes/up/stream/main", r.Head())
+	rawGit(t, r, "config", "branch.main.remote", "up/stream")
+	rawGit(t, r, "config", "branch.main.merge", "refs/heads/main")
+	setRef(t, r, "refs/heads/local", r.Head())
+	rawGit(t, r, "config", "branch.local.remote", ".")
+	rawGit(t, r, "config", "branch.local.merge", "refs/heads/main")
+
+	l := readRefs(t, r, RefsRequest{})
+
+	got := map[string][2]string{}
+	for _, b := range l.Branches {
+		got[b.Name] = [2]string{b.Upstream, b.UpstreamRemote}
+	}
+	if got["main"] != [2]string{"up/stream/main", "up/stream"} || got["local"] != [2]string{"main", "."} {
+		t.Errorf("upstreams and their remotes: %v", got)
 	}
 }

@@ -8,7 +8,7 @@ import (
 	"github.com/anthnel/devdesk/internal/wslenv"
 )
 
-// The two doors the tests of the router need. No action of the key table starts a write yet, so a
+// The two doors the tests of the router need. Only F of the key table starts a write so far, so a
 // test that wants a write to go through the router (admission, the registry, the end of the run
 // after the view was dropped) starts one the way a story's key handler will. Both panic outside a
 // test binary, as SwapStatusSlowAfterForTest does, and the guard of the one call site fails on a use

@@ -65,6 +65,10 @@ func networkFailure(gen int, repo string, w Write, res gitexec.Result, err error
 	if n == nil || !n.Op.Valid() {
 		return GitOpResultMsg{}, false
 	}
+	var local *localStepError
+	if errors.As(err, &local) {
+		return GitOpResultMsg{}, false
+	}
 	timedOut := errors.Is(err, gitexec.ErrTimeout)
 	var exit *gitexec.ExitError
 	if !timedOut && (!errors.As(err, &exit) || exit.Signal != "") {

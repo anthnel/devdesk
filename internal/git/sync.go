@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/url"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -29,14 +28,17 @@ import (
 //  2. **It only fast-forwards.** No merge commit, no rebase, no stash. A
 //     divergence is a decision about someone's unpublished work, and a tool
 //     that guesses at it can destroy hours in a keystroke the user cannot undo.
+//     `git pull` is never run, so `pull.rebase`, `pull.ff`, `branch.<b>.rebase`
+//     and `branch.<b>.mergeOptions` have no say in it.
 //
-//  3. **Tags follow the remote, forced.** A tag rewritten upstream either
-//     stays stale here without a word (a plain fetch never updates a tag it
-//     already has) or fails the whole fetch with "would clobber existing tag"
-//     when the repository asks for every tag (`tagOpt = --tags`). Both left the
-//     branch unsynced or wrong, so the tags are fetched first, forced, and
-//     every one that moved is named in MovedTags: a tag has no reflog, and its
-//     old target is otherwise gone without a trace.
+//  3. **It moves no tag and deletes no reference.** The fetch is a plain one of the
+//     remote the branch pulls from: a tag the remote moved keeps the value it has
+//     here (a tag has no reflog, and a tool that rewrote it would lose the old target
+//     without a trace), and the remote-tracking branch of a branch the remote deleted
+//     stays (`--no-prune` and `--no-prune-tags` are passed so that `fetch.prune`,
+//     `fetch.pruneTags` and `remote.<name>.prune` cannot prune either). It used to
+//     force the tags and prune (D209, revised by the user on 2026-12-07): the one thing
+//     that reached beyond the branch is gone.
 //
 //  4. **It never pushes.** Sync is the pull direction. Publishing is a separate
 //     intent with separate failure modes, and nothing about "reconcile what
@@ -45,54 +47,100 @@ import (
 // A repository it declines is still better off than before: the fetch happened,
 // so its counts are true and the row finally says how far behind it really is.
 //
-// **It runs no program of the repository** (GX-5, DEVDESK-906, D209). The fetches
-// go through the Network profile of the git executor and the fast-forward through
+// **It runs no program of the repository** (GX-5, DEVDESK-906, D209). The fetch
+// goes through the Network profile of the git executor and the fast-forward through
 // WriteLocal: no hook runs (the post-merge of git-lfs and the reference-transaction
 // of a repository included: this revises DEVDESK-753, which kept them), nor the file
 // system monitor, nor a credential helper, ssh command, upload-pack or other program
 // the repository's own configuration names; the user's own configuration still
-// supplies the credential helpers and the ssh command. What stays is what runs no
-// program: the tags it forces (rule 3) and the pruning of the remote-tracking
-// branches the remote deleted. A local filter driver still runs when the
-// fast-forward checks files out (git-lfs's smudge is one): emptying it would write a
-// pointer where the content belongs.
+// supplies the credential helpers and the ssh command. A local filter driver still runs
+// when the fast-forward checks files out (git-lfs's smudge is one): emptying it would
+// write a pointer where the content belongs.
+//
+// `F` of `ws` and `F` of the git view are this function (GG-22): the same remote, the same
+// executor, the same refusals.
 func Sync(repoPath string, opts SyncOptions) (SyncResult, error) {
-	ctx := context.Background()
+	return SyncContext(context.Background(), repoPath, opts)
+}
+
+// SyncContext is Sync under a context, which ends the fetch and the fast-forward: the git view
+// stops a sync with it. An error of a command that ran is a *SyncError, whose Error text is the
+// reason git gave (what `ws` has always shown) and which carries the raw error and the output of the
+// command for a caller that classifies it.
+func SyncContext(ctx context.Context, repoPath string, opts SyncOptions) (SyncResult, error) {
 	repoPath, err := filepath.Abs(repoPath)
 	if err != nil {
 		return SyncResult{}, err
 	}
 	// A plain `git fetch` names no remote, and the executor refuses a fetch that does not
 	// (--all and the groups of remotes start a child process it cannot hand its options):
-	// the remote is the one a plain fetch would use, which is also the one the tags follow.
-	remote, err := tagRemote(ctx, repoPath)
+	// the remote is the one a plain fetch would use.
+	remote, configured, err := branchRemote(ctx, repoPath)
 	if err != nil {
 		return SyncResult{}, err
 	}
-	var (
-		moved    []string
-		withheld bool
-	)
-	if remote != "" {
-		// Tags before branches: once the tags agree with the remote, a
-		// repository configured with `tagOpt = --tags` has nothing left for its
-		// own fetch to refuse.
-		if moved, withheld, err = syncTags(ctx, repoPath, remote, opts); err != nil {
-			return SyncResult{TokenWithheld: withheld}, err
+	if opts.Remote != "" {
+		// the caller showed a remote before it asked: it is fetched only if it is still the one
+		switch {
+		case remote != opts.Remote:
+			return SyncResult{}, ErrRemoteChanged
+		case !configured:
+			return SyncResult{}, ErrRemoteNotConfigured
 		}
-		// --prune drops remote-tracking branches the remote deleted; --no-prune-tags
-		// keeps fetch.pruneTags from extending that to local tags (see syncTags).
-		res, err := fetch(ctx, repoPath, opts.Token, opts.TokenURL, []string{"--quiet", "--prune", "--no-prune-tags"}, remote)
-		withheld = withheld || res.TokenWithheld
+	}
+	var withheld bool
+	if configured {
+		if !ValidRemoteName(remote) {
+			return SyncResult{}, ErrInvalidRemoteName
+		}
+		res, err := fetch(ctx, repoPath, opts.Token, opts.TokenURL, []string{"--quiet", "--no-prune", "--no-prune-tags"}, remote)
+		withheld = res.TokenWithheld
 		if err != nil {
-			return SyncResult{TokenWithheld: withheld}, err
+			return SyncResult{TokenWithheld: withheld}, &SyncError{Step: StepFetch, Result: res, Err: err}
 		}
 	}
 	result, err := reconcile(ctx, repoPath)
-	result.MovedTags = moved
+	if configured {
+		result.Remote = remote
+	}
 	result.TokenWithheld = withheld
 	return result, err
 }
+
+// SyncStep says which command of a sync failed.
+type SyncStep int
+
+const (
+	// StepFetch is the fetch of the remote: a failure of it is the network's, or the remote's.
+	StepFetch SyncStep = iota + 1
+	// StepMerge is the fast-forward: a failure of it is the work tree's, whatever the network did.
+	StepMerge
+)
+
+// SyncError is the failure of a command a sync ran. Error is the reason git gave (the last line of
+// its standard error, as `ws` has always shown), Err is the executor's own error (an
+// *gitexec.ExitError, ErrTimeout, a cancellation) and Result is what the command printed, so that a
+// caller can say more than the one line.
+type SyncError struct {
+	Step   SyncStep
+	Result gitexec.Result
+	Err    error
+}
+
+func (e *SyncError) Error() string { return reason(e.Result, e.Err).Error() }
+func (e *SyncError) Unwrap() error { return e.Err }
+
+// The refusals of a sync before it starts a command. Each one starts nothing.
+var (
+	// ErrInvalidRemoteName is a remote whose name cannot be a reference name: it could be read as an
+	// option or hide a control character, and it never reaches a command.
+	ErrInvalidRemoteName = errors.New("the remote name is not valid")
+	// ErrRemoteChanged is SyncOptions.Remote naming another remote than the one the branch pulls from
+	// now: the configuration changed between the display and the sync.
+	ErrRemoteChanged = errors.New("the remote of the branch changed")
+	// ErrRemoteNotConfigured is SyncOptions.Remote naming a remote the repository does not hold.
+	ErrRemoteNotConfigured = errors.New("the remote is not configured")
+)
 
 // SyncRefusal says, in a fixed sentence, that the executor would not start the sync because of
 // the git itself: older than gitversion.Minimum, or a version that cannot be read (D216). It is
@@ -115,20 +163,16 @@ func isHTTP(raw string) bool {
 	return err == nil && u.Host != "" && (strings.EqualFold(u.Scheme, "http") || strings.EqualFold(u.Scheme, "https"))
 }
 
-// fetch is one command of the Network profile. A token without the origin it was chosen for,
+// fetch is one command of the Network profile; its error is the executor's own. A token without the origin it was chosen for,
 // or for a remote the caller did not name, is no token.
 func fetch(ctx context.Context, repoPath, token, tokenURL string, opts []string, revs ...string) (gitexec.Result, error) {
 	if !isHTTP(tokenURL) {
 		token = ""
 	}
-	res, err := gitexec.Run(ctx, gitexec.Spec{
+	return gitexec.Run(ctx, gitexec.Spec{
 		Repo: repoPath, Profile: gitexec.Network, Sub: "fetch", Opts: opts, Revs: revs,
 		Token: token, TokenOrigin: tokenURL,
 	})
-	if err != nil {
-		return res, reason(res, err)
-	}
-	return res, nil
 }
 
 // reconcile decides, once everything is fetched, whether the branch can move.
@@ -137,11 +181,11 @@ func reconcile(ctx context.Context, repoPath string) (SyncResult, error) {
 	// Order matters below: a repository can be several of these at once, and
 	// the first answer is the one that explains why nothing moved.
 	if _, err := read(ctx, repoPath, "symbolic-ref", []string{"--quiet"}, "HEAD"); err != nil {
-		return skipped("detached HEAD"), nil
+		return skipped(SkipDetached, "detached HEAD"), nil
 	}
 	upstream, err := read(ctx, repoPath, "rev-parse", []string{"--verify", "--abbrev-ref", "--symbolic-full-name"}, "@{u}")
 	if err != nil {
-		return skipped("no upstream branch"), nil
+		return skipped(SkipNoUpstream, "no upstream branch"), nil
 	}
 
 	behind, ahead, err := divergence(ctx, repoPath)
@@ -158,21 +202,23 @@ func reconcile(ctx context.Context, repoPath string) (SyncResult, error) {
 		return result, nil
 	}
 	if ahead > 0 {
-		result.Outcome = SyncSkipped
+		result.Outcome, result.Skip = SyncSkipped, SkipDiverged
 		result.Reason = fmt.Sprintf("diverged — %s ahead", plural(ahead, "commit"))
 		return result, nil
 	}
 	if dirty, err := isDirty(ctx, repoPath); err != nil {
 		return SyncResult{}, err
 	} else if dirty {
-		result.Outcome = SyncSkipped
+		result.Outcome, result.Skip = SyncSkipped, SkipDirty
 		result.Reason = "uncommitted changes"
 		return result, nil
 	}
 
-	if _, err := run(ctx, call{repo: repoPath, profile: gitexec.WriteLocal, sub: "merge",
-		opts: []string{"--ff-only", "--quiet"}, revs: []string{"@{u}"}}); err != nil {
-		return SyncResult{}, err
+	// only `merge --ff-only`: never `git pull`, so no setting of the user's makes it a merge or a rebase
+	res, err := gitexec.Run(ctx, gitexec.Spec{Repo: repoPath, Profile: gitexec.WriteLocal, Sub: "merge",
+		Opts: []string{"--ff-only", "--quiet"}, Revs: []string{"@{u}"}})
+	if err != nil {
+		return SyncResult{}, &SyncError{Step: StepMerge, Result: res, Err: err}
 	}
 	result.Outcome = SyncUpdated
 	return result, nil
@@ -240,6 +286,11 @@ type SyncOptions struct {
 	// certificate store, a verification off...): the remote a sync fetches is the branch's, which
 	// is not always the `origin` the caller looked at. SyncResult.TokenWithheld says so.
 	TokenURL string
+	// Remote, when set, is the remote the caller showed before it asked for the sync: the sync
+	// fetches it only if it is still the one the current branch pulls from and the repository still
+	// holds it (ErrRemoteChanged and ErrRemoteNotConfigured otherwise, with nothing started). Empty is
+	// whatever the branch pulls from, which is what `ws` asks.
+	Remote string
 }
 
 // SyncOutcome is what a sync did to one repository.
@@ -255,6 +306,22 @@ const (
 	SyncSkipped
 )
 
+// SkipReason is why a sync fetched and did not merge.
+type SkipReason int
+
+const (
+	// SkipNone: the sync was not skipped.
+	SkipNone SkipReason = iota
+	// SkipDetached: HEAD is on no branch.
+	SkipDetached
+	// SkipNoUpstream: the branch has no upstream that exists.
+	SkipNoUpstream
+	// SkipDiverged: the branch and its upstream each have commits the other lacks.
+	SkipDiverged
+	// SkipDirty: the work tree has changes, untracked files included.
+	SkipDirty
+)
+
 // SyncResult is what one repository's sync established.
 type SyncResult struct {
 	Outcome SyncOutcome
@@ -264,10 +331,11 @@ type SyncResult struct {
 	Ahead    int
 	Upstream string
 	Reason   string
-	// MovedTags names the local tags the remote rewrote and the sync moved to
-	// follow it, sorted. It is filled whatever the outcome — a skipped or
-	// up-to-date repository has had its tags fetched all the same.
-	MovedTags []string
+	// Skip says why a skipped sync was, as a value a caller can act on; Reason is the same in words.
+	Skip SkipReason
+	// Remote is the remote that was fetched; empty when the repository holds none the branch pulls
+	// from (nothing was fetched).
+	Remote string
 	// TokenWithheld says a token was given and none was sent, because the repository's own
 	// configuration rewrites the URL of its remote (url.<base>.insteadOf or pushInsteadOf):
 	// the request would have gone to a host the caller did not choose. The fetch ran
@@ -275,54 +343,17 @@ type SyncResult struct {
 	TokenWithheld bool
 }
 
-func skipped(why string) SyncResult {
-	return SyncResult{Outcome: SyncSkipped, Reason: why}
+func skipped(skip SkipReason, why string) SyncResult {
+	return SyncResult{Outcome: SyncSkipped, Skip: skip, Reason: why}
 }
 
-// syncTags force-fetches every tag from the remote the current branch pulls
-// from, and returns the local tags that now point somewhere else.
-//
-// It never prunes: `--prune` with a tag refspec deletes every tag the remote
-// does not have, which is a tag someone made here and never pushed. That is
-// also what a global `fetch.prune = true` does to this refspec, so the flag is
-// passed explicitly rather than assumed absent.
-//
-// The branch fetch in Sync prunes, and `fetch.pruneTags = true` (or
-// `remote.<name>.pruneTags`) would make that prune cover refs/tags/* too,
-// deleting the same local-only tags this function keeps. Sync therefore passes
-// `--no-prune-tags` there (git 2.17+, DEVDESK-135).
-//
-// remote is the one tagRemote found. A repository with no such remote — a
-// local-only one, or a branch tracking "." — has no tags to follow, and Sync
-// does not call this: it has nothing to fetch either.
-func syncTags(ctx context.Context, repoPath, remote string, opts SyncOptions) (moved []string, withheld bool, err error) {
-	before, err := tagTargets(ctx, repoPath)
-	if err != nil {
-		return nil, false, err
-	}
-	res, err := fetch(ctx, repoPath, opts.Token, opts.TokenURL, []string{"--quiet", "--no-tags", "--no-prune"}, remote, "+refs/tags/*:refs/tags/*")
-	if err != nil {
-		return nil, res.TokenWithheld, err
-	}
-	after, err := tagTargets(ctx, repoPath)
-	if err != nil {
-		return nil, res.TokenWithheld, err
-	}
-	for name, old := range before {
-		if target, ok := after[name]; ok && target != old {
-			moved = append(moved, name)
-		}
-	}
-	sort.Strings(moved)
-	return moved, res.TokenWithheld, nil
-}
-
-// tagRemote is the remote a plain `git fetch` would use: the current branch's
-// own, or `origin`. Empty when that remote does not exist. An error is a
-// repository git cannot be asked about, which a sync must say and not take for
-// a repository with nothing to fetch.
-func tagRemote(ctx context.Context, repoPath string) (string, error) {
-	remote := "origin"
+// branchRemote is the remote a plain `git fetch` would use: the current branch's own, or `origin`,
+// as the configuration spells it, and whether the repository holds a remote of that name (a local
+// branch as upstream, "." , is none, and neither is a name nothing configures). An error is a
+// repository git cannot be asked about, which a sync must say and not take for a repository with
+// nothing to fetch.
+func branchRemote(ctx context.Context, repoPath string) (remote string, configured bool, err error) {
+	remote = "origin"
 	if branch, err := read(ctx, repoPath, "symbolic-ref", []string{"--quiet", "--short"}, "HEAD"); err == nil {
 		if name, err := read(ctx, repoPath, "config", []string{"--get"}, "branch."+strings.TrimSpace(branch)+".remote"); err == nil {
 			remote = strings.TrimSpace(name)
@@ -330,30 +361,15 @@ func tagRemote(ctx context.Context, repoPath string) (string, error) {
 	}
 	out, err := read(ctx, repoPath, "remote", nil)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
-	for _, name := range strings.Fields(out) {
-		if name == remote {
-			return remote, nil
+	// `git remote` prints one name a line: a name with a space in it is a name, not two
+	for _, name := range strings.Split(out, "\n") {
+		if strings.TrimSuffix(name, "\r") == remote {
+			return remote, true, nil
 		}
 	}
-	return "", nil
-}
-
-// tagTargets maps each local tag to the object it names — the tag object for
-// an annotated tag, so re-annotating one on the same commit counts as a move.
-func tagTargets(ctx context.Context, repoPath string) (map[string]string, error) {
-	out, err := read(ctx, repoPath, "for-each-ref", []string{"--format=%(refname:strip=2) %(objectname)"}, "refs/tags")
-	if err != nil {
-		return nil, err
-	}
-	targets := make(map[string]string)
-	for _, line := range strings.Split(out, "\n") {
-		if name, target, ok := strings.Cut(strings.TrimSpace(line), " "); ok {
-			targets[name] = target
-		}
-	}
-	return targets, nil
+	return remote, false, nil
 }
 
 // divergence counts what separates HEAD from its upstream, in both directions.

@@ -47,6 +47,19 @@ type Write struct {
 	Touched Reads
 	// Done is the sentence of the footer for a success.
 	Done string
+	// Say, when set, is the sentence of the footer for a success in place of Done, for a write that
+	// only knows it once it has run (how many commits a fast-forward brought). It is called in the same
+	// Cmd, after Run returned no error, and reads what Run left in the closure it shares with it.
+	Say func() string
+	// Running is what the footer's derived line says while the write runs ("Fetching origin..."),
+	// made drawable by the story; empty says nothing.
+	Running string
+	// Precheck, when set, is asked in Update, after the platform, the registry and the display have
+	// been read and before the operation is numbered: a write that would be refused whatever the
+	// repository holds now (a work tree with changes, a branch that has diverged) says so without a
+	// process, from what the view displays. It sees the model as startWrite does and starts nothing.
+	// The check made right before the command (recheck.go) still holds the basis it was asked on.
+	Precheck func(m Model) (gitgraph.Refusal, bool)
 	// Network is set by an action that talks to a remote (a fetch, a push): a failure of its command
 	// is then named (network.go) and not given the generic sentence.
 	Network *Network
@@ -83,10 +96,16 @@ func (m Model) startWrite(w Write) (tea.Model, tea.Cmd) {
 	if !ok {
 		return m, reasonStateUnread.Post(&m.footer)
 	}
+	if w.Precheck != nil {
+		if r, refused := w.Precheck(m); refused {
+			return m, r.Post(&m.footer)
+		}
+	}
 	gen, ctx, ok := m.beginOperation(w.Op)
 	if !ok {
 		return m, gitgraph.ReasonOperationRunning.Post(&m.footer)
 	}
+	m.op.label = w.Running
 	repo, op, r, tool := m.repo, w.Op, m.reads, gitgraph.LFSToolOf(m.tools)
 	run := jobs.NewImmediateRun(jobs.KindGitWrite, command.ViewGit, "", m.name, repo)
 	busy := func() tea.Msg { return WriteBusyMsg{Gen: gen, Repo: repo, Op: op} }
@@ -153,6 +172,9 @@ func doWrite(ctx context.Context, gen int, repo string, w Write, basis Basis, r 
 	}
 	res, err := w.Run(ctx, repo)
 	if err != nil {
+		if msg, ok := refusedByTheWrite(gen, repo, w, err); ok {
+			return msg
+		}
 		if msg, ok := lockFailure(ctx, gen, repo, w, res, err); ok {
 			return msg
 		}
@@ -160,10 +182,41 @@ func doWrite(ctx context.Context, gen int, repo string, w Write, basis Basis, r 
 			return msg
 		}
 	}
-	msg := ResultOf(gen, repo, w.Op, res, err, w.Done, w.touched())
+	done := w.Done
+	if err == nil && w.Say != nil {
+		done = w.Say()
+	}
+	msg := ResultOf(gen, repo, w.Op, res, err, done, w.touched())
 	msg.Notices = check.notices
 	return msg
 }
+
+// refusalError is what a write's Run returns to say it did not do what it was asked, for a reason of
+// the registry: the repository is not in a state the action may act on (a branch that diverged once
+// the fetch brought what the remote has). reread is what the view reads again: a write that
+// refuses after it fetched has moved references.
+type refusalError struct {
+	refusal gitgraph.Refusal
+	reread  Reads
+}
+
+func (e *refusalError) Error() string { return "refused: " + e.refusal.Text }
+
+// refusedByTheWrite turns the refusal a Run returned into the result of a refused write.
+func refusedByTheWrite(gen int, repo string, w Write, err error) (GitOpResultMsg, bool) {
+	var refusal *refusalError
+	if !errors.As(err, &refusal) {
+		return GitOpResultMsg{}, false
+	}
+	return OpRefused(gen, repo, w.Op, refusal.refusal).WithReread(refusal.reread), true
+}
+
+// localStepError marks the failure of a command of a write that talks to no remote (the
+// fast-forward that follows a fetch): it is never named as a network failure, whatever git printed.
+type localStepError struct{ err error }
+
+func (e *localStepError) Error() string { return e.err.Error() }
+func (e *localStepError) Unwrap() error { return e.err }
 
 // lockFailure recognizes git's refusal of a lock in the text of a command that failed: another
 // process took the lock after the check. The text is read, not shown: the result carries the

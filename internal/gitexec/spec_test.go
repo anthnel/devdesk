@@ -258,7 +258,7 @@ func TestTheOptionsTheViewNeedsPass(t *testing.T) {
 	ok(Read, "remote get-url")
 	ok(WriteLocal, "switch", "--create=x", "--no-guess")
 	ok(WriteLocal, "branch", "--delete")
-	ok(Network, "fetch", "--prune", "--no-prune-tags")
+	ok(Network, "fetch", "--no-prune", "--no-prune-tags")
 	ok(Commit, "commit", "--message=m", "--cleanup=strip")
 }
 
@@ -282,5 +282,23 @@ func TestEveryProfileListsSomeSubcommands(t *testing.T) {
 	}
 	if Profile(0).String() != "invalid" {
 		t.Error("the zero profile must not look valid")
+	}
+}
+
+// A fetch of DevDesk deletes no reference and forces no tag (GG-22): the options that would are not
+// in the closed list of the Network profile, so no caller can ask for them, and the two that switch
+// the pruning off are.
+func TestAFetchCannotPruneOrForceTags(t *testing.T) {
+	for _, o := range []string{"--prune", "--prune-tags", "--tags", "--no-tags", "-p", "-P", "--force", "-f", "--all"} {
+		s := Spec{Repo: absentRepo, Profile: Network, Sub: "fetch", Opts: []string{o}, Revs: []string{"origin"}}
+		if err := s.validate(); err == nil {
+			t.Errorf("fetch %s was accepted", o)
+		}
+	}
+	for _, o := range []string{"--no-prune", "--no-prune-tags"} {
+		s := Spec{Repo: absentRepo, Profile: Network, Sub: "fetch", Opts: []string{o}, Revs: []string{"origin"}}
+		if err := s.validate(); err != nil {
+			t.Errorf("fetch %s: %v", o, err)
+		}
 	}
 }

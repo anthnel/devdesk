@@ -5,9 +5,10 @@ branches and its stash. Press `J` on a git repository in the Workspaces view to 
 and `esc` to come back to the same row, with its status read again. It has no `:` command:
 it needs a repository, and the Workspaces list is where you choose one.
 
-For now the view **only reads**. `enter` on a commit lists the files it changed, `enter` on a file of that list or on a
-changed file shows its diff (see [The files of a commit](#the-files-of-a-commit) and [Diffs](#diffs)). The keys of the actions (switch, create or delete a
-branch, stage, commit, stash, fetch, publish) are in the header, greyed, and the footer
+For now the view **only reads**, with one exception: `F`, which fetches and fast-forwards (see
+[Fetching and fast-forwarding](#fetching-and-fast-forwarding)). `enter` on a commit lists the files it changed, `enter` on a file of that list or on a
+changed file shows its diff (see [The files of a commit](#the-files-of-a-commit) and [Diffs](#diffs)). The keys of the other actions (switch, create or delete a
+branch, stage, commit, stash, publish) are in the header, greyed, and the footer
 says why when you press one. They are delivered one by one.
 
 ## Opening it
@@ -298,9 +299,43 @@ the rows of the last read instead of emptying: an empty list would say the repos
 cannot know. The footer then starts with `Showing the last known state`, followed by why it could not be read. A
 level that was never read shows nothing and says why. Press `ctrl+r` once the repository is readable again.
 
+## Fetching and fast-forwarding
+
+`F` does what `F` does in the Workspaces list, with the same code: it fetches the remote of the current branch's upstream,
+then moves the branch to the upstream's commit **only if that is a fast-forward**. It never makes a merge commit, never
+rebases and never stashes, and it never runs `git pull`: `pull.rebase`, `pull.ff` and the settings of the branch
+(`branch.<name>.rebase`, `branch.<name>.mergeOptions`) have no say. There is no confirmation: it cannot lose work.
+
+While it runs the footer says `Fetching origin...`; when it ends it says `Fast-forwarded main: 3 commits` or
+`Fetched origin: already up to date`, and the graph, the branches and the `⇡n ⇣m` counts are read again. `esc` stops it.
+
+It is refused, and **nothing is fetched**, when:
+
+| Situation | Footer |
+|---|---|
+| the working tree has changes (staged, unstaged or untracked) | `Working tree has local changes: a.go, b/c.go and 3 more` (a few names, then how many more; the Changes level lists them all) |
+| the branch has commits the upstream lacks and the upstream has commits the branch lacks | `main has diverged from origin/main: nothing was changed` (when only the fetch shows it, the branch and the working tree are untouched, but the remote-tracking branches were updated) |
+
+`F` is greyed, and says why, with no upstream (or one that is gone), on a detached HEAD, in a bare repository, when the
+upstream is a local branch (`The upstream cannot be fetched: it is a local branch`), when the name of its remote is not a
+valid reference name (`The upstream cannot be fetched: its remote name is not valid`) and where the view's changes are
+not available. A network, authentication or time-limit failure is named (`Cannot reach origin: could not connect`) and
+the branch has not moved; the [checks below](#before-the-view-changes-anything) apply too.
+
+**It moves no tag and deletes no reference**, here and in Workspaces: a tag the remote moved keeps the value it has in
+your repository, and the remote-tracking branch of a branch the remote deleted stays, even when your git configuration
+asks to prune. Tags that are new on the remote are brought as `git fetch` brings them. A repository configured to
+fetch every tag (`remote.<name>.tagOpt = --tags`) whose remote moved a tag makes git refuse the fetch
+(`would clobber existing tag`): `F` fails and moves nothing, as `git fetch` does in a terminal.
+
+No hook of the repository, no file system monitor and no program its configuration names runs; your own credential helper
+and ssh agent are used. The view does not hold DevDesk's forge token: a repository that can only be reached with it is
+fetched from Workspaces. Not run: Windows and macOS (where the view's changes are greyed), a remote that asks for a login
+over https or ssh, git 2.32 beyond the CI job.
+
 ## Before the view changes anything
 
-No key of the view changes a repository yet. The checks every change will go through are in place, and say these
+Only `F` changes a repository so far. The checks every change goes through are in place, and say these
 sentences:
 
 - `Repository changed since it was displayed — refreshed, try again`: right before a change the view reads the

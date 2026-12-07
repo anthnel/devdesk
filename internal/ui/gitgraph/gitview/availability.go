@@ -1,6 +1,7 @@
 package gitview
 
 import (
+	"github.com/anthnel/devdesk/internal/git"
 	"github.com/anthnel/devdesk/internal/gitread"
 	"github.com/anthnel/devdesk/internal/ui/gitgraph"
 	"github.com/anthnel/devdesk/internal/ui/keymap"
@@ -12,8 +13,8 @@ import (
 // it and the handler refuses with it (Rule 130). The keys are the same at every level; what
 // changes is the action each means and the reason it is greyed.
 //
-// Only the diff of `enter` is delivered so far; the other actions end in reasonNotYet. A story that
-// delivers one makes its function return the zero Availability where the action applies and keeps
+// The diff of `enter` and `F` are delivered so far; the other actions end in reasonNotYet. A story
+// that delivers one makes its function return the zero Availability where the action applies and keeps
 // every reason before it: the state of the repository, the cell of the table, the platform.
 type actionSet struct {
 	Enter   shortcut.Availability
@@ -32,8 +33,8 @@ func (m Model) availability() actionSet {
 		New:     m.newAvailability(),
 		Delete:  m.deleteAvailability(),
 		Space:   m.spaceAvailability(),
-		Fetch:   m.syncAvailability(),
-		Publish: m.syncAvailability(),
+		Fetch:   m.fetchAvailability(),
+		Publish: m.publishAvailability(),
 	}
 }
 
@@ -222,18 +223,51 @@ func (m Model) spaceAvailability() shortcut.Availability {
 	return m.writeEnd()
 }
 
-// syncAvailability is F and Z: both need a branch with commits and an upstream.
-func (m Model) syncAvailability() shortcut.Availability {
+// syncPreconditions is what F and Z share: both need a branch with commits and an upstream. It
+// reports the reason, and whether there is one.
+func (m Model) syncPreconditions() (shortcut.Availability, bool) {
 	switch {
 	case m.bare():
-		return gitgraph.ReasonBareRepository.Availability()
+		return gitgraph.ReasonBareRepository.Availability(), true
 	case m.unborn():
-		return gitgraph.ReasonNoCommit.Availability()
+		return gitgraph.ReasonNoCommit.Availability(), true
 	case m.detached():
-		return gitgraph.ReasonHeadDetached.Availability()
+		return gitgraph.ReasonHeadDetached.Availability(), true
 	}
-	if up, known := m.currentUpstream(); known && up == "" {
-		return gitgraph.ReasonNoUpstream.Availability()
+	if t := m.tracking(); t.Known && (t.Upstream == "" || t.Gone) {
+		return gitgraph.ReasonNoUpstream.Availability(), true
+	}
+	return shortcut.Availability{}, false
+}
+
+// fetchAvailability is F: the fetch of the remote of the upstream and the fast-forward. Beyond what it
+// shares with Z, it is greyed when that remote cannot be fetched by name (the upstream is a local
+// branch, or the name the configuration gives is not one a command may take: git.ValidRemoteName),
+// and on a platform that does not write (D211). Local changes and a diverged branch refuse the key
+// when it is pressed (fetchRefusal) and grey nothing, as the table says. Not knowing the remote yet
+// is not knowing it is a no.
+func (m Model) fetchAvailability() shortcut.Availability {
+	if a, ok := m.syncPreconditions(); ok {
+		return a
+	}
+	if t := m.tracking(); t.RemoteKnown {
+		switch {
+		case t.Remote == ".":
+			return gitgraph.RemoteNotFetchable(gitgraph.WhyUpstreamLocal).Availability()
+		case !git.ValidRemoteName(t.Remote):
+			return gitgraph.RemoteNotFetchable(gitgraph.WhyRemoteNameNotValid).Availability()
+		}
+	}
+	if a, ok := m.writesRefusal(); ok {
+		return a
+	}
+	return shortcut.Availability{}
+}
+
+// publishAvailability is Z: no story has delivered it, so it ends where every write does.
+func (m Model) publishAvailability() shortcut.Availability {
+	if a, ok := m.syncPreconditions(); ok {
+		return a
 	}
 	return m.writeEnd()
 }

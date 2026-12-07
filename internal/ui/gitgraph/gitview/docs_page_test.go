@@ -103,3 +103,22 @@ func TestTheGitViewPageSaysWhatNeverRan(t *testing.T) {
 		}
 	}
 }
+
+func TestTheGitViewPageQuotesTheSentencesOfF(t *testing.T) {
+	page := readDoc(t, docsPage)
+	for _, sentence := range []string{
+		sentenceDiverged,
+		"Working tree has local changes: ",
+		"Fetching origin...",
+		"Fast-forwarded main: 3 commits",
+		"Fetched origin: already up to date",
+		gitgraph.RemoteNotFetchable(gitgraph.WhyUpstreamLocal).Text,
+		gitgraph.RemoteNotFetchable(gitgraph.WhyRemoteNameNotValid).Text,
+		"Cannot reach origin: could not connect",
+		"git pull",
+	} {
+		if !strings.Contains(page, sentence) {
+			t.Errorf("the page does not quote %q", sentence)
+		}
+	}
+}

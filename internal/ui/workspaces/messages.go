@@ -120,8 +120,6 @@ type WorkspaceSyncCompleteMsg struct {
 	Outcome  git.SyncOutcome
 	Behind   int
 	Reason   string
-	// MovedTags are the tags the remote rewrote and the sync moved to follow.
-	MovedTags []string
 	// TokenWithheld says the forge token was given and not sent: the repository's own
 	// configuration redirects or rewrites its remote, or the remote fetched is of another
 	// origin than the forge's.

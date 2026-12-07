@@ -26,10 +26,10 @@ import (
 	"github.com/anthnel/devdesk/internal/wslenv"
 )
 
-// GG-21 (DEVDESK-917): the failure of a network operation is named, and never blocks. No key of the
-// view starts a fetch or a push yet, so these tests run the machinery with a test-only write that
-// does what the story's will: one Network command through the executor, with the Network descriptor
-// of its Write, on real repositories and the real git, against real servers on the loopback.
+// GG-21 (DEVDESK-917): the failure of a network operation is named, and never blocks. F has its own
+// tests (fetch_test.go) and no key starts a push yet, so these tests run the machinery with test-only
+// writes that do what the story's will: one Network command through the executor, with the Network
+// descriptor of its Write, on real repositories and the real git, against real servers on the loopback.
 
 // the sentences, written out: they are what the user reads
 const (

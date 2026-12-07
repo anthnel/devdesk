@@ -433,7 +433,7 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case keymap.Space:
 		return m.refuse(a.Space)
 	case keymap.Fetch:
-		return m.refuse(a.Fetch)
+		return m.handleFetch(a.Fetch)
 	case keymap.Publish:
 		return m.refuse(a.Publish)
 	}

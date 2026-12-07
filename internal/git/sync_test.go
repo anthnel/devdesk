@@ -219,14 +219,14 @@ func rewriteUpstreamTag(upstream *gitrepo.Repo, tag string) {
 	upstream.Git("tag", "-f", tag)
 }
 
-// A repository that asks for every tag used to fail its whole fetch on a tag
-// the remote rewrote — "would clobber existing tag" — so the branch never
-// moved and the row read as failed.
-func TestSyncFollowsATagTheRemoteRewroteWhenEveryTagIsFetched(t *testing.T) {
+// A tag the remote moved keeps the value it has here: the sync forces no tag (the user's decision
+// of 2026-12-07, GG-22), and git's own fetch never updates a tag it already has. The branch still
+// moves, and nothing says the tag was left behind: it is not a sync's business.
+func TestSyncLeavesATagTheRemoteRewroteWhereItWas(t *testing.T) {
 	upstream, working := clonePair(t)
 	upstream.Git("tag", "v1")
 	working.Git("fetch", "--tags")
-	working.Git("config", "remote.origin.tagOpt", "--tags")
+	before := working.Git("rev-parse", "v1")
 	rewriteUpstreamTag(upstream, "v1")
 
 	result, err := Sync(working.Root, SyncOptions{})
@@ -237,41 +237,47 @@ func TestSyncFollowsATagTheRemoteRewroteWhenEveryTagIsFetched(t *testing.T) {
 	if result.Outcome != SyncUpdated {
 		t.Errorf("Outcome = %v, want SyncUpdated (reason %q)", result.Outcome, result.Reason)
 	}
-	assertTagFollowsUpstream(t, upstream, working, "v1")
-	if len(result.MovedTags) != 1 || result.MovedTags[0] != "v1" {
-		t.Errorf("MovedTags = %v, want [v1]", result.MovedTags)
+	if got := working.Git("rev-parse", "v1"); got != before {
+		t.Errorf("local v1 = %s, want it left on %s: the remote moved it", got, before)
+	}
+	if upstream.Git("rev-parse", "v1") == before {
+		t.Fatal("the control is wrong: the remote did not move the tag")
 	}
 }
 
-// With git's default configuration the fetch succeeded, and that was the worse
-// half: the tag stayed on the old commit and nothing said so.
-func TestSyncFollowsATagTheRemoteRewroteWithTheDefaultConfiguration(t *testing.T) {
+// A repository that asks for every tag (`tagOpt = --tags`) makes git itself refuse a tag the remote
+// moved ("would clobber existing tag") and end the fetch with an error, which a plain fetch does
+// from a terminal too. The sync says it failed, leaves the tag where it was and moves nothing: it
+// forces no tag to get around the configuration the repository chose.
+func TestSyncFailsOnATagTheRemoteRewroteWhenTheRepositoryFetchesEveryTag(t *testing.T) {
 	upstream, working := clonePair(t)
 	upstream.Git("tag", "v1")
 	working.Git("fetch", "--tags")
+	working.Git("config", "remote.origin.tagOpt", "--tags")
+	before, head := working.Git("rev-parse", "v1"), working.Head()
 	rewriteUpstreamTag(upstream, "v1")
 
-	result, err := Sync(working.Root, SyncOptions{})
+	_, err := Sync(working.Root, SyncOptions{})
 
-	if err != nil {
-		t.Fatalf("Sync() error = %v", err)
+	if err == nil {
+		t.Fatal("Sync() returned no error: git refuses a moved tag when every tag is fetched")
 	}
-	assertTagFollowsUpstream(t, upstream, working, "v1")
-	if len(result.MovedTags) != 1 {
-		t.Errorf("MovedTags = %v, want [v1]", result.MovedTags)
+	if got := working.Git("rev-parse", "v1"); got != before {
+		t.Errorf("local v1 = %s, want it left on %s", got, before)
+	}
+	if working.Head() != head {
+		t.Error("the branch moved although the fetch failed")
 	}
 }
 
-// Forcing the tags must not mean pruning them: a tag made here and never
-// pushed is someone's work, and the remote not having it says nothing.
-func TestSyncKeepsATagOnlyTheWorkingCopyHas(t *testing.T) {
+// Fetching the tags is git's own default: a tag the remote has and this repository does not is
+// brought, and a tag made here and never pushed is not the sync's to touch.
+func TestSyncBringsANewTagAndKeepsATagOnlyTheWorkingCopyHas(t *testing.T) {
 	upstream, working := clonePair(t)
 	working.Git("tag", "local-only")
 	upstream.Git("tag", "v2")
 
-	result, err := Sync(working.Root, SyncOptions{})
-
-	if err != nil {
+	if _, err := Sync(working.Root, SyncOptions{}); err != nil {
 		t.Fatalf("Sync() error = %v", err)
 	}
 	if out := working.Git("tag", "--list", "local-only"); out != "local-only" {
@@ -280,53 +286,40 @@ func TestSyncKeepsATagOnlyTheWorkingCopyHas(t *testing.T) {
 	if out := working.Git("tag", "--list", "v2"); out != "v2" {
 		t.Error("a new upstream tag was not fetched")
 	}
-	if len(result.MovedTags) != 0 {
-		t.Errorf("MovedTags = %v, want none: a new tag did not move", result.MovedTags)
+}
+
+// A global `fetch.prune = true` makes git delete the local tags a tag refspec does not list, and
+// `fetch.pruneTags = true` adds refs/tags/* to a pruning fetch (DEVDESK-135). The sync prunes
+// nothing whatever the configuration says, and the options are set on the repository so the suite
+// catches it on every machine.
+func TestSyncPrunesNothingWhateverTheConfigurationSays(t *testing.T) {
+	for name, key := range map[string]string{"fetch.prune": "fetch.prune", "fetch.pruneTags": "fetch.pruneTags", "remote.origin.prune": "remote.origin.prune"} {
+		t.Run(name, func(t *testing.T) {
+			upstream, working := clonePair(t)
+			upstream.Git("branch", "gone")
+			working.Git("fetch")
+			working.Git("config", key, "true")
+			working.Git("config", "fetch.prune", "true")
+			working.Git("tag", "local-only")
+			upstream.Git("branch", "-D", "gone")
+			upstream.Git("tag", "v2")
+
+			if _, err := Sync(working.Root, SyncOptions{}); err != nil {
+				t.Fatalf("Sync() error = %v", err)
+			}
+			if out := working.Git("tag", "--list", "local-only"); out != "local-only" {
+				t.Error("the configuration made the sync delete a tag the remote does not have")
+			}
+			if working.Try("rev-parse", "--verify", "--quiet", "refs/remotes/origin/gone").Err != nil {
+				t.Error("the configuration made the sync prune the remote-tracking branch of a deleted branch")
+			}
+		})
 	}
 }
 
-// A global `fetch.prune = true` makes git delete the local tags a tag refspec
-// does not list. The test above passes or fails with the developer's own
-// ~/.gitconfig; this one sets the option on the repository so the suite catches
-// it on every machine.
-func TestSyncKeepsALocalTagEvenWhenFetchPruneIsOn(t *testing.T) {
-	upstream, working := clonePair(t)
-	working.Git("config", "fetch.prune", "true")
-	working.Git("tag", "local-only")
-	upstream.Git("tag", "v2")
-
-	if _, err := Sync(working.Root, SyncOptions{}); err != nil {
-		t.Fatalf("Sync() error = %v", err)
-	}
-	if out := working.Git("tag", "--list", "local-only"); out != "local-only" {
-		t.Error("fetch.prune made the sync delete a tag the remote does not have")
-	}
-}
-
-// `fetch.pruneTags = true` adds refs/tags/* to every pruning fetch, so the
-// branch fetch alone would delete a tag the remote does not have (DEVDESK-135).
-// The option is set on the repository so the test does not depend on the
-// machine's own git configuration.
-func TestSyncKeepsALocalTagEvenWhenFetchPruneTagsIsOn(t *testing.T) {
-	upstream, working := clonePair(t)
-	working.Git("config", "fetch.pruneTags", "true")
-	working.Git("tag", "local-only")
-	upstream.Git("tag", "v2")
-
-	if _, err := Sync(working.Root, SyncOptions{}); err != nil {
-		t.Fatalf("Sync() error = %v", err)
-	}
-	if out := working.Git("tag", "--list", "local-only"); out != "local-only" {
-		t.Error("fetch.pruneTags made the sync delete a tag the remote does not have")
-	}
-	if out := working.Git("tag", "--list", "v2"); out != "v2" {
-		t.Error("a new upstream tag was not fetched")
-	}
-}
-
-// The branches the remote deleted are pruned from the remote-tracking refs (a decision of
-// D209: pruning runs no program).
-func TestSyncPrunesTheRemoteTrackingBranchesTheRemoteDeleted(t *testing.T) {
+// The remote-tracking branch of a branch the remote deleted is kept: the sync deletes no
+// reference (the user's decision of 2026-12-07, GG-22).
+func TestSyncKeepsTheRemoteTrackingBranchesTheRemoteDeleted(t *testing.T) {
 	upstream, working := clonePair(t)
 	upstream.Git("branch", "gone")
 	working.Git("fetch")
@@ -338,16 +331,8 @@ func TestSyncPrunesTheRemoteTrackingBranchesTheRemoteDeleted(t *testing.T) {
 	if _, err := Sync(working.Root, SyncOptions{}); err != nil {
 		t.Fatalf("Sync() error = %v", err)
 	}
-	if working.Try("rev-parse", "--verify", "--quiet", "refs/remotes/origin/gone").Err == nil {
-		t.Error("the remote-tracking branch of a deleted branch survived the sync")
-	}
-}
-
-func assertTagFollowsUpstream(t *testing.T, upstream, working *gitrepo.Repo, tag string) {
-	t.Helper()
-	want := upstream.Git("rev-parse", tag)
-	if got := working.Git("rev-parse", tag); got != want {
-		t.Errorf("local %s = %s, want the upstream's %s", tag, got, want)
+	if working.Try("rev-parse", "--verify", "--quiet", "refs/remotes/origin/gone").Err != nil {
+		t.Error("the remote-tracking branch of a deleted branch did not survive the sync")
 	}
 }
 

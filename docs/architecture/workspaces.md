@@ -311,30 +311,34 @@ Rule 111's sort menu.
 | detached HEAD, or no upstream | **skipped**, named |
 | the remote could not be reached | **failed** — the difference from a skip is whether the repository is as its owner left it, or DevDesk could not find out |
 
-**Tags follow the remote, forced** (D74) — the one place sync overwrites
-something local. They are fetched before the branch, with
-`+refs/tags/*:refs/tags/*` and without `--prune`: a plain fetch never moves a
-tag it already has, so a tag re-cut upstream stayed stale in silence, and a
-repository with `tagOpt = --tags` failed its whole fetch on it instead. Pruning
-would delete tags made here and never pushed, so it is not done. A tag has no
-reflog, so every one that moved is logged and counted in the summary.
-
-The branch fetch that follows does prune (`--prune`, so a branch deleted
-upstream leaves its remote-tracking ref behind), and that prune must not reach
-the tags either: `fetch.pruneTags = true`, a common global setting, extends it
-to `refs/tags/*` and deleted every local-only tag on each sync (DEVDESK-135).
-It therefore passes `--no-prune-tags` (git 2.17). The binary's minimum is
-**git 2.31**, set by the executor (`internal/gitexec`): it passes `http.extraHeader`
-(the token) and `http.lowSpeed*` through `GIT_CONFIG_COUNT` / `GIT_CONFIG_KEY_n` /
-`GIT_CONFIG_VALUE_n`, which older git ignores silently, so an HTTPS clone or sync of a
-private repository fails to authenticate. The version is not checked at startup.
-`TestSyncKeepsALocalTagEvenWhenFetchPruneTagsIsOn` sets the option on the repository;
-the package's `TestMain` cuts git off from the machine's global and system config, so no
-other test passes or fails on the developer's own `~/.gitconfig`.
+**The fetch moves no tag and deletes no reference** (GG-22, DEVDESK-920; the user's decision of
+2026-12-07, which revises D74 and D209). It is a plain fetch of the remote the branch pulls from:
+`fetch --quiet --no-prune --no-prune-tags <remote>`, with no refspec of its own. A tag the remote
+re-cut keeps the value it has here (git's own fetch never updates a tag it already has, and the sync no
+longer forces `+refs/tags/*:refs/tags/*`, so the old "tags follow the remote" and its `MovedTags` count in
+the summary are gone), and the remote-tracking ref of a branch the remote deleted stays (the sync no longer
+prunes). `--no-prune` and `--no-prune-tags` are passed so that the user's own `fetch.prune`,
+`fetch.pruneTags` and `remote.<name>.prune` cannot prune either: a tag made here and never pushed is
+someone's work, and the remote not having it says nothing (`TestSyncPrunesNothingWhateverTheConfigurationSays`,
+`TestSyncKeepsTheRemoteTrackingBranchesTheRemoteDeleted`, `TestSyncLeavesATagTheRemoteRewroteWhereItWas`).
+The options `--prune`, `--prune-tags`, `--tags` and `--no-tags` are not in the closed list of the `Network`
+fetch any more (`TestAFetchCannotPruneOrForceTags`). Two consequences, written down: a repository that
+asks for every tag (`remote.<name>.tagOpt = --tags`) now has git itself refuse a tag the remote moved
+(`would clobber existing tag`) and end the fetch with an error, as a plain `git fetch` does from a terminal, so the
+sync fails and moves nothing (`TestSyncFailsOnATagTheRemoteRewroteWhenTheRepositoryFetchesEveryTag`;
+the branch is not fast-forwarded, the tag keeps its value); and the footer no longer says `N tags moved`.
+The sync is `git.SyncContext`, which `F` of the git view calls too ("F: fetch and fast-forward" in
+`git-graph.md`): same remote, same executor, same refusals. The executor's minimum is **git 2.32** (D216,
+below); `TestSyncKeepsALocalTagEvenWhenFetchPruneTagsIsOn` became `TestSyncPrunesNothingWhateverTheConfigurationSays`,
+which sets each option on the repository; the package's `TestMain` cuts git off from the machine's global
+and system config, so no other test passes or fails on the developer's own `~/.gitconfig`.
 
 No merge commit, no rebase, no stash, and **never a push**. A divergence is a
 decision about someone's unpublished work, and a tool that guesses at it
-destroys hours in a keystroke that cannot be undone.
+destroys hours in a keystroke that cannot be undone. The fast-forward is `merge --ff-only @{u}` and
+never `git pull`, so `pull.rebase`, `pull.ff`, `branch.<b>.rebase` and `branch.<b>.mergeOptions` have no say in it
+(`TestSyncStaysFastForwardOnlyWhateverPullIsConfiguredTo`, `TestSyncRefusesADivergedBranchEvenWhenPullWouldRebase`;
+the static guard `TestTheViewNeverPulls`).
 
 **The fetch runs first and always, whatever the tree looks like.** That is D35:
 the "unpulled" count comes from `@{u}`, the *local* tracking ref, and nothing in
@@ -354,7 +358,7 @@ exception left for it (`TestGitExecGuardInternalGitHasNoException`).
 | What | Profile |
 |---|---|
 | `ReadStatus` (branch, remote, status, divergence, tags), `isDirty`, `StateOf`, the `tag`/`describe`/`ls-tree` reads, the `archive` of a template | `Read`: no hook, no file system monitor, no filter driver of the repository (git-lfs's included: a read shows what git sees without it), no index lock, no lazy fetch, `--ignore-submodules=dirty` |
-| the tag fetch and the branch fetch of `F`, the fetch of a remote template | `Network`: the repository's credential helpers, ssh command, upload-pack and proxy are switched off, the user's own are kept |
+| the fetch of `F`, the fetch of a remote template | `Network`: the repository's credential helpers, ssh command, upload-pack and proxy are switched off, the user's own are kept |
 | the fast-forward (`merge --ff-only`) of `F` | `WriteLocal`: no hook, no signing |
 | `Clone` | `gitexec.Clone`: the Network switches, in a directory of its own outside any repository (no repository exists yet to name a program) |
 
@@ -367,9 +371,8 @@ transport (`remote.<name>.uploadpack`, `core.sshCommand`, `core.gitProxy`, a cre
 helper). `TestSyncRunsNoHookOfTheRepository` (post-merge and reference-transaction, each
 with a raw control that proves the trap fires) replaces
 `TestSyncStillRunsThePostMergeHookOfTheRepository`. What does **not** change: the
-fast-forward itself, the tags forced to follow the remote and the pruning of the
-remote-tracking branches the remote deleted (both run no program, D74, D209), the refusals
-of the table above, the messages, the configuration of the repository for its remotes and
+fast-forward itself, the refusals of the table above, the messages (the tags and the pruning
+changed afterwards, by GG-22: see above), the configuration of the repository for its remotes and
 its upstream, and the user's own credential helpers and ssh command.
 
 What else changed for the user, each with its test:
@@ -379,7 +382,12 @@ What else changed for the user, each with its test:
   process that does not get its options), so `Sync` fetches `branch.<b>.remote`, else
   `origin`, and does nothing when that remote does not exist (what `git fetch` did in a
   repository with no remote). `fetch.all` and a group are no longer followed
-  (`TestSyncFetchesTheRemoteTheBranchTracks`).
+  (`TestSyncFetchesTheRemoteTheBranchTracks`). The name is the repository's own text, so it is checked
+  before it reaches a command (`git.ValidRemoteName`: the rule of `git check-ref-format` for a reference name, no leading
+  dash, no control or bidirectional character, at most 255 bytes) and a remote whose name is not valid is
+  an error with a fixed sentence, `the remote name is not valid`, and nothing started
+  (`TestSyncRefusesARemoteWhoseNameIsNotValidAndFetchesNothing`, `FuzzValidRemoteName`). The git view's `F` also passes the
+  remote it displayed (`SyncOptions.Remote`): that one or nothing (`TestSyncFetchesTheRemoteTheCallerShowedOrNothing`).
 - **No submodule is fetched or read.** `submodule.recurse` and `fetch.recurseSubmodules` are
   switched off, and a status compares a submodule by the commit it points at: a modified
   file inside one is no longer a "modified" of the row, nor an "uncommitted changes" refusal
@@ -442,9 +450,9 @@ Limits, written down:
   (a fast-forward merges nothing).
 - A remote that is a local path runs its `upload-pack` with the other repository's own
   configuration (the executor cannot hand it its settings).
-- A `remote.<name>.fetch` refspec the repository sets, with the pruning `F` does, can overwrite or
-  delete local branches (`+refs/heads/*:refs/heads/*`): it always could, and the profile does not
-  look at refspecs. The filters of the user's own configuration (git-lfs's `smudge`) run on a
+- A `remote.<name>.fetch` refspec the repository sets can overwrite local branches
+  (`+refs/heads/*:refs/heads/*`): it always could, and the profile does not look at refspecs. The sync
+  prunes nothing, so it deletes none. The filters of the user's own configuration (git-lfs's `smudge`) run on a
   clone as they do on `git clone`.
 - Nothing older than git 2.47 was run here (2.32 is the harness's minimum), and Windows
   and macOS never.

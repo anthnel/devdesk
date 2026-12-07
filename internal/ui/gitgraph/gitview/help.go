@@ -15,9 +15,9 @@ import (
 func (m Model) GetHelpContent() help.Content {
 	return help.Content{
 		Title: "Git",
-		Description: "The history, the changes, the branches and the stash of one repository, read-only for now: " +
+		Description: "The history, the changes, the branches and the stash of one repository, read-only apart from F: " +
 			"the view reads the repository when it is opened and when you ask, never on a timer, and starts no program the repository names. " +
-			"Enter on a commit lists the files it changed, and enter on a file or on a changed file shows its diff in the viewer; the keys of the other actions are in the header, greyed, until the actions are delivered.",
+			"Enter on a commit lists the files it changed, and enter on a file or on a changed file shows its diff in the viewer; F fetches the remote of the upstream and fast-forwards the branch; the keys of the other actions are in the header, greyed, until the actions are delivered.",
 		KeyBindings: gitgraph.HelpBindings(m.level),
 		Sections: []help.Section{
 			{
@@ -66,6 +66,17 @@ func (m Model) GetHelpContent() help.Content {
 					"What a repository holds is shown as text and never acted on: escape sequences and other control characters are drawn as ␛ or <U+202E>, a carriage return as ␍. " +
 					"A path that starts with a dash or looks like a glob or a pathspec is a file name, and only that file is shown. " +
 					"On a partial clone that would download an object to show a diff, enter is greyed and says so.",
+			},
+			{
+				Title: "Fetching and fast-forwarding",
+				Body: "F is the same action as F in the workspaces list. It fetches the remote of the branch's upstream, then moves the branch to the upstream's commit only if that is a fast-forward: " +
+					"no merge commit, no rebase, no stash, and never a pull, whatever pull.rebase, pull.ff or the branch's own settings say. The footer says 'Fetching origin...' while it runs, then " +
+					"'Fast-forwarded main: 3 commits' or 'Fetched origin: already up to date', and the graph and the counts are read again. " +
+					"It is refused, with nothing fetched, when the working tree has changes (staged, unstaged or untracked: the footer names a few files) and when the branch has diverged from its upstream. " +
+					"It is greyed with no upstream, on a detached HEAD, in a bare repository, when the upstream is a local branch or its remote name is not valid, and where Git writes are not available. " +
+					"It moves no tag and deletes no reference: a tag the remote moved keeps its value here, and the remote-tracking branch of a branch the remote deleted stays. " +
+					"A failure of the network, of the authentication or of the time limit is named, and the branch is not moved. esc stops it. " +
+					"It uses your own credential helper or ssh agent: the forge token of DevDesk is only used by F in the workspaces list.",
 			},
 			{
 				Title: "Status",

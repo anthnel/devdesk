@@ -47,6 +47,11 @@ const (
 	CodeNoCommit              Code = "no-commit"
 	CodeBareRepository        Code = "bare-repository"
 	CodeBranchElsewhere       Code = "branch-elsewhere"
+	// The refusals of F (GG-22): a work tree with changes, a branch that has diverged from its upstream,
+	// and an upstream whose remote cannot be fetched.
+	CodeLocalChanges       Code = "local-changes"
+	CodeDiverged           Code = "diverged"
+	CodeRemoteNotFetchable Code = "remote-not-fetchable"
 	// The failures of a network operation (GG-21): a remote that did not answer, an ssh server that
 	// took no key, a credential only a terminal could give, a time limit, and the rest.
 	CodeCannotReach           Code = "cannot-reach"
@@ -243,6 +248,13 @@ var registry = []Entry{
 		Format: "This is a bare repository"},
 	{Code: CodeBranchElsewhere, Level: components.LevelWarning, Scope: ScopeRepository,
 		Format: "Branch '%s' is checked out in another worktree", samples: []string{"feature/x"}},
+	{Code: CodeLocalChanges, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "Working tree has local changes: %s", samples: []string{"a.go, b/c.go and 3 more"}},
+	{Code: CodeDiverged, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "%s has diverged from %s: nothing was changed", samples: []string{"main", "origin/main"}},
+	{Code: CodeRemoteNotFetchable, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "The upstream cannot be fetched: %s", samples: []string{"its remote name is not valid"},
+		closed: func(s []string) bool { return slices.Contains(remoteWhys, s[0]) }},
 	{Code: CodeCannotReach, Level: components.LevelError, Scope: ScopeRepository,
 		Format: "Cannot reach %s: %s", samples: []string{"origin", "connection refused"},
 		closed: func(s []string) bool { return slices.Contains(gitnet.Reasons(), s[1]) },
@@ -402,6 +414,76 @@ func AuditUnread() Refusal {
 // BranchElsewhere is the refusal of an action on a branch that another worktree has checked
 // out.
 func BranchElsewhere(branch string) Refusal { return build(CodeBranchElsewhere, subject(branch)) }
+
+// The files a refusal for local changes names, and how much of each: the sentence stays one line of
+// the footer, and the whole list is the Changes level.
+const (
+	maxNamedFiles    = 3
+	maxFileNameCells = 14
+)
+
+// LocalChanges is the refusal of F on a work tree with changes: "Working tree has local changes: a.go,
+// b/c.go and 3 more". paths are the changed files in the order the status gave them (a file changed
+// in two areas once), total is how many there are; each name is made drawable and shown by its end
+// (the file name is what tells two paths apart), and the whole list is cut so that the count of the
+// rest is always there.
+func LocalChanges(paths []string, total int) Refusal {
+	var named []string
+	for _, p := range paths {
+		if len(named) == maxNamedFiles {
+			break
+		}
+		named = append(named, endCells(components.Printable(p), maxFileNameCells))
+	}
+	var list string
+	switch {
+	case len(named) == 0:
+		list = strconv.Itoa(max(total, 1)) + " files"
+		if total <= 1 {
+			list = "a file"
+		}
+	default:
+		list = strings.Join(named, ", ")
+		if rest := total - len(named); rest > 0 {
+			list += " and " + strconv.Itoa(rest) + " more"
+		}
+	}
+	return build(CodeLocalChanges, subject(list))
+}
+
+// endCells keeps the last n cells of s, with an ellipsis in front when it cut.
+func endCells(s string, n int) string {
+	if ansi.StringWidth(s) <= n {
+		return s
+	}
+	return "…" + ansi.TruncateLeft(s, ansi.StringWidth(s)-(n-1), "")
+}
+
+// Diverged is the refusal of F on a branch that has commits its upstream lacks and the other way
+// round: "main has diverged from origin/main: nothing was changed". Both names are the repository's
+// own text.
+func Diverged(branch, upstream string) Refusal {
+	return build(CodeDiverged, subject(branch), subject(upstream))
+}
+
+// The reasons an upstream cannot be fetched, a closed list: none is a fragment of what the
+// repository holds.
+const (
+	WhyUpstreamLocal       = "it is a local branch"
+	WhyRemoteNameNotValid  = "its remote name is not valid"
+	WhyRemoteNotConfigured = "its remote is not configured"
+)
+
+var remoteWhys = []string{WhyUpstreamLocal, WhyRemoteNameNotValid, WhyRemoteNotConfigured}
+
+// RemoteNotFetchable is the refusal of F when the remote of the upstream cannot be fetched, for one
+// of the closed reasons above.
+func RemoteNotFetchable(why string) Refusal {
+	if !slices.Contains(remoteWhys, why) {
+		panic("gitgraph: " + why + " is not a reason an upstream cannot be fetched")
+	}
+	return build(CodeRemoteNotFetchable, why)
+}
 
 // theRemote names the remote of a sentence when the caller has none to name.
 const theRemote = "the remote"
