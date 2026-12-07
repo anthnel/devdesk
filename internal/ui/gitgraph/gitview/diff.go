@@ -13,6 +13,9 @@ import (
 // nothing for it: Update builds the request from the row under the cursor and hands the viewer a
 // DiffSource, which reads when the viewer loads it (diff_source.go).
 //
+// A diff of one file opens with every line of it, the changed ones marked; the diff of a commit or of
+// "All files" opens with the changed lines and their context, and the viewer's key shows the other.
+//
 // What is compared is fixed by the row and never typed: a commit against its first parent (a root
 // commit against nothing), a staged file as the index against HEAD, an unstaged or conflicted file as
 // the work tree against the index. An untracked file has no diff (the key is greyed with that reason).
@@ -62,6 +65,10 @@ func (m Model) diffRequest() (gitread.DiffRequest, string, bool) {
 	default:
 		return req, "", false
 	}
+	// One file opens whole, as in an editor: its unchanged lines among the changed ones. A commit or the
+	// whole tree keeps the changed lines, since every file of it whole would be most of the cap; the
+	// viewer's toggle goes either way.
+	req.WholeFile = req.Path != ""
 	v, ok := m.gitVersion()
 	req.LazyFetchRisk = m.haveState && gitread.LazyFetchRisk(m.facts.State, versionOrZero(v, ok))
 	return req, name, true

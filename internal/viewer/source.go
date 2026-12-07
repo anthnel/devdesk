@@ -41,6 +41,17 @@ type Timestamped interface {
 	WithTimestamps(on bool) Source
 }
 
+// Expandable is a diff source that reads either every line of each file or only the changed lines with
+// their context. It unlocks `a`.
+type Expandable interface {
+	Source
+	// WholeFile says which of the two the source reads now.
+	WholeFile() bool
+	// WithWholeFile returns the same source reading the other way, and leaves this one as it is: a
+	// command may hold it (Rule 110), as with WithTimestamps.
+	WithWholeFile(on bool) Source
+}
+
 // Followable is a source worth re-reading on a clock. It unlocks `F`.
 //
 // It returns an interval rather than a command, and that is the whole of the

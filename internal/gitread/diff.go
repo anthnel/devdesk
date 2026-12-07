@@ -35,6 +35,10 @@ type DiffRequest struct {
 	From string
 	// Context is the number of lines of context, at most 1000; zero is git's default of 3.
 	Context int
+	// WholeFile asks for every line of each file in the diff, the unchanged ones included, as
+	// one hunk per file: the context is WholeFileContext lines, whatever Context says. The read
+	// stays bounded by the same caps, so a file longer than them is cut like any diff (Truncated).
+	WholeFile bool
 	// MaxBytes and MaxLines lower MaxDiffBytes and MaxDiffLines; zero is the cap.
 	MaxBytes int64
 	MaxLines int
@@ -57,9 +61,15 @@ type Diff struct {
 // maxContext bounds the lines of context a request may ask for.
 const maxContext = 1000
 
+// WholeFileContext is the context of a WholeFile read. It is a fixed number and never one the caller
+// types: more than any file the caps let through (MaxDiffLines is 20 000), and far under what git can
+// hold in an int, whose overflow prints a diff of no content instead of failing. The executor refuses
+// a -U of more than seven digits for the same reason.
+const WholeFileContext = 1_000_000
+
 // ReadDiff reads a diff as text, bounded and raw. The command is `diff -p` (work tree against
 // the index, or with --cached the index against HEAD) or `show -p -m --first-parent` (a commit
-// against its first parent) with no color, no rename detection, no header for a commit, and the
+// against its first parent; `-U` with WholeFileContext lines for a whole-file read) with no color, no rename detection, no header for a commit, and the
 // path given as a file name. The executor adds `--no-ext-diff --no-textconv` and
 // `--ignore-submodules=dirty`, so no `diff.external`, no diff driver and no textconv runs: the
 // diff is the one of the raw content (the view says so), and a submodule shows as the commit it
@@ -95,7 +105,10 @@ func doDiff(ctx context.Context, repo string, req DiffRequest) (Diff, error) {
 func diffSpec(repo string, req DiffRequest) (gitexec.Spec, error) {
 	spec := gitexec.Spec{Repo: repo, Profile: gitexec.Read}
 	opts := []string{"-p", "--no-color", "--no-renames"}
-	if req.Context > 0 {
+	switch {
+	case req.WholeFile:
+		opts = append(opts, "-U"+strconv.Itoa(WholeFileContext))
+	case req.Context > 0:
 		opts = append(opts, "-U"+strconv.Itoa(min(req.Context, maxContext)))
 	}
 	switch {

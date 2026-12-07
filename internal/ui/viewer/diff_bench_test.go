@@ -44,6 +44,54 @@ func bigDiffText() string {
 	return b.String()
 }
 
+// wholeFileDiffText is the diff of one file read whole at the size of the cap: a single hunk of 20 000
+// lines, most of them unchanged, with a modified line every two thousand.
+func wholeFileDiffText() string {
+	var b strings.Builder
+	n := 19995
+	b.WriteString("diff --git a/pkg/big.go b/pkg/big.go\nindex 1111111..2222222 100644\n--- a/pkg/big.go\n+++ b/pkg/big.go\n")
+	fmt.Fprintf(&b, "@@ -1,%d +1,%d @@\n", n, n)
+	for i := range n {
+		if i%2000 == 1000 {
+			fmt.Fprintf(&b, "-\tres, err := svc.Do(ctx, req, opt%d, \"some literal text\", wait)\n+\tres, err := svc.Do(ctx, req, optX%d, \"some literal text\", tries)\n", i, i)
+			continue
+		}
+		fmt.Fprintf(&b, " \tres, err := svc.Do(ctx, req, opt%d, \"some literal text\")\n", i)
+	}
+	return b.String()
+}
+
+func wholeFileViewer(tb testing.TB, width int) (Model, []byte) {
+	tb.Helper()
+	text := wholeFileDiffText()
+	m := NewWithSource(config.Default(), fakeSource{name: "big", kind: viewerpkg.KindDiff, content: text})
+	next, _ := m.Update(tea.WindowSizeMsg{Width: width, Height: 40})
+	return next.(Model), []byte(viewerpkg.Visible(text))
+}
+
+// BenchmarkOpenAWholeFileOfTwentyThousandLines is the opening of a whole file at the cap, in one column
+// (100 cells) and in two (200): the colouring, the parse, the layout and the styling of every row.
+func BenchmarkOpenAWholeFileOfTwentyThousandLines(b *testing.B) {
+	for _, width := range []int{100, 200} {
+		b.Run(fmt.Sprintf("%d-cells", width), func(b *testing.B) {
+			m, content := wholeFileViewer(b, width)
+			b.ResetTimer()
+			for range b.N {
+				load(b, m, content)
+			}
+		})
+	}
+}
+
+func BenchmarkRebuildAWholeFileOfTwentyThousandLinesInTwoColumns(b *testing.B) {
+	m, content := wholeFileViewer(b, 200)
+	m = load(b, m, content)
+	b.ResetTimer()
+	for range b.N {
+		m.rebuildText()
+	}
+}
+
 func bigDiffViewer(tb testing.TB, width int) (Model, []byte) {
 	tb.Helper()
 	text := bigDiffText()

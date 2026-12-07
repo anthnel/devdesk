@@ -159,6 +159,7 @@ func (m Model) handleDocumentLoaded(msg DocumentLoadedMsg) (tea.Model, tea.Cmd) 
 	m.footer.Clear()
 	m.notes = msg.Notes
 	cmd := m.applyDocument(viewer.Open(msg.Name, msg.Kind, content))
+	m.landOnFirstChange()
 	if m.raw != nil {
 		cmd = tea.Batch(cmd, m.maskNotice())
 	}
@@ -333,6 +334,8 @@ func (m Model) handleTextKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.toggleWrap()
 	case "d":
 		return m.toggleDiffLayout()
+	case "a":
+		return m.toggleWholeFile()
 	case "v":
 		if !m.isLog() {
 			return m, nil

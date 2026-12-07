@@ -63,6 +63,9 @@ func viewerHelpCheck() testutil.HelpCheck {
 			// A diff, in one column and in two: d is cited by the help and must act in both.
 			viewerState("diff, one column", func(t *testing.T) Model { return diffModel(t, sideBySide, 100) }),
 			viewerState("diff, two columns", func(t *testing.T) Model { return diffModel(t, sideBySide, 150) }),
+			// A diff of the git view reads both ways: a is cited by the help and must act on each.
+			viewerState("diff, whole file", func(t *testing.T) Model { m, _ := wholeModel(t, true, 100); return m }),
+			viewerState("diff, changed lines", func(t *testing.T) Model { m, _ := wholeModel(t, false, 150); return m }),
 			viewerState("file", func(t *testing.T) Model {
 				return open(t, pathedSource{fakeSource{name: "Dockerfile", kind: "dockerfile", content: "FROM alpine\n"}})
 			}),

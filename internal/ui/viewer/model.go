@@ -374,6 +374,9 @@ func (m Model) formatLabel() string {
 	if m.isLog() && m.minLevel != viewer.LevelUnknown {
 		return label + " · " + minLevelLabel(m.minLevel)
 	}
+	if src, ok := m.wholeable(); ok && src.WholeFile() {
+		label += " · whole file"
+	}
 	if m.split() {
 		return label + " · two columns"
 	}

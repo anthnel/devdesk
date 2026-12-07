@@ -202,6 +202,14 @@ func (m Model) GetShortcuts() shortcut.Shortcuts {
 		}
 		shortcuts = append(shortcuts, shortcut.Shortcut{Key: "d", Description: description, Disabled: !m.layoutKey().Enabled()})
 	}
+	if src, ok := m.wholeable(); ok {
+		// The wording says which way the key goes, as `d` does.
+		description := "Show the whole file"
+		if src.WholeFile() {
+			description = "Show the changed lines only"
+		}
+		shortcuts = append(shortcuts, shortcut.Shortcut{Key: "a", Description: description, Disabled: !m.wholeKey().Enabled()})
+	}
 	if m.isLog() {
 		shortcuts = append(shortcuts, shortcut.Shortcut{Key: "v", Description: "Verbosity", Disabled: inTree})
 	}
@@ -405,6 +413,14 @@ func (m Model) GetHelpContent() help.Content {
 					"In two columns w, n and g are not available: lines are cut, the numbers are always shown and are the file's own. " +
 					"/ and s search the unified text, so + and - are part of what is searched: the rows with a match stay and each occurrence is highlighted. " +
 					"Y copies the unified text, not the columns.",
+			},
+			{
+				Title: "Diffs of the whole file",
+				Body: "The diff of one file opens with every line of the file, the unchanged ones among the added and removed ones, so the change is read where it sits; the view scrolls to the first changed line. " +
+					"The diff of a commit, or of all the files of one, opens with the changed lines and a few lines around them, since every file whole would fill the cap. " +
+					"a switches a diff between the two, in one column and in two, and reads it again from the repository: the key waits while a read runs. " +
+					"A file longer than the cap is cut where the diff is cut, and the footer says so, and that the changes may be below the cut; reading the changed lines only with a shows them. " +
+					"A binary file says it is binary and a submodule shows the commit it points at, whole file or not.",
 			},
 			{
 				Title: "What will not open",

@@ -220,6 +220,24 @@ nothing again.
 - On a partial clone whose git cannot refuse by itself, a diff that would download an object is greyed and says
   so; DevDesk never downloads one.
 
+### The whole file
+
+A diff of **one file** shows every line of the file, the unchanged ones among the added and removed ones, so the change is
+read where it sits, as in an editor; the viewer scrolls to the first changed line. The diff of a **whole commit** (its `All files`
+row) shows only the changed lines with the three lines around them, since every file of a commit shown whole would fill the limit
+below. A file of the Changes level, staged or not, and a file of a commit open whole.
+
+- `a` switches a diff between the two, in one column and in two. It reads the diff again, so the footer says `Loading` for a
+  moment, and it waits while a read runs (`Wait for the diff to be read — esc cancels it`). The header says `diff · whole file`
+  while the whole file is shown. A document that is not a diff of the repository, such as a `.patch` file opened from the file
+  browser, has no such key: pressing `a` there says `Only a diff read from the repository can show its whole file`.
+- The limit is the one of every diff, 1 MB or 20 000 lines. A file longer than that is cut where the diff is cut, and the
+  footer says so and adds `whole file, so the changes may be below the cut`: press `a` to see the changed lines, which are
+  not cut.
+- A binary file says it is binary and a submodule shows the commit it points at, whole file or not. The text of the unchanged
+  lines is shown as safely as the changed ones: an escape sequence or a bidirectional mark in a line the change did not touch
+  is drawn as text too. Nothing of the repository runs for it, and a partial clone downloads nothing.
+
 ### Two columns
 
 From **120 columns** a diff opens in two columns: the old text on the left, the new text on the right, each line with its
@@ -255,6 +273,7 @@ The footer of the viewer says what the diff is, for as long as it is open:
 |---|---|
 | `External diff and textconv are disabled` | the diff is the one of the content as it is stored. An external diff program, a diff driver or a textconv filter that the repository names is **never run**, and this is said for every diff, whether the repository sets one or not |
 | `diff truncated at 20000 lines` | the diff is longer than 1 MB or 20 000 lines and is cut there; the number is the lines shown |
+| `whole file, so the changes may be below the cut` | after the line above, for a whole file: the lines that changed may be past the cut, and `a` shows them |
 | `No differences` | there is nothing to show: the file went back to what it was since the list was read, or the commit changed no file |
 
 A binary file reads `Binary files a/x and b/x differ`, and a submodule shows the commit it points at

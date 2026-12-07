@@ -119,15 +119,24 @@ func TestNoReadChangesAnythingUnderTheGitDirectory(t *testing.T) {
 			if _, e := ReadDiff(t.Context(), r.Root, DiffRequest{Target: DiffWorktree}); e != nil {
 				return e
 			}
-			_, e := ReadDiff(t.Context(), r.Root, DiffRequest{Target: DiffWorktree, Path: "src/a.txt"})
+			if _, e := ReadDiff(t.Context(), r.Root, DiffRequest{Target: DiffWorktree, Path: "src/a.txt"}); e != nil {
+				return e
+			}
+			_, e := ReadDiff(t.Context(), r.Root, DiffRequest{Target: DiffWorktree, Path: "src/a.txt", WholeFile: true})
 			return e
 		},
 		"diff of the index": func(r *gitrepo.Repo) error {
-			_, e := ReadDiff(t.Context(), r.Root, DiffRequest{Target: DiffStaged})
+			if _, e := ReadDiff(t.Context(), r.Root, DiffRequest{Target: DiffStaged}); e != nil {
+				return e
+			}
+			_, e := ReadDiff(t.Context(), r.Root, DiffRequest{Target: DiffStaged, WholeFile: true})
 			return e
 		},
 		"diff of a commit": func(r *gitrepo.Repo) error {
-			_, e := ReadDiff(t.Context(), r.Root, DiffRequest{Target: DiffCommit, Commit: r.Head()})
+			if _, e := ReadDiff(t.Context(), r.Root, DiffRequest{Target: DiffCommit, Commit: r.Head()}); e != nil {
+				return e
+			}
+			_, e := ReadDiff(t.Context(), r.Root, DiffRequest{Target: DiffCommit, Commit: r.Head(), WholeFile: true})
 			return e
 		},
 		"files of a commit": func(r *gitrepo.Repo) error {

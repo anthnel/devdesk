@@ -145,6 +145,10 @@ func TestRunRefusesAnInvalidSpecBeforeTouchingAnything(t *testing.T) {
 		"--gpg-sign":                   with(func(s *Spec) { s.Sub, s.Profile, s.Opts = "commit", Commit, []string{"--gpg-sign"} }),
 		"--force":                      with(func(s *Spec) { s.Sub, s.Profile, s.Opts = "switch", WriteLocal, []string{"--force"} }),
 		"--submodule":                  with(func(s *Spec) { s.Sub, s.Opts = "diff", []string{"--submodule=log"} }),
+		"-U past seven digits":         with(func(s *Spec) { s.Sub, s.Opts = "diff", []string{"-U12345678"} }),
+		"-U past what git holds":       with(func(s *Spec) { s.Sub, s.Opts = "show", []string{"-U4294967296"} }),
+		"-U with a sign":               with(func(s *Spec) { s.Sub, s.Opts = "diff", []string{"-U-1"} }),
+		"-U with no number":            with(func(s *Spec) { s.Sub, s.Opts = "diff", []string{"-U"} }),
 		"--all of a fetch":             with(func(s *Spec) { s.Sub, s.Profile, s.Opts = "fetch", Network, []string{"--all"} }),
 		"--multiple of a fetch":        with(func(s *Spec) { s.Sub, s.Profile, s.Opts = "fetch", Network, []string{"--multiple"} }),
 		"a fetch with no remote":       with(func(s *Spec) { s.Sub, s.Profile = "fetch", Network }),
@@ -247,6 +251,8 @@ func TestTheOptionsTheViewNeedsPass(t *testing.T) {
 	ok(Read, "status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all")
 	ok(Read, "for-each-ref", "--format=%(refname)%00%(objectname)", "--sort=-committerdate", "--count=100")
 	ok(Read, "diff", "--cached", "--unified=3", "--no-color", "-U5")
+	ok(Read, "diff", "-U1000000", "--no-color")
+	ok(Read, "show", "-U9999999", "--format=", "-p")
 	ok(Read, "show", "--format=", "-p", "--no-color")
 	ok(Read, "worktree list", "--porcelain", "-z")
 	ok(Read, "ls-files", "-z", "--others", "--exclude-standard")

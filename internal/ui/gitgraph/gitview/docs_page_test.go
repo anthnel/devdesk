@@ -69,7 +69,7 @@ func TestTheGitViewPageQuotesTheSentencesTheViewSays(t *testing.T) {
 func TestTheGitViewPageQuotesTheSentencesOfADiff(t *testing.T) {
 	page := readDoc(t, docsPage)
 	for _, sentence := range []string{
-		noteDiffRaw, noteDiffEmpty, diffCutNote(20000), reasonUntrackedNoDiff.Text,
+		noteDiffRaw, noteDiffEmpty, diffCutNote(20000), noteDiffWholeCut, reasonUntrackedNoDiff.Text,
 		"Binary files a/x and b/x differ", "Subproject commit", "Cannot read this diff", "␍",
 	} {
 		if !strings.Contains(page, sentence) {

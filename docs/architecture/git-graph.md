@@ -1744,7 +1744,7 @@ a file name, a commit subject with a separator in it or a branch called `-p` can
   (`heads` sorts before `remotes` before `tags`, so each kind is in the order its own command gave); it asks for `3 x MaxPerKind + 1` records, and when the list
   reaches that, when a kind holds more than it keeps, or when the output was cut by the cap, each kind is read again with a command of its own and the count follows,
   which is the answer of one command a kind (`TestReadRefsOfOneCommandIsTheListOfOneCommandPerKind`).
-- **Diff:** `-p --no-color --no-renames [-U<n>]`, the path in `Paths` (a file name), the commit as a full hash
+- **Diff:** `-p --no-color --no-renames [-U<n>]` (`-U1000000` for `WholeFile`, see "Diffs"), the path in `Paths` (a file name), the commit as a full hash
   (`ErrInvalidRequest` for anything else, so a name is never a revision here). `From` is the old name of a rename
   (it needs a `Path`): both are paths, and since the diff has no rename detection a renamed file reads as the removal of
   the old name and the addition of the new one. The executor adds
@@ -2269,6 +2269,28 @@ pure package `internal/diffview`). The git view has no key for it and its key ta
 (`Y` copies the unified text, with the pictures of the controls). `TestADiffFromTheGitViewIsDrawnInTwoColumnsInTheRoutersFrame` (`internal/app`) opens the diff of a real
 commit through the router at 130, 120 and 119 cells and checks that every row is the width of the frame (the router wraps a line that is wider than its border) and
 that a row is not drawn twice.
+
+**The whole file (GG-42, DEVDESK-1005).** A diff of ONE file shows every line of the file, the unchanged ones among the added and removed ones, as one hunk; a diff of a whole
+commit (the `All files` row) shows the changed lines with their three lines of context, since every file of a commit whole would fill the cap. The default follows
+the opener, in `diffRequest` (`req.WholeFile = req.Path != ""`): a file of the Changes level (staged or not) and a file of a commit open whole, `All files` opens on the
+changed lines (the Changes level has no whole-tree diff: `enter` on `All changes` is greyed). The viewer's `a` goes the other way and back
+(`viewer.Expandable`, `DiffSource.WithWholeFile`, `docs/architecture/viewer.md`): it is the viewer's key, so the key table of this view is untouched. The read is the same
+ONE bounded `Read` command with ONE more option of the closed list: `DiffRequest.WholeFile` makes `diffSpec` add `-U1000000` (`gitread.WholeFileContext`), and the caller can
+type no other number from this view (`Context` stays a field of the read layer, at most 1000, ignored when `WholeFile` is set). The value was chosen for what git does with it:
+git keeps the number in an `int`, and measured on git 2.47 `-U2147483647` still gives the whole file but `-U2147483648` and anything longer wrap to a negative number and print a diff
+with NO content, with no error (7 lines for a 50-line file). So the executor's `-U<n>` refuses more than seven digits (`^-U[0-9]{1,7}$`, `numericOpt`): such a spelling is
+no longer a numeric option, it is an unknown one (`TestRunRefusesAnInvalidSpecBeforeTouchingAnything`), and `1000000` is more than any file the caps let through (20 000 lines). The `--unified=<value>` form of the
+closed list still takes any value and nothing in DevDesk spells it. `diff` and `show` are NOT in `noFilterForms` and are not added: a whole-file read of the work tree converts the same file the
+changed lines read converts, so the config listing and the sentinel matrix are unchanged. What the whole-file mode adds to the text that reaches the terminal is the unchanged
+lines, which come from the work tree or from blobs like the changed ones and go through `viewer.Visible` in the same `LoadAnnotated`
+(`TestTheUnchangedLinesOfAWholeFileAreNeutralisedToo`: escape, OSC 52, C1, bidi, CRLF in lines git marks unchanged, in the work tree, the index and a commit).
+**Memory and time are the caps' and nothing else**: git is stopped at 1 MiB + 1 byte of output (`MaxOut`) and the text is cut at 20 000 lines, so a 100 MB file costs what a 1 MiB one does, bar git
+reading both blobs, and the executor's 30 s timeout of the `Read` profile ends a read that is slow for another reason. A file longer than the cap is **cut like any diff**
+(`diff truncated at <n> lines`), and since the change may be past the cut the footer adds `whole file, so the changes may be below the cut` (`noteDiffWholeCut`, only for a truncated whole-file
+read); `a` reads the changed lines, which show it (`TestWholeFileSaysWhatIsTrueOfALongFileABinaryAndASubmodule`). A binary file says `Binary files ... differ` and a submodule shows `Subproject commit`, whole file or not. A partial clone
+downloads nothing for it (`TestAReadOfAPartialCloneDownloadsNothing`, whole-file request included), and the 27-vector sweep and the untouched-git-directory test run the whole-file mode too
+(`readEverything`, `TestNoReadChangesAnythingUnderTheGitDirectory`, `TestNoProgramOfTheRepositoryRunsForAWholeFileDiff`). Reading the other way is another read, started by the viewer in its own Cmd under a new source
+(`WithWholeFile` ends the old source's context and returns a new `DiffSource`); a press during a read is refused, which is what keeps the answer of the older read from landing after the newer one.
 
 **What the footer of the viewer says** (`viewer.Annotated`: notes that come with the reading, shown while the document is open, no timer):
 `diff truncated at <n> lines` when git's output was cut (`n` is the lines kept, at most 20 000, and fewer when the 1 MiB cap came first),

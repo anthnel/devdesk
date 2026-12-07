@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -76,6 +77,89 @@ func TestReadDiffContext(t *testing.T) {
 	def := readDiff(t, r, DiffRequest{Target: DiffWorktree, Context: 0})
 	if small.Lines >= def.Lines || def.Lines >= large.Lines {
 		t.Errorf("context 1, default, 10: %d %d %d lines", small.Lines, def.Lines, large.Lines)
+	}
+}
+
+// WholeFile shows every line of the file, the unchanged ones among the changed ones, for each target:
+// one hunk of the whole file, and the same text as the default for a file that is added or removed.
+func TestReadDiffWholeFile(t *testing.T) {
+	r := gitrepo.New(t)
+	body := strings.Repeat("line\n", 40)
+	r.CommitFile("long.txt", body, "long")
+	r.WriteFile("long.txt", strings.Repeat("line\n", 20)+"middle\n"+strings.Repeat("line\n", 19))
+	specs := recordSpecs(t)
+
+	hunks := readDiff(t, r, DiffRequest{Target: DiffWorktree, Path: "long.txt"})
+	whole := readDiff(t, r, DiffRequest{Target: DiffWorktree, Path: "long.txt", WholeFile: true})
+	if hunks.Lines >= 20 || whole.Lines != 5+41 || !strings.Contains(whole.Text, "@@ -1,40 +1,40 @@") || !strings.Contains(whole.Text, "-line\n+middle\n") {
+		t.Errorf("work tree: %d lines (hunks mode %d):\n%s", whole.Lines, hunks.Lines, whole.Text)
+	}
+	if got := strings.Count(whole.Text, "\n line"); got != 39 {
+		t.Errorf("%d unchanged lines shown, want 39", got)
+	}
+
+	// the number is the executor's and ours: the request cannot ask for another
+	last := specs.all()[len(specs.all())-1]
+	if !slices.Contains(last.Opts, "-U1000000") || slices.ContainsFunc(last.Opts, func(o string) bool { return strings.HasPrefix(o, "--unified") }) {
+		t.Errorf("options %q", last.Opts)
+	}
+	a := readDiff(t, r, DiffRequest{Target: DiffWorktree, Path: "long.txt", WholeFile: true, Context: 1})
+	if a.Text != whole.Text {
+		t.Error("a Context beside WholeFile changed the read")
+	}
+
+	// the index and a commit
+	rawGit(t, r, "add", "--", "long.txt")
+	if d := readDiff(t, r, DiffRequest{Target: DiffStaged, Path: "long.txt", WholeFile: true}); d.Lines != 46 {
+		t.Errorf("staged: %d lines", d.Lines)
+	}
+	r.CommitFile("long.txt", strings.Repeat("line\n", 20)+"middle\n"+strings.Repeat("line\n", 19), "the edit")
+	if d := readDiff(t, r, DiffRequest{Target: DiffCommit, Commit: r.Head(), Path: "long.txt", WholeFile: true}); d.Lines != 46 {
+		t.Errorf("commit: %d lines", d.Lines)
+	}
+	// a commit: one hunk for the file it changed
+	d := readDiff(t, r, DiffRequest{Target: DiffCommit, Commit: r.Head(), WholeFile: true})
+	if strings.Count(d.Text, "@@ -1,40 +1,40 @@") != 1 || strings.Count(d.Text, "diff --git") != 1 {
+		t.Errorf("commit:\n%s", d.Text)
+	}
+
+	// a file that is added or removed is the same diff as before
+	r.WriteFile("fresh.txt", "one\ntwo\n")
+	rawGit(t, r, "add", "--", "fresh.txt")
+	if d, h := readDiff(t, r, DiffRequest{Target: DiffStaged, Path: "fresh.txt", WholeFile: true}), readDiff(t, r, DiffRequest{Target: DiffStaged, Path: "fresh.txt"}); d.Text != h.Text {
+		t.Errorf("an added file:\n%s\nagainst\n%s", d.Text, h.Text)
+	}
+}
+
+// a binary file and a submodule say what they are, whole file or not
+func TestReadDiffWholeFileOfABinaryFileAndASubmodule(t *testing.T) {
+	r := gitrepo.WithSubmodule(t)
+	r.CommitFile("bin.dat", "a\x00b\n", "binary")
+	r.WriteFile("bin.dat", "a\x00c\n")
+	if d := readDiff(t, r, DiffRequest{Target: DiffWorktree, Path: "bin.dat", WholeFile: true}); !strings.Contains(d.Text, "Binary files") || strings.Contains(d.Text, "@@") {
+		t.Errorf("binary:\n%s", d.Text)
+	}
+	r.Submodules["libs/sub"].CommitFile("lib2.txt", "x\n", "moves the submodule")
+	if d := readDiff(t, r, DiffRequest{Target: DiffWorktree, Path: "libs/sub", WholeFile: true}); !strings.Contains(d.Text, "Subproject commit") {
+		t.Errorf("submodule:\n%s", d.Text)
+	}
+}
+
+// a file longer than the cap is cut like any diff, and the cut is said
+func TestReadDiffWholeFileIsBounded(t *testing.T) {
+	r := gitrepo.New(t)
+	r.CommitFile("big.txt", strings.Repeat("a line that stays\n", 30000), "big")
+	r.WriteFile("big.txt", strings.Repeat("a line that stays\n", 29999)+"changed\n")
+	d := readDiff(t, r, DiffRequest{Target: DiffWorktree, Path: "big.txt", WholeFile: true})
+	if !d.Truncated || d.Lines != MaxDiffLines || len(d.Text) > MaxDiffBytes || strings.Contains(d.Text, "+changed") {
+		t.Errorf("truncated=%v lines=%d len=%d", d.Truncated, d.Lines, len(d.Text))
+	}
+	if h := readDiff(t, r, DiffRequest{Target: DiffWorktree, Path: "big.txt"}); h.Truncated || !strings.Contains(h.Text, "+changed") {
+		t.Errorf("the changed lines alone fit: truncated=%v", h.Truncated)
+	}
+	// the text that is kept is whole lines of the file, in order
+	if !strings.HasSuffix(d.Text, "\n") {
+		t.Error("cut inside a line")
 	}
 }
 

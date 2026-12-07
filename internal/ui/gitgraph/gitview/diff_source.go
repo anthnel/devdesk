@@ -32,6 +32,9 @@ const (
 	// noteDiffEmpty is a diff with nothing in it: a file that went back to what it was since the list
 	// was read, or a commit that changed no file.
 	noteDiffEmpty = "No differences"
+	// noteDiffWholeCut follows the cut of a whole-file diff: the lines that changed may be past it, which
+	// the same diff with only the changed lines (the viewer's toggle) would show.
+	noteDiffWholeCut = "whole file, so the changes may be below the cut"
 )
 
 // diffCutNote says where a diff that is longer than the cap stops.
@@ -57,6 +60,7 @@ var (
 	_ viewer.Source      = (*DiffSource)(nil)
 	_ viewer.Annotated   = (*DiffSource)(nil)
 	_ viewer.Cancellable = (*DiffSource)(nil)
+	_ viewer.Expandable  = (*DiffSource)(nil)
 )
 
 // newDiffSource builds the source of a diff. The context is its own and not the view's: the viewer is
@@ -64,6 +68,19 @@ var (
 func newDiffSource(repo string, req gitread.DiffRequest, name string, read diffReader) *DiffSource {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &DiffSource{repo: repo, req: req, name: name, read: read, ctx: ctx, cancel: cancel}
+}
+
+// WholeFile says whether the diff shows every line of each file or only the changed ones with their context.
+func (s *DiffSource) WholeFile() bool { return s.req.WholeFile }
+
+// WithWholeFile is the same diff read the other way. It returns a source rather than changing this one,
+// as WithTimestamps does: a command may hold this one (Rule 110). The read this one may still have
+// running is ended, since nothing is left to wait for it.
+func (s *DiffSource) WithWholeFile(on bool) viewer.Source {
+	s.cancel()
+	req := s.req
+	req.WholeFile = on
+	return newDiffSource(s.repo, req, s.name, s.read)
 }
 
 // Name is what the viewer's title and footer call the document: a path or a hash made drawable and
@@ -88,6 +105,9 @@ func (s *DiffSource) LoadAnnotated() ([]byte, []string, error) {
 	var notes []string
 	if d.Truncated {
 		notes = append(notes, diffCutNote(d.Lines))
+		if s.req.WholeFile {
+			notes = append(notes, noteDiffWholeCut)
+		}
 	}
 	if d.Text == "" {
 		notes = append(notes, noteDiffEmpty)

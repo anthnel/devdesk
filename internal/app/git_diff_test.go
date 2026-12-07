@@ -248,3 +248,57 @@ func TestADiffFromTheGitViewIsDrawnInTwoColumnsInTheRoutersFrame(t *testing.T) {
 		}
 	}
 }
+
+// GG-42: the diff of one file of a commit opens with every line of the file, and `a` reads it again
+// with the changed lines only, through the router, in two columns, with every row the width of the frame.
+func TestTheDiffOfAFileOpensWholeAndAGoesToTheChangedLinesThroughTheRouter(t *testing.T) {
+	old := gitview.SwapStatusSlowAfterForTest(time.Millisecond)
+	t.Cleanup(func() { gitview.SwapStatusSlowAfterForTest(old) })
+	r := gitrepo.New(t)
+	body := func(changed string) string {
+		var b strings.Builder
+		for i := 1; i <= 60; i++ {
+			if i == 30 {
+				b.WriteString(changed + "\n")
+				continue
+			}
+			b.WriteString("an unchanged line of the file number " + strconv.Itoa(i) + "\n")
+		}
+		return b.String()
+	}
+	r.CommitFile("a.txt", body("before"), "adds a")
+	r.CommitFile("a.txt", body("after"), "edits a")
+
+	a := routerAt(t, &bareView{}, 130, 30)
+	_, cmd := a.Update(workspaces.OpenGitGraphMsg{Repo: r.Root})
+	pump(t, a, cmd)
+	pump(t, a, feedKey(t, a, testutil.Key("enter"))) // the files of the commit
+	pump(t, a, feedKey(t, a, testutil.Key("down")))  // a.txt
+	pump(t, a, feedKey(t, a, testutil.Key("enter"))) // its diff
+	if a.currentView != command.ViewViewer {
+		t.Fatalf("current view = %q", a.currentView)
+	}
+	check := func(want string, unchanged func(int) bool) {
+		t.Helper()
+		v := a.views[command.ViewViewer].(uiviewer.Model)
+		if !testutil.ShortcutEnabled(v.GetShortcuts(), "a") {
+			t.Errorf("%s: a is not offered", want)
+		}
+		screen := ansi.Strip(a.renderBody(false))
+		if n := strings.Count(screen, "an unchanged line of the file"); !unchanged(n) {
+			t.Errorf("%s: %d unchanged lines on screen\n%s", want, n, screen)
+		}
+		if !strings.Contains(screen, "after") || !strings.Contains(screen, "before") {
+			t.Errorf("%s: the change is not on screen\n%s", want, screen)
+		}
+		for _, row := range strings.Split(a.renderBody(false), "\n") {
+			if w := ansi.StringWidth(row); w != 130 {
+				t.Fatalf("%s: a row is %d cells: %q", want, w, ansi.Strip(row))
+			}
+		}
+	}
+	// the whole file opens on its first changed line: the lines above it are scrolled off
+	check("whole file", func(n int) bool { return n > 10 })
+	pump(t, a, feedKey(t, a, testutil.Key("a")))
+	check("changed lines", func(n int) bool { return n > 0 && n <= 14 }) // two columns draw a context line twice
+}
