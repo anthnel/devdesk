@@ -72,6 +72,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.jobs = msg.Runs
 		return m, nil
 
+	case pushLFSReadMsg:
+		return m.handlePushLFSRead(msg)
+
 	case pushPickedMsg:
 		return m.handlePushPicked(msg)
 
@@ -110,6 +113,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m Model) handleEntered() (tea.Model, tea.Cmd) {
 	// a confirmation left open while the view was elsewhere is not the question of this entry
 	m.closePush()
+	m.dropLFSRead()
 	if m.repo == "" {
 		return m, tea.Batch(m.footer.Info("No repository selected"), m.leaveCmd())
 	}
@@ -131,6 +135,8 @@ func (m *Model) startRead() tea.Cmd {
 	m.ctx, m.cancel = context.WithCancel(context.Background())
 	m.pending = partFacts
 	m.repoFail = nil
+	m.lfs = lfsKnowledge{}
+	m.dropLFSRead()
 	m.paging.reset()
 	m.endSlowStatus()
 	return readFactsCmd(m.gen, m.repo, m.reads)
@@ -462,6 +468,10 @@ func (m Model) handleEsc() (tea.Model, tea.Cmd) {
 	if m.op.running() {
 		cmd := m.cancelOperation()
 		return m, cmd
+	}
+	if m.lfsRead != nil {
+		m.dropLFSRead()
+		return m, nil
 	}
 	if m.files != nil {
 		m.closeFiles()

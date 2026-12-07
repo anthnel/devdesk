@@ -20,13 +20,17 @@ type RepoState struct {
 	Linked bool
 	// Partial says the repository is a partial clone: objects are left on a remote.
 	Partial bool
+	// Hooks says which of the hooks a push would start the repository holds (GG-24b). DevDesk starts none
+	// of them; the view says so in the confirmation of a push. Never set for a bare repository.
+	Hooks PushHooks
 }
 
 // ReadState reads the kind of the repository: ONE `rev-parse` that also checks the repository (the
 // bare, shallow and linked-worktree facts: gitexec.Inspect, which is the check every command makes
-// before it runs, so none is made twice), and one `config --get-regexp` for the partial clone,
-// started together (neither needs the other). The promisor is read as a key of the configuration and
-// is never run.
+// before it runs, so none is made twice), and one `config --get-regexp` for the partial clone and the
+// hooks directory, started together (neither needs the other). The promisor is read as a key of the
+// configuration and is never run; the two hooks of a push are looked for by their names in the directory
+// git would take them from (see ProbePushHooks), and nothing of them is read.
 //
 // Its commands go before the others when they wait for a slot (see MaxInFlight): the status and the
 // work trees wait for its answer, and a failure of it ends the opening.
@@ -37,14 +41,14 @@ func ReadState(ctx context.Context, repo string) (RepoState, error) {
 
 func doState(ctx context.Context, repo string) (RepoState, error) {
 	var (
-		got     gitexec.Inspection
-		err     error
-		partial bool
-		perr    error
+		got  gitexec.Inspection
+		err  error
+		conf stateConfig
+		perr error
 	)
 	together(
 		func() { got, err = inspect(ctx, repo) },
-		func() { partial, perr = readPartial(ctx, repo) },
+		func() { conf, perr = readStateConfig(ctx, repo) },
 	)
 	if err != nil {
 		return RepoState{}, err
@@ -54,7 +58,10 @@ func doState(ctx context.Context, repo string) (RepoState, error) {
 	if perr != nil {
 		return RepoState{}, perr
 	}
-	s.Partial = partial
+	s.Partial = conf.partial
+	if !s.Bare {
+		s.Hooks = probePushHooks(repo, got.CommonDir, conf.hooksPath, conf.hooks)
+	}
 	return s, nil
 }
 
@@ -72,31 +79,65 @@ func sameDirectory(a, b, dir string) bool {
 	return filepath.Clean(a) == filepath.Clean(b)
 }
 
-// partialKeys are the keys of a partial clone: the extension, and a remote that is a promisor.
-const partialKeys = `^(extensions\.partialclone|remote\..*\.promisor)$`
+// stateKeys are the settings ReadState looks for: the keys of a partial clone (the extension, and a
+// remote that is a promisor) and the directory git takes its hooks from. Keys are matched in their
+// lower-case form.
+const stateKeys = `^(extensions\.partialclone|remote\..*\.promisor|core\.hookspath)$`
 
-func readPartial(ctx context.Context, repo string) (bool, error) {
+// stateConfig is what readStateConfig found.
+type stateConfig struct {
+	partial bool
+	// hooksPath is the value of core.hooksPath git would use if the executor did not replace it: the last
+	// value of any scope but the command line's (the executor writes its own there, an empty directory, so
+	// the value in force in this process says nothing about the hooks the repository has). A key with no
+	// value is hooksUnknown, which never keeps an earlier value.
+	hooksPath string
+	hooks     hooksSetting
+}
+
+func readStateConfig(ctx context.Context, repo string) (stateConfig, error) {
 	res, err := run(ctx, gitexec.Spec{
 		Repo: repo, Profile: gitexec.Read, Sub: "config",
-		Opts: []string{"--get-regexp", "-z"}, Revs: []string{partialKeys}, MaxOut: maxConfigOutput,
+		Opts: []string{"--get-regexp", "--show-scope", "-z"}, Revs: []string{stateKeys}, MaxOut: maxConfigOutput,
 	})
 	if exitCode(err) == 1 { // no key matches
-		return false, nil
+		return stateConfig{}, nil
 	}
 	if err != nil {
-		return false, err
+		return stateConfig{}, err
 	}
-	for _, entry := range strings.Split(res.Stdout, "\x00") {
+	return parseStateConfig(res.Stdout)
+}
+
+// parseStateConfig reads the output of `config --get-regexp --show-scope -z` for stateKeys.
+func parseStateConfig(out string) (stateConfig, error) {
+	// with --show-scope and -z each entry is "<scope> NUL <key> LF <value> NUL"
+	fields := strings.Split(out, "\x00")
+	fields = fields[:len(fields)-1]
+	if len(fields)%2 != 0 {
+		return stateConfig{}, ErrUnexpectedOutput
+	}
+	var c stateConfig
+	for i := 0; i < len(fields); i += 2 {
+		scope, entry := fields[i], fields[i+1]
 		key, value, hasValue := strings.Cut(entry, "\n")
 		switch {
 		case key == "":
+		case key == "core.hookspath":
+			switch {
+			case scope == "command":
+			case hasValue:
+				c.hooksPath, c.hooks = value, hooksSet
+			default:
+				c.hooksPath, c.hooks = "", hooksUnknown
+			}
 		case strings.HasPrefix(key, "extensions."):
-			return true, nil
+			c.partial = true
 		case !hasValue || isTrue(value):
-			return true, nil
+			c.partial = true
 		}
 	}
-	return false, nil
+	return c, nil
 }
 
 // isTrue reads a boolean value of git's configuration.

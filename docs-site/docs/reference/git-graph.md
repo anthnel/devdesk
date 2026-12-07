@@ -388,6 +388,14 @@ branch or a tag**, whatever your configuration says: `remote.<name>.push`, `remo
 the footer says `origin/main has commits main lacks: nothing was pushed — press F first`. The server decides: the counts the view shows
 come from the last fetch.
 
+**Your `pre-push` hook does not run.** A hook is a program the repository names, and DevDesk starts none of them. When the repository has a
+`pre-push` hook (or a `reference-transaction` hook) the confirmation says it, one line each, before anything is sent:
+`This repository's pre-push hook does not run from DevDesk`. If your tests run before a push, run them in a terminal. DevDesk looks for the
+hook by its name in the folder git takes its hooks from (`core.hooksPath`, else the `hooks` folder of the repository) and never opens it:
+a file with no execute bit, a folder and a `.sample` file are not hooks. A `core.hooksPath` that is a network path, or that lies outside the
+repository, its git folder and your home, is not looked at, and no hook is then said. It reads this when the view opens, so a hook you add in a terminal is
+said after `ctrl+r`.
+
 `Z` is greyed, and **nothing is sent**, when (the footer says the reason when you press it):
 
 | Situation | Footer |
@@ -406,7 +414,13 @@ repository's own program here, with its hooks, and nothing DevDesk sets reaches 
 settings of a push). Push to such a remote in a terminal. A mirror, a remote that is not configured and an address that is not http, https, ssh or git are
 refused the same way, and so is a remote with **more than one address** (`The upstream cannot be pushed to: its remote has several addresses`): git pushes to every one of them, and one of them could be a folder. **A repository that routes files to Git LFS is refused**
 (`Push is refused in a Git LFS repository: DevDesk does not run the pre-push hook that uploads LFS objects`): DevDesk runs no hook, so it
-cannot upload the objects a pointer stands for. A repository of more than 250 000 tracked paths, too large to be examined, is refused too, with a sentence that does not say it uses LFS (`Push is refused: too many files to check whether this repository uses Git LFS`).
+cannot upload the objects a pointer stands for, and the remote would receive pointers it cannot resolve. A repository of more than 250 000 tracked paths, too large to be examined, is refused too, with a sentence that does not say it uses LFS (`Push is refused: too many files to check whether this repository uses Git LFS`).
+A repository that has the hook `git lfs install` writes but no file routed to LFS is pushed like any other, with the hook not run and said so.
+
+`Z` is greyed with the LFS sentence (at the Error level, like the refusal) once DevDesk has read that the repository uses LFS. It never reads
+that when the view opens: the first press of `Z` does, once (the footer says `Checking whether this repository uses Git LFS...`, and `esc`
+stops it), then says the refusal, or opens the confirmation when the repository does not use LFS. From then on the key is greyed.
+`ctrl+r` forgets what was read, and a push is refused the same whenever the repository turns out to use LFS.
 
 A network, authentication or time-limit failure is named and says whether anything was sent, for instance
 `Nothing was pushed — Cannot reach origin: could not connect`, or `It may have reached the remote (F checks) — Push timed out after 300 s`. `esc` stops the push and

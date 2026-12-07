@@ -44,6 +44,9 @@ type verdict struct {
 	cause     error
 	// notices are what the result of a write that was made says besides its own sentence (files.go).
 	notices []gitgraph.Refusal
+	// lfs is how the repository uses Git LFS when the check read it and the repository was the one the
+	// view displayed (a repository that changed meanwhile says nothing reliable about it).
+	lfs *gitread.LFSUse
 }
 
 func refuse(r gitgraph.Refusal, reread Reads, cause error) verdict {
@@ -114,10 +117,25 @@ func recheck(ctx context.Context, r reader, repo string, basis Basis, refs []str
 		if gate.Refusal.Code == gitgraph.CodeCheckFailed {
 			cause = errToolsUnanswered // the sentence says "check logs": the log says what
 		}
-		return refuse(gate.Refusal, 0, cause)
+		v := refuse(gate.Refusal, 0, cause)
+		v.lfs = lfsRead(facts)
+		return v
 	}
-	return verdict{notices: gate.Notices}
+	return verdict{notices: gate.Notices, lfs: lfsRead(facts)}
 }
+
+// lfsRead is what the check read of the use of Git LFS, to be told to the view.
+func lfsRead(f gitgraph.FilesFacts) *gitread.LFSUse {
+	if !f.LFSRead {
+		return nil
+	}
+	u := f.LFS
+	return &u
+}
+
+// errLFSUnreadable is why a push was refused with the check-failed sentence when the view has no read of how
+// the repository uses Git LFS.
+var errLFSUnreadable = errors.New("how the repository uses Git LFS cannot be read")
 
 // errToolsUnanswered is why a write on files LFS would convert was refused with the check-failed sentence:
 // the router's detection of the tools had not answered, so whether git-lfs is there is not known.
@@ -130,11 +148,18 @@ var errToolsUnanswered = errors.New("git-lfs detection has not answered")
 func filesFacts(ctx context.Context, r reader, repo string, op keymap.GitAction, tool gitgraph.LFSTool) (gitgraph.FilesFacts, error) {
 	f := gitgraph.FilesFacts{Tool: tool}
 	var err error
-	if gitgraph.NeedsLFSFacts(op) && r.lfs != nil {
-		if f.LFS, err = r.lfs(ctx, repo); err != nil {
-			return f, err
+	if gitgraph.NeedsLFSFacts(op) {
+		switch {
+		case r.lfs != nil:
+			if f.LFS, err = r.lfs(ctx, repo); err != nil {
+				return f, err
+			}
+			f.LFSRead = true
+		case op == keymap.ActPublish:
+			// a push is refused where DevDesk cannot tell whether the repository uses LFS: a view built with
+			// no read of it lets nothing through
+			return f, errLFSUnreadable
 		}
-		f.LFSRead = true
 	}
 	if gitgraph.RecursesSubmodules(op) && r.recursion != nil {
 		// the setting only gives a notice: a read that fails is no reason to refuse the write (the

@@ -1,0 +1,260 @@
+package gitread
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync/atomic"
+	"time"
+)
+
+// The hooks a push would start (GG-24b). The executor switches every hook of the repository off for a
+// push (the hooks directory is replaced by an empty one, and the hooks the configuration declares are
+// turned off), so none of them runs from DevDesk. The view says so in the confirmation when the repository
+// has one, and for that it only has to know the files are there: a probe by name, which opens nothing,
+// reads nothing and starts nothing.
+
+// The names of the hooks a push starts: `pre-push` before it sends anything, and `reference-transaction`
+// around each update of a reference (the local remote-tracking one the push makes included).
+const (
+	HookPrePush              = "pre-push"
+	HookReferenceTransaction = "reference-transaction"
+)
+
+// PushHooks says which of the hooks a push starts the repository has: a regular file that git would run
+// (it has an execute bit, a link followed as git follows it). A file that is not executable, a folder and
+// a missing path are none, as they are for git (a `pre-push.sample` is none too).
+type PushHooks struct {
+	PrePush              bool
+	ReferenceTransaction bool
+}
+
+// Any reports whether at least one of the hooks is there.
+func (h PushHooks) Any() bool { return h.PrePush || h.ReferenceTransaction }
+
+// hooksGOOS is the system the probe runs on: a seam, so that a test stands on another one. The probe is made
+// only where a push exists (Linux and WSL2, which is Linux for the process: the writes of the view are greyed
+// everywhere else, D211), and nowhere else asks the file system about a path a repository chose.
+var hooksGOOS = runtime.GOOS
+
+// The file system calls of the probe, seams so that a test counts them: a path the repository's own
+// configuration chose (core.hooksPath) is asked about only when it lies inside a root the probe trusts.
+var (
+	lstatHook    = os.Lstat
+	readlinkHook = os.Readlink
+)
+
+// The probe is bounded in time: an `lstat` on a dead hard NFS mount or an automount under a root never
+// returns, and a read that waited for it would never answer. The probe runs in a goroutine ReadState waits
+// for hooksProbeTimeout at most; past it the hooks are unknown (none is said) and the goroutine, which no
+// system call can be taken back from, ends when its call does. At most maxStuckProbes calls are in flight
+// at once, so a mount that never answers holds a few goroutines and no more: later reads say "unknown"
+// at once. Both are variables so that a test does not wait.
+var (
+	hooksProbeTimeout = 300 * time.Millisecond
+	maxStuckProbes    = int32(8)
+	probesInFlight    atomic.Int32
+)
+
+// maxHookLinks bounds the links the probe follows to a hook.
+const maxHookLinks = 16
+
+// hooksSetting is what the configuration says of core.hooksPath.
+type hooksSetting uint8
+
+const (
+	// hooksDefault: no value in any scope but the command line's, so the hooks folder of the common git
+	// directory.
+	hooksDefault hooksSetting = iota
+	// hooksSet: a value.
+	hooksSet
+	// hooksUnknown: a key with no value (git reads it as an error), which says nothing of where the hooks are.
+	hooksUnknown
+)
+
+// probePushHooks looks for the two hooks in the directory git would take them from: the value of
+// core.hooksPath when one is set (a relative path is relative to the top of the work tree, where git runs
+// hooks; `~/` is the user's home), else the `hooks` folder of the common git directory. A value that
+// cannot be resolved (`~user/`, an empty one, a key with no value) or that lies outside what the probe
+// trusts means no hook is known and nothing is asked of the file system.
+//
+// core.hooksPath is the repository's own text and is read with no audit, so the probe never follows it to
+// a place the repository does not own: not a network or device path (`\\host\share`, `//host/share`,
+// `\\?\`, `\\.\`: a connection, a hash), and not a path outside the work tree, the common git directory
+// and the user's home (an automounted `/net/...` would mount a share, a stale mount would block the
+// opening). Each link on the way is held to the same rule. Nothing is opened: one `lstat` for each
+// component of the path.
+func probePushHooks(top, commonDir, hooksPath string, setting hooksSetting) PushHooks {
+	if hooksGOOS != "linux" || setting == hooksUnknown {
+		return PushHooks{}
+	}
+	roots := trustedRoots(top, commonDir)
+	dir, ok := hooksDirectory(top, commonDir, hooksPath, setting == hooksSet)
+	if !ok || !under(dir, roots) {
+		return PushHooks{}
+	}
+	return boundedProbe(func() PushHooks {
+		return PushHooks{PrePush: hookExists(dir, HookPrePush, roots), ReferenceTransaction: hookExists(dir, HookReferenceTransaction, roots)}
+	})
+}
+
+// boundedProbe runs the probe for at most hooksProbeTimeout; past it, or when too many calls are stuck
+// already, no hook is known.
+func boundedProbe(probe func() PushHooks) PushHooks {
+	if probesInFlight.Add(1) > maxStuckProbes {
+		probesInFlight.Add(-1)
+		return PushHooks{}
+	}
+	done := make(chan PushHooks, 1) // buffered: a probe that ends after the wait does not block on it
+	go func() {
+		defer probesInFlight.Add(-1)
+		done <- probe()
+	}()
+	timer := time.NewTimer(hooksProbeTimeout)
+	defer timer.Stop()
+	select {
+	case h := <-done:
+		return h
+	case <-timer.C:
+		return PushHooks{}
+	}
+}
+
+// trustedRoots are the places a hooks directory may lie in: the work tree, the common git directory and the
+// user's home. The root of the file system is never one (a `HOME=/`, or a repository at `/`, would make every
+// path trusted, an automounted `/net/...` included): a root equal to its own parent is left out.
+func trustedRoots(top, commonDir string) []string {
+	var roots []string
+	add := func(r string) {
+		if r = filepath.Clean(r); filepath.Dir(r) != r {
+			roots = append(roots, r)
+		}
+	}
+	add(top)
+	if commonDir != "" {
+		if !filepath.IsAbs(commonDir) {
+			commonDir = filepath.Join(top, commonDir)
+		}
+		add(commonDir)
+	}
+	if home, err := os.UserHomeDir(); err == nil && filepath.IsAbs(home) {
+		add(home)
+	}
+	return roots
+}
+
+// networkPath says a path names a machine or a device and not a place of this one: a UNC path, a
+// `\\?\` or `\\.\` path, or two slashes. It is judged on the text as written, whatever the system.
+func networkPath(p string) bool {
+	return strings.HasPrefix(p, `\\`) || strings.HasPrefix(p, "//")
+}
+
+// under reports whether the path lies in one of the roots, as text (no file system call).
+func under(path string, roots []string) bool {
+	path = filepath.Clean(path)
+	for _, r := range roots {
+		rel, err := filepath.Rel(r, path)
+		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return true
+		}
+	}
+	return false
+}
+
+func hooksDirectory(top, commonDir, hooksPath string, hasHooksPath bool) (string, bool) {
+	if !hasHooksPath {
+		if commonDir == "" {
+			return "", false
+		}
+		if !filepath.IsAbs(commonDir) {
+			commonDir = filepath.Join(top, commonDir)
+		}
+		return filepath.Join(commonDir, "hooks"), true
+	}
+	p := hooksPath
+	switch {
+	case p == "" || networkPath(p):
+		return "", false
+	case p == "~" || strings.HasPrefix(p, "~/"):
+		home, err := os.UserHomeDir()
+		if err != nil || home == "" {
+			return "", false
+		}
+		p = filepath.Join(home, strings.TrimPrefix(p, "~"))
+	case strings.HasPrefix(p, "~"):
+		return "", false
+	}
+	if !filepath.IsAbs(p) {
+		p = filepath.Join(top, p)
+	}
+	return p, true
+}
+
+// hookExists reports whether dir holds a hook called name that git would run. A link is followed as git
+// follows it, one component at a time and each target held to the trusted roots (statWithin); a dangling
+// link, a folder and a file with no execute bit are none.
+func hookExists(dir, name string, roots []string) bool {
+	info, ok := statWithin(filepath.Join(dir, name), roots)
+	return ok && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0
+}
+
+// statWithin is a `stat` that never leaves the roots: it walks the path below the root that holds it, `lstat`
+// for each component, and a link is resolved by text and the target held to the roots again, at most
+// maxHookLinks times. Where it would leave them, or a component is missing, it answers false. A `..` that
+// follows a link is resolved on the text (filepath.Join cleans it), not through the link as the system
+// would: the answer can be wrong about which file git runs, and nothing it asks about leaves the roots, since
+// each path is held to them before it is walked.
+func statWithin(path string, roots []string) (os.FileInfo, bool) {
+	cur := filepath.Clean(path)
+	for hops := 0; hops <= maxHookLinks; hops++ {
+		root, ok := rootOf(cur, roots)
+		if !ok {
+			return nil, false
+		}
+		rel, err := filepath.Rel(root, cur)
+		if err != nil {
+			return nil, false
+		}
+		at := root
+		parts := strings.Split(rel, string(filepath.Separator))
+		if rel == "." {
+			parts = nil
+		}
+		var info os.FileInfo
+		followed := false
+		for i, part := range parts {
+			at = filepath.Join(at, part)
+			if info, err = lstatHook(at); err != nil {
+				return nil, false
+			}
+			if info.Mode()&os.ModeSymlink == 0 {
+				continue
+			}
+			target, err := readlinkHook(at)
+			if err != nil || networkPath(target) {
+				return nil, false
+			}
+			if !filepath.IsAbs(target) {
+				target = filepath.Join(filepath.Dir(at), target)
+			}
+			cur = filepath.Join(append([]string{filepath.Clean(target)}, parts[i+1:]...)...)
+			followed = true
+			break
+		}
+		if !followed {
+			return info, info != nil
+		}
+	}
+	return nil, false
+}
+
+// rootOf is the root that holds path.
+func rootOf(path string, roots []string) (string, bool) {
+	for _, r := range roots {
+		if under(path, []string{r}) {
+			return r, true
+		}
+	}
+	return "", false
+}
