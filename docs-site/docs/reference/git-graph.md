@@ -404,9 +404,9 @@ Right before git runs, the view reads the branch, the remote's address and its s
 path or a `file://` address) is refused (`The upstream cannot be pushed to: its remote is a folder on this machine`): git would start the receiving
 repository's own program here, with its hooks, and nothing DevDesk sets reaches them (checked: a `post-receive` hook of a local remote runs under the
 settings of a push). Push to such a remote in a terminal. A mirror, a remote that is not configured and an address that is not http, https, ssh or git are
-refused the same way. **A repository that routes files to Git LFS is refused**
+refused the same way, and so is a remote with **more than one address** (`The upstream cannot be pushed to: its remote has several addresses`): git pushes to every one of them, and one of them could be a folder. **A repository that routes files to Git LFS is refused**
 (`Push is refused in a Git LFS repository: DevDesk does not run the pre-push hook that uploads LFS objects`): DevDesk runs no hook, so it
-cannot upload the objects a pointer stands for.
+cannot upload the objects a pointer stands for. A repository of more than 250 000 tracked paths, too large to be examined, is refused too, with a sentence that does not say it uses LFS (`Push is refused: too many files to check whether this repository uses Git LFS`).
 
 A network, authentication or time-limit failure is named and says whether anything was sent, for instance
 `Nothing was pushed — Cannot reach origin: could not connect`, or `It may have reached the remote (F checks) — Push timed out after 300 s`. `esc` stops the push and

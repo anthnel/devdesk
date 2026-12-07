@@ -148,6 +148,13 @@ var gitExceptions = []gitException{
 			"switch hooks, monitor and signing off.",
 	},
 	{
+		File: "internal/testutil/gitrepo/http.go", Func: "HTTPRemote", Sites: 1,
+		Reason: "permanent: serves a bare repository of a test over smart HTTP through `git http-backend` behind net/http/cgi, so that " +
+			"a push in a test goes to another process and not to a path of this machine (git starts receive-pack here for a path, " +
+			"and the receiving repository's hooks run on this machine). The program is the harness's own, runs on the loopback with " +
+			"the isolated environment of the bare repository and ends with the test.",
+	},
+	{
 		File: "internal/testutil/gitrepo/version.go", Func: "<package level>", Sites: 1,
 		Reason: "permanent: the harness asks `git --version` once per test binary to skip, with a reason, on a machine it cannot run on.",
 	},
@@ -342,6 +349,13 @@ func scanGitLaunches(name string, src []byte) ([]gitLaunch, error) {
 					}
 				}
 			case *ast.CompositeLit:
+				// a CGI handler starts a program for every request: git-http-backend, which runs the
+				// receiving repository's hooks, is how the harness serves a remote over HTTP
+				if sel, ok := n.Type.(*ast.SelectorExpr); ok && sel.Sel.Name == "Handler" {
+					if id, ok := sel.X.(*ast.Ident); ok && id.Name == "cgi" {
+						add(n.Pos(), gitNamed, "a cgi.Handler, which starts a program (git http-backend) for each request")
+					}
+				}
 				for _, elt := range n.Elts {
 					kv, ok := elt.(*ast.KeyValueExpr)
 					if !ok {
@@ -485,6 +499,7 @@ func TestGitExecGuardTheDeclaredExceptionsAreExactlyThese(t *testing.T) {
 		"internal/scan/kubeconform_render.go",
 		"internal/scan/toolbox.go",
 		"internal/testutil/gitrepo/repo.go",
+		"internal/testutil/gitrepo/http.go",
 		"internal/testutil/gitrepo/version.go",
 	}
 	if !slices.Equal(permanent, want) {

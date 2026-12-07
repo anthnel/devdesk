@@ -213,7 +213,7 @@ var rules = map[Profile]map[string]subRule{
 		// the executor (forcedOpts) and `--quiet` is left out so the line of the result is always there. No
 		// force of any kind, no `--mirror`, `--all`, `--tags`, `--delete`, `--prune` or `--push-option` is
 		// in the list, and what the two revisions may be is judged by checkPush.
-		"push":      rule(o("--porcelain", "--set-upstream", "-u", "--dry-run", "-n", "--atomic")).revs(2, 2),
+		"push":      rule(o("--porcelain", "--dry-run", "-n", "--atomic")).revs(2, 2),
 		"ls-remote": rule(o("--heads", "--tags", "--refs", "--quiet", "-q", "--symref", "--sort")),
 	},
 	Commit: {

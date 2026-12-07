@@ -65,3 +65,55 @@ func TestThePushNeverForces(t *testing.T) {
 		t.Errorf("the guard saw %d string literals: it went blind", seen)
 	}
 }
+
+// The executor's half, read from its source: push.go holds no literal that spells a forcing, deleting,
+// mirroring or tag option or a refspec that forces, and the options of the rule of `push` (the one entry of
+// the Network profile with that key, whose literals are all the rule holds) spell none either. The rest of the
+// package names some of them for other commands or to refuse them (`--force` in the refused list,
+// `--tags` for ls-remote), so it is not scanned as a whole.
+func TestThePushNeverForcesInTheExecutorEither(t *testing.T) {
+	dir := filepath.Join("..", "..", "..", "gitexec")
+	check := func(name string, within func(n ast.Node) bool) int {
+		f, err := parser.ParseFile(token.NewFileSet(), filepath.Join(dir, name), nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		seen := 0
+		ast.Inspect(f, func(n ast.Node) bool {
+			if !within(n) {
+				return true
+			}
+			ast.Inspect(n, func(c ast.Node) bool {
+				lit, ok := c.(*ast.BasicLit)
+				if !ok || lit.Kind != token.STRING {
+					return true
+				}
+				s, err := strconv.Unquote(lit.Value)
+				if err != nil {
+					return true
+				}
+				seen++
+				if slices.Contains(forbiddenForPush, s) || strings.HasPrefix(s, "+") {
+					t.Errorf("%s: the literal %q spells what a push never does", name, s)
+				}
+				return true
+			})
+			return false
+		})
+		return seen
+	}
+	if got := check("push.go", func(n ast.Node) bool { _, ok := n.(*ast.File); return ok }); got < 10 {
+		t.Errorf("the guard saw %d literals of push.go: it went blind", got)
+	}
+	isPush := func(n ast.Node) bool {
+		kv, ok := n.(*ast.KeyValueExpr)
+		if !ok {
+			return false
+		}
+		lit, ok := kv.Key.(*ast.BasicLit)
+		return ok && lit.Value == `"push"`
+	}
+	if got := check("rules.go", isPush); got < 3 {
+		t.Errorf("the guard saw %d literals of the push rule: it went blind", got)
+	}
+}

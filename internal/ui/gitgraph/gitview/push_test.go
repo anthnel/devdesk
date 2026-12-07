@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/anthnel/devdesk/internal/jobs"
 	"github.com/anthnel/devdesk/internal/testutil/canary"
@@ -57,7 +58,11 @@ type pushed struct {
 	after string // the footer right after the pick
 }
 
-func pressZ(t *testing.T, m Model) pushed {
+func pressZ(t *testing.T, m Model) pushed { return pressZThen(t, m, nil) }
+
+// pressZThen is pressZ with a change made to the repository or its configuration between the confirmation
+// opening and the pick: what the view displayed is then not what the Cmd reads.
+func pressZThen(t *testing.T, m Model, between func()) pushed {
 	t.Helper()
 	g := newRig(t)
 	m, _ = press(t, m, "Z")
@@ -67,6 +72,9 @@ func pressZ(t *testing.T, m Model) pushed {
 		return p
 	}
 	p.modal = stripANSI(screen(m))
+	if between != nil {
+		between()
+	}
 	m, _ = press(t, m, "left")
 	m, cmd := press(t, m, "enter")
 	var next tea.Cmd
@@ -547,4 +555,110 @@ func TestACredentialInTheAddressOfAPushIsInNoSurface(t *testing.T) {
 		canary.Static("screen", screen(done)),
 	}
 	surfaces.AssertAbsent(t)
+}
+
+// What the Cmd reads again decides, whatever the view displayed when the key was pressed: a setting
+// changed between the confirmation and the pick refuses the push with the registry's sentence, the remote
+// is as it was and the repository is free again.
+func TestZIsRefusedWhenWhatTheCmdReadsIsNotWhatWasConfirmed(t *testing.T) {
+	skip.OnWindows(t, "the setup uses POSIX paths")
+	for _, tc := range []struct {
+		name     string
+		change   func(work, remote *gitrepo.Repo)
+		sentence string
+	}{
+		{"a mirror", func(w, _ *gitrepo.Repo) { w.SetConfig("remote.origin.mirror", "true") },
+			"The upstream cannot be pushed to: its remote is a mirror"},
+		{"another push remote", func(w, _ *gitrepo.Repo) { w.SetConfig("branch.main.pushRemote", "second") },
+			"main pushes to second, not to origin: push it in a terminal"},
+		{"another default push remote", func(w, _ *gitrepo.Repo) { w.SetConfig("remote.pushDefault", "second") },
+			"main pushes to second, not to origin: push it in a terminal"},
+		{"commits on both sides", func(w, r *gitrepo.Repo) {
+			other := r.Clone("other")
+			other.CommitFile("theirs.txt", "t\n", "theirs")
+			other.Git("push", "origin", "main")
+			w.Git("fetch", "origin")
+		}, "main has diverged from origin/main: nothing was pushed — merge or rebase it in a terminal"},
+		// git reads a remote that has no address as a path named like it
+		{"a remote with no address", func(w, _ *gitrepo.Repo) { w.UnsetConfig("remote.origin.url") },
+			"The upstream cannot be pushed to: its remote is a folder on this machine"},
+		{"an address of another kind", func(w, _ *gitrepo.Repo) { w.SetConfig("remote.origin.pushurl", "ftp://example.invalid/x.git") },
+			"The upstream cannot be pushed to: its remote is not an http, https, ssh or git address"},
+		{"an address that is a folder of this machine", func(w, r *gitrepo.Repo) { w.SetConfig("remote.origin.pushurl", r.Root) },
+			"The upstream cannot be pushed to: its remote is a folder on this machine"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			work, remote := httpWorld(t)
+			commitsAhead(work, 1)
+			m := openedWritable(t, work.Root)
+			var before []string
+
+			p := pressZThen(t, m, func() { tc.change(work, remote); before = remoteRefs(remote) })
+			done, res := p.finish(t)
+			if res.Outcome != OutcomeRefused || p.g.footer != tc.sentence || p.g.level != components.LevelWarning {
+				t.Fatalf("outcome %v, footer %q at %v, want %q (%q)", res.Outcome, p.g.footer, p.g.level, tc.sentence, res.LogText())
+			}
+			if !slices.Equal(before, remoteRefs(remote)) {
+				t.Error("the remote changed")
+			}
+			if done.Running() || len(jobs.HeldOn(p.g.reg.Snapshot(), work.Root)) != 0 {
+				t.Error("the place or the repository is still held")
+			}
+		})
+	}
+}
+
+// git pushes to EVERY address of a remote, so a first address on another machine says nothing of the
+// second: a remote with two push addresses, the second a folder of this machine whose repository carries a
+// hook, is refused, the hook stays silent and nothing is sent anywhere. The raw push is the control.
+func TestZIsRefusedForARemoteWithSeveralAddresses(t *testing.T) {
+	skip.OnWindows(t, "the hook is a POSIX shell script")
+	build := func(t *testing.T) (work, remote, payload *gitrepo.Repo, hook *gitrepo.Sentinel) {
+		t.Helper()
+		work, remote = httpWorld(t)
+		payload = work.Remotes["second"]
+		hook = gitrepo.NewSentinel(t)
+		payload.WriteHook("pre-receive", hook.ScriptText())
+		work.AddConfig("remote.origin.pushurl", gitrepo.HTTPRemote(t, remote))
+		work.AddConfig("remote.origin.pushurl", payload.Root)
+		commitsAhead(work, 1)
+		return work, remote, payload, hook
+	}
+	raw, _, _, control := build(t)
+	raw.Git("push", "origin", "refs/heads/main:refs/heads/main")
+	control.SentinelExists(t)
+
+	work, remote, payload, hook := build(t)
+	beforeRemote, beforePayload := remoteRefs(remote), remoteRefs(payload)
+	m := openedWritable(t, work.Root)
+	p := pressZ(t, m)
+	done, res := p.finish(t)
+	if res.Outcome != OutcomeRefused || p.g.footer != "The upstream cannot be pushed to: its remote has several addresses" {
+		t.Fatalf("outcome %v, footer %q", res.Outcome, p.g.footer)
+	}
+	hook.NoSentinel(t)
+	if !slices.Equal(beforeRemote, remoteRefs(remote)) || !slices.Equal(beforePayload, remoteRefs(payload)) {
+		t.Error("a remote changed")
+	}
+	if done.Running() || len(jobs.HeldOn(p.g.reg.Snapshot(), work.Root)) != 0 {
+		t.Error("the place or the repository is still held")
+	}
+}
+
+// The confirmation fits 80 columns whatever the names and the count: the names are cut (after being made
+// drawable) before the title is built.
+func TestTheConfirmationFitsEightyColumns(t *testing.T) {
+	long := strings.Repeat("é", 120)
+	for name, target := range map[string]pushTarget{
+		"long names":  {branch: long, remote: long, upstreamRef: "refs/heads/" + long, ahead: 5000, subject: strings.Repeat("s", 300)},
+		"wide names":  {branch: strings.Repeat("語", 60), remote: strings.Repeat("語", 60), upstreamRef: "refs/heads/" + strings.Repeat("語", 60), ahead: 5000, subject: strings.Repeat("語", 100)},
+		"short names": {branch: "main", remote: "origin", upstreamRef: "refs/heads/main", ahead: 1, subject: "a"},
+	} {
+		view := stripANSI(newPushModal(target).View())
+		for _, line := range strings.Split(view, "\n") {
+			if w := ansi.StringWidth(line); w > 80 {
+				t.Errorf("%s: a line of the confirmation is %d cells wide: %q", name, w, line)
+			}
+		}
+	}
 }

@@ -2,6 +2,7 @@ package gitread
 
 import (
 	"context"
+	"runtime"
 	"strings"
 
 	"github.com/anthnel/devdesk/internal/gitexec"
@@ -34,8 +35,13 @@ type PushTarget struct {
 	Branch Ref
 	// Configured says the remote exists: `remote get-url --push` answered.
 	Configured bool
-	// URL is the kind of address the remote pushes to, rewrites (`url.<base>.insteadOf`, `pushInsteadOf`,
-	// `pushurl`) applied.
+	// Addresses is how many addresses a push of the remote goes to: git pushes to EVERY `pushurl` of a
+	// remote, or every `url` when it has no `pushurl`, so a first address that is another machine's says
+	// nothing of the second.
+	Addresses int
+	// URL is the kind of the addresses the remote pushes to, rewrites (`url.<base>.insteadOf`,
+	// `pushInsteadOf`, `pushurl`) applied: PushURLNetwork only when every one of them is, else the kind of
+	// the first that is not.
 	URL PushURLKind
 	// Mirror says `remote.<name>.mirror` is on.
 	Mirror bool
@@ -69,13 +75,13 @@ func doPushTarget(ctx context.Context, repo, branch, remote string) (PushTarget,
 		}
 	}
 	got, err := run(ctx, gitexec.Spec{
-		Repo: repo, Profile: gitexec.Read, Sub: "remote get-url", Opts: []string{"--push"},
+		Repo: repo, Profile: gitexec.Read, Sub: "remote get-url", Opts: []string{"--push", "--all"},
 		Revs: []string{remote}, MaxOut: maxConfigOutput,
 	})
 	switch {
 	case err == nil:
 		t.Configured = true
-		t.URL = ClassifyPushURL(strings.TrimSpace(got.Stdout))
+		t.Addresses, t.URL = classifyAddresses(got.Stdout)
 	case exitCode(err) > 0:
 		// git exits 2 for a remote it does not know: not configured, which is a fact and not a failure
 	default:
@@ -97,6 +103,27 @@ func doPushTarget(ctx context.Context, repo, branch, remote string) (PushTarget,
 		return PushTarget{}, err
 	}
 	return t, nil
+}
+
+// classifyAddresses reads the output of `remote get-url --push --all`, one address a line: how many there
+// are and, for the lot, PushURLNetwork when every one is, else the kind of the first that is not (no address
+// at all is PushURLUnknown). An address is judged on its own text and never kept.
+func classifyAddresses(out string) (int, PushURLKind) {
+	var n int
+	kind := PushURLNetwork
+	for _, line := range strings.Split(out, "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		n++
+		if k := ClassifyPushURL(line); k != PushURLNetwork && kind == PushURLNetwork {
+			kind = k
+		}
+	}
+	if n == 0 {
+		return 0, PushURLUnknown
+	}
+	return n, kind
 }
 
 // ClassifyPushURL says what kind of address a remote URL is, from its text alone: nothing is resolved,
@@ -133,11 +160,19 @@ func ClassifyPushURL(raw string) PushURLKind {
 	return PushURLLocal
 }
 
-// isDrivePath reads `C:\dir` and `C:/dir`: a drive letter is no host.
+// pushGOOS is the system the classifier reads a drive for: a seam, so that a test stands on Windows.
+var pushGOOS = runtime.GOOS
+
+// isDrivePath reads a drive letter followed by a colon as a path. On Windows every such address is a path
+// (`C:\dir`, `C:/dir`, and the drive-relative `C:dir` git for Windows resolves on that drive); elsewhere only
+// the two forms with a separator are, since `c:dir` is the scp-like address of a host called c.
 func isDrivePath(u string) bool {
 	if len(u) < 2 || u[1] != ':' {
 		return false
 	}
 	c := u[0] | 0x20
-	return c >= 'a' && c <= 'z' && (len(u) == 2 || u[2] == '/' || u[2] == '\\')
+	if c < 'a' || c > 'z' {
+		return false
+	}
+	return pushGOOS == "windows" || len(u) == 2 || u[2] == '/' || u[2] == '\\'
 }

@@ -22,7 +22,7 @@ import (
 
 // allowedImports is the whole list: a new import is a decision made here.
 var allowedImports = map[string]bool{
-	"context": true, "errors": true, "os": true, "path/filepath": true, "slices": true, "strconv": true, "strings": true,
+	"context": true, "errors": true, "os": true, "path/filepath": true, "runtime": true, "slices": true, "strconv": true, "strings": true,
 	"sync": true, "sync/atomic": true, "testing": true, "time": true, "unicode/utf8": true,
 	"github.com/anthnel/devdesk/internal/gitexec":    true,
 	"github.com/anthnel/devdesk/internal/gitgraph":   true,
@@ -54,6 +54,11 @@ func problems(name string, src []byte) []string {
 			if x.Kind == token.STRING {
 				v, _ := strconv.Unquote(x.Value)
 				for _, bad := range []string{"--all", "--ignore-submodules", "--ext-diff", "--textconv", "--color", "--paginate", "--output", "--recurse-submodules", "--show-signature"} {
+					// `--all` is the option that reads every reference, and no read of the package spells it, but for
+					// push.go's `remote get-url --push --all`, where it means every address of a remote
+					if bad == "--all" && filepath.Base(name) == "push.go" {
+						continue
+					}
 					if strings.HasPrefix(v, bad) {
 						add(x.Pos(), "spells the option "+bad)
 					}

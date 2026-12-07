@@ -111,9 +111,14 @@ func GateFiles(a keymap.GitAction, f FilesFacts) FilesGate {
 		// A push is refused where a path is routed to the lfs filter, whether or not the filter has a
 		// program on this machine, and where the paths were not all examined: DevDesk does not run the
 		// pre-push hook that uploads the objects, so a push would leave pointers the server cannot resolve.
-		// The criterion is LFSUse.InUse, the attributes alone (GG-24b owns the policy that replaces it).
-		if f.LFSRead && (f.LFS.InUse() || !f.LFS.Complete) {
+		// The criterion is LFSUse.InUse, the attributes alone (GG-24b owns the policy that replaces it). A
+		// repository too large to be examined (not Complete) that no examined path routes to LFS says that, and
+		// does not claim it uses LFS.
+		switch {
+		case f.LFSRead && f.LFS.InUse():
 			return FilesGate{Refused: true, Refusal: ReasonPushLFS}
+		case f.LFSRead && !f.LFS.Complete:
+			return FilesGate{Refused: true, Refusal: ReasonPushLFSUnchecked}
 		}
 		return g
 	}

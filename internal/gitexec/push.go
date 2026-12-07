@@ -84,7 +84,30 @@ func checkPush(s Spec, entries []configEntry) error {
 	if remoteMirrors(entries, remote) {
 		return invalid("the remote of a push is a mirror")
 	}
+	if n := pushAddresses(entries, remote); n != 1 {
+		// git pushes to EVERY url of a remote (every `pushurl`, or every `url` when it has no `pushurl`), and
+		// a caller that judged the first one has judged nothing of the others
+		return invalid("the remote of a push has %d addresses, a push goes to exactly one", n)
+	}
 	return nil
+}
+
+// pushAddresses is how many addresses a push of the remote goes to: its `pushurl` values when it has any,
+// else its `url` values, counted in every file. A remote with none is no remote (configuredRemote).
+func pushAddresses(entries []configEntry, name string) int {
+	var urls, pushurls int
+	for _, e := range entries {
+		switch e.key {
+		case "remote." + name + ".url":
+			urls++
+		case "remote." + name + ".pushurl":
+			pushurls++
+		}
+	}
+	if pushurls > 0 {
+		return pushurls
+	}
+	return urls
 }
 
 // configuredRemote says the listing has an entry for the remote: a `url` or a `pushurl`.

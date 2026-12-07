@@ -138,6 +138,8 @@ func TestTheGitViewPageQuotesTheSentencesOfAPush(t *testing.T) {
 		gitgraph.PushRemoteDiffers("main", "fork", "origin").Text,
 		gitgraph.RemoteNotPushable(gitgraph.WhyRemoteIsFolder).Text,
 		gitgraph.ReasonPushLFS.Text,
+		gitgraph.ReasonPushLFSUnchecked.Text,
+		gitgraph.RemoteNotPushable(gitgraph.WhyRemoteSeveralAddresses).Text,
 		gitgraph.PushRejectedBehind("origin/main", "main").Text,
 		"Push 3 commits to origin/main?",
 		"Only main is sent: never forced, no tag.",

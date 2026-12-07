@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
+	"github.com/anthnel/devdesk/internal/testutil/skip"
 )
 
 // The executor's half of the push of the git view (GG-24a): what a push may be, whatever a caller
@@ -25,7 +26,7 @@ func TestAPushCannotForceDeleteOrPushTags(t *testing.T) {
 	for _, opt := range []string{
 		"--force", "-f", "--force-with-lease", "--force-with-lease=main", "--force-if-includes", "--mirror",
 		"--all", "--branches", "--tags", "--follow-tags", "--delete", "-d", "--prune", "--signed", "--signed=if-asked",
-		"--push-option=x", "-o", "--repo=x", "--thin", "--no-thin", "--receive-pack=x", "--exec=x", "--recurse-submodules=on-demand",
+		"--set-upstream", "-u", "--push-option=x", "-o", "--repo=x", "--thin", "--no-thin", "--receive-pack=x", "--exec=x", "--recurse-submodules=on-demand",
 		"--force-with", "--mirro", "--tag", "--quiet", "-q", "--no-follow-tags",
 	} {
 		s := pushSpec("origin", "refs/heads/main:refs/heads/main")
@@ -41,7 +42,9 @@ func TestAPushCannotForceDeleteOrPushTags(t *testing.T) {
 		t.Errorf("a push with --porcelain and --dry-run: %v", err)
 	}
 
-	entries := []configEntry{{"local", "remote.origin.url", "https://example.invalid/r.git"}, {"local", "remote.m.url", "x"}, {"local", "remote.m.mirror", "true"},
+	entries := []configEntry{{"local", "remote.origin.url", "https://example.invalid/r.git"}, {"local", "remote.two.url", "https://a.invalid/r.git"}, {"local", "remote.two.url", "../payload.git"},
+		{"local", "remote.pu.url", "https://a.invalid/r.git"}, {"local", "remote.pu.pushurl", "https://b.invalid/r.git"}, {"global", "remote.pu.pushurl", "../payload.git"},
+		{"local", "remote.onepu.url", "https://a.invalid/r.git"}, {"local", "remote.onepu.url", "https://b.invalid/r.git"}, {"local", "remote.onepu.pushurl", "https://c.invalid/r.git"}, {"local", "remote.m.url", "x"}, {"local", "remote.m.mirror", "true"},
 		{"local", "remote.n.url", "x"}, {"local", "remote.n.mirror", "false"}, {"local", "remote.o.url", "x"}, {"local", "remote.o.mirror", "1"}}
 	for name, tt := range map[string]struct {
 		revs    []string
@@ -65,6 +68,9 @@ func TestAPushCannotForceDeleteOrPushTags(t *testing.T) {
 		"a remote nobody configured":    {[]string{"nope", "refs/heads/main:refs/heads/main"}, true},
 		"a third revision":              {[]string{"origin", "refs/heads/a:refs/heads/a", "refs/heads/b:refs/heads/b"}, true},
 		"one revision":                  {[]string{"origin"}, true},
+		"two urls and no pushurl":       {[]string{"two", "refs/heads/main:refs/heads/main"}, true},
+		"two pushurls":                  {[]string{"pu", "refs/heads/main:refs/heads/main"}, true},
+		"several urls, one pushurl":     {[]string{"onepu", "refs/heads/main:refs/heads/main"}, false},
 		"a mirror remote":               {[]string{"m", "refs/heads/main:refs/heads/main"}, true},
 		"a remote that is not a mirror": {[]string{"n", "refs/heads/main:refs/heads/main"}, false},
 		"a mirror written 1":            {[]string{"o", "refs/heads/main:refs/heads/main"}, true},
@@ -246,7 +252,42 @@ func TestThePushRuleHoldsNoOptionThatForcesOrWidens(t *testing.T) {
 			t.Errorf("the push rule lists %s", name)
 		}
 	}
-	if got := len(rules[Network]["push"].opts); got != 6 {
+	if got := len(rules[Network]["push"].opts); got != 4 {
 		t.Errorf("the push rule lists %d options: a new one is a decision made here", got)
+	}
+}
+
+// A remote with several addresses is pushed to at every one of them: judging the first is judging
+// nothing of the others, so the executor refuses it before git starts. The raw push is the control that
+// says the hook of the second address runs, and the executor's leaves it silent and sends nothing.
+func TestAPushToARemoteWithSeveralAddressesStartsNothing(t *testing.T) {
+	skip.OnWindows(t, "the hook is a POSIX shell script")
+	build := func(t *testing.T) (r, first, payload *gitrepo.Repo, hook *gitrepo.Sentinel) {
+		t.Helper()
+		useGlobalConfig(t, committer)
+		r = gitrepo.WithRemotes(t)
+		first, payload = r.Remotes["origin"], r.Remotes["second"]
+		hook = gitrepo.NewSentinel(t)
+		payload.WriteHook("pre-receive", hook.ScriptText())
+		r.UnsetConfig("remote.origin.pushurl")
+		r.AddConfig("remote.origin.pushurl", first.Root)
+		r.AddConfig("remote.origin.pushurl", payload.Root)
+		r.CommitFile("more.txt", "x", "one commit past the remote's")
+		return r, first, payload, hook
+	}
+	r, _, _, control := build(t)
+	r.Git("push", "origin", "refs/heads/main:refs/heads/main")
+	control.SentinelExists(t)
+
+	r, first, payload, hook := build(t)
+	beforeFirst, beforePayload := refsOf(first), refsOf(payload)
+	_, err := Run(t.Context(), Spec{Repo: r.Root, Profile: Network, Sub: "push", Opts: []string{"--porcelain"},
+		Revs: []string{"origin", "refs/heads/main:refs/heads/main"}})
+	if !errors.Is(err, ErrInvalidSpec) {
+		t.Fatalf("err = %v, want ErrInvalidSpec", err)
+	}
+	hook.NoSentinel(t)
+	if !slices.Equal(beforeFirst, refsOf(first)) || !slices.Equal(beforePayload, refsOf(payload)) {
+		t.Error("a remote changed")
 	}
 }

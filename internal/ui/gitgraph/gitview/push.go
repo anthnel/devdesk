@@ -194,9 +194,12 @@ func (m Model) pushTargetNow() (pushTarget, bool) {
 	}, true
 }
 
-// The cells the confirmation gives a name: the modal is not wrapped, so each line is kept short.
+// The cells the confirmation gives a name: the modal is not wrapped, so each line is kept short enough to
+// fit 80 columns with its border and padding (74 cells of text): "Push 5000 commits to " is 21, the remote 16,
+// the slash, the branch 30 and the question mark make 69.
 const (
-	pushTitleNameCells   = 40
+	pushRemoteCells      = 16
+	pushBranchCells      = 30
 	pushSubjectCells     = 60
 	pushNoSubject        = "(no subject)"
 	pushNeverForcedFmt   = "Only %s is sent: never forced, no tag."
@@ -207,12 +210,12 @@ const (
 // having the focus (a push cannot be undone without a force, which DevDesk never does).
 func newPushModal(t pushTarget) *components.ChoiceModal {
 	title := fmt.Sprintf("Push %s to %s?", components.Plural(t.ahead, "commit", "commits"),
-		cut(components.Printable(t.remote), pushTitleNameCells)+"/"+cut(components.Printable(strings.TrimPrefix(t.upstreamRef, "refs/heads/")), pushTitleNameCells))
+		cut(components.Printable(t.remote), pushRemoteCells)+"/"+cut(components.Printable(strings.TrimPrefix(t.upstreamRef, "refs/heads/")), pushBranchCells))
 	last := cut(components.Printable(t.subject), pushSubjectCells)
 	if strings.TrimSpace(last) == "" {
 		last = pushNoSubject
 	}
-	message := pushLastSubjectLabel + last + "\n\n" + fmt.Sprintf(pushNeverForcedFmt, cut(components.Printable(t.branch), pushTitleNameCells))
+	message := pushLastSubjectLabel + last + "\n\n" + fmt.Sprintf(pushNeverForcedFmt, cut(components.Printable(t.branch), pushBranchCells))
 	return components.NewChoiceModal(title, message, pushLabel)
 }
 
@@ -364,6 +367,9 @@ func pushRefusal(cur gitread.PushTarget, t pushTarget) *refusalError {
 		return notPushable(gitgraph.WhyRemoteNotConfigured)
 	case cur.Mirror:
 		return notPushable(gitgraph.WhyRemoteIsMirror)
+	case cur.Addresses > 1:
+		// git pushes to every address of a remote, and the first one says nothing of the others
+		return notPushable(gitgraph.WhyRemoteSeveralAddresses)
 	case cur.URL == gitread.PushURLLocal:
 		return notPushable(gitgraph.WhyRemoteIsFolder)
 	case cur.URL != gitread.PushURLNetwork:

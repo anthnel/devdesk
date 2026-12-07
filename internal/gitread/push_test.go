@@ -84,6 +84,22 @@ func TestReadPushTargetSaysWhatTheRemoteIsAndWhetherTheBranchIsThere(t *testing.
 		t.Errorf("a mirror: %+v", got)
 	}
 
+	// git pushes to every address of a remote: a first address on another machine says nothing of the second
+	rawGit(t, r, "config", "--unset-all", "remote.origin.pushurl")
+	rawGit(t, r, "config", "--add", "remote.origin.pushurl", "https://example.invalid/a.git")
+	if got, _ = ReadPushTarget(t.Context(), r.Root, "main", "origin"); got.Addresses != 1 || got.URL != PushURLNetwork {
+		t.Errorf("one address on another machine: %+v", got)
+	}
+	rawGit(t, r, "config", "--add", "remote.origin.pushurl", r.Remotes["origin"].Root)
+	if got, _ = ReadPushTarget(t.Context(), r.Root, "main", "origin"); got.Addresses != 2 || got.URL != PushURLLocal {
+		t.Errorf("a second address that is a folder of this machine: %+v", got)
+	}
+	rawGit(t, r, "config", "--unset-all", "remote.origin.pushurl")
+	rawGit(t, r, "config", "--add", "remote.origin.url", "https://example.invalid/b.git")
+	if got, _ = ReadPushTarget(t.Context(), r.Root, "main", "origin"); got.Addresses != 2 {
+		t.Errorf("two urls and no pushurl: %+v", got)
+	}
+
 	got, err = ReadPushTarget(t.Context(), r.Root, "main", "nowhere")
 	if err != nil || got.Configured || got.Branch.Full != "refs/heads/main" {
 		t.Errorf("a remote that is not configured: %+v, %v", got, err)
@@ -91,5 +107,21 @@ func TestReadPushTargetSaysWhatTheRemoteIsAndWhetherTheBranchIsThere(t *testing.
 	got, err = ReadPushTarget(t.Context(), r.Root, "gone", "origin")
 	if err != nil || got.Branch.Full != "" {
 		t.Errorf("a branch that is not there: %+v, %v", got, err)
+	}
+}
+
+// On Windows a drive letter and a colon is a path whatever follows (`C:dir` is relative to the drive), and
+// elsewhere it is the scp-like address of a host with a one-letter name.
+func TestClassifyPushURLReadsADriveOnWindows(t *testing.T) {
+	old := pushGOOS
+	t.Cleanup(func() { pushGOOS = old })
+	for goos, want := range map[string]PushURLKind{"windows": PushURLLocal, "linux": PushURLNetwork} {
+		pushGOOS = goos
+		if got := ClassifyPushURL("C:foo"); got != want {
+			t.Errorf("%s: C:foo is %d, want %d", goos, got, want)
+		}
+		if got := ClassifyPushURL(`C:\foo`); got != PushURLLocal {
+			t.Errorf("%s: C:\\foo is %d", goos, got)
+		}
 	}
 }

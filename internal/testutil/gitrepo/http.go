@@ -17,7 +17,7 @@ import (
 // repository that receives run here). It is what the view's push tests need, since the view refuses an
 // address that is a folder of this machine. The server answers on the loopback and ends with the test; a
 // test that pushes to it sets NO_PROXY itself (HTTPRemote does: a proxy of the machine would take the
-// request). The test is skipped, with the reason, where the program is not there.
+// request). The test is skipped, with the reason, where the program is not there, and fails when CI is set.
 func HTTPRemote(t testing.TB, bare *Repo) string {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -25,6 +25,11 @@ func HTTPRemote(t testing.TB, bare *Repo) string {
 	}
 	backend := filepath.Join(bare.Git("--exec-path"), "git-http-backend")
 	if _, err := os.Stat(backend); err != nil {
+		// on a developer's machine a missing program skips the tests that need it, with the reason; in CI it
+		// fails them, so that a runner without it cannot turn the whole suite of Z into green skips
+		if os.Getenv("CI") != "" {
+			t.Fatalf("git http-backend is not installed (%v), and the push tests of the git view need it", err)
+		}
 		t.Skipf("git http-backend is not installed: %v", err)
 	}
 	bare.SetConfig("http.receivepack", "true")

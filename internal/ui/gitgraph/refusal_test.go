@@ -61,6 +61,7 @@ var expectedLevel = map[Code]components.Level{
 	CodePushDiverged:          components.LevelWarning,
 	CodeNothingToPush:         components.LevelWarning,
 	CodePushLFS:               components.LevelError,
+	CodePushLFSUnchecked:      components.LevelError,
 	CodePushRejectedBehind:    components.LevelWarning,
 	CodePushRemoteRefused:     components.LevelError,
 	CodeCommitsNotDeleted:     components.LevelWarning,

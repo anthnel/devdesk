@@ -75,6 +75,7 @@ const (
 	CodePushDiverged       Code = "diverged-push"
 	CodeNothingToPush      Code = "nothing-to-push"
 	CodePushLFS            Code = "push-lfs"
+	CodePushLFSUnchecked   Code = "push-lfs-unchecked"
 	CodePushRejectedBehind Code = "push-rejected-behind"
 	CodePushRemoteRefused  Code = "push-remote-refused"
 	// CodeRepositoryChanged is a write refused because the repository is not what the view
@@ -314,6 +315,8 @@ var registry = []Entry{
 		Format: "Nothing to push: %s has no commit %s lacks", samples: []string{"main", "origin/main"}},
 	{Code: CodePushLFS, Level: components.LevelError, Scope: ScopeRepository,
 		Format: "Push is refused in a Git LFS repository: DevDesk does not run the pre-push hook that uploads LFS objects"},
+	{Code: CodePushLFSUnchecked, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "Push is refused: too many files to check whether this repository uses Git LFS"},
 	{Code: CodePushRejectedBehind, Level: components.LevelWarning, Scope: ScopeRepository,
 		Format: "%s has commits %s lacks: nothing was pushed — press F first", samples: []string{"origin/main", "main"}},
 	{Code: CodePushRemoteRefused, Level: components.LevelError, Scope: ScopeRepository,
@@ -388,6 +391,9 @@ var (
 	// hook that uploads them is not run by DevDesk, and a push without it leaves pointers the server
 	// cannot resolve. GG-24b owns what replaces the refusal.
 	ReasonPushLFS = fixed(CodePushLFS)
+	// ReasonPushLFSUnchecked is the same refusal for a repository too large to be examined for Git LFS
+	// (more than gitread.MaxLFSPaths tracked paths): it does not say the repository uses LFS.
+	ReasonPushLFSUnchecked = fixed(CodePushLFSUnchecked)
 	// ReasonRepositoryChanged is a write that did nothing because what the view showed is no
 	// longer what the repository holds (GG-10).
 	ReasonRepositoryChanged = fixed(CodeRepositoryChanged)
@@ -675,9 +681,11 @@ const (
 	WhyRemoteIsFolder = "its remote is a folder on this machine"
 	// WhyRemoteKind is an address that is no http, https, ssh or git one: a helper (`ext::`), another scheme.
 	WhyRemoteKind = "its remote is not an http, https, ssh or git address"
+	// WhyRemoteSeveralAddresses is a remote with more than one push address: git pushes to every one of them.
+	WhyRemoteSeveralAddresses = "its remote has several addresses"
 )
 
-var pushWhys = append(slices.Clone(remoteWhys), WhyBranchNameNotValid, WhyRemoteIsMirror, WhyRemoteIsFolder, WhyRemoteKind)
+var pushWhys = append(slices.Clone(remoteWhys), WhyBranchNameNotValid, WhyRemoteIsMirror, WhyRemoteIsFolder, WhyRemoteKind, WhyRemoteSeveralAddresses)
 
 // PushNoUpstream is Z on a branch that tracks nothing: "No upstream for main: creating one is not
 // supported yet".

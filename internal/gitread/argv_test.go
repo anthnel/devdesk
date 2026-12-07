@@ -29,7 +29,7 @@ func TestEveryReadUsesAStableFormat(t *testing.T) {
 		}
 		for _, o := range s.Opts {
 			for _, bad := range []string{"--all", "--color", "--ignore-submodules", "--ext-diff", "--textconv", "--paginate", "--show-signature", "--decorate", "--output", "--recurse-submodules"} {
-				if strings.HasPrefix(o, bad) {
+				if strings.HasPrefix(o, bad) && (bad != "--all" || s.Sub != "remote get-url") {
 					t.Errorf("%s has the option %s", s.Sub, o)
 				}
 			}
@@ -79,8 +79,8 @@ func TestEveryReadUsesAStableFormat(t *testing.T) {
 				t.Errorf("for-each-ref: %v %v", s.Opts, s.Revs)
 			}
 		case "remote get-url":
-			// the address a push of the remote would use, rewrites applied: one remote, `--push`
-			if !slices.Equal(s.Opts, []string{"--push"}) || len(s.Revs) != 1 {
+			// the address a push of the remote would use, rewrites applied: one remote, `--push --all`
+			if !slices.Equal(s.Opts, []string{"--push", "--all"}) || len(s.Revs) != 1 {
 				t.Errorf("remote get-url: %v %v", s.Opts, s.Revs)
 			}
 		case "stash list", "worktree list":
