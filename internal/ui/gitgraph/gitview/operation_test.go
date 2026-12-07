@@ -261,8 +261,8 @@ func TestARefusedResultSaysTheRegistrysReason(t *testing.T) {
 	}
 	// the text of a registry reason that takes a subject is made drawable and masked
 	m, gen = began(t, m, keymap.ActSwitchBranch)
-	m, _ = feed(t, m, OpRefused(gen, m.Repo(), keymap.ActSwitchBranch, gitgraph.BranchElsewhere("a\x1b[2Jb")))
-	if got := footerNow(m); !strings.Contains(got, "is checked out in another worktree") || strings.Contains(got, "\x1b") {
+	m, _ = feed(t, m, OpRefused(gen, m.Repo(), keymap.ActSwitchBranch, gitgraph.BranchElsewhere("a\x1b[2Jb", "/srv/a\x1b[2Jb")))
+	if got := footerNow(m); !strings.Contains(got, "is checked out at") || strings.Contains(got, "\x1b") {
 		t.Errorf("footer = %q", got)
 	}
 }

@@ -78,7 +78,10 @@ func TestAWriteOfAPartialCloneDownloadsNothingOnAnyGit(t *testing.T) {
 		r := gitrepo.Partial(t)
 		r.Remotes["origin"].CommitFile("README.md", "# edited at the source\n", "edit the readme")
 		r.Git("fetch", "-q", "origin")
-		return r, r.Git("rev-parse", "refs/remotes/origin/main")
+		commit := r.Git("rev-parse", "refs/remotes/origin/main")
+		// a switch names a branch, never a commit: a local branch at the commit whose blob is missing
+		r.Git("branch", "ahead-of-origin", commit)
+		return r, commit
 	}
 	forms := map[string]struct {
 		spec func(commit string) Spec
@@ -86,9 +89,9 @@ func TestAWriteOfAPartialCloneDownloadsNothingOnAnyGit(t *testing.T) {
 	}{
 		"switch": {
 			func(c string) Spec {
-				return Spec{Profile: WriteLocal, Sub: "switch", Opts: []string{"--detach"}, Revs: []string{c}}
+				return Spec{Profile: WriteLocal, Sub: "switch", Opts: []string{"--no-guess", "--no-overwrite-ignore"}, Revs: []string{"ahead-of-origin"}}
 			},
-			func(c string) []string { return []string{"switch", "--detach", c} },
+			func(c string) []string { return []string{"switch", "--no-guess", "ahead-of-origin"} },
 		},
 		"restore": {
 			func(c string) Spec {

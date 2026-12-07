@@ -1,0 +1,586 @@
+package gitview
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/anthnel/devdesk/internal/gitexec"
+	"github.com/anthnel/devdesk/internal/gitlock"
+	"github.com/anthnel/devdesk/internal/gitread"
+	"github.com/anthnel/devdesk/internal/ui/components"
+	"github.com/anthnel/devdesk/internal/ui/gitgraph"
+	"github.com/anthnel/devdesk/internal/ui/keymap"
+	"github.com/anthnel/devdesk/internal/ui/shortcut"
+	"github.com/anthnel/devdesk/internal/ui/theme"
+)
+
+// `enter` on a local branch of the Branches level (GG-26a): switch to it, and never lose work doing it.
+//
+// The command is `git switch --no-recurse-submodules --no-guess --no-overwrite-ignore --end-of-options
+// <short name>`. `switch` reads no pathspec, so a branch named like a modified file (`README`, `src`)
+// never restores the file; the name is literal; a name that is only a remote branch creates nothing
+// (`--no-guess`); and an ignored file the other branch tracks is never replaced (`--no-overwrite-ignore`).
+// No option that forces, discards, merges, stashes or detaches exists in the executor's list for it, and
+// none is spelled here (TestTheSwitchNeverForces).
+//
+// What decides whether it may start is read, never guessed:
+//
+//   - the key is greyed, with its reason, on the current branch, a branch checked out in another work
+//     tree, a name the executor cannot take literally, an unfinished merge, rebase, cherry-pick, revert or am,
+//     unmerged entries, a partial clone and a platform that has no writes: ONE availability for the header,
+//     the key and the check startWrite makes (Rule 130);
+//   - on a clean tree and an attached HEAD the switch starts at once, with no read and no confirmation;
+//   - on a tree with changes ONE Cmd reads the paths the two branches differ on (the read of the paths, tree
+//     to tree), and the answer either refuses (a changed file is one of them: git would overwrite it, so
+//     DevDesk does not ask) or opens a confirmation that names the changes that go along;
+//   - a detached HEAD asks too, since the commits that are on no branch are left behind.
+//
+// The pick re-reads the availability and compares the branch, its tip and what the view displayed (HEAD and
+// the status) with what was frozen when the question opened; the check right before the command
+// (recheck.go) and the Run (tip, unfinished operation) read them once more. Git stays the last net: it has no
+// force option here, and what it refuses is read from its words and said as the registry says it.
+
+// switchTimeout is how long the switch of a large work tree or an LFS smudge may take. It is never cut
+// short by a stop once git started: a checkout killed half way leaves files of the other branch behind.
+const switchTimeout = 5 * time.Minute
+
+// switchRun starts the switch. It is the executor in production; a test replaces it to make git fail in a way
+// a repository cannot.
+var switchRun = gitexec.Run
+
+// switchTarget is what a switch is for, frozen when the key is pressed: a list, a cursor or a refresh that
+// changes meanwhile cannot change what is switched to.
+type switchTarget struct {
+	gen    int
+	branch string
+	// tip is the commit the branch was on, head what the view displayed of HEAD and the status.
+	tip  string
+	head Basis
+	// carried are the changed files that go with the user, in the order the status gave them, and total how many.
+	carried []string
+	total   int
+}
+
+// sameAs says the target is the one the view displays now, apart from the number and the list of files: the
+// same branch at the same commit, with HEAD and the status as they were.
+func (t switchTarget) sameAs(o switchTarget) bool {
+	return t.branch == o.branch && t.tip == o.tip && t.head == o.head
+}
+
+// switchConfirm is the open confirmation.
+type switchConfirm struct {
+	target switchTarget
+	modal  *components.ChoiceModal
+}
+
+// switchGeneration numbers the confirmations of the whole process, and switchReadSeq the reads of what the
+// branches differ on: both are moved only in Update, and are the package's and not the model's, for the
+// reason opGen is (the router builds the view again on a context switch).
+var (
+	switchGeneration atomic.Int64
+	switchReadSeq    atomic.Int64
+)
+
+// switchPickedMsg and switchCancelledMsg are the answers of the confirmation, with the number of its opening.
+type switchPickedMsg struct {
+	gen   int
+	label string
+}
+
+type switchCancelledMsg struct{ gen int }
+
+func (switchPickedMsg) gitviewAnswer()    {}
+func (switchCancelledMsg) gitviewAnswer() {}
+
+const switchLabel = "Switch"
+
+// switchPreRead is the read a press of enter on a tree with changes waits for.
+type switchPreRead struct {
+	seq    int
+	gen    int
+	target switchTarget
+	cancel context.CancelFunc
+}
+
+// switchReadMsg is the answer of that read.
+type switchReadMsg struct {
+	seq  int
+	gen  int
+	repo string
+	set  gitread.ChangedSet
+	err  error
+}
+
+func (switchReadMsg) gitviewAnswer() {}
+
+// localBranch finds a local branch of the list the view displays.
+func (m Model) localBranch(name string) (gitread.Ref, bool) {
+	for _, r := range m.refs.Branches {
+		if r.Name == name {
+			return r, true
+		}
+	}
+	return gitread.Ref{}, false
+}
+
+// switchRefusal is the reason a switch to the branch cannot start, from what the view displays and
+// without a process: the one computation the header, the key and the check of startWrite read.
+func (m Model) switchRefusal(ref gitread.Ref) (gitgraph.Refusal, bool) {
+	switch {
+	case ref.Current:
+		return gitgraph.AlreadyOn(ref.Name), true
+	case ref.Worktree != "":
+		return gitgraph.BranchElsewhere(ref.Name, ref.Worktree), true
+	case !gitexec.SwitchableBranch(ref.Name):
+		return gitgraph.ReasonBranchNameUnsafe, true
+	}
+	if m.haveState && m.facts.State.Operation != gitlock.OpNone {
+		return gitgraph.OperationInProgress(m.facts.State.Operation), true
+	}
+	if paths, total := m.conflictedPaths(); total > 0 {
+		return gitgraph.ConflictsUnresolved(paths, total), true
+	}
+	if m.haveState && m.facts.State.Partial {
+		return gitgraph.ReasonSwitchPartialClone, true
+	}
+	if a, ok := m.writesRefusal(); ok {
+		return gitgraph.Refusal{Level: components.LevelWarning, Text: a.Reason}, true
+	}
+	return gitgraph.Refusal{}, false
+}
+
+// switchAvailability is enter on a branch of the Branches level.
+func (m Model) switchAvailability(s selection) shortcut.Availability {
+	switch {
+	case s.target == keymap.GitRemoteBranch:
+		return reasonNotYet.Availability()
+	case m.bare():
+		return gitgraph.ReasonBareRepository.Availability()
+	}
+	if r, refused := m.switchRefusal(s.ref); refused {
+		return r.Availability()
+	}
+	return shortcut.Availability{}
+}
+
+// switchPrecheck is what startWrite asks before it numbers the operation: the availability the key read,
+// asked again by the name the confirmation froze.
+func (m Model) switchPrecheck(name string) (gitgraph.Refusal, bool) {
+	ref, ok := m.localBranch(name)
+	if !ok {
+		return gitgraph.ReasonBranchNotFound, true
+	}
+	if m.bare() {
+		return gitgraph.ReasonBareRepository, true
+	}
+	return m.switchRefusal(ref)
+}
+
+// conflictedPaths are the files of the status that are in conflict, in the order the table shows them.
+func (m Model) conflictedPaths() (paths []string, total int) {
+	for _, row := range m.changes.Items() {
+		if row.File.Kind == gitread.FileUnmerged {
+			paths = append(paths, row.File.Path)
+		}
+	}
+	return paths, len(paths)
+}
+
+// statusUnchecked says the status the view holds is not the whole of it: a cut, files past the cap or records
+// of a kind unknown, so which files are changed is not known and no overlap can be told.
+func (m Model) statusUnchecked() bool {
+	return m.statusInfo.Hidden > 0 || m.statusInfo.Truncated || m.statusInfo.Digest.Skipped > 0
+}
+
+// opensSwitch says enter on the Branches level is the switch: a local branch.
+func (m Model) opensSwitch() bool {
+	return m.level == keymap.GitBranches && m.selection().target == keymap.GitLocalBranch
+}
+
+// switchTargetNow is what a switch would be, from what the view displays, and whether the view displays all of
+// it: a switch is asked for on a picture the view has.
+func (m Model) switchTargetNow(ref gitread.Ref) (switchTarget, bool) {
+	basis, ok := m.basis()
+	if !ok || ref.Commit == "" {
+		return switchTarget{}, false
+	}
+	return switchTarget{branch: ref.Name, tip: ref.Commit, head: basis}, true
+}
+
+// handleSwitch is enter on a local branch. It reads nothing itself (Rule 110).
+func (m Model) handleSwitch() (tea.Model, tea.Cmd) {
+	if m.switchPre != nil {
+		// the read this key started is still running: one at a time, and the footer says what it does
+		return m, nil
+	}
+	s := m.selection()
+	ref := s.ref
+	t, ok := m.switchTargetNow(ref)
+	if !ok || m.reading() || m.repoFail != nil {
+		return m, reasonStateUnread.Post(&m.footer)
+	}
+	if r, held := m.heldElsewhere(); held {
+		return m, r.Post(&m.footer)
+	}
+	switch {
+	case m.dirty():
+		if m.statusUnchecked() {
+			return m, gitgraph.SwitchUnchecked(ref.Name).Post(&m.footer)
+		}
+		return m.startSwitchRead(t)
+	case t.head.Detached:
+		return m.openSwitch(t)
+	}
+	return m.startWrite(m.switchWrite(t))
+}
+
+// startSwitchRead starts the one read the switch of a tree with changes waits for.
+func (m Model) startSwitchRead(t switchTarget) (tea.Model, tea.Cmd) {
+	base := m.ctx
+	if base == nil {
+		base = context.Background()
+	}
+	ctx, cancel := context.WithCancel(base)
+	seq := int(switchReadSeq.Add(1))
+	m.switchPre = &switchPreRead{seq: seq, gen: m.gen, target: t, cancel: cancel}
+	read, repo, gen, from, to := m.reads.changedPaths, m.repo, m.gen, t.head.Head, t.tip
+	return m, func() tea.Msg {
+		set, err := read(ctx, repo, from, to)
+		return switchReadMsg{seq: seq, gen: gen, repo: repo, set: set, err: err}
+	}
+}
+
+// dropSwitchRead ends the read of a switch that runs, if any: its answer, when it comes, is not waited for.
+func (m *Model) dropSwitchRead() {
+	if m.switchPre != nil {
+		m.switchPre.cancel()
+		m.switchPre = nil
+	}
+}
+
+// noteCheckingSwitch is what the footer says while the read of a switch runs.
+func noteCheckingSwitch(branch string) string {
+	return "Checking what differs from " + gitgraph.Subject(branch) + "..."
+}
+
+// handleSwitchRead takes the answer of the read: a refusal when a changed file is one the branches differ on, or
+// when the lists could not be compared in full, else the confirmation.
+func (m Model) handleSwitchRead(msg switchReadMsg) (tea.Model, tea.Cmd) {
+	r := m.switchPre
+	if r == nil || r.seq != msg.seq || r.gen != msg.gen || msg.gen != m.gen || msg.repo != m.repo {
+		return m, nil
+	}
+	m.dropSwitchRead()
+	t := r.target
+	switch {
+	case errors.Is(msg.err, context.Canceled):
+		return m, nil
+	case msg.err != nil:
+		log.Printf("ERROR [ui/gitgraph] switch: what differs from the branch could not be read: %s", gitgraph.Drawable(logText(msg.err)))
+		return m, gitgraph.ReasonCheckFailed.Post(&m.footer)
+	}
+	ref, ok := m.localBranch(t.branch)
+	if !ok {
+		return m, tea.Batch(gitgraph.ReasonBranchNotFound.Post(&m.footer), m.startReread(RereadRefs))
+	}
+	if refusal, refused := m.switchRefusal(ref); refused {
+		return m, refusal.Post(&m.footer)
+	}
+	now, ok := m.switchTargetNow(ref)
+	if !ok || !t.sameAs(now) {
+		return m, tea.Batch(gitgraph.ReasonRepositoryChanged.Post(&m.footer), m.startReread(RereadEverything))
+	}
+	var changed []gitread.StatusFile
+	for _, row := range m.changes.Items() {
+		changed = append(changed, row.File)
+	}
+	if hit := gitgraph.SwitchOverlap(changed, msg.set.Paths); len(hit) > 0 {
+		return m, gitgraph.SwitchOverwrite(ref.Name, hit, len(hit)).Post(&m.footer)
+	}
+	if msg.set.Truncated {
+		return m, gitgraph.SwitchUnchecked(ref.Name).Post(&m.footer)
+	}
+	if held, busy := m.heldElsewhere(); busy {
+		return m, held.Post(&m.footer)
+	}
+	return m.openSwitch(t)
+}
+
+// openSwitch opens the confirmation for a target the view displays: the changes that go along are the status as
+// the view holds it, which the target's basis is the digest of.
+func (m Model) openSwitch(t switchTarget) (tea.Model, tea.Cmd) {
+	t.gen = int(switchGeneration.Add(1))
+	if m.dirty() {
+		t.carried, t.total = m.changedPaths()
+	}
+	m.switchConfirm = &switchConfirm{target: t, modal: newSwitchModal(t)}
+	return m, nil
+}
+
+// The cells the confirmation gives a name: the modal is not wrapped by its component, so each line is kept short
+// enough to fit 80 columns with its border and padding (74 cells of text).
+const (
+	switchBranchCells = 40
+	switchModalCells  = 68
+)
+
+// newSwitchModal is the confirmation: what goes along and what is left behind, then Switch and Cancel, Cancel
+// having the focus. The lines are in the order of what matters most; each is wrapped at the width of the modal.
+func newSwitchModal(t switchTarget) *components.ChoiceModal {
+	title := "Switch to " + cut(components.Printable(t.branch), switchBranchCells) + "?"
+	var lines []string
+	if t.total > 0 {
+		lines = append(lines,
+			"Your local changes go with you: "+gitgraph.FileList(t.carried, t.total),
+			"None of them differs between the two branches.")
+	}
+	if t.head.Detached {
+		lines = append(lines, "HEAD is detached at "+shortHash(t.head.Head)+": commits that are on no branch can only be found again in the reflog.")
+	}
+	for i, l := range lines {
+		lines[i] = ansi.Wrap(l, switchModalCells, "")
+	}
+	return components.NewChoiceModal(title, strings.Join(lines, "\n"), switchLabel)
+}
+
+// closeSwitch drops the confirmation, whichever way it ended.
+func (m *Model) closeSwitch() { m.switchConfirm = nil }
+
+// updateSwitchModal hands a key to the confirmation and tags its answer with the number of its opening.
+func (m Model) updateSwitchModal(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	var cmd tea.Cmd
+	m.switchConfirm.modal, cmd = m.switchConfirm.modal.Update(msg)
+	gen := m.switchConfirm.target.gen
+	if cmd == nil {
+		return m, nil
+	}
+	return m, func() tea.Msg {
+		switch answer := cmd().(type) {
+		case components.ChoiceModalPickedMsg:
+			return switchPickedMsg{gen: gen, label: answer.Label}
+		case components.ChoiceModalCancelledMsg:
+			return switchCancelledMsg{gen: gen}
+		default:
+			return answer
+		}
+	}
+}
+
+// handleSwitchCancelled closes the confirmation of that opening and does nothing else.
+func (m Model) handleSwitchCancelled(msg switchCancelledMsg) (tea.Model, tea.Cmd) {
+	if m.switchConfirm == nil || m.switchConfirm.target.gen != msg.gen {
+		return m, nil
+	}
+	m.closeSwitch()
+	return m, nil
+}
+
+// handleSwitchPicked is the Switch button. The answer is the one of the open confirmation or it does nothing; the
+// availability is read again, the frozen target is compared with what the view displays now, and only then does the
+// write start (which checks the repository itself before it runs git).
+func (m Model) handleSwitchPicked(msg switchPickedMsg) (tea.Model, tea.Cmd) {
+	if m.switchConfirm == nil || m.switchConfirm.target.gen != msg.gen {
+		return m, nil
+	}
+	t := m.switchConfirm.target
+	m.closeSwitch()
+	if msg.label != switchLabel {
+		return m, nil
+	}
+	ref, ok := m.localBranch(t.branch)
+	if !ok {
+		return m, tea.Batch(gitgraph.ReasonBranchNotFound.Post(&m.footer), m.startReread(RereadRefs))
+	}
+	if refusal, refused := m.switchRefusal(ref); refused {
+		return m, refusal.Post(&m.footer)
+	}
+	now, ok := m.switchTargetNow(ref)
+	if !ok || !t.sameAs(now) {
+		return m, tea.Batch(gitgraph.ReasonRepositoryChanged.Post(&m.footer), m.startReread(RereadEverything))
+	}
+	return m.startWrite(m.switchWrite(t))
+}
+
+// switchWrite is the Write of the switch, from copies of what was frozen (Rule 110). Everything is read again
+// when it ends: the branch, the graph, the status and the stashes all change with HEAD.
+func (m Model) switchWrite(t switchTarget) Write {
+	reads, branch := m.reads, t.branch
+	return Write{
+		Op:       keymap.ActSwitchBranch,
+		Refs:     []string{"refs/heads/" + branch},
+		Touched:  RereadEverything,
+		Done:     "Switched to " + gitgraph.Subject(branch),
+		Running:  "Switching to " + gitgraph.Subject(branch) + "...",
+		Precheck: func(m Model) (gitgraph.Refusal, bool) { return m.switchPrecheck(branch) },
+		Run: func(ctx context.Context, repo string) (gitexec.Result, error) {
+			return runSwitch(ctx, repo, reads, t)
+		},
+	}
+}
+
+// switchOpts are the two options that make the command the one the view means; the executor holds the rest.
+var switchOpts = []string{"--no-guess", "--no-overwrite-ignore"}
+
+// runSwitch reads the branch and the work tree once more and, when they are what the confirmation named,
+// switches. Once git has started it is not stopped: a checkout killed half way leaves the files of the other
+// branch in the work tree, so a stop asked meanwhile is said only when git ended (`Done before the
+// cancellation arrived`).
+func runSwitch(ctx context.Context, repo string, reads reader, t switchTarget) (gitexec.Result, error) {
+	if err := ctx.Err(); err != nil {
+		return gitexec.Result{}, &localStepError{err: err}
+	}
+	tip, found, err := reads.branchTip(ctx, repo, t.branch)
+	switch {
+	case err != nil:
+		return gitexec.Result{}, &localStepError{err: err}
+	case !found:
+		return gitexec.Result{}, &refusalError{refusal: gitgraph.ReasonBranchNotFound, reread: RereadRefs}
+	case tip != t.tip:
+		return gitexec.Result{}, &refusalError{refusal: gitgraph.ReasonRepositoryChanged, reread: RereadEverything}
+	}
+	op, err := reads.operation(ctx, repo)
+	switch {
+	case err != nil && ctx.Err() != nil:
+		return gitexec.Result{}, &localStepError{err: ctx.Err()}
+	case err != nil:
+		return gitexec.Result{}, &refusalError{refusal: gitgraph.ReasonCheckFailed, cause: err}
+	case op != gitlock.OpNone:
+		return gitexec.Result{}, &refusalError{refusal: gitgraph.OperationInProgress(op), reread: RereadEverything}
+	}
+	if err := ctx.Err(); err != nil {
+		return gitexec.Result{}, &localStepError{err: err}
+	}
+	res, err := switchRun(context.WithoutCancel(ctx), gitexec.Spec{
+		Repo: repo, Profile: gitexec.WriteLocal, Sub: "switch", Opts: switchOpts, Revs: []string{t.branch}, Timeout: switchTimeout,
+	})
+	if err == nil {
+		return res, nil
+	}
+	return res, classifySwitch(ctx, repo, reads, t, res, err)
+}
+
+// maxSwitchText bounds the text of a failure that is read: the lines git says its reason on are the first ones.
+const maxSwitchText = 4 << 10
+
+// classifySwitch turns what git said when it refused or failed into what the view says, each from lines it
+// reads whole and from their start (the texts are English: the executor runs git with LC_ALL=C), and each
+// confirming the value the switch ASKED for. A lock is left to the machinery (lockFailure). What is not one of
+// them is the failure of a switch git began: it says where HEAD is now, and git's words are in the log.
+func classifySwitch(ctx context.Context, repo string, reads reader, t switchTarget, res gitexec.Result, err error) error {
+	text := res.Stderr
+	var exit *gitexec.ExitError
+	if errors.As(err, &exit) {
+		text += "\n" + exit.Detail
+	}
+	if len(text) > maxSwitchText {
+		text = text[:maxSwitchText]
+	}
+	if _, held := gitlock.InText(ctx, repo, strings.TrimSpace(text)); held {
+		return err
+	}
+	if exit != nil && exit.Signal == "" {
+		if paths, ok := overwrittenPaths(text); ok {
+			return &refusalError{refusal: gitgraph.SwitchOverwrite(t.branch, paths, max(len(paths), 1)), reread: RereadStatus, cause: err}
+		}
+		if op, ok := operationOf(text); ok {
+			return &refusalError{refusal: gitgraph.OperationInProgress(op), reread: RereadEverything, cause: err}
+		}
+		for _, line := range textLines(text) {
+			switch {
+			case line == "fatal: invalid reference: "+t.branch:
+				return &refusalError{refusal: gitgraph.ReasonBranchNotFound, reread: RereadRefs, cause: err}
+			case isElsewhere(line, t.branch):
+				return &refusalError{refusal: gitgraph.BranchElsewhere(t.branch, gitgraph.ElsewhereUnknown), reread: RereadRefs, cause: err}
+			}
+		}
+	}
+	head, herr := reads.head(context.WithoutCancel(ctx), repo)
+	where := gitgraph.HeadUnknown
+	switch {
+	case herr != nil:
+		log.Printf("ERROR [ui/gitgraph] switch: HEAD could not be read after a failure: %s", gitgraph.Drawable(logText(herr)))
+	case head.Detached:
+		where = gitgraph.HeadDetachedCommit
+	case head.Branch != "":
+		where = head.Branch
+	}
+	return &refusalError{refusal: gitgraph.SwitchIncomplete(where), reread: RereadEverything, failed: true, cause: fmt.Errorf("switch: %w", err)}
+}
+
+func textLines(text string) []string {
+	lines := strings.Split(text, "\n")
+	for i, l := range lines {
+		lines[i] = strings.TrimRight(l, "\r")
+	}
+	return lines
+}
+
+// The two lines git says a switch would overwrite files with, each followed by the files, one a line, behind a
+// tab. The second is also what it says for an ignored file the other branch tracks.
+const (
+	overwriteModified  = "error: Your local changes to the following files would be overwritten by checkout:"
+	overwriteUntracked = "error: The following untracked working tree files would be overwritten by checkout:"
+)
+
+// overwrittenPaths reads the files git listed after one of the two lines, and whether the line was there.
+func overwrittenPaths(text string) ([]string, bool) {
+	var paths []string
+	found, listing := false, false
+	for _, line := range textLines(text) {
+		switch {
+		case line == overwriteModified || line == overwriteUntracked:
+			found, listing = true, true
+		case listing && strings.HasPrefix(line, "\t") && len(line) > 1:
+			if len(paths) < gitread.MaxFiles {
+				paths = append(paths, line[1:])
+			}
+		default:
+			listing = false
+		}
+	}
+	return paths, found
+}
+
+// operationOf reads git's refusal of a switch in the middle of an operation.
+func operationOf(text string) (gitlock.Operation, bool) {
+	for _, line := range textLines(text) {
+		switch line {
+		case "fatal: cannot switch branch while merging":
+			return gitlock.OpMerge, true
+		case "fatal: cannot switch branch while rebasing":
+			return gitlock.OpRebase, true
+		case "fatal: cannot switch branch while cherry-picking":
+			return gitlock.OpCherryPick, true
+		case "fatal: cannot switch branch while reverting":
+			return gitlock.OpRevert, true
+		case "fatal: cannot switch branch in the middle of an am session":
+			return gitlock.OpAm, true
+		}
+	}
+	return gitlock.OpNone, false
+}
+
+// isElsewhere reads git's refusal of a branch another work tree has checked out ("is already checked out at"
+// before git 2.42, "is already used by worktree at" from it), for the branch the switch asked for.
+func isElsewhere(line, branch string) bool {
+	rest, ok := strings.CutPrefix(line, "fatal: '"+branch+"' is already ")
+	if !ok {
+		return false
+	}
+	return strings.HasPrefix(rest, "checked out at '") || strings.HasPrefix(rest, "used by worktree at '")
+}
+
+// Render of the confirmation: centered over the body, like every modal of the application.
+func (m Model) renderSwitch() string {
+	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, m.switchConfirm.modal.View(),
+		lipgloss.WithWhitespaceStyle(lipgloss.NewStyle().Background(theme.ColorBackground)))
+}

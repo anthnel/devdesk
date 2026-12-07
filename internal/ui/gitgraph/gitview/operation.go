@@ -437,6 +437,11 @@ func (m *Model) postResult(msg GitOpResultMsg, stopping bool) tea.Cmd {
 		log.Printf("ERROR [ui/gitgraph] %s refused for a reason the registry does not hold", msg.Op)
 		return m.footer.Warn("Not done — check logs")
 	}
+	// a switch git began and did not finish says where HEAD is, even when a stop was asked: the switch is not
+	// interrupted once it has started, so the failure is not the cancellation
+	if r, ok := msg.Refusal.Checked(); ok && r.Code == gitgraph.CodeSwitchIncomplete {
+		return r.Post(&m.footer)
+	}
 	if stopping {
 		return m.footer.Info(DetailCancelled)
 	}
@@ -499,6 +504,7 @@ func (m *Model) startReread(reads Reads) tea.Cmd {
 	}
 	m.cancelReads()
 	m.dropLFSRead()
+	m.dropSwitchRead()
 	m.gen = nextGen()
 	m.ctx, m.cancel = context.WithCancel(context.Background())
 	m.pending = 0

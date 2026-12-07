@@ -98,6 +98,11 @@ type Model struct {
 	// lfsRead is the read of how the repository uses LFS a press of Z waits for, nil when none runs (lfs.go).
 	lfsRead *pushLFSRead
 
+	// switchConfirm is the confirmation of a switch while it is open, nil otherwise, and switchPre the read of what
+	// the two branches differ on a press of enter waits for, nil when none runs (switch.go).
+	switchConfirm *switchConfirm
+	switchPre     *switchPreRead
+
 	// files is the list of the files of a commit when it is open on the Graph level, nil otherwise.
 	files *commitFiles
 
@@ -220,7 +225,9 @@ func (m *Model) filterBar() *components.FilterBar {
 
 // InEditMode tells the router the filter has the keyboard: a letter is text, and ? and q are not
 // keys of the router.
-func (m Model) InEditMode() bool { return m.push != nil || m.filterBar().InEditMode() }
+func (m Model) InEditMode() bool {
+	return m.push != nil || m.switchConfirm != nil || m.filterBar().InEditMode()
+}
 
 // gitVersion is the version the detection read, and whether it could be.
 func (m Model) gitVersion() (gitversion.Version, bool) {

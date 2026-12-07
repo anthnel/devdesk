@@ -1,0 +1,173 @@
+package gitgraph
+
+import (
+	"os"
+	"strings"
+
+	"github.com/anthnel/devdesk/internal/gitlock"
+	"github.com/anthnel/devdesk/internal/gitread"
+	"github.com/anthnel/devdesk/internal/logredact"
+	"github.com/anthnel/devdesk/internal/ui/components"
+)
+
+// What the registry says about switching to a local branch (GG-26a), and the one decision of the view
+// that is pure: which changed files of the work tree a switch could overwrite.
+
+// maxBranchPathCells bounds the place of a work tree in a sentence: its end is what tells two apart.
+const maxBranchPathCells = 40
+
+// homeDir is the home folder a path is written relative to; a seam, so a test fixes it.
+var homeDir = func() string {
+	h, _ := os.UserHomeDir()
+	return h
+}
+
+// pathSubject makes the path of a work tree a repository gave drawable and short: escape sequences and
+// control characters replaced, the credentials of anything that reads as a URL masked (the order of
+// subject: masking after the text is printable, before it is cut), the home folder written `~`, and what
+// does not fit cut from its front.
+func pathSubject(path string) string {
+	p := logredact.URLs(components.Printable(path))
+	if h := components.Printable(homeDir()); h != "" && h != "/" {
+		switch {
+		case p == h:
+			p = "~"
+		case strings.HasPrefix(p, h+"/"):
+			p = "~" + p[len(h):]
+		}
+	}
+	return endCells(p, maxBranchPathCells)
+}
+
+// BranchElsewhere is the refusal of an action on a branch that another worktree has checked out, naming
+// where: "feature/x is checked out at ~/work/feature-x". The path is the one `for-each-ref` gave
+// (`%(worktreepath)`), raw, and is made a path subject here.
+func BranchElsewhere(branch, path string) Refusal {
+	return build(CodeBranchElsewhere, subject(branch), pathSubject(path))
+}
+
+// AlreadyOn is the refusal of a switch to the branch that is checked out.
+func AlreadyOn(branch string) Refusal { return build(CodeAlreadyOn, subject(branch)) }
+
+// ReasonBranchNotFound is a switch to a branch that is no longer there: the list shown is out of date.
+var ReasonBranchNotFound = fixed(CodeBranchNotFound)
+
+// ReasonBranchNameUnsafe is a switch to a name the executor cannot take literally (`HEAD`, `-`, a name
+// git would rewrite): it is done in a terminal.
+var ReasonBranchNameUnsafe = fixed(CodeBranchNameUnsafe)
+
+// ReasonSwitchPartialClone is a switch in a partial clone: the files of the other branch may be on the
+// remote, and a view that never downloads would leave the work tree half written.
+var ReasonSwitchPartialClone = fixed(CodeSwitchPartialClone)
+
+// operationPhrases are the closed words a sentence about an unfinished operation may hold, one per
+// operation gitlock detects.
+var operationPhrases = []string{"A merge", "A rebase", "A cherry-pick", "A revert", "An am session"}
+
+var operationPhrase = map[gitlock.Operation]string{
+	gitlock.OpMerge: "A merge", gitlock.OpRebase: "A rebase", gitlock.OpCherryPick: "A cherry-pick",
+	gitlock.OpRevert: "A revert", gitlock.OpAm: "An am session",
+}
+
+// OperationInProgress is the refusal of a switch in the middle of a merge, a rebase, a cherry-pick, a
+// revert or an am session: "A merge is in progress: finish or abort it in a terminal".
+func OperationInProgress(op gitlock.Operation) Refusal {
+	phrase, ok := operationPhrase[op]
+	if !ok {
+		panic("gitgraph: " + string(op) + " is not an operation a switch is refused for")
+	}
+	return build(CodeOperationInProgress, phrase)
+}
+
+// ConflictsUnresolved is the refusal of a switch while the index holds unmerged entries: they are what
+// the user has to resolve first.
+func ConflictsUnresolved(paths []string, total int) Refusal {
+	return build(CodeConflictsUnresolved, subject(fileList(paths, total)))
+}
+
+// SwitchOverwrite is the refusal of a switch that would overwrite a changed file: the branch it was
+// asked for and the changed files the two branches differ on, in the order the status gave them. Each
+// name is made drawable and cut from its front, three at most, and the count of the rest is always said.
+func SwitchOverwrite(branch string, paths []string, total int) Refusal {
+	return build(CodeSwitchOverwrite, subject(branch), subject(fileList(paths, total)))
+}
+
+// SwitchUnchecked is the refusal of a switch whose changed files could not all be compared with the other
+// branch: a status or a list of differences cut at its cap. Nothing is said of any file.
+func SwitchUnchecked(branch string) Refusal { return build(CodeSwitchUnchecked, subject(branch)) }
+
+// SwitchIncomplete is the failure of a switch git began and did not finish, with where HEAD is now: a
+// branch name, or a few words when HEAD is detached or could not be read. It is the one sentence of a
+// failure of git that names no word of git's.
+func SwitchIncomplete(head string) Refusal { return build(CodeSwitchIncomplete, subject(head)) }
+
+// The words SwitchIncomplete says where HEAD is when no branch name can.
+const (
+	HeadDetachedCommit = "a detached commit"
+	HeadUnknown        = "an unknown branch"
+)
+
+// SwitchOverlap says which of the changed files of a work tree the switch to another branch could
+// overwrite: the ones a branch differs on, which are the files a switch writes. changed is the status
+// (every kind of record: modified, staged, renamed, in conflict, untracked), differing the paths that
+// differ between the commit HEAD is on and the tip of the branch (gitread.ReadPathsChangedBetween). A
+// changed path overlaps a differing one when they are the same, when the differing one is under the
+// changed one (an untracked directory the other branch has a file in) or the changed one is under the
+// differing one (a file here where the other branch has a directory, or the other way round). A renamed
+// file counts at both its names. The answer holds each changed path once, in the order of the status, as
+// the status wrote it (a directory with its trailing slash).
+//
+// It is stricter than git: a staged file that is equal on both branches is a hit here, and git would let
+// it through. A refusal is a false alarm and never a loss.
+func SwitchOverlap(changed []gitread.StatusFile, differing []string) []string {
+	if len(differing) == 0 || len(changed) == 0 {
+		return nil
+	}
+	exact := make(map[string]bool, len(differing))
+	dirs := map[string]bool{}
+	for _, d := range differing {
+		d = strings.TrimSuffix(d, "/")
+		exact[d] = true
+		for i := len(d) - 1; i > 0; i-- {
+			if d[i] == '/' {
+				dirs[d[:i]] = true
+			}
+		}
+	}
+	overlaps := func(p string) bool {
+		p = strings.TrimSuffix(p, "/")
+		if p == "" {
+			return false
+		}
+		if exact[p] || dirs[p] {
+			return true
+		}
+		for i := len(p) - 1; i > 0; i-- {
+			if p[i] == '/' && exact[p[:i]] {
+				return true
+			}
+		}
+		return false
+	}
+	var hit []string
+	seen := map[string]bool{}
+	for _, f := range changed {
+		if seen[f.Path] {
+			continue
+		}
+		if overlaps(f.Path) || (f.From != "" && overlaps(f.From)) {
+			seen[f.Path] = true
+			hit = append(hit, f.Path)
+		}
+	}
+	return hit
+}
+
+// FileList writes the changed files a sentence of the view names, as the refusals do (three at most, each
+// cut from its front, the count of the rest always said): the confirmation of a switch says which local
+// changes go with the user in the same words the refusal of one says which would be overwritten.
+func FileList(paths []string, total int) string { return fileList(paths, total) }
+
+// ElsewhereUnknown stands for the place of a work tree when only git's own refusal said the branch is
+// checked out in another one: git's text names a path, and a path from git's text is never shown.
+const ElsewhereUnknown = "another worktree"

@@ -164,9 +164,10 @@ func TestALinkedWorktreeIsOrdinaryAndNamesItsMainRepository(t *testing.T) {
 	}
 	// the branch main is checked out in the main work tree: it is known as such
 	var elsewhere bool
+	var mainTree string
 	for _, row := range m.branches.Items() {
 		if row.Ref.Name == "main" && row.Ref.Worktree != "" {
-			elsewhere = true
+			elsewhere, mainTree = true, row.Ref.Worktree
 		}
 	}
 	if !elsewhere {
@@ -174,7 +175,7 @@ func TestALinkedWorktreeIsOrdinaryAndNamesItsMainRepository(t *testing.T) {
 	}
 	b := onLevel(t, m, keymap.GitBranches)
 	b.branches.SetCursor(indexOfRef(b, "main"))
-	if got := reasonOf(b, "enter"); got != gitgraph.BranchElsewhere("main").Text {
+	if got := reasonOf(b, "enter"); got != gitgraph.BranchElsewhere("main", mainTree).Text {
 		t.Errorf("enter on main: %q, want the registry's branch-elsewhere reason", got)
 	}
 }

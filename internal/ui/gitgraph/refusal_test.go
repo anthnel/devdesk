@@ -44,6 +44,15 @@ var expectedLevel = map[Code]components.Level{
 	CodeNoCommit:              components.LevelWarning,
 	CodeBareRepository:        components.LevelWarning,
 	CodeBranchElsewhere:       components.LevelWarning,
+	CodeAlreadyOn:             components.LevelWarning,
+	CodeBranchNotFound:        components.LevelWarning,
+	CodeBranchNameUnsafe:      components.LevelWarning,
+	CodeOperationInProgress:   components.LevelWarning,
+	CodeConflictsUnresolved:   components.LevelWarning,
+	CodeSwitchPartialClone:    components.LevelWarning,
+	CodeSwitchOverwrite:       components.LevelWarning,
+	CodeSwitchUnchecked:       components.LevelWarning,
+	CodeSwitchIncomplete:      components.LevelError,
 	CodeLocalChanges:          components.LevelWarning,
 	CodeDiverged:              components.LevelWarning,
 	CodeDivergedFetched:       components.LevelWarning,
@@ -229,7 +238,7 @@ func TestAResourceIsNamedAndASecretIsMasked(t *testing.T) {
 		t.Errorf("the userinfo is not marked as masked: %q", r.Text)
 	}
 
-	branch := BranchElsewhere("feature/x")
+	branch := BranchElsewhere("feature/x", "/srv/wt")
 	if !strings.Contains(branch.Text, "feature/x") {
 		t.Errorf("the branch is not named: %q", branch.Text)
 	}
@@ -237,7 +246,7 @@ func TestAResourceIsNamedAndASecretIsMasked(t *testing.T) {
 
 func TestAResourceIsDrawableAndBounded(t *testing.T) {
 	hostile := "evil\x1b[31m\x1b]0;title\x07 \u202e\nname" + strings.Repeat("x", 500)
-	for _, r := range []Refusal{BranchElsewhere(hostile), CannotReach(hostile, gitnet.ReasonRefused), AuditRefused(gitaudit.Finding{Key: hostile, Class: gitaudit.Unknown, Count: 1})} {
+	for _, r := range []Refusal{BranchElsewhere(hostile, hostile), CannotReach(hostile, gitnet.ReasonRefused), AuditRefused(gitaudit.Finding{Key: hostile, Class: gitaudit.Unknown, Count: 1})} {
 		for _, c := range r.Text {
 			if c < 0x20 || c == 0x7f || c == 0x202e {
 				t.Errorf("%s: control or bidi character %U in %q", r.Code, c, r.Text)
@@ -282,7 +291,7 @@ func TestALockIsNamedByItsPlaceAndTheNameIsDrawable(t *testing.T) {
 }
 
 func TestAVerbInASubjectIsNotInterpreted(t *testing.T) {
-	r := BranchElsewhere("100%s%d%v")
+	r := BranchElsewhere("100%s%d%v", "/srv/100%s")
 	if !strings.Contains(r.Text, "100%s%d%v") {
 		t.Errorf("a name holding verbs was reinterpreted: %q", r.Text)
 	}
@@ -510,7 +519,7 @@ func TestACredentialIsMaskedWhateverHidesIt(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			for _, r := range []Refusal{CannotReach(tc.remote, gitnet.ReasonResolve), BranchElsewhere(tc.remote)} {
+			for _, r := range []Refusal{CannotReach(tc.remote, gitnet.ReasonResolve), BranchElsewhere(tc.remote, tc.remote)} {
 				for _, leak := range tc.leaks {
 					if strings.Contains(r.Text, leak) {
 						t.Errorf("%s leaks %q: %q", r.Code, leak, r.Text)
@@ -579,7 +588,7 @@ func TestCheckedKeepsOnlyWhatTheRegistryHolds(t *testing.T) {
 	if _, ok := wrongLevel.Checked(); ok {
 		t.Error("a level that is not the entry's was accepted")
 	}
-	if r, ok := BranchElsewhere("a\x1b[2Jb").Checked(); !ok || strings.ContainsRune(r.Text, '\x1b') {
+	if r, ok := BranchElsewhere("a\x1b[2Jb", "/srv/a\x1b[2Jb").Checked(); !ok || strings.ContainsRune(r.Text, '\x1b') {
 		t.Errorf("a subject was not made drawable: %q, %v", r.Text, ok)
 	}
 	if _, ok := (Refusal{Code: CodeBranchElsewhere, Level: components.LevelWarning}).Checked(); ok {
@@ -588,10 +597,10 @@ func TestCheckedKeepsOnlyWhatTheRegistryHolds(t *testing.T) {
 	// the text is the entry's sentence with its subjects: any other text is no refusal of the registry
 	for name, text := range map[string]string{
 		"another sentence":        "Everything is fine",
-		"a sentence that extends": "Branch 'x' is checked out in another worktree; run rm -rf",
-		"a sentence that begins":  "Careful: Branch 'x' is checked out in another worktree",
+		"a sentence that extends": "Too many files to check before switching to x: commit or stash your changes first; run rm -rf",
+		"a sentence that begins":  "Careful: Too many files to check before switching to x: commit or stash your changes first",
 	} {
-		forged := BranchElsewhere("x")
+		forged := SwitchUnchecked("x")
 		forged.Text = text
 		if got, ok := forged.Checked(); ok {
 			t.Errorf("%s was accepted: %q", name, got.Text)

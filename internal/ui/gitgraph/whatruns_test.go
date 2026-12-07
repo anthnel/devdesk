@@ -215,6 +215,7 @@ var delivered = map[keymap.GitAction]string{
 	keymap.ActPublish: "`TestZRunsNoHookOfTheRepository`, `TestZPushesOnlyTheCurrentBranch`, `TestZRefusesARemoteThatIsAFolderOfThisMachine`, " +
 		"`TestAPushSendsOnlyTheBranchItWasGivenWhateverTheConfigurationSays`, `TestTheConfirmationSaysTheHooksOfThePushDoNotRun`, " +
 		"`TestAPushWithTheHookOfGitLFSAndNoLFSFileFollowsGG24a`",
+	keymap.ActSwitchBranch: "`TestASwitchRunsNoHookOfTheRepository`, `TestNoVectorRunsDuringASwitch`, `TestTheSwitchNeverForces`, `TestASwitchThatWouldOverwriteAChangedFileIsRefusedAndChangesNothing`, `TestAnIgnoredFileTheOtherBranchTracksIsNeverReplaced`, `TestABranchNamedLikeAModifiedFileNeverRestoresIt`",
 }
 
 func runsCell(runs []Run) string {

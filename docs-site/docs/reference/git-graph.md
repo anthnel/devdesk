@@ -5,10 +5,11 @@ branches and its stash. Press `J` on a git repository in the Workspaces view to 
 and `esc` to come back to the same row, with its status read again. It has no `:` command:
 it needs a repository, and the Workspaces list is where you choose one.
 
-For now the view **only reads**, with two exceptions: `F`, which fetches and fast-forwards (see
-[Fetching and fast-forwarding](#fetching-and-fast-forwarding)), and `Z`, which pushes the current branch to its upstream (see
-[Pushing](#pushing)). `enter` on a commit lists the files it changed, `enter` on a file of that list or on a
-changed file shows its diff (see [The files of a commit](#the-files-of-a-commit) and [Diffs](#diffs)). The keys of the other actions (switch, create or delete a
+For now the view **only reads**, with three exceptions: `F`, which fetches and fast-forwards (see
+[Fetching and fast-forwarding](#fetching-and-fast-forwarding)), `Z`, which pushes the current branch to its upstream (see
+[Pushing](#pushing)), and `enter` on a local branch of the Branches level, which switches to it (see
+[Switching a branch](#switching-a-branch)). `enter` on a commit lists the files it changed, `enter` on a file of that list or on a
+changed file shows its diff (see [The files of a commit](#the-files-of-a-commit) and [Diffs](#diffs)). The keys of the other actions (create or delete a
 branch, stage, commit, stash) are in the header, greyed, and the footer
 says why when you press one. They are delivered one by one.
 
@@ -69,8 +70,8 @@ sequences and control characters in a commit subject or a branch name are replac
 ## The branches
 
 The Branches level lists, in one table, the local branches, then the remote branches, then the tags, each sorted by name.
-The `Type` column says which, and `/` filters on it, so `tag` shows the tags alone. The level only shows: it starts nothing and
-changes nothing in the repository.
+The `Type` column says which, and `/` filters on it, so `tag` shows the tags alone. The only thing the level does is `enter` on a local
+branch, which switches to it ([Switching a branch](#switching-a-branch)); the rest only shows.
 
 - `Commit` is the short hash of the commit the reference points at. An annotated tag shows the commit it ends at, like a
   lightweight one; a tag that points at no commit (a tag of a tree) shows `-`.
@@ -431,9 +432,43 @@ text and cut. Your own credential helper and ssh agent are used.
 Not run: Windows and macOS (the key is greyed), a remote that asks for a login over https or ssh, and git 2.32 beyond the minimum version. The lines
 git prints for a rejection were read on git 2.47.3 only; a git that words them otherwise gives the generic failure sentence.
 
+## Switching a branch
+
+`enter` on a **local branch** of the Branches level switches to it, and never loses work doing it. DevDesk runs one
+command, `git switch` with the branch name taken literally: a branch called `README` or `src` is a branch and never restores the
+file of that name, and a name that starts with a dash is a name. It never discards, merges or stashes your changes, and no
+option that forces exists. A branch that only exists on a remote is not switched to by guessing (`enter` is greyed on it for now),
+and an ignored file the other branch tracks is never replaced: git refuses.
+
+- **A clean working tree** switches at once. The footer says `Switching to feat...`, then `Switched to feat`, and the graph, the status and the
+  branches are read again.
+- **With changes** (staged, not staged or not tracked), DevDesk first compares the files you changed with the files the two branches differ
+  on (`Checking what differs from feat...`; `esc` ends it). If one of your files is among them the switch is refused, with nothing changed and git not started:
+  `Local changes would be overwritten by switching to feat: a.go, b/c.go and 3 more`. Commit or stash them in a terminal first. The check is stricter than git: a staged file
+  equal on both branches is refused too. When the changes cannot all be compared (a status or a list of differences too large) the
+  footer says `Too many files to check before switching to feat: commit or stash your changes first`.
+- **Changes that go along** are named in a confirmation: `Your local changes go with you: a.go, scratch.txt`, `None of them differs between the two branches.`
+  `Cancel` has the focus, `←` `→` choose and `enter` answers.
+- **A detached HEAD** asks too, even with a clean tree: `HEAD is detached at 1a2b3c4: commits that are on no branch can only be found again in the reflog.`
+
+`enter` is greyed, and says why when you press it: `Already on main` for the current branch; `feat is checked out at ~/work/feat` for a branch
+another work tree has; `This branch name cannot be switched to from DevDesk — use a terminal` for `HEAD` or `-`;
+`A merge is in progress: finish or abort it in a terminal` (also a rebase, a cherry-pick, a revert or an `am` session);
+`Resolve the conflicts before switching: a.go` while the index holds conflicts; `Partial clone: switching may need files that are never downloaded from here — switch in a terminal`
+(a clone that left objects on its remote could fail in the middle of the checkout, with files half written); and `Git writes are available on Linux and WSL2 only for now`.
+A branch deleted or moved since the list was read says `Branch not found` or `Repository changed since it was displayed — refreshed, try again`.
+
+No hook of the repository runs (`post-checkout` included, which Git LFS uses to make lockable files read-only), nor a filter or a program the repository names;
+your own Git LFS filter does, so a repository that routes files to LFS is checked as for `F`. Once git has started the switch it is **not interrupted**:
+`esc` says `Cancelling...` and then `Done before the cancellation arrived` when it finished. If git fails in the middle (a full disk, a smudge that fails, five minutes without
+an answer) the footer says `Switch did not complete: HEAD is on main — check logs`: HEAD and the index are the ones before, some files of the other branch may be written, and your changes are untouched; look
+at the Changes level and finish in a terminal. What git said is in the log.
+
+Not run: git 2.32 for the switch itself (the executor's rules are), a Git LFS repository with a private server (a smudge that needs credentials fails inside the checkout), Windows and macOS (the key is greyed there).
+
 ## Before the view changes anything
 
-`F` and `Z` change a repository so far. The checks every change goes through are in place, and say these
+`F`, `Z` and a switch change a repository so far. The checks every change goes through are in place, and say these
 sentences:
 
 - `Repository changed since it was displayed — refreshed, try again`: right before a change the view reads the

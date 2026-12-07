@@ -26,6 +26,7 @@ var allowedImports = map[string]bool{
 	"sync": true, "sync/atomic": true, "testing": true, "time": true, "unicode/utf8": true,
 	"github.com/anthnel/devdesk/internal/gitexec":    true,
 	"github.com/anthnel/devdesk/internal/gitgraph":   true,
+	"github.com/anthnel/devdesk/internal/gitlock":    true,
 	"github.com/anthnel/devdesk/internal/gitversion": true,
 }
 

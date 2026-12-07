@@ -46,6 +46,11 @@ type reader struct {
 	// pushTarget is what the push reads right before it runs (push.go): the branch as it is now, the kind
 	// of address its remote pushes to and whether the remote is a mirror.
 	pushTarget func(ctx context.Context, repo, branch, remote string) (gitread.PushTarget, error)
+	// changedPaths, branchTip and operation are what a switch reads (switch.go): the paths two commits differ on,
+	// the commit a branch is on, and the unfinished operation the work tree is in the middle of.
+	changedPaths func(ctx context.Context, repo, from, to string) (gitread.ChangedSet, error)
+	branchTip    func(ctx context.Context, repo, branch string) (string, bool, error)
+	operation    func(ctx context.Context, repo string) (gitlock.Operation, error)
 	// folder says whether the folder of the repository is still there: a stat and nothing else.
 	folder func(repo string) error
 	// foreign says whether the folder belongs to another user than the one DevDesk runs as, which
@@ -87,9 +92,13 @@ var gitReads = reader{
 	lfs:        gitread.LFSInUse,
 	recursion:  gitread.SubmoduleRecursion,
 	pushTarget: gitread.ReadPushTarget,
-	folder:     statFolder,
-	foreign:    ownedByAnotherUser,
-	platform:   detectPlatform,
+
+	changedPaths: gitread.ReadPathsChangedBetween,
+	branchTip:    gitread.ReadBranchTip,
+	operation:    gitlock.InProgress,
+	folder:       statFolder,
+	foreign:      ownedByAnotherUser,
+	platform:     detectPlatform,
 }
 
 func statFolder(repo string) error {

@@ -276,7 +276,7 @@ func switchWrite(branch string) Write {
 	return Write{
 		Op: keymap.ActSwitchBranch, Touched: RereadEverything, Done: "Switched",
 		Run: func(ctx context.Context, repo string) (gitexec.Result, error) {
-			return gitexec.Run(ctx, gitexec.Spec{Repo: repo, Profile: gitexec.WriteLocal, Sub: "switch", Revs: []string{branch}})
+			return gitexec.Run(ctx, gitexec.Spec{Repo: repo, Profile: gitexec.WriteLocal, Sub: "switch", Opts: []string{"--no-guess", "--no-overwrite-ignore"}, Revs: []string{branch}})
 		},
 	}
 }

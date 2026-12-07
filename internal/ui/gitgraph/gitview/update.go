@@ -75,6 +75,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case pushLFSReadMsg:
 		return m.handlePushLFSRead(msg)
 
+	case switchReadMsg:
+		return m.handleSwitchRead(msg)
+
+	case switchPickedMsg:
+		return m.handleSwitchPicked(msg)
+
+	case switchCancelledMsg:
+		return m.handleSwitchCancelled(msg)
+
 	case pushPickedMsg:
 		return m.handlePushPicked(msg)
 
@@ -113,7 +122,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m Model) handleEntered() (tea.Model, tea.Cmd) {
 	// a confirmation left open while the view was elsewhere is not the question of this entry
 	m.closePush()
+	m.closeSwitch()
 	m.dropLFSRead()
+	m.dropSwitchRead()
 	if m.repo == "" {
 		return m, tea.Batch(m.footer.Info("No repository selected"), m.leaveCmd())
 	}
@@ -137,6 +148,7 @@ func (m *Model) startRead() tea.Cmd {
 	m.repoFail = nil
 	m.lfs = lfsKnowledge{}
 	m.dropLFSRead()
+	m.dropSwitchRead()
 	m.paging.reset()
 	m.endSlowStatus()
 	return readFactsCmd(m.gen, m.repo, m.reads)
@@ -407,7 +419,7 @@ func (m Model) handleStashes(msg StashesReadMsg) (tea.Model, tea.Cmd) {
 // handlePaste hands pasted text to the filter while it has the keyboard; with no field focused
 // a paste is dropped, never read as keys (Rule 111).
 func (m Model) handlePaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
-	if m.push != nil {
+	if m.push != nil || m.switchConfirm != nil {
 		return m, nil
 	}
 	if m.InEditMode() {
@@ -424,6 +436,9 @@ func (m Model) handlePaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.push != nil {
 		return m.updatePushModal(msg)
+	}
+	if m.switchConfirm != nil {
+		return m.updateSwitchModal(msg)
 	}
 	if m.InEditMode() {
 		return m, m.tableUpdate(msg)
@@ -473,6 +488,10 @@ func (m Model) handleEsc() (tea.Model, tea.Cmd) {
 		m.dropLFSRead()
 		return m, nil
 	}
+	if m.switchPre != nil {
+		m.dropSwitchRead()
+		return m, nil
+	}
 	if m.files != nil {
 		m.closeFiles()
 		return m, nil
@@ -490,6 +509,8 @@ func (m Model) handleEnter(a shortcut.Availability) (tea.Model, tea.Cmd) {
 		return m.openFiles()
 	case m.opensDiff():
 		return m.openDiff()
+	case m.opensSwitch():
+		return m.handleSwitch()
 	}
 	return m.refuse(a)
 }

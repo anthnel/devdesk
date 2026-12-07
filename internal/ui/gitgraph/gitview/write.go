@@ -220,6 +220,15 @@ type refusalError struct {
 func (e *refusalError) Error() string { return "refused: " + e.refusal.Text }
 func (e *refusalError) Unwrap() error { return e.cause }
 
+// LogText is what the log says: the registry's sentence and, when there is one, the failure behind it with git's
+// own words. It is never shown.
+func (e *refusalError) LogText() string {
+	if e.cause == nil {
+		return e.Error()
+	}
+	return e.Error() + ": " + logText(e.cause)
+}
+
 // refusedByTheWrite turns the refusal a Run returned into the result of a refused write, or, for a refusal
 // that says the command ran and failed, into the result of a failure with the registry's sentence.
 func refusedByTheWrite(gen int, repo string, w Write, res gitexec.Result, err error) (GitOpResultMsg, bool) {

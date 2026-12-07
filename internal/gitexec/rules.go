@@ -182,7 +182,12 @@ var rules = map[Profile]map[string]subRule{
 		"remote get-url": rule(o("--all", "--push")).revs(1, 1),
 	},
 	WriteLocal: {
-		"switch": rule(o("--create", "--detach", "-d", "--no-guess", "--track", "-t",
+		// A switch of the view is `--no-guess --no-overwrite-ignore <branch>` and nothing else (GG-26a, checkSwitch):
+		// `--create` and the tracking options are for the story that creates a branch and are not given by
+		// anything today. No detached checkout is listed (a checkout of a commit is no story of the view), and
+		// none of the options that move work with the switch (`--force`, `--discard-changes`, `--merge`,
+		// `--autostash`, `--conflict`, `--orphan`) is, or ever will be, here.
+		"switch": rule(o("--create", "--no-guess", "--no-overwrite-ignore", "--track", "-t",
 			"--no-track", "--quiet", "-q")),
 		"branch": rule(o("--list", "--delete", "--all", "-a", "--remotes", "-r", "--show-current", "--format",
 			"--contains", "--merged", "--no-merged", "--track", "--no-track", "--set-upstream-to",
@@ -264,7 +269,13 @@ var refusedOpts = []string{"--upload-pack", "--receive-pack", "--exec", "--remot
 	"--multiple", "-o", "-O", "-S", "-f", "-D", "-C",
 	// named for a push (GG-24a), so that the refusal says why and a shorter spelling of one is refused too:
 	// no option of any command takes a name that is one of these or a prefix of one
-	"--force-with-lease", "--force-if-includes", "--mirror", "--signed", "--repo", "--thin"}
+	"--force-with-lease", "--force-if-includes", "--mirror", "--signed", "--repo", "--thin",
+	// named for a switch (GG-26a), for the same reason: the options that discard, carry or merge the changes of
+	// the work tree, make a branch with no history, ignore where a branch is checked out, let git guess a
+	// branch or overwrite an ignored file. A switch of the view takes none, and `--detach` and `-d` are not in
+	// its list either, so a shorter spelling of one of these never reaches git
+	"--discard-changes", "--orphan", "--ignore-other-worktrees", "--overwrite-ignore", "--guess", "--merge", "--conflict",
+	"--autostash"}
 
 var numericOpt = []struct {
 	re    *regexp.Regexp

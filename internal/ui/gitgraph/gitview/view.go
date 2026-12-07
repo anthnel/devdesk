@@ -91,7 +91,7 @@ func (m Model) visibleRows() int {
 // GetShortcuts returns the header's shortcut column (Rules 130, 137, 138). The keys are the same
 // at every level and in every state; only the greying and the name of the action change.
 func (m Model) GetShortcuts() shortcut.Shortcuts {
-	if m.push != nil {
+	if m.push != nil || m.switchConfirm != nil {
 		return pushShortcuts()
 	}
 	a := m.availability()
@@ -162,6 +162,9 @@ func (m Model) View() tea.View { return tea.NewView(m.Render()) }
 func (m Model) Render() string {
 	if m.push != nil {
 		return m.renderPush()
+	}
+	if m.switchConfirm != nil {
+		return m.renderSwitch()
 	}
 	if m.onFiles() {
 		return m.files.table.View()
