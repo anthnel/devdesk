@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
+	"time"
 )
 
 // The hooks a push would start (GG-24b). The executor switches every hook of the repository off for a
@@ -41,6 +43,18 @@ var hooksGOOS = runtime.GOOS
 var (
 	lstatHook    = os.Lstat
 	readlinkHook = os.Readlink
+)
+
+// The probe is bounded in time: an `lstat` on a dead hard NFS mount or an automount under a root never
+// returns, and a read that waited for it would never answer. The probe runs in a goroutine ReadState waits
+// for hooksProbeTimeout at most; past it the hooks are unknown (none is said) and the goroutine, which no
+// system call can be taken back from, ends when its call does. At most maxStuckProbes calls are in flight
+// at once, so a mount that never answers holds a few goroutines and no more: later reads say "unknown"
+// at once. Both are variables so that a test does not wait.
+var (
+	hooksProbeTimeout = 300 * time.Millisecond
+	maxStuckProbes    = int32(8)
+	probesInFlight    atomic.Int32
 )
 
 // maxHookLinks bounds the links the probe follows to a hook.
@@ -80,21 +94,52 @@ func probePushHooks(top, commonDir, hooksPath string, setting hooksSetting) Push
 	if !ok || !under(dir, roots) {
 		return PushHooks{}
 	}
-	return PushHooks{PrePush: hookExists(dir, HookPrePush, roots), ReferenceTransaction: hookExists(dir, HookReferenceTransaction, roots)}
+	return boundedProbe(func() PushHooks {
+		return PushHooks{PrePush: hookExists(dir, HookPrePush, roots), ReferenceTransaction: hookExists(dir, HookReferenceTransaction, roots)}
+	})
+}
+
+// boundedProbe runs the probe for at most hooksProbeTimeout; past it, or when too many calls are stuck
+// already, no hook is known.
+func boundedProbe(probe func() PushHooks) PushHooks {
+	if probesInFlight.Add(1) > maxStuckProbes {
+		probesInFlight.Add(-1)
+		return PushHooks{}
+	}
+	done := make(chan PushHooks, 1) // buffered: a probe that ends after the wait does not block on it
+	go func() {
+		defer probesInFlight.Add(-1)
+		done <- probe()
+	}()
+	timer := time.NewTimer(hooksProbeTimeout)
+	defer timer.Stop()
+	select {
+	case h := <-done:
+		return h
+	case <-timer.C:
+		return PushHooks{}
+	}
 }
 
 // trustedRoots are the places a hooks directory may lie in: the work tree, the common git directory and the
-// user's home.
+// user's home. The root of the file system is never one (a `HOME=/`, or a repository at `/`, would make every
+// path trusted, an automounted `/net/...` included): a root equal to its own parent is left out.
 func trustedRoots(top, commonDir string) []string {
-	roots := []string{filepath.Clean(top)}
+	var roots []string
+	add := func(r string) {
+		if r = filepath.Clean(r); filepath.Dir(r) != r {
+			roots = append(roots, r)
+		}
+	}
+	add(top)
 	if commonDir != "" {
 		if !filepath.IsAbs(commonDir) {
 			commonDir = filepath.Join(top, commonDir)
 		}
-		roots = append(roots, filepath.Clean(commonDir))
+		add(commonDir)
 	}
 	if home, err := os.UserHomeDir(); err == nil && filepath.IsAbs(home) {
-		roots = append(roots, filepath.Clean(home))
+		add(home)
 	}
 	return roots
 }
@@ -156,7 +201,10 @@ func hookExists(dir, name string, roots []string) bool {
 
 // statWithin is a `stat` that never leaves the roots: it walks the path below the root that holds it, `lstat`
 // for each component, and a link is resolved by text and the target held to the roots again, at most
-// maxHookLinks times. Where it would leave them, or a component is missing, it answers false.
+// maxHookLinks times. Where it would leave them, or a component is missing, it answers false. A `..` that
+// follows a link is resolved on the text (filepath.Join cleans it), not through the link as the system
+// would: the answer can be wrong about which file git runs, and nothing it asks about leaves the roots, since
+// each path is held to them before it is walked.
 func statWithin(path string, roots []string) (os.FileInfo, bool) {
 	cur := filepath.Clean(path)
 	for hops := 0; hops <= maxHookLinks; hops++ {

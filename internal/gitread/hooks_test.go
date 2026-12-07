@@ -3,8 +3,10 @@ package gitread
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 	"github.com/anthnel/devdesk/internal/testutil/skip"
@@ -302,5 +304,68 @@ func TestTheDirectoryOfTheHooksIsResolvedTheWayGitDoes(t *testing.T) {
 				t.Errorf("hooksDirectory = %q, %v; want %q, %v", got, ok, tc.want, tc.ok)
 			}
 		})
+	}
+}
+
+// The root of the file system is never a trusted root: `HOME=/` or a repository at `/` would trust every
+// path, an automounted one included. Nothing is asked of the file system for a path under it.
+func TestTheRootOfTheFileSystemIsNeverTrusted(t *testing.T) {
+	skip.OnWindows(t, "POSIX paths")
+	onLinux(t)
+	t.Setenv("HOME", "/")
+	t.Setenv("USERPROFILE", "/")
+	if roots := trustedRoots("/", "/"); len(roots) != 0 {
+		t.Errorf("trustedRoots(/, /) = %v, want none", roots)
+	}
+	if roots := trustedRoots("/work/repo", ".git"); !slices.Equal(roots, []string{"/work/repo", "/work/repo/.git"}) {
+		t.Errorf("trustedRoots = %v, want the work tree and its git directory (the home is /)", roots)
+	}
+	r := gitrepo.New(t)
+	for _, path := range []string{"/net/fileserver/share", "/proc/self/root/etc", "/etc", "/"} {
+		r.SetConfig("core.hooksPath", path)
+		calls := countStats(t)
+		got, err := ReadState(t.Context(), r.Root)
+		if err != nil || got.Hooks.Any() || *calls != 0 {
+			t.Errorf("%s: hooks %+v (%v), %d file system calls", path, got.Hooks, err, *calls)
+		}
+	}
+}
+
+// A call that never returns (a dead hard mount) does not stop ReadState: the hooks are unknown after the
+// delay, and the calls stuck are bounded, so a mount that never answers holds a few goroutines and no more.
+func TestAProbeThatNeverReturnsDoesNotBlockTheRead(t *testing.T) {
+	skip.OnWindows(t, "the hooks are POSIX shell scripts with an execute bit")
+	onLinux(t)
+	r := gitrepo.New(t)
+	r.WriteHook(HookPrePush, hookText)
+
+	release := make(chan struct{})
+	oldL, oldT, oldMax := lstatHook, hooksProbeTimeout, maxStuckProbes
+	lstatHook = func(p string) (os.FileInfo, error) { <-release; return os.Lstat(p) }
+	hooksProbeTimeout, maxStuckProbes = 20*time.Millisecond, 2
+	t.Cleanup(func() {
+		close(release) // the stuck calls end; none outlives the test
+		deadline := time.Now().Add(5 * time.Second)
+		for probesInFlight.Load() != 0 && time.Now().Before(deadline) {
+			time.Sleep(5 * time.Millisecond)
+		}
+		lstatHook, hooksProbeTimeout, maxStuckProbes = oldL, oldT, oldMax
+		if n := probesInFlight.Load(); n != 0 {
+			t.Errorf("%d probes still run after the stuck calls ended", n)
+		}
+	})
+
+	for i := range 4 { // more reads than the bound: the first two time out, the others answer at once
+		start := time.Now()
+		got, err := ReadState(t.Context(), r.Root)
+		if err != nil || got.Hooks.Any() {
+			t.Fatalf("read %d: hooks %+v (%v), want none known", i, got.Hooks, err)
+		}
+		if took := time.Since(start); took > 3*time.Second {
+			t.Fatalf("read %d took %v", i, took)
+		}
+	}
+	if n := probesInFlight.Load(); n > 2 {
+		t.Errorf("%d probes in flight, the bound is 2", n)
 	}
 }
