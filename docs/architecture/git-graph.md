@@ -1023,7 +1023,7 @@ list of the work trees has no use for the listing, and the process that reads it
 
 `noFilterForms` (`rules.go`) is that set, **closed, for the `Read` profile only, and keyed by the subcommand as `Sub` spells it**
 (`stash list`, `remote get-url`, not `stash`): `rev-parse`, `symbolic-ref`, `for-each-ref`, `show-ref`, `rev-list`, `log`,
-`stash list`, `worktree list`, `ls-tree`, `diff-tree`, `merge-base`, `config`, `remote` and `remote get-url`. `listsConfig(profile, sub)` is the
+`stash list`, `worktree list`, `ls-tree`, `diff-tree`, `merge-base`, `config`, `remote`, `remote get-url` and `check-ref-format` (GG-28: it checks a name and reads the reflog of HEAD for `@{-n}`, no file of the work tree). `listsConfig(profile, sub)` is the
 one decision: `Network` always lists, `WriteLocal` always lists too since GG-9 (for the name of every hook the configuration declares, which git 2.54 turns off by name only: "What runs, action by action"), `Commit` never did (its hooks are the ones that run, and what it may do is gated by the audit of the
 configuration, D209 and D210, which reads it itself), and `Read` lists **unless the form is in the table**. The default is to list: a
 form that is not there (`status`, `diff`, `ls-files`, `archive`, `cat-file`, `describe`, `check-attr`, and `show`, left out on
@@ -1115,9 +1115,13 @@ Not covered, and why:
   are written down, not closed. A way to close the first from git 2.40 is `GIT_ATTR_SOURCE`, which
   fixes where the attributes come from (a lead for the stories that read: GG-8, GX-5).
 - **`rev-parse` and `check-ref-format`.** `rev-parse` prints `--end-of-options` back unless `--verify`
-  is given, and `check-ref-format` refuses it on the git measured: `check-ref-format` is therefore not
-  on the list of `Read` until its form is measured on 2.32 (GG-4), and a reader of `rev-parse` uses
-  `--verify`.
+  is given, and a reader of `rev-parse` uses `--verify`. `check-ref-format` refuses `--end-of-options` and
+  `--` on the git measured (2.47.3: 129 with a fourth word), so GG-28 lists it for `Read` as the one form
+  `check-ref-format --branch <name>` in exactly three words (`bareRevs`: the executor adds no delimiter for
+  it, and the name is read literally all the same: a leading dash is a name git refuses). With three words git
+  EXPANDS `@{-1}` into the previous branch and answers 0, so the reader (`gitread.CheckBranchName`) is true
+  only when the output is the name. That form was NOT measured on git 2.32 (the minimum job): until it is, it
+  is an open point of GG-28.
 - **The children of a hook** are stopped when the context ends or the timeout runs out, and are not when
   git ended by itself ("Process control").
 - **Windows.** `GOOS=windows go vet` only. The traps are skipped there (above); the executor itself
