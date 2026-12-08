@@ -145,19 +145,42 @@ func TestOnlyAHandleThatDoesNotShareDeleteIsInUse(t *testing.T) {
 
 // The probe never asks for a right to the data: a file whose holder denies every other reader (FILE_SHARE_WRITE and
 // FILE_SHARE_DELETE, no FILE_SHARE_READ) can still be probed, and is not in use, since the probe asks to read neither
-// its data nor to write it. The control shows the scenario would refuse an open that asked for the data.
+// its data nor to write it.
+//
+// The control is what gives the test its meaning: an open that asks for FILE_READ_DATA must be REFUSED by that holder,
+// or the holder denies nobody and "the probe was not refused" proves nothing. It is made with CreateFile and the right
+// spelled out (not os.Open, whose access and flags are Go's and may change), against a holder that asks for the same
+// right, and a handle it unexpectedly gets is closed at once: it used to be left open, which kept the directory of
+// the test from being removed. Windows documents the refusal (FILE_SHARE_READ absent: "other processes cannot open
+// the object if they request read access", the rule applies to handles of the same process), but the first run on a
+// hosted runner got the open through, so a control that is not refused skips the test with that reason instead of
+// claiming a proof: the guard of the file layer and TestTheProbeOpensWithDeleteAndAttributesAndSharesEverything still
+// pin what the probe asks for.
 func TestTheProbeAsksForNoRightToTheData(t *testing.T) {
+	const dataRead = windows.FILE_READ_DATA | windows.FILE_READ_ATTRIBUTES
 	path := newFile(t)
-	holdWith(t, path, windows.GENERIC_READ, windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE)
+	holdWith(t, path, dataRead, windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE)
 
-	if _, err := os.Open(path); err == nil {
-		t.Fatal("the control: an open that asks to read the data succeeded, so the holder does not deny readers and the test proves nothing")
-	} else if !errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
+	h, err := openRaw(path, windows.FILE_READ_DATA, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE)
+	if err == nil {
+		_ = windows.CloseHandle(h)
+		t.Skip("the control cannot be made: an open that asks for the data got through a holder that denies readers on this machine, so the scenario proves nothing here")
+	}
+	if !errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
 		t.Fatalf("the control: opening the data failed with %v, want a sharing violation", err)
 	}
 	if InUse(path) {
 		t.Error("the probe was refused (or said true) by a holder that only denies the reading of the data: it asks for more than DELETE and FILE_READ_ATTRIBUTES")
 	}
+}
+
+// openRaw is an open of the test with the access and the share it names and no flag of the probe.
+func openRaw(path string, access, share uint32) (windows.Handle, error) {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return windows.InvalidHandle, err
+	}
+	return windows.CreateFile(name, access, share, nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
 }
 
 // The two words the guard of the Windows file layer folds are the ones the build uses: DELETE and
@@ -168,6 +191,60 @@ func TestTheProbeOpensWithDeleteAndAttributesAndSharesEverything(t *testing.T) {
 	}
 	if want := uint32(windows.FILE_SHARE_READ | windows.FILE_SHARE_WRITE | windows.FILE_SHARE_DELETE); probeShare != want {
 		t.Errorf("probeShare = %#x, want all three FILE_SHARE flags = %#x", probeShare, want)
+	}
+}
+
+// The open never follows a link and never authenticates: the path comes from the repository, so a link in the work
+// tree may point at a UNC share or a pipe, and opening it as a plain file would send the user's NTLM credentials to a
+// server the repository chose or let an impersonation level through. These are flags, not rights: the access mask
+// stays DELETE|FILE_READ_ATTRIBUTES (TestTheProbeOpensWithDeleteAndAttributesAndSharesEverything). SECURITY_SQOS_PRESENT
+// and FILE_FLAG_OPEN_NO_RECALL are the one bit 0x00100000: on a pipe it says the impersonation level follows, on a file
+// it keeps a cloud placeholder from being downloaded by the probe.
+func TestTheProbeOpensWithTheFlagsThatKeepItFromFollowingOrAuthenticating(t *testing.T) {
+	for name, flag := range map[string]uint32{
+		"FILE_FLAG_OPEN_REPARSE_POINT": windows.FILE_FLAG_OPEN_REPARSE_POINT,
+		"SECURITY_SQOS_PRESENT":        windows.SECURITY_SQOS_PRESENT,
+		"SECURITY_IDENTIFICATION":      windows.SECURITY_IDENTIFICATION,
+		"FILE_FLAG_OPEN_NO_RECALL":     windows.FILE_FLAG_OPEN_NO_RECALL,
+	} {
+		if probeFlags&flag != flag {
+			t.Errorf("probeFlags = %#x lacks %s (%#x)", probeFlags, name, flag)
+		}
+	}
+	// a flag that would widen what the handle can do is never there
+	for name, flag := range map[string]uint32{
+		"FILE_FLAG_BACKUP_SEMANTICS (opens folders)": windows.FILE_FLAG_BACKUP_SEMANTICS,
+		"FILE_FLAG_DELETE_ON_CLOSE":                  windows.FILE_FLAG_DELETE_ON_CLOSE,
+		"FILE_FLAG_OVERLAPPED":                       windows.FILE_FLAG_OVERLAPPED,
+	} {
+		if probeFlags&flag != 0 {
+			t.Errorf("probeFlags = %#x holds %s", probeFlags, name)
+		}
+	}
+	if probeFlags&0xffff != windows.FILE_ATTRIBUTE_NORMAL {
+		t.Errorf("probeFlags = %#x: the attributes are not FILE_ATTRIBUTE_NORMAL alone", probeFlags)
+	}
+}
+
+// A link to a file another handle holds is not the file: the probe opens the link itself and does not follow it, so
+// the holder of the target says nothing about the link (it never reaches what the link points at, which could be a
+// share of another machine). Skipped where the user may not create a link (it needs a privilege or developer mode).
+func TestALinkIsNotFollowed(t *testing.T) {
+	target := newFile(t)
+	held, err := os.Open(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = held.Close() })
+	link := filepath.Join(t.TempDir(), "link.txt")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("a symbolic link cannot be made here (%v): the scenario cannot be built", err)
+	}
+	if !InUse(target) {
+		t.Fatal("the control: the held target is not proven in use, so the scenario is not the one it claims to be")
+	}
+	if InUse(link) {
+		t.Error("the probe followed a link to the file it holds")
 	}
 }
 
