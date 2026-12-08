@@ -135,7 +135,10 @@ var rules = map[Profile]map[string]subRule{
 		"rev-list": rule(o("--count", "--max-count", "-n<n>", "-<n>", "--skip", "--topo-order", "--date-order",
 			"--author-date-order", "--branches", "--remotes", "--tags", "--first-parent", "--parents",
 			"--reverse", "--no-walk", "--left-right", "--ancestry-path", "--merges", "--no-merges",
-			"--min-parents", "--max-parents", "--since", "--until", "--abbrev-commit", "--boundary", "--full-history")),
+			"--min-parents", "--max-parents", "--since", "--until", "--abbrev-commit", "--boundary", "--full-history",
+			// the revision toggle (GG-27): a flag with no value, so the namespaces between two of them are
+			// excluded and what follows them is counted; `--all` stays out because it names HEAD itself
+			"--not")),
 		"log": rule(with(diffOpts, "--format", "--pretty", "--max-count", "-n<n>", "-<n>", "--skip", "-z",
 			"--topo-order", "--date-order", "--author-date-order", "--branches", "--remotes", "--tags",
 			"--parents", "--decorate", "--no-decorate", "--first-parent", "--date", "--abbrev-commit",
