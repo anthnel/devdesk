@@ -1,0 +1,34 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "32feba85e521",
+  "strategy": "manual-commit",
+  "branch": "feat/gg-28-create-branch",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "docs-site/docs/reference/git-graph.md",
+    "docs/architecture/git-graph.md"
+  ],
+  "sessions": [
+    {
+      "metadata": "/32/feba85e521/0/metadata.json",
+      "transcript": "/32/feba85e521/0/full.jsonl",
+      "compact_transcript": "/32/feba85e521/0/transcript.jsonl",
+      "content_hash": "/32/feba85e521/0/content_hash.txt",
+      "prompt": "/32/feba85e521/0/prompt.txt"
+    }
+  ],
+  "redaction": {
+    "replacements": 64,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 6,
+      "entropy": 52,
+      "key_context": 6,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
