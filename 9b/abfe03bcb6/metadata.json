@@ -1,0 +1,90 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "9babfe03bcb6",
+  "strategy": "manual-commit",
+  "branch": "feat/gg-26b-switch-prechecks",
+  "checkpoints_count": 3,
+  "files_touched": [
+    "docs-site/docs/reference/clusters.md",
+    "docs/architecture/clusters.md",
+    "docs/architecture/configuration.md",
+    "docs/backlog.md",
+    "docs/product/agent-usage-prices/stories.md",
+    "docs/product/ci-tests-rapides/journal-entry.md",
+    "docs/product/dagger-ci-release/brief.md",
+    "docs/product/dagger-ci-release/research.md",
+    "docs/product/dagger-ci-release/stories.md",
+    "docs/product/dhi-image-search/research.md",
+    "docs/product/image-search/brief.md",
+    "docs/product/image-search/feasibility.md",
+    "docs/product/image-search/research.md",
+    "docs/product/image-search/stories.md",
+    "docs/product/network-map/brief.local.md",
+    "docs/product/network-map/feasibility.local.md",
+    "docs/product/network-map/research.md",
+    "docs/product/network-map/stories.md",
+    "docs/product/nexus-support/stories.md",
+    "docs/product/oci-containers/brief.md",
+    "docs/product/oci-containers/plane-mapping.md",
+    "docs/product/oci-containers/stories.md",
+    "docs/ux/bubbletea-v2-improvements.md",
+    "docs/ux/command-suggestions.md",
+    "docs/ux/context-switch.md",
+    "docs/ux/footer-activity-indicator.md",
+    "docs/ux/oci-containers-gap-analysis.md",
+    "internal/app/cluster_export_test.go",
+    "internal/ui/clusters/canary_kubeconfig_test.go",
+    "internal/ui/clusters/canary_origin_test.go",
+    "internal/ui/clusters/export.go",
+    "internal/ui/clusters/export_help_test.go",
+    "internal/ui/clusters/export_helpers_test.go",
+    "internal/ui/clusters/export_test.go",
+    "internal/ui/clusters/export_unix_test.go",
+    "internal/ui/clusters/help.go",
+    "internal/ui/clusters/help_keys_test.go",
+    "internal/ui/clusters/model.go",
+    "internal/ui/clusters/nodes_help_test.go",
+    "internal/ui/clusters/update.go",
+    "internal/ui/clusters/view.go",
+    "internal/ui/components/choice_modal.go",
+    "internal/ui/components/choice_modal_test.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/9b/abfe03bcb6/0/metadata.json",
+      "transcript": "/9b/abfe03bcb6/0/full.jsonl",
+      "compact_transcript": "/9b/abfe03bcb6/0/transcript.jsonl",
+      "content_hash": "/9b/abfe03bcb6/0/content_hash.txt",
+      "prompt": "/9b/abfe03bcb6/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 21,
+    "cache_creation_tokens": 589735,
+    "cache_read_tokens": 2584240,
+    "output_tokens": 4679,
+    "api_call_count": 10,
+    "subagent_tokens": {
+      "input_tokens": 8,
+      "cache_creation_tokens": 121869,
+      "cache_read_tokens": 355132,
+      "output_tokens": 1198,
+      "api_call_count": 4
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 777,
+    "layers": {
+      "betterleaks": 251,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 160,
+      "credentialed_uri": 136,
+      "entropy": 125,
+      "key_context": 206,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
