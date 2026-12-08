@@ -26,8 +26,10 @@ import (
 
 // filesTouched are the actions whose commands write the content of files through the filter
 // drivers: a checkout (switch, a fast-forward, a stash that resets the tree or applies entries) or a
-// staging (add). `restore --staged`, a commit, a branch creation and a push write no file of the
-// work tree and convert none (a push is gated on its own, GG-26b).
+// staging (add). `restore --staged`, a commit and a push write no file of the work tree and convert
+// none (a push is gated on its own, GG-26b). Creating a branch is not in the table (GG-28): a creation alone writes
+// no file, so nothing is refused or said for it; "Create and switch" ends with a switch, and its Write is gated as one
+// (Write.Gate = ActSwitchBranch), so the gate and its notices apply to it as they do to a switch.
 var filesTouched = map[keymap.GitAction]bool{
 	keymap.ActFetch:        true, // the fast-forward
 	keymap.ActSwitchBranch: true,

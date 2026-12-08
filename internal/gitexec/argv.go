@@ -58,8 +58,16 @@ func (s Spec) validate() error {
 			return invalid("Paths[%d] is empty or holds a NUL", i)
 		}
 	}
+	if sub == "check-ref-format" && len(s.Paths) > 0 {
+		return invalid("%q takes no path", sub)
+	}
 	if s.Profile == WriteLocal && sub == "switch" {
 		if err := checkSwitch(s); err != nil {
+			return err
+		}
+	}
+	if s.Profile == WriteLocal && sub == "branch" {
+		if err := checkBranch(s); err != nil {
 			return err
 		}
 	}
@@ -137,12 +145,16 @@ func checkOpt(r subRule, o string) (string, error) {
 // buildArgv is the argument list after "git": the subcommand, the options the executor
 // forces, the caller's options, --end-of-options and the revisions, then "--" and the
 // paths. Each delimiter is there only when something follows it, bar the "--" that closes
-// the revisions of a command in closesRevs. The Spec is validated.
+// the revisions of a command in closesRevs. A command in bareRevs gets neither delimiter. The
+// Spec is validated.
 func buildArgv(s Spec) []string {
 	sub, _ := cleanSub(s.Sub)
 	args := strings.Split(sub, " ")
 	args = append(args, forcedOpts(s.Profile, sub)...)
 	args = append(args, s.Opts...)
+	if bareRevs[sub] {
+		return append(args, s.Revs...)
+	}
 	if len(s.Revs) > 0 {
 		args = append(args, "--end-of-options")
 		args = append(args, s.Revs...)
@@ -162,3 +174,9 @@ func buildArgv(s Spec) []string {
 // a file would make every read fail. A "--" after the revisions says that none of them is a
 // path; it is added even when the caller gave no path.
 var closesRevs = set("log", "show", "diff", "diff-tree", "rev-list")
+
+// bareRevs are the commands that take their revisions as bare words: `git check-ref-format --branch <name>` is
+// accepted with exactly three words and git ends 129 on `--end-of-options` or `--` (measured on git 2.47.3). The
+// name is read literally all the same: with three words git reads `-foo` as a name and refuses it. What git does
+// with `@{-1}`, which it expands, is the caller's to check (the output is not the name).
+var bareRevs = set("check-ref-format")

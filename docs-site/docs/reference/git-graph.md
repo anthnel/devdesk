@@ -451,13 +451,13 @@ and an ignored file the other branch tracks is never replaced (below).
   `Cancel` has the focus, `←` `→` choose and `enter` answers.
 - **A detached HEAD** asks only when commits would be left on no branch, even with a clean tree (after reading what the branch writes, like a tree with changes). DevDesk counts the commits of the commit HEAD is on that no branch, tag, remote branch or stash carries, and says so:
   `2 commits are on no branch and will be left behind: 1a2b3c4d fix the thing` (`1 commit is on no branch ...` for one, `More than 1000 commits are on no branch ...` past a thousand),
-  then `To keep them, cancel and create a branch at 1a2b3c4d first.` When every commit is carried and the work tree is clean, the switch starts with no question.
+  then `To keep them, cancel and press N: it creates a branch at 1a2b3c4d.` When every commit is carried and the work tree is clean, the switch starts with no question.
   When DevDesk could not tell, the question says `HEAD is detached at 1a2b3c4d: DevDesk could not tell whether commits would be left on no branch.` and asks all the same.
   With changes in the work tree, the lines about your changes come first. DevDesk reads this again right before the switch: if a reference was deleted or a commit made since the question, the switch is
   refused with `Repository changed since it was displayed — refreshed, try again`, and nothing happens.
   - A branch, a tag, a remote branch and a stash count as keeping a commit. Notes, the other references git keeps for itself, and the detached HEAD of another work tree do not, so the count can be higher than
     the truth and never lower.
-  - The view has no way to find these commits again through the reflog, and no key yet to create a branch from here: create one in a terminal before you switch.
+  - The view has no way to find these commits again through the reflog, and `N` creates a branch from here: cancel the question, press `N` on the Branches level (it starts at the commit HEAD is on) and switch afterwards.
   - This question appears only where writes are available: Linux and WSL2 for now. Git 2.32, Windows and macOS were not run for this path.
 
 `enter` is greyed, and says why when you press it: `Already on main` for the current branch; `feat is checked out at ~/work/feat` for a branch
@@ -501,6 +501,36 @@ in a terminal) or when HEAD leaves the branch. It is lost when you leave the git
 The switch is a write, so on Windows and macOS the key is greyed and none of this appears there. The Windows part has been run only by the CI runner, never looked at on a Windows machine by a person.
 
 Not run: git 2.32 for the switch itself (the executor's rules are), a Git LFS repository with a private server (a smudge that needs credentials fails inside the checkout), Windows and macOS (the key is greyed there).
+
+## Creating a branch
+
+`N` makes a branch, at the Graph and Branches levels. On the Graph level it starts at the selected commit (at the commit whose files are listed, while they are),
+on the Branches level at the commit HEAD is on. Opening the form starts no git command. A repository with no commit has nothing to start at, and `N` is greyed with its reason, as it is with
+no commit selected and where writes are not available.
+
+- **The form** is the confirmation: nothing comes after `Create`. The field has the focus first, `enter` or `↓` move to the buttons and start nothing, `←` `→` choose between `Create`,
+  `Create and switch` and `Cancel` on the buttons (in the field they move the cursor), `enter` answers and `esc` closes the form from anywhere with nothing made. No letter answers a button.
+  A second `esc` leaves the view as before.
+- **The name** is judged as you type, and the field is underlined with the sentence in the footer: `Enter a branch name` (after a `Create` that was refused for it),
+  `Branch names cannot start with -` (a name is never given to git as an option), `Branch feat already exists`, `Branch a/b cannot be created: branch a is in the way`
+  (git stores a branch as a file, so `a/b` and `a` cannot both exist, nor two names that differ by case alone), and the other rules of a reference name, each with its own sentence (a name that is a whole 40 or 64 digit commit hash is refused too: git would read it as the commit).
+  What the view lets through is then asked of git itself, one question at a time for the last value typed: `Checking the name...` until it answers, and `Git does not accept this name` when it refuses.
+  `Create` waits for the answer about the text in the field; if the check cannot be made nothing is created.
+- **Create** runs one command, `git branch --no-track` with the full hash the form froze, never forced and with no upstream whatever the configuration says. The branch is made and nothing else moves:
+  HEAD, the index and the work tree stay as they are. The footer says `Created feat at 1a2b3c4d`, and `Created feat at 1a2b3c4d — HEAD is still detached` when HEAD is detached.
+  Right before the command DevDesk reads again that the name is accepted, that no branch has it and that the commit is still there; if not, nothing is made and the footer says why.
+  The write cannot be stopped once git has started it: `esc` says `Creating a branch can't be interrupted once started`. Only the references are read again afterwards, so the loaded commits and the cursor stay where they were.
+- **Create and switch** makes the branch and then switches to it, `Created feat and switched to it`. Every check of a switch comes first, so a switch that would be refused makes no branch, and the button is greyed
+  (with the reason when pressed) wherever a switch is: an unfinished merge, rebase, cherry-pick, revert or am, conflicts, a partial clone, a bare repository, an incomplete status.
+  With a clean work tree on a branch it starts at once. With changes in the work tree, or from a detached HEAD, when the branch starts at another commit than HEAD, the questions of a switch are asked
+  after the same read: a refusal is said in the footer and the form stays open with its text; otherwise `Create feat and switch to it?` lists the changes that go with you and the commits a detached HEAD would leave behind,
+  and `Cancel` has the focus. When the branch starts at the commit HEAD is on, nothing can differ and nothing is asked: the form says `Your local changes stay as they are.` when the work tree has changes.
+  If git refuses the switch after the branch was made (another program changed the repository in between), the branch stays and the footer says both: `Created feat — not switched: <why>`.
+  A switch that fails some other way after the branch was made (a lock, a switch cut short) says the same first, `Created feat — not switched: <why>`, and the state it leaves is shown as for any switch.
+- **A paste** into the name field drops the blanks at its edges (a copied name often ends with a line break); typed blanks are yours and are refused as spaces.
+- **A name that was refused** (taken meanwhile, refused by a check of the switch) comes back in the form the next time you press `N`, until a creation succeeds.
+- **Git LFS.** Creating a branch alone writes no file, so Git LFS does not matter to it. `Create and switch` is checked like a switch: where the repository sends files to Git LFS, Git LFS is set up and `git-lfs` is missing, nothing is made, and with `git-lfs` the footer says the switch may download files.
+- **No program of the repository runs**: the command is the executor's `WriteLocal` profile, hooks and file system monitors are off, and the hooks `reference-transaction` and `post-checkout` do not run from DevDesk.
 
 ## Before the view changes anything
 

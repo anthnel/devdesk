@@ -98,16 +98,26 @@ func TestLeftBehindUnknownSaysItCouldNotTell(t *testing.T) {
 	}
 }
 
-// How to keep the commits: say it plainly with the hash to make the branch at, and promise no key, since
-// the key that makes a branch is another story's (GG-28 replaces this line when it lands).
-func TestKeepThemHintNamesTheHashAndPromisesNoKey(t *testing.T) {
+// How to keep the commits (GG-28 delivers the key): cancel, then press N, which creates a branch at the commit
+// HEAD is on, the detached one (the Branches level opens on esc and N creates there at HEAD). The sentence names the
+// key and the hash and fits one line of the modal.
+func TestKeepThemHintNamesTheHashAndTheKey(t *testing.T) {
 	got := KeepThemHint("abc1234")
-	if want := "To keep them, cancel and create a branch at abc1234 first."; got != want {
+	if want := "To keep them, cancel and press N: it creates a branch at abc1234."; got != want {
 		t.Errorf("KeepThemHint = %q\nwant         %q", got, want)
 	}
-	// no key letter, no "press": a single capital letter or the word press would be a promise
-	if regexp.MustCompile(`(?i)\b(press|ctrl|enter|esc)\b`).MatchString(got) || regexp.MustCompile(`(^|[\s(\[])[A-Z]([\s.,)\]]|$)`).MatchString(got) {
-		t.Errorf("the hint promises a key: %q", got)
+	if !regexp.MustCompile(`\bpress N\b`).MatchString(got) || !strings.Contains(got, "abc1234") {
+		t.Errorf("the hint does not name the key N and the hash: %q", got)
+	}
+	// the old promise of no key is gone: the sentence must not say "create a branch ... first"
+	if strings.Contains(got, "first") {
+		t.Errorf("the hint still reads as the placeholder of GG-27: %q", got)
+	}
+	// one line of the modal, with the abbreviation git prints at its widest the view takes (7 to 8 characters)
+	for _, short := range []string{"abc1234", "abc12345"} {
+		if line := KeepThemHint(short); ansi.StringWidth(line) > 68 {
+			t.Errorf("%q takes %d cells, at most 68", line, ansi.StringWidth(line))
+		}
 	}
 }
 

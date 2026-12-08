@@ -199,13 +199,14 @@ func TestAWriteOnLFSFilesWaitsForTheDetectionOfTheTools(t *testing.T) {
 // An action that converts no file is not asked about LFS: nothing is read and nothing is refused.
 func TestAWriteThatConvertsNoFileReadsNothingAboutLFS(t *testing.T) {
 	r := lfsRepo(t)
+	r.Git("add", "plain.txt") // something for `restore --staged` to act on
 	m := openedWritable(t, r.Root)
 	userFile(t, userDeclaresTheLFS)
 	m = withTools(t, m, &scan.Report{})
 	reads := 0
 	m.reads.lfs = func(context.Context, string) (gitread.LFSUse, error) { reads++; return gitread.LFSUse{}, nil }
 	m.reads.recursion = func(context.Context, string) (bool, error) { reads++; return false, nil }
-	_, res := newRig(t).run(m, branchWrite("topic"))
+	_, res := newRig(t).run(m, unstageWrite("plain.txt"))
 	if res.Outcome != OutcomeDone || reads != 0 {
 		t.Errorf("outcome = %v, reads = %d", res.Outcome, reads)
 	}

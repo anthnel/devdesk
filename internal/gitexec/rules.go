@@ -187,8 +187,11 @@ var rules = map[Profile]map[string]subRule{
 		"config": rule(o("--get", "--get-all", "--get-regexp", "--list", "-l", "--name-only", "--show-scope",
 			"--show-origin", "-z", "--includes", "--no-includes", "--local", "--global", "--system", "--worktree",
 			"--default", "--type=bool|int|path")).need("--get", "--get-all", "--get-regexp", "--list", "-l"),
-		"remote":         rule(o("-v", "--verbose")).revs(0, 0),
-		"remote get-url": rule(o("--all", "--push")).revs(1, 1),
+		// A name checked by git (GG-28): the one form `check-ref-format --branch <name>`, exactly three words (see
+		// bareRevs). No `--normalize`, `--allow-onelevel` or `--refspec-pattern`: the answer is a yes or a no.
+		"check-ref-format": rule(o("--branch")).revs(1, 1).need("--branch"),
+		"remote":           rule(o("-v", "--verbose")).revs(0, 0),
+		"remote get-url":   rule(o("--all", "--push")).revs(1, 1),
 	},
 	WriteLocal: {
 		// A switch of the view is `--no-guess --no-overwrite-ignore <branch>` and nothing else (GG-26a, checkSwitch):
@@ -198,6 +201,8 @@ var rules = map[Profile]map[string]subRule{
 		// `--autostash`, `--conflict`, `--orphan`) is, or ever will be, here.
 		"switch": rule(o("--no-guess", "--no-overwrite-ignore", "--track", "-t",
 			"--no-track", "--quiet", "-q")),
+		// A branch made by the view is `--no-track <name> <full hash>` and nothing else (GG-28, checkBranch); no
+		// `--force`, `--move`, `--copy`, `--edit-description` or `--recurse-submodules` is, or ever will be, here.
 		"branch": rule(o("--list", "--delete", "--all", "-a", "--remotes", "-r", "--show-current", "--format",
 			"--contains", "--merged", "--no-merged", "--track", "--no-track", "--set-upstream-to",
 			"--unset-upstream", "--quiet", "-q")),
@@ -255,7 +260,8 @@ func Allows(p Profile, sub string) bool { return allowedSubs[p][sub] }
 // pay for not having to prove it. TestTheFormsWithoutAListingCannotStartAFilter shows that each
 // form here cannot start a filter, wherever a driver is declared.
 var noFilterForms = set("rev-parse", "symbolic-ref", "for-each-ref", "show-ref", "rev-list", "log",
-	"stash list", "worktree list", "ls-tree", "diff-tree", "merge-base", "config", "remote", "remote get-url")
+	"stash list", "worktree list", "ls-tree", "diff-tree", "merge-base", "config", "remote", "remote get-url",
+	"check-ref-format")
 
 // allowedSubs is the list of subcommands of each profile.
 var allowedSubs = func() map[Profile]map[string]bool {

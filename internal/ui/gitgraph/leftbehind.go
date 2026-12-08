@@ -36,8 +36,8 @@ func LeftBehindUnknown(short string) string {
 	return "HEAD is detached at " + sentence(short) + ": DevDesk could not tell whether commits would be left on no branch."
 }
 
-// KeepThemHint says how to keep the commits. It promises no key: the key that makes a branch is another
-// story's (GG-28 replaces this line when it lands).
+// KeepThemHint says how to keep the commits: cancel, then N, which creates a branch at the commit HEAD is on
+// (GG-28). One line of the modal.
 func KeepThemHint(short string) string {
-	return "To keep them, cancel and create a branch at " + sentence(short) + " first."
+	return "To keep them, cancel and press N: it creates a branch at " + sentence(short) + "."
 }

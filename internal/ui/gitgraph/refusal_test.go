@@ -91,6 +91,11 @@ var expectedLevel = map[Code]components.Level{
 	CodeTagNotDeleted:         components.LevelWarning,
 	CodeTagNoAction:           components.LevelWarning,
 	CodeNotOurStash:           components.LevelWarning,
+	CodeBranchExists:          components.LevelWarning,
+	CodeBranchNameConflict:    components.LevelWarning,
+	CodeBranchNameRefused:     components.LevelError,
+	CodeBranchNotCreated:      components.LevelError,
+	CodeCreatedNotSwitched:    components.LevelWarning,
 }
 
 func TestEveryReasonHasALevelAndNoneIsMissingFromTheExpectation(t *testing.T) {

@@ -127,6 +127,22 @@ func TestNoReadChangesAnythingUnderTheGitDirectory(t *testing.T) {
 			}
 			return e
 		},
+		"the name of a branch": func(r *gitrepo.Repo) error {
+			for _, name := range []string{"feature/x", "a b", "@{-1}", "-x"} {
+				if _, e := CheckBranchName(t.Context(), r.Root, name); e != nil {
+					return e
+				}
+			}
+			return nil
+		},
+		"the existence of a commit": func(r *gitrepo.Repo) error {
+			for _, c := range []string{r.Head(), strings.Repeat("b", 40)} {
+				if _, e := ReadCommitExists(t.Context(), r.Root, c); e != nil {
+					return e
+				}
+			}
+			return nil
+		},
 		"worktrees": func(r *gitrepo.Repo) error { return readWorktreesIfThereIsTheForm(t, t.Context(), r.Root) },
 		"diff of the work tree": func(r *gitrepo.Repo) error {
 			if _, e := ReadDiff(t.Context(), r.Root, DiffRequest{Target: DiffWorktree}); e != nil {

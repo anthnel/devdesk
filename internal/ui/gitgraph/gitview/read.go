@@ -54,6 +54,10 @@ type reader struct {
 	changedPaths func(ctx context.Context, repo, from, to string) (gitread.ChangedSet, error)
 	branchTip    func(ctx context.Context, repo, branch string) (string, bool, error)
 	operation    func(ctx context.Context, repo string) (gitlock.Operation, error)
+	// branchName says whether git accepts a name for a new branch, commitExists whether the repository holds the
+	// commit a full hash names (GG-28). A nil one is a refusal (checkBranchName, checkCommit), never a yes.
+	branchName   func(ctx context.Context, repo, name string) (bool, error)
+	commitExists func(ctx context.Context, repo, hash string) (bool, error)
 	// holdsFiles says whether the folder of a submodule has files in it, ignoredFiles lists the ignored files of the
 	// work tree (the whole tree with directories collapsed, or the directories given), filterDrivers the drivers the
 	// configuration gives a program a checkout runs and targetFilters the drivers the attributes of a commit give a
@@ -115,6 +119,8 @@ var gitReads = reader{
 	changedPaths:    gitread.ReadPathsChangedBetween,
 	branchTip:       gitread.ReadBranchTip,
 	operation:       gitlock.InProgress,
+	branchName:      gitread.CheckBranchName,
+	commitExists:    gitread.ReadCommitExists,
 	holdsFiles:      folderHoldsFiles,
 	ignoredFiles:    gitread.ReadIgnoredFiles,
 	filterDrivers:   gitread.ReadFilterDrivers,
@@ -289,4 +295,24 @@ func readCommitFilesCmd(ctx context.Context, seq int, repo string, r reader, com
 		files, err := r.files(ctx, repo, gitread.CommitFilesRequest{Commit: commit, LazyFetchRisk: risk})
 		return CommitFilesReadMsg{seq: seq, Files: files, Err: err}
 	}
+}
+
+// errNoReader is what a check answers when the reader has no function for it: the check cannot be made, which is a
+// refusal and never an acceptance.
+var errNoReader = errors.New("no reader for this check")
+
+// checkBranchName asks git whether it accepts the name; a reader without the check cannot say.
+func (r reader) checkBranchName(ctx context.Context, repo, name string) (bool, error) {
+	if r.branchName == nil {
+		return false, errNoReader
+	}
+	return r.branchName(ctx, repo, name)
+}
+
+// checkCommit asks whether the repository holds the commit; a reader without the check cannot say.
+func (r reader) checkCommit(ctx context.Context, repo, hash string) (bool, error) {
+	if r.commitExists == nil {
+		return false, errNoReader
+	}
+	return r.commitExists(ctx, repo, hash)
 }

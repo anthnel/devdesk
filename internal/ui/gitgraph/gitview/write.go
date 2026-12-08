@@ -40,6 +40,10 @@ type Write struct {
 	// its commands and their profiles): the table of what runs, action by action, is held equal to
 	// that declaration.
 	Op keymap.GitAction
+	// Gate, when set, is the action the check before the write reads for Git LFS and the recursion into submodules
+	// in place of Op: creating a branch and switching to it is gated as a switch is, a creation alone is not (GG-28).
+	// The result keeps Op.
+	Gate keymap.GitAction
 	// Refs are the full names of the references the commands move ("refs/heads/x"): the check
 	// looks for their locks, besides the ones every write meets.
 	Refs []string
@@ -69,9 +73,15 @@ type Write struct {
 	// error from what Run left in the closure it shares with it (as Say does): a switch that found the branch it goes
 	// to may make Git LFS download files says so with its result.
 	Notes func() []gitgraph.Refusal
+	// Switched, when set, is called after Run and says the commands ended with a switch that ran, so that the state a
+	// switch cut short leaves is kept whichever action started it (takeSwitchLeft).
+	Switched func() bool
 	// Uninterruptible is set by a write that must not be stopped once its command has started (a checkout killed
 	// half way leaves files of the other branch in the work tree): esc then says so and cancels nothing.
 	Uninterruptible bool
+	// UninterruptibleNote is what esc says for an uninterruptible write, in place of the switch's sentence: a
+	// creation that does not switch says `Creating a branch can't be interrupted once started`.
+	UninterruptibleNote string
 	// Network is set by an action that talks to a remote (a fetch, a push): a failure of its command
 	// is then named (network.go) and not given the generic sentence.
 	Network *Network
@@ -117,7 +127,7 @@ func (m Model) startWrite(w Write) (tea.Model, tea.Cmd) {
 	if !ok {
 		return m, gitgraph.ReasonOperationRunning.Post(&m.footer)
 	}
-	m.op.label, m.op.uninterruptible = w.Running, w.Uninterruptible
+	m.op.label, m.op.uninterruptible, m.op.note = w.Running, w.Uninterruptible, w.UninterruptibleNote
 	repo, op, r, tool := m.repo, w.Op, m.reads, gitgraph.LFSToolOf(m.tools)
 	run := jobs.NewImmediateRun(jobs.KindGitWrite, command.ViewGit, "", m.name, repo)
 	busy := func() tea.Msg { return WriteBusyMsg{Gen: gen, Repo: repo, Op: op} }
@@ -172,7 +182,11 @@ func doWrite(ctx context.Context, gen int, repo string, w Write, basis Basis, r 
 	if err := ctx.Err(); err != nil {
 		return ResultOf(gen, repo, w.Op, gitexec.Result{}, err, "", 0)
 	}
-	check := recheck(ctx, r, repo, basis, w.Refs, w.Op, tool)
+	gate := w.Op
+	if w.Gate != "" {
+		gate = w.Gate
+	}
+	check := recheck(ctx, r, repo, basis, w.Refs, gate, tool)
 	switch {
 	case check.cancelled:
 		return ResultOf(gen, repo, w.Op, gitexec.Result{}, context.Canceled, "", 0)
@@ -185,16 +199,18 @@ func doWrite(ctx context.Context, gen int, repo string, w Write, basis Basis, r 
 		return refused
 	}
 	res, err := w.Run(ctx, repo)
+	switched := w.Switched != nil && w.Switched()
 	if err != nil {
 		if msg, ok := refusedByTheWrite(gen, repo, w, res, err); ok {
-			msg.ran = true
+			msg.ran, msg.switched = true, switched
 			return msg
 		}
 		if msg, ok := lockFailure(ctx, gen, repo, w, res, err); ok {
+			msg.switched = switched
 			return msg
 		}
 		if msg, ok := networkFailure(gen, repo, w, res, err, r); ok {
-			msg.ran = true
+			msg.ran, msg.switched = true, switched
 			return msg
 		}
 	}
@@ -203,7 +219,7 @@ func doWrite(ctx context.Context, gen int, repo string, w Write, basis Basis, r 
 		done = w.Say()
 	}
 	msg := ResultOf(gen, repo, w.Op, res, err, done, w.touched())
-	msg.ran = true
+	msg.ran, msg.switched = true, switched
 	if msg.Outcome == OutcomeCancelled && w.OnCancel != nil {
 		if note := w.OnCancel(); note != "" {
 			msg.Detail = note

@@ -31,7 +31,13 @@ func branchWrite(name string, run func(ctx context.Context, repo string) (gitexe
 		Op: keymap.ActCreateBranch, Refs: []string{"refs/heads/" + name},
 		Touched: gitview.RereadRefs, Done: "Created the branch",
 		Run: func(ctx context.Context, repo string) (gitexec.Result, error) {
-			return gitexec.Run(ctx, gitexec.Spec{Repo: repo, Profile: gitexec.WriteLocal, Sub: "branch", Revs: []string{name}})
+			// the one shape of a creation the executor accepts (GG-28): the full hash HEAD is at, --no-track
+			head, err := gitexec.Run(ctx, gitexec.Spec{Repo: repo, Profile: gitexec.Read, Sub: "rev-parse", Opts: []string{"--verify"}, Revs: []string{"HEAD"}})
+			if err != nil {
+				return head, err
+			}
+			return gitexec.Run(ctx, gitexec.Spec{Repo: repo, Profile: gitexec.WriteLocal, Sub: "branch", Opts: []string{"--no-track"},
+				Revs: []string{name, strings.TrimSpace(head.Stdout)}})
 		},
 	}
 	if run != nil {

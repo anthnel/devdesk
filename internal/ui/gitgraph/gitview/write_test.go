@@ -425,7 +425,7 @@ func TestAFailureThatIsNotALockIsNotTranslated(t *testing.T) {
 	m := openedWritable(t, r.Root)
 	g := newRig(t)
 	w := Write{Op: keymap.ActCreateBranch, Done: "x", Run: func(ctx context.Context, repo string) (gitexec.Result, error) {
-		return gitexec.Run(ctx, gitexec.Spec{Repo: repo, Profile: gitexec.WriteLocal, Sub: "branch", Revs: []string{"main"}})
+		return makeBranchAtHead(ctx, repo, "main") // a branch that exists: git refuses, and says so in words that are no lock
 	}}
 	_, res := g.run(m, w)
 	if res.Outcome != OutcomeFailed || res.Refusal.Code != "" {

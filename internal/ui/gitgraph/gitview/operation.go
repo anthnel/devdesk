@@ -146,6 +146,10 @@ type GitOpResultMsg struct {
 	// check before it, and for one where git met a lock before it changed anything (lockFailure), which says nothing
 	// of the state an earlier write left.
 	ran bool
+
+	// switched says the commands of the write ended with a switch that ran (Write.Switched): a creation of a branch
+	// that went on to switch leaves the state a switch leaves, which takeSwitchLeft reads (GG-28).
+	switched bool
 }
 
 func (GitOpResultMsg) gitviewAnswer() {}
@@ -347,7 +351,9 @@ type operation struct {
 	// label is what the derived line of the footer says while it runs (Write.Running).
 	label string
 	// uninterruptible says esc cannot stop it (Write.Uninterruptible): it asks nothing of the context.
+	// note is what esc says then (Write.UninterruptibleNote), the switch's sentence when empty.
 	uninterruptible bool
+	note            string
 	// stopping says the user asked it to stop: the context is ended and the footer says so, and the
 	// operation stays until its result comes, which is what frees the place
 	stopping bool
@@ -391,6 +397,9 @@ func (m *Model) cancelOperation() tea.Cmd {
 		return nil
 	}
 	if m.op.uninterruptible {
+		if m.op.note != "" {
+			return m.footer.Info(m.op.note)
+		}
 		return m.footer.Info(noteUninterruptible)
 	}
 	var mark tea.Cmd
@@ -434,6 +443,7 @@ func (m Model) handleOpResult(msg GitOpResultMsg) (tea.Model, tea.Cmd) {
 	// a refusal that is the view being out of date (GG-10) asks for the reads too; the other
 	// constructors leave the zero set on it, which reads nothing
 	m.takeSwitchLeft(msg)
+	m.settleBranchDraft(msg)
 	reread := m.startReread(msg.Snapshot.Reread)
 	// after the reads: a whole new generation forgets what was known, and what this check read is the
 	// newest of it
@@ -572,8 +582,9 @@ func (m *Model) startReread(reads Reads) tea.Cmd {
 }
 
 // teachesLFS says what a result read of the use of Git LFS may be kept. A check reads it BEFORE its write, so
-// after a write that converted files (a fast-forward that brings or removes a path routed to LFS) it may be
-// out of date: it is kept only when nothing was written, a refusal, and for a push, which converts no file.
+// after a write that converted files (a fast-forward that brings or removes a path routed to LFS, a creation that went
+// on to switch) it may be out of date: it is kept only when nothing was written, a refusal, and for a push or a
+// creation alone, which convert no file.
 func teachesLFS(msg GitOpResultMsg) bool {
-	return msg.Outcome == OutcomeRefused || msg.Op == keymap.ActPublish || !gitgraph.TouchesFiles(msg.Op)
+	return msg.Outcome == OutcomeRefused || msg.Op == keymap.ActPublish || (!gitgraph.TouchesFiles(msg.Op) && !msg.switched)
 }
