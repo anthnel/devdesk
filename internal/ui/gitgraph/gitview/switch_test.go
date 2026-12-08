@@ -823,6 +823,9 @@ func TestASwitchRunsNoHookOfTheRepository(t *testing.T) {
 // ends refused says so), the others are switched off by the executor. The control, a raw switch on a second
 // armed repository, shows which of them a checkout does reach.
 func TestNoVectorRunsDuringASwitch(t *testing.T) {
+	// the harness arms no sentinel on Windows (its scripts are POSIX shell, and how each vector starts them through the
+	// shell of Git for Windows is not measured), so the control would never see one run and the silence proves nothing
+	skip.OnWindows(t, "no sentinel trap is armed on Windows: its scripts are POSIX shell and how each vector starts them through Git for Windows is not measured (gitrepo windowsReason)")
 	reached := map[gitrepo.Vector]bool{}
 	for _, v := range gitrepo.Vectors() {
 		t.Run(string(v), func(t *testing.T) {

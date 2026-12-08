@@ -187,12 +187,14 @@ func doWrite(ctx context.Context, gen int, repo string, w Write, basis Basis, r 
 	res, err := w.Run(ctx, repo)
 	if err != nil {
 		if msg, ok := refusedByTheWrite(gen, repo, w, res, err); ok {
+			msg.ran = true
 			return msg
 		}
 		if msg, ok := lockFailure(ctx, gen, repo, w, res, err); ok {
 			return msg
 		}
 		if msg, ok := networkFailure(gen, repo, w, res, err, r); ok {
+			msg.ran = true
 			return msg
 		}
 	}
@@ -201,6 +203,7 @@ func doWrite(ctx context.Context, gen int, repo string, w Write, basis Basis, r 
 		done = w.Say()
 	}
 	msg := ResultOf(gen, repo, w.Op, res, err, done, w.touched())
+	msg.ran = true
 	if msg.Outcome == OutcomeCancelled && w.OnCancel != nil {
 		if note := w.OnCancel(); note != "" {
 			msg.Detail = note
@@ -238,6 +241,11 @@ type refusalError struct {
 	failed bool
 	// cause is what the log says of a failure.
 	cause error
+	// state is what a failure left behind (`HEAD is on feat, 2 files not updated`), for the line that says it after
+	// the cause; the zero value says nothing was read. The log holds it with the cause.
+	state gitgraph.Refusal
+	// left is that state with what the view needs to recount it (switch_state.go), nil when it is not one to keep.
+	left *switchLeft
 }
 
 func (e *refusalError) Error() string { return "refused: " + e.refusal.Text }
@@ -246,10 +254,14 @@ func (e *refusalError) Unwrap() error { return e.cause }
 // LogText is what the log says: the registry's sentence and, when there is one, the failure behind it with git's
 // own words. It is never shown.
 func (e *refusalError) LogText() string {
-	if e.cause == nil {
-		return e.Error()
+	text := e.Error()
+	if e.cause != nil {
+		text += ": " + logText(e.cause)
 	}
-	return e.Error() + ": " + logText(e.cause)
+	if e.state.Code != "" {
+		text += " [" + e.state.Text + "]"
+	}
+	return text
 }
 
 // refusedByTheWrite turns the refusal a Run returned into the result of a refused write, or, for a refusal
@@ -265,7 +277,7 @@ func refusedByTheWrite(gen int, repo string, w Write, res gitexec.Result, err er
 			reread = w.touched()
 		}
 		return GitOpResultMsg{Gen: gen, Repo: repo, Op: w.Op, Outcome: OutcomeFailed, Refusal: refusal.refusal, Detail: refusal.refusal.Text,
-			Output: SafeOutput(joinOutput(res)), Snapshot: Snapshot{Reread: reread}, cause: refusal}, true
+			Output: SafeOutput(joinOutput(res)), Snapshot: Snapshot{Reread: reread}, cause: refusal, left: refusal.left}, true
 	}
 	return OpRefused(gen, repo, w.Op, refusal.refusal).WithReread(refusal.reread), true
 }

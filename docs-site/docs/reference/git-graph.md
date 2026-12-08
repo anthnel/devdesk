@@ -470,6 +470,27 @@ your own Git LFS filter does, so a repository that routes files to LFS is checke
 an answer) the footer says `Switch did not complete: HEAD is on main — check logs`: HEAD and the index are the ones before, some files of the other branch may be written, and your changes are untouched; look
 at the Changes level and finish in a terminal. What git said is in the log.
 
+Git can also finish a switch with exit code 0 after saying it could not write a file (a file another program holds open, a path too long for the system): DevDesk takes that for a failure.
+The footer message says the cause (`Cannot update <file>`), and the state the switch left stays on a line of its own above it, `Switch did not complete: HEAD is on feat, 2 files not updated`
+(or `..., no file was changed` when HEAD did not move). That line does not expire: it stays on every level while it is true, `ctrl+r` counts again, and it goes once the files are written or HEAD
+leaves the branch. When the files cannot be counted the footer keeps the sentence without a count.
+
+Git can say `Switched to branch 'feat'` and still not have written a file. DevDesk does not take that at its word: when git reported an error for a file of the switch, the switch
+is a failure, whatever git's exit code and whatever the status says, and the footer says which file (`a file` when the name holds `: `, so that a name cannot pose as a reason). When git's error names no file DevDesk can confirm, the footer says `Switch did not complete: HEAD is on feat — check logs`, with no count:
+
+| Footer | When |
+|---|---|
+| `Cannot update <file>` | git could not write the file, and nothing says why (git's words are in the log) |
+| `Cannot update <file>: its path is too long for this system` | the name or the path is longer than the system holds (on Windows the file may be a folder on the way to it) |
+| `Cannot update <file>: it is in use by another process` | Windows only, and only when DevDesk asked the system and it answered that another program holds the file; git's own text never says that |
+
+Under it, the line `Switch did not complete: HEAD is on feat, 2 files not updated` says where the switch left you: `HEAD` is on the branch and that many of its files are not in the work tree.
+`..., no file was changed` means HEAD did not move. The count is never a guess: when DevDesk cannot count (a very large change, a status it cannot read) the line has no number.
+It is not a message that goes away on its own. It stays on every level while it is true, and it goes when the files are written (close the program that holds them and switch again, or fix them
+in a terminal) or when HEAD leaves the branch. It is lost when you leave the git view; `ctrl+r` in the view counts again. Your own changes are untouched.
+
+The switch is a write, so on Windows and macOS the key is greyed and none of this appears there. The Windows part has been run only by the CI runner, never looked at on a Windows machine by a person.
+
 Not run: git 2.32 for the switch itself (the executor's rules are), a Git LFS repository with a private server (a smudge that needs credentials fails inside the checkout), Windows and macOS (the key is greyed there).
 
 ## Before the view changes anything

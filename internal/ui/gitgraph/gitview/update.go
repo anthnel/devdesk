@@ -65,6 +65,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case GitOpResultMsg:
 		return m.handleOpResult(msg)
 
+	case SwitchLeftReadMsg:
+		return m.handleSwitchLeftRead(msg)
+
 	case WriteBusyMsg:
 		return m.handleWriteBusy(msg)
 
@@ -151,7 +154,7 @@ func (m *Model) startRead() tea.Cmd {
 	m.dropSwitchRead()
 	m.paging.reset()
 	m.endSlowStatus()
-	return readFactsCmd(m.gen, m.repo, m.reads)
+	return tea.Batch(readFactsCmd(m.gen, m.repo, m.reads), m.leftReadCmd())
 }
 
 // current says whether an answer belongs to the generation on screen.
