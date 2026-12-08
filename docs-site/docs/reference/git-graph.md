@@ -476,7 +476,7 @@ The footer message says the cause (`Cannot update <file>`), and the state the sw
 leaves the branch. When the files cannot be counted the footer keeps the sentence without a count.
 
 Git can say `Switched to branch 'feat'` and still not have written a file. DevDesk does not take that at its word: when git reported an error for a file of the switch, the switch
-is a failure, whatever git's exit code, and the footer says which file:
+is a failure, whatever git's exit code and whatever the status says, and the footer says which file (`a file` when the name holds `: `, so that a name cannot pose as a reason). When git's error names no file DevDesk can confirm, the footer says `Switch did not complete: HEAD is on feat — check logs`, with no count:
 
 | Footer | When |
 |---|---|
