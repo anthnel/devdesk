@@ -8,11 +8,9 @@ import (
 	"testing"
 
 	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
-	"github.com/anthnel/devdesk/internal/testutil/skip"
 )
 
-// The executor's half of the creation of a branch in the git view (GG-28, DEVDESK-930). The contract the tests hold,
-// for the code to be written against:
+// The executor's half of the creation of a branch in the git view (GG-28, DEVDESK-930). What the tests hold:
 //
 //	rules[Read]["check-ref-format"] = rule(o("--branch")).revs(1, 1).need("--branch")   // and in noFilterForms
 //	var bareRevs = set("check-ref-format")                    // argv.go: no --end-of-options, no `--` for these
@@ -485,17 +483,16 @@ func TestABranchCreationSetsNoUpstreamWhateverTheConfigurationSays(t *testing.T)
 	}
 }
 
-// A sha256 repository has 64-digit hashes: the creation takes them as they are.
-func TestABranchCreationInASHA256Repository(t *testing.T) {
-	skip.OnWindows(t, "a sha256 repository needs the git on PATH to support it, which the Windows job does not prove")
-	r := gitrepo.New(t)
-	hash := r.Head()
-	if len(hash) != 40 {
-		t.Skipf("the harness builds repositories with %d-digit hashes", len(hash))
-	}
-	// the executor judges the shape, not the repository: a 64-digit hash is a valid start point to refuse or give to git
-	if err := createSpec(r.Root, "x", fullHash64).validate(); err != nil {
+// A sha256 repository has 64-digit hashes, and the executor judges the shape of a Spec, not the repository: a 64-digit
+// start point is a valid one. No sha256 repository is created here (the harness has no factory for one, and a
+// repository made by hand is refused by the run-time guard), so this proves the shape only, not a run on such a
+// repository.
+func TestACreationSpecTakesA64DigitStartPoint(t *testing.T) {
+	if err := createSpec(absentRepo, "x", fullHash64).validate(); err != nil {
 		t.Errorf("a 64-digit hash is refused: %v", err)
+	}
+	if err := createSpec(absentRepo, "x", fullHash64[:63]).validate(); !errors.Is(err, ErrInvalidSpec) {
+		t.Errorf("a 63-digit hash is accepted: %v", err)
 	}
 }
 

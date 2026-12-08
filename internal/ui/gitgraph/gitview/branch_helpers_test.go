@@ -17,27 +17,10 @@ import (
 )
 
 // GG-28 (DEVDESK-930): the tests of the creation of a branch drive the form the way the router does, on real
-// repositories and the real git, and read the result from the repository, the registry and the footer.
-//
-// What the production code must provide for these files to compile (the contract the tests hold it to):
-//
-//	branch_form.go
-//	  Model.branchForm *branchForm       // nil while the form is closed; N opens it, esc and a started write close it
-//	  branchForm.startRef string         // the FULL hash the branch will be made at, frozen when the form opens
-//	  func (m Model) branchAvailability() ...   // optional: the one availability N reads (header, key, Precheck)
-//	read.go
-//	  reader.branchName   func(ctx context.Context, repo, name string) (bool, error)    // gitread.CheckBranchName
-//	  reader.commitExists func(ctx context.Context, repo, hash string) (bool, error)    // gitread.ReadCommitExists
-//	switch.go
-//	  func prepareSwitch(ctx context.Context, reads reader, repo string, t switchTarget, tool gitgraph.LFSTool) (switchChecks, error)
-//	  func execSwitch(ctx context.Context, repo string, reads reader, t switchTarget, set gitread.ChangedSet) (gitexec.Result, error)
-//	write.go
-//	  Write.Gate keymap.GitAction        // the action recheck/filesFacts read for LFS and the recursion, in place of Op when set
-//	operation.go
-//	  GitOpResultMsg.switched bool       // the result ends with a switch that ran: takeSwitchLeft reads it, not Op alone
-//
-// The form is driven only through keys, pastes and the messages the Cmds of the view return, and read through
-// Render(), GetShortcuts(), status(), the footer and the repository, so what is pinned is behaviour.
+// repositories and the real git, and read the result from the repository, the registry and the footer. The form is
+// driven only through keys, pastes and the messages the Cmds of the view return, and read through Render(),
+// GetShortcuts(), status(), the footer and the repository, so what is pinned is behaviour. The seams a test replaces
+// are the fields of Model.reads (checkCommit's commitExists, branchTip, ...) and, for the switch, switchRun.
 
 // leafMsgs runs a Cmd and the Cmds it batches and returns what they answer, leaving out what would only make the
 // footer forget its message (the expiry) and what keeps a text cursor blinking for ever: the cursor's own Cmds
