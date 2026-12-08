@@ -449,7 +449,7 @@ and an ignored file the other branch tracks is never replaced (below).
   footer says `Too many files to check before switching to feat: switch in a terminal`.
 - **Changes that go along** are named in a confirmation: `Your local changes go with you: a.go, scratch.txt`, `None of them differs between the two branches.`
   `Cancel` has the focus, `←` `→` choose and `enter` answers.
-- **A detached HEAD** asks too, even with a clean tree (after reading what the branch writes, like a tree with changes): `HEAD is detached at 1a2b3c4: commits that are on no branch can only be found again in the reflog.`
+- **A detached HEAD** asks only when commits would be left on no branch, even with a clean tree (after reading what the branch writes, like a tree with changes). DevDesk counts the commits of the commit HEAD is on that no branch, tag, remote branch or stash carries, and says so: `2 commits are on no branch and will be left behind: 1a2b3c4 fix the thing`, then `To keep them, cancel and create a branch at 1a2b3c4 first.` (`More than 1000 commits` past a thousand). When every commit is carried and the work tree is clean, the switch starts with no question. When it could not tell, the question says `HEAD is detached at 1a2b3c4: DevDesk could not tell whether commits would be left on no branch.` and asks all the same.
 
 `enter` is greyed, and says why when you press it: `Already on main` for the current branch; `feat is checked out at ~/work/feat` for a branch
 another work tree has; `This branch name cannot be switched to from DevDesk — use a terminal` for `HEAD` or `-`;

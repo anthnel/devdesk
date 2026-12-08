@@ -46,6 +46,9 @@ type reader struct {
 	// pushTarget is what the push reads right before it runs (push.go): the branch as it is now, the kind
 	// of address its remote pushes to and whether the remote is a mirror.
 	pushTarget func(ctx context.Context, repo, branch, remote string) (gitread.PushTarget, error)
+	// unreachable counts the commits of a detached HEAD that no reference carries, which a switch from it would
+	// leave on no branch (GG-27, switch_orphans.go).
+	unreachable func(ctx context.Context, repo, commit string) (gitread.Unreachable, error)
 	// changedPaths, branchTip and operation are what a switch reads (switch.go): the paths two commits differ on,
 	// the commit a branch is on, and the unfinished operation the work tree is in the middle of.
 	changedPaths func(ctx context.Context, repo, from, to string) (gitread.ChangedSet, error)
@@ -106,6 +109,8 @@ var gitReads = reader{
 	lfs:        gitread.LFSInUse,
 	recursion:  gitread.SubmoduleRecursion,
 	pushTarget: gitread.ReadPushTarget,
+
+	unreachable: gitread.ReadUnreachable,
 
 	changedPaths:    gitread.ReadPathsChangedBetween,
 	branchTip:       gitread.ReadBranchTip,

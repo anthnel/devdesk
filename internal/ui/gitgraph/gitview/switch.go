@@ -76,6 +76,8 @@ type switchTarget struct {
 	total   int
 	// notes are what the read said about the files the switch would write, to say before it (Git LFS may download).
 	notes []string
+	// behind is what the read said of the commits a detached HEAD would leave on no branch.
+	behind leftBehind
 }
 
 // sameAs says the target is the one the view displays now, apart from the number and the list of files: the
@@ -125,6 +127,8 @@ type switchReadMsg struct {
 	gen    int
 	repo   string
 	checks switchChecks
+	// behind is read in the same Cmd, for a detached HEAD only.
+	behind leftBehind
 	err    error
 }
 
@@ -262,10 +266,14 @@ func (m Model) startSwitchRead(t switchTarget) (tea.Model, tea.Cmd) {
 	seq := int(switchReadSeq.Add(1))
 	m.switchPre = &switchPreRead{seq: seq, gen: m.gen, target: t, cancel: cancel}
 	reads, repo, gen, branch, from, to := m.reads, m.repo, m.gen, t.branch, t.head.Head, t.tip
-	tool := gitgraph.LFSToolOf(m.tools)
+	tool, detached := gitgraph.LFSToolOf(m.tools), t.head.Detached
 	return m, func() tea.Msg {
 		checks, err := inspectSwitch(ctx, reads, repo, branch, from, to, tool)
-		return switchReadMsg{seq: seq, gen: gen, repo: repo, checks: checks, err: err}
+		var behind leftBehind
+		if err == nil && checks.refusal == nil && detached {
+			behind = readLeftBehind(ctx, reads, repo, from)
+		}
+		return switchReadMsg{seq: seq, gen: gen, repo: repo, checks: checks, behind: behind, err: err}
 	}
 }
 
@@ -328,6 +336,11 @@ func (m Model) handleSwitchRead(msg switchReadMsg) (tea.Model, tea.Cmd) {
 	for _, n := range msg.checks.notices {
 		t.notes = append(t.notes, n.Text)
 	}
+	t.behind = msg.behind
+	if !m.dirty() && !t.behind.asks() {
+		// nothing of the work tree goes along and every commit is carried: there is nothing to ask
+		return m.startWrite(m.switchWrite(t))
+	}
 	return m.openSwitch(t)
 }
 
@@ -359,9 +372,7 @@ func newSwitchModal(t switchTarget) *components.ChoiceModal {
 			"Your local changes go with you: "+gitgraph.FileList(t.carried, t.total),
 			"None of them differs between the two branches.")
 	}
-	if t.head.Detached {
-		lines = append(lines, "HEAD is detached at "+shortHash(t.head.Head)+": commits that are on no branch can only be found again in the reflog.")
-	}
+	lines = append(lines, t.behind.lines(shortHash(t.head.Head))...)
 	for _, n := range t.notes {
 		lines = append(lines, n+".")
 	}
@@ -491,6 +502,17 @@ func runSwitch(ctx context.Context, repo string, reads reader, t switchTarget, t
 		return gitexec.Result{}, &refusalError{refusal: *checks.refusal, reread: RereadStatus, cause: checks.cause}
 	case checks.set.Truncated:
 		return gitexec.Result{}, &refusalError{refusal: gitgraph.SwitchUnchecked(t.branch), reread: RereadStatus}
+	}
+	if t.head.Detached {
+		// what the user was told of the commits on no branch is read again: a reference deleted since, or a commit
+		// made since, changes the answer, and a switch the question did not describe does not start
+		now := readLeftBehind(ctx, reads, repo, t.head.Head)
+		if err := ctx.Err(); err != nil {
+			return gitexec.Result{}, &localStepError{err: err}
+		}
+		if !now.stillTrue(t.behind) {
+			return gitexec.Result{}, &refusalError{refusal: gitgraph.ReasonRepositoryChanged, reread: RereadEverything}
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return gitexec.Result{}, &localStepError{err: err}
