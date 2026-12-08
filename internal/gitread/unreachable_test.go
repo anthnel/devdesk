@@ -210,7 +210,7 @@ func TestReadUnreachableAsksGitTheRightQuestionAndNeverForAll(t *testing.T) {
 func TestReadUnreachableKeepsAHostileSubjectRaw(t *testing.T) {
 	r := gitrepo.New(t)
 	rawGit(t, r, "checkout", "-q", "--detach", "HEAD")
-	subject := "evil \x1b[31mred\x1b[0m ‮ https://user:hunter2@example.com/x ​ end"
+	subject := "evil \x1b[31mred\x1b[0m \u202e https://user:hunter2@example.com/x \u200b end"
 	tip := commitOnTree(t, r, subject, r.Head())
 	setRef(t, r, "HEAD", tip)
 	u := unreachable(t, r, tip)

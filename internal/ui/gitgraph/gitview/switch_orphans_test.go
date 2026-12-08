@@ -347,10 +347,6 @@ func TestAMoreThanTheCapCountSaysMoreThan1000(t *testing.T) {
 	}
 }
 
-func openedWritable2(t *testing.T, repo string, tweak func(*reader)) Model {
-	return openedTweaked(t, repo, tweak)
-}
-
 // ---- a hostile subject never reaches the terminal as anything but text
 
 func TestAHostileSubjectOfTheCommitIsDrawableAndMasked(t *testing.T) {
