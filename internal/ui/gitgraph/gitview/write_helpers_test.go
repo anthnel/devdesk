@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -220,9 +221,20 @@ func branchWrite(name string) Write {
 		Touched: RereadRefs | RereadCommits,
 		Done:    "Created the branch",
 		Run: func(ctx context.Context, repo string) (gitexec.Result, error) {
-			return gitexec.Run(ctx, gitexec.Spec{Repo: repo, Profile: gitexec.WriteLocal, Sub: "branch", Revs: []string{name}})
+			return makeBranchAtHead(ctx, repo, name)
 		},
 	}
+}
+
+// makeBranchAtHead is the one shape of a creation the executor accepts (GG-28): `branch --no-track
+// --end-of-options <name> <full hash>`, the hash being the one HEAD is at.
+func makeBranchAtHead(ctx context.Context, repo, name string) (gitexec.Result, error) {
+	head, err := gitexec.Run(ctx, gitexec.Spec{Repo: repo, Profile: gitexec.Read, Sub: "rev-parse", Opts: []string{"--verify"}, Revs: []string{"HEAD"}})
+	if err != nil {
+		return head, err
+	}
+	return gitexec.Run(ctx, gitexec.Spec{Repo: repo, Profile: gitexec.WriteLocal, Sub: "branch", Opts: []string{"--no-track"},
+		Revs: []string{name, strings.TrimSpace(head.Stdout)}})
 }
 
 // stageWrite stages one path with one WriteLocal command: it writes the index, so it meets index.lock.
@@ -233,6 +245,19 @@ func stageWrite(path string) Write {
 		Done:    "Staged the file",
 		Run: func(ctx context.Context, repo string) (gitexec.Result, error) {
 			return gitexec.Run(ctx, gitexec.Spec{Repo: repo, Profile: gitexec.WriteLocal, Sub: "add", Paths: []string{path}})
+		},
+	}
+}
+
+// unstageWrite is a write that converts no file (`restore --staged` writes the index and no file of the work
+// tree, and no filter driver runs on it): the action that stands in for "a write the LFS gate does not read about".
+func unstageWrite(path string) Write {
+	return Write{
+		Op:      keymap.ActUnstage,
+		Touched: RereadStatus,
+		Done:    "Unstaged the file",
+		Run: func(ctx context.Context, repo string) (gitexec.Result, error) {
+			return gitexec.Run(ctx, gitexec.Spec{Repo: repo, Profile: gitexec.WriteLocal, Sub: "restore", Opts: []string{"--staged"}, Paths: []string{path}})
 		},
 	}
 }

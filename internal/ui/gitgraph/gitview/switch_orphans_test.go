@@ -130,16 +130,20 @@ func TestASwitchFromADetachedHeadAsksWhichCommitsWouldBeLeftBehind(t *testing.T)
 	text := modalText(s.modal)
 	for _, want := range []string{
 		"2 commits are on no branch and will be left behind: " + short + " orphan 2",
-		"To keep them, cancel and create a branch at " + short + " first.",
+		"To keep them, cancel and press N: it creates a branch at " + short + ".",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the question lacks %q:\n%s", want, text)
 		}
 	}
-	for _, gone := range []string{"reflog", "press ", "could not tell"} {
+	for _, gone := range []string{"reflog", "could not tell"} {
 		if strings.Contains(text, gone) {
 			t.Errorf("the question holds %q:\n%s", gone, text)
 		}
+	}
+	// the one key it promises is N (GG-28): no other "press"
+	if n := strings.Count(text, "press "); n != 1 {
+		t.Errorf("the question promises %d keys, want the one of the hint:\n%s", n, text)
 	}
 	// nothing changed to ask it
 	if runs.Load() != 0 || len(s.g.reg.Snapshot()) != 0 || detachedSnapshot(t, r) != before || !isDetached(r) {
@@ -266,7 +270,7 @@ func TestTheQuestionOfATreeWithChangesSaysOnlyWhatIsTrueOfTheCommits(t *testing.
 		for _, want := range []string{
 			"Your local changes go with you: mine.txt",
 			"2 commits are on no branch and will be left behind: " + shortOf(r) + " orphan 2",
-			"To keep them, cancel and create a branch at " + shortOf(r) + " first.",
+			"To keep them, cancel and press N: it creates a branch at " + shortOf(r) + ".",
 		} {
 			if !strings.Contains(text, want) {
 				t.Errorf("the question lacks %q:\n%s", want, text)
@@ -684,7 +688,7 @@ func TestTheDocumentationSaysWhatTheDetachedQuestionSays(t *testing.T) {
 	page := readDoc(t, docsPage)
 	for _, want := range []string{
 		"commits are on no branch and will be left behind",
-		"To keep them, cancel and create a branch at",
+		"To keep them, cancel and press N: it creates a branch at",
 		"could not tell whether commits would be left on no branch",
 	} {
 		if !strings.Contains(page, want) {
