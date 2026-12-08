@@ -107,7 +107,7 @@ func TestLFSThatDoesNothingSaysNothing(t *testing.T) {
 
 // An action that converts no file is never gated, whatever LFS is.
 func TestAnActionThatConvertsNoFileIsNotGated(t *testing.T) {
-	for _, a := range []keymap.GitAction{keymap.ActCommit, keymap.ActCreateBranch, keymap.ActDeleteBranch, keymap.ActUnstage, keymap.ActDrop, keymap.ActPublish} {
+	for _, a := range []keymap.GitAction{keymap.ActCommit, keymap.ActDeleteBranch, keymap.ActUnstage, keymap.ActDrop, keymap.ActPublish} {
 		if g := GateFiles(a, FilesFacts{LFS: activeLFS, Tool: noLFS}); g.Refused || len(g.Notices) != 0 {
 			t.Errorf("%q: %+v", a, g)
 		}
@@ -271,5 +271,22 @@ func TestTheTargetGateSaysSomeFilesWhenItCannotCount(t *testing.T) {
 	g := GateTarget("feat", TargetFacts{Declared: []string{"lfs"}, Routed: []string{"lfs"}, Judged: true}, noLFS)
 	if g.Refusal.Text != "Git LFS is not installed: some files would not be restored correctly" {
 		t.Error(g.Refusal.Text)
+	}
+}
+
+// GG-28: creating a branch declares `branch` and then `switch` (create and switch): the action as a whole converts
+// files, so the gate of the files and the notice about the submodules apply to it, as they do to a switch. (The
+// declaration is per action, not per command: a creation that does not switch is gated too, which is stricter.)
+func TestCreatingABranchIsGatedAsASwitchIsBecauseItMaySwitch(t *testing.T) {
+	if !TouchesFiles(keymap.ActCreateBranch) || !RecursesSubmodules(keymap.ActCreateBranch) || !NeedsLFSFacts(keymap.ActCreateBranch) {
+		t.Fatalf("create branch: TouchesFiles %v, RecursesSubmodules %v, NeedsLFSFacts %v, want all true",
+			TouchesFiles(keymap.ActCreateBranch), RecursesSubmodules(keymap.ActCreateBranch), NeedsLFSFacts(keymap.ActCreateBranch))
+	}
+	g := GateFiles(keymap.ActCreateBranch, FilesFacts{LFS: activeLFS, Tool: noLFS})
+	if !g.Refused || g.Refusal.Code != CodeLFSNotInstalled {
+		t.Errorf("an active LFS with no git-lfs: %+v", g)
+	}
+	if g := GateFiles(keymap.ActCreateBranch, FilesFacts{Recursion: true}); g.Refused || len(g.Notices) != 1 || g.Notices[0].Text != "Submodules are not updated by DevDesk" {
+		t.Errorf("the recursion notice: %+v", g)
 	}
 }
