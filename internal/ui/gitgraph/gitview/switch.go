@@ -79,6 +79,9 @@ type switchTarget struct {
 	notes []string
 	// behind is what the read said of the commits a detached HEAD would leave on no branch.
 	behind leftBehind
+	// create says the branch does not exist yet: the target is the commit it will be made at, and the switch is the
+	// second half of "Create and switch" (branch_create.go).
+	create bool
 }
 
 // sameAs says the target is the one the view displays now, apart from the number and the list of files: the
@@ -156,6 +159,13 @@ func (m Model) switchRefusal(ref gitread.Ref) (gitgraph.Refusal, bool) {
 	case !gitexec.SwitchableBranch(ref.Name):
 		return gitgraph.ReasonBranchNameUnsafe, true
 	}
+	return m.switchStateRefusal(ref.Name)
+}
+
+// switchStateRefusal is what greys a switch whatever the branch is, from what the view displays: an unfinished
+// operation, conflicts, a partial clone, a status that is not whole and the platform. The creation of a branch that
+// switches to it reads the same one (GG-28), name being the branch it names in the sentences.
+func (m Model) switchStateRefusal(name string) (gitgraph.Refusal, bool) {
 	if m.haveState && m.facts.State.Operation != gitlock.OpNone {
 		return gitgraph.OperationInProgress(m.facts.State.Operation), true
 	}
@@ -167,7 +177,7 @@ func (m Model) switchRefusal(ref gitread.Ref) (gitgraph.Refusal, bool) {
 	}
 	if m.statusInfo.Read && m.dirty() && m.statusUnchecked() {
 		// known from what is displayed: the changed files are not all listed, so none can be compared with the branch
-		return gitgraph.SwitchUnchecked(ref.Name), true
+		return gitgraph.SwitchUnchecked(name), true
 	}
 	if a, ok := m.writesRefusal(); ok {
 		return gitgraph.Refusal{Level: components.LevelWarning, Text: a.Reason}, true
@@ -468,11 +478,8 @@ func (m Model) switchWrite(t switchTarget) Write {
 // switchOpts are the two options that make the command the one the view means; the executor holds the rest.
 var switchOpts = []string{"--no-guess", "--no-overwrite-ignore"}
 
-// runSwitch reads the branch and the work tree once more and, when they are what the confirmation named,
-// switches. Once git has started the user cannot stop it: the context git runs under is never cancelled
-// (WithoutCancel) and `esc` says it cannot be interrupted, since a checkout killed half way leaves the files of
-// the other branch in the work tree. Only the time limit (switchTimeout) ends it, and what that leaves is said
-// by classifySwitch as an incomplete switch.
+// runSwitch reads the branch and the work tree once more (prepareSwitch) and, when they are what the confirmation
+// named, switches (execSwitch): once git has started the user cannot stop it and `esc` says so.
 func runSwitch(ctx context.Context, repo string, reads reader, t switchTarget, tool gitgraph.LFSTool, notes *[]gitgraph.Refusal) (gitexec.Result, error) {
 	if err := ctx.Err(); err != nil {
 		return gitexec.Result{}, &localStepError{err: err}
@@ -486,32 +493,50 @@ func runSwitch(ctx context.Context, repo string, reads reader, t switchTarget, t
 	case tip != t.tip:
 		return gitexec.Result{}, &refusalError{refusal: gitgraph.ReasonRepositoryChanged, reread: RereadEverything}
 	}
+	checks, err := prepareSwitch(ctx, reads, repo, t, tool)
+	if err != nil {
+		return gitexec.Result{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return gitexec.Result{}, &localStepError{err: err}
+	}
+	*notes = checks.notices
+	return execSwitch(ctx, repo, reads, t, checks.set)
+}
+
+// prepareSwitch is everything a switch checks before git is asked, in the order of the Run: the unfinished
+// operation, what the branches differ on (inspectSwitch), a list cut at its cap and, from a detached HEAD, the commits
+// left behind. It starts no switch and changes nothing; the error is a refusalError, or a localStepError for a context
+// that ended, never a bare cause. The branch the target names need not exist: for the second half of "Create and
+// switch" the target is the commit it will be made at, and no check reads the branch itself.
+func prepareSwitch(ctx context.Context, reads reader, repo string, t switchTarget, tool gitgraph.LFSTool) (switchChecks, error) {
 	op, err := reads.operation(ctx, repo)
 	switch {
 	case err != nil && ctx.Err() != nil:
-		return gitexec.Result{}, &localStepError{err: ctx.Err()}
+		return switchChecks{}, &localStepError{err: ctx.Err()}
 	case err != nil:
-		return gitexec.Result{}, &refusalError{refusal: gitgraph.ReasonCheckFailed, cause: err}
+		return switchChecks{}, &refusalError{refusal: gitgraph.ReasonCheckFailed, cause: err}
 	case op != gitlock.OpNone:
-		return gitexec.Result{}, &refusalError{refusal: gitgraph.OperationInProgress(op), reread: RereadEverything}
+		return switchChecks{}, &refusalError{refusal: gitgraph.OperationInProgress(op), reread: RereadEverything}
 	}
 	checks, err := inspectSwitch(ctx, reads, repo, t.branch, t.head.Head, t.tip, tool)
 	switch {
 	case err != nil && ctx.Err() != nil:
-		return gitexec.Result{}, &localStepError{err: ctx.Err()}
+		return checks, &localStepError{err: ctx.Err()}
 	case err != nil:
-		return gitexec.Result{}, &refusalError{refusal: gitgraph.ReasonCheckFailed, cause: err}
+		return checks, &refusalError{refusal: gitgraph.ReasonCheckFailed, cause: err}
 	case checks.refusal != nil:
-		return gitexec.Result{}, &refusalError{refusal: *checks.refusal, reread: RereadStatus, cause: checks.cause}
+		return checks, &refusalError{refusal: *checks.refusal, reread: RereadStatus, cause: checks.cause}
 	case checks.set.Truncated:
-		return gitexec.Result{}, &refusalError{refusal: gitgraph.SwitchUnchecked(t.branch), reread: RereadStatus}
+		return checks, &refusalError{refusal: gitgraph.SwitchUnchecked(t.branch), reread: RereadStatus}
 	}
-	if t.head.Detached {
+	if t.head.Detached && !(t.create && t.tip == t.head.Head) {
 		// what the user was told of the commits on no branch is read again: a reference deleted since, or a commit
-		// made since, changes the answer, and a switch the question did not describe does not start
+		// made since, changes the answer, and a switch the question did not describe does not start. A branch made at
+		// the commit HEAD is on carries every commit HEAD has, so nothing is left behind and nothing was asked.
 		now, readErr := readLeftBehind(ctx, reads, repo, t.head.Head)
 		if err := ctx.Err(); err != nil {
-			return gitexec.Result{}, &localStepError{err: err}
+			return checks, &localStepError{err: err}
 		}
 		switch {
 		case now.stillTrue(t.behind):
@@ -519,19 +544,23 @@ func runSwitch(ctx context.Context, repo string, reads reader, t switchTarget, t
 			// the repository did not necessarily change: the read could not be made, which is the check's failure,
 			// and the refusal carries no cause the result could log, so the line is left here, in the Cmd
 			logLeftBehindFailure(ctx, readErr)
-			return gitexec.Result{}, &refusalError{refusal: gitgraph.ReasonCheckFailed, cause: readErr}
+			return checks, &refusalError{refusal: gitgraph.ReasonCheckFailed, cause: readErr}
 		default:
-			return gitexec.Result{}, &refusalError{refusal: gitgraph.ReasonRepositoryChanged, reread: RereadEverything}
+			return checks, &refusalError{refusal: gitgraph.ReasonRepositoryChanged, reread: RereadEverything}
 		}
 	}
-	if err := ctx.Err(); err != nil {
-		return gitexec.Result{}, &localStepError{err: err}
-	}
-	*notes = checks.notices
+	return checks, nil
+}
+
+// execSwitch starts the one command of a switch and reads how it ended. Once git has started the user cannot stop it:
+// the context git runs under is never cancelled (WithoutCancel), since a checkout killed half way leaves the files of
+// the other branch in the work tree. Only the time limit (switchTimeout) ends it, and what that leaves is said by
+// classifySwitch as an incomplete switch.
+func execSwitch(ctx context.Context, repo string, reads reader, t switchTarget, set gitread.ChangedSet) (gitexec.Result, error) {
 	res, err := switchRun(context.WithoutCancel(ctx), gitexec.Spec{
 		Repo: repo, Profile: gitexec.WriteLocal, Sub: "switch", Opts: switchOpts, Revs: []string{t.branch}, Timeout: switchTimeout,
 	})
-	return res, classifySwitch(ctx, repo, reads, t, checks.set, res, err)
+	return res, classifySwitch(ctx, repo, reads, t, set, res, err)
 }
 
 // maxSwitchText bounds the text of a failure that is read: the lines git says its reason on are the first ones.

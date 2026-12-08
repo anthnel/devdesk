@@ -146,6 +146,10 @@ type GitOpResultMsg struct {
 	// check before it, and for one where git met a lock before it changed anything (lockFailure), which says nothing
 	// of the state an earlier write left.
 	ran bool
+
+	// switched says the commands of the write ended with a switch that ran (Write.Switched): a creation of a branch
+	// that went on to switch leaves the state a switch leaves, which takeSwitchLeft reads (GG-28).
+	switched bool
 }
 
 func (GitOpResultMsg) gitviewAnswer() {}
