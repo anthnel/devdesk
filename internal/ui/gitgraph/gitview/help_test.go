@@ -27,6 +27,10 @@ func helpCheck(base Model) testutil.HelpCheck {
 	return testutil.HelpCheck{
 		States: []testutil.HelpState{
 			state("the level", at),
+			// the form of a branch (GG-28): enter, esc and ←→ are the header of the form, which the help cites
+			state("the branch form", func(t *testing.T) Model {
+				return opensTheForm(t, branchesAt(t, at(t))).m
+			}),
 			{
 				Name: "the filter", Typing: true,
 				Fresh:     func(t *testing.T) tea.Model { m, _ := press(t, at(t), "/"); return m },
