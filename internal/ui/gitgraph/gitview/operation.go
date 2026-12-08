@@ -137,6 +137,10 @@ type GitOpResultMsg struct {
 
 	// cause is the error behind a failure, for the log.
 	cause error
+
+	// left is the state a switch git cut short left (switch_state.go): the view keeps it and says it on a line of
+	// the footer of its own, recounted by every reading, while it is true.
+	left *switchLeft
 }
 
 func (GitOpResultMsg) gitviewAnswer() {}
@@ -406,6 +410,7 @@ func (m Model) handleOpResult(msg GitOpResultMsg) (tea.Model, tea.Cmd) {
 	footer := m.postResult(msg, stopping)
 	// a refusal that is the view being out of date (GG-10) asks for the reads too; the other
 	// constructors leave the zero set on it, which reads nothing
+	m.takeSwitchLeft(msg)
 	reread := m.startReread(msg.Snapshot.Reread)
 	// after the reads: a whole new generation forgets what was known, and what this check read is the
 	// newest of it
@@ -509,6 +514,7 @@ func (m *Model) startReread(reads Reads) tea.Cmd {
 	if reads&RereadEverything == RereadEverything || !m.haveState || m.pending&(partFacts|partState|partWorktrees) != 0 {
 		return m.startRead()
 	}
+	var cmds []tea.Cmd
 	m.cancelReads()
 	m.dropLFSRead()
 	m.dropSwitchRead()
@@ -516,7 +522,9 @@ func (m *Model) startReread(reads Reads) tea.Cmd {
 	m.ctx, m.cancel = context.WithCancel(context.Background())
 	m.pending = 0
 	m.endSlowStatus()
-	var cmds []tea.Cmd
+	if reads&(RereadHead|RereadStatus) != 0 {
+		cmds = append(cmds, m.leftReadCmd())
+	}
 	if reads&RereadHead != 0 {
 		m.pending |= partHead
 		cmds = append(cmds, readHeadCmd(m.ctx, m.gen, m.repo, m.reads))

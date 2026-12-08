@@ -102,6 +102,8 @@ type Model struct {
 	// the two branches differ on a press of enter waits for, nil when none runs (switch.go).
 	switchConfirm *switchConfirm
 	switchPre     *switchPreRead
+	// left is the state a switch git cut short left, said on a line of the footer for as long as it is true (switch_state.go).
+	left *switchLeft
 
 	// files is the list of the files of a commit when it is open on the Graph level, nil otherwise.
 	files *commitFiles

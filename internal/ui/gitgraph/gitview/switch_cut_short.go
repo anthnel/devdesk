@@ -295,7 +295,9 @@ func namedFailure(a afterSwitch, t switchTarget, set gitread.ChangedSet, named [
 	if first.class == failureTooLong {
 		refusal = gitgraph.SwitchPathTooLong(first.path)
 	}
-	return &refusalError{refusal: refusal, reread: RereadEverything, failed: true, cause: cause, state: a.stateOf(t, set, named)}
+	state := a.stateOf(t, set, named)
+	return &refusalError{refusal: refusal, reread: RereadEverything, failed: true, cause: cause, state: state,
+		left: newSwitchLeft(state, t, set, named)}
 }
 
 // classifyExitZero decides about a switch git said it finished: it is one unless git said it could not do
@@ -320,5 +322,6 @@ func classifyExitZero(ctx context.Context, repo string, reads reader, t switchTa
 	if len(named) > 0 {
 		return namedFailure(a, t, set, named, cause)
 	}
-	return &refusalError{refusal: a.stateOf(t, set, nil), reread: RereadEverything, failed: true, cause: cause}
+	state := a.stateOf(t, set, nil)
+	return &refusalError{refusal: state, reread: RereadEverything, failed: true, cause: cause, left: newSwitchLeft(state, t, set, nil)}
 }

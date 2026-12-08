@@ -470,6 +470,11 @@ your own Git LFS filter does, so a repository that routes files to LFS is checke
 an answer) the footer says `Switch did not complete: HEAD is on main — check logs`: HEAD and the index are the ones before, some files of the other branch may be written, and your changes are untouched; look
 at the Changes level and finish in a terminal. What git said is in the log.
 
+Git can also finish a switch with exit code 0 after saying it could not write a file (a file another program holds open, a path too long for the system): DevDesk takes that for a failure.
+The footer message says the cause (`Cannot update <file>`), and the state the switch left stays on a line of its own above it, `Switch did not complete: HEAD is on feat, 2 files not updated`
+(or `..., no file was changed` when HEAD did not move). That line does not expire: it stays on every level while it is true, `ctrl+r` counts again, and it goes once the files are written or HEAD
+leaves the branch. When the files cannot be counted the footer keeps the sentence without a count.
+
 Not run: git 2.32 for the switch itself (the executor's rules are), a Git LFS repository with a private server (a smudge that needs credentials fails inside the checkout), Windows and macOS (the key is greyed there).
 
 ## Before the view changes anything

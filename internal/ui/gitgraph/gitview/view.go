@@ -130,17 +130,26 @@ func (m Model) actionWords() words {
 }
 
 // GetFooterHeight budgets the footer (Rules 124, 136): the filter bar when it is visible, the tab
-// row of the levels, the blank line and the message.
-func (m Model) GetFooterHeight() int { return 3 + m.filterBar().ExtraHeight() }
+// row of the levels, the blank line, the line that says the state a switch git cut short left while
+// there is one, and the message.
+func (m Model) GetFooterHeight() int {
+	return 3 + m.filterBar().ExtraHeight() + m.switchStateHeight()
+}
 
 // RenderFooter renders the lines below the viewport (Rule 124): the filter bar, the tab row
-// (Rule 123), the blank line and the message line.
+// (Rule 123), the blank line, the state of a switch that was cut short (a derived line of its own,
+// above the message so that it stays on screen while the message is there and after it expired) and
+// the message line.
 func (m Model) RenderFooter(width int) string {
 	var parts []string
 	if bar := m.filterBar(); bar.IsVisible() {
 		parts = append(parts, bar.View())
 	}
-	parts = append(parts, m.renderTabs(width), theme.EmptyLineBg(width), m.footer.View(width, m.status()))
+	parts = append(parts, m.renderTabs(width), theme.EmptyLineBg(width))
+	if line, ok := m.switchStateLine(width); ok {
+		parts = append(parts, line)
+	}
+	parts = append(parts, m.footer.View(width, m.status()))
 	return strings.Join(parts, "\n")
 }
 

@@ -241,6 +241,8 @@ type refusalError struct {
 	// state is what a failure left behind (`HEAD is on feat, 2 files not updated`), for the line that says it after
 	// the cause; the zero value says nothing was read. The log holds it with the cause.
 	state gitgraph.Refusal
+	// left is that state with what the view needs to recount it (switch_state.go), nil when it is not one to keep.
+	left *switchLeft
 }
 
 func (e *refusalError) Error() string { return "refused: " + e.refusal.Text }
@@ -272,7 +274,7 @@ func refusedByTheWrite(gen int, repo string, w Write, res gitexec.Result, err er
 			reread = w.touched()
 		}
 		return GitOpResultMsg{Gen: gen, Repo: repo, Op: w.Op, Outcome: OutcomeFailed, Refusal: refusal.refusal, Detail: refusal.refusal.Text,
-			Output: SafeOutput(joinOutput(res)), Snapshot: Snapshot{Reread: reread}, cause: refusal}, true
+			Output: SafeOutput(joinOutput(res)), Snapshot: Snapshot{Reread: reread}, cause: refusal, left: refusal.left}, true
 	}
 	return OpRefused(gen, repo, w.Op, refusal.refusal).WithReread(refusal.reread), true
 }
