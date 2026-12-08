@@ -215,6 +215,11 @@ func TestCheckedReadsTheCountOfAPartialSwitchFromTheEnd(t *testing.T) {
 		if _, ok := (Refusal{Code: r.Code, Level: components.LevelWarning, Text: r.Text}).Checked(); ok {
 			t.Errorf("%s: another level was taken", r.Code)
 		}
+		// "Cannot update <file>" ends on the file name, which is the repository's own text and may hold spaces, so a
+		// longer text is a legitimate name there; only the codes whose sentence ends on fixed words reject a suffix.
+		if r.Code == CodeSwitchFileFailed {
+			continue
+		}
 		if _, ok := (Refusal{Code: r.Code, Level: r.Level, Text: r.Text + " and a secret"}).Checked(); ok {
 			t.Errorf("%s: a sentence with more words was taken", r.Code)
 		}
