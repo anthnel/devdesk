@@ -12,7 +12,7 @@ import (
 // validated hash; the subject is the repository's own text and goes through subject().
 
 // LeftBehind says how many commits are on no branch and which commit HEAD is on: "2 commits are on no branch
-// and will be left behind: abc1234 fix the thing". A count past the cap says "More than 1000 commits": the
+// and will be left behind: abc12345 fix the thing". A count past the cap says "More than 1000 commits": the
 // number is a lower bound, never a claim.
 func LeftBehind(count int, capped bool, short, subj string) string {
 	var s string

@@ -450,9 +450,9 @@ and an ignored file the other branch tracks is never replaced (below).
 - **Changes that go along** are named in a confirmation: `Your local changes go with you: a.go, scratch.txt`, `None of them differs between the two branches.`
   `Cancel` has the focus, `←` `→` choose and `enter` answers.
 - **A detached HEAD** asks only when commits would be left on no branch, even with a clean tree (after reading what the branch writes, like a tree with changes). DevDesk counts the commits of the commit HEAD is on that no branch, tag, remote branch or stash carries, and says so:
-  `2 commits are on no branch and will be left behind: 1a2b3c4 fix the thing` (`1 commit is on no branch ...` for one, `More than 1000 commits are on no branch ...` past a thousand),
-  then `To keep them, cancel and create a branch at 1a2b3c4 first.` When every commit is carried and the work tree is clean, the switch starts with no question.
-  When DevDesk could not tell, the question says `HEAD is detached at 1a2b3c4: DevDesk could not tell whether commits would be left on no branch.` and asks all the same.
+  `2 commits are on no branch and will be left behind: 1a2b3c4d fix the thing` (`1 commit is on no branch ...` for one, `More than 1000 commits are on no branch ...` past a thousand),
+  then `To keep them, cancel and create a branch at 1a2b3c4d first.` When every commit is carried and the work tree is clean, the switch starts with no question.
+  When DevDesk could not tell, the question says `HEAD is detached at 1a2b3c4d: DevDesk could not tell whether commits would be left on no branch.` and asks all the same.
   With changes in the work tree, the lines about your changes come first. DevDesk reads this again right before the switch: if a reference was deleted or a commit made since the question, the switch is
   refused with `Repository changed since it was displayed — refreshed, try again`, and nothing happens.
   - A branch, a tag, a remote branch and a stash count as keeping a commit. Notes, the other references git keeps for itself, and the detached HEAD of another work tree do not, so the count can be higher than
