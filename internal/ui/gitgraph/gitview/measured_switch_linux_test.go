@@ -50,6 +50,9 @@ func TestTheMeasuredSwitchTextsAreWhatThisGitSays(t *testing.T) {
 		},
 	}
 	for _, m := range measuredSwitch {
+		if m.Platform != "linux" {
+			continue // a Windows text is replayed nowhere: the probe of switch_probe_windows_test.go is how it is read
+		}
 		build, ok := builds[m.ID]
 		if !ok {
 			t.Fatalf("no scenario builds %s", m.ID)

@@ -45,6 +45,9 @@ func TestFailedPathsReadsTheMeasuredTexts(t *testing.T) {
 		"nested-name-too-long":    {path: "d/" + x300(), class: failureTooLong},
 	}
 	for _, m := range measuredSwitch {
+		if m.Platform != "linux" {
+			continue // the Windows rows are read in switch_cut_short_windows_forms_test.go, each with the set its own path needs
+		}
 		w, ok := want[m.ID]
 		if !ok {
 			t.Fatalf("no expectation for the measured case %s", m.ID)

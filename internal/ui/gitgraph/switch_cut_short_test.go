@@ -104,7 +104,7 @@ func TestTheCountOfFilesAgreesWithItsNumber(t *testing.T) {
 // that order, so an escape sequence cannot hide a password; and every sentence is the registry's own after it
 // crossed a goroutine (Checked).
 func TestTheCutShortSentencesAreDrawableMaskedBoundedAndChecked(t *testing.T) {
-	hostile := "evil\x1b[31m\x1b]0;t\x07 ‮\nhttps://user:secret@example.com/x​" + strings.Repeat("y", 400)
+	hostile := "evil\x1b[31m\x1b]0;t\x07 \u202e\nhttps://user:secret@example.com/x\u200b" + strings.Repeat("y", 400)
 	for _, r := range []Refusal{
 		SwitchFileInUse(hostile), SwitchPathTooLong(hostile), SwitchFileFailed(hostile),
 		SwitchPartial(hostile, 7), SwitchPartial(hostile, 5000), SwitchUnchanged(hostile),

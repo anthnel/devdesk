@@ -238,6 +238,9 @@ type refusalError struct {
 	failed bool
 	// cause is what the log says of a failure.
 	cause error
+	// state is what a failure left behind (`HEAD is on feat, 2 files not updated`), for the line that says it after
+	// the cause; the zero value says nothing was read. The log holds it with the cause.
+	state gitgraph.Refusal
 }
 
 func (e *refusalError) Error() string { return "refused: " + e.refusal.Text }
@@ -246,10 +249,14 @@ func (e *refusalError) Unwrap() error { return e.cause }
 // LogText is what the log says: the registry's sentence and, when there is one, the failure behind it with git's
 // own words. It is never shown.
 func (e *refusalError) LogText() string {
-	if e.cause == nil {
-		return e.Error()
+	text := e.Error()
+	if e.cause != nil {
+		text += ": " + logText(e.cause)
 	}
-	return e.Error() + ": " + logText(e.cause)
+	if e.state.Code != "" {
+		text += " [" + e.state.Text + "]"
+	}
+	return text
 }
 
 // refusedByTheWrite turns the refusal a Run returned into the result of a refused write, or, for a refusal

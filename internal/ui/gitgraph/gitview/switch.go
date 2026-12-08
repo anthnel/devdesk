@@ -499,28 +499,28 @@ func runSwitch(ctx context.Context, repo string, reads reader, t switchTarget, t
 	res, err := switchRun(context.WithoutCancel(ctx), gitexec.Spec{
 		Repo: repo, Profile: gitexec.WriteLocal, Sub: "switch", Opts: switchOpts, Revs: []string{t.branch}, Timeout: switchTimeout,
 	})
-	if err == nil {
-		return res, nil
-	}
-	return res, classifySwitch(ctx, repo, reads, t, res, err)
+	return res, classifySwitch(ctx, repo, reads, t, checks.set, res, err)
 }
 
 // maxSwitchText bounds the text of a failure that is read: the lines git says its reason on are the first ones.
 const maxSwitchText = 4 << 10
 
-// classifySwitch turns what git said when it refused or failed into what the view says, each from lines it
-// reads whole and from their start (the texts are English: the executor runs git with LC_ALL=C), and each
-// confirming the value the switch ASKED for. A lock is left to the machinery (lockFailure). What is not one of
+// classifySwitch turns what git said into what the view says, each from lines it reads whole and from their start
+// (the texts are English: the executor runs git with LC_ALL=C), and each confirming the value the switch ASKED for.
+// A switch git said it finished is a success unless it said it could not do something (classifyExitZero). When git
+// refused or failed, a lock is left to the machinery (lockFailure), and a file git said it could not write, when it
+// is one of the set the switch was to change, is named by the sentence of its class (failedPaths); what is not one of
 // them is the failure of a switch git began: it says where HEAD is now, and git's words are in the log.
-func classifySwitch(ctx context.Context, repo string, reads reader, t switchTarget, res gitexec.Result, err error) error {
+func classifySwitch(ctx context.Context, repo string, reads reader, t switchTarget, set gitread.ChangedSet, res gitexec.Result, err error) error {
+	if err == nil {
+		return classifyExitZero(ctx, repo, reads, t, set, res)
+	}
 	text := res.Stderr
 	var exit *gitexec.ExitError
 	if errors.As(err, &exit) {
 		text += "\n" + exit.Detail
 	}
-	if len(text) > maxSwitchText {
-		text = text[:maxSwitchText]
-	}
+	text = boundedText(text)
 	if _, held := gitlock.InText(ctx, repo, strings.TrimSpace(text)); held {
 		return err
 	}
@@ -537,17 +537,14 @@ func classifySwitch(ctx context.Context, repo string, reads reader, t switchTarg
 			}
 		}
 	}
-	head, herr := reads.head(context.WithoutCancel(ctx), repo)
-	where := gitgraph.HeadUnknown
-	switch {
-	case herr != nil:
-		log.Printf("ERROR [ui/gitgraph] switch: HEAD could not be read after a failure: %s", gitgraph.Drawable(logText(herr)))
-	case head.Detached:
-		where = gitgraph.HeadDetachedCommit
-	case head.Branch != "":
-		where = head.Branch
+	var a afterSwitch
+	a.head, a.herr = readHeadAfter(ctx, repo, reads)
+	cause := fmt.Errorf("switch: %w", err)
+	if named := failedPaths(text, set); len(named) > 0 {
+		a.status, a.serr = readStatusAfter(ctx, repo, reads)
+		return namedFailure(a, t, set, named, fmt.Errorf("%w: git said: %s", cause, strings.Join(saidLines(text), "; ")))
 	}
-	return &refusalError{refusal: gitgraph.SwitchIncomplete(where), reread: RereadEverything, failed: true, cause: fmt.Errorf("switch: %w", err)}
+	return &refusalError{refusal: gitgraph.SwitchIncomplete(a.whereIs()), reread: RereadEverything, failed: true, cause: cause}
 }
 
 func textLines(text string) []string {
