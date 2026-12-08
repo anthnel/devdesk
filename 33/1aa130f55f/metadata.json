@@ -1,0 +1,48 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "331aa130f55f",
+  "strategy": "manual-commit",
+  "branch": "feat/gg-27-detached-orphans",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "docs/architecture/git-graph.md"
+  ],
+  "sessions": [
+    {
+      "metadata": "/33/1aa130f55f/0/metadata.json",
+      "transcript": "/33/1aa130f55f/0/full.jsonl",
+      "compact_transcript": "/33/1aa130f55f/0/transcript.jsonl",
+      "content_hash": "/33/1aa130f55f/0/content_hash.txt",
+      "prompt": "/33/1aa130f55f/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 4,
+    "cache_creation_tokens": 17501,
+    "cache_read_tokens": 460451,
+    "output_tokens": 2648,
+    "api_call_count": 1,
+    "subagent_tokens": {
+      "input_tokens": 74,
+      "cache_creation_tokens": 584384,
+      "cache_read_tokens": 8909028,
+      "output_tokens": 33993,
+      "api_call_count": 36
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 52,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 3,
+      "entropy": 46,
+      "key_context": 3,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
