@@ -161,8 +161,10 @@ func TestNIsRefusedWhileWsSyncsTheRepository(t *testing.T) {
 	b := newWriteBench(t)
 	b.a.jobs.Start(jobs.NewImmediateRun(jobs.KindSync, command.ViewWorkspaces, b.a.currentContext, "x", b.r.Root))
 	b.a.broadcastJobs()
-	b.key(t, "tab", "tab")
-	b.key(t, "N")
+	// a running run keeps the router's animation chain going, so the keys are fed without waiting for it to settle
+	for _, k := range []string{"tab", "tab", "N"} {
+		b.a.Update(testutil.Key(k))
+	}
 	if b.view(t).InEditMode() {
 		t.Error("a form opened over an operation that holds the repository")
 	}

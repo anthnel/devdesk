@@ -666,13 +666,13 @@ func switchingSection(t *testing.T) string {
 }
 
 // The keys the help cites are checked by TestTheHelpOfEveryLevelIsTheTableAndOnlyKeysTheViewActsOn; this holds the
-// words: a detached HEAD no longer asks every time, and says how to keep the commits without promising a key.
+// words: a detached HEAD no longer asks every time, and says how to keep the commits: with N.
 func TestTheHelpSaysWhenADetachedHeadAsks(t *testing.T) {
 	body := switchingSection(t)
 	for _, want := range []string{
 		"on no branch",
 		"stash",
-		"create a branch at",
+		"press N",
 		"could not tell",
 	} {
 		if !strings.Contains(body, want) {

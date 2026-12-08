@@ -341,7 +341,7 @@ func TestCreateAndSwitchIsGreyedLikeASwitchAndCreateIsNot(t *testing.T) {
 			}
 			return r
 		}, "Resolve the conflicts before switching: README.md"},
-		"a bare repository": {gitrepo.Bare, gitgraph.ReasonBareRepository.Text},
+		"a bare repository": {func(t *testing.T) *gitrepo.Repo { return gitrepo.Bare(t) }, gitgraph.ReasonBareRepository.Text},
 		"a partial clone":   {func(t *testing.T) *gitrepo.Repo { return gitrepo.Partial(t) }, gitgraph.ReasonSwitchPartialClone.Text},
 	} {
 		t.Run(name, func(t *testing.T) {

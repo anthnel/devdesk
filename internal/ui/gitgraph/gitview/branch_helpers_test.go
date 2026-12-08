@@ -260,7 +260,7 @@ const curlyUnderline = "4:3"
 // shortOfHash is the abbreviation the view draws a commit with.
 func shortOfHash(h string) string { return h[:shortHashCells] }
 
-// createdAll presses Create (the field, then the Create button) and settles. The write, if one started, is in run.
+// pickCreate presses Create (the field, then the Create button) and settles. The write, if one started, is in run.
 func (f *flow) pickCreate() *flow {
 	f.t.Helper()
 	return f.key("enter", "enter")
@@ -271,9 +271,6 @@ func (f *flow) pickCreateAndSwitch() *flow {
 	f.t.Helper()
 	return f.key("down", "right", "enter")
 }
-
-// leaves the form without creating anything.
-func (f *flow) formIsOpen() bool { return f.m.branchForm != nil }
 
 // pressCmd presses a key and returns the Cmd without running it.
 func (f *flow) pressCmd(k string) tea.Cmd {

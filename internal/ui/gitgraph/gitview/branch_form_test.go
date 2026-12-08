@@ -153,7 +153,10 @@ func TestNOnChangesAndStashIsAsBefore(t *testing.T) {
 // ── What greys the key, and what it says ────────────────────────────────────────────────────────────────────
 
 func TestNIsGreyedOnARepositoryWithNoCommit(t *testing.T) {
-	for name, build := range map[string]func(*testing.T) *gitrepo.Repo{"unborn": gitrepo.Unborn, "empty": gitrepo.Empty} {
+	for name, build := range map[string]func(*testing.T) *gitrepo.Repo{
+		"unborn": func(t *testing.T) *gitrepo.Repo { return gitrepo.Unborn(t) },
+		"empty":  func(t *testing.T) *gitrepo.Repo { return gitrepo.Empty(t) },
+	} {
 		for _, l := range []keymap.GitLevel{keymap.GitGraph, keymap.GitBranches} {
 			t.Run(name+"/"+string(l), func(t *testing.T) {
 				m := onLevel(t, openedWritable(t, build(t).Root), l)
