@@ -42,7 +42,7 @@ func TestFailedPathsReadsTheMeasuredTexts(t *testing.T) {
 	want := map[string]failedPath{
 		"read-only-directory":     {path: "d/f", class: failureGeneric},
 		"top-level-name-too-long": {path: x300(), class: failureTooLong},
-		"nested-name-too-long":    {path: "d/" + x300(), class: failureTooLong},
+		"nested-name-too-long":    {path: "d/" + x300(), class: failureTooLong, wantsPresent: true}, // `unable to create file`
 	}
 	for _, m := range measuredSwitch {
 		if m.Platform != "linux" {
@@ -92,7 +92,7 @@ func TestFailedPathsConfirmsEveryValueItReads(t *testing.T) {
 	}
 	// a name with spaces is still one name, and the reason picks the class from a closed table
 	got := failedPaths("error: unable to create file with space.txt: File name too long\n", set)
-	if len(got) != 1 || got[0] != (failedPath{path: "with space.txt", class: failureTooLong}) {
+	if len(got) != 1 || got[0] != (failedPath{path: "with space.txt", class: failureTooLong, wantsPresent: true}) {
 		t.Errorf("a name with a space: %v", got)
 	}
 	// an unmeasured reason on a measured shape is the generic class: the file is confirmed, nothing is claimed about why
@@ -111,7 +111,7 @@ func TestFailedPathsKeepsTheOrderOfGitAndNamesAFileOnce(t *testing.T) {
 		"error: unable to unlink old 'nobody': Permission denied\n" +
 		"Switched to branch 'feat'\n"
 	got := failedPaths(text, set)
-	want := []failedPath{{path: "b/c", class: failureGeneric}, {path: "a", class: failureTooLong}}
+	want := []failedPath{{path: "b/c", class: failureGeneric}, {path: "a", class: failureTooLong, wantsPresent: true}}
 	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
 		t.Errorf("failedPaths = %v, want %v", got, want)
 	}

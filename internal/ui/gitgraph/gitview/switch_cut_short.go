@@ -38,6 +38,10 @@ var tooLongReasons = []string{"File name too long", "Filename too long"}
 type failedPath struct {
 	path  string
 	class failureClass
+	// wantsPresent says the switch expects the file to exist once it is done: true only for a file or a folder git
+	// could not CREATE. A file git could not remove (`unable to unlink old`) is one the branch deletes, and a file
+	// that is gone is then what the branch wanted, not a file left behind.
+	wantsPresent bool
 }
 
 // The lines git says a path on, each whole and from its start: a file that is there and could not be removed, a file
@@ -71,7 +75,7 @@ func failedPaths(text string, set gitread.ChangedSet) []failedPath {
 	var out []failedPath
 	seen := map[string]bool{}
 	for _, line := range textLines(text) {
-		path, reason, folder, ok := failureLine(line)
+		path, reason, folder, creates, ok := failureLine(line)
 		if !ok || seen[path] {
 			continue
 		}
@@ -88,14 +92,14 @@ func failedPaths(text string, set gitread.ChangedSet) []failedPath {
 			continue
 		}
 		seen[path] = true
-		out = append(out, failedPath{path: path, class: classOf(reason)})
+		out = append(out, failedPath{path: path, class: classOf(reason), wantsPresent: creates})
 	}
 	return out
 }
 
 // failureLine reads the path and the reason of one line of git's, when it has one of the measured shapes, and says
-// whether the path is the one of a folder.
-func failureLine(line string) (path, reason string, folder, ok bool) {
+// whether the path is the one of a folder and whether the line is about something git could not create.
+func failureLine(line string) (path, reason string, folder, creates, ok bool) {
 	var rest, sep string
 	switch {
 	case strings.HasPrefix(line, unlinkOldPrefix):
@@ -103,14 +107,14 @@ func failureLine(line string) (path, reason string, folder, ok bool) {
 	case strings.HasPrefix(line, cannotStatPrefix):
 		rest, sep = line[len(cannotStatPrefix):], quoteThenReason
 	case strings.HasPrefix(line, createFilePrefix):
-		rest, sep = line[len(createFilePrefix):], reasonSeparator
+		rest, sep, creates = line[len(createFilePrefix):], reasonSeparator, true
 	case strings.HasPrefix(line, createDirPrefix):
-		rest, sep, folder = line[len(createDirPrefix):], quoteThenReason, true
+		rest, sep, folder, creates = line[len(createDirPrefix):], quoteThenReason, true, true
 	default:
-		return "", "", false, false
+		return "", "", false, false, false
 	}
 	path, reason, ok = cutAt(rest, sep)
-	return path, reason, folder, ok
+	return path, reason, folder, creates, ok
 }
 
 // foldersOf lists every folder a path of the set is in: `a/b/c` is in `a` and `a/b`.
@@ -276,7 +280,9 @@ func (a afterSwitch) stateOf(t switchTarget, set gitread.ChangedSet, named []fai
 	return incomplete
 }
 
-// countWith counts the files left in the status and the files of the set git said it could not write, each once.
+// countWith counts the files left in the status and the files of the set git said it could not create, each once. A
+// file git could not remove or look at is not added: when it is behind, the status already says so, and when it is
+// gone, it is what the branch wanted.
 func countWith(left []string, named []failedPath, set gitread.ChangedSet) int {
 	all := make(map[string]bool, len(left)+len(named))
 	for _, p := range left {
@@ -287,7 +293,7 @@ func countWith(left []string, named []failedPath, set gitread.ChangedSet) int {
 		inSet[p] = true
 	}
 	for _, f := range named {
-		if inSet[f.path] {
+		if inSet[f.path] && f.wantsPresent {
 			all[f.path] = true
 		}
 	}
@@ -300,19 +306,44 @@ var fileInUse = fileinuse.InUse
 
 // inWorkTree reports whether a path git named is a plain relative path of the work tree, in git's own form: no
 // empty, `.` or `..` component, no root, no drive, no backslash and no colon (a volume, or a data stream on Windows),
-// no NUL. The probe opens a file by the path it is given, so a path that could leave the work tree, or name something
-// other than a file of it, is never given to it (a legitimate name with a backslash or a colon only gets the generic
-// sentence).
+// no NUL, no component Windows reads as something else: a device name (`CON`, `NUL`, `COM1`... in any case, with or
+// without an extension) or a name that ends with a dot or a space (Windows drops them, so it names another file).
+// The probe opens a file by the path it is given, and the view looks at it with Lstat, so a path that could leave the
+// work tree, or name something other than a file of it, is never given to either (a legitimate name of these forms
+// only gets the generic sentence).
 func inWorkTree(path string) bool {
 	if path == "" || strings.ContainsAny(path, "\\:\x00") {
 		return false
 	}
 	for _, part := range strings.Split(path, "/") {
-		if part == "" || part == "." || part == ".." {
+		if part == "" || part == "." || part == ".." || windowsReads(part) {
 			return false
 		}
 	}
 	return true
+}
+
+// windowsDevices are the names Windows reserves, upper case: a component whose stem (up to its first dot, trailing
+// spaces dropped) is one of them is a device whatever its extension.
+var windowsDevices = map[string]bool{
+	"CON": true, "PRN": true, "AUX": true, "NUL": true, "CONIN$": true, "CONOUT$": true,
+	"COM¹": true, "COM²": true, "COM³": true, "LPT¹": true, "LPT²": true, "LPT³": true,
+}
+
+func init() {
+	for i := '1'; i <= '9'; i++ {
+		windowsDevices["COM"+string(i)] = true
+		windowsDevices["LPT"+string(i)] = true
+	}
+}
+
+// windowsReads reports whether Windows reads one component of a path as something other than the file it names.
+func windowsReads(part string) bool {
+	if strings.HasSuffix(part, ".") || strings.HasSuffix(part, " ") {
+		return true
+	}
+	stem, _, _ := strings.Cut(part, ".")
+	return windowsDevices[strings.ToUpper(strings.TrimRight(stem, " "))]
 }
 
 // provenInUse asks the probe about the file the sentence names, once, and says whether it proved the file held. The

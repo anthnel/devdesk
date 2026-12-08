@@ -51,7 +51,7 @@ func TestFailedPathsReadsTheMeasuredWindowsTexts(t *testing.T) {
 	t.Run("a folder git could not create is the folder of a path the switch writes", func(t *testing.T) {
 		set := gitread.ChangedSet{Paths: []string{"README.md", longFile()}}
 		got := failedPaths(windowsRow("windows-path-too-long"), set)
-		want := failedPath{path: folderGitNamed(), class: failureTooLong}
+		want := failedPath{path: folderGitNamed(), class: failureTooLong, wantsPresent: true}
 		if len(got) != 1 || got[0] != want {
 			t.Errorf("failedPaths = %v, want [%v]", got, want)
 		}
@@ -90,13 +90,13 @@ func TestAFolderGitNamesIsNeverShownUnlessItIsAFolderOfThePathsTheSwitchWrites(t
 	// the controls: the same lines naming a folder of the set, and a folder with a space in it
 	for dir, ok := range map[string]bool{"deep": true, "deep/dd": true, "a b": true} {
 		got := failedPaths(line(dir), set)
-		if want := []failedPath{{path: dir, class: failureTooLong}}; ok && (len(got) != 1 || got[0] != want[0]) {
+		if want := []failedPath{{path: dir, class: failureTooLong, wantsPresent: true}}; ok && (len(got) != 1 || got[0] != want[0]) {
 			t.Errorf("a folder of the set, %q: %v", dir, got)
 		}
 	}
 	// a reason nobody measured is the generic class, and the folder is still confirmed
 	got := failedPaths("fatal: cannot create directory at 'deep/dd': Something nobody measured\n", set)
-	if len(got) != 1 || got[0] != (failedPath{path: "deep/dd", class: failureGeneric}) {
+	if len(got) != 1 || got[0] != (failedPath{path: "deep/dd", class: failureGeneric, wantsPresent: true}) {
 		t.Errorf("an unmeasured reason: %v", got)
 	}
 	// a folder is named once, in the order of git's lines, with the files of the other shapes

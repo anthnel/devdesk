@@ -55,8 +55,11 @@ type leftRead struct {
 	herr   error
 	status gitread.Status
 	serr   error
-	// missing are the files git said it could not write that are still not in the work tree.
+	// missing are the files git said it could not create that are still not in the work tree.
 	missing []failedPath
+	// unknown counts the named files the view could not look at (a path it will not give to the file system, or an
+	// Lstat that failed for another reason than the file being absent): neither present nor missing.
+	unknown int
 }
 
 // recount is what the line says after a reading, and whether it says anything.
@@ -103,6 +106,10 @@ func (l *switchLeft) recount(r leftRead) (gitgraph.Refusal, recount) {
 		return l.state, recountSays
 	}
 	n := countWith(left, r.missing, l.set)
+	if n == 0 && r.unknown > 0 {
+		// a file nobody could look at may still be behind: the last thing that was measured stays
+		return l.state, recountKeep
+	}
 	if n == 0 {
 		return gitgraph.Refusal{}, recountGone
 	}
@@ -126,13 +133,32 @@ func readLeftCmd(ctx context.Context, gen int, repo string, r reader, named []fa
 		var read leftRead
 		read.head, read.herr = r.head(ctx, repo)
 		read.status, read.serr = r.status(ctx, repo, gitread.StatusRequest{Untracked: gitread.UntrackedAll})
-		for _, f := range named {
-			if _, err := os.Lstat(filepath.Join(repo, filepath.FromSlash(f.path))); errors.Is(err, fs.ErrNotExist) {
-				read.missing = append(read.missing, f)
-			}
-		}
+		read.missing, read.unknown = missingAmong(repo, named)
 		return SwitchLeftReadMsg{gen: gen, Read: read}
 	}
+}
+
+// missingAmong looks at the files git could not create: the ones that are still absent, and how many could not be
+// looked at. A file git was to delete is never looked at (it is not expected to be there), and a path the view
+// would not hand to the file system (inWorkTree) is unknown, never missing.
+func missingAmong(repo string, named []failedPath) (missing []failedPath, unknown int) {
+	for _, f := range named {
+		if !f.wantsPresent {
+			continue
+		}
+		if !inWorkTree(f.path) {
+			unknown++
+			continue
+		}
+		_, err := os.Lstat(filepath.Join(repo, filepath.FromSlash(f.path)))
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			missing = append(missing, f)
+		case err != nil:
+			unknown++
+		}
+	}
+	return missing, unknown
 }
 
 // leftReadCmd is the reading of the state that is kept, nil when none is.
