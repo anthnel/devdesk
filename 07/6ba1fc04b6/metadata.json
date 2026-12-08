@@ -1,0 +1,31 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "076ba1fc04b6",
+  "strategy": "manual-commit",
+  "branch": "feat/gg-27-detached-orphans",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/07/6ba1fc04b6/0/metadata.json",
+      "transcript": "/07/6ba1fc04b6/0/full.jsonl",
+      "compact_transcript": "/07/6ba1fc04b6/0/transcript.jsonl",
+      "content_hash": "/07/6ba1fc04b6/0/content_hash.txt",
+      "prompt": "/07/6ba1fc04b6/0/prompt.txt"
+    }
+  ],
+  "redaction": {
+    "replacements": 44,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 3,
+      "entropy": 38,
+      "key_context": 3,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
