@@ -19,8 +19,9 @@ import (
 //     write an upstream into the configuration;
 //   - no path: `git branch` never reads a pathspec.
 //
-// A `branch` Spec that gives one of the forms that read or delete (`--list`, `--delete`, `--show-current`, ...) is
-// judged as before: it is no creation.
+// A `branch` Spec that gives one of the forms that read or delete (`--list`, `--delete`, `--show-current`, ...: the
+// branchForms, which only options that make git leave the creation mode may be in) is judged as before: it is no
+// creation. A Spec with no revision is a listing and passes.
 
 // CreatableBranch reports whether name may be the name of a branch the view creates: a name a switch may be given
 // (SwitchableBranch) that is also not a name git or a reader would take for something else: no leading dash, no
@@ -34,8 +35,12 @@ func CreatableBranch(name string) bool {
 		!strings.HasSuffix(name, "_HEAD")
 }
 
-// branchForms are the options of the `branch` rule that make the command something other than a creation.
-var branchForms = set("--list", "--delete", "--all", "-a", "--remotes", "-r", "--show-current", "--format",
+// branchForms are the options of the `branch` rule with which git lists, deletes or shows and never creates a
+// branch, even when it is given names: each one was run against git 2.47.3 with a name and a start point, with
+// and without --track (TestAFormOfBranchThatIsExemptNeverCreatesABranch, which keeps the list to that). `--format`
+// is NOT one: it only shapes a listing, and `branch --format=x --track --end-of-options new HEAD` creates `new`
+// with an upstream. With a name to make it is a creation like any other, and the shape below refuses it.
+var branchForms = set("--list", "--delete", "--all", "-a", "--remotes", "-r", "--show-current",
 	"--contains", "--merged", "--no-merged", "--set-upstream-to", "--unset-upstream")
 
 // fullHash is an object name in lower-case hexadecimal: 40 digits, or 64 for a SHA-256 repository.

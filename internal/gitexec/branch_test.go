@@ -242,6 +242,88 @@ func TestABranchCreationIsTheOneShape(t *testing.T) {
 	}
 }
 
+// The view's creation is the one shape; a Spec that carries an option of branchForms is exempt from that shape, so
+// every entry of the list has to be an option with which git really lists, deletes or shows and never creates. The
+// control is `--format`: it was in the list, and `branch --format=%(refname) --track --end-of-options x HEAD` makes x
+// with an upstream (measured on git 2.47.3). Each form is run raw for the proof, and through the executor
+// for what it lets in.
+func TestAFormOfBranchThatIsExemptNeverCreatesABranch(t *testing.T) {
+	r := gitrepo.New(t)
+	hash := r.Head()
+	refs := func() string { return r.Git("for-each-ref", "--format=%(refname) %(objectname)") }
+
+	// the control: a creation by plain git is seen by `refs`, and `--format` creates (why it left the list)
+	before := refs()
+	if out := r.Try("branch", "control", "HEAD"); out.Err != nil || refs() == before {
+		t.Fatalf("control: plain git did not create a branch (%v), the test proves nothing", out.Err)
+	}
+	if out := r.Try("branch", "--format=%(refname)", "--track", "--end-of-options", "viaformat", "HEAD"); out.Err != nil ||
+		r.Try("rev-parse", "--verify", "-q", "refs/heads/viaformat").Err != nil {
+		t.Fatalf("control: --format did not create a branch (%v), the premise of its removal is gone", out.Err)
+	}
+	if branchForms["--format"] {
+		t.Error("--format is exempt from the creation shape, and git creates a branch with it")
+	}
+
+	forms := []string{"--list", "--delete", "--all", "-a", "--remotes", "-r", "--show-current",
+		"--contains=" + hash, "--merged=" + hash, "--no-merged=" + hash, "--set-upstream-to=main", "--unset-upstream"}
+	for form := range branchForms {
+		if !slices.Contains(forms, form) && !slices.ContainsFunc(forms, func(f string) bool { return optName(f) == form }) {
+			t.Errorf("%s is an exempt form this test does not run", form)
+		}
+	}
+	for _, form := range forms {
+		if !branchForms[optName(form)] {
+			t.Errorf("%s is not in branchForms: the test runs a form that is not exempt", form)
+		}
+		for _, extra := range [][]string{nil, {"--track"}, {"--no-track"}} {
+			for _, revs := range [][]string{{"viaform", "HEAD"}, {"viaform", hash}, {"viaform"}} {
+				opts := append([]string{form}, extra...)
+				snapshot := refs()
+				raw := append(append([]string{"branch"}, opts...), "--end-of-options")
+				r.Try(append(raw, revs...)...)
+				if got := refs(); got != snapshot {
+					t.Errorf("raw git branch %q %q changed the references:\n%s\nwas\n%s", opts, revs, got, snapshot)
+					r.Git("update-ref", "-d", "refs/heads/viaform")
+				}
+				s := Spec{Repo: r.Root, Profile: WriteLocal, Sub: "branch", Opts: opts, Revs: revs}
+				if s.validate() != nil {
+					continue
+				}
+				_, _ = Run(t.Context(), s)
+				if got := refs(); got != snapshot {
+					t.Errorf("the executor let branch %q %q through and it changed the references:\n%s\nwas\n%s", opts, revs, got, snapshot)
+					r.Git("update-ref", "-d", "refs/heads/viaform")
+				}
+			}
+		}
+	}
+}
+
+// --format is a list option and nothing else: with a name to make it is a creation, judged as one, and the shape
+// refuses it (the exact shape names --no-track and never --track).
+func TestAFormatOptionDoesNotExemptACreation(t *testing.T) {
+	for name, s := range map[string]Spec{
+		"--format and --track": {Repo: absentRepo, Profile: WriteLocal, Sub: "branch", Opts: []string{"--format=x", "--track"}, Revs: []string{"x", "HEAD"}},
+		"--format alone":       {Repo: absentRepo, Profile: WriteLocal, Sub: "branch", Opts: []string{"--format=x"}, Revs: []string{"x", "HEAD"}},
+		"--format, --no-track": {Repo: absentRepo, Profile: WriteLocal, Sub: "branch", Opts: []string{"--format=x", "--no-track"}, Revs: []string{"x", "HEAD"}},
+		"--format, a name":     {Repo: absentRepo, Profile: WriteLocal, Sub: "branch", Opts: []string{"--format=x"}, Revs: []string{"x"}},
+	} {
+		if err := s.validate(); !errors.Is(err, ErrInvalidSpec) {
+			t.Errorf("%s: err = %v, want ErrInvalidSpec", name, err)
+		}
+	}
+	// the listing with a format is still a listing
+	for name, s := range map[string]Spec{
+		"--format":         {Repo: absentRepo, Profile: WriteLocal, Sub: "branch", Opts: []string{"--format=%(refname)"}},
+		"--format, --list": {Repo: absentRepo, Profile: WriteLocal, Sub: "branch", Opts: []string{"--format=x", "--list"}, Revs: []string{"feat*"}},
+	} {
+		if err := s.validate(); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
 // What is not a creation keeps working: the reads and the deletion the closed list already had. A
 // Spec with revisions and one of these forms is judged as before.
 func TestTheOtherFormsOfBranchAreStillWhatTheyWere(t *testing.T) {
