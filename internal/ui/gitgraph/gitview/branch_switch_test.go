@@ -8,6 +8,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/anthnel/devdesk/internal/gitexec"
 	"github.com/anthnel/devdesk/internal/gitlock"
 	"github.com/anthnel/devdesk/internal/gitread"
@@ -461,20 +463,114 @@ func TestASwitchRefusedAfterTheCreationKeepsTheBranchAndSaysSo(t *testing.T) {
 	}
 }
 
-// A switch git began and did not finish is a failure of GG-26c, said as it says it, and the branch stays.
-func TestAFailedSwitchAfterTheCreationIsTheFailureOfAnySwitch(t *testing.T) {
+// A switch git began and did not finish is the failure of GG-26c (its outcome, its state, its log), and the footer says
+// first that the branch was made: the user must not believe the creation failed. Git's words stay in the log.
+func TestAFailedSwitchAfterTheCreationSaysTheBranchWasMade(t *testing.T) {
 	r := twoCommits(t)
 	stubSwitch(t, gitexec.Result{Stderr: "fatal: something new\n"}, &gitexec.ExitError{Sub: "switch", Code: 1, Detail: "fatal: something new"})
 	f := askedToSwitch(t, branchesAt(t, openedWritable(t, r.Root)), "feat")
 	res := f.result()
-	if res.Outcome != OutcomeFailed || f.g.footer != "Switch did not complete: HEAD is on main — check logs" || f.g.level != components.LevelError {
-		t.Fatalf("outcome %v, footer %q at %v", res.Outcome, f.g.footer, f.g.level)
+	want := gitgraph.CreatedNotSwitched("feat", "Switch did not complete: HEAD is on main — check logs")
+	if res.Outcome != OutcomeFailed || f.g.footer != want.Text {
+		t.Fatalf("outcome %v, footer %q, want %q", res.Outcome, f.g.footer, want.Text)
 	}
 	if strings.Contains(f.g.footer, "something new") {
 		t.Error("git's words reached the footer")
 	}
+	if !strings.Contains(res.LogText(), "something new") {
+		t.Errorf("git's words are not in the log: %s", res.LogText())
+	}
 	if !branchExists(r, "feat") {
 		t.Error("the branch that was made is gone")
+	}
+}
+
+// A lock that appears between the checks and git: the machinery's sentence for it, with the fact that the branch was
+// made in front, because the branch IS there (the command ran before the switch).
+func TestALockMetBySwitchAfterTheCreationSaysTheBranchWasMade(t *testing.T) {
+	r := twoCommits(t)
+	m := branchesAt(t, openedWritable(t, r.Root))
+	lock := r.Path(".git/index.lock")
+	old := switchRun
+	switchRun = func(ctx context.Context, s gitexec.Spec) (gitexec.Result, error) {
+		if err := os.WriteFile(lock, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return old(ctx, s)
+	}
+	t.Cleanup(func() { switchRun = old })
+
+	f := askedToSwitch(t, m, "feat")
+	res := f.result()
+	want := gitgraph.CreatedNotSwitched("feat", gitgraph.LockHeld("index.lock").Text)
+	if res.Outcome != OutcomeFailed || f.g.footer != want.Text || f.g.level != components.LevelWarning {
+		t.Fatalf("outcome %v, footer %q at %v, want %q at Warn", res.Outcome, f.g.footer, f.g.level, want.Text)
+	}
+	// the fact comes first and the end is what a footer of 80 cells loses
+	if !strings.HasPrefix(f.g.footer, "Created feat — not switched: Another git process") || ansi.StringWidth(f.g.footer) > 80 {
+		t.Errorf("footer %q", f.g.footer)
+	}
+	if !strings.Contains(res.LogText(), "index.lock") {
+		t.Errorf("the log lacks git's words: %s", res.LogText())
+	}
+	if !branchExists(r, "feat") || head(r) != "refs/heads/main" {
+		t.Error("the branch is not there, or HEAD moved")
+	}
+	if f.m.left != nil {
+		t.Error("a lock git met before it changed anything left a state to keep")
+	}
+	if _, ok := f.m.localBranch("feat"); !ok {
+		t.Error("the Branches level does not list the branch that was made")
+	}
+}
+
+// A switch cut short with exit 0 and an `error:` line (GG-26c) after the creation: the failure of that switch, with the
+// fact that the branch was made first, whichever way the status reads.
+func TestASwitchCutShortAfterTheCreationSaysTheBranchWasMade(t *testing.T) {
+	r := twoCommits(t)
+	afterGit(t, unmeasuredError)
+	f := askedToSwitch(t, branchesAt(t, openedWritable(t, r.Root)), "feat")
+	res := f.result()
+	if res.Outcome != OutcomeFailed || !strings.HasPrefix(f.g.footer, "Created feat — not switched: Switch did not complete") {
+		t.Fatalf("outcome %v, footer %q", res.Outcome, f.g.footer)
+	}
+	if !branchExists(r, "feat") {
+		t.Error("the branch that was made is gone")
+	}
+	if !strings.Contains(res.LogText(), "something nobody measured") {
+		t.Errorf("git's words are not in the log: %s", res.LogText())
+	}
+}
+
+// What the helper keeps of a failure that has a state: the state to recount (Model.left), the reread, the log with
+// git's words; only the sentence changes. A cancellation is left alone.
+func TestTheNameOfTheCreatedBranchIsPutInFrontOfAFailureThatKeepsItsState(t *testing.T) {
+	left := &switchLeft{}
+	cause := errors.New("switch: exit 1: git said: boom")
+	failure := &refusalError{refusal: gitgraph.SwitchIncomplete("HEAD is on feat"), reread: RereadEverything, failed: true, cause: cause,
+		state: gitgraph.SwitchIncomplete("HEAD is on feat"), left: left}
+	switched := true
+	got := afterTheBranchWasMade(t.Context(), "/repo", "feat", gitexec.Result{}, failure, &switched)
+	var ref *refusalError
+	if !errors.As(got, &ref) {
+		t.Fatalf("%T", got)
+	}
+	if ref.left != left || !ref.failed || ref.reread != RereadEverything || !switched {
+		t.Errorf("left %v, failed %v, reread %b, switched %v", ref.left == left, ref.failed, ref.reread, switched)
+	}
+	if want := gitgraph.CreatedNotSwitched("feat", failure.refusal.Text); ref.refusal != want {
+		t.Errorf("refusal %+v, want %+v", ref.refusal, want)
+	}
+	if !strings.Contains(ref.LogText(), "boom") || !strings.Contains(ref.LogText(), failure.refusal.Text) {
+		t.Errorf("the log lost the words: %s", ref.LogText())
+	}
+	if _, ok := ref.refusal.Checked(); !ok {
+		t.Error("the sentence is not one the registry rebuilds")
+	}
+	for _, cancel := range []error{context.Canceled, &localStepError{err: context.Canceled}} {
+		if got := afterTheBranchWasMade(t.Context(), "/repo", "feat", gitexec.Result{}, cancel, &switched); got != cancel {
+			t.Errorf("a cancellation became %v", got)
+		}
 	}
 }
 

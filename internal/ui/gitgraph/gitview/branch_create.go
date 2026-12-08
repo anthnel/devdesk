@@ -3,6 +3,7 @@ package gitview
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/anthnel/devdesk/internal/gitexec"
@@ -138,14 +139,55 @@ func runCreate(ctx context.Context, repo string, reads reader, t switchTarget, d
 	*notes = checks.notices
 	*switched = true
 	res, err = execSwitch(ctx, repo, reads, t, checks.set)
-	var refused *refusalError
-	if errors.As(err, &refused) && !refused.failed {
-		// the branch was made and git refused the switch after it, changing nothing: the branch stays, both are said,
-		// and there is no switch whose state to keep
-		*switched = false
-		return res, &refusalError{refusal: gitgraph.CreatedNotSwitched(name, refused.refusal.Text), reread: RereadEverything, failed: true, cause: err}
+	if err != nil {
+		err = afterTheBranchWasMade(ctx, repo, name, res, err, switched)
 	}
 	return res, err
+}
+
+// afterTheBranchWasMade is what the error of the switch that follows the creation becomes: the branch EXISTS whatever
+// the switch did, and the footer is cut from its end, so every error but a cancellation says first that it was made
+// (`Created feat — not switched: <the switch's own sentence>`, gitgraph.CreatedNotSwitched). What the switch's error
+// holds stays: the state a switch cut short left (Model.left), what to read again, and git's words in the log (the
+// original sentence and cause are the cause of the new one). A refusal changed nothing, so no state of a switch is
+// kept (*switched is cleared); a lock git met before it changed anything, or an error nobody classified, is the same.
+func afterTheBranchWasMade(ctx context.Context, repo, name string, res gitexec.Result, err error, switched *bool) error {
+	if errors.Is(err, context.Canceled) {
+		return err
+	}
+	var refused *refusalError
+	if errors.As(err, &refused) {
+		wrapped := *refused
+		wrapped.refusal = gitgraph.CreatedNotSwitched(name, refused.refusal.Text)
+		wrapped.failed = true
+		wrapped.reread = RereadEverything // the branch exists: the references too, whatever the refusal read again
+		wrapped.cause = fmt.Errorf("%s: %w", refused.refusal.Text, refusalCause(refused))
+		if !refused.failed {
+			*switched = false
+		}
+		return &wrapped
+	}
+	// the switch changed nothing git could name: a lock it met, or an error nobody classified
+	*switched = false
+	reason := FailureDetail(err)
+	var exit *gitexec.ExitError
+	text := res.Stderr
+	if errors.As(err, &exit) {
+		text += "\n" + exit.Detail
+	}
+	if held, ok := gitlock.InText(ctx, repo, strings.TrimSpace(boundedText(text))); ok {
+		reason = gitgraph.LockHeld(held.Rel).Text
+	}
+	cause := fmt.Errorf("switch: %w: git said: %s", err, strings.Join(saidLines(boundedText(text)), "; "))
+	return &refusalError{refusal: gitgraph.CreatedNotSwitched(name, reason), reread: RereadEverything, failed: true, cause: cause}
+}
+
+// refusalCause is what a refusal says in the log besides its sentence: its cause, or a mark that it had none.
+func refusalCause(e *refusalError) error {
+	if e.cause != nil {
+		return e.cause
+	}
+	return errors.New("no cause")
 }
 
 // commandFailure is the error of a `branch` command that failed: a lock git met is left to the machinery (lockFailure
