@@ -1,0 +1,46 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "809d8a190741",
+  "strategy": "manual-commit",
+  "branch": "feat/gg-27-detached-orphans",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/80/9d8a190741/0/metadata.json",
+      "transcript": "/80/9d8a190741/0/full.jsonl",
+      "compact_transcript": "/80/9d8a190741/0/transcript.jsonl",
+      "content_hash": "/80/9d8a190741/0/content_hash.txt",
+      "prompt": "/80/9d8a190741/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 4,
+    "cache_creation_tokens": 4446,
+    "cache_read_tokens": 456005,
+    "output_tokens": 5817,
+    "api_call_count": 1,
+    "subagent_tokens": {
+      "input_tokens": 65,
+      "cache_creation_tokens": 328965,
+      "cache_read_tokens": 8078962,
+      "output_tokens": 20164,
+      "api_call_count": 31
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 44,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 3,
+      "entropy": 38,
+      "key_context": 3,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
