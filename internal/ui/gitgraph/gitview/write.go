@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -64,6 +65,10 @@ type Write struct {
 	// sentence of the footer for it in place of the plain "Cancelled": a push that was started says the remote
 	// may have taken the branch, one that was not says nothing of the kind (empty keeps the plain sentence).
 	OnCancel func() string
+	// Notes, when set, are the notices Run's own reading adds to the ones the check made, read after Run returned no
+	// error from what Run left in the closure it shares with it (as Say does): a switch that found the branch it goes
+	// to may make Git LFS download files says so with its result.
+	Notes func() []gitgraph.Refusal
 	// Uninterruptible is set by a write that must not be stopped once its command has started (a checkout killed
 	// half way leaves files of the other branch in the work tree): esc then says so and cancels nothing.
 	Uninterruptible bool
@@ -202,8 +207,23 @@ func doWrite(ctx context.Context, gen int, repo string, w Write, basis Basis, r 
 		}
 	}
 	msg.Notices = check.notices
+	if err == nil && w.Notes != nil {
+		msg.Notices = withExtraNotices(msg.Notices, w.Notes())
+	}
 	msg.LFS = check.lfs
 	return msg
+}
+
+// withExtraNotices puts the notices a write's own reading found in front of the ones the check made (the notices
+// come in priority order: what touches the network before what was left alone), each once.
+func withExtraNotices(checked, extra []gitgraph.Refusal) []gitgraph.Refusal {
+	out := slices.Clone(extra)
+	for _, n := range checked {
+		if !slices.ContainsFunc(out, func(o gitgraph.Refusal) bool { return o.Code == n.Code }) {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 // refusalError is what a write's Run returns to say it did not do what it was asked, for a reason of

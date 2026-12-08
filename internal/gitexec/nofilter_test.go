@@ -49,6 +49,7 @@ var noFilterCases = map[string]noFilterCase{
 	"stash list":     {readSpec("stash list", nil, "-p"), "a log of the stash reference, its diffs are between trees"},
 	"worktree list":  {readSpec("worktree list", nil), "reads the list of work trees from the git directory"},
 	"ls-tree":        {readSpec("ls-tree", []string{"HEAD"}, "-r"), "lists a tree object"},
+	"diff-tree":      {readSpec("diff-tree", []string{"HEAD", "HEAD"}, "-r", "--raw", "-z", "--no-renames"), "compares two trees and has no mode that reads the work tree or the index (unlike diff): blobs come from the object database as stored"},
 	"merge-base":     {readSpec("merge-base", []string{"HEAD", "HEAD"}), "walks commits"},
 	"config":         {readSpec("config", nil, "--list"), "reads configuration files"},
 	"remote":         {readSpec("remote", nil), "lists the remotes of the configuration"},

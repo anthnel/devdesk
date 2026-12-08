@@ -444,19 +444,41 @@ func TestAnIgnoredFileTheOtherBranchTracksIsNeverReplaced(t *testing.T) {
 		t.Fatalf("control: plain git did not replace the ignored file (%v, %q)", out.Err, read(t, control, "ign"))
 	}
 
+	// the view says it before git is asked
 	r := build()
 	before := snapshot(t, r)
+	runs := countSwitches(t)
 	m := openedWritable(t, r.Root)
 	s := pressEnterOn(t, m, "feat")
 	if s.modal != "" || s.f == nil {
 		t.Fatalf("the ignored file is no change of the status: the switch starts at once (footer %q)", s.after)
 	}
 	_, res := s.finish(t)
-	if res.Outcome != OutcomeRefused || s.g.footer != "Local changes would be overwritten by switching to feat: ign" || s.g.level != components.LevelWarning {
+	if res.Outcome != OutcomeRefused || s.g.footer != "Ignored files would be overwritten by switching to feat: ign" || s.g.level != components.LevelWarning {
 		t.Fatalf("outcome %v, footer %q at %v (%q)", res.Outcome, s.g.footer, s.g.level, res.LogText())
+	}
+	if runs.Load() != 0 {
+		t.Error("git was started for a switch the view refused")
 	}
 	if after := snapshot(t, r); after != before {
 		t.Errorf("a refused switch changed the repository:\n%s\n---\n%s", before, after)
+	}
+
+	// and git's own refusal stays the net: when the view cannot see the file, git does not replace it either
+	r = build()
+	before = snapshot(t, r)
+	m = openedTweaked(t, r.Root, func(rd *reader) {
+		rd.ignoredFiles = func(context.Context, string, []string) (gitread.IgnoredFiles, error) {
+			return gitread.IgnoredFiles{}, nil
+		}
+	})
+	s = pressEnterOn(t, m, "feat")
+	_, res = s.finish(t)
+	if res.Outcome != OutcomeRefused || s.g.footer != "Local changes would be overwritten by switching to feat: ign" {
+		t.Fatalf("outcome %v, footer %q (%q)", res.Outcome, s.g.footer, res.LogText())
+	}
+	if after := snapshot(t, r); after != before {
+		t.Errorf("git replaced the ignored file:\n%s\n---\n%s", before, after)
 	}
 }
 
@@ -1391,6 +1413,8 @@ func TestTheGitViewPageQuotesTheSentencesOfASwitch(t *testing.T) {
 		gitgraph.SwitchIncomplete("main").Text,
 		gitgraph.ReasonBranchNotFound.Text,
 		gitgraph.SwitchSubmodule("feat", []string{"libs/sub"}, 1).Text, gitgraph.SwitchLFSConfig("feat").Text, noteUninterruptible,
+		gitgraph.SwitchIgnored("feat", []string{"a"}, 1).Text[:len("Ignored files would be overwritten by switching to feat: ")],
+		gitgraph.SwitchFilter("feat").Text, gitgraph.LFSNotInstalled(gitread.LFSUse{}).Text, gitgraph.ReasonLFSMayDownload.Text, gitgraph.ReasonSubmodulesNotUpdated.Text,
 		"Switched to feat", "Switching to feat...", "Your local changes go with you:", "None of them differs between the two branches.",
 		noteCheckingSwitch("feat")[:len("Checking what differs")],
 	} {
@@ -1519,45 +1543,6 @@ func TestASwitchThatReplacesAnEmptySubmoduleFolderGoes(t *testing.T) {
 	}
 }
 
-// A branch that changes .gitattributes or .lfsconfig, in a repository the user's own configuration sets Git LFS
-// up for, is refused: what the smudge would do is not what the check read. Without the filter it switches.
-func TestASwitchThatChangesTheLFSSettingsIsRefusedWhereLFSIsSetUp(t *testing.T) {
-	for _, file := range []string{".gitattributes", ".lfsconfig", "sub/.gitattributes"} {
-		for _, declared := range []bool{true, false} {
-			t.Run(file+map[bool]string{true: "/filter declared", false: "/no filter"}[declared], func(t *testing.T) {
-				r := gitrepo.New(t)
-				branchWithFile(r, "lfs", file, "*.bin filter=lfs diff=lfs merge=lfs -text\n")
-				m := openedWritable(t, r.Root) // isolates HOME
-				if !declared {
-					// a machine with git-lfs installed declares the filter in its system file, which is read whatever
-					// the test isolates: the pure test below holds the same decision there
-					skipIfTheMachineDeclaresLFS(t, r)
-				}
-				if declared {
-					mustRun(t, os.WriteFile(filepath.Join(os.Getenv("HOME"), ".gitconfig"), []byte("[filter \"lfs\"]\n\tsmudge = git-lfs smudge -- %f\n\tclean = git-lfs clean -- %f\n"), 0o644))
-				}
-				before := snapshot(t, r)
-				runs := countSwitches(t)
-				s := pressEnterOn(t, m, "lfs")
-				if !declared {
-					if _, res := s.finish(t); res.Outcome != OutcomeDone {
-						t.Fatalf("outcome %v (%q)", res.Outcome, res.LogText())
-					}
-					return
-				}
-				_, res := s.finish(t)
-				want := "Switching to lfs changes .gitattributes or .lfsconfig and Git LFS is set up: switch in a terminal"
-				if res.Outcome != OutcomeRefused || s.g.footer != want || runs.Load() != 0 {
-					t.Fatalf("outcome %v, footer %q, %d switches", res.Outcome, s.g.footer, runs.Load())
-				}
-				if snapshot(t, r) != before {
-					t.Error("the repository changed")
-				}
-			})
-		}
-	}
-}
-
 // What is known from the display greys the key: the changed files are not all listed.
 func TestAStatusThatIsNotWholeGreysTheKeyWithItsReason(t *testing.T) {
 	r := gitrepo.New(t)
@@ -1608,40 +1593,6 @@ func TestASwitchRunsNoSmudgeProgramOfTheRepository(t *testing.T) {
 	tr.NoSentinel(t)
 	if outcome != OutcomeRefused || !strings.Contains(footer, "filter") && !strings.Contains(footer, "setting") {
 		t.Errorf("outcome %v, footer %q: the audit was expected to refuse a driver of the repository", outcome, footer)
-	}
-}
-
-// The decision on the LFS settings, with the answer of the configuration given: it holds on any machine, whatever
-// the system file of the one that runs it declares.
-func TestTheLFSSettingsDecisionDoesNotDependOnTheMachine(t *testing.T) {
-	read := func(declared bool) reader {
-		return reader{
-			changedPaths: func(context.Context, string, string, string) (gitread.ChangedSet, error) {
-				return gitread.ChangedSet{Paths: []string{"docs/.gitattributes", "a.go"}}, nil
-			},
-			lfsFilter:  func(context.Context, string) (bool, error) { return declared, nil },
-			holdsFiles: func(string, string) (bool, error) { return false, nil },
-		}
-	}
-	got, err := inspectSwitch(t.Context(), read(true), "/r", "feat", "", "")
-	if err != nil || got.refusal == nil || got.refusal.Code != gitgraph.CodeSwitchLFSConfig {
-		t.Errorf("declared: %+v, %v", got.refusal, err)
-	}
-	got, err = inspectSwitch(t.Context(), read(false), "/r", "feat", "", "")
-	if err != nil || got.refusal != nil {
-		t.Errorf("not declared: %+v, %v", got.refusal, err)
-	}
-	// no settings file among the differences: the configuration is not even asked
-	rd := read(true)
-	rd.changedPaths = func(context.Context, string, string, string) (gitread.ChangedSet, error) {
-		return gitread.ChangedSet{Paths: []string{"a.go"}}, nil
-	}
-	rd.lfsFilter = func(context.Context, string) (bool, error) {
-		t.Error("the configuration was read for nothing")
-		return true, nil
-	}
-	if got, err := inspectSwitch(t.Context(), rd, "/r", "feat", "", ""); err != nil || got.refusal != nil {
-		t.Errorf("no settings file: %+v, %v", got.refusal, err)
 	}
 }
 

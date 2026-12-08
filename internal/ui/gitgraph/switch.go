@@ -108,6 +108,25 @@ func SwitchSubmodule(branch string, paths []string, total int) Refusal {
 	return build(CodeSwitchSubmodule, subject(branch), subject(fileList(paths, total)))
 }
 
+// SwitchIgnored is the refusal of a switch that would overwrite an ignored file of the work tree: the other branch
+// tracks a file where the work tree holds one the ignore files hide, and git would replace it with no word of it
+// (it refuses only when told to, and the view tells it to: this is the same refusal said before git is asked). The
+// files are the work tree's, in the order git listed them, each made drawable and cut from its front, three at most,
+// the count of the rest always said.
+func SwitchIgnored(branch string, paths []string, total int) Refusal {
+	return build(CodeSwitchIgnored, subject(branch), subject(fileList(paths, total)))
+}
+
+// SwitchFilter is the refusal of a switch whose files the attributes of the branch route to a filter driver of the
+// machine other than Git LFS (`filter=crypt`): the program is the user's own and would run on files nobody looked at.
+func SwitchFilter(branch string) Refusal { return build(CodeSwitchFilter, subject(branch)) }
+
+// SwitchAttributes is the refusal of a switch that changes attribute files while the work tree holds one that no
+// commit and no index tracks, in a folder the switch writes in: git reads the attributes of the new index first and
+// the work tree's for what the index lacks, so a macro defined in one of them and used by the other makes a file
+// go through a driver neither the work tree's attributes nor the commit's say alone.
+func SwitchAttributes(branch string) Refusal { return build(CodeSwitchAttributes, subject(branch)) }
+
 // SwitchLFSConfig is the refusal of a switch that changes `.gitattributes` or `.lfsconfig` in a repository whose
 // configuration declares the `lfs` filter: the attributes and the server of the branch it goes to are not the
 // ones the check read, so what the user's own smudge program would do is not known.
@@ -178,6 +197,60 @@ func SwitchOverlap(changed []gitread.StatusFile, differing []string) []string {
 		}
 	}
 	return hit
+}
+
+// IgnoredOverwrite says which ignored files of the work tree a switch would overwrite: the ones at a path the other
+// branch tracks and the current commit does not (added), which git replaces with no word when the file is ignored.
+// ignored is what `ls-files --others --ignored --directory` lists: files, and directories whose every file is ignored
+// as one entry with a trailing slash. A file overlaps an added path when they are the same, when the branch has a
+// directory where the ignored file is (the file is the added path's parent) or a file where the ignored file's folder
+// is (an added path above it). A collapsed directory overlaps an added path that is the directory itself, or above
+// it; when an added path is under it, whether an ignored file is at that path is not told by the entry, and the
+// directory is returned in descend for a second, narrower listing. The hits are the ignored entries as git wrote them,
+// once each, in the order of the listing.
+func IgnoredOverwrite(ignored, added []string) (hit, descend []string) {
+	if len(ignored) == 0 || len(added) == 0 {
+		return nil, nil
+	}
+	addedSet := make(map[string]bool, len(added))
+	parents := map[string]bool{}
+	for _, a := range added {
+		a = strings.TrimSuffix(a, "/")
+		addedSet[a] = true
+		for i := len(a) - 1; i > 0; i-- {
+			if a[i] == '/' {
+				parents[a[:i]] = true
+			}
+		}
+	}
+	underAdded := func(p string) bool {
+		for i := len(p) - 1; i > 0; i-- {
+			if p[i] == '/' && addedSet[p[:i]] {
+				return true
+			}
+		}
+		return false
+	}
+	seen := map[string]bool{}
+	for _, e := range ignored {
+		if seen[e] {
+			continue
+		}
+		seen[e] = true
+		p, isDir := strings.CutSuffix(e, "/")
+		if p == "" {
+			continue
+		}
+		switch {
+		case addedSet[p] || underAdded(p):
+			hit = append(hit, e)
+		case !isDir && parents[p]:
+			hit = append(hit, e) // an ignored file where the branch has a directory
+		case isDir && parents[p]:
+			descend = append(descend, e)
+		}
+	}
+	return hit, descend
 }
 
 // FileList writes the changed files a sentence of the view names, as the refusals do (three at most, each

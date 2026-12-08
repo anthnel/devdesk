@@ -32,12 +32,15 @@ func forcedOpts(p Profile, sub string) []string {
 	if diffSubs[sub] {
 		out = append(out, "--no-ext-diff", "--no-textconv")
 	}
-	if diffSubs[sub] || sub == "status" {
+	if diffSubs[sub] || sub == "status" || sub == "diff-tree" {
 		// A submodule is a repository with a configuration and attributes nobody read:
 		// a status or a diff of the work tree asks it for its own status, which runs its
 		// filter drivers. The option of the command beats submodule.<name>.ignore of
 		// .git/config, which a -c setting does not. The commit a submodule points at is
-		// still compared; what is changed inside it is not read.
+		// still compared; what is changed inside it is not read. `diff-tree` compares two trees and never looks
+		// inside a submodule, but it is given the option too: the list of the paths of a switch is read from it, and
+		// it must not depend on a `submodule.<name>.ignore` or `diff.ignoreSubmodules` that could drop the line of a
+		// gitlink from the output.
 		out = append(out, "--ignore-submodules=dirty")
 	}
 	if noRecurseSubs[sub] {

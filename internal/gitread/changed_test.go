@@ -144,7 +144,7 @@ func TestTheChangedPathsAreReadWithTheReadProfile(t *testing.T) {
 	pathsBetween(t, r, r.Head(), r.Head())
 	pathsBetween(t, r, "", r.Head())
 	specs := rec.all()
-	if len(specs) != 2 || specs[0].Sub != "diff" || specs[1].Sub != "ls-tree" {
+	if len(specs) != 2 || specs[0].Sub != "diff-tree" || specs[1].Sub != "ls-tree" {
 		t.Fatalf("specs = %+v", specs)
 	}
 	for _, s := range specs {
@@ -153,7 +153,7 @@ func TestTheChangedPathsAreReadWithTheReadProfile(t *testing.T) {
 		}
 	}
 	if !slices.Contains(specs[0].Opts, "--no-renames") {
-		t.Error("the diff may collapse a rename to its new name")
+		t.Error("the comparison may collapse a rename to its new name")
 	}
 }
 
@@ -273,21 +273,107 @@ func TestParseRawPathsRefusesAnOutputThatIsNotTheShape(t *testing.T) {
 	}
 }
 
-func TestTheLFSFilterIsAskedAlone(t *testing.T) {
+// A path is added when the first commit has none, removed when the second has none, and neither when both do: the
+// check for an ignored file a switch would overwrite reads the added ones.
+func TestThePathsAreToldAddedRemovedOrChanged(t *testing.T) {
 	r := gitrepo.New(t)
-	r.SetConfig("filter.lfs.smudge", "git-lfs smudge -- %f")
-	if got, err := ReadLFSFilterDeclared(t.Context(), r.Root); err != nil || !got {
-		t.Fatalf("a filter: %v, %v", got, err)
+	base := r.Head()
+	r.CommitFile("README.md", "# changed\n", "edit")
+	r.CommitFile("added.txt", "n\n", "add")
+	r.Git("rm", "-q", "src/a.txt")
+	r.Git("commit", "-q", "-m", "remove")
+	got := pathsBetween(t, r, base, r.Head())
+	if want := []string{"added.txt"}; !slices.Equal(got.Added, want) {
+		t.Errorf("added = %q, want %q", got.Added, want)
+	}
+	if want := []string{"src/a.txt"}; !slices.Equal(got.Removed, want) {
+		t.Errorf("removed = %q, want %q", got.Removed, want)
+	}
+	if !slices.Contains(got.Paths, "README.md") || len(got.Paths) != 3 {
+		t.Errorf("paths = %q", got.Paths)
+	}
+	// from nothing every path is added, and none is removed
+	all := pathsBetween(t, r, "", r.Head())
+	if !slices.Equal(all.Added, all.Paths) || len(all.Removed) != 0 {
+		t.Errorf("from nothing: added %q removed %q of %q", all.Added, all.Removed, all.Paths)
 	}
 }
 
-// Where nothing declares the filter the answer is no. A machine with git-lfs installed declares it in its system
-// file, which the executor reads whatever the harness isolates, so the test is skipped there (the one above and the
-// pure ones hold the same logic on any machine).
-func TestTheLFSFilterIsNotDeclaredWhereNothingDeclaresIt(t *testing.T) {
+func TestParseRawPathsSeparatesAddedFromRemoved(t *testing.T) {
+	got, err := parseRawPaths(":000000 100644 a b A\x00new\x00:100644 000000 a b D\x00old\x00:100644 100644 a b M\x00same\x00", false)
+	if err != nil || !slices.Equal(got.Added, []string{"new"}) || !slices.Equal(got.Removed, []string{"old"}) || len(got.Paths) != 3 {
+		t.Errorf("%+v, %v", got, err)
+	}
+}
+
+// A submodule the branch removes or moves stays in the list whatever the repository configured to ignore: the list is
+// what says a folder is a submodule, and a setting that hides it would turn a refusal off. Two settings hide it from a
+// `diff-tree` that is not given the option (measured on git 2.47.3, and the raw command below is the control that
+// shows it): `submodule.<name>.ignore` in the repository's configuration, and `ignore` in the `.gitmodules` of the WORK
+// TREE (the one of a branch not checked out has no effect). The executor forces the option of the command, which beats
+// both. `diff.ignoreSubmodules` has no effect on `diff-tree` at all, so it is not a case.
+func TestASubmoduleIsListedWhateverTheConfigurationIgnores(t *testing.T) {
+	for name, arm := range map[string]struct {
+		do     func(r *gitrepo.Repo)
+		hidden bool // the raw command loses the line
+	}{
+		"nothing": {func(*gitrepo.Repo) {}, false},
+		"submodule.<name>.ignore in .git/config": {func(r *gitrepo.Repo) {
+			r.SetConfig("submodule.sub.ignore", "all")
+		}, true},
+		"ignore in the .gitmodules of the work tree": {func(r *gitrepo.Repo) {
+			r.Git("config", "-f", ".gitmodules", "submodule.sub.ignore", "all")
+		}, true},
+	} {
+		for _, change := range []string{"removed", "moved"} {
+			t.Run(name+"/"+change, func(t *testing.T) {
+				r := gitrepo.New(t)
+				r.Git("config", "-f", ".gitmodules", "submodule.sub.path", "sub")
+				r.Git("config", "-f", ".gitmodules", "submodule.sub.url", "./sub")
+				other := r.Head()
+				r.Git("update-index", "--add", "--cacheinfo", "160000,"+other+",sub")
+				r.Git("add", "--", ".gitmodules")
+				r.Git("commit", "-q", "-m", "a submodule")
+				withSub := r.Head()
+				if change == "removed" {
+					r.Git("rm", "-q", "--cached", "sub")
+				} else {
+					r.Git("update-index", "--cacheinfo", "160000,"+withSub+",sub")
+				}
+				r.Git("commit", "-q", "-m", change)
+				arm.do(r) // the work tree and the configuration, after the commits: what a switch finds
+
+				// the control: the raw command, with no option, loses the line where the setting hides it and keeps it where not
+				raw := r.Git("diff-tree", "-r", "-z", "--raw", "--no-renames", withSub, r.Head())
+				if hasLine := strings.Contains(raw, "160000"); hasLine == arm.hidden {
+					t.Fatalf("control: the raw diff-tree keeps the line = %v, want %v", hasLine, !arm.hidden)
+				}
+				got := pathsBetween(t, r, withSub, r.Head())
+				if !slices.Contains(got.Paths, "sub") {
+					t.Fatalf("the submodule is not in the list: %+v", got)
+				}
+				if change == "removed" && (!slices.Contains(got.Gitlinks, "sub") || !slices.Contains(got.Removed, "sub")) {
+					t.Errorf("the submodule the branch removes is not said: %+v", got)
+				}
+			})
+		}
+	}
+}
+
+// Which paths are added and removed is read from the modes the two trees give and from nothing the configuration
+// says: a setting that renames, ignores or filters changes none of it.
+func TestTheAddedAndRemovedPathsDoNotDependOnTheConfiguration(t *testing.T) {
 	r := gitrepo.New(t)
-	skipIfTheMachineDeclaresLFS(t, r)
-	if got, err := ReadLFSFilterDeclared(t.Context(), r.Root); err != nil || got {
-		t.Fatalf("no filter: %v, %v", got, err)
+	for k, v := range map[string]string{"diff.renames": "copies", "diff.ignoreSubmodules": "all", "diff.noprefix": "true", "diff.algorithm": "patience",
+		"core.quotePath": "true", "diff.context": "0", "status.relativePaths": "true"} {
+		r.SetConfig(k, v)
+	}
+	base := r.Head()
+	r.CommitFile("added.txt", "n\n", "add")
+	r.Git("rm", "-q", "src/a.txt")
+	r.Git("commit", "-q", "-m", "remove")
+	got := pathsBetween(t, r, base, r.Head())
+	if !slices.Equal(got.Added, []string{"added.txt"}) || !slices.Equal(got.Removed, []string{"src/a.txt"}) {
+		t.Errorf("added %q removed %q", got.Added, got.Removed)
 	}
 }

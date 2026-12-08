@@ -73,6 +73,27 @@ func readEverything(t *testing.T, r *gitrepo.Repo) {
 			t.Fatalf("ReadPathsChangedBetween %v: %v", pair, err)
 		}
 	}
+	// what a switch asks of the work tree and of the attributes of its target
+	for _, under := range [][]string{nil, {"src"}} {
+		if _, err := ReadIgnoredFiles(ctx, r.Root, under); err != nil {
+			t.Fatalf("ReadIgnoredFiles %v: %v", under, err)
+		}
+	}
+	if _, err := ReadFilterDrivers(ctx, r.Root); err != nil {
+		t.Fatalf("ReadFilterDrivers: %v", err)
+	}
+	if _, err := ReadTargetFilters(ctx, r.Root, head.Commit, []string{"README.md", "src/a.txt"}); err != nil && !neededNewerGit(err) {
+		t.Fatalf("ReadTargetFilters: %v", err)
+	}
+	if _, err := ReadWorktreeFilters(ctx, r.Root, []string{"README.md", "src/a.txt"}); err != nil {
+		t.Fatalf("ReadWorktreeFilters: %v", err)
+	}
+	if _, err := ReadIndexFilters(ctx, r.Root, []string{"README.md", "src/a.txt"}); err != nil {
+		t.Fatalf("ReadIndexFilters: %v", err)
+	}
+	if _, err := ReadUntrackedAmong(ctx, r.Root, []string{".gitattributes", "src/.gitattributes"}); err != nil {
+		t.Fatalf("ReadUntrackedAmong: %v", err)
+	}
 	if head.Branch != "" {
 		if _, _, err := ReadBranchTip(ctx, r.Root, head.Branch); err != nil {
 			t.Fatalf("ReadBranchTip: %v", err)
@@ -174,4 +195,10 @@ func TestNoReadStartsAProgramWhateverTheShapeOfTheRepository(t *testing.T) {
 		}
 	}
 	tr.NoSentinel(t)
+}
+
+// neededNewerGit says a read failed because the git on the machine is older than the form it needs.
+func neededNewerGit(err error) bool {
+	_, _, ok := NeedsNewerGit(err)
+	return ok
 }
