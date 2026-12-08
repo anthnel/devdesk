@@ -230,7 +230,7 @@ func TestABranchCreationIsTheOneShape(t *testing.T) {
 		"a name with @{":          createSpec(absentRepo, "a@{1}", fullHash40),
 		"a name ending in .lock":  createSpec(absentRepo, "a.lock", fullHash40),
 		"a name with a control":   createSpec(absentRepo, "a\x1bb", fullHash40),
-		"a name with a bidi mark": createSpec(absentRepo, "a‮b", fullHash40),
+		"a name with a bidi mark": createSpec(absentRepo, "a\u202eb", fullHash40),
 		"a name of 300 bytes":     createSpec(absentRepo, strings.Repeat("x", 300), fullHash40),
 		"a name that is not UTF8": createSpec(absentRepo, "a\xffb", fullHash40),
 		"a leading slash":         createSpec(absentRepo, "/x", fullHash40),
@@ -427,7 +427,7 @@ func TestCreatableBranch(t *testing.T) {
 		"", "-", "-x", "--x", "--force", "HEAD", "@", "FETCH_HEAD", "ORIG_HEAD", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REBASE_HEAD",
 		"REVERT_HEAD", "BISECT_HEAD", "ANY_HEAD", "refs/heads/x", "refs/x", "refs/tags/v1", "refs/",
 		"a b", "a..b", "a~", "a^", "a:b", "a?b", "a*b", "a[b", "a\\b", "a.lock", "a/b.lock", "a@{b", "a//b", ".a", "a/.b", "a.", "/a", "a/",
-		"a\x01b", "a\x1bb", "a‮b", "a​b", "a\xffb", strings.Repeat("x", 256),
+		"a\x01b", "a\x1bb", "a\u202eb", "a\u200bb", "a\xffb", strings.Repeat("x", 256),
 	} {
 		if CreatableBranch(name) {
 			t.Errorf("%q is creatable", name)
@@ -442,7 +442,7 @@ func TestCreatableBranch(t *testing.T) {
 // CreatableBranch accepts is one a creation Spec carries.
 func FuzzCreatableBranch(f *testing.F) {
 	for _, s := range []string{"main", "feature/x", "-x", "HEAD", "@", "FETCH_HEAD", "MERGE_HEAD", "refs/heads/x", "refs/x", "a b", "a..b",
-		"a.lock", "a\x00b", "", "a//b", "‮", "fonctionnalité", "x_HEAD", strings.Repeat("x", 255), strings.Repeat("x", 256)} {
+		"a.lock", "a\x00b", "", "a//b", "\u202e", "fonctionnalité", "x_HEAD", strings.Repeat("x", 255), strings.Repeat("x", 256)} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, name string) {
@@ -489,5 +489,38 @@ func TestTheNameOfACheckIsNotReadFromTheWorkTree(t *testing.T) {
 	}
 	if _, err := os.Stat(r.Path("HEAD")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The rule of the executor is never looser than git's: every name CreatableBranch accepts is a name
+// `git check-ref-format --branch` answers with itself, across single characters in the three places a character
+// can sit, the classes of the corpus and their pairs. (It is allowed to be stricter, and is: `@`, FETCH_HEAD and
+// refs/heads/x are names git takes.) A count keeps the test from passing on a rule that accepts nothing.
+func TestTheLocalRuleNeverAcceptsWhatGitRefuses(t *testing.T) {
+	r := gitrepo.New(t)
+	var names []string
+	for c := rune(1); c < 0x80; c++ {
+		s := string(c)
+		names = append(names, "a"+s+"b", s+"ab", "ab"+s, "a/"+s, s+"/a")
+	}
+	for _, c := range []string{"\u00a0", "\u0085", "\u200b", "\u200d", "\u202e", "\u2060", "\ufeff", "é", "日", "\U0001f600", "\u3000", "\u2028"} {
+		names = append(names, "a"+c+"b", c+"ab", "ab"+c)
+	}
+	names = append(names, "main", "feature/x", "a b", "a..b", "a~", "a^", "a:b", "a\\b", "a.lock", "a/b.lock", "a@{b", "a//b", ".a", "a/.b", "a.", "/a", "a/",
+		"@", "@{", "a@", "@a", "a@{-1}", "HEAD", "head", "FETCH_HEAD", "refs/heads/x", "refs/x", "x.lock.y", "a/.lock", "a.lock.", "-", "--", "-a",
+		"a/-b", "a-/b", "a/./b", "a/../b", "...", "a...b", "a.b.c", "{", "}", "a{b", "a}b", "a{0}", "@{-1}x", "x@{-1}")
+	accepted := 0
+	for _, name := range names {
+		if !CreatableBranch(name) {
+			continue
+		}
+		accepted++
+		res, err := Run(t.Context(), refFormatSpec(r.Root, name))
+		if err != nil || res.Stdout != name+"\n" {
+			t.Errorf("CreatableBranch(%q) is true and git answers (%v, %q)", name, err, res.Stdout)
+		}
+	}
+	if accepted < 100 {
+		t.Errorf("only %d names of the corpus are accepted: the test proves little", accepted)
 	}
 }
