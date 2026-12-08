@@ -360,15 +360,18 @@ func provenInUse(repo, path string) bool {
 		return false
 	}
 	full := filepath.Join(repo, filepath.FromSlash(path))
+	// The seams are read here, before the goroutine starts: a probe that answers after the bound must not read a
+	// package variable a test (or anything else) has restored since.
+	probe, bound := fileInUse, inUseProbeTimeout
 	answer := make(chan bool, 1)
-	go func() { answer <- fileInUse(full) }()
-	timer := time.NewTimer(inUseProbeTimeout)
+	go func() { answer <- probe(full) }()
+	timer := time.NewTimer(bound)
 	defer timer.Stop()
 	select {
 	case proven := <-answer:
 		return proven
 	case <-timer.C:
-		log.Printf("WARN [ui/gitgraph] switch: the file probe did not answer in %v", inUseProbeTimeout)
+		log.Printf("WARN [ui/gitgraph] switch: the file probe did not answer in %v", bound)
 		return false
 	}
 }
