@@ -39,6 +39,7 @@ on:
     branches: [main]
     paths:
       - "internal/git*/**"
+      - "internal/fileinuse/**"
       - "internal/testutil/gitrepo/**"
       - "internal/ui/gitgraph/**"
       - ".github/scripts/go-test-summary.sh"
@@ -47,6 +48,7 @@ on:
   pull_request:
     paths:
       - "internal/git*/**"
+      - "internal/fileinuse/**"
       - "internal/testutil/gitrepo/**"
       - "internal/ui/gitgraph/**"
       - ".github/scripts/go-test-summary.sh"

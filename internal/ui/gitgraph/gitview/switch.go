@@ -542,7 +542,7 @@ func classifySwitch(ctx context.Context, repo string, reads reader, t switchTarg
 	cause := fmt.Errorf("switch: %w", err)
 	if named := failedPaths(text, set); len(named) > 0 {
 		a.status, a.serr = readStatusAfter(ctx, repo, reads)
-		return namedFailure(a, t, set, named, fmt.Errorf("%w: git said: %s", cause, strings.Join(saidLines(text), "; ")))
+		return namedFailure(repo, a, t, set, named, fmt.Errorf("%w: git said: %s", cause, strings.Join(saidLines(text), "; ")))
 	}
 	return &refusalError{refusal: gitgraph.SwitchIncomplete(a.whereIs()), reread: RereadEverything, failed: true, cause: cause}
 }

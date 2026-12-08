@@ -3,8 +3,10 @@ package gitview
 import (
 	"context"
 	"log"
+	"path/filepath"
 	"strings"
 
+	"github.com/anthnel/devdesk/internal/fileinuse"
 	"github.com/anthnel/devdesk/internal/gitexec"
 	"github.com/anthnel/devdesk/internal/gitread"
 	"github.com/anthnel/devdesk/internal/logredact"
@@ -287,17 +289,58 @@ func countWith(left []string, named []failedPath, set gitread.ChangedSet) int {
 	return len(all)
 }
 
+// fileInUse is the proof of "in use by another process": a probe of the file itself, never git's words (a seam for
+// the tests; the probe is Windows-only and says false everywhere else).
+var fileInUse = fileinuse.InUse
+
+// inWorkTree reports whether a path git named is a plain relative path of the work tree, in git's own form: no
+// empty, `.` or `..` component, no root, no drive, no backslash and no colon (a volume, or a data stream on Windows),
+// no NUL. The probe opens a file by the path it is given, so a path that could leave the work tree, or name something
+// other than a file of it, is never given to it (a legitimate name with a backslash or a colon only gets the generic
+// sentence).
+func inWorkTree(path string) bool {
+	if path == "" || strings.ContainsAny(path, "\\:\x00") {
+		return false
+	}
+	for _, part := range strings.Split(path, "/") {
+		if part == "" || part == "." || part == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+// provenInUse asks the probe about the file the sentence names, once, and says whether it proved the file held. The
+// path is the root of the repository joined to the path git named, in the separators of the system.
+func provenInUse(repo, path string) bool {
+	return inWorkTree(path) && fileInUse(filepath.Join(repo, filepath.FromSlash(path)))
+}
+
 // namedFailure is the failure of a switch whose file git named: the sentence of its class and not git's words, and
-// the state the switch left, for the line that says it after the cause.
-func namedFailure(a afterSwitch, t switchTarget, set gitread.ChangedSet, named []failedPath, cause error) *refusalError {
+// the state the switch left, for the line that says it after the cause. A file of the generic class is said to be in
+// use only when the probe proves it; a name that is too long, a folder and every other reason never ask it.
+func namedFailure(repo string, a afterSwitch, t switchTarget, set gitread.ChangedSet, named []failedPath, cause error) *refusalError {
 	first := named[0]
 	refusal := gitgraph.SwitchFileFailed(first.path)
-	if first.class == failureTooLong {
+	switch {
+	case first.class == failureTooLong:
 		refusal = gitgraph.SwitchPathTooLong(first.path)
+	case isFile(first.path, set) && provenInUse(repo, first.path):
+		refusal = gitgraph.SwitchFileInUse(first.path)
 	}
 	state := a.stateOf(t, set, named)
 	return &refusalError{refusal: refusal, reread: RereadEverything, failed: true, cause: cause, state: state,
 		left: newSwitchLeft(state, t, set, named)}
+}
+
+// isFile reports whether path is a file of the set (and so not the folder of a line `cannot create directory`).
+func isFile(path string, set gitread.ChangedSet) bool {
+	for _, p := range set.Paths {
+		if p == path {
+			return true
+		}
+	}
+	return false
 }
 
 // classifyExitZero decides about a switch git said it finished: it is one unless git said it could not do
@@ -320,7 +363,7 @@ func classifyExitZero(ctx context.Context, repo string, reads reader, t switchTa
 	}
 	a.head, a.herr = readHeadAfter(ctx, repo, reads)
 	if len(named) > 0 {
-		return namedFailure(a, t, set, named, cause)
+		return namedFailure(repo, a, t, set, named, cause)
 	}
 	state := a.stateOf(t, set, nil)
 	return &refusalError{refusal: state, reread: RereadEverything, failed: true, cause: cause, left: newSwitchLeft(state, t, set, nil)}
