@@ -508,6 +508,36 @@ func TestAPasteIsValidatedWithoutANewline(t *testing.T) {
 			t.Errorf("footer %q at %v: the pasted line break is a space, and a space is refused", text, level)
 		}
 	})
+	t.Run("the blanks at the edges of a paste are trimmed, the rest is unchanged", func(t *testing.T) {
+		for paste, want := range map[string]string{
+			"feat/x\n":          "feat/x", // the line break a copied name usually carries
+			"\r\n  feat/x \t\n": "feat/x",
+			" feat/x":           "feat/x",
+		} {
+			r := newRepo(t)
+			f := opensTheForm(t, branchesAt(t, openedWritable(t, r.Root)))
+			f.pasteText(paste)
+			if got := f.m.branchForm.name(); got != want {
+				t.Errorf("%q: the field holds %q, want %q", paste, got, want)
+			}
+			if text, level := f.said(); level == components.LevelError {
+				t.Errorf("%q: the footer says %q", paste, text)
+			}
+		}
+		// typed blanks are the user's own: only a paste is trimmed
+		f := opensTheForm(t, branchesAt(t, openedWritable(t, newRepo(t).Root)))
+		f.typ("feat ")
+		if text, level := f.said(); text != "Branch names cannot contain spaces" || level != components.LevelError {
+			t.Errorf("a typed space says %q at %v", text, level)
+		}
+		// a paste of blanks only adds nothing, and one is appended to what is there as it was
+		g := opensTheForm(t, branchesAt(t, openedWritable(t, newRepo(t).Root)))
+		g.typ("feat")
+		g.pasteText("\n  ")
+		if got := g.m.branchForm.name(); got != "feat" {
+			t.Errorf("a paste of blanks changed the field to %q", got)
+		}
+	})
 	t.Run("a paste is text and fires no key", func(t *testing.T) {
 		r := newRepo(t)
 		f := opensTheForm(t, branchesAt(t, openedWritable(t, r.Root)))

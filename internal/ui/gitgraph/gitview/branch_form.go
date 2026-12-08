@@ -6,6 +6,7 @@ import (
 	"log"
 	"strings"
 	"sync/atomic"
+	"unicode"
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
@@ -347,10 +348,15 @@ func (m Model) updateBranchField(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m.editBranchName(msg)
 }
 
-// handleBranchPaste is a paste (Rule 111): text for the field, its line breaks made spaces by the input, and no key.
-// It goes nowhere when a button has the focus.
+// handleBranchPaste is a paste (Rule 111): text for the field, and no key. The blanks at its edges are dropped (a
+// copied name usually carries its line break, which would be a space and an error); the blanks inside are the
+// input's, a line break made a space. It goes nowhere when a button has the focus.
 func (m Model) handleBranchPaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 	if m.branchForm.focus != focusField || m.switchPre != nil {
+		return m, nil
+	}
+	msg.Content = strings.TrimFunc(msg.Content, unicode.IsSpace)
+	if msg.Content == "" {
 		return m, nil
 	}
 	return m.editBranchName(msg)
