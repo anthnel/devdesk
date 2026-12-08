@@ -24,6 +24,9 @@ import (
 // switch, the command, the switch. The command runs under a context nothing cancels: once started, the reference is
 // made whatever the user does, so the write is uninterruptible and esc says so.
 
+// noteCreating is what esc says while a creation alone runs.
+const noteCreating = "Creating a branch can't be interrupted once started"
+
 // createWrite is the Write of the creation, from copies of what the form froze (Rule 110). t names the new branch and
 // the commit it is made at; doSwitch asks for the switch after it.
 func (m Model) createWrite(t switchTarget, doSwitch bool) Write {
@@ -45,20 +48,22 @@ func (m Model) createWrite(t switchTarget, doSwitch bool) Write {
 		done += " — HEAD is still detached"
 	}
 	var gate keymap.GitAction // none: a creation alone converts no file
+	note := noteCreating      // what esc says once the command started: a creation alone is no switch
 	if doSwitch {
-		gate = keymap.ActSwitchBranch
+		gate, note = keymap.ActSwitchBranch, ""
 	}
 	return Write{
-		Op:              keymap.ActCreateBranch,
-		Gate:            gate,
-		Refs:            []string{"refs/heads/" + name},
-		Touched:         touched,
-		Done:            done,
-		Running:         "Creating " + gitgraph.Subject(name) + "...",
-		Uninterruptible: true,
-		Notes:           func() []gitgraph.Refusal { return notes },
-		Switched:        func() bool { return switched },
-		Precheck:        func(m Model) (gitgraph.Refusal, bool) { return m.createPrecheck(name, doSwitch) },
+		Op:                  keymap.ActCreateBranch,
+		Gate:                gate,
+		Refs:                []string{"refs/heads/" + name},
+		Touched:             touched,
+		Done:                done,
+		Running:             "Creating " + gitgraph.Subject(name) + "...",
+		Uninterruptible:     true,
+		UninterruptibleNote: note,
+		Notes:               func() []gitgraph.Refusal { return notes },
+		Switched:            func() bool { return switched },
+		Precheck:            func(m Model) (gitgraph.Refusal, bool) { return m.createPrecheck(name, doSwitch) },
 		Run: func(ctx context.Context, repo string) (gitexec.Result, error) {
 			return runCreate(ctx, repo, reads, t, doSwitch, tool, &switched, &notes)
 		},

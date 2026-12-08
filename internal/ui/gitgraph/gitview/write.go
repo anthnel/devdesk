@@ -79,6 +79,9 @@ type Write struct {
 	// Uninterruptible is set by a write that must not be stopped once its command has started (a checkout killed
 	// half way leaves files of the other branch in the work tree): esc then says so and cancels nothing.
 	Uninterruptible bool
+	// UninterruptibleNote is what esc says for an uninterruptible write, in place of the switch's sentence: a
+	// creation that does not switch says `Creating a branch can't be interrupted once started`.
+	UninterruptibleNote string
 	// Network is set by an action that talks to a remote (a fetch, a push): a failure of its command
 	// is then named (network.go) and not given the generic sentence.
 	Network *Network
@@ -124,7 +127,7 @@ func (m Model) startWrite(w Write) (tea.Model, tea.Cmd) {
 	if !ok {
 		return m, gitgraph.ReasonOperationRunning.Post(&m.footer)
 	}
-	m.op.label, m.op.uninterruptible = w.Running, w.Uninterruptible
+	m.op.label, m.op.uninterruptible, m.op.note = w.Running, w.Uninterruptible, w.UninterruptibleNote
 	repo, op, r, tool := m.repo, w.Op, m.reads, gitgraph.LFSToolOf(m.tools)
 	run := jobs.NewImmediateRun(jobs.KindGitWrite, command.ViewGit, "", m.name, repo)
 	busy := func() tea.Msg { return WriteBusyMsg{Gen: gen, Repo: repo, Op: op} }

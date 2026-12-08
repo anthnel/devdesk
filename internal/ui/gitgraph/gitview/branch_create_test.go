@@ -627,3 +627,57 @@ func TestACreationAloneReadsOnlyTheReferencesAndKeepsThePlaceInAPaginatedHistory
 		t.Error("the Branches level does not list the new branch")
 	}
 }
+
+// esc after the write started cannot stop it, and says what is running: a creation alone says "Creating a branch",
+// not the word of a switch that is not happening; "Create and switch" keeps the sentence of the switch. Nothing is
+// cancelled and the creation ends as a success.
+func TestEscAfterACreationStartedSaysWhatCannotBeInterrupted(t *testing.T) {
+	for name, tc := range map[string]struct {
+		pick     func(*flow) *flow
+		want     string
+		finished string
+	}{
+		"Create":            {func(f *flow) *flow { return f.pickCreate() }, "Creating a branch can't be interrupted once started", "Created feat at "},
+		"Create and switch": {func(f *flow) *flow { return f.pickCreateAndSwitch() }, "Switching can't be interrupted once started", "Created feat and switched to it"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := twoCommits(t)
+			m := branchesAt(t, openedWritable(t, r.Root))
+			started, release := make(chan struct{}), make(chan struct{})
+			base := m.reads.commitExists
+			m.reads.commitExists = func(ctx context.Context, repo, hash string) (bool, error) {
+				close(started)
+				<-release
+				return base(ctx, repo, hash)
+			}
+			f := opensTheForm(t, m)
+			f.typ("feat")
+			tc.pick(f)
+			if !f.started() {
+				text, _ := f.said()
+				t.Fatalf("nothing started (footer %q)", text)
+			}
+			out := make(chan GitOpResultMsg, 1)
+			go func() { out <- f.run.work().(GitOpResultMsg) }()
+			waitStarted(t, started)
+			afterEsc, cmd := press(t, f.m, "esc")
+			if got := afterEsc.footer.Text(); got != tc.want {
+				t.Errorf("esc says %q, want %q", got, tc.want)
+			}
+			if afterEsc.op.stopping || !afterEsc.Uninterruptible() {
+				t.Error("the operation reads stopping, or can be interrupted")
+			}
+			for _, msg := range msgsOf(cmd) {
+				if _, ok := msg.(jobs.CancelTargetMsg); ok {
+					t.Error("the registry was asked to stop the run")
+				}
+			}
+			close(release)
+			res := <-out
+			f.g.settle(afterEsc, res)
+			if res.Outcome != OutcomeDone || !strings.HasPrefix(f.g.footer, tc.finished) || !branchExists(r, "feat") {
+				t.Fatalf("outcome %v, footer %q", res.Outcome, f.g.footer)
+			}
+		})
+	}
+}

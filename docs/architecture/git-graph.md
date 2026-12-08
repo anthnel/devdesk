@@ -2728,8 +2728,7 @@ the result is `created-not-switched` at Warn (`gitgraph.CreatedNotSwitched(name,
 
 **The draft**: a creation that is refused or fails leaves its name in `branchDraft` for the next `N` (the check of the name goes again); a success or `created-not-switched` clears it, and so does entering the view again.
 
-**Written limits.** `esc` after git started says `Switching can't be interrupted once started` for a creation alone too (one
-sentence for both). The local rule is stricter than git's (`@`, a name ending in `_HEAD`, a name starting with `refs/`); a name git would accept is refused for those. `@{-1}` is expanded by git, so the check requires that
+**Written limits.** `esc` after the write started says `Creating a branch can't be interrupted once started` for a creation alone and `Switching can't be interrupted once started` for "Create and switch" (`Write.UninterruptibleNote`, `operation.note`; `TestEscAfterACreationStartedSaysWhatCannotBeInterrupted`). The local rule is stricter than git's (`@`, a name ending in `_HEAD`, a name starting with `refs/`); a name git would accept is refused for those. `@{-1}` is expanded by git, so the check requires that
 `check-ref-format` prints the name back. The writes are greyed outside Linux and WSL2 (D211); git 2.32, Windows and macOS were not run for this path. The comparison of the start commit and the creation are not atomic (a few
 milliseconds, as for any write).
 

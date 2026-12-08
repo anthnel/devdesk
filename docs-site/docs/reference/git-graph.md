@@ -519,14 +519,14 @@ no commit selected and where writes are not available.
 - **Create** runs one command, `git branch --no-track` with the full hash the form froze, never forced and with no upstream whatever the configuration says. The branch is made and nothing else moves:
   HEAD, the index and the work tree stay as they are. The footer says `Created feat at 1a2b3c4d`, and `Created feat at 1a2b3c4d — HEAD is still detached` when HEAD is detached.
   Right before the command DevDesk reads again that the name is accepted, that no branch has it and that the commit is still there; if not, nothing is made and the footer says why.
-  The write cannot be stopped once git has started it.
+  The write cannot be stopped once git has started it: `esc` says `Creating a branch can't be interrupted once started`. Only the references are read again afterwards, so the loaded commits and the cursor stay where they were.
 - **Create and switch** makes the branch and then switches to it, `Created feat and switched to it`. Every check of a switch comes first, so a switch that would be refused makes no branch, and the button is greyed
   (with the reason when pressed) wherever a switch is: an unfinished merge, rebase, cherry-pick, revert or am, conflicts, a partial clone, a bare repository, an incomplete status.
   With a clean work tree on a branch it starts at once. With changes in the work tree, or from a detached HEAD, when the branch starts at another commit than HEAD, the questions of a switch are asked
   after the same read: a refusal is said in the footer and the form stays open with its text; otherwise `Create feat and switch to it?` lists the changes that go with you and the commits a detached HEAD would leave behind,
   and `Cancel` has the focus. When the branch starts at the commit HEAD is on, nothing can differ and nothing is asked: the form says `Your local changes stay as they are.` when the work tree has changes.
   If git refuses the switch after the branch was made (another program changed the repository in between), the branch stays and the footer says both: `Created feat — not switched: <why>`.
-  A switch git began and did not finish is said as it is for any switch.
+  A switch that fails some other way after the branch was made (a lock, a switch cut short) says the same first, `Created feat — not switched: <why>`, and the state it leaves is shown as for any switch.
 - **A name that was refused** (taken meanwhile, refused by a check of the switch) comes back in the form the next time you press `N`, until a creation succeeds.
 - **Git LFS.** Creating a branch alone writes no file, so Git LFS does not matter to it. `Create and switch` is checked like a switch: where the repository sends files to Git LFS, Git LFS is set up and `git-lfs` is missing, nothing is made, and with `git-lfs` the footer says the switch may download files.
 - **No program of the repository runs**: the command is the executor's `WriteLocal` profile, hooks and file system monitors are off, and the hooks `reference-transaction` and `post-checkout` do not run from DevDesk.

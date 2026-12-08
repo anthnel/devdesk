@@ -351,7 +351,9 @@ type operation struct {
 	// label is what the derived line of the footer says while it runs (Write.Running).
 	label string
 	// uninterruptible says esc cannot stop it (Write.Uninterruptible): it asks nothing of the context.
+	// note is what esc says then (Write.UninterruptibleNote), the switch's sentence when empty.
 	uninterruptible bool
+	note            string
 	// stopping says the user asked it to stop: the context is ended and the footer says so, and the
 	// operation stays until its result comes, which is what frees the place
 	stopping bool
@@ -395,6 +397,9 @@ func (m *Model) cancelOperation() tea.Cmd {
 		return nil
 	}
 	if m.op.uninterruptible {
+		if m.op.note != "" {
+			return m.footer.Info(m.op.note)
+		}
 		return m.footer.Info(noteUninterruptible)
 	}
 	var mark tea.Cmd
