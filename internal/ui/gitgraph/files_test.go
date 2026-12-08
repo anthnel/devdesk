@@ -12,6 +12,10 @@ import (
 	"github.com/anthnel/devdesk/internal/ui/keymap"
 )
 
+// switchesSometimes are the actions that end with a switch only when the user picks the button that switches
+// ("Create and switch", GG-28): their declaration lists the switch, their Write is gated as a switch only then.
+var switchesSometimes = map[keymap.GitAction]bool{keymap.ActCreateBranch: true}
+
 var (
 	activeLFS = gitread.LFSUse{Files: 3, Complete: true, Filter: true}
 	withLFS   = LFSTool{Known: true, Installed: true}
@@ -27,6 +31,14 @@ func TestTheGateAppliesToTheActionsThatConvertFiles(t *testing.T) {
 		if !ok {
 			if TouchesFiles(a) {
 				t.Errorf("%q is not a write and is gated", a)
+			}
+			continue
+		}
+		if switchesSometimes[a] {
+			// it converts files only when it ends with a switch: the Write names the gate of a switch then (Write.Gate),
+			// and the action itself is not gated, so a creation alone is neither refused nor told about LFS
+			if !slices.ContainsFunc(runs, func(r Run) bool { return converting[r.Sub] }) || TouchesFiles(a) {
+				t.Errorf("%q runs %v: it must declare the switch it may end with, and the table must not gate it (TouchesFiles = %v)", a, runs, TouchesFiles(a))
 			}
 			continue
 		}
@@ -50,6 +62,12 @@ func TestTheRecursionNoticeIsForTheCommandsTheExecutorForcesItOffOn(t *testing.T
 		if !ok {
 			continue
 		}
+		if switchesSometimes[a] {
+			if RecursesSubmodules(a) {
+				t.Errorf("%q recurses on its own: only the switch it may end with does", a)
+			}
+			continue
+		}
 		want := slices.ContainsFunc(runs, func(r Run) bool { return forced[r.Sub] })
 		if got := RecursesSubmodules(a); got != want {
 			t.Errorf("%q runs %v: RecursesSubmodules = %v, want %v", a, runs, got, want)
@@ -60,6 +78,13 @@ func TestTheRecursionNoticeIsForTheCommandsTheExecutorForcesItOffOn(t *testing.T
 func TestEveryActionThatTouchesFilesMeetsTheLFSRefusal(t *testing.T) {
 	for _, a := range DeclaredActions() {
 		codes, _ := ActionRefusals(a)
+		if switchesSometimes[a] {
+			// not gated itself, but "Create and switch" can meet the refusal: it is listed
+			if !slices.Contains(codes, CodeLFSNotInstalled) || TouchesFiles(a) {
+				t.Errorf("%q: lists the LFS refusal = %v, touches files = %v, want listed and not gated", a, slices.Contains(codes, CodeLFSNotInstalled), TouchesFiles(a))
+			}
+			continue
+		}
 		if got := slices.Contains(codes, CodeLFSNotInstalled); got != TouchesFiles(a) {
 			t.Errorf("%q: lists the LFS refusal = %v, touches files = %v", a, got, TouchesFiles(a))
 		}
@@ -107,7 +132,7 @@ func TestLFSThatDoesNothingSaysNothing(t *testing.T) {
 
 // An action that converts no file is never gated, whatever LFS is.
 func TestAnActionThatConvertsNoFileIsNotGated(t *testing.T) {
-	for _, a := range []keymap.GitAction{keymap.ActCommit, keymap.ActDeleteBranch, keymap.ActUnstage, keymap.ActDrop, keymap.ActPublish} {
+	for _, a := range []keymap.GitAction{keymap.ActCommit, keymap.ActDeleteBranch, keymap.ActUnstage, keymap.ActDrop, keymap.ActPublish, keymap.ActCreateBranch} {
 		if g := GateFiles(a, FilesFacts{LFS: activeLFS, Tool: noLFS}); g.Refused || len(g.Notices) != 0 {
 			t.Errorf("%q: %+v", a, g)
 		}
@@ -274,19 +299,23 @@ func TestTheTargetGateSaysSomeFilesWhenItCannotCount(t *testing.T) {
 	}
 }
 
-// GG-28: creating a branch declares `branch` and then `switch` (create and switch): the action as a whole converts
-// files, so the gate of the files and the notice about the submodules apply to it, as they do to a switch. (The
-// declaration is per action, not per command: a creation that does not switch is gated too, which is stricter.)
-func TestCreatingABranchIsGatedAsASwitchIsBecauseItMaySwitch(t *testing.T) {
-	if !TouchesFiles(keymap.ActCreateBranch) || !RecursesSubmodules(keymap.ActCreateBranch) || !NeedsLFSFacts(keymap.ActCreateBranch) {
-		t.Fatalf("create branch: TouchesFiles %v, RecursesSubmodules %v, NeedsLFSFacts %v, want all true",
+// GG-28: creating a branch alone writes no file: nothing is converted, so the action is not gated, no LFS is read for it
+// and no notice about LFS or the submodules describes a switch that does not happen. "Create and switch" does switch:
+// its Write is gated as a switch is (Write.Gate = ActSwitchBranch), which the same gate then decides.
+func TestCreatingABranchAloneIsNotGatedAndCreatingAndSwitchingIsGatedAsASwitch(t *testing.T) {
+	if TouchesFiles(keymap.ActCreateBranch) || RecursesSubmodules(keymap.ActCreateBranch) || NeedsLFSFacts(keymap.ActCreateBranch) {
+		t.Fatalf("create branch: TouchesFiles %v, RecursesSubmodules %v, NeedsLFSFacts %v, want all false",
 			TouchesFiles(keymap.ActCreateBranch), RecursesSubmodules(keymap.ActCreateBranch), NeedsLFSFacts(keymap.ActCreateBranch))
 	}
-	g := GateFiles(keymap.ActCreateBranch, FilesFacts{LFS: activeLFS, Tool: noLFS})
+	if g := GateFiles(keymap.ActCreateBranch, FilesFacts{LFS: activeLFS, Tool: noLFS, Recursion: true}); g.Refused || len(g.Notices) != 0 {
+		t.Errorf("a creation alone is gated: %+v", g)
+	}
+	// the switch that "Create and switch" ends with is what is gated
+	g := GateFiles(keymap.ActSwitchBranch, FilesFacts{LFS: activeLFS, Tool: noLFS})
 	if !g.Refused || g.Refusal.Code != CodeLFSNotInstalled {
 		t.Errorf("an active LFS with no git-lfs: %+v", g)
 	}
-	if g := GateFiles(keymap.ActCreateBranch, FilesFacts{Recursion: true}); g.Refused || len(g.Notices) != 1 || g.Notices[0].Text != "Submodules are not updated by DevDesk" {
+	if g := GateFiles(keymap.ActSwitchBranch, FilesFacts{Recursion: true}); g.Refused || len(g.Notices) != 1 || g.Notices[0].Text != "Submodules are not updated by DevDesk" {
 		t.Errorf("the recursion notice: %+v", g)
 	}
 }

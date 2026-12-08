@@ -41,7 +41,8 @@ type Write struct {
 	// that declaration.
 	Op keymap.GitAction
 	// Gate, when set, is the action the check before the write reads for Git LFS and the recursion into submodules
-	// in place of Op: creating a branch is gated as a switch is (GG-28). The result keeps Op.
+	// in place of Op: creating a branch and switching to it is gated as a switch is, a creation alone is not (GG-28).
+	// The result keeps Op.
 	Gate keymap.GitAction
 	// Refs are the full names of the references the commands move ("refs/heads/x"): the check
 	// looks for their locks, besides the ones every write meets.

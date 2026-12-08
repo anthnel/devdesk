@@ -530,14 +530,15 @@ func TestTheBranchCreationNeverForces(t *testing.T) {
 	}
 }
 
-// The key table holds what the story says: N declares branch then switch, so the creation is gated as a switch is.
+// The key table holds what the story says: N declares branch then switch (the second only for the button that
+// switches), and the action is not gated by itself: its Write is gated as a switch when it switches (Write.Gate).
 func TestCreatingABranchDeclaresBranchThenSwitch(t *testing.T) {
 	runs, ok := gitgraph.ActionRuns(keymap.ActCreateBranch)
 	if !ok || len(runs) != 2 || runs[0].Sub != "branch" || runs[1].Sub != "switch" {
 		t.Errorf("runs = %+v", runs)
 	}
-	if !gitgraph.TouchesFiles(keymap.ActCreateBranch) {
-		t.Error("creating a branch is not gated like an action that touches files")
+	if gitgraph.TouchesFiles(keymap.ActCreateBranch) {
+		t.Error("creating a branch is gated by the table: a creation alone converts no file")
 	}
 }
 

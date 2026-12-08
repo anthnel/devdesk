@@ -1209,7 +1209,7 @@ A cell of the table by action holds every letter any class of its group has in t
 |---|---|---|---|---|---|---|---|---|---|---|
 | Fetch and fast-forward | `F` | `fetch` (network), `merge` (write-local) | N | N | G/R | – | N | N/G | N/V/R | `TestFRunsNoHookOfTheRepository`, `TestSyncRunsNoHookOfTheRepository`, `TestSyncRunsNoProgramTheRepositoryConfigurationNames`, `TestFStaysAFastForwardWhateverPullIsConfiguredTo`, `TestFMovesNoTagAndDeletesNoReference` |
 | Publish | `Z` | `push` (network) | N | N | R | – | N | N/G | N/V | `TestZRunsNoHookOfTheRepository`, `TestZPushesOnlyTheCurrentBranch`, `TestZRefusesARemoteThatIsAFolderOfThisMachine`, `TestAPushSendsOnlyTheBranchItWasGivenWhateverTheConfigurationSays`, `TestTheConfirmationSaysTheHooksOfThePushDoNotRun`, `TestAPushWithTheHookOfGitLFSAndNoLFSFileFollowsGG24a` |
-| Create branch | `N` | `branch` (write-local), `switch` (write-local) | N | N | G/R | – | N | N | N/R | `TestCreateRunsNoHookOfTheRepository`, `TestNoVectorRunsDuringACreation`, `TestTheBranchCreationNeverForces`, `TestNoUpstreamIsSetWhateverTheConfigurationSays`, `TestABranchNamedLikeAFileLeavesTheFileUntouched`, `TestCreateAndCreateAndSwitchAreGatedLikeASwitch` |
+| Create branch | `N` | `branch` (write-local), `switch` (write-local) | N | N | G/R | – | N | N | N/R | `TestCreateRunsNoHookOfTheRepository`, `TestNoVectorRunsDuringACreation`, `TestTheBranchCreationNeverForces`, `TestNoUpstreamIsSetWhateverTheConfigurationSays`, `TestABranchNamedLikeAFileLeavesTheFileUntouched`, `TestCreateAloneIsNotGatedAndCreateAndSwitchIsGatedLikeASwitch` |
 | Stage | `space` | `add` (write-local) | N | N | G/R | – | N | N | N/R | pending (GG-31) |
 | Unstage | `space` | `restore` (write-local) | N | N | G/R | – | N | N | N/R | pending (GG-31) |
 | Stage all | `space` | `add` (write-local) | N | N | G/R | – | N | N | N/R | pending (GG-31) |
@@ -2688,7 +2688,7 @@ A line git rewords falls to the last row, never to a wrong success. Git's own wo
 ### Creating a branch (GG-28)
 
 `N` at the Graph and Branches levels (GG-28, DEVDESK-930) makes a branch (`gitview/branch_form.go` the form, `branch_create.go` the write). It is the fourth user of `startWrite`
-(`Op: ActCreateBranch`, `Touched: RereadEverything`, `Uninterruptible`). Changes and Stash keep their cells (`Not available yet`).
+(`Op: ActCreateBranch`, `Touched: RereadRefs` for a creation alone and `RereadEverything` with the switch, `Uninterruptible`). Changes and Stash keep their cells (`Not available yet`).
 
 **The form** is `Model.branchForm` (nil while closed; `InEditMode()` is true while it is open, so no letter is a key and `?`, `q` and `:` are text; a paste reaches the field only, its line
 breaks made spaces by the input, Rule 111). Opening it is `handleNewBranch` in `Update` and starts **no process** (`TestOpeningTheFormStartsNoGitAndACheckOfTheNameStartsTwoProcesses`): it freezes
@@ -2705,14 +2705,15 @@ for the last value only (when an answer comes for a value that is no longer the 
 `Create` is active only when the verdict covers the text in the field (`Checking the name...` at Warn, said again by `enter`); a verdict of no is `Git does not accept this name`, a check that failed is
 `check-failed`, and neither starts anything. A reader with no check is a refusal, never a yes (`reader.checkBranchName`).
 
-**The write** starts when a button is pressed (the form closes when the write has started, not before; a refused start leaves the form open) with `Write{Op: ActCreateBranch, Gate: ActSwitchBranch, Refs: refs/heads/<name>, Touched: RereadEverything,
+**The write** starts when a button is pressed (the form closes when the write has started, not before; a refused start leaves the form open) with `Write{Op: ActCreateBranch, Gate: ActSwitchBranch (only for "Create and switch"), Refs: refs/heads/<name>, Touched: RereadRefs (RereadEverything for "Create and switch"),
 Uninterruptible, Switched, Precheck, Run}`. The order of the Run: the context; the name by git again (`GitRefusesThisName`); no branch with that name (`gitread.ReadBranchTip`, else `BranchExists` and the references are read again);
 the frozen commit still exists (`gitread.ReadCommitExists`, else `repository-changed`); for "Create and switch" only, `prepareSwitch` (every check of a switch, before anything is made); then ONE command,
 `branch --no-track --end-of-options <name> <full hash>` (profile `WriteLocal`, in `branch_create.go` alone: `TestTheBranchCreationNeverForces` reads the source of the package, `--no-track` makes a `branch.autoSetupMerge`
 that would track the start point inert, `TestNoUpstreamIsSetWhateverTheConfigurationSays`), run under `context.WithoutCancel` (esc says it cannot be interrupted once started, as for a switch); then, for "Create and switch", `execSwitch`.
 The command's own lock is the machinery's (`commandFailure` leaves a lock git met to `lockFailure`); any other failure is `branch-not-created` with git's words in the log only.
-The sentences: `Created feat at 1a2b3c4d`, `... — HEAD is still detached` (HEAD detached and no switch), `Created feat and switched to it`. A creation is gated as a switch is: `Write.Gate` makes `recheck` and `filesFacts` read
-`ActSwitchBranch` for LFS and the recursion (the key table declares `branch` then `switch`), so `lfs-not-installed` refuses even the creation alone (accepted: the action as a whole is gated); the result keeps `Op`.
+The sentences: `Created feat at 1a2b3c4d`, `... — HEAD is still detached` (HEAD detached and no switch), `Created feat and switched to it`. **A creation alone is not gated** (decision of the orchestrator, 2026-12-08, reversing the first reading): it writes no file, so the refusal `Git LFS is not installed` and the notices `may download LFS files` and `Submodules are not updated` (which describe a switch) would be about a switch that does not happen; `ActCreateBranch` is neither in `filesTouched` nor in `recursing`, `Write.Gate` is empty, and no LFS read is made for it (`TestCreateAloneIsNotGatedAndCreateAndSwitchIsGatedLikeASwitch`). **"Create and switch" is gated as a switch is**: `Write.Gate = ActSwitchBranch` makes `recheck` and `filesFacts` read that action for LFS and the recursion. The key table still declares `branch` then `switch` for the action as a whole and lists `lfs-not-installed` for it (`switchesSometimes` in `files_test.go` holds both). The result keeps `Op`, and `teachesLFS` drops what the check read of LFS after a creation that switched (`GitOpResultMsg.switched`), as it does after a switch.
+
+**What a creation alone reads again** is the references (`RereadRefs`): it moves no commit, no file and no HEAD, so the loaded pages, the lanes, the cursor and what the view knows of LFS are kept and `relabelCommits` draws the Refs column again from the new list (`TestACreationAloneReadsOnlyTheReferencesAndKeepsThePlaceInAPaginatedHistory`: 60 commits in three pages, the cursor 8 rows from the end, no second `log`). "Create and switch" reads everything, since HEAD and the files move.
 
 **`Write.Switched`** is read after `Run` and sets `GitOpResultMsg.switched` on every result path; `takeSwitchLeft` keeps the state a switch cut short left when `Op == ActSwitchBranch` or `switched` (and `ran`, as before).
 A switch git refused after the branch was made changed nothing, so `switched` is cleared there and the earlier state stays.
@@ -2727,7 +2728,7 @@ the result is `created-not-switched` at Warn (`gitgraph.CreatedNotSwitched(name,
 
 **The draft**: a creation that is refused or fails leaves its name in `branchDraft` for the next `N` (the check of the name goes again); a success or `created-not-switched` clears it, and so does entering the view again.
 
-**Written limits.** Creating a branch is gated like a switch, so a repository that routes files to LFS with no `git-lfs` cannot even create one. `esc` after git started says `Switching can't be interrupted once started` for a creation alone too (one
+**Written limits.** `esc` after git started says `Switching can't be interrupted once started` for a creation alone too (one
 sentence for both). The local rule is stricter than git's (`@`, a name ending in `_HEAD`, a name starting with `refs/`); a name git would accept is refused for those. `@{-1}` is expanded by git, so the check requires that
 `check-ref-format` prints the name back. The writes are greyed outside Linux and WSL2 (D211); git 2.32, Windows and macOS were not run for this path. The comparison of the start commit and the creation are not atomic (a few
 milliseconds, as for any write).

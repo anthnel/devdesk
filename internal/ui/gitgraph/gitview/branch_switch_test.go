@@ -503,47 +503,83 @@ func TestTheStateOfASwitchIsTakenFromAnyResultThatSwitched(t *testing.T) {
 
 // ── The gate of the files ───────────────────────────────────────────────────────────────────────────────────
 
-// Creating a branch is gated like a switch, whichever button: LFS in use, its driver declared and no git-lfs is
-// refused with the sentence of the gate, and nothing is made. (A written limit: creating alone converts no
-// file, but the action as a whole is gated, as the key table declares.)
-func TestCreateAndCreateAndSwitchAreGatedLikeASwitch(t *testing.T) {
-	for name, pick := range map[string]func(*flow) *flow{
-		"Create":            func(f *flow) *flow { return f.pickCreate() },
-		"Create and switch": func(f *flow) *flow { return f.pickCreateAndSwitch() },
-	} {
-		t.Run(name, func(t *testing.T) {
-			r := lfsRepo(t)
-			m := branchesAt(t, openedWritable(t, r.Root))
-			userFile(t, userDeclaresTheLFS)
-			m = withTools(t, m, &scan.Report{})
-			f := opensTheForm(t, m)
-			f.typ("feat")
-			pick(f)
-			if !f.started() {
-				text, _ := f.said()
-				t.Fatalf("nothing started, footer %q: the refusal is the Cmd's", text)
-			}
-			res := f.result()
-			if res.Outcome != OutcomeRefused || f.g.footer != sentenceLFSMissing || f.g.level != components.LevelWarning {
-				t.Fatalf("outcome %v, footer %q at %v", res.Outcome, f.g.footer, f.g.level)
-			}
-			if branchExists(r, "feat") {
-				t.Error("a branch was made where the gate refused")
-			}
-		})
-	}
-	t.Run("with git-lfs the creation goes", func(t *testing.T) {
+// Creating a branch alone writes no file, so it is not gated: LFS in use with its driver declared and no git-lfs
+// does not stop it, nothing about LFS or the submodules is read for it and none is said (the refusal and the notices
+// described a switch that does not happen). "Create and switch" does switch, and is gated as a switch is: refused with
+// the sentence of the gate, nothing made.
+func TestCreateAloneIsNotGatedAndCreateAndSwitchIsGatedLikeASwitch(t *testing.T) {
+	t.Run("Create and switch", func(t *testing.T) {
+		r := lfsRepo(t)
+		m := branchesAt(t, openedWritable(t, r.Root))
+		userFile(t, userDeclaresTheLFS)
+		m = withTools(t, m, &scan.Report{})
+		f := opensTheForm(t, m)
+		f.typ("feat")
+		f.pickCreateAndSwitch()
+		if !f.started() {
+			text, _ := f.said()
+			t.Fatalf("nothing started, footer %q: the refusal is the Cmd's", text)
+		}
+		res := f.result()
+		if res.Outcome != OutcomeRefused || f.g.footer != sentenceLFSMissing || f.g.level != components.LevelWarning {
+			t.Fatalf("outcome %v, footer %q at %v", res.Outcome, f.g.footer, f.g.level)
+		}
+		if branchExists(r, "feat") {
+			t.Error("a branch was made where the gate refused")
+		}
+	})
+	t.Run("Create alone, with no git-lfs: made, nothing read about LFS, nothing said", func(t *testing.T) {
+		r := lfsRepo(t)
+		m := branchesAt(t, openedWritable(t, r.Root))
+		userFile(t, userDeclaresTheLFS)
+		m = withTools(t, m, &scan.Report{})
+		reads := 0
+		m.reads.lfs = func(context.Context, string) (gitread.LFSUse, error) { reads++; return gitread.LFSUse{}, nil }
+		m.reads.recursion = func(context.Context, string) (bool, error) { reads++; return true, nil }
+		f := opensTheForm(t, m)
+		f.typ("feat")
+		f.pickCreate()
+		res := f.result()
+		if res.Outcome != OutcomeDone || !branchExists(r, "feat") {
+			t.Fatalf("outcome %v: %s", res.Outcome, res.LogText())
+		}
+		if reads != 0 {
+			t.Errorf("%d reads of LFS or of the recursion for a write that converts no file", reads)
+		}
+		if len(res.Notices) != 0 || strings.Contains(f.g.footer, "LFS") || strings.Contains(f.g.footer, "Submodules") {
+			t.Errorf("notices %v, footer %q: a switch that does not happen is described", res.Notices, f.g.footer)
+		}
+	})
+	t.Run("Create and switch with git-lfs goes, and says it may download", func(t *testing.T) {
 		r := lfsRepo(t)
 		m := branchesAt(t, openedWritable(t, r.Root))
 		userFile(t, userDeclaresTheLFS)
 		m = withTools(t, m, &scan.Report{GitLFSAvailable: true})
 		f := opensTheForm(t, m)
 		f.typ("feat")
-		f.pickCreate()
+		f.pickCreateAndSwitch()
 		if res := f.result(); res.Outcome != OutcomeDone || !branchExists(r, "feat") {
 			t.Errorf("outcome %v: %s", res.Outcome, res.LogText())
 		}
 	})
+}
+
+// What a check read of Git LFS before a write is out of date after a write that converted files: a creation that
+// went on to switch is one, a creation alone is not (it writes no file), whatever Op says.
+func TestWhatACheckReadOfLFSIsKeptAfterACreationAloneAndNotAfterAConvertingOne(t *testing.T) {
+	for name, tc := range map[string]struct {
+		msg  GitOpResultMsg
+		kept bool
+	}{
+		"a creation alone":                  {GitOpResultMsg{Op: keymap.ActCreateBranch, Outcome: OutcomeDone}, true},
+		"a creation that went on to switch": {GitOpResultMsg{Op: keymap.ActCreateBranch, Outcome: OutcomeDone, switched: true}, false},
+		"a switch":                          {GitOpResultMsg{Op: keymap.ActSwitchBranch, Outcome: OutcomeDone}, false},
+		"a refused creation and switch":     {GitOpResultMsg{Op: keymap.ActCreateBranch, Outcome: OutcomeRefused}, true},
+	} {
+		if got := teachesLFS(tc.msg); got != tc.kept {
+			t.Errorf("%s: teachesLFS = %v, want %v", name, got, tc.kept)
+		}
+	}
 }
 
 // Write.Gate is the action the gate of the files reads when it is set, in place of Op; the result keeps Op.

@@ -577,8 +577,9 @@ func (m *Model) startReread(reads Reads) tea.Cmd {
 }
 
 // teachesLFS says what a result read of the use of Git LFS may be kept. A check reads it BEFORE its write, so
-// after a write that converted files (a fast-forward that brings or removes a path routed to LFS) it may be
-// out of date: it is kept only when nothing was written, a refusal, and for a push, which converts no file.
+// after a write that converted files (a fast-forward that brings or removes a path routed to LFS, a creation that went
+// on to switch) it may be out of date: it is kept only when nothing was written, a refusal, and for a push or a
+// creation alone, which convert no file.
 func teachesLFS(msg GitOpResultMsg) bool {
-	return msg.Outcome == OutcomeRefused || msg.Op == keymap.ActPublish || !gitgraph.TouchesFiles(msg.Op)
+	return msg.Outcome == OutcomeRefused || msg.Op == keymap.ActPublish || (!gitgraph.TouchesFiles(msg.Op) && !msg.switched)
 }

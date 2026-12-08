@@ -216,7 +216,7 @@ var delivered = map[keymap.GitAction]string{
 		"`TestAPushSendsOnlyTheBranchItWasGivenWhateverTheConfigurationSays`, `TestTheConfirmationSaysTheHooksOfThePushDoNotRun`, " +
 		"`TestAPushWithTheHookOfGitLFSAndNoLFSFileFollowsGG24a`",
 	keymap.ActCreateBranch: "`TestCreateRunsNoHookOfTheRepository`, `TestNoVectorRunsDuringACreation`, `TestTheBranchCreationNeverForces`, `TestNoUpstreamIsSetWhateverTheConfigurationSays`, " +
-		"`TestABranchNamedLikeAFileLeavesTheFileUntouched`, `TestCreateAndCreateAndSwitchAreGatedLikeASwitch`",
+		"`TestABranchNamedLikeAFileLeavesTheFileUntouched`, `TestCreateAloneIsNotGatedAndCreateAndSwitchIsGatedLikeASwitch`",
 	keymap.ActSwitchBranch: "`TestASwitchRunsNoHookOfTheRepository`, `TestNoVectorRunsDuringASwitch`, `TestTheSwitchNeverForces`, `TestASwitchThatWouldOverwriteAChangedFileIsRefusedAndChangesNothing`, `TestAnIgnoredFileTheOtherBranchTracksIsNeverReplaced`, `TestAnIgnoredFileTheTargetTracksIsRefusedBeforeGitAndStaysIntact`, `TestABranchThatRoutesAFileToLFSIsRefusedWithoutGitLFS`, `TestABranchThatRoutesAFileToAnotherDriverIsRefused`, `TestABranchNamedLikeAModifiedFileNeverRestoresIt`",
 }
 

@@ -15,7 +15,9 @@ import (
 // The creation of a branch (GG-28): ONE command, `branch --no-track --end-of-options <name> <full hash>`, made at the
 // commit the form froze, which moves nothing but the new reference. "Create and switch" runs the checks of a switch
 // first (prepareSwitch), so a switch that would be refused creates nothing, and the switch of GG-26 (execSwitch)
-// after it. The write is gated as a switch is (Write.Gate): the key table declares branch then switch.
+// after it. A creation alone writes no file, so it is not gated (no LFS read, no refusal, no notice about LFS or the
+// submodules: they would describe a switch that does not happen); "Create and switch" is gated as a switch is
+// (Write.Gate = ActSwitchBranch). The key table declares branch then switch, for the action as a whole.
 //
 // Order of the Run: the context, the name by git, no branch with that name, the commit still there, the checks of the
 // switch, the command, the switch. The command runs under a context nothing cancels: once started, the reference is
@@ -41,9 +43,13 @@ func (m Model) createWrite(t switchTarget, doSwitch bool) Write {
 	case t.head.Detached:
 		done += " — HEAD is still detached"
 	}
+	var gate keymap.GitAction // none: a creation alone converts no file
+	if doSwitch {
+		gate = keymap.ActSwitchBranch
+	}
 	return Write{
 		Op:              keymap.ActCreateBranch,
-		Gate:            keymap.ActSwitchBranch,
+		Gate:            gate,
 		Refs:            []string{"refs/heads/" + name},
 		Touched:         touched,
 		Done:            done,

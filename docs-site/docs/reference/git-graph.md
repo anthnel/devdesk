@@ -528,7 +528,7 @@ no commit selected and where writes are not available.
   If git refuses the switch after the branch was made (another program changed the repository in between), the branch stays and the footer says both: `Created feat — not switched: <why>`.
   A switch git began and did not finish is said as it is for any switch.
 - **A name that was refused** (taken meanwhile, refused by a check of the switch) comes back in the form the next time you press `N`, until a creation succeeds.
-- **Git LFS.** Creating a branch is checked like a switch: where the repository sends files to Git LFS, Git LFS is set up and `git-lfs` is missing, nothing is made, although the creation alone writes no file.
+- **Git LFS.** Creating a branch alone writes no file, so Git LFS does not matter to it. `Create and switch` is checked like a switch: where the repository sends files to Git LFS, Git LFS is set up and `git-lfs` is missing, nothing is made, and with `git-lfs` the footer says the switch may download files.
 - **No program of the repository runs**: the command is the executor's `WriteLocal` profile, hooks and file system monitors are off, and the hooks `reference-transaction` and `post-checkout` do not run from DevDesk.
 
 ## Before the view changes anything
