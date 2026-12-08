@@ -46,7 +46,8 @@ import (
 //   - on a tree with changes ONE Cmd reads the paths the two branches differ on (the read of the paths, tree
 //     to tree), and the answer either refuses (a changed file is one of them: git would overwrite it, so
 //     DevDesk does not ask) or opens a confirmation that names the changes that go along;
-//   - a detached HEAD asks too, since the commits that are on no branch are left behind.
+//   - a detached HEAD asks only when commits are on no branch (GG-27, switch_orphans.go): nothing left behind and a
+//     clean tree starts at once, commits left behind or a read that could not tell open the confirmation.
 //
 // The pick re-reads the availability and compares the branch, its tip and what the view displayed (HEAD and
 // the status) with what was frozen when the question opened; the check right before the command
@@ -76,6 +77,8 @@ type switchTarget struct {
 	total   int
 	// notes are what the read said about the files the switch would write, to say before it (Git LFS may download).
 	notes []string
+	// behind is what the read said of the commits a detached HEAD would leave on no branch.
+	behind leftBehind
 }
 
 // sameAs says the target is the one the view displays now, apart from the number and the list of files: the
@@ -125,6 +128,8 @@ type switchReadMsg struct {
 	gen    int
 	repo   string
 	checks switchChecks
+	// behind is read in the same Cmd, for a detached HEAD only.
+	behind leftBehind
 	err    error
 }
 
@@ -262,10 +267,16 @@ func (m Model) startSwitchRead(t switchTarget) (tea.Model, tea.Cmd) {
 	seq := int(switchReadSeq.Add(1))
 	m.switchPre = &switchPreRead{seq: seq, gen: m.gen, target: t, cancel: cancel}
 	reads, repo, gen, branch, from, to := m.reads, m.repo, m.gen, t.branch, t.head.Head, t.tip
-	tool := gitgraph.LFSToolOf(m.tools)
+	tool, detached := gitgraph.LFSToolOf(m.tools), t.head.Detached
 	return m, func() tea.Msg {
 		checks, err := inspectSwitch(ctx, reads, repo, branch, from, to, tool)
-		return switchReadMsg{seq: seq, gen: gen, repo: repo, checks: checks, err: err}
+		var behind leftBehind
+		if err == nil && checks.refusal == nil && detached {
+			var readErr error
+			behind, readErr = readLeftBehind(ctx, reads, repo, from)
+			logLeftBehindFailure(ctx, readErr)
+		}
+		return switchReadMsg{seq: seq, gen: gen, repo: repo, checks: checks, behind: behind, err: err}
 	}
 }
 
@@ -328,6 +339,11 @@ func (m Model) handleSwitchRead(msg switchReadMsg) (tea.Model, tea.Cmd) {
 	for _, n := range msg.checks.notices {
 		t.notes = append(t.notes, n.Text)
 	}
+	t.behind = msg.behind
+	if !m.dirty() && !t.behind.asks() {
+		// nothing of the work tree goes along and every commit is carried: there is nothing to ask
+		return m.startWrite(m.switchWrite(t))
+	}
 	return m.openSwitch(t)
 }
 
@@ -359,9 +375,7 @@ func newSwitchModal(t switchTarget) *components.ChoiceModal {
 			"Your local changes go with you: "+gitgraph.FileList(t.carried, t.total),
 			"None of them differs between the two branches.")
 	}
-	if t.head.Detached {
-		lines = append(lines, "HEAD is detached at "+shortHash(t.head.Head)+": commits that are on no branch can only be found again in the reflog.")
-	}
+	lines = append(lines, t.behind.lines(shortHash(t.head.Head))...)
 	for _, n := range t.notes {
 		lines = append(lines, n+".")
 	}
@@ -491,6 +505,24 @@ func runSwitch(ctx context.Context, repo string, reads reader, t switchTarget, t
 		return gitexec.Result{}, &refusalError{refusal: *checks.refusal, reread: RereadStatus, cause: checks.cause}
 	case checks.set.Truncated:
 		return gitexec.Result{}, &refusalError{refusal: gitgraph.SwitchUnchecked(t.branch), reread: RereadStatus}
+	}
+	if t.head.Detached {
+		// what the user was told of the commits on no branch is read again: a reference deleted since, or a commit
+		// made since, changes the answer, and a switch the question did not describe does not start
+		now, readErr := readLeftBehind(ctx, reads, repo, t.head.Head)
+		if err := ctx.Err(); err != nil {
+			return gitexec.Result{}, &localStepError{err: err}
+		}
+		switch {
+		case now.stillTrue(t.behind):
+		case now.state == behindUnknown:
+			// the repository did not necessarily change: the read could not be made, which is the check's failure,
+			// and the refusal carries no cause the result could log, so the line is left here, in the Cmd
+			logLeftBehindFailure(ctx, readErr)
+			return gitexec.Result{}, &refusalError{refusal: gitgraph.ReasonCheckFailed, cause: readErr}
+		default:
+			return gitexec.Result{}, &refusalError{refusal: gitgraph.ReasonRepositoryChanged, reread: RereadEverything}
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return gitexec.Result{}, &localStepError{err: err}

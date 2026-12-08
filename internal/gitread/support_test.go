@@ -101,6 +101,25 @@ func commitOnTree(t *testing.T, r *gitrepo.Repo, message string, parents ...stri
 	return rawGit(t, r, args...)
 }
 
+// orphans holds, by repository root, the commit leaveOrphan made: readEverything reads it too, so that the
+// `log --max-count=1 --format=%s -z` of ReadUnreachable (which runs only when a commit is on no reference) is
+// started by every sweep and every comparison of the git directory that calls it.
+var orphans sync.Map
+
+// leaveOrphan records a commit that no reference carries, a child of HEAD on HEAD's tree, with plumbing: no
+// reference moves, no index is read and no hook or filter has anything to run. It must be called before a test
+// takes a snapshot of the git directory (it adds one object) and before it arms a sentinel. The subject holds an
+// escape sequence, which the read keeps raw.
+func leaveOrphan(t *testing.T, r *gitrepo.Repo) string {
+	t.Helper()
+	head := rawGit(t, r, "rev-parse", "HEAD")
+	tree := rawGit(t, r, "rev-parse", "HEAD^{tree}")
+	hash := rawGit(t, r, "commit-tree", tree, "-p", head, "-m", "an orphan \x1b[31mthe sweep reads")
+	orphans.Store(r.Root, hash)
+	t.Cleanup(func() { orphans.Delete(r.Root) })
+	return hash
+}
+
 func setRef(t *testing.T, r *gitrepo.Repo, ref, hash string) {
 	t.Helper()
 	rawGit(t, r, "update-ref", ref, hash)

@@ -41,6 +41,7 @@ func TestAReadOfAPartialCloneDownloadsNothing(t *testing.T) {
 	src.CommitFile("README.md", "# edited at the source\n", "edit the readme")
 	rawGit(t, r, "fetch", "-q", "origin")
 	commit := rawGit(t, r, "rev-parse", "refs/remotes/origin/main")
+	leaveOrphan(t, r)
 	before := missingObjects(t, r)
 	if before == 0 {
 		t.Fatal("control: the clone holds every object; this test proves nothing")
