@@ -26,10 +26,13 @@ import (
 
 // filesTouched are the actions whose commands write the content of files through the filter
 // drivers: a checkout (switch, a fast-forward, a stash that resets the tree or applies entries) or a
-// staging (add). `restore --staged`, a commit, a branch creation and a push write no file of the
-// work tree and convert none (a push is gated on its own, GG-26b).
+// staging (add). `restore --staged`, a commit and a push write no file of the work tree and convert
+// none (a push is gated on its own, GG-26b). Creating a branch is declared as the `branch` and the `switch`
+// of "create and switch" (GG-28): the action as a whole converts files, so it is gated as a switch is, a
+// creation that does not switch included (a stricter reading, written as a limit of D236).
 var filesTouched = map[keymap.GitAction]bool{
 	keymap.ActFetch:        true, // the fast-forward
+	keymap.ActCreateBranch: true, // when it switches to what it made
 	keymap.ActSwitchBranch: true,
 	keymap.ActTrackBranch:  true,
 	keymap.ActStage:        true,
@@ -48,6 +51,7 @@ func TouchesFiles(a keymap.GitAction) bool { return filesTouched[a] }
 // and `restore --staged` and a staging touch no submodule's work tree.
 var recursing = map[keymap.GitAction]bool{
 	keymap.ActFetch:        true,
+	keymap.ActCreateBranch: true,
 	keymap.ActSwitchBranch: true,
 	keymap.ActTrackBranch:  true,
 }

@@ -436,6 +436,11 @@ imports neither lipgloss nor the theme (`TestTheRegistryDrawsNothing`).
 | `switch-file-failed` | Error | `Cannot update <file>` (GG-26c; git said it could not write a file of the switch and no cause was proved; git's words are in the log only) |
 | `switch-partial` | Error | `Switch did not complete: HEAD is on <branch>, <n> files not updated` (GG-26c; `1 file`, `2 files`; HEAD moved and files of the other branch are still in the work tree) |
 | `switch-unchanged` | Error | `Switch did not complete: HEAD is on <branch>, no file was changed` (GG-26c) |
+| `branch-exists` | Warn | `Branch <name> already exists` (creating a branch, GG-28; nothing is moved or replaced, a forced creation is not offered) |
+| `branch-name-conflict` | Warn | `Branch <name> cannot be created: branch <other> is in the way` (GG-28; `<other>` is a directory of the new name or the new name is one of it, or the two differ by case alone: `gitgraph.BranchConflict`, the first of the list in the order given) |
+| `branch-name-refused` | Error | `Git does not accept this name` (GG-28; the local rule, `gitgraph.BranchNameProblem`, is stricter than git and let the name through, then `gitread.CheckBranchName` said no; git's words are in the log only) |
+| `branch-not-created` | Error | `Branch <name> was not created — check logs` (GG-28; git began the creation and did not complete it for a cause that has no sentence of its own) |
+| `created-not-switched` | Warn | `Created <name> — not switched: <reason>` (GG-28, "create and switch": the branch exists and the switch after it was refused or failed; the reason is the switch's own sentence, cut with an ellipsis so the line fits 80 cells, the name is kept) |
 | `local-changes` | Warn | `Working tree has local changes: <up to three files and the count of the rest>` (`F`, GG-22; each name by its end, 14 cells, the whole cut at 60) |
 | `diverged` | Warn | `<branch> has diverged from <upstream>: nothing was changed` (`F`; the branch and the work tree are untouched, the fetch of the second case may have moved remote-tracking references) |
 | `diverged-after-fetch` | Warn | `<branch> has diverged from <upstream>: the branch was not moved` (`F`, for a divergence only the fetch revealed: the remote-tracking references moved, so it does not say nothing was changed) |
@@ -1204,7 +1209,7 @@ A cell of the table by action holds every letter any class of its group has in t
 |---|---|---|---|---|---|---|---|---|---|---|
 | Fetch and fast-forward | `F` | `fetch` (network), `merge` (write-local) | N | N | G/R | – | N | N/G | N/V/R | `TestFRunsNoHookOfTheRepository`, `TestSyncRunsNoHookOfTheRepository`, `TestSyncRunsNoProgramTheRepositoryConfigurationNames`, `TestFStaysAFastForwardWhateverPullIsConfiguredTo`, `TestFMovesNoTagAndDeletesNoReference` |
 | Publish | `Z` | `push` (network) | N | N | R | – | N | N/G | N/V | `TestZRunsNoHookOfTheRepository`, `TestZPushesOnlyTheCurrentBranch`, `TestZRefusesARemoteThatIsAFolderOfThisMachine`, `TestAPushSendsOnlyTheBranchItWasGivenWhateverTheConfigurationSays`, `TestTheConfirmationSaysTheHooksOfThePushDoNotRun`, `TestAPushWithTheHookOfGitLFSAndNoLFSFileFollowsGG24a` |
-| Create branch | `N` | `branch` (write-local) | N | N | G/R | – | N | N | N/R | pending (GG-28) |
+| Create branch | `N` | `branch` (write-local), `switch` (write-local) | N | N | G/R | – | N | N | N/R | pending (GG-28) |
 | Stage | `space` | `add` (write-local) | N | N | G/R | – | N | N | N/R | pending (GG-31) |
 | Unstage | `space` | `restore` (write-local) | N | N | G/R | – | N | N | N/R | pending (GG-31) |
 | Stage all | `space` | `add` (write-local) | N | N | G/R | – | N | N | N/R | pending (GG-31) |

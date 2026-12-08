@@ -21,6 +21,13 @@ var writeRefusals = []Code{CodeWritesNeedLinux, CodeAuditRefused, CodeAuditUnrea
 var networkRefusals = []Code{CodeCannotReach, CodeSSHKey, CodeAuthInteraction, CodeAuthInteractionWindow,
 	CodeNetworkTimeout, CodeAuthOrNetwork}
 
+// switchRefusals are the reasons a switch can meet: "create and switch" can meet every one of them, since it
+// ends with a switch (GG-28).
+var switchRefusals = []Code{CodeAlreadyOn, CodeBranchElsewhere, CodeBranchNotFound, CodeBranchNameUnsafe, CodeOperationInProgress,
+	CodeConflictsUnresolved, CodeSwitchPartialClone, CodeSwitchOverwrite, CodeSwitchUnchecked, CodeSwitchIncomplete, CodeSwitchFileInUse,
+	CodeSwitchPathTooLong, CodeSwitchFileFailed, CodeSwitchPartial, CodeSwitchUnchanged, CodeSwitchSubmodule, CodeSwitchLFSConfig,
+	CodeSwitchIgnored, CodeSwitchFilter, CodeSwitchAttributes, CodeBareRepository, CodeLFSNotInstalled}
+
 func writes(extra ...Code) []Code { return append(slices.Clone(writeRefusals), extra...) }
 
 // actionRefusals declares, for every action of the key table, the reasons of the registry it
@@ -47,21 +54,18 @@ var actionRefusals = map[keymap.GitAction][]Code{
 	keymap.ActPublish: writes(append([]Code{CodePushNoUpstream, CodePushUpstreamGone, CodeHeadDetached, CodeBareRepository, CodeNoCommit,
 		CodeRemoteNotPushable, CodePushRemoteDiffers, CodePushDiverged, CodeNothingToPush, CodePushLFS, CodePushLFSUnchecked, CodePushRejectedBehind,
 		CodePushRemoteRefused}, networkRefusals...)...),
-	keymap.ActCreateBranch: writes(CodeNoCommit),
+	keymap.ActCreateBranch: writes(append(slices.Clone(switchRefusals), CodeNoCommit, CodeBranchExists, CodeBranchNameConflict,
+		CodeBranchNameRefused, CodeBranchNotCreated, CodeCreatedNotSwitched)...),
 	keymap.ActDeleteBranch: writes(CodeBranchElsewhere),
-	keymap.ActSwitchBranch: writes(CodeAlreadyOn, CodeBranchElsewhere, CodeBranchNotFound, CodeBranchNameUnsafe, CodeOperationInProgress,
-		CodeConflictsUnresolved, CodeSwitchPartialClone, CodeSwitchOverwrite, CodeSwitchUnchecked, CodeSwitchIncomplete, CodeSwitchFileInUse, CodeSwitchPathTooLong, CodeSwitchFileFailed,
-		CodeSwitchPartial, CodeSwitchUnchanged, CodeSwitchSubmodule, CodeSwitchLFSConfig,
-		CodeSwitchIgnored, CodeSwitchFilter, CodeSwitchAttributes,
-		CodeBareRepository, CodeLFSNotInstalled),
-	keymap.ActTrackBranch: writes(CodeLFSNotInstalled),
-	keymap.ActStage:       writes(CodeLFSNotInstalled),
-	keymap.ActUnstage:     writes(),
-	keymap.ActStageAll:    writes(CodeLFSNotInstalled),
-	keymap.ActCommit:      writes(),
-	keymap.ActStash:       writes(CodeLFSNotInstalled),
-	keymap.ActPop:         writes(CodeLFSNotInstalled),
-	keymap.ActDrop:        writes(),
+	keymap.ActSwitchBranch: writes(switchRefusals...),
+	keymap.ActTrackBranch:  writes(CodeLFSNotInstalled),
+	keymap.ActStage:        writes(CodeLFSNotInstalled),
+	keymap.ActUnstage:      writes(),
+	keymap.ActStageAll:     writes(CodeLFSNotInstalled),
+	keymap.ActCommit:       writes(),
+	keymap.ActStash:        writes(CodeLFSNotInstalled),
+	keymap.ActPop:          writes(CodeLFSNotInstalled),
+	keymap.ActDrop:         writes(),
 }
 
 // ActionRefusals returns the reasons an action can meet, and whether the action is declared at
@@ -110,7 +114,7 @@ type Run struct {
 var actionRuns = map[keymap.GitAction][]Run{
 	keymap.ActFetch:        {{gitexec.Network, "fetch"}, {gitexec.WriteLocal, "merge"}},
 	keymap.ActPublish:      {{gitexec.Network, "push"}},
-	keymap.ActCreateBranch: {{gitexec.WriteLocal, "branch"}},
+	keymap.ActCreateBranch: {{gitexec.WriteLocal, "branch"}, {gitexec.WriteLocal, "switch"}},
 	keymap.ActDeleteBranch: {{gitexec.WriteLocal, "branch"}},
 	keymap.ActSwitchBranch: {{gitexec.WriteLocal, "switch"}},
 	keymap.ActTrackBranch:  {{gitexec.WriteLocal, "switch"}},

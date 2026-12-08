@@ -79,6 +79,15 @@ const (
 	// CodeSwitchAttributes is a switch that changes attribute files while a folder it writes in has one no commit and
 	// no index holds.
 	CodeSwitchAttributes Code = "switch-attributes"
+	// The refusals and the results of the creation of a branch (GG-28): a name a branch already has, a name that
+	// would be a directory of another or that differs from one by case alone, a name git does not accept after the
+	// local rule let it through, a creation git did not complete, and a branch made that the switch after it
+	// did not reach.
+	CodeBranchExists       Code = "branch-exists"
+	CodeBranchNameConflict Code = "branch-name-conflict"
+	CodeBranchNameRefused  Code = "branch-name-refused"
+	CodeBranchNotCreated   Code = "branch-not-created"
+	CodeCreatedNotSwitched Code = "created-not-switched"
 	// The refusals of F (GG-22): a work tree with changes, a branch that has diverged from its upstream,
 	// and an upstream whose remote cannot be fetched.
 	CodeLocalChanges Code = "local-changes"
@@ -332,6 +341,16 @@ var registry = []Entry{
 		Format: "Switching to %s would run a filter program of this machine on its files: switch in a terminal", samples: []string{"feature/x"}},
 	{Code: CodeSwitchAttributes, Level: components.LevelWarning, Scope: ScopeRepository,
 		Format: "Switching to %s changes attribute files while one of this repository's is tracked nowhere: switch in a terminal", samples: []string{"feature/x"}},
+	{Code: CodeBranchExists, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "Branch %s already exists", samples: []string{"feat"}},
+	{Code: CodeBranchNameConflict, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "Branch %s cannot be created: branch %s is in the way", samples: []string{"a/b", "a"}},
+	{Code: CodeBranchNameRefused, Level: components.LevelError, Scope: ScopeRepository,
+		Format: GitRefusesThisName},
+	{Code: CodeBranchNotCreated, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "Branch %s was not created — check logs", samples: []string{"feat"}},
+	{Code: CodeCreatedNotSwitched, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "Created %s — not switched: %s", samples: []string{"feat", "Already on feat"}},
 	{Code: CodeSwitchIncomplete, Level: components.LevelError, Scope: ScopeRepository,
 		Format: "Switch did not complete: HEAD is on %s — check logs", samples: []string{"main"}},
 	{Code: CodeSwitchFileInUse, Level: components.LevelError, Scope: ScopeRepository,
