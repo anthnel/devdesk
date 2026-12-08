@@ -2,6 +2,7 @@ package gitgraph
 
 import (
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
@@ -136,6 +137,117 @@ func SwitchLFSConfig(branch string) Refusal { return build(CodeSwitchLFSConfig, 
 // branch name, or a few words when HEAD is detached or could not be read. It is the one sentence of a
 // failure of git that names no word of git's.
 func SwitchIncomplete(head string) Refusal { return build(CodeSwitchIncomplete, subject(head)) }
+
+// maxFooterCells is the width of the footer the sentences of a switch cut short are written to fit: a line is cut from
+// its end, so the fact a sentence states stays whole and the name in it is what gives way.
+const maxFooterCells = 80
+
+// whatFile is what a sentence names when git did not say which file.
+const whatFile = "a file"
+
+// fileSubject makes a file name of the switch drawable, masks the credentials of anything that reads as a URL, then
+// keeps its end, which is what tells two files apart (the order of subject: masking after the text is printable,
+// before it is cut). Nothing of the name leaves a sentence git's own words are not in. An empty name is `a file`.
+func fileSubject(path string, cells int) string {
+	if path == "" {
+		return whatFile
+	}
+	return endCells(logredact.URLs(components.Printable(path)), cells)
+}
+
+// nameCells is how many cells the name in a sentence of this format may take so that the line fits the footer.
+func nameCells(format string) int {
+	return min(maxSubjectCells, maxFooterCells-ansi.StringWidth(strings.Replace(format, "%s", "", 1)))
+}
+
+// cutFileSentence builds the sentence of a code that has one file name in it.
+func cutFileSentence(code Code, path string) Refusal {
+	e, ok := Lookup(code)
+	if !ok {
+		panic("gitgraph: " + string(code) + " is not in the registry")
+	}
+	return e.refusal(fileSubject(path, nameCells(e.Format)))
+}
+
+// SwitchFileInUse is the failure of a switch that could not write a file because another program holds it open:
+// `Cannot update a.txt: it is in use by another process`. It is said only for a cause that was proved (a probe of
+// the file), never from git's text, which says the same for a permission and a lock; path is a file the switch
+// writes, or empty.
+func SwitchFileInUse(path string) Refusal { return cutFileSentence(CodeSwitchFileInUse, path) }
+
+// SwitchPathTooLong is the failure of a switch that could not write a path the file system of this machine cannot
+// hold: `Cannot update deep/x.txt: its path is too long for this system`. path is a file the switch writes, or the
+// folder git could not create on the way to one, or empty.
+func SwitchPathTooLong(path string) Refusal { return cutFileSentence(CodeSwitchPathTooLong, path) }
+
+// SwitchFileFailed is the failure of a switch that could not write a file for a cause nothing proved:
+// `Cannot update a.txt`. Git's words are in the log only.
+func SwitchFileFailed(path string) Refusal { return cutFileSentence(CodeSwitchFileFailed, path) }
+
+// filesCount writes a count of files with its grammar: `1 file`, `2 files`.
+func filesCount(n int) string {
+	if n == 1 {
+		return "1 file"
+	}
+	return strconv.Itoa(n) + " files"
+}
+
+// isFileCount reports whether s is a count of files as filesCount writes it, one at least.
+func isFileCount(s string) bool {
+	n, ok := strings.CutSuffix(s, " files")
+	if !ok {
+		n, ok = strings.CutSuffix(s, " file")
+	}
+	v, err := strconv.Atoi(n)
+	return ok && err == nil && v >= 1 && filesCount(v) == s
+}
+
+// headCells is how many cells the place of HEAD may take in a sentence of the state a switch left, once the words
+// around it are counted.
+func headCells(format, tail string) int {
+	rest := strings.Replace(format, "%s", "", 1)
+	rest = strings.Replace(rest, "%s", tail, 1)
+	return max(8, min(maxSubjectCells, maxFooterCells-ansi.StringWidth(rest)))
+}
+
+// SwitchPartial is the state a switch left when git moved HEAD and left files of the other branch in the work tree:
+// `Switch did not complete: HEAD is on feat, 2 files not updated`. head is a branch name or one of the words of
+// SwitchIncomplete, and n at least 1: a count is never guessed, so a state with no file not updated is
+// SwitchUnchanged and one whose count is not known is SwitchIncomplete.
+func SwitchPartial(head string, n int) Refusal {
+	if n < 1 {
+		panic("gitgraph: a switch with " + strconv.Itoa(n) + " files not updated is not a partial switch")
+	}
+	e, _ := Lookup(CodeSwitchPartial)
+	count := filesCount(n)
+	return e.refusal(ansi.Truncate(subject(head), headCells(e.Format, count), "…"), count)
+}
+
+// SwitchUnchanged is the failure of a switch whose HEAD stayed on the branch it started from and that changed no
+// file: `Switch did not complete: HEAD is on main, no file was changed`.
+func SwitchUnchanged(head string) Refusal {
+	e, _ := Lookup(CodeSwitchUnchanged)
+	return e.refusal(ansi.Truncate(subject(head), headCells(e.Format, ""), "…"))
+}
+
+// parseSwitchPartial finds the place of HEAD and the count in the sentence of SwitchPartial, reading the count from
+// the end: a branch may be called like the words around it, and the lazy reading of a format would take its first
+// comma for the end of the name.
+func parseSwitchPartial(text string) ([]string, bool) {
+	rest, ok := strings.CutPrefix(text, "Switch did not complete: HEAD is on ")
+	if !ok {
+		return nil, false
+	}
+	rest, ok = strings.CutSuffix(rest, " not updated")
+	if !ok {
+		return nil, false
+	}
+	i := strings.LastIndex(rest, ", ")
+	if i <= 0 || !isFileCount(rest[i+2:]) {
+		return nil, false
+	}
+	return []string{rest[:i], rest[i+2:]}, true
+}
 
 // The words SwitchIncomplete says where HEAD is when no branch name can.
 const (

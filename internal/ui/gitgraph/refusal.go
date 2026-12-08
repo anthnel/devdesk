@@ -60,6 +60,14 @@ const (
 	CodeSwitchOverwrite     Code = "switch-overwrite"
 	CodeSwitchUnchecked     Code = "switch-unchecked"
 	CodeSwitchIncomplete    Code = "switch-incomplete"
+	// The sentences of a switch cut short (GG-26c): git could not write a file (named when it is one the switch
+	// writes), a path no file system of this machine can hold, the state a checkout that moved HEAD left, and a
+	// switch that failed before it changed a file.
+	CodeSwitchFileInUse   Code = "switch-file-in-use"
+	CodeSwitchPathTooLong Code = "switch-path-too-long"
+	CodeSwitchFileFailed  Code = "switch-file-failed"
+	CodeSwitchPartial     Code = "switch-partial"
+	CodeSwitchUnchanged   Code = "switch-unchanged"
 	// CodeSwitchSubmodule is a switch that would delete the files of a submodule the work tree holds, and
 	// CodeSwitchLFSConfig one that changes the files Git LFS is set up by while it is.
 	CodeSwitchSubmodule Code = "switch-submodule"
@@ -326,6 +334,18 @@ var registry = []Entry{
 		Format: "Switching to %s changes attribute files while one of this repository's is tracked nowhere: switch in a terminal", samples: []string{"feature/x"}},
 	{Code: CodeSwitchIncomplete, Level: components.LevelError, Scope: ScopeRepository,
 		Format: "Switch did not complete: HEAD is on %s — check logs", samples: []string{"main"}},
+	{Code: CodeSwitchFileInUse, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "Cannot update %s: it is in use by another process", samples: []string{"a.txt"}},
+	{Code: CodeSwitchPathTooLong, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "Cannot update %s: its path is too long for this system", samples: []string{"deep/x.txt"}},
+	{Code: CodeSwitchFileFailed, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "Cannot update %s", samples: []string{"a.txt"}},
+	{Code: CodeSwitchPartial, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "Switch did not complete: HEAD is on %s, %s not updated", samples: []string{"feat", "2 files"},
+		closed: func(s []string) bool { return isFileCount(s[1]) },
+		parse:  parseSwitchPartial},
+	{Code: CodeSwitchUnchanged, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "Switch did not complete: HEAD is on %s, no file was changed", samples: []string{"main"}},
 	{Code: CodeLocalChanges, Level: components.LevelWarning, Scope: ScopeRepository,
 		Format: "Working tree has local changes: %s", samples: []string{"a.go, b/c.go and 3 more"}},
 	{Code: CodeDiverged, Level: components.LevelWarning, Scope: ScopeRepository,
