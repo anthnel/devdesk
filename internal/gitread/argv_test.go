@@ -57,6 +57,19 @@ func TestEveryReadUsesAStableFormat(t *testing.T) {
 				}
 				continue
 			}
+			if slices.Contains(s.Opts, "--format=%s") {
+				// the subject of the commit a switch would leave on no branch (GG-27): one commit, NUL-terminated,
+				// and no revision but the hash
+				for _, want := range []string{"-z", "--max-count=1"} {
+					if !slices.Contains(s.Opts, want) {
+						t.Errorf("the subject of a commit lacks %s: %v", want, s.Opts)
+					}
+				}
+				if len(s.Revs) != 1 || !isHash(s.Revs[0]) || len(s.Paths) != 0 {
+					t.Errorf("the subject of a commit: %v %v", s.Revs, s.Paths)
+				}
+				continue
+			}
 			for _, want := range []string{"-z", "--topo-order", "--branches", "--remotes", "--tags", logFormat} {
 				if !slices.Contains(s.Opts, want) {
 					t.Errorf("log lacks %s: %v", want, s.Opts)
@@ -101,6 +114,27 @@ func TestEveryReadUsesAStableFormat(t *testing.T) {
 		case "diff", "show":
 			if !slices.Contains(s.Opts, "--no-color") || !slices.Contains(s.Opts, "-p") {
 				t.Errorf("%s: %v", s.Sub, s.Opts)
+			}
+		case "rev-list":
+			// the commits of one commit that no branch, tag or remote branch carries (GG-27): a count, a cap, the three
+			// namespaces between two toggles, the commit, then each stash commit negated; never --all
+			first := slices.Index(s.Opts, "--not")
+			if first < 0 || !slices.Contains(s.Opts[first+1:], "--not") || !slices.Contains(s.Opts, "--count") ||
+				!slices.ContainsFunc(s.Opts, func(o string) bool { return strings.HasPrefix(o, "--max-count=") }) {
+				t.Errorf("rev-list: %v", s.Opts)
+			}
+			for _, want := range []string{"--branches", "--tags", "--remotes"} {
+				if !slices.Contains(s.Opts, want) {
+					t.Errorf("rev-list lacks %s: %v", want, s.Opts)
+				}
+			}
+			if len(s.Revs) == 0 || !isHash(s.Revs[0]) || len(s.Paths) != 0 {
+				t.Errorf("rev-list: %v %v", s.Revs, s.Paths)
+			}
+			for _, neg := range s.Revs[1:] {
+				if !strings.HasPrefix(neg, "^") || !isHash(neg[1:]) {
+					t.Errorf("rev-list: %q is not a negated hash", neg)
+				}
 			}
 		case "symbolic-ref", "rev-parse", "config":
 		case "ls-tree":
@@ -167,7 +201,7 @@ func TestEveryReadUsesAStableFormat(t *testing.T) {
 			t.Errorf("a command nobody listed: %s", s.Sub)
 		}
 	}
-	for _, sub := range []string{"log", "status", "for-each-ref", "stash list", "worktree list", "diff", "show", "symbolic-ref", "rev-parse", "config", "ls-files", "check-attr", "ls-tree"} {
+	for _, sub := range []string{"log", "status", "for-each-ref", "stash list", "worktree list", "diff", "show", "symbolic-ref", "rev-parse", "config", "ls-files", "check-attr", "ls-tree", "rev-list"} {
 		if !seen[sub] {
 			t.Errorf("no %s was started", sub)
 		}

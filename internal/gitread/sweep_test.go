@@ -36,6 +36,11 @@ func readEverything(t *testing.T, r *gitrepo.Repo) {
 	if _, err := ReadStashes(ctx, r.Root); err != nil {
 		t.Fatalf("ReadStashes: %v", err)
 	}
+	// GG-27: the commits of a commit that no reference carries, for the commit HEAD is on and for one that
+	// is not on any branch
+	if _, err := ReadUnreachable(ctx, r.Root, head.Commit); err != nil {
+		t.Fatalf("ReadUnreachable: %v", err)
+	}
 	if err := readWorktreesIfThereIsTheForm(t, ctx, r.Root); err != nil {
 		t.Fatalf("ReadWorktrees: %v", err)
 	}
