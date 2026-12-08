@@ -15,9 +15,9 @@ import (
 func (m Model) GetHelpContent() help.Content {
 	return help.Content{
 		Title: "Git",
-		Description: "The history, the changes, the branches and the stash of one repository, read-only apart from F, Z and the switch of a branch: " +
+		Description: "The history, the changes, the branches and the stash of one repository, read-only apart from F, Z, the switch of a branch and N, which makes one: " +
 			"the view reads the repository when it is opened and when you ask, never on a timer, and starts no program the repository names. " +
-			"Enter on a commit lists the files it changed, and enter on a file or on a changed file shows its diff in the viewer; F fetches the remote of the upstream and fast-forwards the branch; Z pushes the branch to its upstream and nothing else; enter on a local branch of the Branches level switches to it; the keys of the other actions are in the header, greyed, until the actions are delivered.",
+			"Enter on a commit lists the files it changed, and enter on a file or on a changed file shows its diff in the viewer; F fetches the remote of the upstream and fast-forwards the branch; Z pushes the branch to its upstream and nothing else; enter on a local branch of the Branches level switches to it; N makes a branch at a commit; the keys of the other actions are in the header, greyed, until the actions are delivered.",
 		KeyBindings: gitgraph.HelpBindings(m.level),
 		Sections: []help.Section{
 			{
@@ -99,7 +99,7 @@ func (m Model) GetHelpContent() help.Content {
 				Body: "Enter on a local branch of the Branches level switches to it, never forced: DevDesk starts one command, 'git switch' with the name taken literally, so a branch called README or src is a branch and never a file, " +
 					"and no option that discards, merges or stashes your changes exists. A remote-only branch is not guessed into a local one. On a clean working tree the switch starts at once and the footer says 'Switched to <branch>'. " +
 					"With changes in the working tree DevDesk first reads which files the two branches differ on: if a changed file (staged, not staged or untracked) is one of them the switch is refused, with nothing changed, and the footer names a few files; " +
-					"otherwise a confirmation says that your changes go with you, and git moves only HEAD. A detached HEAD asks only when commits are on no branch (no branch, tag, remote branch or stash carries them): it says how many and which commit HEAD is on, and to create a branch at its hash first; when it could not tell, it says so and asks all the same. An ignored file that the other branch tracks is never replaced: DevDesk looks for one before it asks git, on a clean tree too, and the footer names a few files. " +
+					"otherwise a confirmation says that your changes go with you, and git moves only HEAD. A detached HEAD asks only when commits are on no branch (no branch, tag, remote branch or stash carries them): it says how many and which commit HEAD is on, and to press N to keep them on a branch; when it could not tell, it says so and asks all the same. An ignored file that the other branch tracks is never replaced: DevDesk looks for one before it asks git, on a clean tree too, and the footer names a few files. " +
 					"Enter is greyed on the current branch, on a branch checked out in another work tree (the footer says where), on a name DevDesk cannot give git literally (HEAD, -), during a merge, rebase, cherry-pick, revert or am, while the index holds conflicts, in a partial clone (files may be missing) and where Git writes are not available. " +
 					"A repository with more changed files than the Changes level lists is refused too: the files cannot all be compared. A submodule the other branch replaces is refused when its folder holds files, because a status does not see what is inside a submodule and a switch deletes it; and so is a submodule left clean (nothing of it is read, so a clean one cannot be told from one with work in it). A branch whose attributes send the files it writes to Git LFS is refused where Git LFS is set up and git-lfs is missing, and with git-lfs the footer says the switch may download files; a branch that sends files to another filter program of this machine, or changes the Git LFS server (.lfsconfig) while sending files to it, is refused. The switch cannot be stopped once git has started it (the five-minute limit still applies): esc then says 'Switching can't be interrupted once started'; " +
 					"Git can exit 0 for a switch it cut short (an 'error:' line, HEAD already moved): every 'error:' line of a switch is a failure, never a success, and the message names no count when no file is named. " +
@@ -108,6 +108,16 @@ func (m Model) GetHelpContent() help.Content {
 					"That line is not a message and does not expire: it stays on every level while it is true, ctrl+r counts again, and it goes when the files are written, or when HEAD moves on or leaves the branch. " +
 					"A count is only said when it can be counted: when the status cannot be read, or git said something DevDesk does not know, the message is 'HEAD is on <branch> — check logs' and no count is ever added to it. " +
 					"A hook of the repository (post-checkout) does not run.",
+			},
+			{
+				Title: "Creating a branch",
+				Body: "N on the Graph level makes a branch at the selected commit (at the commit whose files are listed, while they are), and N on the Branches level at the commit HEAD is on. " +
+					"A form opens: type the name, press enter to reach the buttons, ←→ choose Create, Create and switch or Cancel, and enter answers; esc cancels from anywhere and nothing is made. " +
+					"The name is judged as you type, then by git: a name git refuses, one that starts with a dash, or one that exists or sits in the way of a branch (a/b next to a) is said in the footer and the field is underlined. " +
+					"Create runs one command, git branch --no-track at the full hash, never forced and with no upstream set, and the footer says 'Created feat at 1a2b3c4d'. " +
+					"Create and switch runs the checks of a switch first, so a switch that would be refused makes nothing, and then switches: with changes in the working tree, or from a detached HEAD, the questions of a switch are asked. " +
+					"A name that was refused comes back in the form the next time you press N. N is greyed with no commit, with no commit selected and where Git writes are not available; Create and switch is greyed like a switch is. " +
+					"Once git has started, the creation cannot be stopped: esc says so.",
 			},
 			{
 				Title: "Status",

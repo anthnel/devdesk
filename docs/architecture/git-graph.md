@@ -1209,7 +1209,7 @@ A cell of the table by action holds every letter any class of its group has in t
 |---|---|---|---|---|---|---|---|---|---|---|
 | Fetch and fast-forward | `F` | `fetch` (network), `merge` (write-local) | N | N | G/R | – | N | N/G | N/V/R | `TestFRunsNoHookOfTheRepository`, `TestSyncRunsNoHookOfTheRepository`, `TestSyncRunsNoProgramTheRepositoryConfigurationNames`, `TestFStaysAFastForwardWhateverPullIsConfiguredTo`, `TestFMovesNoTagAndDeletesNoReference` |
 | Publish | `Z` | `push` (network) | N | N | R | – | N | N/G | N/V | `TestZRunsNoHookOfTheRepository`, `TestZPushesOnlyTheCurrentBranch`, `TestZRefusesARemoteThatIsAFolderOfThisMachine`, `TestAPushSendsOnlyTheBranchItWasGivenWhateverTheConfigurationSays`, `TestTheConfirmationSaysTheHooksOfThePushDoNotRun`, `TestAPushWithTheHookOfGitLFSAndNoLFSFileFollowsGG24a` |
-| Create branch | `N` | `branch` (write-local), `switch` (write-local) | N | N | G/R | – | N | N | N/R | pending (GG-28) |
+| Create branch | `N` | `branch` (write-local), `switch` (write-local) | N | N | G/R | – | N | N | N/R | `TestCreateRunsNoHookOfTheRepository`, `TestNoVectorRunsDuringACreation`, `TestTheBranchCreationNeverForces`, `TestNoUpstreamIsSetWhateverTheConfigurationSays`, `TestABranchNamedLikeAFileLeavesTheFileUntouched`, `TestCreateAndCreateAndSwitchAreGatedLikeASwitch` |
 | Stage | `space` | `add` (write-local) | N | N | G/R | – | N | N | N/R | pending (GG-31) |
 | Unstage | `space` | `restore` (write-local) | N | N | G/R | – | N | N | N/R | pending (GG-31) |
 | Stage all | `space` | `add` (write-local) | N | N | G/R | – | N | N | N/R | pending (GG-31) |
@@ -2639,7 +2639,7 @@ Said when the key is pressed, because they need a read: the overlap below, a sub
   - the read failed or has no reader (`behindUnknown`): the generic question, `gitgraph.LeftBehindUnknown`, `HEAD is detached at 1a2b3c4d: DevDesk could not tell whether commits would be left on no branch.`, which asks all the same; a failure is never taken for "nothing" (`TestAReadThatFailedAsksTheGenericQuestionAndNeverGuessesZero`);
   - a tree with changes: the lines about the changes come first (`Your local changes go with you: ...`, `None of them differs between the two branches.`), then the lines about the commits, then the notices (`newSwitchModal`).
 
-  **The recovery line promises no key**: `gitgraph.KeepThemHint` is `To keep them, cancel and create a branch at <short sha> first.` The key that creates a branch is GG-28's, which will replace this line; the view offers no recovery through the reflog either. None of these sentences is a refusal, so none is in the registry.
+  **The recovery line names the key** (GG-28): `gitgraph.KeepThemHint` is `To keep them, cancel and press N: it creates a branch at <short sha>.` After `esc` the view is still on the Branches level, and `N` there starts the branch at the commit HEAD is on, which is the commit the question names ("Creating a branch"); the view offers no recovery through the reflog. None of these sentences is a refusal, so none is in the registry.
 
   **The Run reads it again** (`switchWrite`, after the paths and before git): `now.stillTrue(told)` accepts a read that finds nothing left (the question over-warned, nothing is lost) or exactly what the user was told, an unreadable answer included; anything else is `repository-changed` (`RereadEverything`), nothing starts, **except a read that could not be made** (a timeout, a broken reference) when the user was told something else: the repository did not necessarily change, so that is `check-failed` (Error, no reread) with the cause left in the journal from the Cmd (`TestARereadThatFailsInTheRunIsACheckThatFailedNotAChangedRepository`); `readLeftBehind` returns `(leftBehind, error)` and a read of the question that fails logs `ERROR [ui/gitgraph] read commits left on no branch: ...` (git's words made drawable) while the question stays the generic one (`TestAReadOfTheQuestionThatFailsIsInTheLog`) (`TestAReferenceDeletedAfterTheQuestionRefusesTheSwitch`, `TestACommitLeftOnNoBranchBetweenTheReadAndTheRunRefusesTheSwitch`, `TestTheQuestionIsNotTheAnswerWhenHeadMovedAfterIt`). The comparison is not atomic: a reference deleted or a commit made in the few milliseconds between that read and git is not seen (written limit, as for the status in "Before a write"). Cost: 6 processes, 8 with a subject, once for the question and once in the Run (`TestWhatTheReadOfTheCommitsLeftBehindCostsInProcesses`).
 
@@ -2684,6 +2684,54 @@ A line git rewords falls to the last row, never to a wrong success. Git's own wo
 - **The overlap compares bytes, so it is case-sensitive.** On a file system that ignores case (WSL2 on `/mnt/c`, a mounted Windows or macOS volume) `README` and `readme` are two paths to it and one to git: a changed `readme` is not seen as a file a branch that changes `README` could overwrite. Nothing is lost: git refuses and the footer says it (`Local changes would be overwritten`, from git's own list).
 - **A race of a few milliseconds** between the check and git: git's own refusal (it has no force option here) is the last net, and is classified as above.
 - **Not run:** git 2.32 (the minimum job runs `gitexec`, `gitaudit` and `gitread`: `--end-of-options` with `switch` is read from `builtin/checkout.c`, where the option is stripped for a command that takes no pathspec, and a leading dash after it is literal on 2.47), macOS and Windows (every write is greyed there, D211; a Windows checkout with `core.autocrlf` is GG-26c's).
+
+### Creating a branch (GG-28)
+
+`N` at the Graph and Branches levels (GG-28, DEVDESK-930) makes a branch (`gitview/branch_form.go` the form, `branch_create.go` the write). It is the fourth user of `startWrite`
+(`Op: ActCreateBranch`, `Touched: RereadEverything`, `Uninterruptible`). Changes and Stash keep their cells (`Not available yet`).
+
+**The form** is `Model.branchForm` (nil while closed; `InEditMode()` is true while it is open, so no letter is a key and `?`, `q` and `:` are text; a paste reaches the field only, its line
+breaks made spaces by the input, Rule 111). Opening it is `handleNewBranch` in `Update` and starts **no process** (`TestOpeningTheFormStartsNoGitAndACheckOfTheNameStartsTwoProcesses`): it freezes
+`startRef`, the FULL hash of the commit under the cursor (Graph; the commit whose files are listed while they are) or of the commit HEAD is on (Branches), and the name of a refused creation comes back as `Model.branchDraft`.
+One availability, `newBranchAvailability` (the header, the key and `createPrecheck` read it): a repository with no commit (`ReasonNoCommit`), the Graph level with no row (`Nothing is selected`) and the platform
+(D211, writes greyed outside Linux and WSL2). A bare repository, a partial clone and an unfinished operation do not grey it: the command reads and writes no file. A registry that holds the repository
+says `An operation is already running on this repository` at Warn when the key is pressed. Stops: the field, `Create`, `Create and switch`, `Cancel`; `enter` and `down` in the field go to `Create`
+and start nothing, `←` `→` are the cursor in the field and the choice on the buttons, `esc` closes the form from every stop, `tab` does nothing and no letter answers a button (Rule 135).
+
+**The name** is judged in `Update` at every change (`nameErrors`, one sentence at Error in the footer, derived, and the field underlined through `components.InvalidMarks`, Rule 140): the rule of the registry
+(`gitgraph.BranchNameProblem`), then a branch of the list the view holds with that name (`BranchExists`) or that it would be a folder of or sit in, or differ from by case alone (`BranchConflict`). An empty field is an error
+only after a refused `Create`. For a name the local rule lets through, git is asked (`gitread.CheckBranchName`, two processes): ONE Cmd at a time, numbered by `branchCheckSeq` (a counter of the package, moved in `Update`),
+for the last value only (when an answer comes for a value that is no longer the text, the check goes again for the text then); the answer of another form (`branchFormSeq`), of another number or of another repository is dropped.
+`Create` is active only when the verdict covers the text in the field (`Checking the name...` at Warn, said again by `enter`); a verdict of no is `Git does not accept this name`, a check that failed is
+`check-failed`, and neither starts anything. A reader with no check is a refusal, never a yes (`reader.checkBranchName`).
+
+**The write** starts when a button is pressed (the form closes when the write has started, not before; a refused start leaves the form open) with `Write{Op: ActCreateBranch, Gate: ActSwitchBranch, Refs: refs/heads/<name>, Touched: RereadEverything,
+Uninterruptible, Switched, Precheck, Run}`. The order of the Run: the context; the name by git again (`GitRefusesThisName`); no branch with that name (`gitread.ReadBranchTip`, else `BranchExists` and the references are read again);
+the frozen commit still exists (`gitread.ReadCommitExists`, else `repository-changed`); for "Create and switch" only, `prepareSwitch` (every check of a switch, before anything is made); then ONE command,
+`branch --no-track --end-of-options <name> <full hash>` (profile `WriteLocal`, in `branch_create.go` alone: `TestTheBranchCreationNeverForces` reads the source of the package, `--no-track` makes a `branch.autoSetupMerge`
+that would track the start point inert, `TestNoUpstreamIsSetWhateverTheConfigurationSays`), run under `context.WithoutCancel` (esc says it cannot be interrupted once started, as for a switch); then, for "Create and switch", `execSwitch`.
+The command's own lock is the machinery's (`commandFailure` leaves a lock git met to `lockFailure`); any other failure is `branch-not-created` with git's words in the log only.
+The sentences: `Created feat at 1a2b3c4d`, `... — HEAD is still detached` (HEAD detached and no switch), `Created feat and switched to it`. A creation is gated as a switch is: `Write.Gate` makes `recheck` and `filesFacts` read
+`ActSwitchBranch` for LFS and the recursion (the key table declares `branch` then `switch`), so `lfs-not-installed` refuses even the creation alone (accepted: the action as a whole is gated); the result keeps `Op`.
+
+**`Write.Switched`** is read after `Run` and sets `GitOpResultMsg.switched` on every result path; `takeSwitchLeft` keeps the state a switch cut short left when `Op == ActSwitchBranch` or `switched` (and `ran`, as before).
+A switch git refused after the branch was made changed nothing, so `switched` is cleared there and the earlier state stays.
+
+**"Create and switch"** uses the same halves as a switch: `prepareSwitch(ctx, reads, repo, target, tool)` and `execSwitch(ctx, repo, reads, target, set)` (extracted from `runSwitch`, which behaves as before; `execSwitch` gives `switchRun`
+a context nothing cancels). The target is `switchTarget{create: true, branch: <new name>, tip: <start>}`: no check reads the branch, and the commits-left-behind check is skipped when the start is the commit HEAD is on (the new branch
+carries them all). The button is greyed by `switchStateRefusal(name)` (the unfinished operation, conflicts, a partial clone, an incomplete status, the platform, and the bare repository), the same function `switchRefusal` ends with; pressing it
+says the reason at Warn and the form stays. A clean tree on a branch starts at once; a tree with changes, or a detached HEAD with a start other than HEAD, goes through the read of a switch (`startSwitchRead`, `handleCreateRead`):
+a refusal (`switchReadRefusal`, shared with `handleSwitchRead`) is a footer message and the form stays open with its text, else the confirmation `Create feat and switch to it?` (`newSwitchModal`, the lines of GG-26a and GG-27, Cancel focused)
+and its pick, compared with the display (`handleCreatePicked`). A start equal to HEAD asks nothing; the form says `Your local changes stay as they are.` when the tree has changes. If git refuses the switch after the branch was made, the branch stays and
+the result is `created-not-switched` at Warn (`gitgraph.CreatedNotSwitched(name, reason)`, a failed result with the registry's sentence); a switch cut short is the failure of GG-26c.
+
+**The draft**: a creation that is refused or fails leaves its name in `branchDraft` for the next `N` (the check of the name goes again); a success or `created-not-switched` clears it, and so does entering the view again.
+
+**Written limits.** Creating a branch is gated like a switch, so a repository that routes files to LFS with no `git-lfs` cannot even create one. `esc` after git started says `Switching can't be interrupted once started` for a creation alone too (one
+sentence for both). The local rule is stricter than git's (`@`, a name ending in `_HEAD`, a name starting with `refs/`); a name git would accept is refused for those. `@{-1}` is expanded by git, so the check requires that
+`check-ref-format` prints the name back. The writes are greyed outside Linux and WSL2 (D211); git 2.32, Windows and macOS were not run for this path. The comparison of the start commit and the creation are not atomic (a few
+milliseconds, as for any write).
+
 
 ### Measuring the opening
 
