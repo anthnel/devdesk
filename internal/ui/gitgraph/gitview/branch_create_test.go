@@ -22,6 +22,7 @@ import (
 	"github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/gitgraph"
 	"github.com/anthnel/devdesk/internal/ui/keymap"
+	"github.com/anthnel/devdesk/internal/wslenv"
 )
 
 // GG-28, the button Create: one command, `git branch --no-track --end-of-options <name> <full hash>`, made on the
@@ -739,5 +740,34 @@ func TestTheLineOfABranchThatExistsIsReadWholeAndForTheNameAsked(t *testing.T) {
 		if got := branchAlreadyExists(tc.text, tc.asked); got != tc.want {
 			t.Errorf("%s: %v, want %v", name, got, tc.want)
 		}
+	}
+}
+
+// Rule 130: what greys N and what refuses the write are ONE reading. Whatever the model is in, the key and the check
+// before the write say the same sentence, or both say nothing.
+func TestTheKeyAndThePrecheckOfACreationReadTheSameAvailability(t *testing.T) {
+	good := twoCommits(t)
+	for name, build := range map[string]func(t *testing.T) Model{
+		"a repository that writes": func(t *testing.T) Model { return branchesAt(t, openedWritable(t, good.Root)) },
+		"no commit yet": func(t *testing.T) Model {
+			return branchesAt(t, openedWritable(t, gitrepo.Unborn(t).Root))
+		},
+		"a platform that does not write": func(t *testing.T) Model {
+			m := branchesAt(t, openedWritable(t, newRepo(t).Root))
+			m.facts.GOOS, m.facts.WSL = "darwin", wslenv.KindNone
+			return m
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := build(t)
+			key := m.newBranchAvailability()
+			refusal, refused := m.createWrite(switchTarget{branch: "x", tip: fullHash(good, "HEAD")}, false).Precheck(m)
+			if refused == key.Enabled() {
+				t.Fatalf("the key is enabled %v and the check refuses %v (%q)", key.Enabled(), refused, refusal.Text)
+			}
+			if refused && (refusal.Text != key.Reason || refusal.Level != components.LevelWarning) {
+				t.Errorf("the key says %q, the check says %q at %v", key.Reason, refusal.Text, refusal.Level)
+			}
+		})
 	}
 }

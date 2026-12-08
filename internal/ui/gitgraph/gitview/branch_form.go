@@ -139,10 +139,17 @@ func (m Model) startPoint() (hash, subject string, ok bool) {
 // the cursor, and a write needs a platform that writes. A bare repository, a partial clone and an unfinished operation
 // do not grey it: creating a reference reads and writes no file (only "Create and switch" is greyed by those).
 func (m Model) newBranchAvailability() shortcut.Availability {
+	return m.createAvailability(m.level == keymap.GitGraph)
+}
+
+// createAvailability is the ONE reading of what greys a creation (Rule 130), for the key and for the check before the
+// write: a repository with no commit, a Graph level with no row under the cursor (needsRow: only the key has a row to
+// look at, the write has the commit the form froze), then the platform.
+func (m Model) createAvailability(needsRow bool) shortcut.Availability {
 	if m.unborn() {
 		return gitgraph.ReasonNoCommit.Availability()
 	}
-	if m.level == keymap.GitGraph {
+	if needsRow {
 		if _, _, ok := m.startPoint(); !ok {
 			return m.noRow()
 		}

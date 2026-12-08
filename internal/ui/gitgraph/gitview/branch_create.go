@@ -70,13 +70,14 @@ func (m Model) createWrite(t switchTarget, doSwitch bool) Write {
 	}
 }
 
-// createPrecheck is what startWrite asks in Update, before it numbers the operation: the one availability of N and,
-// for the button that switches, the one of a switch.
+// createPrecheck is what startWrite asks in Update, before it numbers the operation: the availability of N (the one
+// function, createAvailability, without the row: the form froze the commit) and, for the button that switches, the
+// one of a switch. Both are said at Warn.
 func (m Model) createPrecheck(name string, doSwitch bool) (gitgraph.Refusal, bool) {
-	if m.unborn() {
-		return gitgraph.ReasonNoCommit, true
-	}
-	if a, ok := m.writesRefusal(); ok {
+	if a := m.createAvailability(false); !a.Enabled() {
+		if a.Reason == gitgraph.ReasonNoCommit.Text {
+			return gitgraph.ReasonNoCommit, true
+		}
 		return gitgraph.Refusal{Level: components.LevelWarning, Text: a.Reason}, true
 	}
 	if doSwitch {
