@@ -525,3 +525,60 @@ func TestCreatedNotSwitchedFitsTheFooterAndIsStable(t *testing.T) {
 		t.Errorf("a password leaks: %q", r.Text)
 	}
 }
+
+// The footer is cut from its end, so what a sentence states must come whole and the name is what gives way: a name of
+// the longest width the registry shows (60 cells) or longer, narrow or wide, leaves every sentence of the creation in
+// 80 cells with its fact and its end. (CreatedNotSwitched has its own test above.)
+func TestTheSentencesOfACreationKeepTheirEndWithALongName(t *testing.T) {
+	names := map[string]string{
+		"60 cells":        strings.Repeat("n", 60),
+		"300 cells":       strings.Repeat("n", 300),
+		"wide characters": strings.Repeat("日本語", 40),
+		"a path":          "feature/" + strings.Repeat("deeply/nested/", 8) + "name",
+	}
+	const short = "1a2b3c4d"
+	for label, name := range names {
+		for what, tc := range map[string]struct {
+			text  string
+			start string
+			end   string
+		}{
+			"exists":            {BranchExists(name).Text, "Branch n", "already exists"},
+			"not created":       {BranchNotCreated(name).Text, "Branch n", "— check logs"},
+			"conflict":          {BranchNameConflict(name, name+"/x").Text, "Branch n", "is in the way"},
+			"created":           {BranchCreatedAt(name, short, false), "Created n", " at " + short},
+			"created detached":  {BranchCreatedAt(name, short, true), "Created n", "at " + short + " — HEAD is still detached"},
+			"created, switched": {BranchCreatedAndSwitched(name), "Created n", "and switched to it"},
+		} {
+			if label == "wide characters" {
+				tc.start = tc.start[:strings.LastIndex(tc.start, " ")+1] + "日"
+			}
+			if label == "a path" {
+				tc.start = tc.start[:strings.LastIndex(tc.start, " ")+1] + "feature/"
+			}
+			if w := ansi.StringWidth(tc.text); w > 80 {
+				t.Errorf("%s, %s: %d cells: %q", label, what, w, tc.text)
+			}
+			if !strings.HasPrefix(tc.text, tc.start) || !strings.HasSuffix(tc.text, tc.end) {
+				t.Errorf("%s, %s: %q does not start with %q and end with %q", label, what, tc.text, tc.start, tc.end)
+			}
+		}
+		// still sentences the registry rebuilds
+		for _, r := range []Refusal{BranchExists(name), BranchNotCreated(name), BranchNameConflict(name, name+"/x")} {
+			if got, ok := r.Checked(); !ok || got.Text != r.Text {
+				t.Errorf("%s: %q is not rebuilt by the registry (%q, %v)", label, r.Text, got.Text, ok)
+			}
+		}
+	}
+	// a short name is untouched
+	if got := BranchCreatedAt("feat", short, true); got != "Created feat at 1a2b3c4d — HEAD is still detached" {
+		t.Errorf("%q", got)
+	}
+	if got := BranchCreatedAndSwitched("feat"); got != "Created feat and switched to it" {
+		t.Errorf("%q", got)
+	}
+	// the two names of a conflict share what is left: a short one is kept whole
+	if got := BranchNameConflict(strings.Repeat("n", 100), "a").Text; !strings.HasSuffix(got, "branch a is in the way") || ansi.StringWidth(got) > 80 {
+		t.Errorf("%q", got)
+	}
+}

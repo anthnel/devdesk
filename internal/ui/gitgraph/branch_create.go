@@ -111,18 +111,61 @@ func BranchConflict(name string, branches []string) (sentence string, conflict b
 	return "", false
 }
 
+// shownName is a name of a branch in a sentence of the footer: drawable and masked (subject), then cut with an ellipsis
+// to the cells the line leaves it, since the footer is cut from its end and the fact and the end of a sentence must
+// survive a long name. rest is the sentence without the name.
+func shownName(name, rest string) string {
+	return ansi.Truncate(subject(name), max(8, min(maxSubjectCells, maxFooterCells-ansi.StringWidth(rest))), "…")
+}
+
 // BranchExists is the refusal of a name a branch already has: nothing is moved or replaced.
-func BranchExists(name string) Refusal { return build(CodeBranchExists, subject(name)) }
+func BranchExists(name string) Refusal {
+	e, _ := Lookup(CodeBranchExists)
+	return e.refusal(shownName(name, strings.Replace(e.Format, "%s", "", 1)))
+}
 
 // BranchNameConflict is the refusal of a name that would be a directory of another branch, or the other way round,
-// or that differs from one by case alone. Both names are the repository's own text.
+// or that differs from one by case alone. Both names are the repository's own text, and share the cells the line
+// leaves: a short one is kept whole.
 func BranchNameConflict(name, other string) Refusal {
-	return build(CodeBranchNameConflict, subject(name), subject(other))
+	e, _ := Lookup(CodeBranchNameConflict)
+	rest := ansi.StringWidth(strings.Replace(e.Format, "%s", "", 2))
+	budget := max(16, maxFooterCells-rest)
+	a, b := subject(name), subject(other)
+	half := budget / 2
+	switch wa, wb := ansi.StringWidth(a), ansi.StringWidth(b); {
+	case wa <= half:
+		b = ansi.Truncate(b, budget-wa, "…")
+	case wb <= half:
+		a = ansi.Truncate(a, budget-wb, "…")
+	default:
+		a, b = ansi.Truncate(a, budget-half, "…"), ansi.Truncate(b, half, "…")
+	}
+	return e.refusal(a, b)
 }
 
 // BranchNotCreated is the failure of a creation that git did not complete for a cause the registry has no sentence
 // for: git's words are in the log only.
-func BranchNotCreated(name string) Refusal { return build(CodeBranchNotCreated, subject(name)) }
+func BranchNotCreated(name string) Refusal {
+	e, _ := Lookup(CodeBranchNotCreated)
+	return e.refusal(shownName(name, strings.Replace(e.Format, "%s", "", 1)))
+}
+
+// BranchCreatedAt is the success sentence of a creation that did not switch: `Created feat at 1a2b3c4d`, and with a
+// detached HEAD `... — HEAD is still detached`. The name gives way to the rest, which is what the footer keeps.
+func BranchCreatedAt(name, short string, headDetached bool) string {
+	tail := " at " + short
+	if headDetached {
+		tail += " — HEAD is still detached"
+	}
+	return "Created " + shownName(name, "Created "+tail) + tail
+}
+
+// BranchCreatedAndSwitched is the success sentence of "Create and switch": `Created feat and switched to it`.
+func BranchCreatedAndSwitched(name string) string {
+	const tail = " and switched to it"
+	return "Created " + shownName(name, "Created "+tail) + tail
+}
 
 // maxNotSwitchedNameCells is how much of the footer the name of the branch may take in CreatedNotSwitched: the
 // reason is what gives way, never the fact that the branch exists.

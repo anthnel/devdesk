@@ -40,17 +40,12 @@ func (m Model) createWrite(t switchTarget, doSwitch bool) Write {
 	if doSwitch {
 		touched = RereadEverything
 	}
-	done := "Created " + gitgraph.Subject(name) + " at " + shortHash(start)
-	switch {
-	case doSwitch:
-		done = "Created " + gitgraph.Subject(name) + " and switched to it"
-	case t.head.Detached:
-		done += " — HEAD is still detached"
-	}
 	var gate keymap.GitAction // none: a creation alone converts no file
 	note := noteCreating      // what esc says once the command started: a creation alone is no switch
+	done := gitgraph.BranchCreatedAt(name, shortHash(start), t.head.Detached)
 	if doSwitch {
 		gate, note = keymap.ActSwitchBranch, ""
+		done = gitgraph.BranchCreatedAndSwitched(name)
 	}
 	return Write{
 		Op:                  keymap.ActCreateBranch,
