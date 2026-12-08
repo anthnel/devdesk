@@ -28,6 +28,12 @@ func (m Model) createWrite(t switchTarget, doSwitch bool) Write {
 	name, start := t.branch, t.tip
 	switched := false
 	var notes []gitgraph.Refusal // what the checks of the switch read about the files it writes, said with the result
+	// a creation alone moves no commit, no file and no HEAD: it asks for the references (the graph's labels are drawn
+	// again from them, the commits, the lanes, the pages and the cursor stay). Creating and switching moves all three.
+	touched := RereadRefs
+	if doSwitch {
+		touched = RereadEverything
+	}
 	done := "Created " + gitgraph.Subject(name) + " at " + shortHash(start)
 	switch {
 	case doSwitch:
@@ -39,7 +45,7 @@ func (m Model) createWrite(t switchTarget, doSwitch bool) Write {
 		Op:              keymap.ActCreateBranch,
 		Gate:            keymap.ActSwitchBranch,
 		Refs:            []string{"refs/heads/" + name},
-		Touched:         RereadEverything,
+		Touched:         touched,
 		Done:            done,
 		Running:         "Creating " + gitgraph.Subject(name) + "...",
 		Uninterruptible: true,

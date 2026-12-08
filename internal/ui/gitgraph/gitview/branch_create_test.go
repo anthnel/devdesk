@@ -11,8 +11,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/anthnel/devdesk/internal/gitread"
 	"github.com/anthnel/devdesk/internal/jobs"
 	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 	"github.com/anthnel/devdesk/internal/ui/components"
@@ -534,5 +538,91 @@ func TestCreatingABranchDeclaresBranchThenSwitch(t *testing.T) {
 	}
 	if !gitgraph.TouchesFiles(keymap.ActCreateBranch) {
 		t.Error("creating a branch is not gated like an action that touches files")
+	}
+}
+
+// A creation alone changes no commit, no file and no HEAD: it reads the references again and nothing else. The user
+// who made a branch from a commit far down a paginated history is still there afterwards, with every page loaded,
+// and the name is on the row. (Create and switch moves HEAD and the files, so it reads everything.)
+func TestACreationAloneReadsOnlyTheReferencesAndKeepsThePlaceInAPaginatedHistory(t *testing.T) {
+	r := gitrepo.New(t)
+	tree := rawGit(t, r, "write-tree")
+	parent := r.Head()
+	for i := range 59 {
+		parent = rawGit(t, r, "commit-tree", tree, "-p", parent, "-m", "commit "+strconv.Itoa(i))
+	}
+	rawGit(t, r, "update-ref", "refs/heads/main", parent)
+	rawGit(t, r, "reset", "-q", "--hard", "main")
+
+	writable(t)
+	isolate(t)
+	var logs, heads, statuses atomic.Int64
+	m := linux(sized(New(r.Root)))
+	baseLog, baseHead, baseStatus := m.reads.commits, m.reads.head, m.reads.status
+	m.reads.commits = func(ctx context.Context, repo string, req gitread.CommitsRequest) (gitread.CommitPage, error) {
+		logs.Add(1)
+		req.PageSize = 20
+		return baseLog(ctx, repo, req)
+	}
+	m.reads.head = func(ctx context.Context, repo string) (gitread.HeadInfo, error) {
+		heads.Add(1)
+		return baseHead(ctx, repo)
+	}
+	m.reads.status = func(ctx context.Context, repo string, req gitread.StatusRequest) (gitread.Status, error) {
+		statuses.Add(1)
+		return baseStatus(ctx, repo, req)
+	}
+	m = drive(t, m, m.Init())
+	for len(m.graph.Items()) < 60 {
+		before := len(m.graph.Items())
+		var cmd tea.Cmd
+		m, cmd = press(t, m, "end")
+		m = driveKeepingFooter(t, m, cmd)
+		if len(m.graph.Items()) == before {
+			t.Fatalf("the history stopped at %d rows", before)
+		}
+	}
+	m, _ = press(t, m, "end")
+	for range 7 {
+		m, _ = press(t, m, "up")
+	}
+	kept := mustSelected(t, m).Commit.Hash
+	cursor := m.graph.Cursor()
+	logsBefore, headsBefore, statusesBefore := logs.Load(), heads.Load(), statuses.Load()
+	if cursor < 40 {
+		t.Fatalf("the cursor is on row %d: the test needs it far down", cursor)
+	}
+
+	f := opensTheForm(t, m)
+	f.typ("far")
+	f.pickCreate()
+	res := f.result()
+	if res.Outcome != OutcomeDone {
+		text, _ := f.said()
+		t.Fatalf("outcome %v (%q)", res.Outcome, text)
+	}
+	if got := branchOf(r, "far"); got != kept {
+		t.Fatalf("far is on %s, want the selected commit %s", got, kept)
+	}
+	if res.Snapshot.Reread != RereadRefs {
+		t.Errorf("the creation asks to read %b, want the references alone (%b)", res.Snapshot.Reread, RereadRefs)
+	}
+	if got := len(f.m.graph.Items()); got != 60 {
+		t.Errorf("%d commits are left on the Graph level, want the 60 that were loaded", got)
+	}
+	if now := mustSelected(t, f.m); now.Commit.Hash != kept || f.m.graph.Cursor() != cursor {
+		t.Errorf("the cursor is on %s at row %d, was on %s at row %d", now.Commit.Hash, f.m.graph.Cursor(), kept, cursor)
+	}
+	// the check made right before the command reads HEAD and the status once each (recheck.go); the view reads no log
+	// again, and no second HEAD or status
+	if logs.Load() != logsBefore || heads.Load()-headsBefore > 1 || statuses.Load()-statusesBefore > 1 {
+		t.Errorf("the creation read again: %d log, %d HEAD, %d status (it must read the references alone)",
+			logs.Load()-logsBefore, heads.Load()-headsBefore, statuses.Load()-statusesBefore)
+	}
+	if row := mustSelected(t, f.m); !strings.Contains(row.refNames, "far") {
+		t.Errorf("the row of the commit does not show the new branch: %q", row.refNames)
+	}
+	if _, ok := f.m.localBranch("far"); !ok {
+		t.Error("the Branches level does not list the new branch")
 	}
 }
