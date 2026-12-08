@@ -1,0 +1,493 @@
+package gitexec
+
+import (
+	"errors"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
+	"github.com/anthnel/devdesk/internal/testutil/skip"
+)
+
+// The executor's half of the creation of a branch in the git view (GG-28, DEVDESK-930). The contract the tests hold,
+// for the code to be written against:
+//
+//	rules[Read]["check-ref-format"] = rule(o("--branch")).revs(1, 1).need("--branch")   // and in noFilterForms
+//	var bareRevs = set("check-ref-format")                    // argv.go: no --end-of-options, no `--` for these
+//	func CreatableBranch(name string) bool                    // branch.go
+//	func checkBranch(s Spec) error                            // branch.go, called by validate for WriteLocal "branch"
+//
+// A check-ref-format Spec with a Path is refused (the argv has no place for one).
+//
+// `git check-ref-format --branch <name>` is the one form that reads a name literally: git takes it only with EXACTLY three
+// words (`check-ref-format --branch --end-of-options x` ends 129), so the executor adds neither `--end-of-options` nor
+// `--` for it. With three words git does read `-foo` as a name (and refuses it) but EXPANDS `@{-1}` into the name of
+// the previous branch and answers 0: the caller's decision is that the output equals the name.
+//
+// A creation is `branch --no-track --end-of-options <name> <full hash>` and nothing else: the SHORT name (git
+// would create refs/heads/refs/heads/x for `refs/heads/x`), a full hash of 40 or 64 lowercase hex digits, `--no-track`
+// always there and `--track` never. A `branch` Spec with revisions and none of the read or delete forms is a creation.
+
+const (
+	fullHash40 = "0123456789abcdef0123456789abcdef01234567"
+	fullHash64 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+)
+
+func refFormatSpec(root, name string, opts ...string) Spec {
+	if opts == nil {
+		opts = []string{"--branch"}
+	}
+	return Spec{Repo: root, Profile: Read, Sub: "check-ref-format", Opts: opts, Revs: []string{name}}
+}
+
+func createSpec(root, name, start string, opts ...string) Spec {
+	if opts == nil {
+		opts = []string{"--no-track"}
+	}
+	return Spec{Repo: root, Profile: WriteLocal, Sub: "branch", Opts: opts, Revs: []string{name, start}}
+}
+
+func TestCheckRefFormatIsThreeWords(t *testing.T) {
+	s := refFormatSpec(absentRepo, "feature/x")
+	if err := s.validate(); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"check-ref-format", "--branch", "feature/x"}
+	if got := buildArgv(s); !slices.Equal(got, want) {
+		t.Errorf("argv = %q, want %q", got, want)
+	}
+	// no delimiter at all: git refuses the form once it has a fourth word
+	for _, name := range []string{"main", "-foo", "@{-1}", "a b", "--branch", "feature/x"} {
+		argv := buildArgv(refFormatSpec(absentRepo, name))
+		if len(argv) != 3 || slices.Contains(argv, "--end-of-options") || slices.Contains(argv, "--") {
+			t.Errorf("name %q: argv = %q, want exactly three words", name, argv)
+		}
+		if argv[2] != name {
+			t.Errorf("name %q: the third word is %q", name, argv[2])
+		}
+	}
+	if !Allows(Read, "check-ref-format") {
+		t.Error("the Read profile does not list check-ref-format")
+	}
+	if Allows(WriteLocal, "check-ref-format") || Allows(Network, "check-ref-format") || Allows(Commit, "check-ref-format") {
+		t.Error("only the Read profile lists check-ref-format")
+	}
+	if !noFilterForms["check-ref-format"] {
+		t.Error("check-ref-format reads no file of the work tree: it belongs to noFilterForms")
+	}
+	// the other commands keep their delimiter
+	other := buildArgv(Spec{Repo: absentRepo, Profile: Read, Sub: "rev-parse", Opts: []string{"--verify"}, Revs: []string{"HEAD"}})
+	if !slices.Contains(other, "--end-of-options") {
+		t.Errorf("rev-parse lost its --end-of-options: %q", other)
+	}
+}
+
+// The rule is the one form: --branch, one name. Anything else of check-ref-format (it can normalize, accept a
+// pattern, let a one-level name through) is refused.
+func TestCheckRefFormatTakesTheBranchFormAndOneName(t *testing.T) {
+	bad := map[string]Spec{
+		"no option":         {Repo: absentRepo, Profile: Read, Sub: "check-ref-format", Revs: []string{"main"}},
+		"no name":           {Repo: absentRepo, Profile: Read, Sub: "check-ref-format", Opts: []string{"--branch"}},
+		"two names":         {Repo: absentRepo, Profile: Read, Sub: "check-ref-format", Opts: []string{"--branch"}, Revs: []string{"a", "b"}},
+		"a path":            {Repo: absentRepo, Profile: Read, Sub: "check-ref-format", Opts: []string{"--branch"}, Revs: []string{"a"}, Paths: []string{"x"}},
+		"--normalize":       refFormatSpec(absentRepo, "a", "--branch", "--normalize"),
+		"--allow-onelevel":  refFormatSpec(absentRepo, "a", "--branch", "--allow-onelevel"),
+		"--refspec-pattern": refFormatSpec(absentRepo, "a", "--branch", "--refspec-pattern"),
+		"--branch=x":        refFormatSpec(absentRepo, "a", "--branch=x"),
+		"an abbreviation":   refFormatSpec(absentRepo, "a", "--bran"),
+		"an empty name":     refFormatSpec(absentRepo, ""),
+		"a NUL":             refFormatSpec(absentRepo, "a\x00b"),
+		"the lone --":       refFormatSpec(absentRepo, "--"),
+		"WriteLocal":        {Repo: absentRepo, Profile: WriteLocal, Sub: "check-ref-format", Opts: []string{"--branch"}, Revs: []string{"a"}},
+	}
+	for name, s := range bad {
+		if err := s.validate(); !errors.Is(err, ErrInvalidSpec) {
+			t.Errorf("%s: err = %v, want ErrInvalidSpec", name, err)
+		}
+	}
+}
+
+// Measured on git 2.47.3: with three words git reads `-foo` as the name and refuses it (128), and it
+// EXPANDS `@{-1}` (the previous branch) and answers 0. The raw command is the control: the premise of the
+// decision, "the output must equal the name", is what git does, not what the test assumes.
+func TestCheckRefFormatReadsTheNameLiterally(t *testing.T) {
+	r := gitrepo.New(t)
+	r.Git("branch", "other")
+	r.Git("switch", "-q", "other")
+	r.Git("switch", "-q", "main")
+
+	// the control
+	if raw := r.Try("check-ref-format", "--branch", "@{-1}"); raw.Err != nil || strings.TrimSpace(raw.Stdout) != "other" {
+		t.Fatalf("control: git does not expand @{-1} here (%v, %q), the test proves nothing", raw.Err, raw.Stdout)
+	}
+
+	t.Run("a leading dash is a name, and refused as one", func(t *testing.T) {
+		res, err := Run(t.Context(), refFormatSpec(r.Root, "-foo"))
+		var exit *ExitError
+		if !errors.As(err, &exit) {
+			t.Fatalf("err = %v (stdout %q), want git's refusal as an ExitError", err, res.Stdout)
+		}
+		if exit.Code != 128 {
+			t.Errorf("exit code = %d, want 128 (a name git refuses)", exit.Code)
+		}
+	})
+	t.Run("@{-1} is expanded by git, so the output is not the name", func(t *testing.T) {
+		res, err := Run(t.Context(), refFormatSpec(r.Root, "@{-1}"))
+		if err != nil {
+			t.Fatalf("Run: %v\n%s", err, res.Stderr)
+		}
+		if got := strings.TrimSuffix(res.Stdout, "\n"); got == "@{-1}" || got != "other" {
+			t.Errorf("output = %q: the executor must run git as the plain three-word form, whose answer the caller compares with the name", res.Stdout)
+		}
+	})
+	t.Run("a good name is answered with itself", func(t *testing.T) {
+		for _, name := range []string{"main", "feature/x", "v1.2", "fonctionnalité"} {
+			res, err := Run(t.Context(), refFormatSpec(r.Root, name))
+			if err != nil {
+				t.Fatalf("%q: %v\n%s", name, err, res.Stderr)
+			}
+			if res.Stdout != name+"\n" {
+				t.Errorf("%q: output = %q", name, res.Stdout)
+			}
+			if res.Processes != 2 {
+				t.Errorf("%q: %d processes, want 2: the check of the repository and the command, no listing", name, res.Processes)
+			}
+		}
+	})
+	t.Run("git's refusals", func(t *testing.T) {
+		for _, name := range []string{"a b", "a..b", "a~", "a^", "a:b", "a\\b", "a.lock", "a@{b", "a//b", ".a", "a.", "/a", "a/", "a?b", "a*b", "a[b", "a\x01b", "HEAD", "--branch"} {
+			res, err := Run(t.Context(), refFormatSpec(r.Root, name))
+			var exit *ExitError
+			if !errors.As(err, &exit) || (exit.Code != 128 && exit.Code != 129) {
+				t.Errorf("%q: err = %v, stdout %q, want a refusal", name, err, res.Stdout)
+			}
+		}
+	})
+}
+
+// The same on a repository that is not one: the check of the executor refuses first.
+func TestCheckRefFormatNeedsARepository(t *testing.T) {
+	_, err := Run(t.Context(), refFormatSpec(gitrepo.NotARepository(t), "main"))
+	if err == nil {
+		t.Fatal("check-ref-format ran outside a repository")
+	}
+}
+
+func TestABranchCreationIsTheOneShape(t *testing.T) {
+	good := createSpec(absentRepo, "feature/x", fullHash40)
+	if err := good.validate(); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"branch", "--no-track", "--end-of-options", "feature/x", fullHash40}
+	if got := buildArgv(good); !slices.Equal(got, want) {
+		t.Errorf("argv = %q, want %q", got, want)
+	}
+	if slices.Contains(buildArgv(good), "--no-recurse-submodules") || slices.Contains(buildArgv(good), "--") {
+		t.Errorf("a branch creation carries an option or a delimiter the form does not take: %q", buildArgv(good))
+	}
+	if err := createSpec(absentRepo, "feature/x", fullHash64).validate(); err != nil {
+		t.Errorf("a 64-digit hash (a sha256 repository): %v", err)
+	}
+
+	bad := map[string]Spec{
+		"no --no-track":           createSpec(absentRepo, "x", fullHash40, "--quiet"),
+		"no option at all":        {Repo: absentRepo, Profile: WriteLocal, Sub: "branch", Revs: []string{"x", fullHash40}},
+		"--track":                 createSpec(absentRepo, "x", fullHash40, "--no-track", "--track"),
+		"--track alone":           createSpec(absentRepo, "x", fullHash40, "--track"),
+		"--track=direct":          createSpec(absentRepo, "x", fullHash40, "--track=direct"),
+		"--track=inherit":         createSpec(absentRepo, "x", fullHash40, "--no-track", "--track=inherit"),
+		"-t":                      createSpec(absentRepo, "x", fullHash40, "--no-track", "-t"),
+		"one revision (HEAD)":     {Repo: absentRepo, Profile: WriteLocal, Sub: "branch", Opts: []string{"--no-track"}, Revs: []string{"x"}},
+		"three revisions":         {Repo: absentRepo, Profile: WriteLocal, Sub: "branch", Opts: []string{"--no-track"}, Revs: []string{"x", fullHash40, fullHash40}},
+		"a path":                  {Repo: absentRepo, Profile: WriteLocal, Sub: "branch", Opts: []string{"--no-track"}, Revs: []string{"x", fullHash40}, Paths: []string{"f"}},
+		"a short hash":            createSpec(absentRepo, "x", fullHash40[:7]),
+		"a 39-digit hash":         createSpec(absentRepo, "x", fullHash40[:39]),
+		"a 41-digit hash":         createSpec(absentRepo, "x", fullHash40+"0"),
+		"a 63-digit hash":         createSpec(absentRepo, "x", fullHash64[:63]),
+		"an upper-case hash":      createSpec(absentRepo, "x", strings.ToUpper(fullHash40)),
+		"a hash with a non-digit": createSpec(absentRepo, "x", fullHash40[:39]+"g"),
+		"HEAD as the start":       createSpec(absentRepo, "x", "HEAD"),
+		"a branch as the start":   createSpec(absentRepo, "x", "main"),
+		"a ref as the start":      createSpec(absentRepo, "x", "refs/heads/main"),
+		"a revision expression":   createSpec(absentRepo, "x", "HEAD~1"),
+		"a tracking start point":  createSpec(absentRepo, "x", "origin/main"),
+		"an option as the start":  createSpec(absentRepo, "x", "--force"),
+		"a hash and a suffix":     createSpec(absentRepo, "x", fullHash40+"^{commit}"),
+		"a name with a dash":      createSpec(absentRepo, "-x", fullHash40),
+		"a name that is a --":     createSpec(absentRepo, "--force", fullHash40),
+		"HEAD":                    createSpec(absentRepo, "HEAD", fullHash40),
+		"@":                       createSpec(absentRepo, "@", fullHash40),
+		"FETCH_HEAD":              createSpec(absentRepo, "FETCH_HEAD", fullHash40),
+		"ORIG_HEAD":               createSpec(absentRepo, "ORIG_HEAD", fullHash40),
+		"MERGE_HEAD":              createSpec(absentRepo, "MERGE_HEAD", fullHash40),
+		"refs/heads/x":            createSpec(absentRepo, "refs/heads/x", fullHash40),
+		"refs/tags/x":             createSpec(absentRepo, "refs/tags/x", fullHash40),
+		"an empty name":           createSpec(absentRepo, "", fullHash40),
+		"a name with a space":     createSpec(absentRepo, "a b", fullHash40),
+		"a name with ..":          createSpec(absentRepo, "a..b", fullHash40),
+		"a name with @{":          createSpec(absentRepo, "a@{1}", fullHash40),
+		"a name ending in .lock":  createSpec(absentRepo, "a.lock", fullHash40),
+		"a name with a control":   createSpec(absentRepo, "a\x1bb", fullHash40),
+		"a name with a bidi mark": createSpec(absentRepo, "a‮b", fullHash40),
+		"a name of 300 bytes":     createSpec(absentRepo, strings.Repeat("x", 300), fullHash40),
+		"a name that is not UTF8": createSpec(absentRepo, "a\xffb", fullHash40),
+		"a leading slash":         createSpec(absentRepo, "/x", fullHash40),
+	}
+	for name, s := range bad {
+		if err := s.validate(); !errors.Is(err, ErrInvalidSpec) {
+			t.Errorf("%s: err = %v, want ErrInvalidSpec", name, err)
+		}
+	}
+}
+
+// What is not a creation keeps working: the reads and the deletion the closed list already had. A
+// Spec with revisions and one of these forms is judged as before.
+func TestTheOtherFormsOfBranchAreStillWhatTheyWere(t *testing.T) {
+	for name, s := range map[string]Spec{
+		"list a pattern":  {Repo: absentRepo, Profile: WriteLocal, Sub: "branch", Opts: []string{"--list"}, Revs: []string{"feat*"}},
+		"show current":    {Repo: absentRepo, Profile: WriteLocal, Sub: "branch", Opts: []string{"--show-current"}},
+		"contains":        {Repo: absentRepo, Profile: WriteLocal, Sub: "branch", Opts: []string{"--contains=" + fullHash40}},
+		"merged":          {Repo: absentRepo, Profile: WriteLocal, Sub: "branch", Opts: []string{"--merged=" + fullHash40}},
+		"delete":          {Repo: absentRepo, Profile: WriteLocal, Sub: "branch", Opts: []string{"--delete"}, Revs: []string{"gone"}},
+		"no revision":     {Repo: absentRepo, Profile: WriteLocal, Sub: "branch", Opts: []string{"--list"}},
+		"all":             {Repo: absentRepo, Profile: WriteLocal, Sub: "branch", Opts: []string{"-a"}},
+		"unset upstream":  {Repo: absentRepo, Profile: WriteLocal, Sub: "branch", Opts: []string{"--unset-upstream"}, Revs: []string{"x"}},
+		"set upstream to": {Repo: absentRepo, Profile: WriteLocal, Sub: "branch", Opts: []string{"--set-upstream-to=origin/main"}, Revs: []string{"x"}},
+	} {
+		if err := s.validate(); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// No option that forces, moves, copies, edits or recurses is ever a part of a creation, whatever else the
+// Spec holds, abbreviations and bundles included.
+func TestABranchCreationCannotForceMoveOrCopy(t *testing.T) {
+	for _, opt := range []string{
+		"-f", "--force", "-C", "-D", "-m", "-M", "-c", "--copy", "--move", "--edit-description",
+		"--recurse-submodules", "--recurse-submodules=on-demand", "--no-recurse-submodules",
+		// abbreviations git resolves
+		"--forc", "--for", "--mov", "--mo", "--cop", "--co", "--edit", "--edit-desc", "--recurse", "--recurse-sub",
+		// bundles and glued values
+		"-fq", "-qf", "-fc", "--no-track=x", "--quiet=x",
+		// the other lines of git's usage that make or change a branch
+		"--create-reflog", "--set-upstream", "--set-upstream-to", "--sort", "--column", "--omit-empty", "--ignore-case",
+	} {
+		for _, opts := range [][]string{{"--no-track", opt}, {opt, "--no-track"}} {
+			s := createSpec(absentRepo, "x", fullHash40, opts...)
+			if err := s.validate(); !errors.Is(err, ErrInvalidSpec) {
+				t.Errorf("branch %q: err = %v, want ErrInvalidSpec", opts, err)
+			}
+		}
+	}
+}
+
+// Real git: the branch exists at exactly that hash, HEAD, the index and the work tree did not move, and the
+// command that made it is the one the test asked for.
+func TestABranchCreationMakesThatBranchAtThatCommitAndNothingElse(t *testing.T) {
+	r := gitrepo.New(t)
+	older := r.Head()
+	r.CommitFile("two.txt", "two\n", "two")
+	r.WriteFile("README.md", "edited, not staged\n")
+	r.WriteFile("untracked.txt", "u\n")
+	headBefore, statusBefore := r.Git("symbolic-ref", "HEAD"), r.Git("status", "--porcelain")
+	indexBefore := r.Git("ls-files", "-s")
+
+	for _, name := range []string{"feature/x", "fonctionnalité", "v1.2", "a-b"} {
+		res, err := Run(t.Context(), createSpec(r.Root, name, older))
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", name, err, res.Stderr)
+		}
+		if got := r.Git("rev-parse", "refs/heads/"+name); got != older {
+			t.Errorf("%s: refs/heads/%s = %s, want %s", name, name, got, older)
+		}
+	}
+	if got := r.Git("symbolic-ref", "HEAD"); got != headBefore {
+		t.Errorf("HEAD moved to %s", got)
+	}
+	if got := r.Git("status", "--porcelain"); got != statusBefore {
+		t.Errorf("the status changed:\n%s\nwas\n%s", got, statusBefore)
+	}
+	if got := r.Git("ls-files", "-s"); got != indexBefore {
+		t.Error("the index changed")
+	}
+	if got := readFile(t, r.Path("README.md")); got != "edited, not staged\n" {
+		t.Errorf("the work tree changed: %q", got)
+	}
+}
+
+// A file called like the new branch is not a path to a branch creation: `git branch feat` never reads a pathspec.
+func TestABranchCreationNamedLikeAFileLeavesTheFileAlone(t *testing.T) {
+	r := gitrepo.New(t)
+	r.WriteFile("feat", "a file called like the branch\n")
+	r.WriteFile("README.md", "edited\n")
+	res, err := Run(t.Context(), createSpec(r.Root, "feat", r.Head()))
+	if err != nil {
+		t.Fatalf("%v\n%s", err, res.Stderr)
+	}
+	if got := r.Git("rev-parse", "refs/heads/feat"); got != r.Head() {
+		t.Errorf("feat is at %s", got)
+	}
+	if got := readFile(t, r.Path("feat")); got != "a file called like the branch\n" {
+		t.Errorf("the file changed: %q", got)
+	}
+	if got := readFile(t, r.Path("README.md")); got != "edited\n" {
+		t.Errorf("README.md changed: %q", got)
+	}
+}
+
+// The creation overwrites, moves and replaces nothing: an existing name, and a name that collides with an
+// existing one as a directory or a file of references (`a` and `a/b`), is git's refusal and the repository is as it
+// was. A forced creation (the control) is what would have moved the branch.
+func TestABranchCreationNeverMovesOrReplacesABranch(t *testing.T) {
+	r := gitrepo.New(t)
+	older := r.Head()
+	newer := r.CommitFile("two.txt", "two\n", "two")
+	r.Git("branch", "a", newer)
+	r.Git("branch", "d/e", newer)
+
+	refs := func() string { return r.Git("for-each-ref", "--format=%(refname) %(objectname)") }
+	before := refs()
+	for name, spec := range map[string]Spec{
+		"an existing name":                      createSpec(r.Root, "main", older),
+		"an existing name, not the current one": createSpec(r.Root, "a", older),
+		"a name that is a directory":            createSpec(r.Root, "d", older),
+		"a name under a branch":                 createSpec(r.Root, "a/b", older),
+	} {
+		res, err := Run(t.Context(), spec)
+		var exit *ExitError
+		if !errors.As(err, &exit) {
+			t.Errorf("%s: err = %v, stdout %q, want git's refusal", name, err, res.Stdout)
+		}
+		if got := refs(); got != before {
+			t.Errorf("%s: the references changed:\n%s\nwas\n%s", name, got, before)
+		}
+	}
+	// the control: plain git with -f moves a branch that is not checked out to the older commit
+	if out := r.Try("branch", "-f", "a", older); out.Err != nil {
+		t.Fatalf("control: %v\n%s", out.Err, out.Stderr)
+	}
+	if got := r.Git("rev-parse", "a"); got != older {
+		t.Error("control: -f did not move the branch, so the test proves nothing")
+	}
+}
+
+// --no-track beats branch.autoSetupMerge: a creation sets no upstream. The control creates a branch from a
+// remote-tracking name with the setting `always`, which tracks it.
+func TestABranchCreationSetsNoUpstreamWhateverTheConfigurationSays(t *testing.T) {
+	r := gitrepo.WithRemotes(t)
+	r.SetConfig("branch.autoSetupMerge", "always")
+	r.SetConfig("branch.autoSetupRebase", "always")
+	tip := r.Git("rev-parse", "refs/remotes/origin/main")
+
+	if out := r.Try("branch", "control", "origin/main"); out.Err != nil {
+		t.Fatalf("control: %v\n%s", out.Err, out.Stderr)
+	}
+	if out := r.Try("config", "--get", "branch.control.merge"); out.Err != nil {
+		t.Fatal("control: git did not track the branch it made, so the test proves nothing")
+	}
+
+	res, err := Run(t.Context(), createSpec(r.Root, "made", tip))
+	if err != nil {
+		t.Fatalf("%v\n%s", err, res.Stderr)
+	}
+	for _, key := range []string{"branch.made.merge", "branch.made.remote", "branch.made.rebase"} {
+		if out := r.Try("config", "--get", key); out.Err == nil {
+			t.Errorf("%s is set to %q", key, out.Stdout)
+		}
+	}
+	if got := r.Git("rev-parse", "refs/heads/made"); got != tip {
+		t.Errorf("made is at %s, want %s", got, tip)
+	}
+}
+
+// A sha256 repository has 64-digit hashes: the creation takes them as they are.
+func TestABranchCreationInASHA256Repository(t *testing.T) {
+	skip.OnWindows(t, "a sha256 repository needs the git on PATH to support it, which the Windows job does not prove")
+	r := gitrepo.New(t)
+	hash := r.Head()
+	if len(hash) != 40 {
+		t.Skipf("the harness builds repositories with %d-digit hashes", len(hash))
+	}
+	// the executor judges the shape, not the repository: a 64-digit hash is a valid start point to refuse or give to git
+	if err := createSpec(r.Root, "x", fullHash64).validate(); err != nil {
+		t.Errorf("a 64-digit hash is refused: %v", err)
+	}
+}
+
+func TestCreatableBranch(t *testing.T) {
+	for _, name := range []string{"main", "feature/x", "v1.2", "fonctionnalité", "a-b", "x-", "a/b/c", "feat_HEADER", "Main", "a@b"} {
+		if !CreatableBranch(name) {
+			t.Errorf("%q is not creatable", name)
+		}
+	}
+	for _, name := range []string{
+		"", "-", "-x", "--x", "--force", "HEAD", "@", "FETCH_HEAD", "ORIG_HEAD", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REBASE_HEAD",
+		"REVERT_HEAD", "BISECT_HEAD", "ANY_HEAD", "refs/heads/x", "refs/x", "refs/tags/v1", "refs/",
+		"a b", "a..b", "a~", "a^", "a:b", "a?b", "a*b", "a[b", "a\\b", "a.lock", "a/b.lock", "a@{b", "a//b", ".a", "a/.b", "a.", "/a", "a/",
+		"a\x01b", "a\x1bb", "a‮b", "a​b", "a\xffb", strings.Repeat("x", 256),
+	} {
+		if CreatableBranch(name) {
+			t.Errorf("%q is creatable", name)
+		}
+	}
+	if !CreatableBranch(strings.Repeat("x", 255)) {
+		t.Error("a name of exactly 255 bytes is refused")
+	}
+}
+
+// A creatable name is a switchable one with more: the two rules agree where they overlap, and the name that
+// CreatableBranch accepts is one a creation Spec carries.
+func FuzzCreatableBranch(f *testing.F) {
+	for _, s := range []string{"main", "feature/x", "-x", "HEAD", "@", "FETCH_HEAD", "MERGE_HEAD", "refs/heads/x", "refs/x", "a b", "a..b",
+		"a.lock", "a\x00b", "", "a//b", "‮", "fonctionnalité", "x_HEAD", strings.Repeat("x", 255), strings.Repeat("x", 256)} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, name string) {
+		ok := CreatableBranch(name)
+		if ok != CreatableBranch(name) {
+			t.Fatal("not deterministic")
+		}
+		if !ok {
+			if name != "" && !strings.ContainsRune(name, 0) && name != "--" {
+				// whatever the rule says, a refused name never reaches git through a creation
+				if err := createSpec(absentRepo, name, fullHash40).validate(); err == nil {
+					t.Fatalf("%q is not creatable and a creation Spec with it is accepted", name)
+				}
+			}
+			return
+		}
+		if !SwitchableBranch(name) {
+			t.Fatalf("%q is creatable and not switchable", name)
+		}
+		if strings.HasPrefix(name, "-") || strings.HasPrefix(name, "refs/") || name == "HEAD" || name == "@" || strings.HasSuffix(name, "_HEAD") {
+			t.Fatalf("%q is creatable", name)
+		}
+		if err := createSpec(absentRepo, name, fullHash40).validate(); err != nil {
+			t.Fatalf("%q is creatable and its creation Spec is refused: %v", name, err)
+		}
+		argv := buildArgv(createSpec(absentRepo, name, fullHash40))
+		if argv[len(argv)-2] != name || !slices.Contains(argv, "--end-of-options") {
+			t.Fatalf("the name is not carried after --end-of-options: %q", argv)
+		}
+	})
+}
+
+// The raw control of a name git would expand or reread is not what the executor sends: the name is the
+// literal third word, so a file system entry can't change what it means.
+func TestTheNameOfACheckIsNotReadFromTheWorkTree(t *testing.T) {
+	r := gitrepo.New(t)
+	r.WriteFile("HEAD", "a file called HEAD\n")
+	res, err := Run(t.Context(), refFormatSpec(r.Root, "main"))
+	if err != nil {
+		t.Fatalf("%v\n%s", err, res.Stderr)
+	}
+	if res.Stdout != "main\n" {
+		t.Errorf("output = %q", res.Stdout)
+	}
+	if _, err := os.Stat(r.Path("HEAD")); err != nil {
+		t.Fatal(err)
+	}
+}

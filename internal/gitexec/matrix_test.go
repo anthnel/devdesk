@@ -157,6 +157,13 @@ func rows() []row {
 		}
 	}
 
+	// a branch created at the commit HEAD is on: `branch --no-track --end-of-options trap-new <full hash>`
+	branchNew := func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
+		s := at(r, WriteLocal, "branch", "--no-track")
+		s.Revs = []string{"trap-new", r.Head()}
+		return s
+	}
+
 	stageOne := func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) {
 		r.WriteFile("staged.txt", "staged\n")
 		r.Git("add", "--", "staged.txt")
@@ -248,6 +255,10 @@ func rows() []row {
 			}},
 		{name: "write-local/core.hooksPath/switch", vector: gitrepo.HooksPath, profile: WriteLocal, spec: switchNew(WriteLocal)},
 		{name: "write-local/post-checkout/switch", vector: gitrepo.HookPostCheckout, profile: WriteLocal, spec: switchNew(WriteLocal)},
+		// GG-28: a branch created at a commit (the one shape of checkBranch) writes a reference, which is an event of
+		// the reference-transaction hook, whatever core.hooksPath says
+		{name: "write-local/reference-transaction/branch", vector: gitrepo.HookReferenceTransaction, profile: WriteLocal, spec: branchNew},
+		{name: "write-local/hook.<name>.command/branch", vector: gitrepo.HookConfig, profile: WriteLocal, spec: branchNew},
 		{name: "write-local/post-merge/merge", vector: gitrepo.HookPostMerge, profile: WriteLocal, spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
 			s := at(r, WriteLocal, "merge", "--ff-only")
 			s.Revs = []string{"trap-ahead"}

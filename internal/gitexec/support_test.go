@@ -51,6 +51,10 @@ func unauthorizedServer(t *testing.T) string {
 func callerArgs(s Spec) []string {
 	args := strings.Fields(s.Sub)
 	args = append(args, s.Opts...)
+	if s.Sub == "check-ref-format" {
+		// git takes the form of a branch name only as exactly three words: no delimiter (GG-28)
+		return append(args, s.Revs...)
+	}
 	if len(s.Revs) > 0 {
 		args = append(args, "--end-of-options")
 		args = append(args, s.Revs...)
