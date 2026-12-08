@@ -204,9 +204,27 @@ func (WriteBusyMsg) gitviewAnswer() {}
 func (m GitOpResultMsg) LogText() string {
 	text := string(m.Op) + " " + m.Outcome.String()
 	if m.cause != nil {
-		text += ": " + gitgraph.Drawable(logText(m.cause))
+		text += ": " + logBody(logText(m.cause))
 	}
 	return text
+}
+
+// The log of a result is the one place git's words are kept, and the reason it gave comes at the end of a line that
+// can name a path of hundreds of characters, so a bound that keeps the start and drops the end (the 200 bytes of
+// gitgraph.Drawable) loses exactly the part that matters. logBody is that treatment for a whole result: drawable,
+// the credentials of a URL masked (before the cut, so that a cut never leaves half a secret), and, past
+// maxLogBodyRunes, cut in the middle: the start says what was done, the end says why it failed.
+const (
+	maxLogBodyRunes = 800
+	logBodyHead     = 300
+)
+
+func logBody(text string) string {
+	r := []rune(logredact.URLs(components.Printable(text)))
+	if len(r) > maxLogBodyRunes {
+		r = append(append(r[:logBodyHead:logBodyHead], '…'), r[len(r)-(maxLogBodyRunes-logBodyHead):]...)
+	}
+	return strings.TrimSpace(string(r))
 }
 
 // outputCutMarker is the line that stands for what CapOutput left out.
