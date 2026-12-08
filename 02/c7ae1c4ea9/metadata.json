@@ -1,0 +1,52 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "02c7ae1c4ea9",
+  "strategy": "manual-commit",
+  "branch": "feat/gg-26c-switch-windows",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "docs/measurements/2026-12-08-switch-cut-short.md",
+    "internal/ui/gitgraph/gitview/measured_switch_linux_test.go",
+    "internal/ui/gitgraph/gitview/measured_switch_test.go",
+    "internal/ui/gitgraph/gitview/switch_measure_test.go",
+    "internal/ui/gitgraph/gitview/switch_probe_windows_test.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/02/c7ae1c4ea9/0/metadata.json",
+      "transcript": "/02/c7ae1c4ea9/0/full.jsonl",
+      "compact_transcript": "/02/c7ae1c4ea9/0/transcript.jsonl",
+      "content_hash": "/02/c7ae1c4ea9/0/content_hash.txt",
+      "prompt": "/02/c7ae1c4ea9/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 22,
+    "cache_creation_tokens": 198856,
+    "cache_read_tokens": 1404794,
+    "output_tokens": 11500,
+    "api_call_count": 9,
+    "subagent_tokens": {
+      "input_tokens": 40,
+      "cache_creation_tokens": 412414,
+      "cache_read_tokens": 3819004,
+      "output_tokens": 31971,
+      "api_call_count": 19
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 1,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 0,
+      "key_context": 1,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
