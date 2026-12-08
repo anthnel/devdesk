@@ -207,8 +207,25 @@ func commandFailure(ctx context.Context, repo, name string, res gitexec.Result, 
 	if errors.As(err, &exit) {
 		text += "\n" + exit.Detail
 	}
+	if branchAlreadyExists(boundedText(text), name) {
+		// another terminal made it after the Run's own read: nothing was moved or replaced
+		return &refusalError{refusal: gitgraph.BranchExists(name), reread: RereadRefs, cause: err}
+	}
 	if _, held := gitlock.InText(ctx, repo, strings.TrimSpace(boundedText(text))); held {
 		return err
 	}
 	return &refusalError{refusal: gitgraph.BranchNotCreated(name), reread: RereadRefs, failed: true, cause: err}
+}
+
+// branchAlreadyExists reads the one line git says when the name is taken, whole and from its start (the executor runs
+// git with LC_ALL=C, measured on git 2.47.3), and only for the name that was asked: `fatal: a branch named '<name>'
+// already exists`. Any other text, a line a hook printed, another name or an extra word is not it.
+func branchAlreadyExists(text, name string) bool {
+	want := "fatal: a branch named '" + name + "' already exists"
+	for _, line := range textLines(text) {
+		if line == want {
+			return true
+		}
+	}
+	return false
 }

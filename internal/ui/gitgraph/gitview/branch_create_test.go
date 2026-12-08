@@ -681,3 +681,63 @@ func TestEscAfterACreationStartedSaysWhatCannotBeInterrupted(t *testing.T) {
 		})
 	}
 }
+
+// The name taken between the read of the Run (branchTip) and the command: git refuses with the whole line
+// `fatal: a branch named '<name>' already exists` (measured on git 2.47.3, LC_ALL=C: the executor sets it), which is
+// read as the registry's sentence, not `Branch <name> was not created — check logs`. The line is recognized whole,
+// anchored, and only for the name that was asked: another name, an extra word or a line of a hook is not it.
+func TestABranchTakenBetweenTheCheckAndTheCommandIsSaidAsTaken(t *testing.T) {
+	for _, name := range []string{"late", "é'x", "feature/x"} {
+		t.Run(name, func(t *testing.T) {
+			r := twoCommits(t)
+			m := branchesAt(t, openedWritable(t, r.Root))
+			// the Run's own read is made to miss the branch another terminal made: the window the command closes
+			m.reads.branchTip = func(context.Context, string, string) (string, bool, error) { return "", false, nil }
+			f := opensTheForm(t, m)
+			f.typ(name)
+			r.Git("branch", name, "HEAD~2")
+			tip := branchOf(r, name)
+			f.pickCreate()
+			res := f.result()
+
+			want := gitgraph.BranchExists(name)
+			if res.Outcome != OutcomeRefused || f.g.footer != want.Text || f.g.level != components.LevelWarning {
+				t.Fatalf("outcome %v, footer %q at %v, want a refusal saying %q (%s)", res.Outcome, f.g.footer, f.g.level, want.Text, res.LogText())
+			}
+			if branchOf(r, name) != tip {
+				t.Error("the branch that appeared was moved")
+			}
+			if _, ok := f.m.localBranch(name); !ok {
+				t.Error("the references were not read again: the branch that appeared is not listed")
+			}
+		})
+	}
+}
+
+func TestTheLineOfABranchThatExistsIsReadWholeAndForTheNameAsked(t *testing.T) {
+	const line = "fatal: a branch named 'feat' already exists"
+	for name, tc := range map[string]struct {
+		text, asked string
+		want        bool
+	}{
+		"the line":                     {line, "feat", true},
+		"with a trailing newline":      {line + "\n", "feat", true},
+		"with a carriage return":       {line + "\r\n", "feat", true},
+		"among other lines":            {"warning: x\n" + line + "\nhint: y", "feat", true},
+		"another name":                 {line, "other", false},
+		"a prefix of the name":         {line, "fea", false},
+		"the name with a suffix":       {"fatal: a branch named 'feat' already exists, really", "feat", false},
+		"not anchored at the start":    {"x " + line, "feat", false},
+		"a hook's line saying it":      {"remote: " + line, "feat", false},
+		"another fatal":                {"fatal: cannot lock ref 'refs/heads/feat': 'refs/heads/feat/x' exists", "feat", false},
+		"an empty text":                {"", "feat", false},
+		"the name with a quote in it":  {"fatal: a branch named 'a'b' already exists", "a'b", true},
+		"the quote moved":              {"fatal: a branch named 'a'b' already exists", "a", false},
+		"the line cut after the start": {"fatal: a branch named 'feat' already", "feat", false},
+		"a name made of the line":      {"fatal: a branch named 'x' already exists' already exists", "x' already exists", true},
+	} {
+		if got := branchAlreadyExists(tc.text, tc.asked); got != tc.want {
+			t.Errorf("%s: %v, want %v", name, got, tc.want)
+		}
+	}
+}
