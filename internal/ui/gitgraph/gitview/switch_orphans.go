@@ -2,6 +2,8 @@ package gitview
 
 import (
 	"context"
+	"errors"
+	"log"
 
 	"github.com/anthnel/devdesk/internal/ui/gitgraph"
 )
@@ -34,20 +36,35 @@ type leftBehind struct {
 // asks says the confirmation must be opened for the commits, whatever the work tree holds.
 func (l leftBehind) asks() bool { return l.state != behindNone }
 
+// errNoUnreachableRead is what a reader with no read of the commits left behind says: a test's reader, never the
+// product's (TestTheProductionReaderHoldsTheUnreachableRead).
+var errNoUnreachableRead = errors.New("no read of the commits left on no branch")
+
 // readLeftBehind reads the commits of commit that no reference carries. A read that fails (or has no reader)
-// is behindUnknown: the question is then the generic one, never a guessed zero.
-func readLeftBehind(ctx context.Context, reads reader, repo, commit string) leftBehind {
+// is behindUnknown, with the error that says why: the question is then the generic one, never a guessed zero, and
+// the caller decides what to do with the cause.
+func readLeftBehind(ctx context.Context, reads reader, repo, commit string) (leftBehind, error) {
 	if reads.unreachable == nil {
-		return leftBehind{state: behindUnknown}
+		return leftBehind{state: behindUnknown}, errNoUnreachableRead
 	}
 	u, err := reads.unreachable(ctx, repo, commit)
 	switch {
 	case err != nil:
-		return leftBehind{state: behindUnknown}
+		return leftBehind{state: behindUnknown}, err
 	case u.Count == 0:
-		return leftBehind{}
+		return leftBehind{}, nil
 	}
-	return leftBehind{state: behindSome, count: u.Count, capped: u.Capped, subject: u.Subject}
+	return leftBehind{state: behindSome, count: u.Count, capped: u.Capped, subject: u.Subject}, nil
+}
+
+// logLeftBehindFailure leaves the line of a read that failed in the journal (a cancellation is no failure). It is
+// called from the Cmd that made the read, never from Update, and names no path or name of the repository: git's
+// own words are made drawable first.
+func logLeftBehindFailure(ctx context.Context, err error) {
+	if err == nil || ctx.Err() != nil {
+		return
+	}
+	log.Printf("ERROR [ui/gitgraph] read commits left on no branch: %s", gitgraph.Drawable(logText(err)))
 }
 
 // stillTrue says what the Run reads now does not contradict what the user was told: nothing left behind is

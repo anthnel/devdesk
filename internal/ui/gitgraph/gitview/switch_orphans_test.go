@@ -1,8 +1,11 @@
 package gitview
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -359,6 +362,75 @@ func TestASymbolicReferenceToHeadMakesTheQuestionGenericNeverNone(t *testing.T) 
 				t.Errorf("the question claims a count it could not read:\n%s", text)
 			}
 		})
+	}
+}
+
+// The Run reads the commits again and cannot: the user was told commits are left behind, the repository did not
+// necessarily change, so the sentence is the check's (`check-failed`, Error, the cause in the log) and not
+// `Repository changed since it was displayed`. Nothing starts.
+func TestARereadThatFailsInTheRunIsACheckThatFailedNotAChangedRepository(t *testing.T) {
+	r := orphanRepo(t, 2)
+	runs := countSwitches(t)
+	var calls atomic.Int32
+	flaky := func(rd *reader) {
+		rd.unreachable = func(context.Context, string, string) (gitread.Unreachable, error) {
+			if calls.Add(1) == 1 {
+				return gitread.Unreachable{Count: 2, Subject: "orphan 2"}, nil
+			}
+			return gitread.Unreachable{}, errors.New("a broken reference: token-in-the-cause")
+		}
+	}
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(io.Discard) })
+	s := pressEnterOn(t, openedTweaked(t, r.Root, flaky), "main")
+	if s.m.switchConfirm == nil {
+		t.Fatalf("no question (footer %q)", s.after)
+	}
+	s = s.confirm(t)
+	if s.f == nil {
+		t.Fatalf("the switch did not start (footer %q)", s.after)
+	}
+	_, res := s.finish(t)
+	if res.Outcome != OutcomeRefused {
+		t.Fatalf("outcome %v (%q), want a refusal", res.Outcome, res.LogText())
+	}
+	if !strings.HasPrefix(s.g.footer, gitgraph.ReasonCheckFailed.Text) || strings.HasPrefix(s.g.footer, gitgraph.ReasonRepositoryChanged.Text) {
+		t.Errorf("footer = %q, want %q", s.g.footer, gitgraph.ReasonCheckFailed.Text)
+	}
+	if runs.Load() != 0 || !isDetached(r) {
+		t.Errorf("git started or HEAD moved (%d switches)", runs.Load())
+	}
+	if out := buf.String(); !strings.Contains(out, "ERROR [ui/gitgraph]") || !strings.Contains(out, "token-in-the-cause") {
+		t.Errorf("the cause is not in the log: %q", out)
+	}
+}
+
+// A read of the question that fails leaves a line in the log, as every failed read does, and the question stays
+// the generic one.
+func TestAReadOfTheQuestionThatFailsIsInTheLog(t *testing.T) {
+	r := gitrepo.Detached(t)
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(io.Discard) })
+	failing := func(rd *reader) {
+		rd.unreachable = func(context.Context, string, string) (gitread.Unreachable, error) {
+			return gitread.Unreachable{}, errors.New("the stash list was cut \x1b[31m")
+		}
+	}
+	s := pressEnterOn(t, openedTweaked(t, r.Root, failing), "main")
+	if s.m.switchConfirm == nil {
+		t.Fatalf("no question (footer %q)", s.after)
+	}
+	out := buf.String()
+	if !strings.Contains(out, "ERROR [ui/gitgraph]") || !strings.Contains(out, "the stash list was cut") {
+		t.Errorf("the failure is not in the log: %q", out)
+	}
+	if strings.Contains(out, "\x1b") {
+		t.Errorf("an escape sequence reached the log: %q", out)
+	}
+	if !strings.Contains(modalText(s.modal), gitgraph.LeftBehindUnknown(shortOf(r))) {
+		t.Errorf("the question is not the generic one")
 	}
 }
 
