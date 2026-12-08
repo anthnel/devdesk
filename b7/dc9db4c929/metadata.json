@@ -1,0 +1,33 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "b7dc9db4c929",
+  "strategy": "manual-commit",
+  "branch": "feat/gg-27-detached-orphans",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "docs/architecture/git-graph.md"
+  ],
+  "sessions": [
+    {
+      "metadata": "/b7/dc9db4c929/0/metadata.json",
+      "transcript": "/b7/dc9db4c929/0/full.jsonl",
+      "compact_transcript": "/b7/dc9db4c929/0/transcript.jsonl",
+      "content_hash": "/b7/dc9db4c929/0/content_hash.txt",
+      "prompt": "/b7/dc9db4c929/0/prompt.txt"
+    }
+  ],
+  "redaction": {
+    "replacements": 52,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 3,
+      "entropy": 46,
+      "key_context": 3,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
