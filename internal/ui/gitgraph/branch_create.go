@@ -86,6 +86,8 @@ func firstProblem(name string) string {
 		return "Use the short name of the branch, without refs/"
 	case name == "HEAD" || strings.HasSuffix(name, "_HEAD"):
 		return "HEAD is a name git keeps for itself"
+	case gitexec.WholeHashName(name):
+		return "A branch name cannot be a full commit hash: git would read it as the commit"
 	}
 	return ""
 }

@@ -520,11 +520,70 @@ func TestCreatableBranch(t *testing.T) {
 	}
 }
 
+// A name that is a whole object name is masked by the object: `git rev-parse <40 hex>` answers the OBJECT, whatever
+// branch has that name (measured on git 2.47.3, with a warning that the refname is ambiguous), and so does a 64-digit
+// name in a sha256 repository and a name in capital letters. So a branch made like that is read as the commit by every
+// tool, and the rule refuses the name: 40 or 64 hexadecimal digits, in any case, whatever the repository. What git does
+// not mask is accepted: a part of a path (`a/<40 hex>`), 39 or 41 digits, a hexadecimal word that is not a whole hash.
+func TestAFullHashNameIsMaskedByTheObjectAndRefused(t *testing.T) {
+	r := gitrepo.New(t)
+	object := r.Head()
+	tip := r.CommitFile("two.txt", "two\n", "two")
+	resolved := func(name string) string {
+		out := r.Try("rev-parse", "--verify", "--quiet", name)
+		return strings.TrimSpace(out.Stdout)
+	}
+	upper := strings.ToUpper(object)
+	mixed := object[:20] + strings.ToUpper(object[20:])
+	for _, name := range []string{object, upper, mixed} {
+		// the control: git makes the branch, and the name reads as the object
+		if out := r.Try("branch", name, tip); out.Err != nil {
+			t.Fatalf("control: git does not make a branch called %s: %v", name, out.Err)
+		}
+		if got := resolved(name); got != object {
+			t.Errorf("control: %s resolves to %s, want the object %s: the masking this rule is for is not what git does", name, got, object)
+		}
+		if CreatableBranch(name) {
+			t.Errorf("%s is creatable", name)
+		}
+		if err := createSpec(r.Root, name, tip).validate(); !errors.Is(err, ErrInvalidSpec) {
+			t.Errorf("%s: a creation Spec is accepted (%v)", name, err)
+		}
+	}
+	for name, why := range map[string]string{
+		"a/" + object:     "a part of a path is not a whole name",
+		"x" + object:      "41 digits",
+		object[:39]:       "39 digits",
+		object[:7]:        "an abbreviation",
+		"g" + object[1:]:  "not hexadecimal",
+		object + "/b":     "a folder",
+		"v" + object[:20]: "a word",
+		"refs-" + object:  "a prefix",
+	} {
+		if !CreatableBranch(name) {
+			t.Errorf("%s (%s) is refused: git does not mask it", name, why)
+			continue
+		}
+		if out := r.Try("branch", name, tip); out.Err != nil {
+			continue // a folder of an existing name, say: not this test's question
+		}
+		if got := resolved(name); got != tip && why != "an abbreviation" && why != "39 digits" {
+			t.Errorf("%s (%s) resolves to %s, want its own tip %s", name, why, got, tip)
+		}
+	}
+	// 64 digits: masked in a sha256 repository, not in this one; the rule cannot ask the repository and refuses both
+	hash64 := strings.Repeat("ab", 32)
+	if CreatableBranch(hash64) || CreatableBranch(strings.ToUpper(hash64)) {
+		t.Error("a 64-digit name is creatable")
+	}
+}
+
 // A creatable name is a switchable one with more: the two rules agree where they overlap, and the name that
 // CreatableBranch accepts is one a creation Spec carries.
 func FuzzCreatableBranch(f *testing.F) {
 	for _, s := range []string{"main", "feature/x", "-x", "HEAD", "@", "FETCH_HEAD", "MERGE_HEAD", "refs/heads/x", "refs/x", "a b", "a..b",
-		"a.lock", "a\x00b", "", "a//b", "\u202e", "fonctionnalité", "x_HEAD", strings.Repeat("x", 255), strings.Repeat("x", 256)} {
+		"a.lock", "a\x00b", "", "a//b", "\u202e", "fonctionnalité", "x_HEAD", strings.Repeat("x", 255), strings.Repeat("x", 256),
+		fullHash40, strings.ToUpper(fullHash64), "a/" + fullHash40, fullHash40[:39]} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, name string) {

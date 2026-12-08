@@ -513,7 +513,7 @@ no commit selected and where writes are not available.
   A second `esc` leaves the view as before.
 - **The name** is judged as you type, and the field is underlined with the sentence in the footer: `Enter a branch name` (after a `Create` that was refused for it),
   `Branch names cannot start with -` (a name is never given to git as an option), `Branch feat already exists`, `Branch a/b cannot be created: branch a is in the way`
-  (git stores a branch as a file, so `a/b` and `a` cannot both exist, nor two names that differ by case alone), and the other rules of a reference name, each with its own sentence.
+  (git stores a branch as a file, so `a/b` and `a` cannot both exist, nor two names that differ by case alone), and the other rules of a reference name, each with its own sentence (a name that is a whole 40 or 64 digit commit hash is refused too: git would read it as the commit).
   What the view lets through is then asked of git itself, one question at a time for the last value typed: `Checking the name...` until it answers, and `Git does not accept this name` when it refuses.
   `Create` waits for the answer about the text in the field; if the check cannot be made nothing is created.
 - **Create** runs one command, `git branch --no-track` with the full hash the form froze, never forced and with no upstream whatever the configuration says. The branch is made and nothing else moves:

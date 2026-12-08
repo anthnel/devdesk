@@ -26,14 +26,25 @@ import (
 // CreatableBranch reports whether name may be the name of a branch the view creates: a name a switch may be given
 // (SwitchableBranch) that is also not a name git or a reader would take for something else: no leading dash, no
 // `refs/` prefix (a short name only), and no name of the `*_HEAD` family git keeps for itself (`FETCH_HEAD`,
-// `ORIG_HEAD`, `MERGE_HEAD`...). It is the rule of the view's BranchNameProblem, or stricter, and never looser than
+// `ORIG_HEAD`, `MERGE_HEAD`...), and no name that is a whole object name (WholeHashName). It is the rule of the view's BranchNameProblem, or stricter, and never looser than
 // `git check-ref-format --branch` (TestTheLocalRuleNeverAcceptsWhatGitRefuses).
 func CreatableBranch(name string) bool {
 	return SwitchableBranch(name) &&
 		!strings.HasPrefix(name, "-") &&
 		!strings.HasPrefix(name, "refs/") &&
-		!strings.HasSuffix(name, "_HEAD")
+		!strings.HasSuffix(name, "_HEAD") &&
+		!WholeHashName(name)
 }
+
+// wholeHash is 40 or 64 hexadecimal digits in either case, which git reads as an object name before it reads a branch.
+var wholeHash = regexp.MustCompile(`^([0-9a-fA-F]{40}|[0-9a-fA-F]{64})$`)
+
+// WholeHashName reports whether name is exactly an object name's worth of hexadecimal digits: `git rev-parse` answers
+// the object and not the branch of that name, and warns that the refname is ambiguous (measured on git 2.47.3, with
+// capital letters too, and 64 digits in a sha256 repository: in a sha1 repository a 64-digit name is not masked, and
+// is refused all the same since the rule does not know the repository). A path (`a/<40 hex>`), 39 or 41 digits and an
+// abbreviation are not masked and are accepted.
+func WholeHashName(name string) bool { return wholeHash.MatchString(name) }
 
 // branchForms are the options of the `branch` rule with which git lists, deletes or shows and never creates a
 // branch, even when it is given names: each one was run against git 2.47.3 with a name and a start point, with

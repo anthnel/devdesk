@@ -38,6 +38,12 @@ import (
 // the FIRST such branch of the list, in the order given. Case is folded for the equality and for the directory test.
 // An identical name is BranchExists's, not a conflict (unspecified here: the view asks for the exact name first).
 
+const (
+	hash40       = "0123456789abcdef0123456789abcdef01234567"
+	hash64       = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	hashSentence = "A branch name cannot be a full commit hash: git would read it as the commit"
+)
+
 func fits(s string, cells int) bool { return ansi.StringWidth(s) <= cells }
 
 func TestBranchNameProblemSaysOneFixedSentencePerClass(t *testing.T) {
@@ -75,6 +81,10 @@ func TestBranchNameProblemSaysOneFixedSentencePerClass(t *testing.T) {
 		"FETCH_HEAD":             "HEAD is a name git keeps for itself",
 		"ORIG_HEAD":              "HEAD is a name git keeps for itself",
 		"CHERRY_PICK_HEAD":       "HEAD is a name git keeps for itself",
+		hash40:                   hashSentence, // git reads a whole hash as the commit, not as the branch
+		strings.ToUpper(hash40):  hashSentence,
+		hash64:                   hashSentence,
+		strings.ToUpper(hash64):  hashSentence,
 		strings.Repeat("x", 256): "Branch names are at most 255 bytes",
 		strings.Repeat("é", 128): "Branch names are at most 255 bytes", // 256 bytes, 128 characters
 	} {
@@ -88,7 +98,9 @@ func TestBranchNameProblemSaysOneFixedSentencePerClass(t *testing.T) {
 // What the rule accepts: the names of the repositories people have, in any script.
 func TestBranchNameProblemAcceptsGoodNames(t *testing.T) {
 	for _, name := range []string{"main", "feature/x", "feat/GG-28", "v1.2", "release-1.0.x", "fonctionnalité", "日本語", "a@b", "a-b", "x-", "Main",
-		"user/name/topic", "a_b", "a+b", "a=b", "a,b", "a#b", "a%b", "a!b", "a(b)", strings.Repeat("x", 255), strings.Repeat("é", 127)} {
+		"user/name/topic", "a_b", "a+b", "a=b", "a,b", "a#b", "a%b", "a!b", "a(b)", strings.Repeat("x", 255), strings.Repeat("é", 127),
+		// what git does not mask: a part of a path, 39 or 41 digits, a word that is not a whole hash
+		"a/" + hash40, hash40 + "/b", hash40[:39], hash40 + "0", "g" + hash40[1:], hash64[:63], hash64 + "0"} {
 		if got, problem := BranchNameProblem(name); problem || got != "" {
 			t.Errorf("%q: (%q, %v), want it accepted", name, got, problem)
 		}
@@ -167,7 +179,7 @@ func TestBranchNameProblemReadsTheClassesInOrder(t *testing.T) {
 func FuzzBranchNameProblemAgreesWithTheExecutor(f *testing.F) {
 	for _, s := range []string{"main", "feature/x", "-x", "HEAD", "@", "FETCH_HEAD", "MERGE_HEAD", "refs/heads/x", "refs/x", "a b", "a..b",
 		"a.lock", "a\x00b", "", "a//b", "\u202e", "fonctionnalité", "x_HEAD", "a@{b", "a/.b", "/a", "a/", ".a", "a.", "a~", "a^", "a:b", "a?b", "a*b", "a[b",
-		"a\\b", "a\xffb", "a\u00a0b", strings.Repeat("x", 255), strings.Repeat("x", 256)} {
+		"a\\b", "a\xffb", "a\u00a0b", strings.Repeat("x", 255), strings.Repeat("x", 256), hash40, strings.ToUpper(hash64), "a/" + hash40} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, name string) {
