@@ -38,6 +38,14 @@ type Unreachable struct {
 // commits it was made on, so the stash list is read here, fresh, and never taken from the list a view shows.
 // A subject is read (`log`) only when something is left behind.
 //
+// Git follows a symbolic reference when it walks a namespace, so a `ref: HEAD` under refs/heads, refs/tags or
+// refs/remotes would make the commits made on the detached HEAD "carried" and the answer a false zero. The
+// symbolic references of the three namespaces are therefore read first (`for-each-ref`, see readSymrefs), and
+// one that leads anywhere but to a reference of those namespaces (HEAD, the HEAD of a work tree, ORIG_HEAD,
+// refs/worktree/..., refs/stash) is an error: the caller asks the generic question. `origin/HEAD ->
+// origin/main`, which a clone makes, leads to a reference of the namespaces and is accepted. Replacement
+// objects and grafts, which change the walk too, are not looked at (a known limit, git-graph.md).
+//
 // Every failure is an error with no number: a count git could not give is never a zero, which would pass
 // for "nothing is left behind". A list of stashes that was cut proves nothing either way, so it is refused.
 func ReadUnreachable(ctx context.Context, repo, commit string) (Unreachable, error) {
@@ -55,6 +63,9 @@ func doUnreachable(ctx context.Context, repo, commit string) (Unreachable, error
 	}
 	if stashes.Truncated {
 		return Unreachable{}, ErrUnexpectedOutput
+	}
+	if err := checkSymrefs(ctx, repo); err != nil {
+		return Unreachable{}, err
 	}
 	revs := []string{commit}
 	for _, e := range stashes.Entries {
@@ -88,6 +99,82 @@ func doUnreachable(ctx context.Context, repo, commit string) (Unreachable, error
 		return Unreachable{}, ErrUnexpectedOutput
 	}
 	return Unreachable{Count: count, Capped: capped, Subject: subject}, nil
+}
+
+// symref is a symbolic reference of the three namespaces and the full name it points to.
+type symref struct{ name, target string }
+
+// symrefNamespaces are the namespaces `--branches`, `--tags` and `--remotes` walk, in the order they are
+// asked for.
+var symrefNamespaces = []string{"refs/heads/", "refs/tags/", "refs/remotes/"}
+
+// symrefFormat prints, for a symbolic reference only, its name and its target, each ended by a NUL; every
+// reference ends its record with a line feed, so a plain one is an empty line.
+const symrefFormat = "--format=%(if)%(symref)%(then)%(refname)%00%(symref)%00%(end)"
+
+// checkSymrefs is an error when a symbolic reference of the three namespaces leads out of them, or when the
+// list cannot be read in full (a cut list proves nothing).
+func checkSymrefs(ctx context.Context, repo string) error {
+	res, err := run(ctx, gitexec.Spec{
+		Repo: repo, Profile: gitexec.Read, Sub: "for-each-ref",
+		Opts: []string{symrefFormat}, Revs: symrefNamespaces, MaxOut: maxRefsCountBytes,
+	})
+	if err != nil {
+		return err
+	}
+	links, err := parseSymrefs(res.Stdout)
+	if err != nil {
+		return err
+	}
+	for _, l := range links {
+		if !symrefTargetIsAllowed(l.target) {
+			return ErrUnexpectedOutput
+		}
+	}
+	return nil
+}
+
+// parseSymrefs reads the output of for-each-ref with symrefFormat: records of a name and a target, each
+// field ended by a NUL, with line feeds between them. A name or a target cannot hold a line feed, so one
+// inside a field, a field left empty, an odd number of fields or text after the last record is
+// ErrUnexpectedOutput with nothing returned.
+func parseSymrefs(out string) ([]symref, error) {
+	tokens := strings.Split(out, "\x00")
+	if strings.Trim(tokens[len(tokens)-1], "\n") != "" {
+		return nil, ErrUnexpectedOutput
+	}
+	tokens = tokens[:len(tokens)-1]
+	if len(tokens)%2 != 0 {
+		return nil, ErrUnexpectedOutput
+	}
+	var links []symref
+	for i := 0; i < len(tokens); i += 2 {
+		name, target := strings.TrimLeft(tokens[i], "\n"), tokens[i+1]
+		if name == "" || target == "" || strings.Contains(name, "\n") || strings.Contains(target, "\n") {
+			return nil, ErrUnexpectedOutput
+		}
+		links = append(links, symref{name: name, target: target})
+	}
+	return links, nil
+}
+
+// symrefTargetIsAllowed says a symbolic reference may be followed by the walk without leaving the
+// namespaces: its target is a full reference name under one of them, with no path component git would
+// resolve outside it.
+func symrefTargetIsAllowed(target string) bool {
+	for _, ns := range symrefNamespaces {
+		rest, ok := strings.CutPrefix(target, ns)
+		if !ok || rest == "" {
+			continue
+		}
+		for _, part := range strings.Split(rest, "/") {
+			if part == "" || part == "." || part == ".." {
+				return false
+			}
+		}
+		return !strings.ContainsAny(target, "\x00\n")
+	}
+	return false
 }
 
 // parseCount reads the output of `rev-list --count`: one decimal number and its line feed, no sign, no leading

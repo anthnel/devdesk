@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -327,6 +328,40 @@ func TestAReadThatFailedAsksTheGenericQuestionAndNeverGuessesZero(t *testing.T) 
 	}
 }
 
+// A symbolic reference under a namespace that leads to HEAD is followed by git when it walks the branches, so it
+// "carries" the commits made on the detached HEAD (a plain rev-list says none is left behind) while only the
+// reflog holds them. The read refuses such a repository, so the question is the generic one and never "no
+// question".
+func TestASymbolicReferenceToHeadMakesTheQuestionGenericNeverNone(t *testing.T) {
+	for _, rel := range []string{"refs/heads/y", "refs/remotes/o/x"} {
+		t.Run(rel, func(t *testing.T) {
+			r := orphanRepo(t, 2)
+			short := shortOf(r)
+			path := r.Path(".git", filepath.FromSlash(rel))
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte("ref: HEAD\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if got := r.Git("rev-list", "--count", "HEAD", "--not", "--branches", "--tags", "--remotes"); strings.TrimSpace(got) != "0" {
+				t.Fatalf("the control is not fooled: %q", got)
+			}
+			s := pressEnterOn(t, openedWritable(t, r.Root), "main")
+			if s.f != nil || s.m.switchConfirm == nil {
+				t.Fatalf("no question although the commits are only in the reflog (footer %q)", s.after)
+			}
+			text := modalText(s.modal)
+			if !strings.Contains(text, gitgraph.LeftBehindUnknown(short)) {
+				t.Errorf("not the generic question:\n%s", text)
+			}
+			if strings.Contains(text, "commits are on no branch") {
+				t.Errorf("the question claims a count it could not read:\n%s", text)
+			}
+		})
+	}
+}
+
 // ---- the cap
 
 func TestAMoreThanTheCapCountSaysMoreThan1000(t *testing.T) {
@@ -498,15 +533,15 @@ func observedBy(t *testing.T, f func()) (subs []string, orphanProcesses int) {
 			continue
 		}
 		subs = append(subs, e.Sub)
-		if slices.Contains([]string{"rev-list", "stash list", "log"}, e.Sub) {
+		if slices.Contains([]string{"rev-list", "stash list", "log", "for-each-ref"}, e.Sub) {
 			orphanProcesses += e.Processes
 		}
 	}
 	return subs, orphanProcesses
 }
 
-// The read is `stash list` and `rev-list` (four processes) and, only when something is left behind, the subject
-// (two more): the whole overhead of a detached HEAD, and nothing for an attached one.
+// The read is `stash list`, the symbolic references (a `for-each-ref`) and `rev-list` (six processes) and, only
+// when something is left behind, the subject (two more): the whole overhead of a detached HEAD, and nothing for an attached one.
 func TestWhatTheReadOfTheCommitsLeftBehindCostsInProcesses(t *testing.T) {
 	count := func(t *testing.T, r *gitrepo.Repo) (subs []string, n int) {
 		t.Helper()
@@ -515,14 +550,14 @@ func TestWhatTheReadOfTheCommitsLeftBehindCostsInProcesses(t *testing.T) {
 	}
 	t.Run("carried", func(t *testing.T) {
 		subs, n := count(t, gitrepo.Detached(t))
-		if n != 4 || slices.Index(subs, "rev-list") < 0 || slices.Index(subs, "stash list") < 0 || slices.Contains(subs, "log") {
-			t.Errorf("commands %q, %d processes, want stash list and rev-list, 4", subs, n)
+		if n != 6 || slices.Index(subs, "rev-list") < 0 || slices.Index(subs, "stash list") < 0 || slices.Index(subs, "for-each-ref") < 0 || slices.Contains(subs, "log") {
+			t.Errorf("commands %q, %d processes, want stash list, for-each-ref and rev-list, 6", subs, n)
 		}
 	})
 	t.Run("left behind", func(t *testing.T) {
 		subs, n := count(t, orphanRepo(t, 2))
-		if n != 6 || !slices.Contains(subs, "log") {
-			t.Errorf("commands %q, %d processes, want stash list, rev-list and log, 6", subs, n)
+		if n != 8 || !slices.Contains(subs, "log") {
+			t.Errorf("commands %q, %d processes, want stash list, for-each-ref, rev-list and log, 8", subs, n)
 		}
 	})
 	t.Run("read once before the question", func(t *testing.T) {

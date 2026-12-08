@@ -3,6 +3,8 @@ package gitread
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -29,8 +31,11 @@ import (
 // It is `stash list` (the stash entries are read FRESH, here, never taken from the list the view
 // shows), then `rev-list --count --max-count=<cap+1> --not --branches --tags --remotes --not
 // --end-of-options <commit> ^<stash commit>... --`, then, only when the count is not zero, a
-// `log --max-count=1 --format=%s -z` of the commit: three commands of the Read profile, six processes
-// (two when `noFilterForms` skips the listing), four when nothing is left behind. `--all` is never
+// `log --max-count=1 --format=%s -z` of the commit: four commands of the Read profile, eight processes
+// (two each, `noFilterForms` skips the listing), six when nothing is left behind. The fourth is a
+// `for-each-ref` over the three namespaces that lists the symbolic references only: git follows one when
+// it walks `--branches`, `--tags` or `--remotes`, so a `ref: HEAD` would carry the commits being asked
+// about. `--all` is never
 // asked for: it names HEAD and the HEAD of every work tree, so nothing would ever be left behind.
 
 // detachedWith is a repository whose HEAD is detached with n commits no reference carries; it returns
@@ -313,9 +318,10 @@ func TestReadUnreachableInALinkedWorkTree(t *testing.T) {
 	}
 }
 
-// The cost, from what the commands report: stash list, rev-list, and a log only when something is left
-// behind. Every one is a form that reads no listing of the configuration (noFilterForms).
-func TestReadUnreachableCostsThreeCommandsAndSixProcessesAtMost(t *testing.T) {
+// The cost, from what the commands report: stash list, the symbolic references, rev-list, and a log only
+// when something is left behind. Every one is a form that reads no listing of the configuration
+// (noFilterForms).
+func TestReadUnreachableCostsFourCommandsAndEightProcessesAtMost(t *testing.T) {
 	run := func(t *testing.T, r *gitrepo.Repo, commit string) (subs []string, processes int) {
 		t.Helper()
 		var events []Event
@@ -335,15 +341,15 @@ func TestReadUnreachableCostsThreeCommandsAndSixProcessesAtMost(t *testing.T) {
 		r := gitrepo.New(t)
 		o := detachedWith(t, r, 2)
 		subs, n := run(t, r, o[1])
-		if want := []string{"log", "rev-list", "stash list"}; !slices.Equal(subs, want) || n != 6 {
-			t.Errorf("commands %q, %d processes, want %q and 6", subs, n, want)
+		if want := []string{"for-each-ref", "log", "rev-list", "stash list"}; !slices.Equal(subs, want) || n != 8 {
+			t.Errorf("commands %q, %d processes, want %q and 8", subs, n, want)
 		}
 	})
 	t.Run("nothing is left behind", func(t *testing.T) {
 		r := gitrepo.New(t)
 		subs, n := run(t, r, r.Head())
-		if want := []string{"rev-list", "stash list"}; !slices.Equal(subs, want) || n != 4 {
-			t.Errorf("commands %q, %d processes, want %q and 4", subs, n, want)
+		if want := []string{"for-each-ref", "rev-list", "stash list"}; !slices.Equal(subs, want) || n != 6 {
+			t.Errorf("commands %q, %d processes, want %q and 6", subs, n, want)
 		}
 	})
 }
@@ -413,4 +419,225 @@ func FuzzParseCount(f *testing.F) {
 			t.Fatalf("accepted %q", out)
 		}
 	})
+}
+
+// writeGitFile writes a file under the git directory, the way a repository that was handed over, or a
+// tool of the machine, can leave a reference (a loose symbolic one is a one-line file).
+func writeGitFile(t *testing.T, r *gitrepo.Repo, rel, content string) {
+	t.Helper()
+	path := filepath.Join(r.Root, ".git", filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// controlCount is what a plain `rev-list --count` of the same namespaces answers, the control of the tests of
+// the symbolic references: git follows the link, and the commits the detached HEAD makes later are "carried".
+func controlCount(t *testing.T, r *gitrepo.Repo, commit string) string {
+	t.Helper()
+	return rawGit(t, r, "rev-list", "--count", commit, "--not", "--branches", "--tags", "--remotes")
+}
+
+// A symbolic reference under refs/heads, refs/tags or refs/remotes that names something other than a
+// reference of those namespaces (HEAD, the HEAD of a work tree, ORIG_HEAD, refs/worktree/...) is followed by
+// git, so the commits made on a detached HEAD are "carried" by it and nothing is said to be left behind
+// while only the reflog holds them. ReadUnreachable never answers for such a repository: it is an error,
+// and the view asks the generic question.
+func TestReadUnreachableNeverAnswersZeroWhenASymbolicReferenceLeadsOutOfTheNamespaces(t *testing.T) {
+	for name, tc := range map[string]struct {
+		setup func(t *testing.T, r *gitrepo.Repo, tip string)
+		// control: a plain rev-list is fooled (answers 0), which is what the case proves
+		control bool
+	}{
+		"HEAD under refs/heads": {control: true, setup: func(t *testing.T, r *gitrepo.Repo, _ string) {
+			writeGitFile(t, r, "refs/heads/y", "ref: HEAD\n")
+		}},
+		"HEAD under refs/remotes": {control: true, setup: func(t *testing.T, r *gitrepo.Repo, _ string) {
+			writeGitFile(t, r, "refs/remotes/o/x", "ref: HEAD\n")
+		}},
+		"HEAD under refs/tags": {control: true, setup: func(t *testing.T, r *gitrepo.Repo, _ string) {
+			writeGitFile(t, r, "refs/tags/t", "ref: HEAD\n")
+		}},
+		"a chain that ends at HEAD": {control: true, setup: func(t *testing.T, r *gitrepo.Repo, _ string) {
+			writeGitFile(t, r, "refs/remotes/o/x", "ref: HEAD\n")
+			writeGitFile(t, r, "refs/heads/y", "ref: refs/remotes/o/x\n")
+		}},
+		"ORIG_HEAD": {control: true, setup: func(t *testing.T, r *gitrepo.Repo, tip string) {
+			setRef(t, r, "ORIG_HEAD", tip)
+			writeGitFile(t, r, "refs/heads/y", "ref: ORIG_HEAD\n")
+		}},
+		"a reference of refs/worktree": {control: true, setup: func(t *testing.T, r *gitrepo.Repo, tip string) {
+			setRef(t, r, "refs/worktree/w", tip)
+			writeGitFile(t, r, "refs/heads/y", "ref: refs/worktree/w\n")
+		}},
+		"refs/stash": {setup: func(t *testing.T, r *gitrepo.Repo, _ string) {
+			r.WriteFile("README.md", "stashed\n")
+			rawGit(t, r, "stash", "push")
+			writeGitFile(t, r, "refs/tags/s", "ref: refs/stash\n")
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := gitrepo.New(t)
+			orphans := detachedWith(t, r, 2)
+			tip := orphans[1]
+			tc.setup(t, r, tip)
+			if tc.control {
+				if got := controlCount(t, r, tip); got != "0" {
+					t.Fatalf("the control is not fooled: git counts %s commits on no reference", got)
+				}
+			}
+			u, err := ReadUnreachable(t.Context(), r.Root, tip)
+			if err == nil || u != (Unreachable{}) {
+				t.Fatalf("answered %+v with no error: a count that git computed through a link out of the namespaces is not an answer", u)
+			}
+			if !errors.Is(err, ErrUnexpectedOutput) {
+				t.Errorf("the error is %v, want ErrUnexpectedOutput", err)
+			}
+		})
+	}
+}
+
+// The same in a linked work tree: the HEAD of another work tree is a reference git can be made to follow.
+func TestReadUnreachableRefusesASymbolicReferenceToTheHeadOfAWorkTree(t *testing.T) {
+	for _, target := range []string{"main-worktree/HEAD", "worktrees/linked/HEAD"} {
+		t.Run(target, func(t *testing.T) {
+			w := gitrepo.Worktree(t)
+			rawGit(t, w, "checkout", "-q", "--detach", "HEAD")
+			tip := w.CommitFile("linked.txt", "x\n", "only in the linked tree")
+			writeGitFile(t, w.Main, "refs/heads/y", "ref: "+target+"\n")
+			u, err := ReadUnreachable(t.Context(), w.Root, tip)
+			if controlCount(t, w, tip) == "0" {
+				// git follows the link: the answer must not be a number
+				if err == nil || u != (Unreachable{}) {
+					t.Errorf("git follows the link, yet answered %+v, %v", u, err)
+				}
+				return
+			}
+			// git does not follow it (a name it cannot resolve from a reference), so nothing is carried and the
+			// commit is counted as the control counts it
+			if err != nil || u.Count != 1 {
+				t.Errorf("git does not follow the link, yet answered %+v, %v", u, err)
+			}
+		})
+	}
+}
+
+// `origin/HEAD -> origin/main` is what a clone makes: normal, and it must not turn the question into the
+// generic one. A link to another branch, a tag or a remote branch of the namespaces is accepted whatever the
+// namespace it sits in.
+func TestReadUnreachableAcceptsASymbolicReferenceToAnotherReference(t *testing.T) {
+	for name, setup := range map[string]func(t *testing.T, r *gitrepo.Repo){
+		"origin/HEAD to origin/main": func(t *testing.T, r *gitrepo.Repo) {
+			rawGit(t, r, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+		},
+		"a local branch to a tag": func(t *testing.T, r *gitrepo.Repo) {
+			writeGitFile(t, r, "refs/heads/alias", "ref: refs/tags/v1\n")
+		},
+		"a tag to a local branch": func(t *testing.T, r *gitrepo.Repo) {
+			writeGitFile(t, r, "refs/tags/alias", "ref: refs/heads/main\n")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := gitrepo.WithRemotes(t)
+			rawGit(t, r, "tag", "v1")
+			orphans := detachedWith(t, r, 2)
+			setup(t, r)
+			u := unreachable(t, r, orphans[1])
+			if u.Count != 2 || u.Subject != "orphan 2" {
+				t.Errorf("%+v", u)
+			}
+		})
+	}
+}
+
+// The symbolic references are asked for by structure: a for-each-ref of the three namespaces, one format
+// that prints the name and the target of a symbolic reference only, never HEAD or --all.
+func TestReadUnreachableReadsTheSymbolicReferencesOfTheThreeNamespaces(t *testing.T) {
+	r := gitrepo.New(t)
+	orphans := detachedWith(t, r, 1)
+	rec := recordSpecs(t)
+	unreachable(t, r, orphans[0])
+	var found *gitexec.Spec
+	for _, s := range rec.all() {
+		if s.Sub == "for-each-ref" {
+			s := s
+			found = &s
+		}
+	}
+	if found == nil {
+		t.Fatalf("no for-each-ref: %+v", rec.all())
+	}
+	if want := []string{"refs/heads/", "refs/tags/", "refs/remotes/"}; !slices.Equal(found.Revs, want) {
+		t.Errorf("Revs = %q, want %q", found.Revs, want)
+	}
+	if !slices.ContainsFunc(found.Opts, func(o string) bool { return strings.HasPrefix(o, "--format=") && strings.Contains(o, "%(symref)") }) {
+		t.Errorf("the format does not read %%(symref): %q", found.Opts)
+	}
+}
+
+func TestParseSymrefs(t *testing.T) {
+	for name, tc := range map[string]struct {
+		out  string
+		want []symref
+		ok   bool
+	}{
+		"nothing":       {"", nil, true},
+		"only newlines": {"\n\n\n", nil, true},
+		"one":           {"refs/remotes/origin/HEAD\x00refs/remotes/origin/main\x00\n", []symref{{"refs/remotes/origin/HEAD", "refs/remotes/origin/main"}}, true},
+		"between plain refs": {"\n\nrefs/heads/y\x00HEAD\x00\n\nrefs/tags/s\x00refs/heads/x\x00\n\n",
+			[]symref{{"refs/heads/y", "HEAD"}, {"refs/tags/s", "refs/heads/x"}}, true},
+		"a name only":        {"refs/heads/y\x00", nil, false},
+		"an empty target":    {"refs/heads/y\x00\x00\n", nil, false},
+		"an empty name":      {"\x00HEAD\x00\n", nil, false},
+		"a line feed inside": {"refs/heads/y\nz\x00HEAD\x00\n", nil, false},
+		"text at the end":    {"refs/heads/y\x00HEAD\x00\nrest", nil, false},
+		"three fields":       {"a\x00b\x00c\x00\n", nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := parseSymrefs(tc.out)
+			if (err == nil) != tc.ok {
+				t.Fatalf("err = %v", err)
+			}
+			if !tc.ok {
+				if !errors.Is(err, ErrUnexpectedOutput) || got != nil {
+					t.Errorf("an error returns nothing: %v %v", got, err)
+				}
+				return
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("got %v want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSymrefTargetIsOnlyAReferenceOfTheThreeNamespaces(t *testing.T) {
+	for target, want := range map[string]bool{
+		"refs/heads/main":           true,
+		"refs/tags/v1":              true,
+		"refs/remotes/origin/main":  true,
+		"HEAD":                      false,
+		"ORIG_HEAD":                 false,
+		"FETCH_HEAD":                false,
+		"refs/stash":                false,
+		"refs/worktree/x":           false,
+		"main-worktree/HEAD":        false,
+		"worktrees/w/HEAD":          false,
+		"refs/heads":                false,
+		"refs/heads/":               false,
+		"refs/heads/../HEAD":        false,
+		"refs/heads/./main":         false,
+		"refs/heads//main":          false,
+		"refs/headsx/main":          false,
+		"refs/remotes/o/../../HEAD": false,
+		"":                          false,
+		"refs/heads/a\x00b":         false,
+	} {
+		if got := symrefTargetIsAllowed(target); got != want {
+			t.Errorf("%q: %v, want %v", target, got, want)
+		}
+	}
 }
