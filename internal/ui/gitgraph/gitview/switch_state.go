@@ -189,9 +189,10 @@ func (m Model) handleSwitchLeftRead(msg SwitchLeftReadMsg) (tea.Model, tea.Cmd) 
 
 // takeSwitchLeft keeps what a result of a switch says about the state it left. A switch that ran and ended without a
 // state of its own (a success, or a failure with no count to say) replaces what an older one left: HEAD moved or the
-// failure says otherwise. A refusal, a cancellation and the results of other actions leave it as it was.
+// failure says otherwise. A refusal, a cancellation, a switch git never got to run (it met a lock before it changed
+// anything) and the results of other actions leave it as it was.
 func (m *Model) takeSwitchLeft(msg GitOpResultMsg) {
-	if msg.Op != keymap.ActSwitchBranch || (msg.Outcome != OutcomeDone && msg.Outcome != OutcomeFailed) {
+	if msg.Op != keymap.ActSwitchBranch || !msg.ran || (msg.Outcome != OutcomeDone && msg.Outcome != OutcomeFailed) {
 		return
 	}
 	m.left = msg.left

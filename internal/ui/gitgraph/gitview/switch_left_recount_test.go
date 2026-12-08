@@ -1,6 +1,7 @@
 package gitview
 
 import (
+	"github.com/anthnel/devdesk/internal/gitexec"
 	"os"
 	"strings"
 	"testing"
@@ -167,5 +168,29 @@ func TestAPathTheViewWillNotLookAtIsUnknownAndNeverMissing(t *testing.T) {
 	read.head = gitread.HeadInfo{Branch: "main"}
 	if _, verdict := left.recount(read); verdict != recountKeep {
 		t.Errorf("verdict %v, want recountKeep", verdict)
+	}
+}
+
+// A later switch that git never got to run (it met a lock before it touched anything) says nothing about the state
+// the earlier one left: the line stays. One that ran and ended replaces it, as it always did.
+func TestASwitchThatNeverRanLeavesThePreviousStateAlone(t *testing.T) {
+	p := cutShort(t, "feat", "d/a.txt")
+	const want = "Switch did not complete: HEAD is on feat, 1 file not updated"
+	m := expired(t, p.after)
+	if got := stateRow(t, m); got != want {
+		t.Fatalf("the control: %q", got)
+	}
+	p.r.Git("branch", "other", "feat") // no file differs from feat: the local change goes along, after a confirmation
+	m = pressed(t, m, keymap.Refresh)
+
+	stubSwitch(t, gitexec.Result{Stderr: "fatal: Unable to create '" + p.r.GitDir + "/index.lock': File exists.\n"}, &gitexec.ExitError{Sub: "switch", Code: 128})
+	s := pressEnterOn(t, m, "other").confirm(t)
+	after, res := s.finish(t)
+	if res.Outcome != OutcomeFailed || !strings.HasPrefix(s.g.footer, "Another git process is running in this repository") {
+		t.Fatalf("the scenario is not a lock met by git: outcome %v, footer %q", res.Outcome, s.g.footer)
+	}
+	after = expired(t, after)
+	if got := stateRow(t, after); got != want {
+		t.Errorf("a switch that never ran replaced the state of the earlier one: %q", got)
 	}
 }

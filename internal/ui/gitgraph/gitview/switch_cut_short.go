@@ -5,6 +5,7 @@ import (
 	"log"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/anthnel/devdesk/internal/fileinuse"
 	"github.com/anthnel/devdesk/internal/gitexec"
@@ -346,10 +347,30 @@ func windowsReads(part string) bool {
 	return windowsDevices[strings.ToUpper(strings.TrimRight(stem, " "))]
 }
 
-// provenInUse asks the probe about the file the sentence names, once, and says whether it proved the file held. The
-// path is the root of the repository joined to the path git named, in the separators of the system.
+// inUseProbeTimeout bounds the probe: it opens a file of the work tree, which may be on a share that does not answer,
+// and the switch has ended and waits only for the sentence. A probe that is not back in time proves nothing (a seam
+// for the tests).
+var inUseProbeTimeout = 2 * time.Second
+
+// provenInUse asks the probe about the file the sentence names, once, and says whether it proved the file held within
+// inUseProbeTimeout. The path is the root of the repository joined to the path git named, in the separators of the
+// system. The probe runs on a goroutine of its own and the answer of one that comes late is dropped.
 func provenInUse(repo, path string) bool {
-	return inWorkTree(path) && fileInUse(filepath.Join(repo, filepath.FromSlash(path)))
+	if !inWorkTree(path) {
+		return false
+	}
+	full := filepath.Join(repo, filepath.FromSlash(path))
+	answer := make(chan bool, 1)
+	go func() { answer <- fileInUse(full) }()
+	timer := time.NewTimer(inUseProbeTimeout)
+	defer timer.Stop()
+	select {
+	case proven := <-answer:
+		return proven
+	case <-timer.C:
+		log.Printf("WARN [ui/gitgraph] switch: the file probe did not answer in %v", inUseProbeTimeout)
+		return false
+	}
 }
 
 // namedFailure is the failure of a switch whose file git named: the sentence of its class and not git's words, and

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/anthnel/devdesk/internal/fileinuse"
 	"github.com/anthnel/devdesk/internal/gitexec"
@@ -253,5 +254,33 @@ func TestTheSentenceOfARealSwitchFollowsTheProbeNotGitsWords(t *testing.T) {
 	}
 	if strings.Contains(s.g.footer, r.Root) {
 		t.Errorf("the absolute path reached the footer: %q", s.g.footer)
+	}
+}
+
+// The probe opens a file of the work tree, which can be on a share that does not answer: the switch does not wait
+// for it. A probe that does not answer within the bound proves nothing, and the sentence is the generic one.
+func TestAProbeThatDoesNotAnswerIsBoundedAndProvesNothing(t *testing.T) {
+	release := make(chan struct{})
+	old, oldBound := fileInUse, inUseProbeTimeout
+	fileInUse = func(string) bool { <-release; return true }
+	inUseProbeTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { close(release); fileInUse, inUseProbeTimeout = old, oldBound })
+
+	r := gitrepo.New(t)
+	set := gitread.ChangedSet{Paths: []string{"m/locked.txt"}}
+	start := time.Now()
+	got := asRefusal(t, classified(t, r, gitReads, set, gitexec.Result{Stderr: measuredLockedStderr}, nil))
+	if got.refusal.Code != gitgraph.CodeSwitchFileFailed {
+		t.Errorf("a probe that never answered said %q", got.refusal.Text)
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("the switch waited %v for the probe", took)
+	}
+}
+
+// The bound is two seconds in production: long enough for a local open, short enough for a footer that waits for it.
+func TestTheProbeIsBoundedByTwoSecondsInProduction(t *testing.T) {
+	if inUseProbeTimeout != 2*time.Second {
+		t.Errorf("the bound is %v", inUseProbeTimeout)
 	}
 }

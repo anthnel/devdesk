@@ -187,12 +187,14 @@ func doWrite(ctx context.Context, gen int, repo string, w Write, basis Basis, r 
 	res, err := w.Run(ctx, repo)
 	if err != nil {
 		if msg, ok := refusedByTheWrite(gen, repo, w, res, err); ok {
+			msg.ran = true
 			return msg
 		}
 		if msg, ok := lockFailure(ctx, gen, repo, w, res, err); ok {
 			return msg
 		}
 		if msg, ok := networkFailure(gen, repo, w, res, err, r); ok {
+			msg.ran = true
 			return msg
 		}
 	}
@@ -201,6 +203,7 @@ func doWrite(ctx context.Context, gen int, repo string, w Write, basis Basis, r 
 		done = w.Say()
 	}
 	msg := ResultOf(gen, repo, w.Op, res, err, done, w.touched())
+	msg.ran = true
 	if msg.Outcome == OutcomeCancelled && w.OnCancel != nil {
 		if note := w.OnCancel(); note != "" {
 			msg.Detail = note

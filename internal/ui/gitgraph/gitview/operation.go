@@ -141,6 +141,11 @@ type GitOpResultMsg struct {
 	// left is the state a switch git cut short left (switch_state.go): the view keeps it and says it on a line of
 	// the footer of its own, recounted by every reading, while it is true.
 	left *switchLeft
+
+	// ran says the command of the write was started and ended on its own: false for a result that comes from the
+	// check before it, and for one where git met a lock before it changed anything (lockFailure), which says nothing
+	// of the state an earlier write left.
+	ran bool
 }
 
 func (GitOpResultMsg) gitviewAnswer() {}
