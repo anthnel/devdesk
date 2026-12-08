@@ -31,6 +31,9 @@ func (m Model) status() components.Status {
 	if m.switchPre != nil {
 		return components.Status{Text: noteCheckingSwitch(m.switchPre.target.branch), Activity: true}
 	}
+	if m.branchForm != nil {
+		return m.branchFormStatus()
+	}
 	if m.levelLoading() {
 		if m.level == keymap.GitChanges && m.statusSlow {
 			return components.Status{Text: noteStatusSlow, Activity: true}

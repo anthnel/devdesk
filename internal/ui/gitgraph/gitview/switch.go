@@ -319,6 +319,9 @@ func (m Model) handleSwitchRead(msg switchReadMsg) (tea.Model, tea.Cmd) {
 		log.Printf("ERROR [ui/gitgraph] switch: what differs from the branch could not be read: %s", gitgraph.Drawable(logText(msg.err)))
 		return m, gitgraph.ReasonCheckFailed.Post(&m.footer)
 	}
+	if t.create {
+		return m.handleCreateRead(t, msg)
+	}
 	ref, ok := m.localBranch(t.branch)
 	if !ok {
 		return m, tea.Batch(gitgraph.ReasonBranchNotFound.Post(&m.footer), m.startReread(RereadRefs))
@@ -330,31 +333,45 @@ func (m Model) handleSwitchRead(msg switchReadMsg) (tea.Model, tea.Cmd) {
 	if !ok || !t.sameAs(now) {
 		return m, tea.Batch(gitgraph.ReasonRepositoryChanged.Post(&m.footer), m.startReread(RereadEverything))
 	}
-	var changed []gitread.StatusFile
-	for _, row := range m.changes.Items() {
-		changed = append(changed, row.File)
+	if refusal, refused := m.switchReadRefusal(ref.Name, msg); refused {
+		return m, refusal.Post(&m.footer)
 	}
-	if msg.checks.refusal != nil {
-		return m, msg.checks.refusal.Post(&m.footer)
-	}
-	if hit := gitgraph.SwitchOverlap(changed, msg.checks.set.Paths); len(hit) > 0 {
-		return m, gitgraph.SwitchOverwrite(ref.Name, hit, len(hit)).Post(&m.footer)
-	}
-	if msg.checks.set.Truncated {
-		return m, gitgraph.SwitchUnchecked(ref.Name).Post(&m.footer)
-	}
-	if held, busy := m.heldElsewhere(); busy {
-		return m, held.Post(&m.footer)
-	}
-	for _, n := range msg.checks.notices {
-		t.notes = append(t.notes, n.Text)
-	}
-	t.behind = msg.behind
+	t = t.withRead(msg)
 	if !m.dirty() && !t.behind.asks() {
 		// nothing of the work tree goes along and every commit is carried: there is nothing to ask
 		return m.startWrite(m.switchWrite(t))
 	}
 	return m.openSwitch(t)
+}
+
+// switchReadRefusal is what the answer of the read refuses a switch for, in this order: a refusal of the checks, a
+// changed file the two commits differ on, a list cut at its cap, and a run that holds the repository now. branch is
+// the name the sentences give.
+func (m Model) switchReadRefusal(branch string, msg switchReadMsg) (gitgraph.Refusal, bool) {
+	if msg.checks.refusal != nil {
+		return *msg.checks.refusal, true
+	}
+	var changed []gitread.StatusFile
+	for _, row := range m.changes.Items() {
+		changed = append(changed, row.File)
+	}
+	if hit := gitgraph.SwitchOverlap(changed, msg.checks.set.Paths); len(hit) > 0 {
+		return gitgraph.SwitchOverwrite(branch, hit, len(hit)), true
+	}
+	if msg.checks.set.Truncated {
+		return gitgraph.SwitchUnchecked(branch), true
+	}
+	return m.heldElsewhere()
+}
+
+// withRead is the target with what the read said: the notices to say before the switch, and the commits a detached
+// HEAD would leave behind.
+func (t switchTarget) withRead(msg switchReadMsg) switchTarget {
+	for _, n := range msg.checks.notices {
+		t.notes = append(t.notes, n.Text)
+	}
+	t.behind = msg.behind
+	return t
 }
 
 // openSwitch opens the confirmation for a target the view displays: the changes that go along are the status as
@@ -378,7 +395,10 @@ const (
 // newSwitchModal is the confirmation: what goes along and what is left behind, then Switch and Cancel, Cancel
 // having the focus. The lines are in the order of what matters most; each is wrapped at the width of the modal.
 func newSwitchModal(t switchTarget) *components.ChoiceModal {
-	title := "Switch to " + cut(components.Printable(t.branch), switchBranchCells) + "?"
+	title, label := "Switch to "+cut(components.Printable(t.branch), switchBranchCells)+"?", switchLabel
+	if t.create {
+		title, label = "Create "+cut(components.Printable(t.branch), switchBranchCells)+" and switch to it?", createSwitchLabel
+	}
 	var lines []string
 	if t.total > 0 {
 		lines = append(lines,
@@ -392,7 +412,7 @@ func newSwitchModal(t switchTarget) *components.ChoiceModal {
 	for i, l := range lines {
 		lines[i] = ansi.Wrap(l, switchModalCells, "")
 	}
-	return components.NewChoiceModal(title, strings.Join(lines, "\n"), switchLabel)
+	return components.NewChoiceModal(title, strings.Join(lines, "\n"), label)
 }
 
 // closeSwitch drops the confirmation, whichever way it ended.
@@ -436,8 +456,11 @@ func (m Model) handleSwitchPicked(msg switchPickedMsg) (tea.Model, tea.Cmd) {
 	}
 	t := m.switchConfirm.target
 	m.closeSwitch()
-	if msg.label != switchLabel {
+	if msg.label != switchLabel && msg.label != createSwitchLabel {
 		return m, nil
+	}
+	if t.create {
+		return m.handleCreatePicked(t)
 	}
 	ref, ok := m.localBranch(t.branch)
 	if !ok {
@@ -530,7 +553,7 @@ func prepareSwitch(ctx context.Context, reads reader, repo string, t switchTarge
 	case checks.set.Truncated:
 		return checks, &refusalError{refusal: gitgraph.SwitchUnchecked(t.branch), reread: RereadStatus}
 	}
-	if t.head.Detached && !(t.create && t.tip == t.head.Head) {
+	if t.head.Detached && (!t.create || t.tip != t.head.Head) {
 		// what the user was told of the commits on no branch is read again: a reference deleted since, or a commit
 		// made since, changes the answer, and a switch the question did not describe does not start. A branch made at
 		// the commit HEAD is on carries every commit HEAD has, so nothing is left behind and nothing was asked.

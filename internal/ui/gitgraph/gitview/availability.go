@@ -172,6 +172,9 @@ func (m Model) diffAvailability() shortcut.Availability {
 
 // newAvailability is N: a branch at Graph and Branches, a commit at Changes, a stash at Stash.
 func (m Model) newAvailability() shortcut.Availability {
+	if m.level == keymap.GitGraph || m.level == keymap.GitBranches {
+		return m.newBranchAvailability()
+	}
 	switch m.level {
 	case keymap.GitChanges, keymap.GitStash:
 		if m.bare() {

@@ -94,6 +94,9 @@ func (m Model) GetShortcuts() shortcut.Shortcuts {
 	if m.push != nil || m.switchConfirm != nil {
 		return pushShortcuts()
 	}
+	if m.branchForm != nil {
+		return m.branchFormShortcuts()
+	}
 	a := m.availability()
 	w := m.actionWords()
 	return shortcut.Shortcuts{
@@ -174,6 +177,9 @@ func (m Model) Render() string {
 	}
 	if m.switchConfirm != nil {
 		return m.renderSwitch()
+	}
+	if m.branchForm != nil {
+		return m.renderBranchForm()
 	}
 	if m.onFiles() {
 		return m.files.table.View()

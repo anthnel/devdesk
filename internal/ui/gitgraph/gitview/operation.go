@@ -438,6 +438,7 @@ func (m Model) handleOpResult(msg GitOpResultMsg) (tea.Model, tea.Cmd) {
 	// a refusal that is the view being out of date (GG-10) asks for the reads too; the other
 	// constructors leave the zero set on it, which reads nothing
 	m.takeSwitchLeft(msg)
+	m.settleBranchDraft(msg)
 	reread := m.startReread(msg.Snapshot.Reread)
 	// after the reads: a whole new generation forgets what was known, and what this check read is the
 	// newest of it

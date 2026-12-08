@@ -75,6 +75,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.jobs = msg.Runs
 		return m, nil
 
+	case branchNameCheckedMsg:
+		return m.handleBranchNameChecked(msg)
+
 	case pushLFSReadMsg:
 		return m.handlePushLFSRead(msg)
 
@@ -126,6 +129,8 @@ func (m Model) handleEntered() (tea.Model, tea.Cmd) {
 	// a confirmation left open while the view was elsewhere is not the question of this entry
 	m.closePush()
 	m.closeSwitch()
+	m.closeBranchForm()
+	m.branchDraft = ""
 	m.dropLFSRead()
 	m.dropSwitchRead()
 	if m.repo == "" {
@@ -425,6 +430,9 @@ func (m Model) handlePaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 	if m.push != nil || m.switchConfirm != nil {
 		return m, nil
 	}
+	if m.branchForm != nil {
+		return m.handleBranchPaste(msg)
+	}
 	if m.InEditMode() {
 		return m, m.tableUpdate(msg)
 	}
@@ -442,6 +450,9 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.switchConfirm != nil {
 		return m.updateSwitchModal(msg)
+	}
+	if m.branchForm != nil {
+		return m.updateBranchForm(msg)
 	}
 	if m.InEditMode() {
 		return m, m.tableUpdate(msg)
@@ -465,6 +476,9 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "enter":
 		return m.handleEnter(a.Enter)
 	case keymap.New:
+		if m.level == keymap.GitGraph || m.level == keymap.GitBranches {
+			return m.handleNewBranch(a.New)
+		}
 		return m.refuse(a.New)
 	case keymap.Delete:
 		return m.refuse(a.Delete)
@@ -593,6 +607,7 @@ func (m *Model) tableUpdate(msg tea.Msg) tea.Cmd {
 // GetFooterHeight, so they are not taken off the tables here.
 func (m *Model) resize(width, height int) {
 	m.width, m.height = width, height
+	m.fitBranchForm()
 	h := max(height-1, 1)
 	if cells := graphBudget(width); cells != m.graphCells {
 		m.graphCells = cells
