@@ -137,6 +137,12 @@ func TestEveryReadUsesAStableFormat(t *testing.T) {
 					t.Errorf("rev-list: %q is not a negated hash", neg)
 				}
 			}
+		case "check-ref-format":
+			// a name checked by git (GG-28): the one form, three words. The executor adds no delimiter, so the name is
+			// the only Rev, as written, and nothing but --branch is an option
+			if !slices.Equal(s.Opts, []string{"--branch"}) || len(s.Revs) != 1 || len(s.Paths) != 0 {
+				t.Errorf("check-ref-format: %v %v %v", s.Opts, s.Revs, s.Paths)
+			}
 		case "symbolic-ref", "rev-parse", "config":
 		case "ls-tree":
 			// the paths of a tree, from nothing: recursive, NUL-separated, names only, from the top of the work tree
@@ -202,7 +208,7 @@ func TestEveryReadUsesAStableFormat(t *testing.T) {
 			t.Errorf("a command nobody listed: %s", s.Sub)
 		}
 	}
-	for _, sub := range []string{"log", "status", "for-each-ref", "stash list", "worktree list", "diff", "show", "symbolic-ref", "rev-parse", "config", "ls-files", "check-attr", "ls-tree", "rev-list"} {
+	for _, sub := range []string{"log", "status", "for-each-ref", "stash list", "worktree list", "diff", "show", "symbolic-ref", "rev-parse", "config", "ls-files", "check-attr", "ls-tree", "rev-list", "check-ref-format"} {
 		if !seen[sub] {
 			t.Errorf("no %s was started", sub)
 		}

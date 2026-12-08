@@ -1,6 +1,7 @@
 package gitread
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
@@ -49,6 +50,20 @@ func readEverything(t *testing.T, r *gitrepo.Repo) {
 		if u.Count != 1 || u.Subject == "" {
 			t.Fatalf("the orphan was not counted with its subject (the log did not run): %+v", u)
 		}
+	}
+	// GG-28: the two reads of the creation of a branch, a good name and the commit HEAD is on (and one that is not
+	// there: "does not exist" is an answer, not an error)
+	if ok, err := CheckBranchName(ctx, r.Root, "feature/x"); err != nil || !ok {
+		t.Fatalf("CheckBranchName: %v, %v", ok, err)
+	}
+	if ok, err := CheckBranchName(ctx, r.Root, "a b"); err != nil || ok {
+		t.Fatalf("CheckBranchName of a refused name: %v, %v", ok, err)
+	}
+	if ok, err := ReadCommitExists(ctx, r.Root, head.Commit); err != nil || !ok {
+		t.Fatalf("ReadCommitExists: %v, %v", ok, err)
+	}
+	if ok, err := ReadCommitExists(ctx, r.Root, strings.Repeat("a", 40)); err != nil || ok {
+		t.Fatalf("ReadCommitExists of an absent commit: %v, %v", ok, err)
 	}
 	if err := readWorktreesIfThereIsTheForm(t, ctx, r.Root); err != nil {
 		t.Fatalf("ReadWorktrees: %v", err)
