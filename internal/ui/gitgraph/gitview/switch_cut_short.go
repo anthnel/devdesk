@@ -144,8 +144,8 @@ func classOf(reason string) failureClass {
 	return failureGeneric
 }
 
-// hasErrorLine reports whether git said an `error:` line: the only thing that makes a switch that exited 0 worth a
-// second look. A switch that said nothing of the sort starts no command after git.
+// hasErrorLine reports whether git said an `error:` line: what makes a switch that exited 0 a failure. A switch that
+// said nothing of the sort starts no command after git.
 func hasErrorLine(stderr string) bool {
 	for _, line := range textLines(stderr) {
 		if strings.HasPrefix(line, errorLinePrefix) {
@@ -171,9 +171,11 @@ func boundedText(text string) string {
 // few: the log's only holder of the words of a switch that is said in the view's own.
 func saidLines(text string) []string {
 	var lines []string
-	for _, line := range textLines(boundedText(text)) {
+	// the whole text is looked at, each line cut to the bound before it is made drawable: an `error:` line that
+	// comes after the bound is still in the log, since a switch that said one is a failure whatever it names
+	for _, line := range textLines(text) {
 		if (strings.HasPrefix(line, errorLinePrefix) || strings.HasPrefix(line, fatalLinePrefix)) && len(lines) < maxSaidLines {
-			lines = append(lines, logLine(line))
+			lines = append(lines, logLine(line[:min(len(line), maxSwitchText)]))
 		}
 	}
 	return lines
@@ -200,6 +202,9 @@ func logLine(line string) string {
 type switchSaidError struct{ lines []string }
 
 func (e *switchSaidError) Error() string {
+	if len(e.lines) == 0 {
+		return "switch exited 0 but said an error line past what is read"
+	}
 	return "switch exited 0 but said: " + strings.Join(e.lines, "; ")
 }
 
@@ -343,11 +348,13 @@ func isFile(path string, set gitread.ChangedSet) bool {
 	return false
 }
 
-// classifyExitZero decides about a switch git said it finished: it is one unless git said it could not do
-// something. A line `error:` that names a file of the switch is a failure. One that names nothing the view can
-// confirm is looked at through the status: files of the set still there are a failure, and a clean status (or a
-// line that is about something else) is the success git said it was. A status that cannot be read or is cut is a
-// failure with no count: a switch that said an error is never taken for a success on a guess.
+// classifyExitZero decides about a switch git said it finished: it is one unless git said an `error:` line, and a
+// switch that said one never is. The status cannot clear it: it is blind to a file git never created (measurement 3
+// of docs/measurements/2026-12-08-switch-cut-short.md), and a line git printed whole that the view cannot read (a
+// path past the bound, a form nobody measured) names nothing, so "the status is clean" proves nothing about it. The
+// failure names the file when a line of a measured shape does and the file is one the switch writes, and says only
+// where HEAD is, with no count, when nothing is named; it always reads everything again and keeps the lines git said
+// in the log (the cause). A status that cannot be read or is cut changes nothing of that: no count is guessed.
 func classifyExitZero(ctx context.Context, repo string, reads reader, t switchTarget, set gitread.ChangedSet, res gitexec.Result) error {
 	if !hasErrorLine(res.Stderr) {
 		return nil
@@ -356,11 +363,6 @@ func classifyExitZero(ctx context.Context, repo string, reads reader, t switchTa
 	named := failedPaths(boundedText(res.Stderr), set)
 	var a afterSwitch
 	a.status, a.serr = readStatusAfter(ctx, repo, reads)
-	if len(named) == 0 {
-		if left, known := gitgraph.NotUpdated(a.status, set); a.serr == nil && known && len(left) == 0 {
-			return nil
-		}
-	}
 	a.head, a.herr = readHeadAfter(ctx, repo, reads)
 	if len(named) > 0 {
 		return namedFailure(repo, a, t, set, named, cause)

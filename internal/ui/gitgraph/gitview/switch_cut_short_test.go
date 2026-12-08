@@ -256,13 +256,71 @@ func TestAnExitZeroIsASuccessOnlyWhenNothingWasLeftBehind(t *testing.T) {
 			t.Errorf("%+v", got)
 		}
 	})
-	t.Run("an error line, and nothing of the switch left behind", func(t *testing.T) {
+	// DECISION (GG-26c review, point 1): this subtest used to say that an `error:` line that names nothing of the
+	// switch, with a clean status, is the success git said it was. The status cannot see a file that was never
+	// created (measurement 3 of docs/measurements/2026-12-08-switch-cut-short.md), so the rule is gone: an `error:`
+	// line on a switch that exits 0 is a failure, whatever the status says. See the next test.
+	t.Run("an error line that names a path outside the switch, and a clean status, is still a failure", func(t *testing.T) {
 		unreadable.Store(0)
 		res := gitexec.Result{Stderr: "error: unable to unlink old 'secret/other': Permission denied\nSwitched to branch 'feat'\n"}
-		if err := classifySwitch(t.Context(), r.Root, reads, switchTarget{branch: "feat"}, set, res, nil); err != nil {
-			t.Errorf("a path of git's text that is not the switch's was taken for a file left behind: %v", err)
+		got := asRefusal(t, classifySwitch(t.Context(), r.Root, reads, switchTarget{branch: "feat"}, set, res, nil))
+		if got.refusal.Code != gitgraph.CodeSwitchIncomplete || !got.failed || got.reread != RereadEverything {
+			t.Errorf("an error line was taken for a success: %+v", got)
+		}
+		if strings.Contains(got.refusal.Text, "secret") {
+			t.Errorf("a path outside the switch was shown: %q", got.refusal.Text)
 		}
 	})
+}
+
+// An `error:` line on the standard error of a switch that exited 0 is a failure, whatever the status says: the
+// status is blind to a file that was never created, and a line git printed whole but the view could not read (cut
+// at the bound, a form nobody measured) names nothing. The failure carries no count when nothing is named, reads
+// everything again and leaves the lines in the log (the cause), never a silent success.
+func TestAnErrorLineOnAnExitZeroIsAlwaysAFailureWhateverTheStatusSays(t *testing.T) {
+	writable(t)
+	isolate(t)
+	r := gitrepo.New(t)
+	r.CommitFile("d/f", "main\n", "a file")
+	set := gitread.ChangedSet{Paths: []string{"d/f", "x/new"}}
+	long := "error: unable to create file " + strings.Repeat("deep/", 1000) + "x: Permission denied\n"
+	if len(long) <= maxSwitchText {
+		t.Fatalf("the line is %d bytes: the case is not the one above the bound", len(long))
+	}
+	for name, stderr := range map[string]string{
+		"a line longer than the bound that names nothing": long + "Switched to branch 'feat'\n",
+		"a symlink that could not be created":             "error: unable to create symlink x/new: File exists\nSwitched to branch 'feat'\n",
+		"a file that could not be written":                "error: unable to write file x/new mode 100644\nSwitched to branch 'feat'\n",
+		"a file that could not be created, named":         "error: unable to create file x/new: Permission denied\nSwitched to branch 'feat'\n",
+		"a line nobody measured":                          unmeasuredError,
+		"an error line after the bound":                   strings.Repeat("hint: x\n", 700) + "error: unable to write file x/new mode 100644\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			var statusReads atomic.Int32
+			reads := gitReads
+			reads.status = func(ctx context.Context, repo string, req gitread.StatusRequest) (gitread.Status, error) {
+				statusReads.Add(1)
+				return gitReads.status(ctx, repo, req) // the work tree is clean: nothing the status can see
+			}
+			err := classifySwitch(t.Context(), r.Root, reads, switchTarget{branch: "feat"}, set, gitexec.Result{Stderr: stderr}, nil)
+			if err == nil {
+				t.Fatal("an error line on a switch that exited 0 was taken for a success")
+			}
+			got := asRefusal(t, err)
+			if !got.failed || got.reread != RereadEverything || strings.HasPrefix(got.refusal.Text, "Switched") {
+				t.Errorf("%+v", got)
+			}
+			if strings.Contains(got.refusal.Text, "not updated") {
+				t.Errorf("a count was guessed: %q", got.refusal.Text)
+			}
+			if statusReads.Load() != 1 {
+				t.Errorf("the status was read %d times, want once", statusReads.Load())
+			}
+			if got.cause == nil || !strings.Contains(got.LogText(), "error:") {
+				t.Errorf("the lines git said are not in the log: %q", got.LogText())
+			}
+		})
+	}
 }
 
 // ---- the real switch ----
