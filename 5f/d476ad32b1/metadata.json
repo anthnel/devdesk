@@ -1,0 +1,54 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "5fd476ad32b1",
+  "strategy": "manual-commit",
+  "branch": "feat/gg-26c-switch-windows",
+  "checkpoints_count": 1,
+  "files_touched": [
+    ".github/workflows/git-platforms.yml",
+    "internal/fileinuse/fileinuse.go",
+    "internal/fileinuse/fileinuse_other.go",
+    "internal/fileinuse/fileinuse_windows.go",
+    "internal/ui/gitgraph/gitview/switch.go",
+    "internal/ui/gitgraph/gitview/switch_cut_short.go",
+    "mise.toml"
+  ],
+  "sessions": [
+    {
+      "metadata": "/5f/d476ad32b1/0/metadata.json",
+      "transcript": "/5f/d476ad32b1/0/full.jsonl",
+      "compact_transcript": "/5f/d476ad32b1/0/transcript.jsonl",
+      "content_hash": "/5f/d476ad32b1/0/content_hash.txt",
+      "prompt": "/5f/d476ad32b1/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 2,
+    "cache_creation_tokens": 8341,
+    "cache_read_tokens": 241880,
+    "output_tokens": 1737,
+    "api_call_count": 1,
+    "subagent_tokens": {
+      "input_tokens": 90,
+      "cache_creation_tokens": 326551,
+      "cache_read_tokens": 11302507,
+      "output_tokens": 67027,
+      "api_call_count": 45
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 9,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 8,
+      "key_context": 1,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
