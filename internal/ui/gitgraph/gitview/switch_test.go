@@ -728,13 +728,14 @@ func TestAnUnfinishedOperationRefusesTheSwitch(t *testing.T) {
 // nothing, so every path of the target differs from it.
 func TestASwitchFromADetachedOrUnbornHead(t *testing.T) {
 	t.Run("detached", func(t *testing.T) {
+		// main carries the commit, so nothing is left behind and nothing is asked (GG-27: the question about the
+		// commits on no branch is switch_orphans_test.go's)
 		r := gitrepo.Detached(t)
 		m := openedWritable(t, r.Root)
 		s := pressEnterOn(t, m, "main")
-		if !strings.Contains(s.modal, "HEAD is detached at "+r.Git("rev-parse", "--short=7", "HEAD")) {
-			t.Fatalf("no question about the detached HEAD:\n%s", s.modal)
+		if s.modal != "" || s.m.switchConfirm != nil {
+			t.Fatalf("a question although main carries the commit:\n%s", s.modal)
 		}
-		s = s.confirm(t)
 		if _, res := s.finish(t); res.Outcome != OutcomeDone {
 			t.Fatalf("outcome %v (%q)", res.Outcome, res.LogText())
 		}
