@@ -1,0 +1,34 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "a763f329d643",
+  "strategy": "manual-commit",
+  "branch": "feat/gg-26c-switch-windows",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "internal/ui/gitgraph/gitview/operation.go",
+    "internal/ui/gitgraph/gitview/switch_cut_short_windows_forms_test.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/a7/63f329d643/0/metadata.json",
+      "transcript": "/a7/63f329d643/0/full.jsonl",
+      "compact_transcript": "/a7/63f329d643/0/transcript.jsonl",
+      "content_hash": "/a7/63f329d643/0/content_hash.txt",
+      "prompt": "/a7/63f329d643/0/prompt.txt"
+    }
+  ],
+  "redaction": {
+    "replacements": 17,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 16,
+      "key_context": 1,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
