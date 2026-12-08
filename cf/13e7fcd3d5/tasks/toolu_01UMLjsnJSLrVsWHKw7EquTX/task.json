@@ -1,0 +1,19 @@
+{
+  "tool_use_id": "toolu_01UMLjsnJSLrVsWHKw7EquTX",
+  "agent_id": "af28eb01f4b52f2c1",
+  "subagent_type": "dev-team:security-reviewer",
+  "task_description": "Audit sécurité de GG-27",
+  "files": [
+    "docs-site/docs/reference/git-graph.md",
+    "docs/architecture/git-graph.md"
+  ],
+  "token_usage": {
+    "input_tokens": 23,
+    "cache_creation_tokens": 245080,
+    "cache_read_tokens": 2112385,
+    "output_tokens": 13665,
+    "api_call_count": 11
+  },
+  "started_at": "2026-12-08T13:57:48.095642508+01:00",
+  "completed_at": "2026-12-08T13:57:48.096137914+01:00"
+}
