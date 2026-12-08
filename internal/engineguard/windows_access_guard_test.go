@@ -22,8 +22,9 @@ import (
 //
 // A static test in the vein of G4, G6 and N1. It reads the non-test .go files of the scopes
 // (internal/kind, the home of the file layer, and, since OC-87g, internal/docker, which holds the
-// one other Windows reading: the final path of a bind source, opened for its attributes alone)
-// with go/parser, whatever their build constraint (so it runs in the Linux CI and sees the
+// one other Windows reading: the final path of a bind source, opened for its attributes alone, and, since GG-26c,
+// internal/fileinuse, the probe that says whether a file is held by another program: DELETE and FILE_READ_ATTRIBUTES,
+// never a right to the data) with go/parser, whatever their build constraint (so it runs in the Linux CI and sees the
 // `_windows.go` files), and fails, with file, line and function, on:
 //
 //   - a raw open of the file system (windows.CreateFile, CreateFile2, NtCreateFile, NtOpenFile,
@@ -66,7 +67,7 @@ const accessAllowed uint64 = 0x00020000 | 0x0080 | 0x00040000 | 0x00010000 | 0x0
 
 // windowsAccessScopes are the packages whose non-test files the guard reads. The constants a
 // mask folds from are those of the same scope.
-var windowsAccessScopes = []string{"internal/kind", "internal/docker"}
+var windowsAccessScopes = []string{"internal/kind", "internal/docker", "internal/fileinuse"}
 
 // scopeOf returns the scope a slash path belongs to, "" when it is in none.
 func scopeOf(name string) string {
@@ -80,11 +81,13 @@ func scopeOf(name string) string {
 
 // accessTakers are the functions of the file layer whose parameter at Param is an access mask. The
 // first is the one place a handle is opened in internal/kind; the second passes its parameter on; the
-// third is the one place a handle is opened in internal/docker.
+// third is the one place a handle is opened in internal/docker; the fourth is the one place a handle is opened in
+// internal/fileinuse (GG-26c, DEVDESK-928): the probe of a file another program holds, DELETE and FILE_READ_ATTRIBUTES.
 var accessTakers = []accessTaker{
 	{Name: "openObject", Param: 1},
 	{Name: "openDedicated", Param: 1},
 	{Name: "bindFinalPath", Param: 1}, // internal/docker: the final path of a bind source, attributes only
+	{Name: "openForProbe", Param: 1},  // internal/fileinuse: is the file held by another program, attributes and delete only
 }
 
 type accessTaker struct {
@@ -107,6 +110,8 @@ var rawOpeners = []rawOpener{
 		Reason: "the one open of the Windows file layer: it refuses a mask outside handleRightsAllowed and every caller's mask is read by this guard"},
 	{File: "internal/docker/launch_mounts_resolve_windows.go", Func: "bindFinalPath", Sites: 1,
 		Reason: "the one open of the bind-source reading (OC-87g): it opens a path to ask the system for its final path, and its one caller passes FILE_READ_ATTRIBUTES alone, which this guard folds"},
+	{File: "internal/fileinuse/fileinuse_windows.go", Func: "openForProbe", Sites: 1,
+		Reason: "the one open of the probe of a file another program holds (GG-26c, DEVDESK-928): it opens a file to see whether the system refuses it with a sharing violation, its one caller passes DELETE and FILE_READ_ATTRIBUTES, which this guard folds, and the handle is closed at once, nothing is read"},
 }
 
 // rawOpenNames are the names that open a handle, under the windows and syscall packages.
@@ -494,14 +499,14 @@ func TestNoHandleOfTheWindowsLayerCarriesADataRight(t *testing.T) {
 // whose masks it folds.
 func TestWindowsAccessGuardSeesTheRealSites(t *testing.T) {
 	res, _ := scanWindowsScope(t)
-	if len(res.Raw) != 2 {
-		t.Errorf("raw opens seen = %d (%v), want the one of openObject (internal/kind) and the one of bindFinalPath (internal/docker)", len(res.Raw), res.Raw)
+	if len(res.Raw) != 3 {
+		t.Errorf("raw opens seen = %d (%v), want the one of openObject (internal/kind), the one of bindFinalPath (internal/docker) and the one of openForProbe (internal/fileinuse)", len(res.Raw), res.Raw)
 	}
 	// Seven in internal/kind (judge a directory, hold ~\.kube twice (opened again after createPrivateDir), judge
 	// the file, remove it, the read-back of the directory createPrivateDir makes, the handle secureCreated
-	// protects through) and the one of bindFinalPath.
-	if res.Checked < 8 {
-		t.Errorf("masks folded and accepted = %d, want at least the seven callers of the Windows layer and the one of bindFinalPath", res.Checked)
+	// protects through), the one of bindFinalPath and the one of the probe of a file in use (GG-26c).
+	if res.Checked < 9 {
+		t.Errorf("masks folded and accepted = %d, want at least the seven callers of the Windows layer, the one of bindFinalPath and the one of the file-in-use probe", res.Checked)
 	}
 }
 
@@ -527,6 +532,72 @@ func TestTheDeclaredAccessWordsAreWithinTheGuardsList(t *testing.T) {
 	if mask, ok := allConsts["internal/docker"].fold(&ast.Ident{Name: "attributesOnly"}, 0); !ok || mask != 0x0080 {
 		t.Errorf("internal/docker attributesOnly = %#x (folded %v), want FILE_READ_ATTRIBUTES (0x80) alone", mask, ok)
 	}
+	// The probe of a file another program holds asks to delete the file (the right whose request the system refuses
+	// while another handle shares no DELETE: that refusal is the proof) and to read its attributes, and nothing else:
+	// no right to the data, so that it can be asked about a file DevDesk has no right to read (GG-26c, DEVDESK-928).
+	const probeWant uint64 = 0x00010000 | 0x0080 // DELETE | FILE_READ_ATTRIBUTES
+	mask, ok := allConsts["internal/fileinuse"].fold(&ast.Ident{Name: "probeAccess"}, 0)
+	switch {
+	case !ok:
+		t.Error("internal/fileinuse probeAccess cannot be folded: the guard cannot read it")
+	case mask&^accessAllowed != 0:
+		t.Errorf("internal/fileinuse probeAccess = %#x holds %#x outside the rights a handle may carry", mask, mask&^accessAllowed)
+	case mask != probeWant:
+		t.Errorf("internal/fileinuse probeAccess = %#x, want DELETE|FILE_READ_ATTRIBUTES = %#x exactly (the proof needs DELETE, and nothing else is asked)", mask, probeWant)
+	}
+}
+
+// GG-26c (DEVDESK-928): the probe of a file in use is a scope of the guard, and the one handle it opens is the
+// registered opener: a second open there, or an open outside the registered function, fails the guard like it does
+// in internal/kind. The scope is read from the real directory, so a package that goes missing, or an opener that
+// moves, is a failure of this test and not a silence.
+func TestTheFileInUseProbeIsInTheScopeAndHasOneOpener(t *testing.T) {
+	if scopeOf("internal/fileinuse/fileinuse_windows.go") != "internal/fileinuse" {
+		t.Fatal("internal/fileinuse is not a scope of guard N-W1")
+	}
+	files := readScope(t, "internal/fileinuse")
+	if _, ok := files["internal/fileinuse/fileinuse_windows.go"]; !ok {
+		t.Fatalf("internal/fileinuse has no fileinuse_windows.go among %v", mapKeys(files))
+	}
+	consts, err := collectConsts(token.NewFileSet(), files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw, checked int
+	for name, src := range files {
+		res, err := scanWindowsAccess(name, src, consts)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		for _, bad := range res.Bad {
+			t.Errorf("%s (GG-26c, N-W1)", bad)
+		}
+		for _, site := range res.Raw {
+			raw++
+			if site.File != "internal/fileinuse/fileinuse_windows.go" || site.Func != "openForProbe" {
+				t.Errorf("%s: a handle is opened outside openForProbe", site)
+			}
+		}
+		checked += res.Checked
+	}
+	if raw != 1 {
+		t.Errorf("internal/fileinuse opens %d handles, want the one of openForProbe", raw)
+	}
+	if checked < 1 {
+		t.Errorf("no call of openForProbe with a folded mask in internal/fileinuse: the probe's caller is not seen")
+	}
+	if !slices.ContainsFunc(accessTakers, func(a accessTaker) bool { return a.Name == "openForProbe" && a.Param == 1 }) {
+		t.Error("openForProbe must be an access-taker of the guard, its access at the parameter 1")
+	}
+}
+
+func mapKeys(m map[string][]byte) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 func TestRawOpenersAreWellFormed(t *testing.T) {
@@ -582,6 +653,7 @@ func testConstExprs(t *testing.T) constExprs {
 func TestWindowsAccessDetectorOnSources(t *testing.T) {
 	const win = "internal/kind/x_windows.go"
 	const dockerWin = "internal/docker/x_windows.go"
+	const probeWin = "internal/fileinuse/x_windows.go"
 	tests := []struct {
 		name    string
 		file    string
@@ -658,6 +730,47 @@ func f() { _, _ = windows.CreateFile(nil, 0x80, 7, nil, 3, 0, 0) }
 		{"os.Open in the Windows layer of internal/docker", dockerWin, `package docker
 import "os"
 func f() { _, _ = os.Open("p") }
+`, 1, 0, 0},
+
+		// ── the probe of a file in use (GG-26c)
+		{"openForProbe with DELETE and FILE_READ_ATTRIBUTES", probeWin, `package fileinuse
+func f() { _, _ = openForProbe("p", rightDelete|fileReadAttributes) }
+`, 0, 0, 1},
+		{"the registered opener of internal/fileinuse", probeWin, `package fileinuse
+import "golang.org/x/sys/windows"
+func openForProbe(path string, access uint32) { _, _ = windows.CreateFile(nil, access, 7, nil, 3, 0, 0) }
+`, 0, 1, 0},
+		{"openForProbe with a right to read the data", probeWin, `package fileinuse
+func f() { _, _ = openForProbe("p", accessData) }
+`, 1, 0, 0},
+		{"openForProbe with a right to write the data", probeWin, `package fileinuse
+func f() { _, _ = openForProbe("p", rightDelete|fileWriteData) }
+`, 1, 0, 0},
+		{"openForProbe with GENERIC_READ", probeWin, `package fileinuse
+import "golang.org/x/sys/windows"
+func f() { _, _ = openForProbe("p", windows.GENERIC_READ) }
+`, 1, 0, 0},
+		{"openForProbe with MAXIMUM_ALLOWED", probeWin, `package fileinuse
+func f() { _, _ = openForProbe("p", maskMaximumAllowed) }
+`, 1, 0, 0},
+		{"openForProbe with a mask that cannot be folded", probeWin, `package fileinuse
+func f(m uint32) { _, _ = openForProbe("p", m) }
+`, 1, 0, 0},
+		{"a raw open in the probe's package outside the opener", probeWin, `package fileinuse
+import "golang.org/x/sys/windows"
+func f() { _, _ = windows.CreateFile(nil, 0x10000, 7, nil, 3, 0, 0) }
+`, 1, 1, 0},
+		{"os.Open in the probe's Windows layer", probeWin, `package fileinuse
+import "os"
+func f() { _, _ = os.Open("p") }
+`, 1, 0, 0},
+		{"os.ReadFile in the probe's Windows layer", probeWin, `package fileinuse
+import "os"
+func f() { _, _ = os.ReadFile("p") }
+`, 1, 0, 0},
+		{"windows.ReadFile in the probe's Windows layer", probeWin, `package fileinuse
+import "golang.org/x/sys/windows"
+func f(h windows.Handle) { _ = windows.ReadFile(h, nil, nil, nil) }
 `, 1, 0, 0},
 
 		// ── refused
