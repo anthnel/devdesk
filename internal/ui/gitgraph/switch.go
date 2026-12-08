@@ -147,12 +147,18 @@ const whatFile = "a file"
 
 // fileSubject makes a file name of the switch drawable, masks the credentials of anything that reads as a URL, then
 // keeps its end, which is what tells two files apart (the order of subject: masking after the text is printable,
-// before it is cut). Nothing of the name leaves a sentence git's own words are not in. An empty name is `a file`.
+// before it is cut). Nothing of the name leaves a sentence git's own words are not in. An empty name is `a file`, and
+// so is one that holds the separator of the sentences (`: `): a file called `a: it is in use by another process` would
+// otherwise read as the proof the sentence ends in.
 func fileSubject(path string, cells int) string {
 	if path == "" {
 		return whatFile
 	}
-	return endCells(logredact.URLs(components.Printable(path)), cells)
+	drawable := logredact.URLs(components.Printable(path))
+	if strings.Contains(drawable, ": ") {
+		return whatFile
+	}
+	return endCells(drawable, cells)
 }
 
 // nameCells is how many cells the name in a sentence of this format may take so that the line fits the footer.

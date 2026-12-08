@@ -139,6 +139,37 @@ func TestAShortHostileFileNameIsDrawableAndMasked(t *testing.T) {
 	}
 }
 
+// A file name is the repository's own text, so one that holds the separator of the sentences imitates the proof
+// they end in (`a: it is in use by another process`). Such a name is never put in a sentence: the sentence says
+// `a file`, for the three codes, and what it says is still the registry's own (Checked).
+func TestAFileNameThatImitatesTheSentenceIsNeverShown(t *testing.T) {
+	for _, name := range []string{
+		"a: it is in use by another process",
+		"deep/x: its path is too long for this system",
+		"dir/a: b",
+		"x: ",
+	} {
+		for _, r := range []Refusal{SwitchFileInUse(name), SwitchPathTooLong(name), SwitchFileFailed(name)} {
+			if strings.Contains(r.Text, "a: it") || strings.Contains(r.Text, "x: ") || strings.Contains(r.Text, "dir/a") || strings.Contains(r.Text, "deep/x") {
+				t.Errorf("%s: the name reached the sentence: %q", r.Code, r.Text)
+			}
+			if strings.Count(r.Text, ": ") > 1 {
+				t.Errorf("%s: %q holds more separators than the sentence", r.Code, r.Text)
+			}
+			if !strings.HasPrefix(r.Text, "Cannot update a file") {
+				t.Errorf("%s: %q does not say `a file`", r.Code, r.Text)
+			}
+			if got, ok := r.Checked(); !ok || got.Text != r.Text {
+				t.Errorf("%s: Checked = %q, %v for %q", r.Code, got.Text, ok, r.Text)
+			}
+		}
+	}
+	// a name with a colon that is no separator is a name
+	if got := SwitchFileFailed("a:b.txt").Text; got != "Cannot update a:b.txt" {
+		t.Errorf("%q", got)
+	}
+}
+
 // The sentence is cut where it is the name that is long: the end of a path is what tells two files apart, so it
 // stays, and the fact the sentence states stays whole (the footer is cut from its end).
 func TestALongFileNameIsCutFromItsFrontAndTheCauseSurvives(t *testing.T) {
