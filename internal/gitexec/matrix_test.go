@@ -164,6 +164,14 @@ func rows() []row {
 		return s
 	}
 
+	// a merged branch to delete (GG-29): `branch --delete --end-of-options trap-gone`, made by the setup at HEAD
+	branchGone := func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) { r.Git("branch", "trap-gone", r.Head()) }
+	branchDelete := func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
+		s := at(r, WriteLocal, "branch", "--delete")
+		s.Revs = []string{"trap-gone"}
+		return s
+	}
+
 	stageOne := func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) {
 		r.WriteFile("staged.txt", "staged\n")
 		r.Git("add", "--", "staged.txt")
@@ -259,6 +267,12 @@ func rows() []row {
 		// the reference-transaction hook, whatever core.hooksPath says
 		{name: "write-local/reference-transaction/branch", vector: gitrepo.HookReferenceTransaction, profile: WriteLocal, spec: branchNew},
 		{name: "write-local/hook.<name>.command/branch", vector: gitrepo.HookConfig, profile: WriteLocal, spec: branchNew},
+		// GG-29: a branch deleted (the one shape of checkBranchDelete) removes a reference, which is an event of the
+		// reference-transaction hook too, whatever core.hooksPath says
+		{name: "write-local/reference-transaction/branch-delete", vector: gitrepo.HookReferenceTransaction, profile: WriteLocal,
+			setup: branchGone, spec: branchDelete},
+		{name: "write-local/hook.<name>.command/branch-delete", vector: gitrepo.HookConfig, profile: WriteLocal,
+			setup: branchGone, spec: branchDelete},
 		{name: "write-local/post-merge/merge", vector: gitrepo.HookPostMerge, profile: WriteLocal, spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
 			s := at(r, WriteLocal, "merge", "--ff-only")
 			s.Revs = []string{"trap-ahead"}
