@@ -90,6 +90,7 @@ func staleSplitIndex(t *testing.T) *gitrepo.Repo {
 	r.WriteFile("staged.txt", "s\n")
 	rawGit(t, r, "add", "--", "staged.txt")
 	r.WriteFile("untracked.txt", "u\n")
+	leaveOrphan(t, r)
 	time.Sleep(30 * time.Millisecond)
 	return r
 }
@@ -115,7 +116,15 @@ func TestNoReadChangesAnythingUnderTheGitDirectory(t *testing.T) {
 		"refs":    func(r *gitrepo.Repo) error { _, e := ReadRefs(t.Context(), r.Root, RefsRequest{}); return e },
 		"stashes": func(r *gitrepo.Repo) error { _, e := ReadStashes(t.Context(), r.Root); return e },
 		"commits on no reference": func(r *gitrepo.Repo) error {
-			_, e := ReadUnreachable(t.Context(), r.Root, r.Head())
+			// the commit HEAD is on (a branch carries it) and the orphan (the subject is read too)
+			if _, e := ReadUnreachable(t.Context(), r.Root, r.Head()); e != nil {
+				return e
+			}
+			o, _ := orphans.Load(r.Root)
+			u, e := ReadUnreachable(t.Context(), r.Root, o.(string))
+			if e == nil && u.Count != 1 {
+				e = ErrUnexpectedOutput
+			}
 			return e
 		},
 		"worktrees": func(r *gitrepo.Repo) error { return readWorktreesIfThereIsTheForm(t, t.Context(), r.Root) },

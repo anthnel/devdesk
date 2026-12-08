@@ -14,6 +14,7 @@ import (
 // line feed, no color, and never --all.
 func TestEveryReadUsesAStableFormat(t *testing.T) {
 	r := gitrepo.WithRemotes(t)
+	leaveOrphan(t, r)
 	r.WriteFile("README.md", "changed\n")
 	rec := recordSpecs(t)
 	readEverything(t, r)

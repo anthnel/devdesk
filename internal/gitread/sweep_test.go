@@ -41,6 +41,15 @@ func readEverything(t *testing.T, r *gitrepo.Repo) {
 	if _, err := ReadUnreachable(ctx, r.Root, head.Commit); err != nil {
 		t.Fatalf("ReadUnreachable: %v", err)
 	}
+	if o, ok := orphans.Load(r.Root); ok {
+		u, err := ReadUnreachable(ctx, r.Root, o.(string))
+		if err != nil {
+			t.Fatalf("ReadUnreachable of an orphan: %v", err)
+		}
+		if u.Count != 1 || u.Subject == "" {
+			t.Fatalf("the orphan was not counted with its subject (the log did not run): %+v", u)
+		}
+	}
 	if err := readWorktreesIfThereIsTheForm(t, ctx, r.Root); err != nil {
 		t.Fatalf("ReadWorktrees: %v", err)
 	}
@@ -136,6 +145,7 @@ func TestNoReadStartsAProgramOfTheRepository(t *testing.T) {
 		for _, via := range vias {
 			t.Run(string(v)+"/"+via.name, func(t *testing.T) {
 				r := gitrepo.WithRemotes(t)
+				leaveOrphan(t, r)
 				tr := r.Arm(v, via.opts...)
 				tr.Fire()
 				tr.SentinelExists(t) // the control: this vector does start the program
@@ -153,6 +163,7 @@ func TestNoReadStartsAProgramOfASubmodule(t *testing.T) {
 	for _, v := range []gitrepo.Vector{gitrepo.FSMonitor, gitrepo.FilterClean, gitrepo.FilterProcess, gitrepo.FilterSmudge, gitrepo.Textconv, gitrepo.DiffExternal, gitrepo.HookPostIndexChange} {
 		t.Run(string(v), func(t *testing.T) {
 			r := gitrepo.WithSubmodule(t)
+			leaveOrphan(t, r)
 			sub := r.Submodules["libs/sub"]
 			sub.CommitFile("README.md", "sub readme\n", "a file the driver routes")
 			tr := sub.Arm(v)
@@ -174,6 +185,7 @@ func TestNoReadStartsAProgramWhateverTheShapeOfTheRepository(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := factory(t)
+			leaveOrphan(t, r)
 			tr := r.Arm(gitrepo.FSMonitor)
 			tr.Fire()
 			tr.SentinelExists(t)
