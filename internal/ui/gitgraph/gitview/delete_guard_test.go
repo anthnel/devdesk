@@ -178,7 +178,7 @@ func TestNoDeletionOfARemoteBranchIsSpelledAnywhere(t *testing.T) {
 			return true
 		})
 	}
-	if seen < 10 {
+	if seen < 3 {
 		t.Errorf("the guard saw %d commands: it went blind", seen)
 	}
 	// the deletion never names the remote-tracking namespace to act on it

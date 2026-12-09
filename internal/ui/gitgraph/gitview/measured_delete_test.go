@@ -185,7 +185,7 @@ func TestMeasuredDeleteTextsReplayOnThisGit(t *testing.T) {
 			rawGit(t, r, "switch", "-q", "main")
 			// raw: the executor refuses `@{-1}` as a name, which is the point
 			out := r.TryWith(identityEnv(r), "branch", "--delete", "--end-of-options", "@{-1}")
-			return replayed{gitexec.Result{Stdout: out.Stdout, Stderr: out.Stderr}, out.Err, nil}
+			return replayed{gitexec.Result{Stdout: out.Stdout + "\n", Stderr: out.Stderr}, out.Err, nil} // TryWith trims the last line feed
 		},
 		"lock": func(t *testing.T) replayed {
 			r := gitrepo.WithRemotes(t)

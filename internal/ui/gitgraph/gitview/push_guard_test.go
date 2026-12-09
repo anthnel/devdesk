@@ -53,7 +53,7 @@ func TestThePushNeverForces(t *testing.T) {
 			}
 			seen++
 			// the deletion of a local branch (GG-29) spells --delete in its own file, for its own command, never for a push
-			if slices.Contains(forbiddenForPush, s) && !(name == "delete_branch.go" && s == "--delete") {
+			if slices.Contains(forbiddenForPush, s) && (name != "delete_branch.go" || s != "--delete") {
 				t.Errorf("%s: the literal %q spells what a push never does", name, s)
 			}
 			if name == "push.go" && strings.HasPrefix(s, "+") {

@@ -15,8 +15,9 @@ import (
 //     (GetFooterHeight) takes that line while it is shown and not otherwise;
 //   - while the footer message is that very sentence the message is the line (it is not said twice) and the line takes
 //     its place when the message expires;
-//   - a refusal, a failure and a cancellation keep nothing and leave what an earlier write kept;
-//   - what was kept goes when another write begins and when ctrl+r reads the repository again; a read of the
+//   - a write that never ran (refused by the check, cancelled) keeps nothing and leaves what an earlier write kept; a write
+//     that ran replaces it with what it kept, and a failure keeps nothing (the sentence says what was done);
+//   - what was kept goes when another write that ran replaces it and when ctrl+r reads the repository again; a read of the
 //     references alone (the end of the write itself) does not clear it.
 
 const keptSentence = "Deleted feat (was 1234abcd) — N creates it back"
@@ -93,15 +94,17 @@ func TestOnlyASuccessKeepsAndOnlyAnotherWriteOrARereadClearsIt(t *testing.T) {
 		t.Fatalf("kept %q", m.kept)
 	}
 
-	// a write that is refused keeps nothing and leaves what was kept (the branch exists already)
-	refused := branchWrite("kept-a")
+	// a write the check refuses (a lock on its reference) never ran: it keeps nothing and leaves what was kept
+	lock := lockAt(t, r, "refs/heads/kept-z.lock")
+	refused := branchWrite("kept-z")
 	refused.Keep = func() string { return "must not be kept" }
 	m, res := g.run(m, refused)
+	removeFile(t, lock)
 	if res.Outcome == OutcomeDone || res.kept != "" || m.kept != keptSentence {
 		t.Errorf("outcome %v, result kept %q, view kept %q", res.Outcome, res.kept, m.kept)
 	}
 
-	// a write that keeps nothing replaces it: another write began, so what was kept is of the past
+	// a write that ran and keeps nothing replaces it: the picture the sentence described is of the past
 	plain := branchWrite("kept-b")
 	m, res = g.run(m, plain)
 	if res.Outcome != OutcomeDone || m.kept != "" {

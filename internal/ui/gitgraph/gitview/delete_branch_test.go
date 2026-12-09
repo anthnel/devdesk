@@ -206,18 +206,27 @@ func refsOf(r *gitrepo.Repo) string {
 	return strings.TrimSpace(r.Git("for-each-ref", "--format=%(refname) %(objectname)"))
 }
 
+// stateOf is snapshot for a repository whose HEAD may be detached (snapshot reads the branch HEAD names).
+func stateOf(t *testing.T, r *gitrepo.Repo) string {
+	t.Helper()
+	if r.Try("symbolic-ref", "-q", "HEAD").Err == nil {
+		return snapshot(t, r)
+	}
+	return rawGit(t, r, "rev-parse", "HEAD") + "\n" + r.Git("status", "--porcelain=v2", "-z", "--untracked-files=all") + "\n" + r.Git("ls-files", "--stage")
+}
+
 // untouched is the state a refusal must leave: the references, the configuration of the branches and every byte of the
 // work tree and the index.
 func untouched(t *testing.T, r *gitrepo.Repo) func() {
 	t.Helper()
-	refs, snap := refsOf(r), snapshot(t, r)
+	refs, snap := refsOf(r), stateOf(t, r)
 	cfg := r.Try("config", "--get-regexp", `^branch\.`).Stdout
 	return func() {
 		t.Helper()
 		if got := refsOf(r); got != refs {
 			t.Errorf("the references changed:\n%s\nwas\n%s", got, refs)
 		}
-		if got := snapshot(t, r); got != snap {
+		if got := stateOf(t, r); got != snap {
 			t.Error("the status, the index or the work tree changed")
 		}
 		if got := r.Try("config", "--get-regexp", `^branch\.`).Stdout; got != cfg {
@@ -341,8 +350,10 @@ func TestDeleteRunsOneSafeDeleteAndTheBranchGoesWithItsConfigurationAndItsReflog
 		t.Error("HEAD, the index or the work tree changed")
 	}
 	// the references are read again: the row is gone from the table
-	if indexOfRef(m, "feat") >= 0 {
-		t.Error("the table still lists the branch")
+	for _, row := range m.branches.Visible() {
+		if row.Ref.Name == "feat" {
+			t.Error("the table still lists the branch")
+		}
 	}
 	// and the sentence is kept without a timer: it is there after the footer's own expiry
 	if got := stripANSI(m.RenderFooter(testWidth)); !strings.Contains(got, deletedText("feat", tip)) {

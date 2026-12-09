@@ -3,6 +3,7 @@ package app
 import (
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -14,6 +15,19 @@ import (
 
 // GG-29 (DEVDESK-931) at the router: D on a local branch of the Branches level reads, asks, and deletes as a run of the
 // registry, from the key to the result; a repository another run holds refuses it with the registry's sentence.
+
+// quickLeaves is leaves for the Cmds a router returns: the one that waits for the next frame of the animation is left
+// to its timer instead of being waited for.
+func quickLeaves(cmd tea.Cmd) []tea.Msg {
+	out := make(chan []tea.Msg, 1)
+	go func() { out <- leaves(cmd) }()
+	select {
+	case msgs := <-out:
+		return msgs
+	case <-time.After(300 * time.Millisecond):
+		return nil
+	}
+}
 
 func onTheBranchesRow(t *testing.T, b *writeBench, name string) {
 	t.Helper()
@@ -44,12 +58,21 @@ func TestDeleteInTheGitViewIsARunOfTheRegistryFromTheKeyToTheResult(t *testing.T
 
 	b.key(t, "left")
 	_, cmd := b.a.Update(testutil.Key("enter"))
+	// the pick is a message of the view's own: the router carries it to the view, which asks for the write
 	var work tea.Cmd
 	admitted := false
-	for _, msg := range leaves(cmd) {
-		if start, ok := msg.(jobs.StartMsg); ok {
-			admitted = true
-			_, work = b.a.Update(start)
+	queue := []tea.Cmd{cmd}
+	for steps := 0; steps < 20 && len(queue) > 0 && !admitted; steps++ {
+		c := queue[0]
+		queue = queue[1:]
+		for _, msg := range quickLeaves(c) {
+			if start, ok := msg.(jobs.StartMsg); ok {
+				admitted = true
+				_, work = b.a.Update(start)
+				continue
+			}
+			_, next := b.a.Update(msg)
+			queue = append(queue, next)
 		}
 	}
 	if !admitted {
