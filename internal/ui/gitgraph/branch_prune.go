@@ -25,6 +25,19 @@ type RemoteHead struct {
 // alwaysDefault are the names that are a default branch whatever the remotes say.
 var alwaysDefault = []string{"main", "master"}
 
+// conventionalDefaults are the names that stand for a default or a long-lived branch by convention: kept as well when a
+// remote does not say where its HEAD points (PruneFacts.ProtectConventional), `release/` being a prefix.
+var conventionalDefaults = []string{"develop", "dev", "trunk"}
+
+// ConventionalDefault says a local branch is named like a default or long-lived branch by convention: `develop`, `dev`,
+// `trunk` or anything under `release/`, matched on the whole name.
+func ConventionalDefault(name string) bool {
+	if rest, ok := strings.CutPrefix(name, "release/"); ok && rest != "" {
+		return true
+	}
+	return slices.Contains(conventionalDefaults, name)
+}
+
 // DefaultBranches returns the names of the default branches, sorted in bytes: main and master always, and the
 // branch each remote's HEAD points at. The answer is closed to the failure: when the list of the remote branches was
 // cut (complete is false) the default of a remote may be among the ones not read, and a HEAD that points outside its
@@ -84,6 +97,9 @@ type PruneFacts struct {
 	Defaults []string
 	// DefaultUpstreams are the full references the HEADs of the remotes point at.
 	DefaultUpstreams []string
+	// ProtectConventional is set when at least one remote does not say where its HEAD points: what the default branch of
+	// that remote is cannot be read, so the conventional names (ConventionalDefault) are kept as well.
+	ProtectConventional bool
 }
 
 // PruneSelection is what a prune would do, and what it keeps.
@@ -128,6 +144,7 @@ func SelectPrunable(f PruneFacts) PruneSelection {
 func protected(b PruneBranch, f PruneFacts) bool {
 	return b.Current || b.Worktree != "" || !gitexec.SwitchableBranch(b.Name) ||
 		slices.Contains(alwaysDefault, b.Name) || slices.Contains(f.Defaults, b.Name) ||
+		(f.ProtectConventional && ConventionalDefault(b.Name)) ||
 		(b.UpstreamFull != "" && slices.Contains(f.DefaultUpstreams, b.UpstreamFull))
 }
 
@@ -179,6 +196,9 @@ type PruneResult struct {
 	// MovedAfter says the branch moved between the check and the deletion: it was deleted at another tip than the
 	// one shown.
 	MovedAfter bool
+	// Warned says git deleted the branch and warned about it: it holds commits its upstream has and HEAD does not, so
+	// HEAD moved since the question.
+	Warned bool
 }
 
 // PruneReport is the outcome of a prune, one result per branch it was asked to delete.
@@ -188,6 +208,7 @@ type PruneReport []PruneResult
 type pruneCounts struct {
 	deleted, moved, gone, refused, notProcessed int
 	movedAfter                                  bool
+	warned                                      bool
 	reasons                                     [len(pruneReasonWords)]bool
 }
 
@@ -197,6 +218,7 @@ func (r PruneReport) counts() (c pruneCounts) {
 		case PruneDeleted:
 			c.deleted++
 			c.movedAfter = c.movedAfter || x.MovedAfter
+			c.warned = c.warned || x.Warned
 		case PruneGone:
 			c.gone++
 		case PruneMoved:
@@ -215,8 +237,8 @@ func (r PruneReport) counts() (c pruneCounts) {
 	return c
 }
 
-// branchNoun is `branch` for one and `branches` for the rest.
-func branchNoun(n int) string {
+// BranchNoun is `branch` for one and `branches` for the rest.
+func BranchNoun(n int) string {
 	if n == 1 {
 		return "branch"
 	}
@@ -234,7 +256,7 @@ func PruneSummary(r PruneReport) string {
 		return "Nothing deleted"
 	}
 	if c.deleted == total {
-		return "Deleted " + strconv.Itoa(c.deleted) + " " + branchNoun(c.deleted)
+		return "Deleted " + strconv.Itoa(c.deleted) + " " + BranchNoun(c.deleted)
 	}
 	// each part is a count and what it says, so that with nothing deleted the noun can follow the first number
 	type part struct {
@@ -267,7 +289,7 @@ func PruneSummary(r PruneReport) string {
 	if c.deleted > 0 {
 		return "Deleted " + strconv.Itoa(c.deleted) + " of " + strconv.Itoa(total) + " branches — " + strings.Join(words, ", ")
 	}
-	words[0] = strconv.Itoa(tail[0].n) + " " + branchNoun(tail[0].n) + " " + tail[0].text
+	words[0] = strconv.Itoa(tail[0].n) + " " + BranchNoun(tail[0].n) + " " + tail[0].text
 	return strings.Join(words, ", ")
 }
 
@@ -279,7 +301,7 @@ func PruneLevel(r PruneReport) components.Level {
 	switch {
 	case c.reasons[PruneOther] || c.notProcessed > 0:
 		return components.LevelError
-	case c.refused > 0 || c.moved > 0 || c.movedAfter:
+	case c.refused > 0 || c.moved > 0 || c.movedAfter || c.warned:
 		return components.LevelWarning
 	}
 	return components.LevelInfo
@@ -303,7 +325,7 @@ func BranchPruneNothingKept(notPushed int) Refusal {
 
 // pruneCount is the closed phrase a sentence says a number of kept branches in.
 func pruneCount(n int) string {
-	return strconv.Itoa(n) + " not pushed " + branchNoun(n)
+	return strconv.Itoa(n) + " not pushed " + BranchNoun(n)
 }
 
 // isPruneCount reports whether s is a phrase pruneCount writes for a number of at least one.

@@ -206,6 +206,13 @@ func (m Model) shift(n int) keymap.GitLevel {
 	return levels[(levelIndex(m.level)+n+len(levels))%len(levels)]
 }
 
+// numberedReadRunning reports whether a read a key started, that a confirmation or a write waits for, is running: the
+// Cmd of D, of enter on a branch, of Z or of P. A second key that starts such a read is ignored until it answers or esc
+// ends it, so two confirmations are never opened one over the other.
+func (m Model) numberedReadRunning() bool {
+	return m.lfsRead != nil || m.switchPre != nil || m.deletePre != nil || m.prunePre != nil
+}
+
 // reading reports whether a read of the current generation has not answered.
 func (m Model) reading() bool { return m.pending != 0 }
 

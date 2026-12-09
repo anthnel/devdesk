@@ -52,8 +52,12 @@ const notePruneChecking = "Looking for merged branches..."
 // gain, and a lot that stopped in the middle would be a list nobody was shown.
 const notePruneUninterruptible = "Pruning branches can't be interrupted once started"
 
-// pruneExplanation says what the lot does and where to find what it deleted.
-const pruneExplanation = "Each one is deleted only if it is still merged and has not moved; never forced. Their tips are written to the log."
+// pruneExplanation says what the lot does and where to find what it deleted; pruneExplanationShort is the same on one
+// line for a terminal that has no room for the long one.
+const (
+	pruneExplanation      = "Each one is deleted only if it is still merged and has not moved; never forced. Their tips are written to the log."
+	pruneExplanationShort = "Never forced. Tips are written to the log."
+)
 
 // What the confirmation shows: at most pruneMaxNames names, each cut at pruneNameCells, in a text pruneModalCells wide
 // (so that it fits 80 columns with its border and padding).
@@ -70,6 +74,10 @@ type pruneTarget struct {
 	branches []deleteTarget
 	// notPushed, protected and over are what the selection kept, gone how many of the branches have lost their upstream.
 	notPushed, protected, over, gone int
+	// unread says the read of the merged branches was cut: more exist than it listed (a lower bound for over).
+	unread bool
+	// noHead are the remotes that do not say where their HEAD points: the conventional names are kept for them.
+	noHead []string
 }
 
 // pruneConfirm is the open confirmation.
@@ -143,8 +151,8 @@ func (m Model) pruneAvailability() shortcut.Availability {
 
 // handlePrune is P. It reads nothing itself (Rule 110).
 func (m Model) handlePrune(a shortcut.Availability) (tea.Model, tea.Cmd) {
-	if m.prunePre != nil {
-		// the read this key started is still running: one at a time, and the footer says what it does
+	if m.numberedReadRunning() {
+		// a read a key started is still running: one at a time, and the footer says what it does
 		return m, nil
 	}
 	if !a.Enabled() {
@@ -231,13 +239,16 @@ func (m Model) handlePruneRead(msg pruneReadMsg) (tea.Model, tea.Cmd) {
 	if !known {
 		return m, gitgraph.ReasonBranchPruneDefaultUnknown.Post(&m.footer)
 	}
+	noHead := m.remotesWithoutHead()
 	sel := gitgraph.SelectPrunable(gitgraph.PruneFacts{
 		Merged: pruneBranchesOf(msg.merged.Branches), Into: intoOf(r.head), Defaults: defaults, DefaultUpstreams: upstreams,
+		ProtectConventional: len(noHead) > 0,
 	})
 	if len(sel.Prunable) == 0 {
 		return m, gitgraph.BranchPruneNothingKept(sel.NotPushed).Post(&m.footer)
 	}
-	t := pruneTarget{gen: int(pruneGeneration.Add(1)), notPushed: sel.NotPushed, protected: sel.Protected, over: sel.Over}
+	t := pruneTarget{gen: int(pruneGeneration.Add(1)), notPushed: sel.NotPushed, protected: sel.Protected, over: sel.Over,
+		unread: msg.merged.Truncated, noHead: noHead}
 	for _, b := range sel.Prunable {
 		t.branches = append(t.branches, deleteTarget{branch: b.Name, tip: b.Tip, head: r.head})
 		if b.Gone {
@@ -248,15 +259,9 @@ func (m Model) handlePruneRead(msg pruneReadMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// branchesWord is `branch` for one and `branches` for the rest.
-func branchesWord(n int) string {
-	if n == 1 {
-		return "branch"
-	}
-	return "branches"
-}
-
-// pruneFacts are the lines of facts the confirmation says, in order, the explanation last.
+// pruneFacts are the lines of facts the confirmation says besides the explanation, in the order they are shown, which
+// is also the order they give way in, from the last: what was kept because it was never pushed, what has lost its
+// upstream, what is protected, and what is left for another P.
 func pruneFacts(t pruneTarget) []string {
 	var out []string
 	if kept := gitgraph.PruneKept(t.notPushed); kept != "" {
@@ -268,66 +273,167 @@ func pruneFacts(t pruneTarget) []string {
 	if t.protected > 0 {
 		out = append(out, strconv.Itoa(t.protected)+" kept (current, default or checked out elsewhere)")
 	}
-	if t.over > 0 {
+	switch {
+	case t.over > 0 && t.unread:
+		out = append(out, "and at least "+strconv.Itoa(t.over)+" more merged branches are left for another P")
+	case t.over > 0:
 		out = append(out, "and "+strconv.Itoa(t.over)+" more merged branches are left for another P")
+	case t.unread:
+		out = append(out, "and more merged branches were not read: they are left for another P")
 	}
-	return append(out, pruneExplanation)
+	return out
 }
 
-// pruneMessage is the text of the confirmation: the names that are shown and how many are not, a blank line, the lines
-// of facts and, apart, the explanation (the last of them). Each paragraph is wrapped to width.
-func pruneMessage(names []string, total int, facts []string, width int) string {
+// noHeadFact says the conventional names are kept as well, for the remotes that do not say where their HEAD points: the
+// first fact to survive a short terminal after the explanation, since it says why a name is not in the list.
+func noHeadFact(remotes []string) string {
+	const kept = "develop, dev, trunk, release/* kept too"
+	switch len(remotes) {
+	case 0:
+		return ""
+	case 1:
+		return cut(components.Printable(remotes[0]), 15) + " has no HEAD: " + kept
+	}
+	return strconv.Itoa(len(remotes)) + " remotes have no HEAD: " + kept
+}
+
+// pruneLayout is what the confirmation shows. The richest layout that fits is the one drawn; the order of what is given
+// up is: the blank lines between paragraphs, the lines of facts from the last one, the names down to one line with the
+// count of the others, the line about the remotes with no HEAD, the long explanation for the short one. The title, a line
+// of names and the explanation are what stays.
+type pruneLayout struct {
+	// names is how many names are listed in a paragraph of their own, none when oneLine.
+	names   int
+	oneLine bool
+	blanks  bool
+	noHead  bool
+	facts   int
+	// explain is 0 for none, 1 for the short sentence and 2 for the long one.
+	explain int
+}
+
+// pruneContent is what the layouts are made of.
+type pruneContent struct {
+	names  []string
+	total  int
+	noHead string
+	facts  []string
+	width  int
+}
+
+// namesLine is the first names on one line, then `+N more` for the others on the same line.
+func (c pruneContent) namesLine() string {
+	suffix := func(shown int) string {
+		if more := c.total - shown; more > 0 {
+			return " +" + strconv.Itoa(more) + " more"
+		}
+		return ""
+	}
+	line := c.names[0]
+	shown := 1
+	for ; shown < len(c.names); shown++ {
+		if next := line + "  " + c.names[shown]; ansi.StringWidth(next+suffix(shown+1)) <= c.width {
+			line = next
+			continue
+		}
+		break
+	}
+	return line + suffix(shown)
+}
+
+// message is the text of a layout: the names, the lines of facts (the remotes with no HEAD first) and the explanation,
+// each paragraph wrapped to the width and separated by a blank line only when the layout has room for them.
+func (c pruneContent) message(l pruneLayout) string {
 	var parts []string
-	if len(names) > 0 {
-		block := ansi.Wrap(strings.Join(names, "  "), width, "")
-		if more := total - len(names); more > 0 {
-			block += "\n" + "and " + strconv.Itoa(more) + " more"
+	switch {
+	case l.oneLine && len(c.names) > 0:
+		parts = append(parts, c.namesLine())
+	case l.names > 0:
+		block := ansi.Wrap(strings.Join(c.names[:l.names], "  "), c.width, "")
+		if more := c.total - l.names; more > 0 {
+			block += "\nand " + strconv.Itoa(more) + " more"
 		}
 		parts = append(parts, block)
 	}
-	if len(facts) > 1 {
-		var lines []string
-		for _, f := range facts[:len(facts)-1] {
-			lines = append(lines, ansi.Wrap(f, width, ""))
-		}
+	var lines []string
+	if l.noHead && c.noHead != "" {
+		lines = append(lines, ansi.Wrap(c.noHead, c.width, ""))
+	}
+	for _, f := range c.facts[:l.facts] {
+		lines = append(lines, ansi.Wrap(f, c.width, ""))
+	}
+	if len(lines) > 0 {
 		parts = append(parts, strings.Join(lines, "\n"))
 	}
-	if len(facts) > 0 {
-		parts = append(parts, ansi.Wrap(facts[len(facts)-1], width, ""))
+	switch l.explain {
+	case 1:
+		parts = append(parts, pruneExplanationShort)
+	case 2:
+		parts = append(parts, ansi.Wrap(pruneExplanation, c.width, ""))
 	}
-	return strings.Join(parts, "\n\n")
+	sep := "\n"
+	if l.blanks {
+		sep = "\n\n"
+	}
+	return strings.Join(parts, sep)
+}
+
+// layouts are the layouts to try, the richest first.
+func (c pruneContent) layouts() []pruneLayout {
+	n := len(c.names)
+	out := []pruneLayout{{names: n, blanks: true, noHead: true, facts: len(c.facts), explain: 2}}
+	for k := len(c.facts); k >= 0; k-- {
+		out = append(out, pruneLayout{names: n, noHead: true, facts: k, explain: 2})
+	}
+	return append(out,
+		pruneLayout{oneLine: true, noHead: true, explain: 2},
+		pruneLayout{oneLine: true, explain: 2},
+		pruneLayout{oneLine: true, explain: 1},
+		pruneLayout{oneLine: true},
+		pruneLayout{},
+	)
 }
 
 // newPruneModal is the confirmation: what goes in the title and the first names, what is kept and why, the explanation,
-// then Delete and Cancel, Cancel having the focus. It fits the viewport it is given: the names give way first, down to
-// none, and then the lines of facts from the last one, so the title and the buttons are always on screen.
+// then Delete and Cancel, Cancel having the focus. It fits the viewport it is given, so the title and the buttons are
+// always on screen. The richest layout that fits is drawn in the frame of every other modal; when even a line of names
+// with the explanation does not fit that, the frame gives up its blank lines (ChoiceModal.Compact) and the richest layout
+// that fits is drawn in it, down to a line of names with the count of the others and the sentence that says nothing is
+// forced and where the tips are written.
 func newPruneModal(t pruneTarget, width, height int) *components.ChoiceModal {
 	count := len(t.branches)
-	title := "Prune " + strconv.Itoa(count) + " merged " + branchesWord(count) + "?"
-	textWidth := pruneModalCells
+	title := "Prune " + strconv.Itoa(count) + " merged " + gitgraph.BranchNoun(count) + "?"
+	c := pruneContent{total: count, noHead: noHeadFact(t.noHead), facts: pruneFacts(t), width: pruneModalCells}
 	if width > 0 {
-		textWidth = min(textWidth, max(width-10, 20))
+		c.width = min(c.width, max(width-10, 20))
 	}
-	var names []string
 	for _, b := range t.branches[:min(count, pruneMaxNames)] {
-		names = append(names, cut(components.Printable(b.branch), pruneNameCells))
+		c.names = append(c.names, cut(components.Printable(b.branch), pruneNameCells))
 	}
-	facts := pruneFacts(t)
-	build := func(message string) *components.ChoiceModal {
-		return components.NewChoiceModal(title, message, pruneLabel)
+	build := func(l pruneLayout, compact bool) *components.ChoiceModal {
+		modal := components.NewChoiceModal(title, c.message(l), pruneLabel)
+		if compact {
+			modal.Compact()
+		}
+		return modal
 	}
 	fits := func(m *components.ChoiceModal) bool { return height <= 0 || lipgloss.Height(m.View()) <= height }
-	for shown := len(names); shown >= 0; shown-- {
-		if modal := build(pruneMessage(names[:shown], count, facts, textWidth)); fits(modal) {
+	layouts := c.layouts()
+	// the layouts that keep the long explanation are tried in the ordinary frame first, then every one in the compact frame
+	for _, l := range layouts {
+		if l.explain < 2 {
+			break
+		}
+		if modal := build(l, false); fits(modal) {
 			return modal
 		}
 	}
-	for keep := len(facts) - 1; keep > 0; keep-- {
-		if modal := build(pruneMessage(nil, count, facts[:keep], textWidth)); fits(modal) {
+	for _, l := range layouts {
+		if modal := build(l, true); fits(modal) {
 			return modal
 		}
 	}
-	return build("")
+	return build(pruneLayout{}, true)
 }
 
 // refitPruneModal builds the confirmation again for a new size, keeping the focus.
@@ -412,7 +518,7 @@ func (m Model) pruneWrite(t pruneTarget) Write {
 		Op:                  keymap.ActPruneBranches,
 		Refs:                refs,
 		Touched:             RereadRefs,
-		Running:             "Pruning " + strconv.Itoa(len(branches)) + " " + branchesWord(len(branches)) + "...",
+		Running:             "Pruning " + strconv.Itoa(len(branches)) + " " + gitgraph.BranchNoun(len(branches)) + "...",
 		Uninterruptible:     true,
 		UninterruptibleNote: notePruneUninterruptible,
 		Precheck:            func(m Model) (gitgraph.Refusal, bool) { return m.prunePrecheck(t) },
@@ -455,7 +561,11 @@ func pruneOutcome(ctx context.Context, repo string, t deleteTarget, out deleteOu
 	r := gitgraph.PruneResult{Branch: t.branch, Tip: t.tip}
 	name := gitgraph.Drawable(t.branch)
 	if err == nil {
-		r.Status, r.MovedAfter = gitgraph.PruneDeleted, out.moved
+		r.Status, r.MovedAfter, r.Warned = gitgraph.PruneDeleted, out.moved, out.warned
+		if out.warned {
+			// git deleted a branch merged into its upstream and not into HEAD: HEAD moved since the question
+			log.Printf("WARN [ui/gitgraph] prune: git warned while deleting %s (was %s): %s", name, t.tip, gitgraph.Drawable(warningLines(res.Stderr)))
+		}
 		if out.moved {
 			log.Printf("WARN [ui/gitgraph] prune: deleted %s, git printed another commit than %s", name, t.tip)
 		} else {
@@ -510,4 +620,15 @@ func lockOf(ctx context.Context, repo string, res gitexec.Result, err error) (gi
 func (m Model) renderPrune() string {
 	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, m.pruneConfirm.modal.View(),
 		lipgloss.WithWhitespaceStyle(lipgloss.NewStyle().Background(theme.ColorBackground)))
+}
+
+// warningLines are the lines git started with `warning:`, for the log.
+func warningLines(stderr string) string {
+	var out []string
+	for _, line := range textLines(stderr) {
+		if strings.HasPrefix(line, "warning:") {
+			out = append(out, line)
+		}
+	}
+	return strings.Join(out, " ")
 }

@@ -1,6 +1,7 @@
 package gitview
 
 import (
+	"sort"
 	"strings"
 
 	"github.com/anthnel/devdesk/internal/ui/gitgraph"
@@ -49,4 +50,48 @@ func (m Model) pruneDefaults() (names, upstreams []string, ok bool) {
 		upstreams = append(upstreams, h.Target)
 	}
 	return names, upstreams, true
+}
+
+// remotesWithoutHead names the remotes the references of the view show branches of and no HEAD for: what the default
+// branch of such a remote is cannot be read, so the conventional names are kept too (gitgraph.PruneFacts). The remote of
+// a reference is the longest remote name that is known (a HEAD's, or the remote of a local branch's upstream) that starts
+// its name, else its first segment: a remote with a slash in its name and no HEAD may be named by its first segment
+// alone, which only the wording of the confirmation sees. A remote with no branch in memory is not seen. Sorted.
+func (m Model) remotesWithoutHead() []string {
+	heads, _ := m.remoteHeads()
+	have := map[string]bool{}
+	var known []string
+	for _, h := range heads {
+		have[h.Remote] = true
+		known = append(known, h.Remote)
+	}
+	for _, b := range m.refs.Branches {
+		if b.UpstreamRemote != "" && b.UpstreamRemote != "." {
+			known = append(known, b.UpstreamRemote)
+		}
+	}
+	missing := map[string]bool{}
+	for _, r := range m.refs.Remotes {
+		if strings.HasSuffix(r.Name, remoteHeadSuffix) {
+			continue
+		}
+		remote := ""
+		for _, k := range known {
+			if strings.HasPrefix(r.Name, k+"/") && len(k) > len(remote) {
+				remote = k
+			}
+		}
+		if remote == "" {
+			remote, _, _ = strings.Cut(r.Name, "/")
+		}
+		if remote != "" && !have[remote] {
+			missing[remote] = true
+		}
+	}
+	out := make([]string, 0, len(missing))
+	for r := range missing {
+		out = append(out, r)
+	}
+	sort.Strings(out)
+	return out
 }

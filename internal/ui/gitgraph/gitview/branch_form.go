@@ -165,7 +165,7 @@ func (m Model) handleNewBranch(a shortcut.Availability) (tea.Model, tea.Cmd) {
 	if !a.Enabled() {
 		return m.refuse(a)
 	}
-	if m.switchPre != nil {
+	if m.numberedReadRunning() {
 		return m, nil
 	}
 	if r, held := m.heldElsewhere(); held {

@@ -125,7 +125,7 @@ func (m Model) GetHelpContent() help.Content {
 					"with nothing to delete the footer says 'Nothing to prune', and how many branches were kept because they are not pushed. Otherwise a confirmation lists the first twenty names and how many more there are, " +
 					"with Cancel focused: ←→ chooses Delete or Cancel, enter answers, esc cancels, and no letter does. " +
 					"It keeps, and says how many: a branch that is not pushed (no upstream, or commits its upstream does not have), the current branch, a branch checked out in another work tree, " +
-					"and every default branch: main, master, the branch the HEAD of each remote points at and any branch that tracks one. A branch whose upstream is gone is deleted, and the confirmation says how many. " +
+					"and every default branch: main, master, the branch the HEAD of each remote points at and any branch that tracks one; when a remote does not say where its HEAD points, develop, dev, trunk and release/* are kept too, and the confirmation says which remote. A branch whose upstream is gone is deleted, and the confirmation says how many. " +
 					"At most 100 branches go in one P, in name order; the confirmation says how many are left for another P. " +
 					"Each branch is read again right before its own deletion and goes only if it is still merged, still on the commit the confirmation named and not checked out elsewhere; one that is not is skipped and counted, and the others go on. " +
 					"The footer then says one bilan, for example 'Deleted 3 branches', or 'Deleted 2 of 5 branches — 1 could not be deleted (checked out elsewhere), 1 skipped (tip moved), 1 already gone'. " +

@@ -617,10 +617,12 @@ func TestNoVectorRunsDuringAPrune(t *testing.T) {
 			}
 			p = p.confirm(t)
 			if p.f.started() {
-				p.finish(t)
+				// only a lot that really ran counts: it was done and a branch went, so a silent sentinel proves something
+				if res := p.finish(t); res.Outcome == OutcomeDone && !branchExists(r, "feat") {
+					fired++
+				}
 			}
 			tr.NoSentinel(t)
-			fired++
 		})
 	}
 	if fired == 0 {

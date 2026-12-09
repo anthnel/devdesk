@@ -695,10 +695,38 @@ func TestTheConfirmationOfAHundredBranchesListsTwentyNamesAndTheFacts(t *testing
 	}
 }
 
-// At 80x24 the viewport has twelve lines and the frame of a modal takes ten of them: the confirmation fits whatever the
-// count, its title and its buttons are on screen, and what gives way is the names first and then the lines of facts from
-// the last one, never the buttons, never a line wider than the terminal.
-func TestTheConfirmationFitsEightyByTwentyFourAndDropsNamesBeforeFacts(t *testing.T) {
+// plusMore reads the `+N more` that ends a line of names (-1 when there is none).
+var plusMore = regexp.MustCompile(`\+(\d+) more`)
+
+// bodyOf is the lines of the message of a confirmation drawn in frame: the lines between the title and the buttons, the blank
+// lines that separate them from both left out.
+func bodyOf(t *testing.T, frame string) []string {
+	t.Helper()
+	var lines []string
+	for _, l := range strings.Split(frame, "\n") {
+		lines = append(lines, strings.TrimSpace(boxChars.Replace(l)))
+	}
+	title, buttons := -1, -1
+	for i, l := range lines {
+		switch {
+		case strings.HasPrefix(l, "Prune ") && title < 0:
+			title = i
+		case strings.Contains(l, "Delete") && strings.Contains(l, "Cancel"):
+			buttons = i
+		}
+	}
+	if title < 0 || buttons < title+4 {
+		t.Fatalf("no title or no buttons in the frame:\n%s", frame)
+	}
+	return lines[title+2 : buttons-1]
+}
+
+// At 80x24 the viewport is a dozen lines and the frame of a modal takes eight of them: the confirmation fits whatever the
+// count, with its title and its buttons, and what it keeps, in this order of importance, is a line of names with the count
+// of the others on the same line, then the sentence that says nothing is forced and where the tips are written (short or
+// long). The lines of facts are what gives way, from the last one; no blank line is spent between paragraphs. The criterion of the story
+// asks `which` branches, and a prune that shows none is not one a user can answer.
+func TestTheConfirmationFitsEightyByTwentyFourAndKeepsNamesAndTheExplanation(t *testing.T) {
 	m := openedWritable(t, hundredAndThirty(t).Root)
 	m, _ = feed(t, m, tea.WindowSizeMsg{Width: 80, Height: 24 - 7 - 1 - 1 - m.GetFooterHeight() - 1})
 	p := pressPrune(t, m)
@@ -717,27 +745,84 @@ func TestTheConfirmationFitsEightyByTwentyFourAndDropsNamesBeforeFacts(t *testin
 		}
 	}
 	text := modalWords(frame)
-	for _, want := range []string{"Prune 100 merged branches?", "Delete", "Cancel"} {
+	for _, want := range []string{"Prune 100 merged branches?", "Delete", "Cancel", "b000"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("%q is not on screen at 80x24:\n%s", want, frame)
 		}
 	}
-	listed, more := listedNames(p, frame)
-	missing := 0
-	for _, f := range factLines {
-		if !strings.Contains(text, f) {
-			missing++
+	if low := strings.ToLower(text); !strings.Contains(low, "never forced") || !strings.Contains(low, "tips are written to the log") {
+		t.Errorf("the explanation is not on screen at 80x24:\n%s", frame)
+	}
+	listed, _ := listedNames(p, frame)
+	if listed < 1 {
+		t.Fatalf("no name is listed:\n%s", frame)
+	}
+	m2 := plusMore.FindStringSubmatch(text)
+	if m2 == nil {
+		t.Fatalf("the others are not counted on the line of names:\n%s", frame)
+	}
+	if n, _ := strconv.Atoi(m2[1]); n != gitgraph.MaxPrune-listed {
+		t.Errorf("%d names listed and `+%s more`: the count of the others must be exact", listed, m2[1])
+	}
+	for _, line := range bodyOf(t, frame) {
+		if line == "" {
+			t.Errorf("a blank line is spent between paragraphs on a terminal that has no room:\n%s", frame)
 		}
 	}
-	if missing > 0 && listed > 0 {
-		t.Errorf("%d names are listed while %d lines of facts are not: the names give way first", listed, missing)
+	// what is shown of the facts is a prefix of them: they give way from the last one
+	order := []string{"1 not pushed branch kept", "2 kept (current, default or checked out elsewhere)", "and 30 more merged branches are left for another P"}
+	gone := false
+	for _, f := range order {
+		switch present := strings.Contains(text, f); {
+		case gone && present:
+			t.Errorf("%q is on screen while a fact before it is not:\n%s", f, frame)
+		case !present:
+			gone = true
+		}
 	}
-	if listed > 20 || (listed > 0 && more != gitgraph.MaxPrune-listed) {
-		t.Errorf("%d names listed and `and %d more`: the count of the others must be exact", listed, more)
+}
+
+// For every height the frame fits, from the smallest a frame can have to a tall terminal: the title, the buttons, a name, the
+// count of the others and the short or the long explanation are always there, and the facts come back one by one as the room
+// grows, the long explanation and the blank lines last.
+func TestTheConfirmationKeepsWhatMattersAtEveryHeight(t *testing.T) {
+	m := openedWritable(t, hundredAndThirty(t).Root)
+	var lastFacts int
+	for h := 11; h <= 60; h++ {
+		v, _ := feed(t, m, tea.WindowSizeMsg{Width: 80, Height: h})
+		p := pressPrune(t, v)
+		if p.f.m.pruneConfirm == nil {
+			t.Fatalf("height %d: no confirmation", h)
+		}
+		frame := stripANSI(p.f.m.Render())
+		if n := len(strings.Split(frame, "\n")); n > h {
+			t.Errorf("height %d: the frame is %d lines", h, n)
+		}
+		text := modalWords(frame)
+		for _, want := range []string{"Prune 100 merged branches?", "Delete", "Cancel", "b000"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("height %d: %q is missing:\n%s", h, want, frame)
+			}
+		}
+		if !strings.Contains(strings.ToLower(text), "tips are written to the log") || !strings.Contains(strings.ToLower(text), "never forced") {
+			t.Errorf("height %d: the explanation is missing:\n%s", h, frame)
+		}
+		if listed, _ := listedNames(p, frame); listed < 1 {
+			t.Errorf("height %d: no name listed:\n%s", h, frame)
+		}
+		facts := 0
+		for _, f := range factLines[:3] {
+			if strings.Contains(text, f) {
+				facts++
+			}
+		}
+		if facts < lastFacts {
+			t.Errorf("height %d shows %d lines of facts, fewer than the %d of a shorter terminal", h, facts, lastFacts)
+		}
+		lastFacts = facts
 	}
-	// the lines of facts that go go from the end: the explanation is the last to stay or the first to leave, never half there
-	if strings.Contains(text, "Each one is deleted") && !strings.Contains(text, explanation) {
-		t.Errorf("the explanation is cut:\n%s", frame)
+	if lastFacts != 3 {
+		t.Errorf("a terminal of 60 lines shows %d of the 3 facts", lastFacts)
 	}
 }
 
