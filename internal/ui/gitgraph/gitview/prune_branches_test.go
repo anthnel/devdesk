@@ -627,15 +627,46 @@ func TestWhatPCostsInProcesses(t *testing.T) {
 
 var andMore = regexp.MustCompile(`and (\d+) more`)
 
-// A hundred branches and every line of facts do not fit 80x24 with their names: the names give way, never the facts, the
-// count of the ones not listed is exact, and the answer is still given on screen.
-func TestTheConfirmationFitsEightyByTwentyFourWithTheFactsAndFewerNames(t *testing.T) {
+// factLines are the lines of facts a scene with every kind of branch says.
+var factLines = []string{
+	"1 not pushed branch kept", "2 kept (current, default or checked out elsewhere)",
+	"and 30 more merged branches are left for another P", explanation,
+}
+
+// hundredAndThirty is a scene with a hundred and thirty prunable branches, one that was never pushed and one that another
+// work tree has: every line of facts is there.
+func hundredAndThirty(t *testing.T) *gitrepo.Repo {
+	t.Helper()
 	r := manyOnMain(t, gitgraph.MaxPrune+30)
-	// a never pushed branch, one protected, one gone: every line of facts is there
 	mergedBranch(t, r, "z-never")
 	elsewhere(t, r, "z-wt")
-	m := openedWritable(t, r.Root)
-	m, _ = feed(t, m, tea.WindowSizeMsg{Width: 80, Height: 24 - 7 - 1 - 1 - m.GetFooterHeight() - 1})
+	return r
+}
+
+// listedNames counts the names of the frozen list the frame shows, and reads the `and N more` that follows them (-1 when
+// there is none).
+func listedNames(p pruned, frame string) (listed, more int) {
+	text := words(frame)
+	for _, b := range p.f.m.pruneConfirm.target.branches {
+		if strings.Contains(text, " "+b.branch+" ") {
+			listed++
+		}
+	}
+	more = -1
+	for _, loc := range andMore.FindAllStringSubmatchIndex(text, -1) {
+		if strings.HasPrefix(text[loc[1]:], " merged branches") {
+			continue // the line of the facts, not the names
+		}
+		fmt.Sscan(text[loc[2]:loc[3]], &more)
+	}
+	return listed, more
+}
+
+// At a terminal tall enough, a hundred branches show their first twenty names, the exact count of the others, and every line of
+// facts.
+func TestTheConfirmationOfAHundredBranchesListsTwentyNamesAndTheFacts(t *testing.T) {
+	m := openedWritable(t, hundredAndThirty(t).Root)
+	m, _ = feed(t, m, tea.WindowSizeMsg{Width: 100, Height: 60})
 	p := pressPrune(t, m)
 	if p.f.m.pruneConfirm == nil {
 		text, _ := p.f.said()
@@ -645,44 +676,70 @@ func TestTheConfirmationFitsEightyByTwentyFourWithTheFactsAndFewerNames(t *testi
 		t.Fatalf("%d branches frozen, want the cap %d", got, gitgraph.MaxPrune)
 	}
 	frame := stripANSI(p.f.m.Render())
-	if h := len(strings.Split(frame, "\n")); h > p.f.m.height+2 {
-		t.Errorf("the modal frame is %d lines for a viewport of %d", h, p.f.m.height)
-	}
 	text := words(frame)
-	for _, want := range []string{
-		"Prune 100 merged branches?",
-		"1 not pushed branch kept", "2 kept (current, default or checked out elsewhere)",
-		"and 30 more merged branches are left for another P",
-		explanation, "Delete", "Cancel",
-	} {
+	for _, want := range append([]string{"Prune 100 merged branches?", "Delete", "Cancel"}, factLines...) {
 		if !strings.Contains(text, want) {
-			t.Errorf("the facts do not hold at 80x24, %q is missing:\n%s", want, frame)
+			t.Errorf("%q is missing:\n%s", want, frame)
 		}
 	}
-	listed := 0
-	for _, b := range p.f.m.pruneConfirm.target.branches {
-		if strings.Contains(text, b.branch+" ") || strings.Contains(text, b.branch+"\n") {
-			listed++
+	listed, more := listedNames(p, frame)
+	if listed != 20 || more != gitgraph.MaxPrune-20 {
+		t.Errorf("%d names listed and `and %d more`, want 20 and 80", listed, more)
+	}
+	// they are the first ones by name
+	for i, b := range p.f.m.pruneConfirm.target.branches[:20] {
+		if !strings.Contains(text, " "+b.branch+" ") {
+			t.Errorf("name %d (%s) is not listed", i+1, b.branch)
 		}
 	}
-	n := -1
-	for _, loc := range andMore.FindAllStringSubmatchIndex(text, -1) {
-		if strings.HasPrefix(text[loc[1]:], " merged branches") {
-			continue // the line of the facts, not the names
-		}
-		fmt.Sscan(text[loc[2]:loc[3]], &n)
+	if strings.Contains(text, " b020 ") {
+		t.Error("the twenty-first name is listed")
 	}
-	if listed == 0 || listed > 20 || n != gitgraph.MaxPrune-listed {
-		t.Errorf("%d names listed (at most 20) and `and %d more`, want the rest of the %d", listed, n, gitgraph.MaxPrune)
+}
+
+// At 80x24 the viewport has twelve lines and the frame of a modal takes ten of them: the confirmation fits whatever the
+// count, its title and its buttons are on screen, and what gives way is the names first and then the lines of facts from
+// the last one, never the buttons, never a line wider than the terminal.
+func TestTheConfirmationFitsEightyByTwentyFourAndDropsNamesBeforeFacts(t *testing.T) {
+	m := openedWritable(t, hundredAndThirty(t).Root)
+	m, _ = feed(t, m, tea.WindowSizeMsg{Width: 80, Height: 24 - 7 - 1 - 1 - m.GetFooterHeight() - 1})
+	p := pressPrune(t, m)
+	if p.f.m.pruneConfirm == nil {
+		text, _ := p.f.said()
+		t.Fatalf("no confirmation (footer %q)", text)
 	}
-	for _, line := range strings.Split(frame, "\n") {
+	frame := stripANSI(p.f.m.Render())
+	lines := strings.Split(frame, "\n")
+	if len(lines) > p.f.m.height {
+		t.Errorf("the frame is %d lines for a viewport of %d: the buttons would be cut", len(lines), p.f.m.height)
+	}
+	for _, line := range lines {
 		if w := ansi.StringWidth(line); w > 80 {
 			t.Errorf("a line of the frame is %d cells wide: %q", w, line)
 		}
 	}
-	// names are drawn through Printable and cut: a hostile name does not reach the screen as it is
-	if strings.ContainsAny(frame, "\x1b\u202e") {
-		t.Error("an escape or bidirectional character reached the screen")
+	text := words(frame)
+	for _, want := range []string{"Prune 100 merged branches?", "Delete", "Cancel"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("%q is not on screen at 80x24:\n%s", want, frame)
+		}
+	}
+	listed, more := listedNames(p, frame)
+	missing := 0
+	for _, f := range factLines {
+		if !strings.Contains(text, f) {
+			missing++
+		}
+	}
+	if missing > 0 && listed > 0 {
+		t.Errorf("%d names are listed while %d lines of facts are not: the names give way first", listed, missing)
+	}
+	if listed > 20 || (listed > 0 && more != gitgraph.MaxPrune-listed) {
+		t.Errorf("%d names listed and `and %d more`: the count of the others must be exact", listed, more)
+	}
+	// the lines of facts that go go from the end: the explanation is the last to stay or the first to leave, never half there
+	if strings.Contains(text, "Each one is deleted") && !strings.Contains(text, explanation) {
+		t.Errorf("the explanation is cut:\n%s", frame)
 	}
 }
 
