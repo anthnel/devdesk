@@ -391,7 +391,7 @@ func TestReadBranchMergeFailsClosed(t *testing.T) {
 			"two dots":                {Branch: "a..b", Tip: tip, Head: head},
 			"a NUL":                   {Branch: "a\x00b", Tip: tip, Head: head},
 			"a control character":     {Branch: "a\x1bb", Tip: tip, Head: head},
-			"a bidirectional mark":    {Branch: "a‮b", Tip: tip, Head: head},
+			"a bidirectional mark":    {Branch: "a\u202eb", Tip: tip, Head: head},
 			"a glob":                  {Branch: "fe*", Tip: tip, Head: head},
 			"a trailing slash":        {Branch: "feat/", Tip: tip, Head: head},
 			"no tip":                  {Branch: "feat", Tip: "", Head: head},

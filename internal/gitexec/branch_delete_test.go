@@ -114,7 +114,7 @@ func TestADeletionIsOneShapeOnly(t *testing.T) {
 // literal after `--end-of-options`.
 func TestADeletionNameIsLiteralAndChecked(t *testing.T) {
 	for _, name := range []string{"HEAD", "-", "@", "@{-1}", "@{-2}", "@{u}", "@{upstream}", "a..b", "a b", "a\tb", "a\x01b", "a\x1bb", "a\x7fb",
-		"a‮b", "a​b", "a~1", "a^", "a:b", "a?b", "a*b", "a[b", "a\\b", "a.lock", "a/b.lock", "a//b", "/a", "a/", ".a", "a/.b",
+		"a\u202eb", "a\u200bb", "a~1", "a^", "a:b", "a?b", "a*b", "a[b", "a\\b", "a.lock", "a/b.lock", "a//b", "/a", "a/", ".a", "a/.b",
 		"a.", "a@{1}", "a\xffb", "", strings.Repeat("x", 256), "HEAD~1", "HEAD^"} {
 		if name == "" {
 			continue // an empty revision is refused by every Spec, and not this rule's
@@ -140,7 +140,7 @@ func TestADeletionNameIsLiteralAndChecked(t *testing.T) {
 // A deletion Spec is accepted exactly when its name is one a switch may be given and the Spec is the one shape.
 func FuzzADeletionSpec(f *testing.F) {
 	for _, s := range []string{"main", "feature/x", "-x", "-", "HEAD", "@", "@{-1}", "refs/heads/x", "a b", "a..b", "a.lock", "a\x00b", "",
-		"a//b", "‮", "fonctionnalité", "x_HEAD", fullHash40, strings.Repeat("x", 256), "--", "--force", "-D"} {
+		"a//b", "\u202e", "fonctionnalité", "x_HEAD", fullHash40, strings.Repeat("x", 256), "--", "--force", "-D"} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, name string) {
