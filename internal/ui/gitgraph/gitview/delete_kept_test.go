@@ -3,8 +3,6 @@ package gitview
 import (
 	"strings"
 	"testing"
-
-	"github.com/anthnel/devdesk/internal/ui/components"
 )
 
 // GG-29, the generic half: a write may leave a sentence that stays on a line of the footer of its own, derived at every
@@ -112,13 +110,12 @@ func TestOnlyASuccessKeepsAndOnlyAnotherWriteOrARereadClearsIt(t *testing.T) {
 
 	// a read of the references alone (the end of a write asks for it) does not clear what a write kept
 	m, _ = g.run(m, keptWrite("kept-c"))
-	n, cmd := feed(t, m, RefsReadMsg{gen: m.gen, Refs: m.refs})
-	_ = cmd
+	n, _ := feed(t, m, RefsReadMsg{gen: m.gen, Refs: m.refs})
 	if n.kept != keptSentence {
 		t.Error("a read of the references cleared the sentence")
 	}
 	// ctrl+r reads the repository again, which is the end of the picture it described
-	n, cmd = press(t, m, "ctrl+r")
+	n, cmd := press(t, m, "ctrl+r")
 	n = drive(t, n, cmd)
 	if n.kept != "" {
 		t.Errorf("ctrl+r left %q", n.kept)
@@ -135,5 +132,4 @@ func TestAFailedWriteKeepsNothing(t *testing.T) {
 	if res.Outcome != OutcomeFailed || res.kept != "" || m.kept != "" {
 		t.Errorf("outcome %v, result kept %q, view kept %q", res.Outcome, res.kept, m.kept)
 	}
-	_ = components.LevelInfo
 }

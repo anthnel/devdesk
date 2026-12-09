@@ -217,6 +217,9 @@ var delivered = map[keymap.GitAction]string{
 		"`TestAPushWithTheHookOfGitLFSAndNoLFSFileFollowsGG24a`",
 	keymap.ActCreateBranch: "`TestCreateRunsNoHookOfTheRepository`, `TestNoVectorRunsDuringACreation`, `TestTheBranchCreationNeverForces`, `TestNoUpstreamIsSetWhateverTheConfigurationSays`, " +
 		"`TestABranchNamedLikeAFileLeavesTheFileUntouched`, `TestCreateAloneIsNotGatedAndCreateAndSwitchIsGatedLikeASwitch`",
+	keymap.ActDeleteBranch: "`TestADeleteRunsNoHookOfTheRepository`, `TestNoVectorRunsDuringADeletion`, `TestTheBranchDeletionNeverForces`, `TestNoDeletionOfARemoteBranchIsSpelledAnywhere`, " +
+		"`TestDeleteRunsOneSafeDeleteAndTheBranchGoesWithItsConfigurationAndItsReflog`, `TestGitIsTheLastNetWhenTheViewWasWrong`, " +
+		"`TestProfilesNeutraliseTheVectorsTheyMean` (`write-local/reference-transaction/branch-delete`, `write-local/hook.<name>.command/branch-delete`)",
 	keymap.ActSwitchBranch: "`TestASwitchRunsNoHookOfTheRepository`, `TestNoVectorRunsDuringASwitch`, `TestTheSwitchNeverForces`, `TestASwitchThatWouldOverwriteAChangedFileIsRefusedAndChangesNothing`, `TestAnIgnoredFileTheOtherBranchTracksIsNeverReplaced`, `TestAnIgnoredFileTheTargetTracksIsRefusedBeforeGitAndStaysIntact`, `TestABranchThatRoutesAFileToLFSIsRefusedWithoutGitLFS`, `TestABranchThatRoutesAFileToAnotherDriverIsRefused`, `TestABranchNamedLikeAModifiedFileNeverRestoresIt`",
 }
 

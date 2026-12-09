@@ -493,7 +493,8 @@ func TestTheBranchCreationNeverForces(t *testing.T) {
 					if lit, ok := kv.Value.(*ast.BasicLit); ok && lit.Kind == token.STRING {
 						if s, _ := strconv.Unquote(lit.Value); s == "branch" {
 							builds++
-							if name != file {
+							// the deletion of a branch (GG-29) is the other `branch` command of the view, in its own file
+							if name != file && name != "delete_branch.go" {
 								t.Errorf("%s: a `branch` command is built outside %s", name, file)
 							}
 						}
@@ -523,8 +524,8 @@ func TestTheBranchCreationNeverForces(t *testing.T) {
 			return true
 		})
 	}
-	if builds != 1 {
-		t.Errorf("%d places spell the `branch` subcommand, want the one of the creation", builds)
+	if builds != 2 {
+		t.Errorf("%d places spell the `branch` subcommand, want the one of the creation and the one of the deletion", builds)
 	}
 	if !noTrack {
 		t.Errorf("%s never spells --no-track: a configuration could make the branch track its start", file)
