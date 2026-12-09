@@ -61,6 +61,9 @@ var noFilterCases = map[string]noFilterCase{
 // when their options differ from the row's (a diff drawn as names and statuses, with the detection of
 // renames and copies) and the proof of the row does not already cover them.
 var noFilterExtras = map[string][]func(root string) Spec{
+	// GG-29b: the local branches HEAD already holds, with the exact options the read of the view starts
+	"for-each-ref": {readSpec("for-each-ref", []string{"refs/heads/"}, "--format=%(refname)%00%(objectname)", "--sort=refname",
+		"--merged=HEAD", "--count=5001")},
 	"log": {readSpec("log", []string{"HEAD"}, "--max-count=1", "--format=", "--diff-merges=first-parent",
 		"--name-status", "-z", "-M", "--find-copies", "--root")},
 }

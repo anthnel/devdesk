@@ -80,6 +80,10 @@ func readEverything(t *testing.T, r *gitrepo.Repo) {
 	if m, err := ReadBranchMerge(ctx, r.Root, BranchMergeRequest{Branch: "no-such-branch", Tip: head.Commit, Head: head.Commit}); err != nil || m.Found {
 		t.Fatalf("ReadBranchMerge of a gone branch: %+v, %v", m, err)
 	}
+	// GG-29b: the local branches HEAD already holds, in one command
+	if _, err := ReadMergedBranches(ctx, r.Root, head.Commit); err != nil {
+		t.Fatalf("ReadMergedBranches: %v", err)
+	}
 	if err := readWorktreesIfThereIsTheForm(t, ctx, r.Root); err != nil {
 		t.Fatalf("ReadWorktrees: %v", err)
 	}

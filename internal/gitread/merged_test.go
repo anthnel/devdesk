@@ -245,8 +245,8 @@ func TestReadMergedBranchesEqualsTheCountOfCommitsNotInHead(t *testing.T) {
 			setRef(t, r, "refs/heads/s-tip", rawGit(t, r, "rev-parse", "side"))
 			return r
 		},
-		"a shallow clone": gitrepo.Shallow,
-		"a partial clone": gitrepo.Partial,
+		"a shallow clone": func(t *testing.T) *gitrepo.Repo { return gitrepo.Shallow(t) },
+		"a partial clone": func(t *testing.T) *gitrepo.Repo { return gitrepo.Partial(t) },
 		"a bare repository": func(t *testing.T) *gitrepo.Repo {
 			return gitrepo.Bare(t)
 		},
