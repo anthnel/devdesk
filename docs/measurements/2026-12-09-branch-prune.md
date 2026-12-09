@@ -68,7 +68,6 @@ A deletion takes the lock of `packed-refs` **whether or not the branch is packed
 
 | N | total | per branch | processes (`Result.Processes`) |
 |---|---|---|---|
-| 1 | 4.5 ms | 4.5 ms | 3 |
 | 10 | 44.6 ms | 4.5 ms | 30 |
 | 100 | 468 ms | 4.7 ms | 300 |
 
@@ -77,4 +76,4 @@ A deletion is 3 processes: the version check, the listing of the configuration (
 ## Derived
 
 - The rule that stops a batch: a refusal whose `gitlock.InText` gives `Rel == "refs/heads/<name>.lock"` for the branch being deleted is the lock of that branch (the batch goes on with the next one); any other `Rel`, `packed-refs.lock` first of all, is a lock on the repository (the batch stops and the rest is not processed). A text with no recognizable path (`Held{}` with `ok = true`, when the git directory could not be read) is treated as the repository's.
-- A batch of 100 with the reads of the view (4 processes before each deletion, if it re-reads the branch as GG-29 does) is about 700 processes and takes in the order of a second on this machine; a repository on a slow disk is not measured. The time of 100 deletions is the executor's time and not a wait: git does not sleep unless a lock is held.
+- A batch of 100 with the reads of the view (4 processes before each deletion, if it re-reads the branch as GG-29 does) is about 700 processes (derived: 100 x (4 + 3)); its time was not measured (the deletions alone took 0.47 s), and a repository on a slow disk is not measured either. The time of 100 deletions is the executor's time and not a wait: git does not sleep unless a lock is held.
