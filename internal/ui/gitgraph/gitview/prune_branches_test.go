@@ -377,7 +377,7 @@ func TestTheDefaultBranchesOfTheRemotesAreNeverOffered(t *testing.T) {
 	r := pruneWorld(t)
 	rawGit(t, r, "update-ref", "refs/remotes/second/develop", r.Head())
 	rawGit(t, r, "symbolic-ref", "refs/remotes/second/HEAD", "refs/remotes/second/develop")
-	inStep(t, r, "develop")                              // named like the default of second
+	inStep(t, r, "develop")                                 // named like the default of second
 	rawGit(t, r, "branch", "tracks-default", "origin/main") // tracks the default of origin
 	rawGit(t, r, "update-ref", "refs/heads/master", r.Head())
 	inStep(t, r, "free")
