@@ -246,6 +246,7 @@ After `Z` the free capitals are `Q` alone (`keymap.Free()`), and the declaration
 | `N` | any row | Create branch | Create a branch at the selected commit; the form is the confirmation | local write | the form | Greyed on a repository with no commit; a name git refuses or one that exists underlines the field | GG-28 |
 | `D` | any row | Greyed | — | — | — | Commits cannot be deleted here | GG-16 |
 | `space` | any row | Greyed | — | — | — | Only the Changes level stages files | GG-16 |
+| `P` | any row | Greyed | — | — | — | Only the Branches level prunes branches | GG-29b |
 
 ### Changes
 
@@ -259,6 +260,7 @@ After `Z` the free capitals are `Q` alone (`keymap.Free()`), and the declaration
 | `N` | any row | Commit | Commit what is staged with a one-line message; the form is the confirmation, and a detached HEAD asks first | local write | the form | Greyed when nothing is staged and when the git identity is not set; an empty message underlines the field | GG-32 |
 | `D` | any row | Greyed | — | — | — | Changes cannot be discarded here | GG-31 |
 | `enter` | All changes row | Greyed | — | — | — | Select a file to see its diff | GG-19 |
+| `P` | any row | Greyed | — | — | — | Only the Branches level prunes branches | GG-29b |
 
 ### Branches
 
@@ -267,6 +269,7 @@ After `Z` the free capitals are `Q` alone (`keymap.Free()`), and the declaration
 | `enter` | local branch | Switch branch | Switch to the local branch, never forced; a confirmation first when local changes are carried over or HEAD is detached | local write | when risky | Greyed on the current branch, on a branch checked out in another worktree, during a merge, rebase, cherry-pick, revert or am, with unresolved conflicts and in a partial clone; refused when local changes or ignored files would be overwritten, a submodule would lose its files or Git LFS or another filter program would be needed | GG-26a |
 | `enter` | remote branch | Track remote branch | Create the local branch that tracks the remote branch of the row, then switch to it under the rules of switching | local write | when risky | Greyed until the story is delivered; refused when a different local branch of that name exists | GG-30 |
 | `D` | local branch | Delete branch | Delete the local branch, only when it is merged: the safe delete, never forced, after a confirmation that shows the tip | local write | always | Greyed on the current branch; refused when it is not merged into HEAD and when it is checked out in another worktree | GG-29 |
+| `P` | any row | Prune merged branches | Delete in one go the local branches HEAD already holds, each one only if it is still merged and has not moved, never forced, after a confirmation that lists them | local write | always | Greyed with a detached HEAD, on a repository with no commit and during a merge, rebase, cherry-pick, revert or am; says why when nothing is to be pruned or when the default branch cannot be read | GG-29b |
 | `N` | any row | Create branch | Create a branch at HEAD; the form is the confirmation | local write | the form | Greyed on a repository with no commit; a name git refuses or one that exists underlines the field | GG-28 |
 | `D` | remote branch | Greyed | — | — | — | Remote branches cannot be deleted here | GG-29 |
 | `D` | tag | Greyed | — | — | — | Tags cannot be deleted here | GG-18 |
@@ -283,6 +286,7 @@ After `Z` the free capitals are `Q` alone (`keymap.Free()`), and the declaration
 | `D` | other stash entry | Greyed | — | — | — | Not created by DevDesk | GG-36a |
 | `enter` | other stash entry | Greyed | — | — | — | Not created by DevDesk | GG-36b |
 | `space` | any row | Greyed | — | — | — | Only the Changes level stages files | GG-35 |
+| `P` | any row | Greyed | — | — | — | Only the Branches level prunes branches | GG-29b |
 
 Keys reserved for an action no story delivers are kept apart. A reserved key is not bound, not cited by the help and not declared as a toggle; its row moves into the tables above when its story ships. `Y`, `T` and `O` are the vocabulary's own copy, terminal and IDE keys, already lit in `ws`.
 
@@ -449,6 +453,9 @@ imports neither lipgloss nor the theme (`TestTheRegistryDrawsNothing`).
 | `branch-delete-name-unsafe` | Warn | `This branch name cannot be deleted from DevDesk — use a terminal` (GG-29; `HEAD`, `@{-1}` and any name the executor cannot take literally, `gitexec.SwitchableBranch`) |
 | `branch-delete-unmerged` | Warn | `<name> was not deleted: it is not fully merged` (GG-29; git refused the safe delete although the view had judged the branch merged: the branch or HEAD moved; nothing was deleted) |
 | `branch-not-deleted` | Error | `<name> was not deleted — check logs` (GG-29; git did not complete the deletion for a cause that has no sentence of its own, git's words are in the log only) |
+| `branch-prune-nothing` | Info | `Nothing to prune` (GG-29b; `P` found no merged branch it may delete, and none that it kept because it was never pushed) |
+| `branch-prune-nothing-kept` | Info | `Nothing to prune — <count> kept` (GG-29b; `<count>` is a closed phrase, `1 not pushed branch` or `3 not pushed branches`: the merged branches `P` kept because they were never pushed or are ahead of their upstream) |
+| `branch-prune-default-unknown` | Warn | `The default branch cannot be read: too many remote branches — prune in a terminal` (GG-29b; the list of remote branches was cut, so the default branch of a remote may be among the ones not read and nothing is pruned without knowing it) |
 | `local-changes` | Warn | `Working tree has local changes: <up to three files and the count of the rest>` (`F`, GG-22; each name by its end, 14 cells, the whole cut at 60) |
 | `diverged` | Warn | `<branch> has diverged from <upstream>: nothing was changed` (`F`; the branch and the work tree are untouched, the fetch of the second case may have moved remote-tracking references) |
 | `diverged-after-fetch` | Warn | `<branch> has diverged from <upstream>: the branch was not moved` (`F`, for a divergence only the fetch revealed: the remote-tracking references moved, so it does not say nothing was changed) |
@@ -1225,6 +1232,7 @@ A cell of the table by action holds every letter any class of its group has in t
 | Switch branch | `enter` | `switch` (write-local) | N | N | G/R | – | N | N | N/R | `TestASwitchRunsNoHookOfTheRepository`, `TestNoVectorRunsDuringASwitch`, `TestTheSwitchNeverForces`, `TestASwitchThatWouldOverwriteAChangedFileIsRefusedAndChangesNothing`, `TestAnIgnoredFileTheOtherBranchTracksIsNeverReplaced`, `TestAnIgnoredFileTheTargetTracksIsRefusedBeforeGitAndStaysIntact`, `TestABranchThatRoutesAFileToLFSIsRefusedWithoutGitLFS`, `TestABranchThatRoutesAFileToAnotherDriverIsRefused`, `TestABranchNamedLikeAModifiedFileNeverRestoresIt` |
 | Track remote branch | `enter` | `switch` (write-local) | N | N | G/R | – | N | N | N/R | pending (GG-30) |
 | Delete branch | `D` | `branch` (write-local) | N | N | G/R | – | N | N | N/R | `TestADeleteRunsNoHookOfTheRepository`, `TestNoVectorRunsDuringADeletion`, `TestTheBranchDeletionNeverForces`, `TestNoDeletionOfARemoteBranchIsSpelledAnywhere`, `TestDeleteRunsOneSafeDeleteAndTheBranchGoesWithItsConfigurationAndItsReflog`, `TestGitIsTheLastNetWhenTheViewWasWrong`, `TestProfilesNeutraliseTheVectorsTheyMean` (`write-local/reference-transaction/branch-delete`, `write-local/hook.<name>.command/branch-delete`) |
+| Prune merged branches | `P` | `branch` (write-local) | N | N | G/R | – | N | N | N/R | pending (GG-29b) |
 | Stash changes | `N` | `stash push` (write-local) | N | N | G/R | – | N | N | N/R | pending (GG-35) |
 | Pop stash entry | `enter` | `stash pop` (write-local) | N | N | G/R | – | N | N | N/R | pending (GG-36b) |
 | Drop stash entry | `D` | `stash drop` (write-local) | N | N | G/R | – | N | N | N/R | pending (GG-36a) |

@@ -101,6 +101,12 @@ const (
 	CodeBranchDeleteNameUnsafe Code = "branch-delete-name-unsafe"
 	CodeBranchDeleteUnmerged   Code = "branch-delete-unmerged"
 	CodeBranchNotDeleted       Code = "branch-not-deleted"
+	// The reasons of the prune of the merged branches (GG-29b): nothing to delete, nothing to delete while some
+	// merged branches were kept because they were never pushed, and a list of remote branches too long to find the
+	// default branch in (nothing is pruned without knowing it).
+	CodeBranchPruneNothing        Code = "branch-prune-nothing"
+	CodeBranchPruneNothingKept    Code = "branch-prune-nothing-kept"
+	CodeBranchPruneDefaultUnknown Code = "branch-prune-default-unknown"
 	// The refusals of F (GG-22): a work tree with changes, a branch that has diverged from its upstream,
 	// and an upstream whose remote cannot be fetched.
 	CodeLocalChanges Code = "local-changes"
@@ -147,14 +153,15 @@ const (
 	CodeSubmodulesNotUpdated Code = "submodules-not-updated"
 
 	// The reasons of the greyed cells of the key table; their sentences are the table's own.
-	CodeCommitsNotDeleted Code = "commits-not-deletable"
-	CodeOnlyChangesStages Code = "only-changes-stages"
-	CodeChangesNotDropped Code = "changes-not-discardable"
-	CodeSelectFileForDiff Code = "select-file-for-diff"
-	CodeRemoteNotDeleted  Code = "remote-branch-not-deletable"
-	CodeTagNotDeleted     Code = "tag-not-deletable"
-	CodeTagNoAction       Code = "tag-has-no-action"
-	CodeNotOurStash       Code = "not-created-by-devdesk"
+	CodeCommitsNotDeleted  Code = "commits-not-deletable"
+	CodeOnlyChangesStages  Code = "only-changes-stages"
+	CodeChangesNotDropped  Code = "changes-not-discardable"
+	CodeSelectFileForDiff  Code = "select-file-for-diff"
+	CodeRemoteNotDeleted   Code = "remote-branch-not-deletable"
+	CodeTagNotDeleted      Code = "tag-not-deletable"
+	CodeTagNoAction        Code = "tag-has-no-action"
+	CodeNotOurStash        Code = "not-created-by-devdesk"
+	CodeOnlyBranchesPrunes Code = "only-branches-prunes"
 )
 
 // Scope says what a reason is about.
@@ -384,6 +391,13 @@ var registry = []Entry{
 		Format: "%s was not deleted: it is not fully merged", samples: []string{"feat"}},
 	{Code: CodeBranchNotDeleted, Level: components.LevelError, Scope: ScopeRepository,
 		Format: "%s was not deleted — check logs", samples: []string{"feat"}},
+	{Code: CodeBranchPruneNothing, Level: components.LevelInfo, Scope: ScopeRepository,
+		Format: "Nothing to prune"},
+	{Code: CodeBranchPruneNothingKept, Level: components.LevelInfo, Scope: ScopeRepository,
+		Format: "Nothing to prune — %s kept", samples: []string{"2 not pushed branches"},
+		closed: func(s []string) bool { return isPruneCount(s[0]) }},
+	{Code: CodeBranchPruneDefaultUnknown, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "The default branch cannot be read: too many remote branches — prune in a terminal"},
 	{Code: CodeSwitchIncomplete, Level: components.LevelError, Scope: ScopeRepository,
 		Format: "Switch did not complete: HEAD is on %s — check logs", samples: []string{"main"}},
 	{Code: CodeSwitchFileInUse, Level: components.LevelError, Scope: ScopeRepository,
@@ -471,6 +485,7 @@ var registry = []Entry{
 	{Code: CodeTagNotDeleted, Level: components.LevelWarning, Scope: ScopeCell, Format: keymap.GitReasonTagNotDeletable},
 	{Code: CodeTagNoAction, Level: components.LevelWarning, Scope: ScopeCell, Format: keymap.GitReasonTagHasNoAction},
 	{Code: CodeNotOurStash, Level: components.LevelWarning, Scope: ScopeCell, Format: keymap.GitReasonNotCreatedByDevDesk},
+	{Code: CodeOnlyBranchesPrunes, Level: components.LevelWarning, Scope: ScopeCell, Format: keymap.GitReasonOnlyBranchesPrunes},
 }
 
 // Entries returns the registry, in order.

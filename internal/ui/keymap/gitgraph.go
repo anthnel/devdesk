@@ -92,6 +92,7 @@ const (
 	ActShowFiles     GitAction = "Show files of the commit"
 	ActCreateBranch  GitAction = "Create branch"
 	ActDeleteBranch  GitAction = "Delete branch"
+	ActPruneBranches GitAction = "Prune merged branches"
 	ActSwitchBranch  GitAction = "Switch branch"
 	ActTrackBranch   GitAction = "Track remote branch"
 	ActStage         GitAction = "Stage"
@@ -213,6 +214,7 @@ const (
 var actionFamily = map[string]string{
 	New:      "create",
 	Delete:   "delete",
+	Prune:    "prune",
 	Fetch:    "sync",
 	Publish:  "publish",
 	Jump:     "jump",
@@ -411,6 +413,13 @@ var gitBindings = []GitBinding{
 		Story:   "GG-29",
 	},
 	{
+		Key: Prune, Action: ActPruneBranches, Scope: GitScopeView, Levels: []GitLevel{GitBranches}, On: GitAny,
+		Effect: GitWriteLocal, Confirm: GitAlwaysConfirm, Family: "prune",
+		Meaning: "Delete in one go the local branches HEAD already holds, each one only if it is still merged and has not moved, never forced, after a confirmation that lists them",
+		When:    "Greyed with a detached HEAD, on a repository with no commit and during a merge, rebase, cherry-pick, revert or am; says why when nothing is to be pruned or when the default branch cannot be read",
+		Story:   "GG-29b",
+	},
+	{
 		Key: New, Action: ActCreateBranch, Scope: GitScopeView, Levels: []GitLevel{GitBranches}, On: GitAny,
 		Effect: GitWriteLocal, Confirm: GitFormConfirms, Family: "create",
 		Meaning: "Create a branch at HEAD; the form is the confirmation",
@@ -455,12 +464,17 @@ const (
 	GitReasonTagNotDeletable          = "Tags cannot be deleted here"
 	GitReasonTagHasNoAction           = "Tags have no action here"
 	GitReasonNotCreatedByDevDesk      = "Not created by DevDesk"
+	GitReasonOnlyBranchesPrunes       = "Only the Branches level prunes branches"
 )
 
 // gitGreys are the cells where the header shows a key greyed.
 var gitGreys = []GitGrey{
 	{Delete, GitGraph, GitAny, GitReasonCommitsNotDeletable, "GG-16"},
 	{Space, GitGraph, GitAny, GitReasonOnlyChangesStages, "GG-16"},
+
+	{Prune, GitGraph, GitAny, GitReasonOnlyBranchesPrunes, "GG-29b"},
+	{Prune, GitChanges, GitAny, GitReasonOnlyBranchesPrunes, "GG-29b"},
+	{Prune, GitStash, GitAny, GitReasonOnlyBranchesPrunes, "GG-29b"},
 
 	{Delete, GitChanges, GitAny, GitReasonChangesNotDiscardable, "GG-31"},
 	{keyEnter, GitChanges, GitAllChanges, GitReasonSelectFileForDiff, "GG-19"},

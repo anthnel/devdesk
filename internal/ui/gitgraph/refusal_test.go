@@ -91,6 +91,7 @@ var expectedLevel = map[Code]components.Level{
 	CodeTagNotDeleted:          components.LevelWarning,
 	CodeTagNoAction:            components.LevelWarning,
 	CodeNotOurStash:            components.LevelWarning,
+	CodeOnlyBranchesPrunes:     components.LevelWarning,
 	CodeBranchExists:           components.LevelWarning,
 	CodeBranchNameConflict:     components.LevelWarning,
 	CodeBranchNameRefused:      components.LevelError,
