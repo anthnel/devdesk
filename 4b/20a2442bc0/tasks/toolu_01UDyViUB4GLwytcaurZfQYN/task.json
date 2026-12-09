@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01UDyViUB4GLwytcaurZfQYN",
+  "agent_id": "a53a44c07294ec1fa",
+  "subagent_type": "team-core:tech-writer",
+  "task_description": "GG-29b docs and decision D238",
+  "token_usage": {
+    "input_tokens": 39,
+    "cache_creation_tokens": 280712,
+    "cache_read_tokens": 4168791,
+    "output_tokens": 17237,
+    "api_call_count": 19
+  },
+  "started_at": "2026-12-09T13:49:54.758940354+01:00",
+  "completed_at": "2026-12-09T13:52:16.12630961+01:00"
+}

@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01F1KL5NtqYBZEAak91813Va",
+  "agent_id": "ab110f9cc92bb11e7",
+  "subagent_type": "dev-team:reviewer",
+  "task_description": "Re-review GG-29b fixes",
+  "token_usage": {
+    "input_tokens": 47,
+    "cache_creation_tokens": 328111,
+    "cache_read_tokens": 5827102,
+    "output_tokens": 18868,
+    "api_call_count": 22
+  },
+  "started_at": "2026-12-09T14:25:56.462547411+01:00",
+  "completed_at": "2026-12-09T14:31:10.457631662+01:00"
+}
