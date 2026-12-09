@@ -48,6 +48,11 @@ func prunable(b *writeBench, names ...string) {
 	}
 }
 
+var modalFrame = strings.NewReplacer("│", " ", "┌", " ", "┐", " ", "└", " ", "┘", " ", "─", " ")
+
+// modalWords is the text of a modal with its frame removed and its wrapping undone.
+func modalWords(s string) string { return strings.Join(strings.Fields(modalFrame.Replace(s)), " ") }
+
 func onTheBranchesLevel(t *testing.T, b *writeBench) {
 	t.Helper()
 	b.key(t, "ctrl+r")
@@ -64,7 +69,7 @@ func TestPruneInTheGitViewIsOneRunOfTheRegistryFromTheKeyToTheBilan(t *testing.T
 	if !b.view(t).InEditMode() {
 		t.Fatalf("P did not open the confirmation (footer %q)", gitFooter(b.view(t)))
 	}
-	got := strings.Join(strings.Fields(ansi.Strip(b.view(t).Render())), " ")
+	got := modalWords(ansi.Strip(b.view(t).Render()))
 	for _, want := range []string{"Prune 2 merged branches?", "aaa-merged bbb-merged", "1 not pushed branch kept", "Cancel"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the confirmation does not say %q:\n%s", want, got)
@@ -158,7 +163,7 @@ func TestPIsInTheHeaderAtEightyColumns(t *testing.T) {
 	onTheBranchesLevel(t, b)
 	b.a.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	header := ansi.Strip(b.a.renderHeader())
-	if !regexp.MustCompile(`\bP\s+Prune\b`).MatchString(header) {
+	if !regexp.MustCompile(`<P>\s+Prune\b`).MatchString(header) {
 		t.Errorf("the header at 80x24 does not list `P Prune`:\n%s", header)
 	}
 	for i, line := range strings.Split(header, "\n") {
