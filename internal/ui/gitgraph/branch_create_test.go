@@ -380,6 +380,12 @@ func TestTheCreationListsTheReasonsOfTheSwitchAndItsOwn(t *testing.T) {
 		}
 		others, _ := ActionRefusals(a)
 		for _, code := range []Code{CodeBranchExists, CodeBranchNameConflict, CodeBranchNameRefused, CodeBranchNotCreated, CodeCreatedNotSwitched} {
+			// GG-30: tracking a remote branch makes the branch with the same command and ends with the same switch, so it
+			// meets the same conflicts and failures; only "a branch of that name exists" is worded its own way there
+			// (local-branch-exists, Q2) and stays the creation's alone
+			if a == keymap.ActTrackBranch && code != CodeBranchExists {
+				continue
+			}
 			if slices.Contains(others, code) {
 				t.Errorf("%q lists %s, which is the creation's", a, code)
 			}
