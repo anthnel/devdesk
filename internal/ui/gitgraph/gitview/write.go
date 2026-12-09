@@ -13,6 +13,7 @@ import (
 	"github.com/anthnel/devdesk/internal/gitexec"
 	"github.com/anthnel/devdesk/internal/gitlock"
 	"github.com/anthnel/devdesk/internal/jobs"
+	"github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/gitgraph"
 	"github.com/anthnel/devdesk/internal/ui/keymap"
 )
@@ -83,6 +84,11 @@ type Write struct {
 	// Warned, when set, is called after Run returned no error and says the command did what was asked and said
 	// something about it: the footer then gives the sentence at level Warn.
 	Warned func() bool
+	// Level, when set, is called after Run returned no error, as Say is, and gives the level the success is said at:
+	// the bilan of a lot says Info when everything went and Warn or Error when some of its parts did not. The
+	// outcome stays Done. The higher of Level and Warn (when Warned says so) wins; a write that sets neither is at
+	// Info.
+	Level func() components.Level
 	// Uninterruptible is set by a write that must not be stopped once its command has started (a checkout killed
 	// half way leaves files of the other branch in the work tree): esc then says so and cancels nothing.
 	Uninterruptible bool
@@ -236,6 +242,9 @@ func doWrite(ctx context.Context, gen int, repo string, w Write, basis Basis, r 
 		msg.kept = w.Keep()
 	}
 	msg.warned = err == nil && w.Warned != nil && w.Warned()
+	if err == nil && w.Level != nil {
+		msg.level = w.Level()
+	}
 	msg.Notices = check.notices
 	if err == nil && w.Notes != nil {
 		msg.Notices = withExtraNotices(msg.Notices, w.Notes())

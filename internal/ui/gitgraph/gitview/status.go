@@ -31,6 +31,9 @@ func (m Model) status() components.Status {
 	if m.deletePre != nil {
 		return components.Status{Text: noteCheckingDelete(m.deletePre.target.branch), Activity: true}
 	}
+	if m.prunePre != nil {
+		return components.Status{Text: notePruneChecking, Activity: true}
+	}
 	if m.switchPre != nil {
 		return components.Status{Text: noteCheckingSwitch(m.switchPre.target.branch), Activity: true}
 	}

@@ -107,6 +107,10 @@ type Model struct {
 	deleteConfirm *deleteConfirm
 	deletePre     *deleteRead
 	kept          string
+	// pruneConfirm is the confirmation of the prune of the merged branches and prunePre the read its key waits for (GG-29b,
+	// prune_branches.go).
+	pruneConfirm *pruneConfirm
+	prunePre     *pruneRead
 	// left is the state a switch git cut short left, said on a line of the footer for as long as it is true (switch_state.go).
 	left *switchLeft
 
@@ -202,6 +206,13 @@ func (m Model) shift(n int) keymap.GitLevel {
 	return levels[(levelIndex(m.level)+n+len(levels))%len(levels)]
 }
 
+// numberedReadRunning reports whether a read a key started, that a confirmation or a write waits for, is running: the
+// Cmd of D, of enter on a branch, of Z or of P. A second key that starts such a read is ignored until it answers or esc
+// ends it, so two confirmations are never opened one over the other.
+func (m Model) numberedReadRunning() bool {
+	return m.lfsRead != nil || m.switchPre != nil || m.deletePre != nil || m.prunePre != nil
+}
+
 // reading reports whether a read of the current generation has not answered.
 func (m Model) reading() bool { return m.pending != 0 }
 
@@ -241,7 +252,7 @@ func (m *Model) filterBar() *components.FilterBar {
 // InEditMode tells the router the filter has the keyboard: a letter is text, and ? and q are not
 // keys of the router.
 func (m Model) InEditMode() bool {
-	return m.push != nil || m.switchConfirm != nil || m.deleteConfirm != nil || m.branchForm != nil || m.filterBar().InEditMode()
+	return m.push != nil || m.switchConfirm != nil || m.deleteConfirm != nil || m.pruneConfirm != nil || m.branchForm != nil || m.filterBar().InEditMode()
 }
 
 // gitVersion is the version the detection read, and whether it could be.

@@ -91,6 +91,7 @@ var expectedLevel = map[Code]components.Level{
 	CodeTagNotDeleted:          components.LevelWarning,
 	CodeTagNoAction:            components.LevelWarning,
 	CodeNotOurStash:            components.LevelWarning,
+	CodeOnlyBranchesPrunes:     components.LevelWarning,
 	CodeBranchExists:           components.LevelWarning,
 	CodeBranchNameConflict:     components.LevelWarning,
 	CodeBranchNameRefused:      components.LevelError,
@@ -104,6 +105,10 @@ var expectedLevel = map[Code]components.Level{
 	CodeBranchDeleteNameUnsafe: components.LevelWarning,
 	CodeBranchDeleteUnmerged:   components.LevelWarning,
 	CodeBranchNotDeleted:       components.LevelError,
+	// GG-29b: the prune of the merged branches
+	CodeBranchPruneNothing:        components.LevelInfo,
+	CodeBranchPruneNothingKept:    components.LevelInfo,
+	CodeBranchPruneDefaultUnknown: components.LevelWarning,
 }
 
 func TestEveryReasonHasALevelAndNoneIsMissingFromTheExpectation(t *testing.T) {

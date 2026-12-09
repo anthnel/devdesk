@@ -245,8 +245,8 @@ func (m Model) switchTargetNow(ref gitread.Ref) (switchTarget, bool) {
 
 // handleSwitch is enter on a local branch. It reads nothing itself (Rule 110).
 func (m Model) handleSwitch() (tea.Model, tea.Cmd) {
-	if m.switchPre != nil {
-		// the read this key started is still running: one at a time, and the footer says what it does
+	if m.numberedReadRunning() {
+		// a read a key started is still running: one at a time, and the footer says what it does
 		return m, nil
 	}
 	s := m.selection()

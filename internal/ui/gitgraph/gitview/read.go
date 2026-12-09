@@ -57,6 +57,9 @@ type reader struct {
 	// one is a check that failed, never a branch that is merged.
 	branchMerge func(ctx context.Context, repo string, req gitread.BranchMergeRequest) (gitread.BranchMerge, error)
 	operation   func(ctx context.Context, repo string) (gitlock.Operation, error)
+	// mergedBranches lists the local branches HEAD already holds (GG-29b): a nil one is a check that failed, never a
+	// repository with nothing to prune.
+	mergedBranches func(ctx context.Context, repo, head string) (gitread.MergedBranches, error)
 	// branchName says whether git accepts a name for a new branch, commitExists whether the repository holds the
 	// commit a full hash names (GG-28). A nil one is a refusal (checkBranchName, checkCommit), never a yes.
 	branchName   func(ctx context.Context, repo, name string) (bool, error)
@@ -122,6 +125,7 @@ var gitReads = reader{
 	changedPaths:    gitread.ReadPathsChangedBetween,
 	branchTip:       gitread.ReadBranchTip,
 	branchMerge:     gitread.ReadBranchMerge,
+	mergedBranches:  gitread.ReadMergedBranches,
 	operation:       gitlock.InProgress,
 	branchName:      gitread.CheckBranchName,
 	commitExists:    gitread.ReadCommitExists,

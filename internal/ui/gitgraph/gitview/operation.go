@@ -155,6 +155,8 @@ type GitOpResultMsg struct {
 	// what was asked, said something about it (Write.Warned): the footer gives the success at level Warn.
 	kept   string
 	warned bool
+	// level is the level the write gave its success (Write.Level); the zero value is Info.
+	level components.Level
 }
 
 func (GitOpResultMsg) gitviewAnswer() {}
@@ -483,10 +485,18 @@ func (m *Model) postResult(msg GitOpResultMsg, stopping bool) tea.Cmd {
 		if stopping {
 			return m.footer.Info(DetailDoneBeforeCancel)
 		}
-		if msg.warned {
-			return m.footer.Warn(withNotices(resultText(msg.Detail, "Done"), msg.Notices))
+		text := withNotices(resultText(msg.Detail, "Done"), msg.Notices)
+		level := msg.level
+		if msg.warned && level < components.LevelWarning {
+			level = components.LevelWarning
 		}
-		return m.footer.Info(withNotices(resultText(msg.Detail, "Done"), msg.Notices))
+		switch level {
+		case components.LevelError:
+			return m.footer.Error(text)
+		case components.LevelWarning:
+			return m.footer.Warn(text)
+		}
+		return m.footer.Info(text)
 	case OutcomeCancelled:
 		return m.footer.Info(resultText(msg.Detail, DetailCancelled))
 	case OutcomeRefused:
@@ -561,6 +571,7 @@ func (m *Model) startReread(reads Reads) tea.Cmd {
 	m.dropLFSRead()
 	m.dropSwitchRead()
 	m.dropDeleteRead()
+	m.dropPruneRead()
 	m.gen = nextGen()
 	m.ctx, m.cancel = context.WithCancel(context.Background())
 	m.pending = 0

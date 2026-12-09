@@ -59,6 +59,8 @@ var actionRefusals = map[keymap.GitAction][]Code{
 	keymap.ActDeleteBranch: writes(CodeBranchElsewhere, CodeBranchNotFound, CodeHeadDetached, CodeOperationInProgress,
 		CodeBranchDeleteCurrent, CodeBranchNotMerged, CodeBranchNotInUpstream, CodeBranchUnpushed, CodeBranchUpstreamGone,
 		CodeBranchDeleteNameUnsafe, CodeBranchDeleteUnmerged, CodeBranchNotDeleted),
+	keymap.ActPruneBranches: writes(CodeHeadDetached, CodeNoCommit, CodeOperationInProgress, CodeBranchPruneNothing,
+		CodeBranchPruneNothingKept, CodeBranchPruneDefaultUnknown, CodeOnlyBranchesPrunes),
 	keymap.ActSwitchBranch: writes(switchRefusals...),
 	keymap.ActTrackBranch:  writes(CodeLFSNotInstalled),
 	keymap.ActStage:        writes(CodeLFSNotInstalled),
@@ -114,19 +116,20 @@ type Run struct {
 // profile). `F` is the fetch and then the fast-forward only: never `pull` (guard
 // TestTheViewNeverPulls).
 var actionRuns = map[keymap.GitAction][]Run{
-	keymap.ActFetch:        {{gitexec.Network, "fetch"}, {gitexec.WriteLocal, "merge"}},
-	keymap.ActPublish:      {{gitexec.Network, "push"}},
-	keymap.ActCreateBranch: {{gitexec.WriteLocal, "branch"}, {gitexec.WriteLocal, "switch"}},
-	keymap.ActDeleteBranch: {{gitexec.WriteLocal, "branch"}},
-	keymap.ActSwitchBranch: {{gitexec.WriteLocal, "switch"}},
-	keymap.ActTrackBranch:  {{gitexec.WriteLocal, "switch"}},
-	keymap.ActStage:        {{gitexec.WriteLocal, "add"}},
-	keymap.ActUnstage:      {{gitexec.WriteLocal, "restore"}},
-	keymap.ActStageAll:     {{gitexec.WriteLocal, "add"}},
-	keymap.ActCommit:       {{gitexec.Commit, "commit"}},
-	keymap.ActStash:        {{gitexec.WriteLocal, "stash push"}},
-	keymap.ActPop:          {{gitexec.WriteLocal, "stash pop"}},
-	keymap.ActDrop:         {{gitexec.WriteLocal, "stash drop"}},
+	keymap.ActFetch:         {{gitexec.Network, "fetch"}, {gitexec.WriteLocal, "merge"}},
+	keymap.ActPublish:       {{gitexec.Network, "push"}},
+	keymap.ActCreateBranch:  {{gitexec.WriteLocal, "branch"}, {gitexec.WriteLocal, "switch"}},
+	keymap.ActDeleteBranch:  {{gitexec.WriteLocal, "branch"}},
+	keymap.ActPruneBranches: {{gitexec.WriteLocal, "branch"}},
+	keymap.ActSwitchBranch:  {{gitexec.WriteLocal, "switch"}},
+	keymap.ActTrackBranch:   {{gitexec.WriteLocal, "switch"}},
+	keymap.ActStage:         {{gitexec.WriteLocal, "add"}},
+	keymap.ActUnstage:       {{gitexec.WriteLocal, "restore"}},
+	keymap.ActStageAll:      {{gitexec.WriteLocal, "add"}},
+	keymap.ActCommit:        {{gitexec.Commit, "commit"}},
+	keymap.ActStash:         {{gitexec.WriteLocal, "stash push"}},
+	keymap.ActPop:           {{gitexec.WriteLocal, "stash pop"}},
+	keymap.ActDrop:          {{gitexec.WriteLocal, "stash drop"}},
 }
 
 // ActionRuns returns the commands an action starts, and whether the action is declared as one

@@ -25,7 +25,7 @@ var storyCode = regexp.MustCompile(`^GG-\d+[a-z]?$`)
 func TestEveryActionOfTheTableIsNamed(t *testing.T) {
 	want := []GitAction{
 		ActOpenView, ActLeave, ActNextLevel, ActPreviousLevel, ActFilter, ActRefresh, ActHelp,
-		ActFetch, ActPublish, ActShowDiff, ActShowFiles, ActCreateBranch, ActDeleteBranch, ActSwitchBranch,
+		ActFetch, ActPublish, ActShowDiff, ActShowFiles, ActCreateBranch, ActDeleteBranch, ActPruneBranches, ActSwitchBranch,
 		ActTrackBranch, ActStage, ActUnstage, ActStageAll, ActCommit, ActStash, ActPop, ActDrop,
 	}
 	have := map[GitAction]bool{}
@@ -288,7 +288,7 @@ func TestDestructiveWritesAlwaysAsk(t *testing.T) {
 				t.Errorf("%s on %q reaches a remote; only Publish may", b.Action, b.Key)
 			}
 		}
-		mustAsk := b.Family == "delete" || b.Action == ActStash || b.Action == ActStageAll || b.Effect == GitWriteRemote
+		mustAsk := b.Family == "delete" || b.Family == "prune" || b.Action == ActStash || b.Action == ActStageAll || b.Effect == GitWriteRemote
 		if mustAsk && b.Confirm != GitAlwaysConfirm {
 			t.Errorf("%s on %q confirms %q, want %q", b.Action, b.Key, b.Confirm, GitAlwaysConfirm)
 		}

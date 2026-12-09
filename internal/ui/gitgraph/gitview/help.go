@@ -119,6 +119,22 @@ func (m Model) GetHelpContent() help.Content {
 					"What the confirmation showed is read again before git starts, and git itself refuses a branch it does not find merged. The deletion cannot be stopped once git has started: esc says so.",
 			},
 			{
+				Title: "Pruning merged branches",
+				Body: "P on the Branches level deletes, in one go, the local branches that HEAD already holds, never forced: nothing here deletes a remote branch or a tag, and no option that forces exists. " +
+					"The key is lit on any row of the level: it acts on the repository. DevDesk first lists the merged branches, with the footer saying 'Looking for merged branches...' (esc ends the read); " +
+					"with nothing to delete the footer says 'Nothing to prune', and how many branches were kept because they are not pushed. Otherwise a confirmation lists the first twenty names and how many more there are, " +
+					"with Cancel focused: ←→ chooses Delete or Cancel, enter answers, esc cancels, and no letter does. " +
+					"It keeps, and says how many: a branch that is not pushed (no upstream, or commits its upstream does not have), the current branch, a branch checked out in another work tree, " +
+					"and every default branch: main, master, the branch the HEAD of each remote points at and any branch that tracks one; when a remote does not say where its HEAD points, develop, dev, trunk and release/* are kept too, and the confirmation says which remote. A branch whose upstream is gone is deleted, and the confirmation says how many. " +
+					"At most 100 branches go in one P, in name order; the confirmation says how many are left for another P. " +
+					"Each branch is read again right before its own deletion and goes only if it is still merged, still on the commit the confirmation named and not checked out elsewhere; one that is not is skipped and counted, and the others go on. " +
+					"The footer then says one bilan, for example 'Deleted 3 branches', or 'Deleted 2 of 5 branches — 1 could not be deleted (checked out elsewhere), 1 skipped (tip moved), 1 already gone'. " +
+					"A lock on one branch skips that branch; a lock on the repository itself stops the lot and says how many were not processed. " +
+					"The tip of each deleted branch is written to the log, with its full hash, so a branch can be made again at it; the footer never says them. " +
+					"A hook of the repository does not run. P is greyed on the other levels, on a detached HEAD, with no commit, during a merge, rebase, cherry-pick, revert or am, when the default branches cannot be read (too many remote branches), and where Git writes are not available. " +
+					"The prune cannot be stopped once started: esc says so and the lot completes.",
+			},
+			{
 				Title: "Creating a branch",
 				Body: "N on the Graph level makes a branch at the selected commit (at the commit whose files are listed, while they are), and N on the Branches level at the commit HEAD is on. " +
 					"A form opens: type the name, press enter to reach the buttons, ←→ choose Create, Create and switch or Cancel, and enter answers; esc cancels from anywhere and nothing is made. " +

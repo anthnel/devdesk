@@ -91,7 +91,7 @@ func (m Model) visibleRows() int {
 // GetShortcuts returns the header's shortcut column (Rules 130, 137, 138). The keys are the same
 // at every level and in every state; only the greying and the name of the action change.
 func (m Model) GetShortcuts() shortcut.Shortcuts {
-	if m.push != nil || m.switchConfirm != nil || m.deleteConfirm != nil {
+	if m.push != nil || m.switchConfirm != nil || m.deleteConfirm != nil || m.pruneConfirm != nil {
 		return pushShortcuts()
 	}
 	if m.branchForm != nil {
@@ -106,6 +106,7 @@ func (m Model) GetShortcuts() shortcut.Shortcuts {
 		{Key: keymap.Space, Description: "Stage", Disabled: !a.Space.Enabled()},
 		{Key: keymap.Fetch, Description: "Fetch", Disabled: !a.Fetch.Enabled()},
 		{Key: keymap.Publish, Description: "Publish", Disabled: !a.Publish.Enabled()},
+		{Key: keymap.Prune, Description: "Prune", Disabled: !a.Prune.Enabled()},
 		{Key: "tab", Description: "Next level"},
 		{Key: "/", Description: "Filter"},
 		{Key: "ctrl+r", Description: "Refresh"},
@@ -183,6 +184,9 @@ func (m Model) Render() string {
 	}
 	if m.deleteConfirm != nil {
 		return m.renderDelete()
+	}
+	if m.pruneConfirm != nil {
+		return m.renderPrune()
 	}
 	if m.branchForm != nil {
 		return m.renderBranchForm()

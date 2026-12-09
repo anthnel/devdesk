@@ -185,8 +185,8 @@ func (m Model) publishRefusal(a shortcut.Availability) gitgraph.Refusal {
 // handlePublish is the Z key: it opens the confirmation, after the one read of how the repository uses Git
 // LFS when no check has read it yet (lfs.go). It reads nothing itself (Rule 110).
 func (m Model) handlePublish(a shortcut.Availability) (tea.Model, tea.Cmd) {
-	if m.lfsRead != nil {
-		// the read this key started is still running: one at a time, and the footer says what it does
+	if m.numberedReadRunning() {
+		// a read a key started is still running: one at a time, and the footer says what it does
 		return m, nil
 	}
 	if !a.Enabled() {

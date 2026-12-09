@@ -92,6 +92,15 @@ func TestEveryReadUsesAStableFormat(t *testing.T) {
 				(!oneBranch && slices.ContainsFunc(s.Revs, func(r string) bool { return !strings.HasSuffix(r, "/") })) {
 				t.Errorf("for-each-ref: %v %v", s.Opts, s.Revs)
 			}
+			if i := slices.IndexFunc(s.Opts, func(o string) bool { return strings.HasPrefix(o, "--merged") }); i >= 0 {
+				// the local branches HEAD already holds (GG-29b): the whole hash glued to the option, a cap, the local
+				// namespace alone, never the negation
+				if !strings.HasPrefix(s.Opts[i], "--merged=") || !isHash(strings.TrimPrefix(s.Opts[i], "--merged=")) ||
+					!slices.ContainsFunc(s.Opts, func(o string) bool { return strings.HasPrefix(o, "--count=") }) ||
+					slices.Contains(s.Opts, "--no-merged") || !slices.Equal(s.Revs, []string{"refs/heads/"}) || len(s.Paths) != 0 {
+					t.Errorf("for-each-ref --merged: %v %v", s.Opts, s.Revs)
+				}
+			}
 		case "remote get-url":
 			// the address a push of the remote would use, rewrites applied: one remote, `--push --all`
 			if !slices.Equal(s.Opts, []string{"--push", "--all"}) || len(s.Revs) != 1 {

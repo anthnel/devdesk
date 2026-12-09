@@ -99,6 +99,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case deleteCancelledMsg:
 		return m.handleDeleteCancelled(msg)
 
+	case pruneReadMsg:
+		return m.handlePruneRead(msg)
+
+	case prunePickedMsg:
+		return m.handlePrunePicked(msg)
+
+	case pruneCancelledMsg:
+		return m.handlePruneCancelled(msg)
+
 	case pushPickedMsg:
 		return m.handlePushPicked(msg)
 
@@ -139,6 +148,7 @@ func (m Model) handleEntered() (tea.Model, tea.Cmd) {
 	m.closePush()
 	m.closeSwitch()
 	m.closeBranchForm()
+	m.closePrune()
 	m.branchDraft = ""
 	m.dropLFSRead()
 	m.dropSwitchRead()
@@ -167,6 +177,7 @@ func (m *Model) startRead() tea.Cmd {
 	m.dropLFSRead()
 	m.dropSwitchRead()
 	m.dropDeleteRead()
+	m.dropPruneRead()
 	m.kept = ""
 	m.paging.reset()
 	m.endSlowStatus()
@@ -438,7 +449,7 @@ func (m Model) handleStashes(msg StashesReadMsg) (tea.Model, tea.Cmd) {
 // handlePaste hands pasted text to the filter while it has the keyboard; with no field focused
 // a paste is dropped, never read as keys (Rule 111).
 func (m Model) handlePaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
-	if m.push != nil || m.switchConfirm != nil || m.deleteConfirm != nil {
+	if m.push != nil || m.switchConfirm != nil || m.deleteConfirm != nil || m.pruneConfirm != nil {
 		return m, nil
 	}
 	if m.branchForm != nil {
@@ -464,6 +475,9 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.deleteConfirm != nil {
 		return m.updateDeleteModal(msg)
+	}
+	if m.pruneConfirm != nil {
+		return m.updatePruneModal(msg)
 	}
 	if m.branchForm != nil {
 		return m.updateBranchForm(msg)
@@ -505,6 +519,8 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.handleFetch(a.Fetch)
 	case keymap.Publish:
 		return m.handlePublish(a.Publish)
+	case keymap.Prune:
+		return m.handlePrune(a.Prune)
 	}
 	return m, nil
 }
@@ -528,6 +544,10 @@ func (m Model) handleEsc() (tea.Model, tea.Cmd) {
 	}
 	if m.deletePre != nil {
 		m.dropDeleteRead()
+		return m, nil
+	}
+	if m.prunePre != nil {
+		m.dropPruneRead()
 		return m, nil
 	}
 	if m.files != nil {
@@ -629,6 +649,7 @@ func (m *Model) tableUpdate(msg tea.Msg) tea.Cmd {
 func (m *Model) resize(width, height int) {
 	m.width, m.height = width, height
 	m.fitBranchForm()
+	m.refitPruneModal()
 	h := max(height-1, 1)
 	if cells := graphBudget(width); cells != m.graphCells {
 		m.graphCells = cells

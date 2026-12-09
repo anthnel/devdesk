@@ -30,9 +30,12 @@ type ChoiceModal struct {
 	focused int
 	// safe marks a question whose actions destroy nothing (OC-49): they are drawn as
 	// ordinary buttons in a calm frame, and the first one has the focus.
-	safe   bool
-	width  int
-	height int
+	safe bool
+	// compact drops the blank lines of the frame (its vertical padding and the two after the buttons), for a viewport with
+	// no room for them: the frame is six lines and the message.
+	compact bool
+	width   int
+	height  int
 }
 
 // NewChoiceModal creates a modal with N actions plus Cancel, focused on Cancel.
@@ -52,6 +55,13 @@ func NewChoiceModal(title, message string, choices ...string) *ChoiceModal {
 func (m *ChoiceModal) Safe() *ChoiceModal {
 	m.safe = true
 	m.focused = 0
+	return m
+}
+
+// Compact draws the modal without the blank lines above the title and under the buttons, which gives a message four more
+// lines in a viewport that is short. The content and the buttons are unchanged.
+func (m *ChoiceModal) Compact() *ChoiceModal {
+	m.compact = true
 	return m
 }
 
@@ -142,7 +152,12 @@ func (m *ChoiceModal) View() string {
 	buttons = append(buttons, theme.RenderButton("Cancel", m.focused == len(m.choices), "primary"))
 
 	b.WriteString(strings.Join(buttons, theme.Bg("  ")))
-	b.WriteString("\n\n")
+	padding := 1
+	if m.compact {
+		padding = 0
+	} else {
+		b.WriteString("\n\n")
+	}
 
 	return lipgloss.NewStyle().
 		Background(theme.ColorBackground).
@@ -150,6 +165,6 @@ func (m *ChoiceModal) View() string {
 		Border(lipgloss.NormalBorder()).
 		BorderForeground(border).
 		BorderBackground(theme.ColorBackground).
-		Padding(1, 2).
+		Padding(padding, 2).
 		Render(b.String())
 }

@@ -1,6 +1,7 @@
 package gitview
 
 import (
+	"cmp"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -37,6 +38,8 @@ var measuredDelete = []struct {
 	Stdout   string
 	Stderr   string
 	Anchors  []string
+	// Doc is the measurement note the row is anchored in; empty is deleteMeasurementFile (GG-29b added a second note).
+	Doc string
 }{
 	{ID: "success", Scenario: "a branch that HEAD holds", Exit: 0,
 		Stdout:  "Deleted branch feat (was <short>).\n",
@@ -71,23 +74,53 @@ var measuredDelete = []struct {
 			"Another git process seems to be running in this repository, e.g.\nan editor opened by 'git commit'. Please make sure all processes\n" +
 			"are terminated then try again. If it still fails, a git process\nmay have crashed in this repository earlier:\nremove the file manually to continue.\n",
 		Anchors: []string{"cannot lock ref 'refs/heads/lk': Unable to create '<path>/refs/heads/lk.lock': File exists."}},
+	// GG-29b (DEVDESK-1006, docs/measurements/2026-12-09-branch-prune.md): what a batch meets. The lock of the branch's own
+	// reference is the branch's; a lock on packed-refs is in the way of EVERY deletion (it is taken whether or not the
+	// branch is packed, and git waits core.packedRefsTimeout, 1 s by default, before it gives up).
+	{ID: "lock-own-ref", Scenario: "refs/heads/x.lock exists and x is a loose reference", Exit: 1, Doc: pruneMeasurementFile,
+		Stderr: "error: could not delete reference refs/heads/x: cannot lock ref 'refs/heads/x': Unable to create '<path>/refs/heads/x.lock': File exists.\n\n" +
+			"Another git process seems to be running in this repository, e.g.\nan editor opened by 'git commit'. Please make sure all processes\n" +
+			"are terminated then try again. If it still fails, a git process\nmay have crashed in this repository earlier:\nremove the file manually to continue.\n",
+		Anchors: []string{"cannot lock ref 'refs/heads/x': Unable to create '<path>/refs/heads/x.lock': File exists."}},
+	{ID: "lock-packed-refs-loose-ref", Scenario: "packed-refs.lock exists, the branch was never packed", Exit: 1, Doc: pruneMeasurementFile,
+		Stderr: "error: could not delete reference refs/heads/x: Unable to create '<path>/packed-refs.lock': File exists.\n\n" +
+			"Another git process seems to be running in this repository, e.g.\nan editor opened by 'git commit'. Please make sure all processes\n" +
+			"are terminated then try again. If it still fails, a git process\nmay have crashed in this repository earlier:\nremove the file manually to continue.\n",
+		Anchors: []string{"Unable to create '<path>/packed-refs.lock': File exists."}},
+	{ID: "lock-packed-refs-packed-ref", Scenario: "packed-refs.lock exists, the branch is in packed-refs (after pack-refs --all)", Exit: 1, Doc: pruneMeasurementFile,
+		Stderr: "error: could not delete reference refs/heads/x: Unable to create '<path>/packed-refs.lock': File exists.\n\n" +
+			"Another git process seems to be running in this repository, e.g.\nan editor opened by 'git commit'. Please make sure all processes\n" +
+			"are terminated then try again. If it still fails, a git process\nmay have crashed in this repository earlier:\nremove the file manually to continue.\n",
+		Anchors: []string{"Unable to create '<path>/packed-refs.lock': File exists."}},
 }
 
-const deleteMeasurementFile = "../../../../docs/measurements/2026-12-08-branch-delete.md"
+const (
+	deleteMeasurementFile = "../../../../docs/measurements/2026-12-08-branch-delete.md"
+	pruneMeasurementFile  = "../../../../docs/measurements/2026-12-09-branch-prune.md"
+)
 
 func TestMeasuredDeleteTextsAreInTheMeasurement(t *testing.T) {
-	raw, err := os.ReadFile(deleteMeasurementFile)
-	if err != nil {
-		t.Fatalf("the measurement note: %v", err)
+	docs := map[string]string{}
+	read := func(file string) string {
+		if d, ok := docs[file]; ok {
+			return d
+		}
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatalf("the measurement note: %v", err)
+		}
+		docs[file] = string(raw)
+		return docs[file]
 	}
-	doc := string(raw)
 	for _, m := range measuredDelete {
+		file := cmp.Or(m.Doc, deleteMeasurementFile)
+		doc := read(file)
 		if len(m.Anchors) == 0 {
 			t.Errorf("%s has no anchor: say where in the note it is", m.ID)
 		}
 		for _, a := range m.Anchors {
 			if !strings.Contains(doc, a) {
-				t.Errorf("%s: %q is not in %s", m.ID, a, deleteMeasurementFile)
+				t.Errorf("%s: %q is not in %s", m.ID, a, file)
 			}
 		}
 		for _, text := range []string{m.Stdout, m.Stderr} {
@@ -96,8 +129,10 @@ func TestMeasuredDeleteTextsAreInTheMeasurement(t *testing.T) {
 			}
 		}
 	}
-	if !strings.Contains(doc, "2.47.3") {
-		t.Error("the note does not say which git the texts were measured on")
+	for _, file := range []string{deleteMeasurementFile, pruneMeasurementFile} {
+		if !strings.Contains(read(file), "2.47.3") {
+			t.Errorf("%s does not say which git the texts were measured on", file)
+		}
 	}
 }
 
@@ -192,6 +227,28 @@ func TestMeasuredDeleteTextsReplayOnThisGit(t *testing.T) {
 			rawGit(t, r, "branch", "lk")
 			lockAt(t, r, "refs/heads/lk.lock")
 			res, err := del(t, r, "lk")
+			return replayed{res, err, []string{r.GitDir}}
+		},
+		"lock-own-ref": func(t *testing.T) replayed {
+			r := gitrepo.WithRemotes(t)
+			rawGit(t, r, "branch", "x")
+			lockAt(t, r, "refs/heads/x.lock")
+			res, err := del(t, r, "x")
+			return replayed{res, err, []string{r.GitDir}}
+		},
+		"lock-packed-refs-loose-ref": func(t *testing.T) replayed {
+			r := gitrepo.WithRemotes(t)
+			rawGit(t, r, "branch", "x")
+			lockAt(t, r, "packed-refs.lock")
+			res, err := del(t, r, "x")
+			return replayed{res, err, []string{r.GitDir}}
+		},
+		"lock-packed-refs-packed-ref": func(t *testing.T) replayed {
+			r := gitrepo.WithRemotes(t)
+			rawGit(t, r, "branch", "x")
+			rawGit(t, r, "pack-refs", "--all")
+			lockAt(t, r, "packed-refs.lock")
+			res, err := del(t, r, "x")
 			return replayed{res, err, []string{r.GitDir}}
 		},
 	}

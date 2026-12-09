@@ -143,6 +143,10 @@ func TestNoReadChangesAnythingUnderTheGitDirectory(t *testing.T) {
 			}
 			return nil
 		},
+		"the branches HEAD holds": func(r *gitrepo.Repo) error {
+			_, e := ReadMergedBranches(t.Context(), r.Root, r.Head())
+			return e
+		},
 		"worktrees": func(r *gitrepo.Repo) error { return readWorktreesIfThereIsTheForm(t, t.Context(), r.Root) },
 		"diff of the work tree": func(r *gitrepo.Repo) error {
 			if _, e := ReadDiff(t.Context(), r.Root, DiffRequest{Target: DiffWorktree}); e != nil {

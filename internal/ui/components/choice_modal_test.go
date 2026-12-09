@@ -6,6 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/anthnel/devdesk/internal/ui/testutil"
 	"github.com/anthnel/devdesk/internal/ui/theme"
 )
@@ -183,5 +186,21 @@ func TestChoiceModalSetFocusStaysOnAButton(t *testing.T) {
 	_, cmd := m.Update(testutil.Key("enter"))
 	if got, ok := testutil.MsgOf[ChoiceModalPickedMsg](cmd); !ok || got.Index != 1 {
 		t.Errorf("enter after SetFocus(1) picked %+v (%v), want the second action", got, ok)
+	}
+}
+
+// A compact modal is the same content in a frame without its blank lines: four lines shorter, and the title, the message and
+// the buttons are there.
+func TestACompactChoiceModalDropsTheBlankLinesOfItsFrame(t *testing.T) {
+	plain := NewChoiceModal("Title", "line one\nline two", "Do it")
+	compact := NewChoiceModal("Title", "line one\nline two", "Do it").Compact()
+	if got, want := lipgloss.Height(compact.View()), lipgloss.Height(plain.View())-4; got != want {
+		t.Errorf("a compact modal is %d lines, want %d", got, want)
+	}
+	view := ansi.Strip(compact.View())
+	for _, want := range []string{"Title", "line one", "line two", "Do it", "Cancel"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("%q is missing:\n%s", want, view)
+		}
 	}
 }
