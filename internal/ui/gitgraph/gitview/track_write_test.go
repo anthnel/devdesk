@@ -22,10 +22,11 @@ import (
 // GG-30, the write: three commands (`branch --no-track`, `branch --set-upstream-to`, the switch of GG-26a), each read
 // again before it runs, each failure leaving a named state. The contract of production is in track_helpers_test.go.
 
-const (
-	trackedFooter  = "Created feature-x tracking origin/feature-x and switched to it"
-	notTrackedText = "Created feature-x without its upstream origin/feature-x — not switched: check logs"
-)
+const trackedFooter = "Created feature-x tracking origin/feature-x and switched to it"
+
+// notTrackedText is the registry's sentence: the two names share the cells the footer leaves them, so the upstream may be
+// cut (`origin/featur…`); it is never written out here.
+var notTrackedText = gitgraph.CreatedNotTracked("feature-x", "origin/feature-x").Text
 
 // Story criterion 1: enter on origin/feature-x with no local branch makes feature-x at the SAME commit, its upstream is
 // exactly the line, HEAD switches, and the rules of GG-26a hold (a clean tree on a branch asks nothing). The three
@@ -241,7 +242,7 @@ func TestASetUpstreamThatFailsLeavesTheBranchWithoutUpstreamAndDoesNotSwitch(t *
 			if res.Outcome != OutcomeFailed || res.Refusal.Code != gitgraph.CodeCreatedNotTracked {
 				t.Fatalf("outcome %v, refusal %+v (%q)", res.Outcome, res.Refusal, res.LogText())
 			}
-			if s.g.footer != notTrackedText || s.g.footer != gitgraph.CreatedNotTracked("feature-x", "origin/feature-x").Text || s.g.level != components.LevelError {
+			if s.g.footer != notTrackedText || s.g.level != components.LevelError {
 				t.Errorf("footer %q at %v, want %q at Error", s.g.footer, s.g.level, notTrackedText)
 			}
 			if strings.Contains(s.g.footer, c.words) {

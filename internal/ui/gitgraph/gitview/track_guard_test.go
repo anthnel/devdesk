@@ -116,18 +116,20 @@ func TestOnlyTheTrackSetsAnUpstream(t *testing.T) {
 	}
 }
 
-// The page of the user quotes what the view says when a remote branch is tracked or refused, and what it leaves.
+// The page of the user quotes what the view says when a remote branch is tracked or refused, and what it leaves (the
+// example names are short: the footer cuts a long pair of names).
 func TestTheGitViewPageQuotesTheSentencesOfATrack(t *testing.T) {
 	page := readDoc(t, docsPage)
 	for _, sentence := range []string{
 		"## Tracking a remote branch",
-		gitgraph.LocalBranchExists("feature-x").Text,
+		gitgraph.LocalBranchExists("feat").Text,
 		gitgraph.RemoteNotTrackable("origin/HEAD", gitgraph.WhyTrackSymbolic).Text,
-		gitgraph.RemoteNotTrackable("origin/feature-x", gitgraph.WhyTrackSeveral).Text,
-		gitgraph.RemoteNotTrackable("origin/feature-x", gitgraph.WhyTrackNoRemote).Text,
-		gitgraph.CreatedNotTracked("feature-x", "origin/feature-x").Text,
-		gitgraph.BranchTrackedAndSwitched("feature-x", "origin/feature-x"),
-		"Track origin/feature-x as feature-x and switch to it?",
+		gitgraph.RemoteNotTrackable("origin/feat", gitgraph.WhyTrackSeveral).Text,
+		gitgraph.RemoteNotTrackable("origin/feat", gitgraph.WhyTrackNoRemote).Text,
+		gitgraph.RemoteNotTrackable("origin/feat", gitgraph.WhyTrackExcludes).Text,
+		gitgraph.CreatedNotTracked("feat", "origin/feat").Text,
+		gitgraph.BranchTrackedAndSwitched("feat", "origin/feat"),
+		"Track origin/feat as feat and switch to it?",
 		noteUninterruptible,
 	} {
 		if !strings.Contains(page, sentence) {

@@ -190,10 +190,11 @@ func TestARemoteBranchWithNoLocalEquivalentSaysSo(t *testing.T) {
 	if len(rows) != 1 || rows[0].Ref.Name != "origin/feature-x" {
 		t.Errorf("the filter holds %d rows", len(rows))
 	}
-	// and nothing acts on it before the story that tracks a remote branch
+	// and enter acts on it since the story that tracks a remote branch (GG-30): the view knows nothing that greys it
+	// (the refspecs of the remotes are read when the key is pressed, never before)
 	m.branches.SetCursor(0)
-	if got := reasonOf(m, "enter"); got == "" {
-		t.Error("enter is lit on a remote branch")
+	if got := reasonOf(m, "enter"); got != "" {
+		t.Errorf("enter is greyed on a remote branch with %q", got)
 	}
 	if got := reasonOf(m, keymap.Delete); got != keymap.GitReasonRemoteBranchNotDeletable {
 		t.Errorf("D on a remote branch: %q", got)
