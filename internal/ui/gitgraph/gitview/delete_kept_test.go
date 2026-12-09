@@ -12,7 +12,7 @@ import (
 // was on, but the mechanism is no deletion's: these tests drive it with the test-only write of the machinery.
 //
 //   - a success that kept something shows it on its own line above the message, and the budget of the footer
-//     (GetFooterHeight) takes that line while it is shown and not otherwise;
+//     (GetFooterHeight) takes that line for as long as a sentence is kept, drawn or not;
 //   - while the footer message is that very sentence the message is the line (it is not said twice) and the line takes
 //     its place when the message expires;
 //   - a write that never ran (refused by the check, cancelled) keeps nothing and leaves what an earlier write kept; a write
@@ -70,7 +70,7 @@ func TestAWriteThatKeepsASentenceShowsItOnALineOfItsOwnWithNoTimer(t *testing.T)
 	}
 }
 
-// While the message is the sentence, the line is not drawn a second time and the budget does not count it.
+// While the message is the sentence, the line is not drawn a second time (a blank one holds its place in the budget).
 func TestTheKeptSentenceIsNotSaidTwice(t *testing.T) {
 	r := newRepo(t)
 	m := openedWritable(t, r.Root)
@@ -80,8 +80,13 @@ func TestTheKeptSentenceIsNotSaidTwice(t *testing.T) {
 		t.Errorf("the sentence is drawn %d times", n)
 	}
 	other := openedWritable(t, newRepo(t).Root)
-	if got, want := m.GetFooterHeight(), other.GetFooterHeight(); got != want {
+	// the line is reserved for as long as a sentence is kept, so that the table does not lose a row when the message
+	// expires: a blank one stands in its place while the message is the sentence
+	if got, want := m.GetFooterHeight(), other.GetFooterHeight()+1; got != want {
 		t.Errorf("the budget is %d while the message is the line, want %d", got, want)
+	}
+	if n := len(footerLines(m)); n != m.GetFooterHeight() {
+		t.Errorf("the footer renders %d lines and budgets %d", n, m.GetFooterHeight())
 	}
 }
 

@@ -59,6 +59,21 @@ const deleteLabel = "Delete"
 // to gain, and the deletion is over in a moment.
 const noteDeleteUninterruptible = "Deleting a branch can't be interrupted once started"
 
+// deletedMovedSentence is what a success says when git deleted the branch at another commit than the one the
+// confirmation named (it moved between the last read and the command): no commit is claimed and nothing is kept, so
+// the key that would make the branch again is not offered at the wrong place. The name is cut so that it fits 80 cells.
+func deletedMovedSentence(name string) string {
+	return "Deleted " + cut(gitgraph.Subject(name), 30) + " — its tip changed, check the reflog"
+}
+
+// deleteOutcome is what Run leaves for Say, Keep and Warned, in the closure they share (Rule 110: Run is a Cmd).
+type deleteOutcome struct {
+	// warned says git deleted the branch and said something about it.
+	warned bool
+	// moved says git's own line does not confirm the commit the confirmation named: another one, or no line at all.
+	moved bool
+}
+
 // deleteBranchCells is the room the title of the confirmation gives the name, and deleteModalCells the width of its
 // text, so that it fits 80 columns with its border and padding.
 const (
@@ -339,8 +354,13 @@ func (m Model) deletePrecheck(t deleteTarget) (gitgraph.Refusal, bool) {
 // deleteWrite is the Write of the deletion, from copies of what was frozen (Rule 110). Only the references change.
 func (m Model) deleteWrite(t deleteTarget) Write {
 	reads, branch := m.reads, t.branch
-	warned := false
-	sentence := deletedSentence(branch, t.tip)
+	var out deleteOutcome
+	say := func() string {
+		if out.moved {
+			return deletedMovedSentence(branch)
+		}
+		return deletedSentence(branch, t.tip)
+	}
 	return Write{
 		Op:                  keymap.ActDeleteBranch,
 		Refs:                []string{"refs/heads/" + branch},
@@ -349,19 +369,25 @@ func (m Model) deleteWrite(t deleteTarget) Write {
 		Uninterruptible:     true,
 		UninterruptibleNote: noteDeleteUninterruptible,
 		Precheck:            func(m Model) (gitgraph.Refusal, bool) { return m.deletePrecheck(t) },
-		Say:                 func() string { return sentence },
-		Keep:                func() string { return sentence },
-		Warned:              func() bool { return warned },
+		Say:                 say,
+		Keep: func() string {
+			if out.moved {
+				return ""
+			}
+			return say()
+		},
+		Warned: func() bool { return out.warned || out.moved },
 		Run: func(ctx context.Context, repo string) (gitexec.Result, error) {
-			return runDelete(ctx, repo, reads, t, &warned)
+			return runDelete(ctx, repo, reads, t, &out)
 		},
 	}
 }
 
 // runDelete reads the branch once more and, when it is what the confirmation named and still merged, deletes it. Once
 // git has started the user cannot stop it: the context git runs under is never cancelled. warned is set when git
-// deleted the branch and said something about it (it holds commits its upstream has and HEAD does not).
-func runDelete(ctx context.Context, repo string, reads reader, t deleteTarget, warned *bool) (gitexec.Result, error) {
+// deleted the branch and said something about it (it holds commits its upstream has and HEAD does not), and moved when
+// the abbreviation git printed is not the start of the commit the confirmation named.
+func runDelete(ctx context.Context, repo string, reads reader, t deleteTarget, out *deleteOutcome) (gitexec.Result, error) {
 	if err := ctx.Err(); err != nil {
 		return gitexec.Result{}, &localStepError{err: err}
 	}
@@ -386,10 +412,16 @@ func runDelete(ctx context.Context, repo string, reads reader, t deleteTarget, w
 	if err != nil {
 		return res, classifyDelete(ctx, repo, t.branch, res, err)
 	}
-	if name, _, ok := parseDeleted(res.Stdout); !ok || name != t.branch {
+	name, short, ok := parseDeleted(res.Stdout)
+	switch {
+	case !ok || name != t.branch:
 		log.Printf("WARN [ui/gitgraph] delete: git's answer is not the line that was measured")
+		out.moved = true
+	case !strings.HasPrefix(t.tip, short):
+		log.Printf("WARN [ui/gitgraph] delete: git deleted the branch at %s, the confirmation named %s", short, shortHash(t.tip))
+		out.moved = true
 	}
-	*warned = hasWarning(res.Stderr)
+	out.warned = hasWarning(res.Stderr)
 	return res, nil
 }
 

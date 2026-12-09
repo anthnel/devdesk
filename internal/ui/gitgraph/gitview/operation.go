@@ -484,7 +484,7 @@ func (m *Model) postResult(msg GitOpResultMsg, stopping bool) tea.Cmd {
 			return m.footer.Info(DetailDoneBeforeCancel)
 		}
 		if msg.warned {
-			return m.footer.Warn(resultText(msg.Detail, "Done"))
+			return m.footer.Warn(withNotices(resultText(msg.Detail, "Done"), msg.Notices))
 		}
 		return m.footer.Info(withNotices(resultText(msg.Detail, "Done"), msg.Notices))
 	case OutcomeCancelled:

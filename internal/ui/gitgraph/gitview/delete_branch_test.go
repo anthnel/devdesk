@@ -776,6 +776,9 @@ func TestWhatGitSaysOfADeletionIsSaidAsTheRegistrySaysIt(t *testing.T) {
 			r := deleteWorld(t)
 			tip := mergedBranch(t, r, "feat")
 			m := openedWritable(t, r.Root)
+			// the abbreviation git prints is the start of the commit the confirmation named: the view reads it back
+			// (a line that says another commit is TestADeletionOfABranchThatMovedBeforeGitNeverClaimsTheFrozenCommit)
+			tc.res.Stdout = strings.ReplaceAll(tc.res.Stdout, "1234567", tip[:7])
 			stubDelete(t, tc.res, tc.err)
 			d := pressDeleteOn(t, m, "feat").confirm(t)
 			m, res := d.finish(t)
