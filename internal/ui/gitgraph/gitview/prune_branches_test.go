@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -601,10 +602,7 @@ func TestWhatPCostsInProcesses(t *testing.T) {
 	f := newFlow(t, m)
 	var cmd tea.Cmd
 	f.m, cmd = press(t, f.m, "P")
-	var answers []tea.Msg
-	for _, msg := range leafMsgs(cmd) {
-		answers = append(answers, msg)
-	}
+	answers := leafMsgs(cmd)
 	stop()
 	var subs []string
 	for _, e := range events {
@@ -657,7 +655,7 @@ func listedNames(p pruned, frame string) (listed, more int) {
 		if strings.HasPrefix(text[loc[1]:], " merged branches") {
 			continue // the line of the facts, not the names
 		}
-		fmt.Sscan(text[loc[2]:loc[3]], &more)
+		more, _ = strconv.Atoi(text[loc[2]:loc[3]])
 	}
 	return listed, more
 }
