@@ -264,7 +264,7 @@ func TestAFormOfBranchThatIsExemptNeverCreatesABranch(t *testing.T) {
 	}
 
 	forms := []string{"--list", "--delete", "--all", "-a", "--remotes", "-r", "--show-current",
-		"--contains=" + hash, "--merged=" + hash, "--no-merged=" + hash, "--set-upstream-to=main", "--unset-upstream"}
+		"--contains=" + hash, "--merged=" + hash, "--no-merged=" + hash, "--unset-upstream"}
 	for form := range branchForms {
 		if !slices.Contains(forms, form) && !slices.ContainsFunc(forms, func(f string) bool { return optName(f) == form }) {
 			t.Errorf("%s is an exempt form this test does not run", form)
@@ -331,15 +331,15 @@ func TestAFormatOptionDoesNotExemptACreation(t *testing.T) {
 // Spec with revisions and one of these forms is judged as before.
 func TestTheOtherFormsOfBranchAreStillWhatTheyWere(t *testing.T) {
 	for name, s := range map[string]Spec{
-		"list a pattern":  {Repo: absentRepo, Profile: WriteLocal, Sub: "branch", Opts: []string{"--list"}, Revs: []string{"feat*"}},
-		"show current":    {Repo: absentRepo, Profile: WriteLocal, Sub: "branch", Opts: []string{"--show-current"}},
-		"contains":        {Repo: absentRepo, Profile: WriteLocal, Sub: "branch", Opts: []string{"--contains=" + fullHash40}},
-		"merged":          {Repo: absentRepo, Profile: WriteLocal, Sub: "branch", Opts: []string{"--merged=" + fullHash40}},
-		"delete":          {Repo: absentRepo, Profile: WriteLocal, Sub: "branch", Opts: []string{"--delete"}, Revs: []string{"gone"}},
-		"no revision":     {Repo: absentRepo, Profile: WriteLocal, Sub: "branch", Opts: []string{"--list"}},
-		"all":             {Repo: absentRepo, Profile: WriteLocal, Sub: "branch", Opts: []string{"-a"}},
-		"unset upstream":  {Repo: absentRepo, Profile: WriteLocal, Sub: "branch", Opts: []string{"--unset-upstream"}, Revs: []string{"x"}},
-		"set upstream to": {Repo: absentRepo, Profile: WriteLocal, Sub: "branch", Opts: []string{"--set-upstream-to=origin/main"}, Revs: []string{"x"}},
+		"list a pattern": {Repo: absentRepo, Profile: WriteLocal, Sub: "branch", Opts: []string{"--list"}, Revs: []string{"feat*"}},
+		"show current":   {Repo: absentRepo, Profile: WriteLocal, Sub: "branch", Opts: []string{"--show-current"}},
+		"contains":       {Repo: absentRepo, Profile: WriteLocal, Sub: "branch", Opts: []string{"--contains=" + fullHash40}},
+		"merged":         {Repo: absentRepo, Profile: WriteLocal, Sub: "branch", Opts: []string{"--merged=" + fullHash40}},
+		"delete":         {Repo: absentRepo, Profile: WriteLocal, Sub: "branch", Opts: []string{"--delete"}, Revs: []string{"gone"}},
+		"no revision":    {Repo: absentRepo, Profile: WriteLocal, Sub: "branch", Opts: []string{"--list"}},
+		"all":            {Repo: absentRepo, Profile: WriteLocal, Sub: "branch", Opts: []string{"-a"}},
+		"unset upstream": {Repo: absentRepo, Profile: WriteLocal, Sub: "branch", Opts: []string{"--unset-upstream"}, Revs: []string{"x"}},
+		// GG-30: --set-upstream-to is judged by checkBranchSetUpstream now (branch_upstream_test.go), no longer exempt
 	} {
 		if err := s.validate(); err != nil {
 			t.Errorf("%s: %v", name, err)
