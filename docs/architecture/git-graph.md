@@ -2163,7 +2163,7 @@ The body is always the table (Rule 139). What a level does not show is in the fo
 ### The keys
 
 The keys that act are `esc`, `tab`, `shift+tab`, `/`, `ctrl+r`, `?`, the cursor keys of the table and `enter`: on a commit of Graph it lists
-its files (GG-41, see "The files of a commit"), on a file of that list or of Changes it shows the diff (GG-19, see "Diffs"). `F` fetches and fast-forwards (GG-22, "F: fetch and fast-forward"), `Z` pushes (GG-24a, "Z: push, fast-forward only") and `enter` on a local branch of the Branches level switches to it (GG-26a, "Switching a branch"). Every other key of the table (`enter` on a remote branch and at the Stash level, `N`, `D`,
+its files (GG-41, see "The files of a commit"), on a file of that list or of Changes it shows the diff (GG-19, see "Diffs"). `F` fetches and fast-forwards (GG-22, "F: fetch and fast-forward"), `Z` pushes (GG-24a, "Z: push, fast-forward only") and `enter` on a local branch of the Branches level switches to it (GG-26a, "Switching a branch"), `D` on one deletes it when it is merged (GG-29, "Deleting a branch (GG-29)") and `P` prunes the merged ones (GG-29b, "Pruning merged branches (GG-29b)"). Every other key of the table (`enter` on a remote branch and at the Stash level, `N`, `D`,
 `space`) is in the header at every level and **greyed**: `availability()` computes it once for the header and for the
 handler (Rule 130), and pressing it says the reason in the footer at Warn, and starts nothing. The reason is the first that applies, in this order: the
 greyed cell of the key table for the kind of row under the cursor (`Commits cannot be deleted here`, `Tags have no action here`,
@@ -2811,6 +2811,71 @@ git collects them; no key undoes the deletion but `N` at the commit the sentence
 **Tests.** `gitview/delete_branch_test.go` (the key, the read, the confirmation, the pick, the Run, git as the last net, the router halves), `delete_kept_test.go`, `delete_guard_test.go`, `measured_delete_test.go`,
 `internal/ui/gitgraph/branch_delete_test.go` (the decision and the sentences, 80 columns), `internal/gitread/branchmerge_test.go`, `internal/gitexec/branch_delete_test.go` (the shape, `FuzzADeletionSpec`),
 the matrix rows `write-local/reference-transaction/branch-delete` and `write-local/hook.<name>.command/branch-delete`, and `internal/app/git_delete_test.go` (through the router).
+
+### Pruning merged branches (GG-29b)
+
+`P` on the Branches level (GG-29b, DEVDESK-1006, D238) deletes, in one write, the local branches HEAD already holds that `D` would delete alone and that have been pushed. It builds no command of its own: every
+branch goes through `deleteOne`, the function `runDelete` of GG-29 became (`gitview/delete_branch.go`: it reads the branch again, judges it with the judge it is given, runs the one
+`git branch --delete --end-of-options <name>`; `runDelete` is `deleteOne` with `gitgraph.JudgeDelete`, `TestRunDeleteIsDeleteOneWithTheJudgeOfD`, `TestDeleteOneTakesItsJudge`), with `gitgraph.JudgePrune`. The key is lit on any row of the
+Branches level (it acts on the repository) and greyed on the other three levels with `Only the Branches level prunes branches` (`GitReasonOnlyBranchesPrunes`, in `keymap.gitGreys`). The code is `gitview/prune_branches.go`,
+`prune_defaults.go` and `internal/ui/gitgraph/branch_prune.go`; the read is `gitread.ReadMergedBranches`.
+
+**One availability** (`pruneRefusal`, Rule 130, read by the header, the key and `prunePrecheck`): the greyed cell, a detached HEAD, a repository with no commit, an unfinished operation, the platform (D211) and
+`branch-prune-default-unknown`. Pressing it also refuses, at Warn, a state not read yet (`reasonStateUnread`) and an operation already running on the repository. Nothing is read in `Update` (`TestPressingPReadsNothingInUpdate`).
+
+**The read.** A press starts ONE numbered Cmd (`startPruneRead`: `pruneReadSeq`, `Model.prunePre`, the footer says `Looking for merged branches...`, a second `P` does nothing, `esc`, `ctrl+r` and a new generation end it, a stale answer or one of another
+repository is dropped: `TestTheReadOfPIsNumberedAndEndedByEscAndByAReread`). `gitread.ReadMergedBranches(ctx, repo, head)` is ONE `for-each-ref` over `refs/heads/` with `--merged=<full HEAD hash>`, `--count=<cap+1>` and the format of
+`ReadRefs`, so 2 processes (`TestReadMergedBranchesCostsOneCommandAndTwoProcesses`); `--merged` is exactly `rev-list --count <tip> ^<head>` being 0, what `ReadBranchMerge` calls merged
+(`TestReadMergedBranchesEqualsTheCountOfCommitsNotInHead`). A head that is not a full hash is `ErrInvalidRequest` and starts nothing; every failure is an error and the zero value, never an empty list; the cap is `MaxRefs`, past it `Truncated`.
+No rule was added to the executor: `--merged` and `--count` were already in the `for-each-ref` rule, and the form is in `noFilterForms`.
+
+**The selection** is `gitgraph.SelectPrunable(PruneFacts)`, pure, run in `Update` on the answer from what the view already holds, so it costs no process (`FuzzSelectPrunable`: a partition of the merged branches into prunable, not pushed,
+protected and over the cap; each prunable branch passes `JudgePrune` with no refusal and no notice; sorted by name in bytes). Protected, and counted in one number: the current branch, a branch another work tree has, a name the
+executor would not take literally, a **default branch** and any branch whose full upstream is the target of a `<remote>/HEAD`. A default branch is `main`, `master` (always), and the branch each remote's HEAD points at, read from the
+symbolic remote-tracking references the view holds (`Model.remoteHeads`, `pruneDefaults`; `gitgraph.DefaultBranches`). The list is closed to the failure: when the remote branches were cut (`!TotalExact` or hidden rows), when a
+`<remote>/HEAD` is not symbolic, or when a target is outside its own remote's namespace, the default cannot be told and `P` is greyed (`branch-prune-default-unknown`, Warn; a remote with no HEAD says nothing and is not a cut list). **A remote with no HEAD (audit M1, decision of the user)** is read from the same references (`Model.remotesWithoutHead`: the remote of a remote-tracking branch is the longest known remote name that starts its name, a HEAD's or the remote of a local branch's upstream, else its first segment; a remote with no branch in memory is not seen): when there is at least one, `PruneFacts.ProtectConventional` is set and `gitgraph.ConventionalDefault` (`develop`, `dev`, `trunk`, `release/` + something, the whole name) protects those names as well, counted with the others, and the confirmation says `<remote> has no HEAD: develop, dev, trunk, release/* kept too` (`N remotes have no HEAD: ...` for several). With every remote giving a HEAD, or none at all, the rule is the one above and no line is added (`TestTheConventionalNamesAreKeptWhenARemoteHasNoHeadAndTheConfirmationSaysSo`, `TestSelectPrunableKeepsTheConventionalNamesWhenARemoteHasNoHead`). `JudgePrune` is
+`JudgeDelete` with one change: a branch never pushed (no upstream, or an upstream that is a local branch) is refused instead of going on with a notice, so such a branch, and a merged branch ahead of its upstream (`branch-not-in-upstream`), is
+counted in `NotPushed` and kept; a branch whose upstream is gone is pruned (D238) and counted in the confirmation. At most `MaxPrune` = 100 branches go in one `P`, in name order; the rest is `Over`.
+
+**Nothing to prune** is said in the footer at Info and opens no modal: `Nothing to prune`, or `Nothing to prune — 2 not pushed branches kept` (`branch-prune-nothing`, `branch-prune-nothing-kept`, whose `%s` is a closed phrase checked by `isPruneCount`).
+
+**The confirmation** is a `ChoiceModal` (`Prune 3 merged branches?`, `Delete` and `Cancel`, Cancel focused, not `Safe()`, no letter answers) frozen as a `pruneTarget` (the branches as `deleteTarget`s with the tip and the `Basis` the view displayed, the counts) and numbered by
+`pruneGeneration` (a counter of the package, moved in `Update`). It lists at most 20 names (`pruneMaxNames`, each through `components.Printable` and cut at 40 cells) and `and N more`, then the lines of facts in this order: `N not pushed branches kept`,
+`N with their upstream gone`, `N kept (current, default or checked out elsewhere)`, `and N more merged branches are left for another P`, and last the explanation, `Each one is deleted only if it is still merged and has not moved; never forced. Their tips are written to the log.`
+**How it shrinks** (`newPruneModal`, `pruneLayout`, `TestTheConfirmationFitsEightyByTwentyFourAndKeepsNamesAndTheExplanation`, `TestTheConfirmationKeepsWhatMattersAtEveryHeight`): built at the width of the viewport less 10 cells (68 at most), the richest layout that fits is drawn: the blank lines between paragraphs go first, then the lines of facts from the last one (`and N more merged branches are left for another P`, `N kept (...)`, `N with their upstream gone`, `N not pushed branches kept`), then the names go down to ONE line with `+N more` on it, then the line about the remotes with no HEAD, then the long explanation for `Never forced. Tips are written to the log.`; when even the ordinary frame has no room for a line of names and the explanation, `ChoiceModal.Compact` draws the frame without its blank lines (four more lines for the message) and the same order applies. The title, a line of names and the explanation are what stays, the buttons always; the lines of facts are drawn names first, then the line about the HEAD, the facts, the explanation; `refitPruneModal` builds it again on a resize and keeps the focus. The pick (`prunePickedMsg`, an `Answer`) reads the
+availability again and compares the picture of HEAD and the status with the display (`prunePrecheck`, which `startWrite` asks through `Write.Precheck`); the tips are not compared there, each is read in the Run.
+
+**The write** is ONE `startWrite` (`pruneWrite`: `Op: ActPruneBranches`, `Refs` the `refs/heads/<name>` of every branch, `Touched: RereadRefs`, no `Gate`, `Uninterruptible` with `esc` saying `Pruning branches can't be interrupted once started`, `Running` `Pruning 3 branches...`, no `Keep`:
+`takeKept` clears the line a previous `D` kept, `TestAPruneKeepsNothingAndClearsWhatAPreviousDKept`). `runPrune` deletes the frozen branches in order and never computes the list again
+(`TestThePruneNeverComputesTheListAgain`); a stop is honored before the first branch, then the lot runs under `context.WithoutCancel`. `pruneOutcome` classes each branch: deleted (`MovedAfter` when the abbreviation git printed is not the shown commit), a refusal of
+`deleteOne` mapped by `refusedAs` (not found is `already gone`, `repository-changed` is `skipped (tip moved)`, elsewhere, not merged, not pushed, other), or a lock. **A lock** is read with `gitlock.InText`: the one whose `Rel` is
+`refs/heads/<branch>.lock` is that branch's own, the branch is refused as `locked` and the lot goes on; any other `Rel`, `packed-refs.lock` first of all, is the repository's and **stops the lot**, the rest being `not processed`
+(`TestALockOnOneBranchRefusesThatBranchAndTheLotContinues`, `TestARepositoryLockStopsTheLotAndTheRestIsNotProcessed`). The rule is measured (`docs/measurements/2026-12-09-branch-prune.md`, rows `lock-own-ref`,
+`lock-packed-refs-loose-ref`, `lock-packed-refs-packed-ref` in `measured_delete_test.go`): a deletion takes the lock of `packed-refs` whether or not the branch is packed, so such a lock is in the way of every deletion, and git waits about 1 s
+(`core.packedRefsTimeout`) for it before it fails, each time. A lot that ends always ends `OutcomeDone`; the sentence and its level carry the result.
+
+**The bilan** (`gitgraph.PruneSummary`, `PruneLevel`, `PruneReport`) has the grammar of `P` on the engines' lists (`components.RemovalSummary`, `TestPruneSummaryHasTheShapeOfRemovalSummary`): `Deleted 3 branches`,
+`Deleted 2 of 5 branches — 1 could not be deleted (checked out elsewhere), 1 skipped (tip moved), 1 already gone`, `3 branches could not be deleted (not merged)`. The parts come in a fixed order (could not be deleted, skipped, already gone, not processed), the
+reasons too (`checked out elsewhere`, `not merged`, `not pushed`, `locked`, `see logs`), and no name or hash is in it (`TestPruneSummaryHoldsNoNameAndNoHash`). The level is Info when everything was deleted or already gone, Warn for a refusal DevDesk explains, a
+skipped branch or one deleted at another tip, Error for `see logs` or `not processed`. **The first example is 111 cells long** and the footer is cut from its end: the head and the counts, which lead, fit 80 cells for any report of at most `MaxPrune`
+branches (`FuzzPruneSummaryKeepsItsCountsInEightyCells`), the reasons may be cut. **`Write.Level`** is the new field that carries it (`func() components.Level`, read after `Run` as `Say` is, into `GitOpResultMsg.level`; `postResult` says a `Done` at the higher of
+`Level` and `Warned`, and a write that sets neither is at Info: `TestAWriteThatGivesALevelIsSaidAtThatLevel`, `TestTheHigherOfWarnedAndLevelWins`).
+
+**The log** keeps what the footer never says: `INFO [ui/gitgraph] prune: deleted feat (was <full hash>)` for each branch that went, `WARN ... prune: feat not deleted: <git's words>` for each that did not
+(`TestEachDeletedBranchKeepsItsTipInTheLogAndNeverInTheFooter`). The branch goes with its `branch.<name>.*` configuration and its reflog: the logged commit is what makes it again.
+
+**Cost.** Pressing `P` is 2 processes. A deletion is 3 processes (the version check, the listing of the configuration the `WriteLocal` profile reads for the hooks it turns off, the command) and, measured on git 2.47.3, about 4.5 ms each; with the
+read `deleteOne` makes before each branch the lot is about 7 processes a branch (`TestWhatAPruneCostsInProcesses`), so 100 branches are about 700 processes. The time of a 100-branch lot with the reads was not measured.
+
+**Written limits.** The window between the read, the confirmation and each deletion is not atomic (each branch is read again right before its own deletion and git stays the last net); `refs/replace` is not neutralized and changes what `--merged`
+and `rev-list` count; git 2.32, Windows and macOS were not run (writes are greyed outside Linux and WSL2, D211); a branch that became prunable after the question is not in the lot; a default branch is the
+view's reading of the `<remote>/HEAD` references it holds, so a remote whose HEAD was never fetched names none (`main` and `master` stay protected); `:jobs` shows the run as `done` even when the bilan says nothing was deleted (the outcome of the
+write is the lot's, the sentence is the result).
+
+**Tests.** `gitview/prune_branches_test.go` (the key, the read, the confirmation, the sizes), `prune_run_test.go` (the Run on real repositories of `gitrepo`, git as the last net, the locks, the log, the sentinel tests `TestPruneRunsNoHookOfTheRepository` and
+`TestNoVectorRunsDuringAPrune`), `prune_defaults_test.go`, `prune_guard_test.go` (`TestThePruneNeverForces`, `TestThePruneBuildsNoCommandOfItsOwn`, `TestThePruneJudgesWithJudgePrune`, the help and the user page), `delete_one_test.go`,
+`write_level_test.go`, `internal/ui/gitgraph/branch_prune_test.go` (the decision and the sentences), `internal/gitread/merged_test.go`, `internal/app/git_prune_test.go` (through the router), and the matrix rows
+`write-local/reference-transaction/branch-delete` and `write-local/hook.<name>.command/branch-delete`, which `P` shares with `D`.
 
 ### Measuring the opening
 
