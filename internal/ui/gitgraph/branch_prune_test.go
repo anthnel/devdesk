@@ -585,7 +585,7 @@ func resultsOf(status PruneStatus, reason PruneReason, n int) PruneReport {
 	return out
 }
 
-func report(parts ...PruneReport) PruneReport { return slices.Concat(parts...) }
+func reportOf(parts ...PruneReport) PruneReport { return slices.Concat(parts...) }
 
 func TestPruneSummaryFollowsTheGrammarOfP(t *testing.T) {
 	deleted := func(n int) PruneReport { return resultsOf(PruneDeleted, 0, n) }
@@ -603,23 +603,23 @@ func TestPruneSummaryFollowsTheGrammarOfP(t *testing.T) {
 		"all of a hundred": {deleted(100), "Deleted 100 branches"},
 		// the two examples of the story, to the letter
 		"the story, partial": {
-			report(deleted(2), refused(PruneElsewhere, 1), moved(1), gone(1)),
+			reportOf(deleted(2), refused(PruneElsewhere, 1), moved(1), gone(1)),
 			"Deleted 2 of 5 branches — 1 could not be deleted (checked out elsewhere), 1 skipped (tip moved), 1 already gone"},
 		"the story, none": {refused(PruneNotMerged, 3), "3 branches could not be deleted (not merged)"},
 		"not processed after the others": {
-			report(deleted(2), refused(PruneElsewhere, 1), moved(1), gone(1), notProcessed(2)),
+			reportOf(deleted(2), refused(PruneElsewhere, 1), moved(1), gone(1), notProcessed(2)),
 			"Deleted 2 of 7 branches — 1 could not be deleted (checked out elsewhere), 1 skipped (tip moved), 1 already gone, 2 not processed"},
 		"already gone only":     {gone(2), "2 branches already gone"},
 		"one gone":              {gone(1), "1 branch already gone"},
-		"deleted and gone":      {report(deleted(2), gone(1)), "Deleted 2 of 3 branches — 1 already gone"},
+		"deleted and gone":      {reportOf(deleted(2), gone(1)), "Deleted 2 of 3 branches — 1 already gone"},
 		"skipped only":          {moved(2), "2 branches skipped (tip moved)"},
 		"not processed only":    {notProcessed(4), "4 branches not processed"},
-		"one refused, one left": {report(deleted(1), notProcessed(1)), "Deleted 1 of 2 branches — 1 not processed"},
+		"one refused, one left": {reportOf(deleted(1), notProcessed(1)), "Deleted 1 of 2 branches — 1 not processed"},
 		"refused with every reason, in the fixed order": {
-			report(refused(PruneOther, 1), refused(PruneLocked, 1), refused(PruneNotPushed, 1), refused(PruneNotMerged, 1), refused(PruneElsewhere, 1)),
+			reportOf(refused(PruneOther, 1), refused(PruneLocked, 1), refused(PruneNotPushed, 1), refused(PruneNotMerged, 1), refused(PruneElsewhere, 1)),
 			"5 branches could not be deleted (checked out elsewhere, not merged, not pushed, locked, see logs)"},
 		"a reason said once however many branches": {
-			report(deleted(1), refused(PruneLocked, 3)), "Deleted 1 of 4 branches — 3 could not be deleted (locked)"},
+			reportOf(deleted(1), refused(PruneLocked, 3)), "Deleted 1 of 4 branches — 3 could not be deleted (locked)"},
 		"moved after the delete is still deleted": {
 			PruneReport{{Branch: "b", Tip: "t", Status: PruneDeleted, MovedAfter: true}, {Branch: "c", Tip: "t", Status: PruneDeleted}},
 			"Deleted 2 branches"},
@@ -688,7 +688,7 @@ func TestPruneSummaryNamesItsReasonsInAFixedOrder(t *testing.T) {
 		}
 	}
 	// a subset keeps the order and says each reason once
-	r := report(resultsOf(PruneRefused, PruneLocked, 2), resultsOf(PruneRefused, PruneNotMerged, 1))
+	r := reportOf(resultsOf(PruneRefused, PruneLocked, 2), resultsOf(PruneRefused, PruneNotMerged, 1))
 	if got, want := PruneSummary(r), "3 branches could not be deleted (not merged, locked)"; got != want {
 		t.Errorf("%q, want %q", got, want)
 	}
@@ -753,9 +753,13 @@ func TestPruneKeptSaysTheCountOfNotPushedBranches(t *testing.T) {
 	}
 }
 
-// Whatever the report, one clean line that fits the footer, whose head is the count of what was deleted, at the level
-// the statuses call for and with no verb or word of git in it.
-func FuzzPruneSummaryFitsEightyCells(f *testing.F) {
+// Whatever the report, one clean line with no verb or word of git in it, whose head is the count of what was deleted, at
+// a level the statuses call for. The footer cuts a long sentence at its end, so what leads must be what matters: the
+// part of the sentence before the first parenthesis (the head and the counts, never the reasons) fits 80 cells for
+// any report of at most MaxPrune branches. (The two sentences of the story are longer than 80 cells whole, 108 for the
+// first one: they are the acceptance text and are compared to the letter, so no reduction of the grammar can be
+// asserted; see the report.)
+func FuzzPruneSummaryKeepsItsCountsInEightyCells(f *testing.F) {
 	f.Add(uint8(3), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0))
 	f.Add(uint8(2), uint8(1), uint8(1), uint8(1), uint8(1), uint8(1), uint8(1), uint8(1), uint8(1), uint8(1), uint8(1))
 	f.Add(uint8(40), uint8(10), uint8(10), uint8(10), uint8(10), uint8(10), uint8(10), uint8(10), uint8(0), uint8(0), uint8(0))
@@ -782,8 +786,8 @@ func FuzzPruneSummaryFitsEightyCells(f *testing.F) {
 		add(rOther, PruneResult{Branch: "j", Status: PruneRefused, Reason: PruneOther})
 		add(extra, PruneResult{Branch: "k", Status: PruneDeleted})
 		got := PruneSummary(r)
-		if w := ansi.StringWidth(got); w > 80 {
-			t.Fatalf("%d cells: %q", w, got)
+		if lead, _, _ := strings.Cut(got, "("); ansi.StringWidth(lead) > 80 {
+			t.Fatalf("the counts take %d cells before the first reason: %q", ansi.StringWidth(lead), got)
 		}
 		if got == "" || strings.ContainsAny(got, "\n\r\x1b%") || strings.Contains(got, "secret") {
 			t.Fatalf("not one clean line: %q", got)
