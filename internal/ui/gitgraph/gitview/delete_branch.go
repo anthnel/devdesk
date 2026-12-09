@@ -383,11 +383,18 @@ func (m Model) deleteWrite(t deleteTarget) Write {
 	}
 }
 
-// runDelete reads the branch once more and, when it is what the confirmation named and still merged, deletes it. Once
-// git has started the user cannot stop it: the context git runs under is never cancelled. warned is set when git
-// deleted the branch and said something about it (it holds commits its upstream has and HEAD does not), and moved when
-// the abbreviation git printed is not the start of the commit the confirmation named.
+// runDelete is the deletion of D: deleteOne with the judge of D.
 func runDelete(ctx context.Context, repo string, reads reader, t deleteTarget, out *deleteOutcome) (gitexec.Result, error) {
+	return deleteOne(ctx, repo, reads, t, out, gitgraph.JudgeDelete)
+}
+
+// deleteOne reads the branch once more and, when it is what the confirmation named and the judge lets it go, deletes it.
+// The judge is what makes D and the prune differ: D goes on with a notice for a branch never pushed, the prune refuses
+// it (gitgraph.JudgePrune). Once git has started the user cannot stop it: the context git runs under is never cancelled.
+// out.warned is set when git deleted the branch and said something about it (it holds commits its upstream has and HEAD
+// does not), and out.moved when the abbreviation git printed is not the start of the commit the confirmation named.
+func deleteOne(ctx context.Context, repo string, reads reader, t deleteTarget, out *deleteOutcome,
+	judge func(gitgraph.DeleteFacts) gitgraph.DeleteVerdict) (gitexec.Result, error) {
 	if err := ctx.Err(); err != nil {
 		return gitexec.Result{}, &localStepError{err: err}
 	}
@@ -400,7 +407,7 @@ func runDelete(ctx context.Context, repo string, reads reader, t deleteTarget, o
 	case got.Tip != t.tip:
 		return gitexec.Result{}, &refusalError{refusal: gitgraph.ReasonRepositoryChanged, reread: RereadEverything}
 	}
-	if v := gitgraph.JudgeDelete(deleteFacts(got, t.branch, t.head)); v.Refusal != nil {
+	if v := judge(deleteFacts(got, t.branch, t.head)); v.Refusal != nil {
 		return gitexec.Result{}, &refusalError{refusal: *v.Refusal, reread: RereadRefs}
 	}
 	if err := ctx.Err(); err != nil {

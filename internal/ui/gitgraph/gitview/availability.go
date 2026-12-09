@@ -25,6 +25,7 @@ type actionSet struct {
 	Space   shortcut.Availability
 	Fetch   shortcut.Availability
 	Publish shortcut.Availability
+	Prune   shortcut.Availability
 }
 
 // availability works out what applies to the row under the cursor of the level, in this
@@ -37,6 +38,7 @@ func (m Model) availability() actionSet {
 		Space:   m.spaceAvailability(),
 		Fetch:   m.fetchAvailability(),
 		Publish: m.publishAvailability(),
+		Prune:   m.pruneAvailability(),
 	}
 }
 

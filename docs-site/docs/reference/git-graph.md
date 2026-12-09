@@ -561,6 +561,35 @@ When the deletion works, the footer says `Deleted feat (was 1a2b3c4d) — N crea
 the commit is what `N` needs to make the branch again. If git deletes the branch and warns about it, the sentence is said at the warning level.
 A deletion cannot be stopped once git has started: `esc` says `Deleting a branch can't be interrupted once started`. No program of the repository runs: hooks and file system monitors are off.
 
+## Pruning merged branches
+
+`P` on the Branches level deletes, in one go, the local branches that HEAD already holds and that are safe to lose. It is the same safe delete as `D`, once per branch, never forced:
+nothing here deletes a remote branch or a tag, and no key forces a deletion. The key is lit on any row of the level, because it acts on the repository and not on a row. It is greyed on the other levels
+(`Only the Branches level prunes branches`), on a detached HEAD, on a repository with no commit, during a merge, rebase, cherry-pick, revert or am, and where writes are not available.
+
+Pressing it starts one read of the merged branches, with `Looking for merged branches...` in the footer (`esc` ends it). What it keeps, and says how many:
+
+- a branch that was never pushed (no upstream, or an upstream that is a local branch) or that has commits its upstream does not have: `2 not pushed branches kept`;
+- the current branch, a branch another work tree has checked out, and the default branches: `main`, `master`, the branch the HEAD of each remote points at and any branch that tracks one. They are counted together: `3 kept (current, default or checked out elsewhere)`.
+
+A branch whose upstream was deleted on the remote is pruned, and the confirmation says how many: `1 with their upstream gone`.
+When the default branch of a remote cannot be read, because the list of remote branches was cut, nothing is pruned: `The default branch cannot be read: too many remote branches — prune in a terminal`.
+
+With nothing to delete the footer says `Nothing to prune`, or `Nothing to prune — 2 not pushed branches kept` when merged branches were kept because they are not pushed, and no confirmation opens.
+Otherwise a confirmation opens, `Prune 3 merged branches?`, with `Cancel` focused: `enter` answers, `esc` cancels, `←→` chooses and no letter answers. It lists the first twenty names and how many more there are, then what is kept, then:
+
+> Each one is deleted only if it is still merged and has not moved; never forced. Their tips are written to the log.
+
+At most 100 branches go in one `P`, in name order; the confirmation says `and 30 more merged branches are left for another P`. On a small terminal the names give way first, then the lines of facts from the last one, and the title and the buttons are always on screen.
+
+`Delete` is one change of the repository for the whole lot, and the footer says one bilan, in the same grammar as `P` on the engines' lists: `Deleted 3 branches`, or
+`Deleted 2 of 5 branches — 1 could not be deleted (checked out elsewhere), 1 skipped (tip moved), 1 already gone`, or `3 branches could not be deleted (not merged)`. The reasons are `checked out elsewhere`, `not merged`, `not pushed`, `locked` and `see logs`.
+No name and no hash is in it. Each branch is read again right before its own deletion: one that moved is skipped and counted, one that is gone is counted, and the others go on.
+A lock on one branch skips that branch; a lock on the repository itself stops the lot, and the bilan is an error that says how many were `not processed`. The list is never computed again: a branch that became prunable after the question is not in it.
+
+The journal keeps, for each branch that was deleted, the full commit it was on: `prune: deleted feat (was <full hash>)`. The branch goes with its configuration and its reflog, so that line is what makes it again (`git branch feat <hash>`). The footer never says a hash, and nothing is kept on its own line.
+A prune cannot be stopped once started: `esc` says `Pruning branches can't be interrupted once started` and the lot completes. No program of the repository runs: hooks and file system monitors are off.
+
 ## Before the view changes anything
 
 `F`, `Z`, a switch, `N` and `D` change a repository so far. The checks every change goes through are in place, and say these

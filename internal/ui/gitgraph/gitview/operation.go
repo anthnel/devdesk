@@ -571,6 +571,7 @@ func (m *Model) startReread(reads Reads) tea.Cmd {
 	m.dropLFSRead()
 	m.dropSwitchRead()
 	m.dropDeleteRead()
+	m.dropPruneRead()
 	m.gen = nextGen()
 	m.ctx, m.cancel = context.WithCancel(context.Background())
 	m.pending = 0
