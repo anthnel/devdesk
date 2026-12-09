@@ -46,12 +46,12 @@ var wholeHash = regexp.MustCompile(`^([0-9a-fA-F]{40}|[0-9a-fA-F]{64})$`)
 // abbreviation are not masked and are accepted.
 func WholeHashName(name string) bool { return wholeHash.MatchString(name) }
 
-// branchForms are the options of the `branch` rule with which git lists, deletes or shows and never creates a
-// branch, even when it is given names: each one was run against git 2.47.3 with a name and a start point, with
+// branchForms are the options of the `branch` rule with which git lists or shows and never creates a
+// branch (`--delete` is not one: checkBranch judges it first, by its own shape), even when it is given names: each one was run against git 2.47.3 with a name and a start point, with
 // and without --track (TestAFormOfBranchThatIsExemptNeverCreatesABranch, which keeps the list to that). `--format`
 // is NOT one: it only shapes a listing, and `branch --format=x --track --end-of-options new HEAD` creates `new`
 // with an upstream. With a name to make it is a creation like any other, and the shape below refuses it.
-var branchForms = set("--list", "--delete", "--all", "-a", "--remotes", "-r", "--show-current",
+var branchForms = set("--list", "--all", "-a", "--remotes", "-r", "--show-current",
 	"--contains", "--merged", "--no-merged", "--set-upstream-to", "--unset-upstream")
 
 // fullHash is an object name in lower-case hexadecimal: 40 digits, or 64 for a SHA-256 repository.

@@ -15,9 +15,9 @@ import (
 func (m Model) GetHelpContent() help.Content {
 	return help.Content{
 		Title: "Git",
-		Description: "The history, the changes, the branches and the stash of one repository, read-only apart from F, Z, the switch of a branch and N, which makes one: " +
+		Description: "The history, the changes, the branches and the stash of one repository, read-only apart from F, Z, the switch of a branch, N, which makes one, and D, which deletes a merged one: " +
 			"the view reads the repository when it is opened and when you ask, never on a timer, and starts no program the repository names. " +
-			"Enter on a commit lists the files it changed, and enter on a file or on a changed file shows its diff in the viewer; F fetches the remote of the upstream and fast-forwards the branch; Z pushes the branch to its upstream and nothing else; enter on a local branch of the Branches level switches to it; N makes a branch at a commit; the keys of the other actions are in the header, greyed, until the actions are delivered.",
+			"Enter on a commit lists the files it changed, and enter on a file or on a changed file shows its diff in the viewer; F fetches the remote of the upstream and fast-forwards the branch; Z pushes the branch to its upstream and nothing else; enter on a local branch of the Branches level switches to it; N makes a branch at a commit; D on a local branch deletes it when it is merged; the keys of the other actions are in the header, greyed, until the actions are delivered.",
 		KeyBindings: gitgraph.HelpBindings(m.level),
 		Sections: []help.Section{
 			{
@@ -108,6 +108,15 @@ func (m Model) GetHelpContent() help.Content {
 					"That line is not a message and does not expire: it stays on every level while it is true, ctrl+r counts again, and it goes when the files are written, or when HEAD moves on or leaves the branch. " +
 					"A count is only said when it can be counted: when the status cannot be read, or git said something DevDesk does not know, the message is 'HEAD is on <branch> — check logs' and no count is ever added to it. " +
 					"A hook of the repository (post-checkout) does not run.",
+			},
+			{
+				Title: "Deleting a branch",
+				Body: "D on a local branch of the Branches level deletes it when it is merged, never forced: nothing here deletes a remote branch or a tag, and no option that forces exists. " +
+					"DevDesk first reads what the branch holds that HEAD does not and how far it is from its upstream, with the footer saying 'Checking feat...' (esc ends the read). " +
+					"A branch with commits HEAD does not hold, or with commits its upstream does not have, is refused with their number and nothing is asked; otherwise a confirmation names the commit the branch was on, with Cancel focused: enter answers, esc cancels, and no letter does. " +
+					"It says what git cannot: that the branch was never pushed, or that its upstream is gone. Delete runs one command, git branch --delete, and the footer then says 'Deleted feat (was 1a2b3c4d)', with the key that makes a branch there again, on a line of its own that stays until another write or ctrl+r. " +
+					"D is greyed on the current branch, on a branch another work tree has checked out (the footer says where), on a name DevDesk cannot give git literally, on a detached HEAD, during a merge, rebase, cherry-pick, revert or am, and where Git writes are not available. " +
+					"What the confirmation showed is read again before git starts, and git itself refuses a branch it does not find merged. The deletion cannot be stopped once git has started: esc says so.",
 			},
 			{
 				Title: "Creating a branch",

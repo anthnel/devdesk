@@ -102,6 +102,11 @@ type Model struct {
 	// the two branches differ on a press of enter waits for, nil when none runs (switch.go).
 	switchConfirm *switchConfirm
 	switchPre     *switchPreRead
+	// deleteConfirm is the confirmation of the deletion of a branch and deletePre the read its key waits for (GG-29,
+	// delete_branch.go); kept is the sentence the last write that ran left on a line of the footer (kept.go).
+	deleteConfirm *deleteConfirm
+	deletePre     *deleteRead
+	kept          string
 	// left is the state a switch git cut short left, said on a line of the footer for as long as it is true (switch_state.go).
 	left *switchLeft
 
@@ -236,7 +241,7 @@ func (m *Model) filterBar() *components.FilterBar {
 // InEditMode tells the router the filter has the keyboard: a letter is text, and ? and q are not
 // keys of the router.
 func (m Model) InEditMode() bool {
-	return m.push != nil || m.switchConfirm != nil || m.branchForm != nil || m.filterBar().InEditMode()
+	return m.push != nil || m.switchConfirm != nil || m.deleteConfirm != nil || m.branchForm != nil || m.filterBar().InEditMode()
 }
 
 // gitVersion is the version the detection read, and whether it could be.

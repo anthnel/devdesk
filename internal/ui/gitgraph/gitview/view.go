@@ -91,7 +91,7 @@ func (m Model) visibleRows() int {
 // GetShortcuts returns the header's shortcut column (Rules 130, 137, 138). The keys are the same
 // at every level and in every state; only the greying and the name of the action change.
 func (m Model) GetShortcuts() shortcut.Shortcuts {
-	if m.push != nil || m.switchConfirm != nil {
+	if m.push != nil || m.switchConfirm != nil || m.deleteConfirm != nil {
 		return pushShortcuts()
 	}
 	if m.branchForm != nil {
@@ -136,7 +136,7 @@ func (m Model) actionWords() words {
 // row of the levels, the blank line, the line that says the state a switch git cut short left while
 // there is one, and the message.
 func (m Model) GetFooterHeight() int {
-	return 3 + m.filterBar().ExtraHeight() + m.switchStateHeight()
+	return 3 + m.filterBar().ExtraHeight() + m.switchStateHeight() + m.keptHeight()
 }
 
 // RenderFooter renders the lines below the viewport (Rule 124): the filter bar, the tab row
@@ -150,6 +150,9 @@ func (m Model) RenderFooter(width int) string {
 	}
 	parts = append(parts, m.renderTabs(width), theme.EmptyLineBg(width))
 	if line, ok := m.switchStateLine(width); ok {
+		parts = append(parts, line)
+	}
+	if line, ok := m.keptLine(width); ok {
 		parts = append(parts, line)
 	}
 	parts = append(parts, m.footer.View(width, m.status()))
@@ -177,6 +180,9 @@ func (m Model) Render() string {
 	}
 	if m.switchConfirm != nil {
 		return m.renderSwitch()
+	}
+	if m.deleteConfirm != nil {
+		return m.renderDelete()
 	}
 	if m.branchForm != nil {
 		return m.renderBranchForm()
