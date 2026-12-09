@@ -193,7 +193,7 @@ func trackScenarios() map[string]func(t *testing.T) replayedTrack {
 				t.Errorf("the raw command left HEAD %q, status %q, branch %v: the danger the design rests on is not shown",
 					head(r), r.Git("status", "--porcelain"), branchExists(r, feature))
 			}
-			var err error = out.Err
+			err := out.Err
 			if out.Err != nil {
 				err = &gitexec.ExitError{Sub: "switch", Code: 128}
 			}
