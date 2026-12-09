@@ -90,6 +90,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case switchCancelledMsg:
 		return m.handleSwitchCancelled(msg)
 
+	case deleteReadMsg:
+		return m.handleDeleteRead(msg)
+
+	case deletePickedMsg:
+		return m.handleDeletePicked(msg)
+
+	case deleteCancelledMsg:
+		return m.handleDeleteCancelled(msg)
+
 	case pushPickedMsg:
 		return m.handlePushPicked(msg)
 
@@ -157,6 +166,8 @@ func (m *Model) startRead() tea.Cmd {
 	m.lfs = lfsKnowledge{}
 	m.dropLFSRead()
 	m.dropSwitchRead()
+	m.dropDeleteRead()
+	m.kept = ""
 	m.paging.reset()
 	m.endSlowStatus()
 	return tea.Batch(readFactsCmd(m.gen, m.repo, m.reads), m.leftReadCmd())
@@ -427,7 +438,7 @@ func (m Model) handleStashes(msg StashesReadMsg) (tea.Model, tea.Cmd) {
 // handlePaste hands pasted text to the filter while it has the keyboard; with no field focused
 // a paste is dropped, never read as keys (Rule 111).
 func (m Model) handlePaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
-	if m.push != nil || m.switchConfirm != nil {
+	if m.push != nil || m.switchConfirm != nil || m.deleteConfirm != nil {
 		return m, nil
 	}
 	if m.branchForm != nil {
@@ -450,6 +461,9 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.switchConfirm != nil {
 		return m.updateSwitchModal(msg)
+	}
+	if m.deleteConfirm != nil {
+		return m.updateDeleteModal(msg)
 	}
 	if m.branchForm != nil {
 		return m.updateBranchForm(msg)
@@ -481,6 +495,9 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m.refuse(a.New)
 	case keymap.Delete:
+		if m.opensDelete() {
+			return m.handleDeleteBranch(a.Delete)
+		}
 		return m.refuse(a.Delete)
 	case keymap.Space:
 		return m.refuse(a.Space)
@@ -507,6 +524,10 @@ func (m Model) handleEsc() (tea.Model, tea.Cmd) {
 	}
 	if m.switchPre != nil {
 		m.dropSwitchRead()
+		return m, nil
+	}
+	if m.deletePre != nil {
+		m.dropDeleteRead()
 		return m, nil
 	}
 	if m.files != nil {

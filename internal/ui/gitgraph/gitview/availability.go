@@ -188,7 +188,7 @@ func (m Model) newAvailability() shortcut.Availability {
 	return m.writeEnd()
 }
 
-// deleteAvailability is D: a local branch at Branches, an entry of the view at Stash, nothing
+// deleteAvailability is D: a local branch at Branches (delete_branch.go), an entry of the view at Stash, nothing
 // elsewhere.
 func (m Model) deleteAvailability() shortcut.Availability {
 	s := m.selection()
@@ -197,6 +197,9 @@ func (m Model) deleteAvailability() shortcut.Availability {
 	}
 	if (m.level == keymap.GitBranches || m.level == keymap.GitStash) && !s.has {
 		return m.noRow()
+	}
+	if m.opensDelete() {
+		return m.deleteBranchAvailability(s.ref)
 	}
 	return m.writeEnd()
 }

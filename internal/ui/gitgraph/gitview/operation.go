@@ -150,6 +150,11 @@ type GitOpResultMsg struct {
 	// switched says the commands of the write ended with a switch that ran (Write.Switched): a creation of a branch
 	// that went on to switch leaves the state a switch leaves, which takeSwitchLeft reads (GG-28).
 	switched bool
+
+	// kept is the sentence the write keeps on a line of the footer (Write.Keep) and warned says the command, which did
+	// what was asked, said something about it (Write.Warned): the footer gives the success at level Warn.
+	kept   string
+	warned bool
 }
 
 func (GitOpResultMsg) gitviewAnswer() {}
@@ -447,6 +452,7 @@ func (m Model) handleOpResult(msg GitOpResultMsg) (tea.Model, tea.Cmd) {
 	reread := m.startReread(msg.Snapshot.Reread)
 	// after the reads: a whole new generation forgets what was known, and what this check read is the
 	// newest of it
+	m.takeKept(msg)
 	if teachesLFS(msg) {
 		m.lfs.learn(msg.LFS)
 	}
@@ -476,6 +482,9 @@ func (m *Model) postResult(msg GitOpResultMsg, stopping bool) tea.Cmd {
 	case OutcomeDone:
 		if stopping {
 			return m.footer.Info(DetailDoneBeforeCancel)
+		}
+		if msg.warned {
+			return m.footer.Warn(withNotices(resultText(msg.Detail, "Done"), msg.Notices))
 		}
 		return m.footer.Info(withNotices(resultText(msg.Detail, "Done"), msg.Notices))
 	case OutcomeCancelled:
@@ -551,6 +560,7 @@ func (m *Model) startReread(reads Reads) tea.Cmd {
 	m.cancelReads()
 	m.dropLFSRead()
 	m.dropSwitchRead()
+	m.dropDeleteRead()
 	m.gen = nextGen()
 	m.ctx, m.cancel = context.WithCancel(context.Background())
 	m.pending = 0

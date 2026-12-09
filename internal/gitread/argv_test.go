@@ -120,6 +120,19 @@ func TestEveryReadUsesAStableFormat(t *testing.T) {
 			// the commits of one commit that no branch, tag or remote branch carries (GG-27): a count, a cap, the three
 			// namespaces between two toggles, the commit, then each stash commit negated; never --all
 			first := slices.Index(s.Opts, "--not")
+			if first < 0 && slices.Contains(s.Opts, "--count") {
+				// the commits of a branch's frozen tip that HEAD does not hold (GG-29): a count, a cap, the tip, then HEAD
+				// negated unless it is unborn; no toggle, no namespace, never --all
+				if !slices.ContainsFunc(s.Opts, func(o string) bool { return strings.HasPrefix(o, "--max-count=") }) ||
+					slices.ContainsFunc(s.Opts, func(o string) bool { return o == "--branches" || o == "--tags" || o == "--remotes" }) {
+					t.Errorf("rev-list of a branch: %v", s.Opts)
+				}
+				if len(s.Revs) == 0 || len(s.Revs) > 2 || !isHash(s.Revs[0]) || len(s.Paths) != 0 ||
+					(len(s.Revs) == 2 && (!strings.HasPrefix(s.Revs[1], "^") || !isHash(s.Revs[1][1:]))) {
+					t.Errorf("rev-list of a branch: %v %v", s.Revs, s.Paths)
+				}
+				continue
+			}
 			if first < 0 || !slices.Contains(s.Opts[first+1:], "--not") || !slices.Contains(s.Opts, "--count") ||
 				!slices.ContainsFunc(s.Opts, func(o string) bool { return strings.HasPrefix(o, "--max-count=") }) {
 				t.Errorf("rev-list: %v", s.Opts)

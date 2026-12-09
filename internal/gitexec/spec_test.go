@@ -268,7 +268,11 @@ func TestTheOptionsTheViewNeedsPass(t *testing.T) {
 	ok(Read, "archive", "--format=zip", "--prefix=x/")
 	ok(Read, "remote", "-v")
 	ok(Read, "remote get-url")
-	ok(WriteLocal, "branch", "--delete")
+	// GG-29: a deletion is the one shape (checkBranchDelete): --delete and exactly one name, which the helper above does
+	// not give a `branch` Spec (it names no revision), so the Spec is written out
+	if err := (Spec{Repo: absentRepo, Profile: WriteLocal, Sub: "branch", Opts: []string{"--delete"}, Revs: []string{"x"}}).validate(); err != nil {
+		t.Errorf("write-local branch --delete x: %v", err)
+	}
 	ok(Network, "fetch", "--no-prune", "--no-prune-tags")
 	ok(Commit, "commit", "--message=m", "--cleanup=strip")
 }

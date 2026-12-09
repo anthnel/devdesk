@@ -76,6 +76,13 @@ type Write struct {
 	// Switched, when set, is called after Run and says the commands ended with a switch that ran, so that the state a
 	// switch cut short leaves is kept whichever action started it (takeSwitchLeft).
 	Switched func() bool
+	// Keep, when set, is called after Run returned no error, as Say is, and gives a sentence that stays on a line of
+	// the footer of its own after the message has expired, until another write that ran replaces it or the
+	// repository is read again (kept.go). Empty keeps nothing.
+	Keep func() string
+	// Warned, when set, is called after Run returned no error and says the command did what was asked and said
+	// something about it: the footer then gives the sentence at level Warn.
+	Warned func() bool
 	// Uninterruptible is set by a write that must not be stopped once its command has started (a checkout killed
 	// half way leaves files of the other branch in the work tree): esc then says so and cancels nothing.
 	Uninterruptible bool
@@ -225,6 +232,10 @@ func doWrite(ctx context.Context, gen int, repo string, w Write, basis Basis, r 
 			msg.Detail = note
 		}
 	}
+	if err == nil && w.Keep != nil {
+		msg.kept = w.Keep()
+	}
+	msg.warned = err == nil && w.Warned != nil && w.Warned()
 	msg.Notices = check.notices
 	if err == nil && w.Notes != nil {
 		msg.Notices = withExtraNotices(msg.Notices, w.Notes())

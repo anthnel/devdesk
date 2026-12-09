@@ -5,12 +5,12 @@ branches and its stash. Press `J` on a git repository in the Workspaces view to 
 and `esc` to come back to the same row, with its status read again. It has no `:` command:
 it needs a repository, and the Workspaces list is where you choose one.
 
-For now the view **only reads**, with three exceptions: `F`, which fetches and fast-forwards (see
+For now the view **only reads**, with five exceptions: `F`, which fetches and fast-forwards (see
 [Fetching and fast-forwarding](#fetching-and-fast-forwarding)), `Z`, which pushes the current branch to its upstream (see
-[Pushing](#pushing)), and `enter` on a local branch of the Branches level, which switches to it (see
-[Switching a branch](#switching-a-branch)). `enter` on a commit lists the files it changed, `enter` on a file of that list or on a
-changed file shows its diff (see [The files of a commit](#the-files-of-a-commit) and [Diffs](#diffs)). The keys of the other actions (create or delete a
-branch, stage, commit, stash) are in the header, greyed, and the footer
+[Pushing](#pushing)), `enter` on a local branch of the Branches level, which switches to it (see
+[Switching a branch](#switching-a-branch)), `N`, which makes a branch (see [Creating a branch](#creating-a-branch)), and `D`, which deletes a merged local branch (see
+[Deleting a branch](#deleting-a-branch)). `enter` on a commit lists the files it changed, `enter` on a file of that list or on a
+changed file shows its diff (see [The files of a commit](#the-files-of-a-commit) and [Diffs](#diffs)). The keys of the other actions (stage, commit, stash) are in the header, greyed, and the footer
 says why when you press one. They are delivered one by one.
 
 ## Opening it
@@ -532,9 +532,38 @@ no commit selected and where writes are not available.
 - **Git LFS.** Creating a branch alone writes no file, so Git LFS does not matter to it. `Create and switch` is checked like a switch: where the repository sends files to Git LFS, Git LFS is set up and `git-lfs` is missing, nothing is made, and with `git-lfs` the footer says the switch may download files.
 - **No program of the repository runs**: the command is the executor's `WriteLocal` profile, hooks and file system monitors are off, and the hooks `reference-transaction` and `post-checkout` do not run from DevDesk.
 
+## Deleting a branch
+
+`D` on a local branch of the Branches level deletes it when it is merged. It is the safe delete, never forced: nothing here deletes a remote branch or a tag, and no key forces a deletion.
+The commits of a deleted branch stay in the repository for a while, but only `N` at the commit the footer names makes the branch again.
+
+`D` is greyed on a remote branch and on a tag. On a local branch it is greyed, and says why in the footer when you press it, in these cases:
+
+- on the current branch: `Cannot delete the current branch`;
+- on a branch another work tree has checked out: `feat is checked out at <path>`;
+- on a name DevDesk cannot give git literally (`HEAD`, `@{-1}`, a name git would expand): `This branch name cannot be deleted from DevDesk — use a terminal`;
+- on a detached HEAD, during a merge, rebase, cherry-pick, revert or am, and where writes are not available.
+
+Otherwise pressing it starts one read, with `Checking feat...` in the footer (`esc` ends it), of what the branch holds that HEAD does not and how far it is from its upstream. If the branch is not safe to delete, the footer says so and nothing is asked:
+
+- `feat has 3 commits not merged into main` (`more than 1000 commits` for a long branch): those commits are in no branch you keep here, so git would refuse too. A branch merged into its upstream but not into HEAD is refused as well, though git would delete it;
+- `feat has 2 commits not pushed to origin/feat`: the branch is merged into HEAD, but its commits are not on its upstream.
+
+If it is safe, a confirmation opens, `Delete feat (was 1a2b3c4d)?`, with `Cancel` focused: `enter` answers, `esc` cancels, no letter answers. It also says what git cannot say:
+`feat has not been pushed` (no upstream, or an upstream that is a local branch) or `The upstream of feat no longer exists`.
+
+`Delete` runs one command, `git branch --delete`, and git has the last word. It refuses a branch it does not find merged
+(`feat was not deleted: it is not fully merged`: the repository is untouched, and git's advice to force the deletion is not repeated). When something else went wrong, the footer says `feat was not deleted — check logs`.
+The branch goes with its configuration and its reflog; the remote-tracking branch stays.
+Before git starts, DevDesk reads again what the confirmation showed: a branch that moved, one that another work tree took meanwhile and a repository that changed are refused, with nothing deleted.
+
+When the deletion works, the footer says `Deleted feat (was 1a2b3c4d) — N creates it back`. The same sentence stays on a line of its own above the message, with no timer, until another change replaces it or `ctrl+r` reads the repository again:
+the commit is what `N` needs to make the branch again. If git deletes the branch and warns about it, the sentence is said at the warning level.
+A deletion cannot be stopped once git has started: `esc` says `Deleting a branch can't be interrupted once started`. No program of the repository runs: hooks and file system monitors are off.
+
 ## Before the view changes anything
 
-`F`, `Z` and a switch change a repository so far. The checks every change goes through are in place, and say these
+`F`, `Z`, a switch, `N` and `D` change a repository so far. The checks every change goes through are in place, and say these
 sentences:
 
 - `Repository changed since it was displayed — refreshed, try again`: right before a change the view reads the

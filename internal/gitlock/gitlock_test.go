@@ -373,6 +373,7 @@ func TestOnlyTheWholeLinesOfGitsThreeShapesAreRead(t *testing.T) {
 		"another prefix":              "warning: Unable to create '" + gd + "/index.lock': File exists.\n",
 		"no prefix":                   "Unable to create '" + gd + "/index.lock': File exists.\n",
 		"a space in front of the ref": "fatal: cannot lock ref 'refs/heads/a b': Unable to create '" + gd + "/index.lock': File exists.\n",
+		"the two reversed":            "error: cannot lock ref 'refs/heads/x': could not delete reference refs/heads/x: Unable to create '" + gd + "/index.lock': File exists.\n",
 		"another verb":                "error: could not update " + "refs/heads/x: Unable to create '" + gd + "/index.lock': File exists.\n",
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -384,6 +385,7 @@ func TestOnlyTheWholeLinesOfGitsThreeShapesAreRead(t *testing.T) {
 	for name, text := range map[string]string{
 		"a lock after an unrelated line":  "error: something else\nfatal: Unable to create '" + gd + "/index.lock': File exists.\n",
 		"the delete shape":                "error: could not delete reference refs/heads/y: Unable to create '" + gd + "/packed-refs.lock': File exists.\n",
+		"the delete shape of a branch":    "error: could not delete reference refs/heads/lk: cannot lock ref 'refs/heads/lk': Unable to create '" + gd + "/refs/heads/lk.lock': File exists.\n",
 		"the update_ref shape with error": "error: cannot lock ref 'HEAD': Unable to create '" + gd + "/HEAD.lock': File exists.\n",
 	} {
 		t.Run(name, func(t *testing.T) {

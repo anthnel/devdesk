@@ -53,7 +53,10 @@ type reader struct {
 	// the commit a branch is on, and the unfinished operation the work tree is in the middle of.
 	changedPaths func(ctx context.Context, repo, from, to string) (gitread.ChangedSet, error)
 	branchTip    func(ctx context.Context, repo, branch string) (string, bool, error)
-	operation    func(ctx context.Context, repo string) (gitlock.Operation, error)
+	// branchMerge says what a local branch holds that HEAD does not and how far it is from its upstream (GG-29): a nil
+	// one is a check that failed, never a branch that is merged.
+	branchMerge func(ctx context.Context, repo string, req gitread.BranchMergeRequest) (gitread.BranchMerge, error)
+	operation   func(ctx context.Context, repo string) (gitlock.Operation, error)
 	// branchName says whether git accepts a name for a new branch, commitExists whether the repository holds the
 	// commit a full hash names (GG-28). A nil one is a refusal (checkBranchName, checkCommit), never a yes.
 	branchName   func(ctx context.Context, repo, name string) (bool, error)
@@ -118,6 +121,7 @@ var gitReads = reader{
 
 	changedPaths:    gitread.ReadPathsChangedBetween,
 	branchTip:       gitread.ReadBranchTip,
+	branchMerge:     gitread.ReadBranchMerge,
 	operation:       gitlock.InProgress,
 	branchName:      gitread.CheckBranchName,
 	commitExists:    gitread.ReadCommitExists,

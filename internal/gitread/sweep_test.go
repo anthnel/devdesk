@@ -65,6 +65,21 @@ func readEverything(t *testing.T, r *gitrepo.Repo) {
 	if ok, err := ReadCommitExists(ctx, r.Root, strings.Repeat("a", 40)); err != nil || ok {
 		t.Fatalf("ReadCommitExists of an absent commit: %v, %v", ok, err)
 	}
+	// GG-29: what the deletion of a branch asks right before it runs, for every local branch against HEAD, and for a
+	// branch that is not there (a result, not an error)
+	refs, err := ReadRefs(ctx, r.Root, RefsRequest{})
+	if err != nil {
+		t.Fatalf("ReadRefs: %v", err)
+	}
+	for _, b := range refs.Branches[:min(len(refs.Branches), 3)] {
+		m, err := ReadBranchMerge(ctx, r.Root, BranchMergeRequest{Branch: b.Name, Tip: b.Commit, Head: head.Commit})
+		if err != nil || !m.Found || m.Tip != b.Commit {
+			t.Fatalf("ReadBranchMerge %s: %+v, %v", b.Name, m, err)
+		}
+	}
+	if m, err := ReadBranchMerge(ctx, r.Root, BranchMergeRequest{Branch: "no-such-branch", Tip: head.Commit, Head: head.Commit}); err != nil || m.Found {
+		t.Fatalf("ReadBranchMerge of a gone branch: %+v, %v", m, err)
+	}
 	if err := readWorktreesIfThereIsTheForm(t, ctx, r.Root); err != nil {
 		t.Fatalf("ReadWorktrees: %v", err)
 	}

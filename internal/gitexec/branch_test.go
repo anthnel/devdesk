@@ -271,6 +271,11 @@ func TestAFormOfBranchThatIsExemptNeverCreatesABranch(t *testing.T) {
 		}
 	}
 	for _, form := range forms {
+		// GG-29: `--delete` is judged by checkBranchDelete before the exemption (branch_delete_test.go), so whether the
+		// set still lists it is no longer this test's question; what it does is: it never creates a branch
+		if form == "--delete" {
+			continue
+		}
 		if !branchForms[optName(form)] {
 			t.Errorf("%s is not in branchForms: the test runs a form that is not exempt", form)
 		}
