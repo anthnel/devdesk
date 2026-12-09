@@ -65,13 +65,14 @@ func TestTheBranchDeletionNeverForces(t *testing.T) {
 		ast.Inspect(parseFile(t, name), func(n ast.Node) bool {
 			switch n := n.(type) {
 			case *ast.KeyValueExpr:
-				// the command is a Spec: `Sub: "branch"` is built here and in the creation's file only
+				// the command is a Spec: `Sub: "branch"` is built here, in the creation's file and in the one of the upstream
+				// setting (GG-30)
 				if key, ok := n.Key.(*ast.Ident); ok && key.Name == "Sub" {
 					if lit, ok := n.Value.(*ast.BasicLit); ok && lit.Kind == token.STRING {
 						if s, _ := strconv.Unquote(lit.Value); s == "branch" {
 							builds++
-							if name != deleteFile && name != "branch_create.go" {
-								t.Errorf("%s: a `branch` command is built outside the files of the creation and the deletion", name)
+							if name != deleteFile && name != "branch_create.go" && name != "track_branch.go" {
+								t.Errorf("%s: a `branch` command is built outside the files of the creation, the deletion and the upstream", name)
 							}
 						}
 					}
@@ -99,8 +100,8 @@ func TestTheBranchDeletionNeverForces(t *testing.T) {
 			return true
 		})
 	}
-	if builds != 2 {
-		t.Errorf("%d places spell the `branch` subcommand, want the creation's and the deletion's", builds)
+	if builds != 3 {
+		t.Errorf("%d places spell the `branch` subcommand, want the creation's, the deletion's and the upstream's", builds)
 	}
 	if delete != 1 {
 		t.Errorf("%s spells --delete %d times, want exactly once: one command, one option", deleteFile, delete)
