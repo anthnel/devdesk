@@ -129,9 +129,14 @@ func BranchExists(name string) Refusal {
 // leaves: a short one is kept whole.
 func BranchNameConflict(name, other string) Refusal {
 	e, _ := Lookup(CodeBranchNameConflict)
-	rest := ansi.StringWidth(strings.Replace(e.Format, "%s", "", 2))
-	budget := max(16, maxFooterCells-rest)
-	a, b := subject(name), subject(other)
+	a, b := shareCells(subject(name), subject(other), ansi.StringWidth(strings.Replace(e.Format, "%s", "", 2)))
+	return e.refusal(a, b)
+}
+
+// shareCells cuts two names, already drawable, to the cells a footer line leaves them once the words around them
+// (restCells) are counted: they share the place, and a short one is kept whole.
+func shareCells(a, b string, restCells int) (string, string) {
+	budget := max(16, maxFooterCells-restCells)
 	half := budget / 2
 	switch wa, wb := ansi.StringWidth(a), ansi.StringWidth(b); {
 	case wa <= half:
@@ -141,7 +146,7 @@ func BranchNameConflict(name, other string) Refusal {
 	default:
 		a, b = ansi.Truncate(a, budget-half, "…"), ansi.Truncate(b, half, "…")
 	}
-	return e.refusal(a, b)
+	return a, b
 }
 
 // BranchNotCreated is the failure of a creation that git did not complete for a cause the registry has no sentence

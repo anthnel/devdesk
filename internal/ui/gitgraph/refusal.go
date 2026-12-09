@@ -88,6 +88,19 @@ const (
 	CodeBranchNameRefused  Code = "branch-name-refused"
 	CodeBranchNotCreated   Code = "branch-not-created"
 	CodeCreatedNotSwitched Code = "created-not-switched"
+	// The refusals and the results of the deletion of a local branch (GG-29): the current branch, commits the branch
+	// holds that HEAD does not (never deleted: there is no forced delete), commits not pushed to its upstream, the
+	// two things a deletion that goes on says about a branch that was never pushed or whose upstream is gone, a name
+	// the executor cannot take literally, a deletion git refused as not merged although the view had judged it merged,
+	// and one git did not complete.
+	CodeBranchDeleteCurrent    Code = "branch-delete-current"
+	CodeBranchNotMerged        Code = "branch-not-merged"
+	CodeBranchNotInUpstream    Code = "branch-not-in-upstream"
+	CodeBranchUnpushed         Code = "branch-unpushed"
+	CodeBranchUpstreamGone     Code = "branch-upstream-gone"
+	CodeBranchDeleteNameUnsafe Code = "branch-delete-name-unsafe"
+	CodeBranchDeleteUnmerged   Code = "branch-delete-unmerged"
+	CodeBranchNotDeleted       Code = "branch-not-deleted"
 	// The refusals of F (GG-22): a work tree with changes, a branch that has diverged from its upstream,
 	// and an upstream whose remote cannot be fetched.
 	CodeLocalChanges Code = "local-changes"
@@ -351,6 +364,26 @@ var registry = []Entry{
 		Format: "Branch %s was not created — check logs", samples: []string{"feat"}},
 	{Code: CodeCreatedNotSwitched, Level: components.LevelWarning, Scope: ScopeRepository,
 		Format: "Created %s — not switched: %s", samples: []string{"feat", "Already on feat"}},
+	{Code: CodeBranchDeleteCurrent, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "Cannot delete the current branch"},
+	{Code: CodeBranchNotMerged, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "%s has %s not merged into %s", samples: []string{"feat", "3 commits", "main"},
+		closed: func(s []string) bool { return isCommitCount(s[1]) },
+		parse:  parseNotMerged},
+	{Code: CodeBranchNotInUpstream, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "%s has %s not pushed to %s", samples: []string{"feat", "2 commits", "origin/feat"},
+		closed: func(s []string) bool { return isCommitCount(s[1]) },
+		parse:  parseNotPushed},
+	{Code: CodeBranchUnpushed, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "%s has not been pushed", samples: []string{"feat"}},
+	{Code: CodeBranchUpstreamGone, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "The upstream of %s no longer exists", samples: []string{"feat"}},
+	{Code: CodeBranchDeleteNameUnsafe, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "This branch name cannot be deleted from DevDesk — use a terminal"},
+	{Code: CodeBranchDeleteUnmerged, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "%s was not deleted: it is not fully merged", samples: []string{"feat"}},
+	{Code: CodeBranchNotDeleted, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "%s was not deleted — check logs", samples: []string{"feat"}},
 	{Code: CodeSwitchIncomplete, Level: components.LevelError, Scope: ScopeRepository,
 		Format: "Switch did not complete: HEAD is on %s — check logs", samples: []string{"main"}},
 	{Code: CodeSwitchFileInUse, Level: components.LevelError, Scope: ScopeRepository,
