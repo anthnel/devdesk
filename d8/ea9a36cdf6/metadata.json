@@ -1,0 +1,58 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "d8ea9a36cdf6",
+  "strategy": "manual-commit",
+  "branch": "feat/gg-29-delete-branch",
+  "checkpoints_count": 3,
+  "files_touched": [
+    "internal/ui/gitgraph/gitview/availability.go",
+    "internal/ui/gitgraph/gitview/delete_branch.go",
+    "internal/ui/gitgraph/gitview/help.go",
+    "internal/ui/gitgraph/gitview/kept.go",
+    "internal/ui/gitgraph/gitview/model.go",
+    "internal/ui/gitgraph/gitview/operation.go",
+    "internal/ui/gitgraph/gitview/read.go",
+    "internal/ui/gitgraph/gitview/status.go",
+    "internal/ui/gitgraph/gitview/update.go",
+    "internal/ui/gitgraph/gitview/view.go",
+    "internal/ui/gitgraph/gitview/write.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/d8/ea9a36cdf6/0/metadata.json",
+      "transcript": "/d8/ea9a36cdf6/0/full.jsonl",
+      "compact_transcript": "/d8/ea9a36cdf6/0/transcript.jsonl",
+      "content_hash": "/d8/ea9a36cdf6/0/content_hash.txt",
+      "prompt": "/d8/ea9a36cdf6/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 18,
+    "cache_creation_tokens": 14483,
+    "cache_read_tokens": 1240599,
+    "output_tokens": 6268,
+    "api_call_count": 6,
+    "subagent_tokens": {
+      "input_tokens": 213,
+      "cache_creation_tokens": 1195918,
+      "cache_read_tokens": 54997265,
+      "output_tokens": 136335,
+      "api_call_count": 104
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 72,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 9,
+      "entropy": 55,
+      "key_context": 8,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
