@@ -17,8 +17,11 @@ package gitexec
 //     with. A name that starts with a dash is accepted: after the executor's `--end-of-options` it is
 //     literal, and it is a legal branch name.
 //
-// A switch that creates a branch (`--create`, `-c`, `-C`, `--force-create`) is refused: no option for it is in the
-// list of the rule, and checkSwitch says so by name, so a story that adds one has to change this check too.
+// A switch that creates a branch (`--create`, `-c`, `-C`, `--force-create`, and `--track`, `-t`, `--no-track`, which
+// create the branch of a remote one or belong to a creation) is refused by name. GG-30 does not add the form: the
+// branch that tracks a remote one is made by `branch --no-track` and `branch --set-upstream-to` (checkBranch), then
+// switched to (D239: `switch --create --track` leaves the index of the target on the old branch when the tracking
+// fails, measured on git 2.47.3).
 
 // SwitchableBranch reports whether name is a branch name a switch of the view may be given: the rules
 // above, for a caller that wants to grey the action before it builds a Spec.
@@ -32,7 +35,9 @@ func checkSwitch(s Spec) error {
 	for _, o := range s.Opts {
 		given[optName(o)] = true
 	}
-	for _, create := range []string{"--create", "-c", "-C", "--force-create"} {
+	// `--track` and `-t` CREATE the branch of a remote one (measured on git 2.47.3), and `--no-track` is the other half
+	// of a creation: a switch of the view has no use for any of them (GG-30, D239).
+	for _, create := range []string{"--create", "-c", "-C", "--force-create", "--track", "-t", "--no-track"} {
 		if given[create] {
 			return invalid("a switch of the view creates no branch")
 		}

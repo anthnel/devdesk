@@ -195,8 +195,8 @@ var rules = map[Profile]map[string]subRule{
 	},
 	WriteLocal: {
 		// A switch of the view is `--no-guess --no-overwrite-ignore <branch>` and nothing else (GG-26a, checkSwitch):
-		// No branch is created by a switch of the view (`--create`, `-c`, `-C` and `--force-create` are not here: the
-		// story that creates a branch by switching adds the form, with its own check). No detached checkout is listed (a checkout of a commit is no story of the view), and
+		// No branch is created by a switch of the view (`--create`, `-c`, `-C` and `--force-create` are not here, and
+		// checkSwitch refuses `--track`, `-t` and `--no-track`, which are listed only so that it can name them: D239). No detached checkout is listed (a checkout of a commit is no story of the view), and
 		// none of the options that move work with the switch (`--force`, `--discard-changes`, `--merge`,
 		// `--autostash`, `--conflict`, `--orphan`) is, or ever will be, here.
 		"switch": rule(o("--no-guess", "--no-overwrite-ignore", "--track", "-t",
