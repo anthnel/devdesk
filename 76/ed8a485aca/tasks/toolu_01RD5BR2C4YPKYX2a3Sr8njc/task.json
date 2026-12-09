@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01RD5BR2C4YPKYX2a3Sr8njc",
+  "agent_id": "a8af4c9eb3f41f574",
+  "subagent_type": "dev-team:reviewer",
+  "task_description": "Review GG-29 diff",
+  "token_usage": {
+    "input_tokens": 35,
+    "cache_creation_tokens": 353954,
+    "cache_read_tokens": 4579824,
+    "output_tokens": 30894,
+    "api_call_count": 16
+  },
+  "started_at": "2026-12-09T08:49:26.488795443+01:00",
+  "completed_at": "2026-12-09T08:56:39.1800708+01:00"
+}

@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01UMHeghL1z39RVsG7UY48Q7",
+  "agent_id": "a3b8029e7c08480a5",
+  "subagent_type": "dev-team:security-reviewer",
+  "task_description": "Security review GG-29",
+  "token_usage": {
+    "input_tokens": 25,
+    "cache_creation_tokens": 200888,
+    "cache_read_tokens": 2120969,
+    "output_tokens": 13981,
+    "api_call_count": 13
+  },
+  "started_at": "2026-12-09T08:49:26.488803381+01:00",
+  "completed_at": "2026-12-09T08:52:02.673381342+01:00"
+}
