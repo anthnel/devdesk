@@ -5,7 +5,6 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/anthnel/devdesk/internal/gitexec"
 	"github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/gitgraph"
 )
@@ -104,7 +103,7 @@ func TestDeleteOneRefusesWithTheSentenceOfAJudgeThatRefuses(t *testing.T) {
 func TestDeleteOneDoesNotAskTheJudgeOfWhatItAlreadyRefused(t *testing.T) {
 	asked := 0
 	judge := func(f gitgraph.DeleteFacts) gitgraph.DeleteVerdict { asked++; return gitgraph.JudgeDelete(f) }
-	run := func(t *testing.T, r interface{ Head() string }, m Model, target deleteTarget) error {
+	run := func(t *testing.T, m Model, target deleteTarget) error {
 		t.Helper()
 		var out deleteOutcome
 		_, err := deleteOne(t.Context(), m.repo, m.reads, target, &out, judge)
@@ -117,7 +116,7 @@ func TestDeleteOneDoesNotAskTheJudgeOfWhatItAlreadyRefused(t *testing.T) {
 		target := targetOf(t, m, "feat", tip)
 		rawGit(t, r, "branch", "-D", "feat")
 		var refusal *refusalError
-		if err := run(t, r, m, target); !errors.As(err, &refusal) || refusal.refusal != gitgraph.ReasonBranchNotFound || refusal.reread != RereadRefs {
+		if err := run(t, m, target); !errors.As(err, &refusal) || refusal.refusal != gitgraph.ReasonBranchNotFound || refusal.reread != RereadRefs {
 			t.Errorf("err = %v", err)
 		}
 	})
@@ -129,7 +128,7 @@ func TestDeleteOneDoesNotAskTheJudgeOfWhatItAlreadyRefused(t *testing.T) {
 		r.CommitFile("x.txt", "x\n", "x")
 		rawGit(t, r, "update-ref", "refs/heads/feat", r.Head())
 		var refusal *refusalError
-		if err := run(t, r, m, target); !errors.As(err, &refusal) || refusal.refusal != gitgraph.ReasonRepositoryChanged || refusal.reread != RereadEverything {
+		if err := run(t, m, target); !errors.As(err, &refusal) || refusal.refusal != gitgraph.ReasonRepositoryChanged || refusal.reread != RereadEverything {
 			t.Errorf("err = %v", err)
 		}
 	})
@@ -139,7 +138,7 @@ func TestDeleteOneDoesNotAskTheJudgeOfWhatItAlreadyRefused(t *testing.T) {
 		m := openedWritable(t, r.Root)
 		m.reads.branchMerge = nil
 		var refusal *refusalError
-		if err := run(t, r, m, targetOf(t, m, "feat", tip)); !errors.As(err, &refusal) || refusal.refusal != gitgraph.ReasonCheckFailed {
+		if err := run(t, m, targetOf(t, m, "feat", tip)); !errors.As(err, &refusal) || refusal.refusal != gitgraph.ReasonCheckFailed {
 			t.Errorf("err = %v", err)
 		}
 	})
@@ -180,5 +179,4 @@ func TestRunDeleteIsDeleteOneWithTheJudgeOfD(t *testing.T) {
 	if deletes.Load() != 1 || !branchExists(r, "un") {
 		t.Errorf("%d starts of git, un still there %v", deletes.Load(), branchExists(r, "un"))
 	}
-	var _ gitexec.Result
 }
