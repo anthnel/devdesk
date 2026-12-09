@@ -137,9 +137,26 @@ func doBranchTip(ctx context.Context, repo, branch string) (string, bool, error)
 	if !gitexec.ValidBranchRef("refs/heads/" + branch) {
 		return "", false, ErrInvalidRequest
 	}
+	return doRefTip(ctx, repo, "refs/heads/"+branch)
+}
+
+// ReadRemoteTip is ReadBranchTip for a remote-tracking reference (GG-30): `rev-parse --verify --quiet
+// <full>^{commit}`, the reference being a full `refs/remotes/<remote>/<branch>` (gitexec.ValidRemoteTrackingRef;
+// anything else is ErrInvalidRequest and starts nothing). found is false when the reference is not there or is not a
+// commit, which is a fact and not a failure.
+func ReadRemoteTip(ctx context.Context, repo, full string) (tip string, found bool, err error) {
+	if !gitexec.ValidRemoteTrackingRef(full) {
+		return "", false, fail("remote tip", ErrInvalidRequest)
+	}
+	tip, found, err = doRefTip(ctx, repo, full)
+	return tip, found, fail("remote tip", err)
+}
+
+// doRefTip reads the commit the full reference names, already validated by the caller.
+func doRefTip(ctx context.Context, repo, full string) (string, bool, error) {
 	res, err := run(ctx, gitexec.Spec{
 		Repo: repo, Profile: gitexec.Read, Sub: "rev-parse",
-		Opts: []string{"--verify", "--quiet"}, Revs: []string{"refs/heads/" + branch + "^{commit}"}, MaxOut: maxConfigOutput,
+		Opts: []string{"--verify", "--quiet"}, Revs: []string{full + "^{commit}"}, MaxOut: maxConfigOutput,
 	})
 	if exitCode(err) == 1 {
 		return "", false, nil

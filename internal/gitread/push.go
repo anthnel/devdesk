@@ -55,25 +55,46 @@ func ReadPushTarget(ctx context.Context, repo, branch, remote string) (PushTarge
 	return t, fail("push target", err)
 }
 
-func doPushTarget(ctx context.Context, repo, branch, remote string) (PushTarget, error) {
-	var t PushTarget
+// ReadLocalBranch reads the local branch `name` as `for-each-ref` reads it now: found is false (and the Ref zero) when
+// it is gone. It is the first command of ReadPushTarget, so the two cannot drift (GG-30). The name must be one a
+// reference can have; `for-each-ref refs/heads/x` also lists `refs/heads/x/y`, so only the reference whose full name
+// is exactly the one asked for counts.
+func ReadLocalBranch(ctx context.Context, repo, name string) (Ref, bool, error) {
+	if !gitexec.ValidBranchRef("refs/heads/" + name) {
+		return Ref{}, false, fail("local branch", ErrInvalidRequest)
+	}
+	r, found, err := doLocalBranch(ctx, repo, name)
+	return r, found, fail("local branch", err)
+}
+
+func doLocalBranch(ctx context.Context, repo, branch string) (Ref, bool, error) {
 	full := "refs/heads/" + branch
 	res, err := run(ctx, gitexec.Spec{
 		Repo: repo, Profile: gitexec.Read, Sub: "for-each-ref", Opts: []string{refsFormat},
 		Revs: []string{full}, MaxOut: maxConfigOutput,
 	})
 	if err != nil {
-		return PushTarget{}, err
+		return Ref{}, false, err
 	}
 	records, err := splitRefs(res.Stdout, false)
 	if err != nil {
-		return PushTarget{}, err
+		return Ref{}, false, err
 	}
 	for _, f := range records {
 		if r, ok := refOf(RefBranch, f); ok && r.Full == full {
-			t.Branch = r
+			return r, true, nil
 		}
 	}
+	return Ref{}, false, nil
+}
+
+func doPushTarget(ctx context.Context, repo, branch, remote string) (PushTarget, error) {
+	var t PushTarget
+	branchRef, _, err := doLocalBranch(ctx, repo, branch)
+	if err != nil {
+		return PushTarget{}, err
+	}
+	t.Branch = branchRef
 	got, err := run(ctx, gitexec.Spec{
 		Repo: repo, Profile: gitexec.Read, Sub: "remote get-url", Opts: []string{"--push", "--all"},
 		Revs: []string{remote}, MaxOut: maxConfigOutput,
