@@ -536,3 +536,52 @@ func TestTheKeyOfATrackIsLitExactlyWhereItActs(t *testing.T) {
 		t.Errorf("trackRefusal = %+v, %v; the key says %q", refusal, refused, reasonOf(on, "enter"))
 	}
 }
+
+// The question is asked on a picture, and the pick compares it with what the view displays then: a status that changed, a
+// remote branch that moved or went and a local branch of that name that appeared are refused with nothing started, nothing
+// made, and the repository read again. What the display cannot show (the refspecs) is read again by the Run
+// (TestTheRunReadsAgainBeforeItWrites).
+func TestTheQuestionOfATrackIsAskedAgainWhenTheRepositoryChangedUnderIt(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		change func(t *testing.T, r *gitrepo.Repo)
+		want   []string
+	}{
+		{"a status that changed", func(t *testing.T, r *gitrepo.Repo) { r.WriteFile("another.txt", "new\n") }, []string{gitgraph.ReasonRepositoryChanged.Text}},
+		{"a remote branch that moved", func(t *testing.T, r *gitrepo.Repo) {
+			rawGit(t, r, "update-ref", "refs/remotes/origin/feature-x", "main")
+		}, []string{gitgraph.ReasonRepositoryChanged.Text}},
+		{"a remote branch that is gone", func(t *testing.T, r *gitrepo.Repo) {
+			rawGit(t, r, "update-ref", "-d", "refs/remotes/origin/feature-x")
+		}, []string{gitgraph.ReasonRepositoryChanged.Text, gitgraph.ReasonBranchNotFound.Text}},
+		{"a local branch of that name that appeared", func(t *testing.T, r *gitrepo.Repo) { rawGit(t, r, "branch", "feature-x", "main") },
+			[]string{gitgraph.LocalBranchExists("feature-x").Text}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r, _ := trackWorld(t)
+			r.WriteFile("scratch.txt", "mine\n")
+			m := openedWritable(t, r.Root)
+			s := pressTrackOn(t, m, "origin/feature-x")
+			if s.m.switchConfirm == nil {
+				t.Fatalf("no question (%q)", s.after)
+			}
+			cmds := countTrackCommands(t)
+			c.change(t, r)
+			s.m = refreshed(t, s.m)
+			s = s.confirm(t)
+			said := false
+			for _, want := range c.want {
+				said = said || strings.HasPrefix(s.after, want)
+			}
+			if s.f != nil || !said {
+				t.Fatalf("started %v, footer %q, want one of %q", s.f != nil, s.after, c.want)
+			}
+			if cmds.count("set-upstream")+cmds.count("switch") != 0 || head(r) != "refs/heads/main" {
+				t.Errorf("something ran (%v) or HEAD moved", cmds.order)
+			}
+			if c.name != "a local branch of that name that appeared" && branchExists(r, "feature-x") {
+				t.Error("the branch was made")
+			}
+		})
+	}
+}
