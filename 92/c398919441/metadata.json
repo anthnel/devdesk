@@ -1,0 +1,49 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "92c398919441",
+  "strategy": "manual-commit",
+  "branch": "feat/gg-29b-prune-branches",
+  "checkpoints_count": 2,
+  "files_touched": [
+    "docs-site/docs/reference/git-graph.md",
+    "docs/architecture/git-graph.md"
+  ],
+  "sessions": [
+    {
+      "metadata": "/92/c398919441/0/metadata.json",
+      "transcript": "/92/c398919441/0/full.jsonl",
+      "compact_transcript": "/92/c398919441/0/transcript.jsonl",
+      "content_hash": "/92/c398919441/0/content_hash.txt",
+      "prompt": "/92/c398919441/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 12,
+    "cache_creation_tokens": 13540,
+    "cache_read_tokens": 1710791,
+    "output_tokens": 5765,
+    "api_call_count": 4,
+    "subagent_tokens": {
+      "input_tokens": 239,
+      "cache_creation_tokens": 1246195,
+      "cache_read_tokens": 64770765,
+      "output_tokens": 169230,
+      "api_call_count": 118
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 79,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 12,
+      "entropy": 58,
+      "key_context": 9,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
