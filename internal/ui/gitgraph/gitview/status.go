@@ -37,6 +37,9 @@ func (m Model) status() components.Status {
 	if m.switchPre != nil {
 		return components.Status{Text: noteCheckingSwitch(m.switchPre.target.branch), Activity: true}
 	}
+	if m.trackPre != nil {
+		return components.Status{Text: noteCheckingTrack(m.trackPre.line.Name), Activity: true}
+	}
 	if m.branchForm != nil {
 		return m.branchFormStatus()
 	}

@@ -53,6 +53,12 @@ type reader struct {
 	// the commit a branch is on, and the unfinished operation the work tree is in the middle of.
 	changedPaths func(ctx context.Context, repo, from, to string) (gitread.ChangedSet, error)
 	branchTip    func(ctx context.Context, repo, branch string) (string, bool, error)
+	// remoteFetch, remoteTip and localBranch are what the tracking of a remote branch reads (GG-30, track_branch.go): the
+	// refspecs of every remote, the commit a remote-tracking reference is at, and a local branch with its upstream. A
+	// nil one is a check that failed, never a yes.
+	remoteFetch func(ctx context.Context, repo string) (gitread.RemoteFetch, error)
+	remoteTip   func(ctx context.Context, repo, full string) (string, bool, error)
+	localBranch func(ctx context.Context, repo, name string) (gitread.Ref, bool, error)
 	// branchMerge says what a local branch holds that HEAD does not and how far it is from its upstream (GG-29): a nil
 	// one is a check that failed, never a branch that is merged.
 	branchMerge func(ctx context.Context, repo string, req gitread.BranchMergeRequest) (gitread.BranchMerge, error)
@@ -124,6 +130,9 @@ var gitReads = reader{
 
 	changedPaths:    gitread.ReadPathsChangedBetween,
 	branchTip:       gitread.ReadBranchTip,
+	remoteFetch:     gitread.ReadRemoteFetch,
+	remoteTip:       gitread.ReadRemoteTip,
+	localBranch:     gitread.ReadLocalBranch,
 	branchMerge:     gitread.ReadBranchMerge,
 	mergedBranches:  gitread.ReadMergedBranches,
 	operation:       gitlock.InProgress,
