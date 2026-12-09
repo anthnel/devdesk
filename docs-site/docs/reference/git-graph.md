@@ -532,6 +532,30 @@ no commit selected and where writes are not available.
 - **Git LFS.** Creating a branch alone writes no file, so Git LFS does not matter to it. `Create and switch` is checked like a switch: where the repository sends files to Git LFS, Git LFS is set up and `git-lfs` is missing, nothing is made, and with `git-lfs` the footer says the switch may download files.
 - **No program of the repository runs**: the command is the executor's `WriteLocal` profile, hooks and file system monitors are off, and the hooks `reference-transaction` and `post-checkout` do not run from DevDesk.
 
+## Deleting a branch
+
+`D` on a local branch of the Branches level deletes it when it is merged. It is the safe delete, never forced: nothing here deletes a remote branch or a tag, and no key forces a deletion.
+`D` is greyed on a remote branch and on a tag, and on a local branch it is greyed, with its reason in the footer when pressed, in these cases:
+
+- on the current branch: `Cannot delete the current branch`;
+- on a branch another work tree has checked out: `feat is checked out at <path>`;
+- on a name DevDesk cannot give git literally (`HEAD`, `@{-1}`, a name git would expand): `This branch name cannot be deleted from DevDesk — use a terminal`;
+- on a detached HEAD, during a merge, rebase, cherry-pick, revert or am, and where writes are not available.
+
+Pressing it starts one read, `Checking feat...` in the footer (`esc` ends it), of what the branch holds that HEAD does not and how far it is from its upstream. Nothing is asked when it refuses:
+
+- `feat has 3 commits not merged into main` (`more than 1000 commits` for a long branch): the commits are in no branch the user keeps, so git would refuse too. A branch merged into its upstream and not into HEAD is refused as well, though git would delete it;
+- `feat has 2 commits not pushed to origin/feat`: the branch is merged into HEAD but the commits are not on its upstream.
+
+Otherwise a confirmation opens, `Delete feat (was 1a2b3c4d)?`, with `Cancel` focused: `enter` answers, `esc` cancels, no letter answers. It says what git cannot say:
+`feat has not been pushed` (no upstream, or an upstream that is a local branch) or `The upstream of feat no longer exists`. `Delete` runs one command, `git branch --delete`, and git is the last word: it refuses a branch it does not find merged
+(`feat was not deleted: it is not fully merged`, the repository untouched, git's advice to force it is not repeated), and what DevDesk could not tell is `feat was not deleted — check logs`. The branch and its configuration and reflog go; the remote-tracking branch stays.
+What the confirmation showed is read again before git starts, so a branch that moved, one that another work tree took meanwhile and a repository that changed are refused with nothing deleted.
+
+The footer then says `Deleted feat (was 1a2b3c4d) — N creates it back`, and the same sentence stays on a line of its own above the message, without a timer, until another write replaces it or `ctrl+r` reads the repository again:
+the commit is what `N` needs to make the branch again. A deletion cannot be stopped once git has started: `esc` says `Deleting a branch can't be interrupted once started`.
+If git deletes the branch and warns about it, the sentence is said at the warning level. No program of the repository runs: the command is the executor's `WriteLocal` profile, with hooks and file system monitors off.
+
 ## Before the view changes anything
 
 `F`, `Z` and a switch change a repository so far. The checks every change goes through are in place, and say these

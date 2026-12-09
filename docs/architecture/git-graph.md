@@ -1224,7 +1224,7 @@ A cell of the table by action holds every letter any class of its group has in t
 | Commit | `N` | `commit` (commit) | V/G/R | N | G/R | – | G/R | N | N | pending (GG-32) |
 | Switch branch | `enter` | `switch` (write-local) | N | N | G/R | – | N | N | N/R | `TestASwitchRunsNoHookOfTheRepository`, `TestNoVectorRunsDuringASwitch`, `TestTheSwitchNeverForces`, `TestASwitchThatWouldOverwriteAChangedFileIsRefusedAndChangesNothing`, `TestAnIgnoredFileTheOtherBranchTracksIsNeverReplaced`, `TestAnIgnoredFileTheTargetTracksIsRefusedBeforeGitAndStaysIntact`, `TestABranchThatRoutesAFileToLFSIsRefusedWithoutGitLFS`, `TestABranchThatRoutesAFileToAnotherDriverIsRefused`, `TestABranchNamedLikeAModifiedFileNeverRestoresIt` |
 | Track remote branch | `enter` | `switch` (write-local) | N | N | G/R | – | N | N | N/R | pending (GG-30) |
-| Delete branch | `D` | `branch` (write-local) | N | N | G/R | – | N | N | N/R | pending (GG-29) |
+| Delete branch | `D` | `branch` (write-local) | N | N | G/R | – | N | N | N/R | `TestADeleteRunsNoHookOfTheRepository`, `TestNoVectorRunsDuringADeletion`, `TestTheBranchDeletionNeverForces`, `TestNoDeletionOfARemoteBranchIsSpelledAnywhere`, `TestDeleteRunsOneSafeDeleteAndTheBranchGoesWithItsConfigurationAndItsReflog`, `TestGitIsTheLastNetWhenTheViewWasWrong`, `TestProfilesNeutraliseTheVectorsTheyMean` (`write-local/reference-transaction/branch-delete`, `write-local/hook.<name>.command/branch-delete`) |
 | Stash changes | `N` | `stash push` (write-local) | N | N | G/R | – | N | N | N/R | pending (GG-35) |
 | Pop stash entry | `enter` | `stash pop` (write-local) | N | N | G/R | – | N | N | N/R | pending (GG-36b) |
 | Drop stash entry | `D` | `stash drop` (write-local) | N | N | G/R | – | N | N | N/R | pending (GG-36a) |
