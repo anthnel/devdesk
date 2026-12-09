@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/anthnel/devdesk/internal/command"
 	"github.com/anthnel/devdesk/internal/jobs"
@@ -26,6 +27,19 @@ func trackable(b *writeBench) string {
 	r.Git("update-ref", "refs/remotes/origin/feat", tip)
 	r.Git("branch", "-q", "-D", "tmp")
 	return tip
+}
+
+// onTheRemoteRow puts the cursor of the Branches level on the only remote branch of the bench: the rows are the local
+// branches, then the remote ones, so after main the next row is origin/feat (the cursor cannot be read from a stripped
+// screen, and the name is on the screen whichever row it is on).
+func onTheRemoteRow(t *testing.T, b *writeBench) {
+	t.Helper()
+	b.key(t, "ctrl+r")
+	b.key(t, "tab", "tab") // Branches
+	b.key(t, "home", "down")
+	if !strings.Contains(ansi.Strip(b.view(t).Render()), "origin/feat") {
+		t.Fatalf("the Branches level does not list origin/feat:\n%s", ansi.Strip(b.view(t).Render()))
+	}
 }
 
 // admitted feeds the answers of a Cmd to the router until the start of a run comes, admits it and returns its work.
@@ -51,7 +65,7 @@ func admitted(t *testing.T, b *writeBench, cmd tea.Cmd) (work tea.Cmd, ok bool) 
 func TestTrackInTheGitViewIsARunOfTheRegistryFromTheKeyToTheResult(t *testing.T) {
 	b := newWriteBench(t)
 	tip := trackable(b)
-	onTheBranchesRow(t, b, "origin/feat")
+	onTheRemoteRow(t, b)
 
 	_, cmd := b.a.Update(testutil.Key("enter"))
 	if len(b.writes()) != 0 || branchExists(b.r, "feat") {
@@ -94,7 +108,7 @@ func TestTrackInTheGitViewIsARunOfTheRegistryFromTheKeyToTheResult(t *testing.T)
 func TestTheResultOfATrackIsRoutedToTheViewOffScreenAndFreesTheRepository(t *testing.T) {
 	b := newWriteBench(t)
 	trackable(b)
-	onTheBranchesRow(t, b, "origin/feat")
+	onTheRemoteRow(t, b)
 	_, cmd := b.a.Update(testutil.Key("enter"))
 	work, ok := admitted(t, b, cmd)
 	if !ok {
@@ -118,7 +132,7 @@ func TestTheResultOfATrackIsRoutedToTheViewOffScreenAndFreesTheRepository(t *tes
 func TestEnterOnARemoteBranchIsRefusedWhileWsSyncsTheRepository(t *testing.T) {
 	b := newWriteBench(t)
 	trackable(b)
-	onTheBranchesRow(t, b, "origin/feat")
+	onTheRemoteRow(t, b)
 	b.a.jobs.Start(jobs.NewImmediateRun(jobs.KindSync, command.ViewWorkspaces, b.a.currentContext, "x", b.r.Root))
 	b.a.broadcastJobs()
 	_, cmd := b.a.Update(testutil.Key("enter"))
@@ -137,7 +151,7 @@ func TestEnterOnARemoteBranchIsRefusedWhileWsSyncsTheRepository(t *testing.T) {
 func TestTheAnswerOfTheReadOfATrackStartsNothingWhenEscEndedIt(t *testing.T) {
 	b := newWriteBench(t)
 	trackable(b)
-	onTheBranchesRow(t, b, "origin/feat")
+	onTheRemoteRow(t, b)
 	_, cmd := b.a.Update(testutil.Key("enter"))
 	b.a.Update(testutil.Key("esc")) // esc ends the read and leaves nothing open
 	if _, started := admitted(t, b, cmd); started {
