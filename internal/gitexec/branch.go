@@ -19,9 +19,9 @@ import (
 //     write an upstream into the configuration;
 //   - no path: `git branch` never reads a pathspec.
 //
-// A `branch` Spec that gives one of the forms that read or delete (`--list`, `--delete`, `--show-current`, ...: the
-// branchForms, which only options that make git leave the creation mode may be in) is judged as before: it is no
-// creation. A Spec with no revision is a listing and passes.
+// A `branch` Spec that gives `--delete` is judged by checkBranchDelete (below). One that gives another form that
+// reads (`--list`, `--show-current`, ...: the branchForms, which only options that make git leave the creation mode
+// may be in) is judged as before: it is no creation. A Spec with no revision is a listing and passes.
 
 // CreatableBranch reports whether name may be the name of a branch the view creates: a name a switch may be given
 // (SwitchableBranch) that is also not a name git or a reader would take for something else: no leading dash, no
@@ -63,6 +63,9 @@ func checkBranch(s Spec) error {
 	for _, o := range s.Opts {
 		given[optName(o)] = true
 	}
+	if given["--delete"] {
+		return checkBranchDelete(s)
+	}
 	for form := range branchForms {
 		if given[form] {
 			return nil
@@ -82,6 +85,28 @@ func checkBranch(s Spec) error {
 	}
 	if !fullHash.MatchString(s.Revs[1]) {
 		return invalid("Revs[1] of a branch creation is not a full object name")
+	}
+	return nil
+}
+
+// checkBranchDelete holds the one shape of a branch deletion (GG-29), whatever else branchForms exempts:
+//
+//	branch --delete --end-of-options <name>
+//
+// Opts is exactly `--delete`: no `--quiet` (the view reads the `Deleted branch` line), no `--remotes` or `--all` (a
+// remote-tracking branch is never deleted), no `--force` or `-D` (the closed list has neither and never will), no
+// listing form. One name, because with several git deletes the ones it can and fails for the others; a name a switch
+// may be given (SwitchableBranch), so `@{-1}`, which git expands into the previous branch, and `HEAD` are refused; and
+// no path. A name that starts with a dash is literal after `--end-of-options`.
+func checkBranchDelete(s Spec) error {
+	if len(s.Opts) != 1 || s.Opts[0] != "--delete" {
+		return invalid("a branch deletion carries --delete and no other option")
+	}
+	if len(s.Revs) != 1 || len(s.Paths) != 0 {
+		return invalid("a branch deletion names one branch and no path")
+	}
+	if !SwitchableBranch(s.Revs[0]) {
+		return invalid("Revs[0] of a branch deletion is not the name of a local branch")
 	}
 	return nil
 }
