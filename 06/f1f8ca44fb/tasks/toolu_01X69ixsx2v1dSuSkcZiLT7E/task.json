@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01X69ixsx2v1dSuSkcZiLT7E",
+  "agent_id": "af2c1a9127f928a76",
+  "subagent_type": "project-tester",
+  "task_description": "GG-29b lot 1 red tests",
+  "token_usage": {
+    "input_tokens": 139,
+    "cache_creation_tokens": 856553,
+    "cache_read_tokens": 25196683,
+    "output_tokens": 86137,
+    "api_call_count": 69
+  },
+  "started_at": "2026-12-09T09:40:56.711867976+01:00",
+  "completed_at": "2026-12-09T09:44:28.914315744+01:00"
+}
