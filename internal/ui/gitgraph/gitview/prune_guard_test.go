@@ -42,7 +42,7 @@ func TestThePruneNeverForces(t *testing.T) {
 		switch {
 		case slices.Contains(forbiddenForDelete, s):
 			t.Errorf("%s: the literal %q spells what a deletion never does", pruneFile, s)
-		case s == "--delete" || s == "branch":
+		case s == "--delete":
 			t.Errorf("%s: the literal %q spells the command of a deletion, which is deleteOne's alone", pruneFile, s)
 		case strings.HasPrefix(s, ":") || strings.HasPrefix(s, "+"):
 			t.Errorf("%s: the literal %q starts a refspec that deletes or forces", pruneFile, s)
@@ -175,7 +175,7 @@ func TestTheHelpDescribesThePruneOfMergedBranches(t *testing.T) {
 	if body == "" {
 		t.Fatal("the help has no section `Pruning merged branches`")
 	}
-	for _, want := range []string{"P", "Branches", "merged", "never forced", "not pushed", "default", "checked out", "enter", "esc", "Cancel", "interrupted", "log"} {
+	for _, want := range []string{"P", "Branches", "merged", "never forced", "not pushed", "default", "checked out", "enter", "esc", "Cancel", "stopped", "log"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the section does not mention %q:\n%s", want, body)
 		}

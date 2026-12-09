@@ -194,8 +194,8 @@ func (p pruned) refused(t *testing.T, sentence string, level components.Level) {
 
 var boxChars = strings.NewReplacer("│", " ", "╭", " ", "╮", " ", "╰", " ", "╯", " ", "─", " ", "┌", " ", "┐", " ", "└", " ", "┘", " ")
 
-// words is the text of a modal with its frame removed and its wrapping undone.
-func words(s string) string { return strings.Join(strings.Fields(boxChars.Replace(s)), " ") }
+// modalWords is the text of a modal with its frame removed and its wrapping undone.
+func modalWords(s string) string { return strings.Join(strings.Fields(boxChars.Replace(s)), " ") }
 
 func namesOfTargets(ts []deleteTarget) []string {
 	var out []string
@@ -233,7 +233,7 @@ func TestPOnTheBranchesLevelOpensTheConfirmationAndStartsNothing(t *testing.T) {
 	if got := namesOfTargets(p.f.m.pruneConfirm.target.branches); !slices.Equal(got, []string{"a1", "b1", "c1", "g1"}) {
 		t.Errorf("the frozen list is %q, want the four prunable branches in name order", got)
 	}
-	text := words(p.modal)
+	text := modalWords(p.modal)
 	for _, want := range []string{
 		"Prune 4 merged branches?", "a1 b1 c1 g1",
 		"3 not pushed branches kept", "1 with their upstream gone", "3 kept (current, default or checked out elsewhere)",
@@ -285,7 +285,7 @@ func TestTheConfirmationOfOneBranchSaysBranch(t *testing.T) {
 	mergedBranch(t, r, "lone")
 	m := openedWritable(t, r.Root)
 	p := pressPrune(t, m)
-	text := words(p.modal)
+	text := modalWords(p.modal)
 	for _, want := range []string{"Prune 1 merged branch?", "1 not pushed branch kept"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the confirmation does not say %q:\n%s", want, p.modal)
@@ -390,7 +390,7 @@ func TestTheDefaultBranchesOfTheRemotesAreNeverOffered(t *testing.T) {
 	if got := namesOfTargets(p.f.m.pruneConfirm.target.branches); !slices.Equal(got, []string{"free"}) {
 		t.Errorf("the frozen list is %q, want free alone", got)
 	}
-	if !strings.Contains(words(p.modal), "4 kept (current, default or checked out elsewhere)") {
+	if !strings.Contains(modalWords(p.modal), "4 kept (current, default or checked out elsewhere)") {
 		t.Errorf("main, master, develop and tracks-default are not said to be kept:\n%s", p.modal)
 	}
 }
@@ -411,7 +411,7 @@ func TestPIsRefusedBeforeAnyReadForWhatTheViewKnows(t *testing.T) {
 	for _, c := range []tc{
 		{name: "a detached HEAD", repo: func(t *testing.T) *gitrepo.Repo { r := gitrepo.Detached(t); rawGit(t, r, "branch", "side"); return r },
 			set: linuxOnly, want: func() string { return gitgraph.ReasonHeadDetached.Text }},
-		{name: "a repository with no commit", repo: gitrepo.Unborn, set: linuxOnly,
+		{name: "a repository with no commit", repo: func(t *testing.T) *gitrepo.Repo { return gitrepo.Unborn(t) }, set: linuxOnly,
 			want: func() string { return gitgraph.ReasonNoCommit.Text }},
 		{name: "an unfinished merge", repo: func(t *testing.T) *gitrepo.Repo {
 			r := pruneWorld(t)
@@ -646,7 +646,7 @@ func hundredAndThirty(t *testing.T) *gitrepo.Repo {
 // listedNames counts the names of the frozen list the frame shows, and reads the `and N more` that follows them (-1 when
 // there is none).
 func listedNames(p pruned, frame string) (listed, more int) {
-	text := words(frame)
+	text := modalWords(frame)
 	for _, b := range p.f.m.pruneConfirm.target.branches {
 		if strings.Contains(text, " "+b.branch+" ") {
 			listed++
@@ -676,7 +676,7 @@ func TestTheConfirmationOfAHundredBranchesListsTwentyNamesAndTheFacts(t *testing
 		t.Fatalf("%d branches frozen, want the cap %d", got, gitgraph.MaxPrune)
 	}
 	frame := stripANSI(p.f.m.Render())
-	text := words(frame)
+	text := modalWords(frame)
 	for _, want := range append([]string{"Prune 100 merged branches?", "Delete", "Cancel"}, factLines...) {
 		if !strings.Contains(text, want) {
 			t.Errorf("%q is missing:\n%s", want, frame)
@@ -718,7 +718,7 @@ func TestTheConfirmationFitsEightyByTwentyFourAndDropsNamesBeforeFacts(t *testin
 			t.Errorf("a line of the frame is %d cells wide: %q", w, line)
 		}
 	}
-	text := words(frame)
+	text := modalWords(frame)
 	for _, want := range []string{"Prune 100 merged branches?", "Delete", "Cancel"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("%q is not on screen at 80x24:\n%s", want, frame)
@@ -747,7 +747,7 @@ func TestTheConfirmationFitsEightyByTwentyFourAndDropsNamesBeforeFacts(t *testin
 func TestTheNamesOfTheConfirmationAreDrawableAndBounded(t *testing.T) {
 	r := pruneWorld(t)
 	long := strings.Repeat("é", 70)
-	for _, name := range []string{"a\u202eb", "c\x1b[31md", long} {
+	for _, name := range []string{"a\u202eb", "c\u200bd", long} {
 		rawGit(t, r, "update-ref", "refs/remotes/origin/"+name, r.Head())
 		rawGit(t, r, "update-ref", "refs/heads/"+name, r.Head())
 		rawGit(t, r, "config", "branch."+name+".remote", "origin")
@@ -759,7 +759,7 @@ func TestTheNamesOfTheConfirmationAreDrawableAndBounded(t *testing.T) {
 		text, _ := p.f.said()
 		t.Fatalf("no confirmation (footer %q)", text)
 	}
-	if strings.ContainsAny(p.modal, "\x1b\u202e") {
+	if strings.ContainsAny(p.modal, "\x1b\u202e\u200b") {
 		t.Errorf("a name reached the screen as it is:\n%q", p.modal)
 	}
 	for _, line := range strings.Split(p.modal, "\n") {

@@ -493,10 +493,11 @@ func TestEachDeletedBranchKeepsItsTipInTheLogAndNeverInTheFooter(t *testing.T) {
 			t.Errorf("the journal does not hold %q:\n%s", want, log)
 		}
 	}
-	surface := stripANSI(screen(p.f.m)) + "\n" + p.f.g.footer + "\n" + p.f.m.kept
+	// the footer, the line it keeps and the sentence of the result: the table has a column of commits of its own
+	surface := footerText(p.f.m) + "\n" + p.f.g.footer + "\n" + p.f.m.kept
 	for name, tip := range tips {
-		if strings.Contains(surface, tip[:8]) || strings.Contains(surface, name+" (was") {
-			t.Errorf("the tip of %s is on a surface the user reads", name)
+		if strings.Contains(surface, tip[:7]) || strings.Contains(surface, name+" (was") {
+			t.Errorf("the tip of %s is in what the footer says", name)
 		}
 	}
 }
