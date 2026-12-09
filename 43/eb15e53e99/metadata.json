@@ -1,0 +1,46 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "43eb15e53e99",
+  "strategy": "manual-commit",
+  "branch": "feat/gg-30-track-remote-branch",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/43/eb15e53e99/0/metadata.json",
+      "transcript": "/43/eb15e53e99/0/full.jsonl",
+      "compact_transcript": "/43/eb15e53e99/0/transcript.jsonl",
+      "content_hash": "/43/eb15e53e99/0/content_hash.txt",
+      "prompt": "/43/eb15e53e99/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 4,
+    "cache_creation_tokens": 4104,
+    "cache_read_tokens": 223846,
+    "output_tokens": 2035,
+    "api_call_count": 1,
+    "subagent_tokens": {
+      "input_tokens": 83,
+      "cache_creation_tokens": 588681,
+      "cache_read_tokens": 8848834,
+      "output_tokens": 32546,
+      "api_call_count": 41
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 87,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 15,
+      "entropy": 61,
+      "key_context": 11,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
