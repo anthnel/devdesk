@@ -9,6 +9,7 @@ import (
 
 	"github.com/anthnel/devdesk/internal/command"
 	"github.com/anthnel/devdesk/internal/jobs"
+	"github.com/anthnel/devdesk/internal/ui/gitgraph/gitview"
 	"github.com/anthnel/devdesk/internal/ui/testutil"
 )
 
@@ -154,8 +155,18 @@ func TestTheAnswerOfTheReadOfATrackStartsNothingWhenEscEndedIt(t *testing.T) {
 	onTheRemoteRow(t, b)
 	_, cmd := b.a.Update(testutil.Key("enter"))
 	b.a.Update(testutil.Key("esc")) // esc ends the read and leaves nothing open
-	if _, started := admitted(t, b, cmd); started {
-		t.Error("the answer of a read that esc ended started a write")
+	answered := false
+	for _, msg := range quickLeaves(cmd) {
+		if _, ok := msg.(gitview.Answer); ok {
+			answered = true
+		}
+		_, next := b.a.Update(msg)
+		if _, started := admitted(t, b, next); started {
+			t.Error("the answer of a read that esc ended started a write")
+		}
+	}
+	if !answered {
+		t.Fatal("enter returned no read: the test proves nothing")
 	}
 	if branchExists(b.r, "feat") || len(b.writes()) != 0 {
 		t.Error("something was made or registered")
