@@ -243,7 +243,7 @@ func TestParseRemoteFetch(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || !reflect.DeepEqual(got, tc.want) && !(len(got.Entries) == 0 && len(tc.want.Entries) == 0 && got.Complete == tc.want.Complete) {
+			if err != nil || !reflect.DeepEqual(got, tc.want) && (len(got.Entries) != 0 || len(tc.want.Entries) != 0 || got.Complete != tc.want.Complete) {
 				t.Errorf("got %+v, %v, want %+v", got, err, tc.want)
 			}
 		})
