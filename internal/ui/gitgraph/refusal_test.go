@@ -104,6 +104,10 @@ var expectedLevel = map[Code]components.Level{
 	CodeBranchDeleteNameUnsafe: components.LevelWarning,
 	CodeBranchDeleteUnmerged:   components.LevelWarning,
 	CodeBranchNotDeleted:       components.LevelError,
+	// GG-29b: the prune of the merged branches
+	CodeBranchPruneNothing:        components.LevelInfo,
+	CodeBranchPruneNothingKept:    components.LevelInfo,
+	CodeBranchPruneDefaultUnknown: components.LevelWarning,
 }
 
 func TestEveryReasonHasALevelAndNoneIsMissingFromTheExpectation(t *testing.T) {
