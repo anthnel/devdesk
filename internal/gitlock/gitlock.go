@@ -170,6 +170,8 @@ func validRef(ref string) bool {
 //	fatal: cannot lock ref '<ref>': Unable to create '<path>.lock': File exists.     (also `error:`, and after
 //	                                                         `update_ref failed for ref '<ref>': `)
 //	error: could not delete reference <ref>: Unable to create '<path>.lock': File exists.
+//	error: could not delete reference <ref>: cannot lock ref '<ref>': Unable to create '<path>.lock': File exists.
+//	                                                         (`git branch --delete` of a branch whose reference is locked, GG-29)
 //
 // A line is read whole and from its start: what a file name or a reference holds cannot add a
 // sentence of its own to it, since a name holds no line break (a path that does is on one line of
@@ -180,7 +182,7 @@ func validRef(ref string) bool {
 // last `.lock': File exists.` of the line, and is checked below. The message of a lock of the
 // reftable backend (git 2.45 and later) is not recognized: such a failure stays the generic one.
 var lockLine = regexp.MustCompile(`^(?:fatal|error): (?:update_ref failed for ref '[^ ]*': )?` +
-	`(?:cannot lock ref '[^ ]*': |could not delete reference [^ ]+: )?` +
+	`(?:could not delete reference [^ ]+: )?(?:cannot lock ref '[^ ]*': )?` +
 	`Unable to create '(.+\.lock)': File exists\.$`)
 
 // maxScanned bounds the text read: the first lines of a failure are where git says it.
