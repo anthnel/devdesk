@@ -2741,6 +2741,69 @@ the result is `created-not-switched` at Warn (`gitgraph.CreatedNotSwitched(name,
 milliseconds, as for any write).
 
 
+### Deleting a branch (GG-29)
+
+`D` on a local branch of the Branches level (GG-29, DEVDESK-931, D237) deletes it when it is merged, and never forces anything (`gitview/delete_branch.go`; the words and the decision are `internal/ui/gitgraph/branch_delete.go`;
+the read is `gitread.ReadBranchMerge`). It is the fifth user of `startWrite` (`Op: ActDeleteBranch`, `Touched: RereadRefs`, `Uninterruptible`, no `Gate`: a deletion writes no file of the work tree, so the LFS and the
+recursion gates do not apply, `TestDeletingABranchDeclaresTheBranchCommandAndTouchesNoFile`). `D` on a remote branch or a tag is greyed with the reason of the key table (`GitReasonRemoteBranchNotDeletable`); nothing here deletes a
+remote-tracking branch or a tag (`TestADeletionNeverReachesARemoteTrackingBranch`, `TestNoDeletionOfARemoteBranchIsSpelledAnywhere`).
+
+**One availability** (`deleteBranchRefusal`, read by the header, the key and `deletePrecheck`, Rule 130), from what the view displays and with no process: the current branch (`branch-delete-current`, `Cannot delete the current branch`), a
+branch another work tree has (`branch-elsewhere`, shared with the switch), a name the executor cannot take literally (`branch-delete-name-unsafe`: `HEAD`, `@{-1}`, which git EXPANDS into the previous branch and deletes that one,
+measured), a detached HEAD, an unfinished operation (`gitlock.Detect`) and the platform (D211). Pressing a greyed key says the reason at Warn and starts nothing.
+
+**The read.** A press that is not greyed starts ONE numbered Cmd (`startDeleteRead`: `deleteReadSeq`, a counter of the package moved in `Update`, `Model.deletePre`; the footer says `Checking feat...`; a second `D`
+does nothing, and `esc`, `ctrl+r` and a new generation end the read, a stale answer or one of another repository is dropped: `TestTheReadOfDIsNumberedAndEndedByEscAndByAReread`). `gitread.ReadBranchMerge` is two commands, 4 processes
+(`TestReadBranchMergeCostsTwoCommandsAndFourProcesses`): a `for-each-ref` of `refs/heads/<name>` matched on the whole name (the branch now: its tip, whether it is current or checked out in another work tree, its upstream and track),
+then, only when the branch is still on the tip the view froze, `rev-list --count --max-count=1001 <tip> ^<head>` (`MaxUnmerged` 1000, a cap, never a zero on a failure: `ErrInvalidRequest` starts nothing, every other failure is an error
+and the zero value). A branch that moved is `Found` with its new tip and no count; the view compares the tips (`repository-changed`), a branch that is gone is `branch-not-found`, a read that fails or a view with no such read
+(`reader.branchMerge` nil) is `check-failed`: a branch is never judged merged on a read that did not answer.
+
+**The decision** is `gitgraph.JudgeDelete(DeleteFacts)`, pure (`FuzzJudgeDelete`), in this order: the current branch, another work tree, a name that is not literal, **commits HEAD does not hold** (`branch-not-merged`,
+`feat has 3 commits not merged into main`, `more than 1000 commits` for a capped count, `HEAD` for a detached one; a capped count is never "merged"), **commits ahead of an upstream that exists** (`branch-not-in-upstream`,
+`feat has 2 commits not pushed to origin/feat`). What is left goes on, with at most one notice that the confirmation says: `branch-unpushed` (no upstream, or an upstream that is a local branch) or `branch-upstream-gone`.
+The two conditions are D237's: git alone compares the branch with its upstream when it has one, and with HEAD only otherwise.
+
+**The confirmation** is a `ChoiceModal` (`Delete feat (was 1a2b3c4d)?`, `Delete` and `Cancel`, Cancel focused, not `Safe()`, no letter answers) frozen as a `deleteTarget` (branch, tip, `Basis`) and numbered by
+`deleteGeneration` (a counter of the package). The pick (`deletePickedMsg`, an `Answer`) reads the availability again and compares the target with the display (`deletePrecheck`, which `startWrite` asks through `Write.Precheck`),
+and `startWrite` runs the check before a write (HEAD, status, audit, lock). **In the Run** (`runDelete`) the branch is read again and judged once more (`repository-changed`, `branch-not-found`, or the verdict's refusal), then ONE command:
+
+```
+git branch --delete --end-of-options <short name>
+```
+
+(`WriteLocal`, under `context.WithoutCancel`; `Write.Uninterruptible`, so `esc` says `Deleting a branch can't be interrupted once started` and cancels nothing). **The executor is the safety net** (`internal/gitexec/branch.go`,
+`checkBranchDelete`, called from `checkBranch` when `--delete` is given): `Opts` is exactly `--delete`, no `--quiet` (the view reads the `Deleted branch` line), `-D`, `--force`, `--remotes` or `--all`; ONE name, since with several git
+deletes the ones it can and fails for the others; a name a switch may be given (`SwitchableBranch`); no path. `--delete` left `branchForms`. A name that starts with a dash is literal after `--end-of-options`, and a name like a file
+is no path to it (`TestABranchNamedLikeAnOptionOrAFileIsDeletedByItsOwnName`). The static guard `TestTheBranchDeletionNeverForces` (`gitview/delete_guard_test.go`) reads `delete_branch.go` and fails on any forcing, listing,
+moving or remote-reaching option, on `push`, `update-ref`, `checkout` and the like.
+
+**What git says** is read from whole lines of git 2.47.3 (`classifyDelete`, the dated table `measured_delete_test.go`, `docs/measurements/2026-12-08-branch-delete.md`, replayed by `TestMeasuredDeleteTextsReplayOnThisGit`), each
+confirming the branch the deletion ASKED for: `error: the branch '<name>' is not fully merged` is `branch-delete-unmerged` (Warn: the branch or HEAD moved, nothing was deleted, git's advice to force it is not repeated),
+`not found` is `branch-not-found`, `cannot delete branch '<name>' used by worktree at '<path>'` is `branch-elsewhere`, a lock is the machinery's (`gitlock.InText`, extended for the message of `branch --delete`, which prints
+`could not delete reference ...: cannot lock ref`), and anything else (a signal, the time limit, a line that names another branch, a text nobody measured) is `branch-not-deleted` (Error, `<name> was not deleted — check logs`), git's
+words in the log only. A line `Deleted branch x (was <short>).` that is not the one asked for is logged and does not change the result (`parseDeleted`).
+
+**The three cases of the story, measured.** A, merged into HEAD and ahead of its upstream: git refuses (`not fully merged`) after a warning; the view refuses first. B, merged into its upstream and not into HEAD: git DELETES it, exit 0,
+with `warning: deleting branch 'b' that has been merged to ...`; the view refuses first (`not merged into main`) and never reaches git, and if it did the success would be said at Warn (`Write.Warned`, set from a `warning:` line of
+standard error). C, accepted by the view and refused by git (a picture out of date): the branch and the repository stay as they were. **Taken away with the branch:** its `branch.<name>.*` configuration and its reflog; the
+remote-tracking branch stays (`TestDeleteRunsOneSafeDeleteAndTheBranchGoesWithItsConfigurationAndItsReflog`). The one thing that survives is the commit, which is why the sentence says it.
+
+**The kept line (`Write.Keep`, `kept.go`).** A success says `Deleted feat (was 1a2b3c4d) — N creates it back` (the commit of the frozen target, not git's abbreviation, the name cut at 36 cells) in the footer message AND on a
+footer line of its own that has no timer (`Model.kept`, `keptLine`, `keptHeight` through `GetFooterHeight`, derived at every render, Rules 110, 124 and 128): the commit is what `N` needs to make the branch again, and the message
+expires after 3 s. `GitOpResultMsg.kept` carries it; `takeKept` keeps it only for a write that RAN and ended in `OutcomeDone` or `OutcomeFailed` (a refusal and a cancellation leave the earlier line; a failure keeps nothing, so
+it clears it), another write that ran replaces it, and `startRead` (`ctrl+r`, a new generation) clears it. While the message IS the sentence, the line is not drawn twice (`showsKept`). A write that gives no `Keep` is unchanged.
+`Write.Warned` is the other new field: the success is then given at level Warn.
+
+**Written limits.** The window between the read, the confirmation, the check and git is not atomic (a few milliseconds, as for any write), and git is the last net for it (`TestGitIsTheLastNetWhenTheViewWasWrong`); the view is
+stricter than git where the upstream holds the commits and HEAD does not (case B). `refs/replace` is not neutralized: a replace reference changes what `rev-list` counts, and so what the read calls merged; git's own safe
+delete reads it the same way. The writes are greyed outside Linux and WSL2 (D211); git 2.32, Windows and macOS were not run for this path. Commits of a deleted branch stay in the reflog of HEAD and in the object store until
+git collects them; no key undoes the deletion but `N` at the commit the sentence names.
+
+**Tests.** `gitview/delete_branch_test.go` (the key, the read, the confirmation, the pick, the Run, git as the last net, the router halves), `delete_kept_test.go`, `delete_guard_test.go`, `measured_delete_test.go`,
+`internal/ui/gitgraph/branch_delete_test.go` (the decision and the sentences, 80 columns), `internal/gitread/branchmerge_test.go`, `internal/gitexec/branch_delete_test.go` (the shape, `FuzzADeletionSpec`),
+the matrix rows `write-local/reference-transaction/branch-delete` and `write-local/hook.<name>.command/branch-delete`, and `internal/app/git_delete_test.go` (through the router).
+
 ### Measuring the opening
 
 `go run ./internal/gitread/cmd/gitread-timing [-n RUNS] [-inflight N] <repository>` (any platform; on Windows, from a checkout, in PowerShell or cmd) prints, for the repository it is
