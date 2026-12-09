@@ -36,7 +36,7 @@ func TestAWriteThatGivesALevelIsSaidAtThatLevel(t *testing.T) {
 			w := branchWrite("leveled-" + name)
 			w.Level = func() components.Level { return level }
 			g := newRig(t)
-			m, res := g.run(m, w)
+			_, res := g.run(m, w)
 			if res.Outcome != OutcomeDone {
 				t.Fatalf("outcome %v, want Done whatever the level", res.Outcome)
 			}

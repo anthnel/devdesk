@@ -431,7 +431,7 @@ func TestSelectPrunableAGoneUpstreamIsPrunable(t *testing.T) {
 
 func TestSelectPrunableAnUnsafeNameIsProtected(t *testing.T) {
 	var merged []PruneBranch
-	for _, name := range []string{"HEAD", "@{-1}", "-", "@", "a..b", "a b", "a\x1bb", "a‮b", "", "x.lock", "a~1"} {
+	for _, name := range []string{"HEAD", "@{-1}", "-", "@", "a..b", "a b", "a\x1bb", "a\u202eb", "", "x.lock", "a~1"} {
 		merged = append(merged, branchOf(name))
 	}
 	merged = append(merged, branchOf("fine"), branchOf("-x"))
@@ -511,7 +511,7 @@ func FuzzSelectPrunable(f *testing.F) {
 	f.Add("main\nmaster\nfeat/x\nHEAD\n-x", []byte{0, 0x10, 0x20, 0x40, 0x80}, "", "")
 	f.Add("a\nb", []byte{0xff, 0x7f}, "a", "refs/remotes/o/b")
 	f.Add(strings.Repeat("n\n", 130)+"z", []byte{1}, "n", "")
-	f.Add("x\x1b[2J\nfeat‮", []byte{0x03, 0x05}, "feat", "refs/remotes/o/feat")
+	f.Add("x\x1b[2J\nfeat\u202e", []byte{0x03, 0x05}, "feat", "refs/remotes/o/feat")
 	f.Fuzz(func(t *testing.T, names string, flags []byte, defaults, defaultUpstreams string) {
 		var merged []PruneBranch
 		for i, n := range strings.Split(names, "\n") {
@@ -696,13 +696,13 @@ func TestPruneSummaryNamesItsReasonsInAFixedOrder(t *testing.T) {
 
 // What the user sees holds no branch name and no hash: they are in the log. The sentence is a count and fixed words.
 func TestPruneSummaryHoldsNoNameAndNoHash(t *testing.T) {
-	hostile := "feat\x1b[31m‮ https://user:hunter2@example.com/p"
+	hostile := "feat\x1b[31m\u202e https://user:hunter2@example.com/p"
 	var r PruneReport
 	for i, st := range []PruneStatus{PruneDeleted, PruneGone, PruneMoved, PruneRefused, PruneNotProcessed, PruneDeleted} {
 		r = append(r, PruneResult{Branch: hostile, Tip: strings.Repeat("c", 40), Status: st, Reason: PruneReason(i % 5)})
 	}
 	got := PruneSummary(r)
-	for _, leak := range []string{"feat", "hunter2", "example.com", "cccc", "\x1b", "‮"} {
+	for _, leak := range []string{"feat", "hunter2", "example.com", "cccc", "\x1b", "\u202e"} {
 		if strings.Contains(got, leak) {
 			t.Errorf("%q leaks %q", got, leak)
 		}
