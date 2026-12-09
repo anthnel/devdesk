@@ -439,7 +439,7 @@ git prints for a rejection were read on git 2.47.3 only; a git that words them o
 `enter` on a **local branch** of the Branches level switches to it, and never loses work doing it. DevDesk runs one
 command, `git switch` with the branch name taken literally: a branch called `README` or `src` is a branch and never restores the
 file of that name, and a name that starts with a dash is a name. It never discards, merges or stashes your changes, and no
-option that forces exists. A branch that only exists on a remote is not switched to by guessing (`enter` is greyed on it for now),
+option that forces exists. A branch that only exists on a remote is not switched to by guessing: `enter` on it tracks it (next section),
 and an ignored file the other branch tracks is never replaced (below).
 
 - **A clean working tree** switches at once. The footer says `Switching to feat...`, then `Switched to feat`, and the graph, the status and the
@@ -503,6 +503,32 @@ in a terminal) or when HEAD leaves the branch. It is lost when you leave the git
 The switch is a write, so on Windows and macOS the key is greyed and none of this appears there. The Windows part has been run only by the CI runner, never looked at on a Windows machine by a person.
 
 Not run: git 2.32 for the switch itself (the executor's rules are), a Git LFS repository with a private server (a smudge that needs credentials fails inside the checkout), Windows and macOS (the key is greyed there).
+
+## Tracking a remote branch
+
+`enter` on a **remote branch** of the Branches level makes the local branch that tracks it, then switches to it. `origin/feat` becomes the local branch `feat`
+(the name without the remote's prefix, and any slash after it kept: `origin/feat/x` is `feat/x`), made at the commit the row shows, with its upstream set to that very remote branch.
+DevDesk runs three commands, each read again right before it runs: it makes the branch, sets its upstream, then switches to it with the checks and the confirmation of
+[switching a branch](#switching-a-branch). Nothing is fetched first, so the row is as old as the last fetch, and nothing is forced.
+
+- **The remote is never guessed.** The row names a remote, but git derives it from the fetch refspecs of every remote, so DevDesk reads them when you press `enter`
+  and again right before it writes, and goes on only when exactly one remote can be meant, under its own name. Otherwise nothing is made:
+  `origin/feat cannot be tracked: several remotes fetch into it`, `origin/feat cannot be tracked: no remote fetches into it` or
+  `origin/feat cannot be tracked: its remote excludes some branches from its fetch`. The same words say when the remotes could not be read in full, or when the remote fetches the branch under another name.
+- **A clean working tree on a branch** starts at once: `Tracking origin/feat...`, then `Created feat tracking origin/feat and switched to it`.
+- **With changes in the working tree, or from a detached HEAD**, the question of a switch is asked first, with the title `Track origin/feat as feat and switch to it?` and the button `Track and switch`:
+  your changes that go along are named, and the commits a detached HEAD would leave on no branch are said. `Cancel` has the focus, `←` `→` choose and `enter` answers.
+  A changed file that the two branches differ on refuses it, with nothing made, as for a switch.
+- **A local branch of that name that already exists is refused**: `Local branch feat already exists`. DevDesk does not switch to it for you, and does not reset it:
+  it is the row just above, where `enter` switches.
+- `enter` is greyed on `origin/HEAD`, which only points at another remote branch (`origin/HEAD cannot be tracked: it only points at another remote branch`), and under the reasons that grey a switch
+  (a merge, a rebase, conflicts, a partial clone, a platform where writes are not available).
+
+A step that fails leaves a state the footer names. Nothing is made when a check fails. If the branch was made and its upstream could not be set,
+`Created feat without its upstream origin/feat — not switched: check logs`: the branch exists at the commit of the row with no upstream, HEAD and your files are as they were, and git's words are in the log.
+If the switch is refused or fails after that, the branch is kept with its upstream and the footer says `Created feat — not switched: ...` with the reason of the switch.
+Once git has started the tracking cannot be stopped: `esc` says `Switching can't be interrupted once started`. Your own `branch.autoSetupRebase` setting still applies to the new branch.
+No program of the repository runs: hooks and file system monitors are off.
 
 ## Creating a branch
 

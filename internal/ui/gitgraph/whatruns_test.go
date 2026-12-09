@@ -223,6 +223,8 @@ var delivered = map[keymap.GitAction]string{
 	keymap.ActPruneBranches: "`TestPruneRunsNoHookOfTheRepository`, `TestNoVectorRunsDuringAPrune`, `TestThePruneNeverForces`, `TestThePruneBuildsNoCommandOfItsOwn`, `TestNoDeletionOfARemoteBranchIsSpelledAnywhere`, " +
 		"`TestPruneDeletesTheFrozenListOneSafeDeleteAtATime`, `TestGitRefusingOneBranchDoesNotStopThePrune`, `TestARepositoryLockStopsTheLotAndTheRestIsNotProcessed`, " +
 		"`TestProfilesNeutraliseTheVectorsTheyMean` (`write-local/reference-transaction/branch-delete`, `write-local/hook.<name>.command/branch-delete`)",
+	keymap.ActTrackBranch: "`TestATrackRunsNoHookOfTheRepository`, `TestNoVectorRunsDuringATrack`, `TestTheTrackNeverForces`, `TestTheRawSwitchCreateTrackThatTheDesignDoesNotUseLeavesTheTargetInTheIndex`, " +
+		"`TestWhatTheReadOfTheRefspecsSaysRefusesTheTrackingAndNothingChanges`, `TestTheRunReadsAgainBeforeItWrites`, `TestASetUpstreamThatFailsLeavesTheBranchWithoutUpstreamAndDoesNotSwitch`",
 	keymap.ActSwitchBranch: "`TestASwitchRunsNoHookOfTheRepository`, `TestNoVectorRunsDuringASwitch`, `TestTheSwitchNeverForces`, `TestASwitchThatWouldOverwriteAChangedFileIsRefusedAndChangesNothing`, `TestAnIgnoredFileTheOtherBranchTracksIsNeverReplaced`, `TestAnIgnoredFileTheTargetTracksIsRefusedBeforeGitAndStaysIntact`, `TestABranchThatRoutesAFileToLFSIsRefusedWithoutGitLFS`, `TestABranchThatRoutesAFileToAnotherDriverIsRefused`, `TestABranchNamedLikeAModifiedFileNeverRestoresIt`",
 }
 
