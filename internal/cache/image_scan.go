@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/anthnel/devdesk/internal/docker"
 	"github.com/anthnel/devdesk/internal/scan"
 )
 
@@ -197,6 +198,31 @@ func (c *ImageScanCache) Set(imageKey string, entry ImageScanEntry) error {
 	defer c.mu.Unlock()
 	c.entries[imageKey] = entry
 	return c.save()
+}
+
+// ClaimImageID records id on the entry cached under key when that entry records none, and persists
+// it (DEVDESK-975). `G` holds the proof that the name designated id just before it pulled the same
+// name again, so the entry written before the cache recorded IDs (or by a rescan that could not
+// read one) can be told apart from the new image's scan from then on, and hidden by every reader.
+//
+// It only ever adds: nothing is written for a missing key, an entry that has an ID (never
+// overwritten) or an id that is not an image ID. It reports whether it wrote.
+func (c *ImageScanCache) ClaimImageID(key, id string) (bool, error) {
+	if !docker.IsImageID(id) {
+		return false, nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	entry, ok := c.entries[key]
+	if !ok || entry.ImageID != "" {
+		return false, nil
+	}
+	entry.ImageID = id
+	c.entries[key] = entry
+	if err := c.save(); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // GetAll returns every cached entry
