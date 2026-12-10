@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01WCmKKKNcgutnX2fPTvCBjY",
+  "agent_id": "a4667a4ced1a68b6f",
+  "subagent_type": "dev-team:security-reviewer",
+  "task_description": "Security re-review of GG-30 fixes",
+  "token_usage": {
+    "input_tokens": 7,
+    "cache_creation_tokens": 169972,
+    "cache_read_tokens": 472773,
+    "output_tokens": 6698,
+    "api_call_count": 4
+  },
+  "started_at": "2026-12-10T10:05:08.10995961+01:00",
+  "completed_at": "2026-12-10T10:06:12.415082269+01:00"
+}

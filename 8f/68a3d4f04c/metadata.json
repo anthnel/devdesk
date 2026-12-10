@@ -1,0 +1,48 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "8f68a3d4f04c",
+  "strategy": "manual-commit",
+  "branch": "feat/gg-30-track-remote-branch",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "docs/architecture/git-graph.md"
+  ],
+  "sessions": [
+    {
+      "metadata": "/8f/68a3d4f04c/0/metadata.json",
+      "transcript": "/8f/68a3d4f04c/0/full.jsonl",
+      "compact_transcript": "/8f/68a3d4f04c/0/transcript.jsonl",
+      "content_hash": "/8f/68a3d4f04c/0/content_hash.txt",
+      "prompt": "/8f/68a3d4f04c/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 4,
+    "cache_creation_tokens": 2288,
+    "cache_read_tokens": 206819,
+    "output_tokens": 38,
+    "api_call_count": 1,
+    "subagent_tokens": {
+      "input_tokens": 12,
+      "cache_creation_tokens": 15583,
+      "cache_read_tokens": 1688861,
+      "output_tokens": 10425,
+      "api_call_count": 6
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 95,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 18,
+      "entropy": 64,
+      "key_context": 13,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
