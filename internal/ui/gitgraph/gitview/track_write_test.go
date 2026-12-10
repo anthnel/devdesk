@@ -209,7 +209,8 @@ func TestTheRunReadsAgainBeforeItWrites(t *testing.T) {
 
 // The second command fails: the branch EXISTS at the commit of the line with no upstream, HEAD, the index and the work
 // tree are as they were, the switch never started, and the sentence says exactly that, at Error, with git's words in the
-// log and nowhere else. A config.lock met by git (measured: exit 1, nothing written) is the same state.
+// log and nowhere else. A config.lock met by git (measured: exit 1, nothing written) is the same state, said with the
+// lock's own sentence (the machinery's `lock-held`) and the state on the line the footer keeps for it.
 func TestASetUpstreamThatFailsLeavesTheBranchWithoutUpstreamAndDoesNotSwitch(t *testing.T) {
 	failure := &gitexec.ExitError{Sub: "branch", Code: 128,
 		Detail: "fatal: cannot set up tracking information; starting point 'refs/remotes/origin/feature-x' is not a branch"}
@@ -217,10 +218,11 @@ func TestASetUpstreamThatFailsLeavesTheBranchWithoutUpstreamAndDoesNotSwitch(t *
 		name  string
 		setup func(t *testing.T, r *gitrepo.Repo)
 		words string
+		lock  bool
 	}{
 		{"git refuses", func(t *testing.T, r *gitrepo.Repo) {
 			stubTrackRun(t, gitexec.Result{Stderr: failure.Detail + "\n"}, failure)
-		}, "cannot set up tracking information"},
+		}, "cannot set up tracking information", false},
 		{"the configuration is locked by another process after the checks", func(t *testing.T, r *gitrepo.Repo) {
 			old := trackRun
 			trackRun = func(ctx context.Context, s gitexec.Spec) (gitexec.Result, error) {
@@ -228,7 +230,7 @@ func TestASetUpstreamThatFailsLeavesTheBranchWithoutUpstreamAndDoesNotSwitch(t *
 				return old(ctx, s)
 			}
 			t.Cleanup(func() { trackRun = old; _ = os.Remove(r.Path(".git/config.lock")) })
-		}, "could not lock config file"},
+		}, "could not lock config file", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r, tip := trackWorld(t)
@@ -239,11 +241,18 @@ func TestASetUpstreamThatFailsLeavesTheBranchWithoutUpstreamAndDoesNotSwitch(t *
 
 			s := pressTrackOn(t, m, "origin/feature-x")
 			m, res := s.finish(t)
-			if res.Outcome != OutcomeFailed || res.Refusal.Code != gitgraph.CodeCreatedNotTracked {
+			wantCode, wantFooter := gitgraph.CodeCreatedNotTracked, notTrackedText
+			if c.lock {
+				wantCode, wantFooter = gitgraph.CodeLockHeld, gitgraph.LockHeld("config.lock").Text
+			}
+			if res.Outcome != OutcomeFailed || res.Refusal.Code != wantCode {
 				t.Fatalf("outcome %v, refusal %+v (%q)", res.Outcome, res.Refusal, res.LogText())
 			}
-			if s.g.footer != notTrackedText || s.g.level != components.LevelError {
-				t.Errorf("footer %q at %v, want %q at Error", s.g.footer, s.g.level, notTrackedText)
+			if s.g.footer != wantFooter || s.g.level != components.LevelError {
+				t.Errorf("footer %q at %v, want %q at Error", s.g.footer, s.g.level, wantFooter)
+			}
+			if wantKept := map[bool]string{true: notTrackedText, false: ""}[c.lock]; m.kept != wantKept {
+				t.Errorf("the line the footer keeps is %q, want %q: the state a lock leaves must stay said", m.kept, wantKept)
 			}
 			if strings.Contains(s.g.footer, c.words) {
 				t.Error("git's words reached the footer")

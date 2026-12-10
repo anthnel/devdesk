@@ -12,6 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/anthnel/devdesk/internal/gitexec"
+	"github.com/anthnel/devdesk/internal/gitlock"
 	"github.com/anthnel/devdesk/internal/gitread"
 	"github.com/anthnel/devdesk/internal/ui/gitgraph"
 	"github.com/anthnel/devdesk/internal/ui/keymap"
@@ -419,7 +420,14 @@ func setUpstream(ctx context.Context, repo string, reads reader, track gitgraph.
 			text += "\n" + exit.Detail
 		}
 		cause := fmt.Errorf("set upstream: %w: git said: %s", err, strings.Join(saidLines(boundedText(text)), "; "))
-		return res, &refusalError{refusal: gitgraph.CreatedNotTracked(track.Local, upstream), reread: RereadRefs, failed: true, cause: cause}
+		state := gitgraph.CreatedNotTracked(track.Local, upstream)
+		if held, locked := gitlock.InText(ctx, repo, strings.TrimSpace(boundedText(text))); locked {
+			// another process took the lock of the configuration between the check and the command: git wrote nothing. The
+			// sentence is the machinery's, and the state the lock left (the branch made, no upstream, not switched) is said
+			// on the line the footer keeps
+			return res, &refusalError{refusal: gitgraph.LockHeld(held.Rel), reread: RereadRefs, failed: true, cause: cause, keep: state.Text}
+		}
+		return res, &refusalError{refusal: state, reread: RereadRefs, failed: true, cause: cause}
 	}
 	res, err := trackRun(context.WithoutCancel(ctx), gitexec.Spec{
 		Repo: repo, Profile: gitexec.WriteLocal, Sub: "branch",

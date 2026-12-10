@@ -83,7 +83,7 @@ var measuredTrack = []struct {
 	{ID: "set-upstream-no-branch", Scenario: "the local branch is not there", Exit: 128,
 		Stderr:  "fatal: branch 'nope' does not exist\n",
 		Anchors: []string{"fatal: branch 'nope' does not exist"}},
-	{ID: "set-upstream-config-lock", Scenario: ".git/config.lock exists: not the Unable to create shape of gitlock.InText", Exit: 1,
+	{ID: "set-upstream-config-lock", Scenario: ".git/config.lock exists: the configuration shape of gitlock.InText", Exit: 1,
 		Stderr: "error: could not lock config file .git/config: File exists\nerror: unable to write upstream branch configuration\nhint:\n" +
 			"hint: After fixing the error cause you may try to fix up\nhint: the remote tracking information by invoking:\n" +
 			"hint:   git branch --set-upstream-to=origin/refs/heads/feature-x\n",

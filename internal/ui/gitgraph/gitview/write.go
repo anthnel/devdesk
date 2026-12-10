@@ -282,6 +282,9 @@ type refusalError struct {
 	state gitgraph.Refusal
 	// left is that state with what the view needs to recount it (switch_state.go), nil when it is not one to keep.
 	left *switchLeft
+	// keep is a sentence the failure leaves on the line the footer keeps (kept.go): a failure whose own sentence says why
+	// (a lock) and not what state it left says the state there (GG-30).
+	keep string
 }
 
 func (e *refusalError) Error() string { return "refused: " + e.refusal.Text }
@@ -313,7 +316,7 @@ func refusedByTheWrite(gen int, repo string, w Write, res gitexec.Result, err er
 			reread = w.touched()
 		}
 		return GitOpResultMsg{Gen: gen, Repo: repo, Op: w.Op, Outcome: OutcomeFailed, Refusal: refusal.refusal, Detail: refusal.refusal.Text,
-			Output: SafeOutput(joinOutput(res)), Snapshot: Snapshot{Reread: reread}, cause: refusal, left: refusal.left}, true
+			Output: SafeOutput(joinOutput(res)), Snapshot: Snapshot{Reread: reread}, cause: refusal, left: refusal.left, kept: refusal.keep}, true
 	}
 	return OpRefused(gen, repo, w.Op, refusal.refusal).WithReread(refusal.reread), true
 }

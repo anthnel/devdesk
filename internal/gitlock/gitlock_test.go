@@ -271,6 +271,52 @@ func TestTheThreeShapesOfGitsRefusalAreRecognized(t *testing.T) {
 	}
 }
 
+// The lock of the configuration file (GG-30): `git branch --set-upstream-to` that meets .git/config.lock says
+// `error: could not lock config file .git/config: File exists` (measured on git 2.47.3, exit 1, nothing written), a
+// shape of its own that does not say `Unable to create`. The lock is the file's name and `.lock`, below the git directory.
+func TestTheLockOfTheConfigurationFileIsRecognized(t *testing.T) {
+	r := gitrepo.New(t)
+	r.Git("branch", "--no-track", "feat", "HEAD")
+	r.Git("update-ref", "refs/remotes/origin/feat", "HEAD")
+	r.Git("config", "remote.origin.url", "/nonexistent/origin.git")
+	r.Git("config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*")
+	text := gitSays(t, r, "config.lock", "branch", "--set-upstream-to=refs/remotes/origin/feat", "--end-of-options", "feat")
+	if !strings.Contains(text, "could not lock config file") {
+		t.Fatalf("git did not say what the test expects: %q", text)
+	}
+	held, ok := InText(context.Background(), r.Root, text)
+	if !ok || held.Rel != "config.lock" {
+		t.Fatalf("InText = %+v, %v for %q, want config.lock", held, ok, text)
+	}
+}
+
+// The shape is read whole and from its start, like the others: a sentence inside another line, another verb, an extra
+// word or a path that leaves the git directory is not (or is, and is named by nothing).
+func TestTheConfigurationLockShapeIsReadWholeAndNeverKeepsAForeignPath(t *testing.T) {
+	r := gitrepo.New(t)
+	for _, tc := range []struct {
+		name, text string
+		ok         bool
+		rel        string
+	}{
+		{"the measured line", "error: could not lock config file .git/config: File exists\nerror: unable to write upstream branch configuration\n", true, "config.lock"},
+		{"an absolute path below the git directory", "error: could not lock config file " + r.GitDir + "/config: File exists\n", true, "config.lock"},
+		{"a file outside the git directory", "error: could not lock config file /etc/gitconfig: File exists\n", true, ""},
+		{"a climb", "error: could not lock config file " + r.GitDir + "/../../etc/x: File exists\n", true, ""},
+		{"in the middle of a line", "hook said: error: could not lock config file .git/config: File exists\n", false, ""},
+		{"an extra word", "error: could not lock config file .git/config: File exists today\n", false, ""},
+		{"another verb", "error: could not write config file .git/config: File exists\n", false, ""},
+		{"fatal is not the measured prefix", "fatal: could not lock config file .git/config: File exists\n", false, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			held, ok := InText(context.Background(), r.Root, tc.text)
+			if ok != tc.ok || held.Rel != tc.rel {
+				t.Errorf("InText = %+v, %v for %q, want %q, %v", held, ok, tc.text, tc.rel, tc.ok)
+			}
+		})
+	}
+}
+
 func TestTheLockOfALinkedWorkTreeIsNamedBelowItsPrivateDirectory(t *testing.T) {
 	r := gitrepo.Worktree(t)
 	r.WriteFile("f.txt", "x\n")
