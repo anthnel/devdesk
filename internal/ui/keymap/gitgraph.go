@@ -401,8 +401,8 @@ var gitBindings = []GitBinding{
 	{
 		Key: keyEnter, Action: ActTrackBranch, Scope: GitScopeView, Levels: []GitLevel{GitBranches}, On: GitRemoteBranch,
 		Effect: GitWriteLocal, Confirm: GitConfirmWhenRisky,
-		Meaning: "Create the local branch that tracks the remote branch of the row, then switch to it under the rules of switching",
-		When:    "Greyed until the story is delivered; refused when a different local branch of that name exists",
+		Meaning: "Track the remote branch of the row: create the local branch of the same name without the remote's prefix, set its upstream to that remote branch, then switch to it under the rules of switching",
+		When:    "Greyed on origin/HEAD, which only points at another remote branch, and when a local branch of that name already exists; refused when the remote of the branch cannot be told from the refspecs of every remote, and under the rules of switching",
 		Story:   "GG-30",
 	},
 	{

@@ -173,6 +173,8 @@ func validRef(ref string) bool {
 //	error: could not delete reference <ref>: cannot lock ref '<ref>': Unable to create '<path>.lock': File exists.
 //	                                                         (`git branch --delete` of a branch whose reference is locked, GG-29)
 //
+// A fourth shape, for the lock of a configuration file, is configLockLine below.
+//
 // A line is read whole and from its start: what a file name or a reference holds cannot add a
 // sentence of its own to it, since a name holds no line break (a path that does is on one line of
 // git's text and ends the match at the line's end), and a sentence in the middle of a line, a
@@ -184,6 +186,14 @@ func validRef(ref string) bool {
 var lockLine = regexp.MustCompile(`^(?:fatal|error): (?:update_ref failed for ref '[^ ]*': )?` +
 	`(?:could not delete reference [^ ]+: )?(?:cannot lock ref '[^ ]*': )?` +
 	`Unable to create '(.+\.lock)': File exists\.$`)
+
+// configLockLine is git's refusal of the lock of a configuration file, the fourth shape (GG-30, measured on git 2.47.3
+// for `git branch --set-upstream-to`, exit 1, nothing written), a whole line that names the file and not its lock:
+//
+//	error: could not lock config file <path>: File exists
+//
+// The lock is the file's name and `.lock`. The path is data and is checked like the others.
+var configLockLine = regexp.MustCompile(`^error: could not lock config file (.+): File exists$`)
 
 // maxScanned bounds the text read: the first lines of a failure are where git says it.
 const maxScanned = 4 << 10
@@ -199,8 +209,13 @@ func InText(ctx context.Context, repo, text string) (Held, bool) {
 	}
 	var printed string
 	for _, line := range strings.Split(text, "\n") {
-		if m := lockLine.FindStringSubmatch(strings.TrimSpace(line)); m != nil {
+		line = strings.TrimSpace(line)
+		if m := lockLine.FindStringSubmatch(line); m != nil {
 			printed = m[1]
+			break
+		}
+		if m := configLockLine.FindStringSubmatch(line); m != nil {
+			printed = m[1] + ".lock"
 			break
 		}
 	}

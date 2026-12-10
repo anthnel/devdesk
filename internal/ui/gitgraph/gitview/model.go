@@ -102,6 +102,9 @@ type Model struct {
 	// the two branches differ on a press of enter waits for, nil when none runs (switch.go).
 	switchConfirm *switchConfirm
 	switchPre     *switchPreRead
+	// trackPre is the read the key of a tracking waits for: the refspecs of the remotes and what a switch reads
+	// (GG-30, track_branch.go); nil when none runs.
+	trackPre *trackRead
 	// deleteConfirm is the confirmation of the deletion of a branch and deletePre the read its key waits for (GG-29,
 	// delete_branch.go); kept is the sentence the last write that ran left on a line of the footer (kept.go).
 	deleteConfirm *deleteConfirm
@@ -210,7 +213,7 @@ func (m Model) shift(n int) keymap.GitLevel {
 // Cmd of D, of enter on a branch, of Z or of P. A second key that starts such a read is ignored until it answers or esc
 // ends it, so two confirmations are never opened one over the other.
 func (m Model) numberedReadRunning() bool {
-	return m.lfsRead != nil || m.switchPre != nil || m.deletePre != nil || m.prunePre != nil
+	return m.lfsRead != nil || m.switchPre != nil || m.trackPre != nil || m.deletePre != nil || m.prunePre != nil
 }
 
 // reading reports whether a read of the current generation has not answered.

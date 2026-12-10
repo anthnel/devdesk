@@ -19,7 +19,8 @@ import (
 //     write an upstream into the configuration;
 //   - no path: `git branch` never reads a pathspec.
 //
-// A `branch` Spec that gives `--delete` is judged by checkBranchDelete (below). One that gives another form that
+// A `branch` Spec that gives `--delete` is judged by checkBranchDelete and one that gives `--set-upstream-to` by
+// checkBranchSetUpstream (below). One that gives another form that
 // reads (`--list`, `--show-current`, ...: the branchForms, which only options that make git leave the creation mode
 // may be in) is judged as before: it is no creation. A Spec with no revision is a listing and passes.
 
@@ -47,12 +48,13 @@ var wholeHash = regexp.MustCompile(`^([0-9a-fA-F]{40}|[0-9a-fA-F]{64})$`)
 func WholeHashName(name string) bool { return wholeHash.MatchString(name) }
 
 // branchForms are the options of the `branch` rule with which git lists or shows and never creates a
-// branch (`--delete` is not one: checkBranch judges it first, by its own shape), even when it is given names: each one was run against git 2.47.3 with a name and a start point, with
+// branch (`--delete` and `--set-upstream-to` are not: checkBranch judges them first, each by its own shape;
+// `--unset-upstream` stays here, no production code uses it, a follow-up removes it), even when it is given names: each one was run against git 2.47.3 with a name and a start point, with
 // and without --track (TestAFormOfBranchThatIsExemptNeverCreatesABranch, which keeps the list to that). `--format`
 // is NOT one: it only shapes a listing, and `branch --format=x --track --end-of-options new HEAD` creates `new`
 // with an upstream. With a name to make it is a creation like any other, and the shape below refuses it.
 var branchForms = set("--list", "--all", "-a", "--remotes", "-r", "--show-current",
-	"--contains", "--merged", "--no-merged", "--set-upstream-to", "--unset-upstream")
+	"--contains", "--merged", "--no-merged", "--unset-upstream")
 
 // fullHash is an object name in lower-case hexadecimal: 40 digits, or 64 for a SHA-256 repository.
 var fullHash = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
@@ -65,6 +67,9 @@ func checkBranch(s Spec) error {
 	}
 	if given["--delete"] {
 		return checkBranchDelete(s)
+	}
+	if given["--set-upstream-to"] {
+		return checkBranchSetUpstream(s)
 	}
 	for form := range branchForms {
 		if given[form] {
@@ -107,6 +112,44 @@ func checkBranchDelete(s Spec) error {
 	}
 	if !SwitchableBranch(s.Revs[0]) {
 		return invalid("Revs[0] of a branch deletion is not the name of a local branch")
+	}
+	return nil
+}
+
+// ValidRemoteTrackingRef reports whether ref is a remote-tracking reference the view may set a branch's upstream to
+// (GG-30): the prefix `refs/remotes/`, a rest that follows the rules of a reference name (validRefName, which refuses
+// a pattern too), and at least one `/` in the rest, a remote and a branch. Never a short name (`origin/x`: git reads
+// a local branch of that name first), never `refs/heads/x` (an upstream that is a local branch) and never a tag. It
+// is never looser than `git check-ref-format` (TestTheRemoteTrackingRuleNeverAcceptsWhatGitRefuses).
+func ValidRemoteTrackingRef(ref string) bool {
+	rest, ok := strings.CutPrefix(ref, "refs/remotes/")
+	if !ok || !strings.Contains(rest, "/") || strings.Contains(rest, "*") {
+		return false
+	}
+	return validRefName(rest)
+}
+
+// checkBranchSetUpstream holds the one shape of an upstream setting (GG-30, D239), whatever else branchForms exempts:
+//
+//	branch --set-upstream-to=<refs/remotes/remote/branch> --end-of-options <name>
+//
+// Opts is exactly the one option with its value glued, a ValidRemoteTrackingRef: no `--track`, `--unset-upstream`,
+// `--quiet`, `--force`, listing form or second `--set-upstream-to`. One name that CreatableBranch accepts, because
+// `git branch --set-upstream-to=<ref>` with no name acts on the CURRENT branch, and a name that starts with a dash is
+// literal after `--end-of-options`. No path. It writes the configuration of that branch and nothing else.
+func checkBranchSetUpstream(s Spec) error {
+	if len(s.Opts) != 1 {
+		return invalid("an upstream setting carries --set-upstream-to and no other option")
+	}
+	value, ok := strings.CutPrefix(s.Opts[0], "--set-upstream-to=")
+	if !ok || !ValidRemoteTrackingRef(value) {
+		return invalid("--set-upstream-to of a branch takes a remote-tracking reference, glued to the option")
+	}
+	if len(s.Revs) != 1 || len(s.Paths) != 0 {
+		return invalid("an upstream setting names one branch and no path")
+	}
+	if !CreatableBranch(s.Revs[0]) {
+		return invalid("Revs[0] of an upstream setting is not the name of a branch that can be set up")
 	}
 	return nil
 }

@@ -88,6 +88,12 @@ const (
 	CodeBranchNameRefused  Code = "branch-name-refused"
 	CodeBranchNotCreated   Code = "branch-not-created"
 	CodeCreatedNotSwitched Code = "created-not-switched"
+	// The refusals and the failure of tracking a remote branch (GG-30): a local branch of the same name (nothing is
+	// moved or replaced, and nothing is switched to implicitly), a remote branch the view cannot be sure of the remote
+	// of (a closed list of reasons), and a branch made whose upstream could not be set up.
+	CodeLocalBranchExists  Code = "local-branch-exists"
+	CodeRemoteNotTrackable Code = "remote-not-trackable"
+	CodeCreatedNotTracked  Code = "created-not-tracked"
 	// The refusals and the results of the deletion of a local branch (GG-29): the current branch, commits the branch
 	// holds that HEAD does not (never deleted: there is no forced delete), commits not pushed to its upstream, the
 	// two things a deletion that goes on says about a branch that was never pushed or whose upstream is gone, a name
@@ -371,6 +377,14 @@ var registry = []Entry{
 		Format: "Branch %s was not created — check logs", samples: []string{"feat"}},
 	{Code: CodeCreatedNotSwitched, Level: components.LevelWarning, Scope: ScopeRepository,
 		Format: "Created %s — not switched: %s", samples: []string{"feat", "Already on feat"}},
+	{Code: CodeLocalBranchExists, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "Local branch %s already exists", samples: []string{"feat"}},
+	{Code: CodeRemoteNotTrackable, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "%s cannot be tracked: %s", samples: []string{"origin/HEAD", WhyTrackSymbolic},
+		closed: func(s []string) bool { return slices.Contains(trackWhys, s[1]) },
+		parse:  parseNotTrackable},
+	{Code: CodeCreatedNotTracked, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "Created %s — its upstream is not %s — not switched: check logs", samples: []string{"feat", "origin/feat"}},
 	{Code: CodeBranchDeleteCurrent, Level: components.LevelWarning, Scope: ScopeRepository,
 		Format: "Cannot delete the current branch"},
 	{Code: CodeBranchNotMerged, Level: components.LevelWarning, Scope: ScopeRepository,

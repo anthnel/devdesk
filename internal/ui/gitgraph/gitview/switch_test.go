@@ -535,21 +535,23 @@ func TestABranchNameIsLiteral(t *testing.T) {
 	})
 }
 
-// T7: a remote branch is not switched to by enter (the story that tracks one is not delivered), and the view
-// never builds a switch that guesses.
-func TestEnterOnARemoteBranchIsGreyedAndCreatesNothing(t *testing.T) {
+// T7 (changed by GG-30): enter on a remote branch is no longer "not available yet", and it still never switches to the
+// remote branch itself (a detached HEAD) or guesses a branch from its name: it makes the local branch that tracks it, the
+// story of track_branch.go, and HEAD ends on that branch, attached.
+func TestEnterOnARemoteBranchTracksItInsteadOfDetachingOrGuessing(t *testing.T) {
 	r := gitrepo.WithRemotes(t)
 	r.Remotes["origin"].Git("branch", "newbranch", "main")
 	r.Git("fetch", "-q", "origin")
 	m := openedWritable(t, r.Root)
 	m = onBranches(t, m, "origin/newbranch")
-	if got := reasonOf(m, "enter"); got != reasonNotYet.Text {
+	if got := reasonOf(m, "enter"); got != "" {
 		t.Errorf("enter on a remote branch says %q", got)
 	}
-	s := pressEnterOn(t, m, "origin/newbranch")
-	s.refused(t, reasonNotYet.Text, components.LevelWarning)
-	if branchExists(r, "newbranch") {
-		t.Error("a local branch was created")
+	if outcome, footer := trackThroughTheView(t, r, "origin/newbranch"); outcome != OutcomeDone {
+		t.Fatalf("outcome %v, footer %q", outcome, footer)
+	}
+	if isDetached(r) || head(r) != "refs/heads/newbranch" || upstreamOf(r, "newbranch") != "refs/remotes/origin/newbranch" {
+		t.Errorf("HEAD %q (detached %v), upstream %q", head(r), isDetached(r), upstreamOf(r, "newbranch"))
 	}
 }
 

@@ -47,6 +47,8 @@ func FuzzInText(f *testing.F) {
 		"fatal: Unable to create '../x/.git/index.lock': File exists.",
 		"fatal: cannot lock ref 'refs/heads/a\nb': Unable to create '" + gd + "/x.lock': File exists.",
 		"\x00fatal: Unable to create '" + gd + "/\x00.lock': File exists.",
+		"error: could not lock config file .git/config: File exists",
+		"error: could not lock config file " + gd + "/../../etc/x: File exists",
 	} {
 		f.Add(s)
 	}

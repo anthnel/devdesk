@@ -114,6 +114,22 @@ func readEverything(t *testing.T, r *gitrepo.Repo) {
 			t.Fatalf("ReadPushTarget %s: %v", remote, err)
 		}
 	}
+	// GG-30: what tracking a remote branch asks right before it writes: the refspecs of every remote, the tip of a
+	// remote-tracking reference (one that is there and one that is gone: "not found" is an answer, not an error), and
+	// the local branch of the same name as the push reads it (one that is there and one that is not)
+	if _, err := ReadRemoteFetch(ctx, r.Root); err != nil {
+		t.Fatalf("ReadRemoteFetch: %v", err)
+	}
+	for _, full := range []string{"refs/remotes/origin/main", "refs/remotes/origin/gone"} {
+		if _, _, err := ReadRemoteTip(ctx, r.Root, full); err != nil {
+			t.Fatalf("ReadRemoteTip %s: %v", full, err)
+		}
+	}
+	for _, name := range []string{"main", "gone"} {
+		if _, _, err := ReadLocalBranch(ctx, r.Root, name); err != nil {
+			t.Fatalf("ReadLocalBranch %s: %v", name, err)
+		}
+	}
 	// the paths a switch would write: between two commits, and from nothing (an unborn branch)
 	last := page.Commits[len(page.Commits)-1].Hash
 	for _, pair := range [][2]string{{head.Commit, last}, {"", head.Commit}} {

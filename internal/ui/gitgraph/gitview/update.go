@@ -84,6 +84,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case switchReadMsg:
 		return m.handleSwitchRead(msg)
 
+	case trackReadMsg:
+		return m.handleTrackRead(msg)
+
 	case switchPickedMsg:
 		return m.handleSwitchPicked(msg)
 
@@ -152,6 +155,7 @@ func (m Model) handleEntered() (tea.Model, tea.Cmd) {
 	m.branchDraft = ""
 	m.dropLFSRead()
 	m.dropSwitchRead()
+	m.dropTrackRead()
 	if m.repo == "" {
 		return m, tea.Batch(m.footer.Info("No repository selected"), m.leaveCmd())
 	}
@@ -176,6 +180,7 @@ func (m *Model) startRead() tea.Cmd {
 	m.lfs = lfsKnowledge{}
 	m.dropLFSRead()
 	m.dropSwitchRead()
+	m.dropTrackRead()
 	m.dropDeleteRead()
 	m.dropPruneRead()
 	m.kept = ""
@@ -542,6 +547,10 @@ func (m Model) handleEsc() (tea.Model, tea.Cmd) {
 		m.dropSwitchRead()
 		return m, nil
 	}
+	if m.trackPre != nil {
+		m.dropTrackRead()
+		return m, nil
+	}
 	if m.deletePre != nil {
 		m.dropDeleteRead()
 		return m, nil
@@ -569,6 +578,8 @@ func (m Model) handleEnter(a shortcut.Availability) (tea.Model, tea.Cmd) {
 		return m.openDiff()
 	case m.opensSwitch():
 		return m.handleSwitch()
+	case m.opensTrack():
+		return m.handleTrack()
 	}
 	return m.refuse(a)
 }

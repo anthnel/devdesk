@@ -90,36 +90,61 @@ func checkRefusal(ctx context.Context, err error) error {
 	return &refusalError{refusal: gitgraph.ReasonCheckFailed, cause: err}
 }
 
+// createChecks is everything the creation checks before it makes the branch, in the order of the Run: the context,
+// the name by git, no branch with that name, and the commit still there. It starts nothing that writes. The error is a
+// refusalError (the sentence of a check that failed or of a state that changed), or a localStepError for a context that
+// ended. A branch that exists is `Local branch <name> already exists` when the creation is the tracking of a remote
+// branch (GG-30), else `Branch <name> already exists`.
+func createChecks(ctx context.Context, reads reader, repo string, t switchTarget) error {
+	name, start := t.branch, t.tip
+	if err := ctx.Err(); err != nil {
+		return &localStepError{err: err}
+	}
+	ok, err := reads.checkBranchName(ctx, repo, name)
+	switch {
+	case err != nil:
+		return checkRefusal(ctx, err)
+	case !ok:
+		return &refusalError{refusal: gitgraph.ReasonBranchNameRefused}
+	}
+	_, found, err := reads.branchTip(ctx, repo, name)
+	switch {
+	case err != nil:
+		return checkRefusal(ctx, err)
+	case found && t.tracking():
+		return &refusalError{refusal: gitgraph.LocalBranchExists(name), reread: RereadRefs}
+	case found:
+		return &refusalError{refusal: gitgraph.BranchExists(name), reread: RereadRefs}
+	}
+	exists, err := reads.checkCommit(ctx, repo, start)
+	switch {
+	case err != nil:
+		return checkRefusal(ctx, err)
+	case !exists:
+		return &refusalError{refusal: gitgraph.ReasonRepositoryChanged, reread: RereadEverything}
+	}
+	return nil
+}
+
+// makeBranch is the one command that makes the branch: `branch --no-track --end-of-options <name> <full hash>`. It
+// runs under a context nothing cancels, so the reference is made whatever the user does. What git answers is not
+// classified here (commandFailure does it).
+func makeBranch(ctx context.Context, repo, name, start string) (gitexec.Result, error) {
+	return gitexec.Run(context.WithoutCancel(ctx), gitexec.Spec{
+		Repo: repo, Profile: gitexec.WriteLocal, Sub: "branch", Opts: []string{"--no-track"}, Revs: []string{name, start},
+	})
+}
+
 // runCreate is the Run of the creation. switched is set once the switch is attempted, and notes receives what the
 // checks of the switch noticed.
 func runCreate(ctx context.Context, repo string, reads reader, t switchTarget, doSwitch bool, tool gitgraph.LFSTool,
 	switched *bool, notes *[]gitgraph.Refusal) (gitexec.Result, error) {
 	name, start := t.branch, t.tip
-	if err := ctx.Err(); err != nil {
-		return gitexec.Result{}, &localStepError{err: err}
-	}
-	ok, err := reads.checkBranchName(ctx, repo, name)
-	switch {
-	case err != nil:
-		return gitexec.Result{}, checkRefusal(ctx, err)
-	case !ok:
-		return gitexec.Result{}, &refusalError{refusal: gitgraph.ReasonBranchNameRefused}
-	}
-	_, found, err := reads.branchTip(ctx, repo, name)
-	switch {
-	case err != nil:
-		return gitexec.Result{}, checkRefusal(ctx, err)
-	case found:
-		return gitexec.Result{}, &refusalError{refusal: gitgraph.BranchExists(name), reread: RereadRefs}
-	}
-	exists, err := reads.checkCommit(ctx, repo, start)
-	switch {
-	case err != nil:
-		return gitexec.Result{}, checkRefusal(ctx, err)
-	case !exists:
-		return gitexec.Result{}, &refusalError{refusal: gitgraph.ReasonRepositoryChanged, reread: RereadEverything}
+	if err := createChecks(ctx, reads, repo, t); err != nil {
+		return gitexec.Result{}, err
 	}
 	var checks switchChecks
+	var err error
 	if doSwitch {
 		if checks, err = prepareSwitch(ctx, reads, repo, t, tool); err != nil {
 			return gitexec.Result{}, err
@@ -128,9 +153,7 @@ func runCreate(ctx context.Context, repo string, reads reader, t switchTarget, d
 	if err := ctx.Err(); err != nil {
 		return gitexec.Result{}, &localStepError{err: err}
 	}
-	res, err := gitexec.Run(context.WithoutCancel(ctx), gitexec.Spec{
-		Repo: repo, Profile: gitexec.WriteLocal, Sub: "branch", Opts: []string{"--no-track"}, Revs: []string{name, start},
-	})
+	res, err := makeBranch(ctx, repo, name, start)
 	if err != nil {
 		return res, commandFailure(ctx, repo, name, res, err)
 	}

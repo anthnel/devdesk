@@ -570,6 +570,7 @@ func (m *Model) startReread(reads Reads) tea.Cmd {
 	m.cancelReads()
 	m.dropLFSRead()
 	m.dropSwitchRead()
+	m.dropTrackRead()
 	m.dropDeleteRead()
 	m.dropPruneRead()
 	m.gen = nextGen()

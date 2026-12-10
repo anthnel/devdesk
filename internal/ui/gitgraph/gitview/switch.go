@@ -82,7 +82,14 @@ type switchTarget struct {
 	// create says the branch does not exist yet: the target is the commit it will be made at, and the switch is the
 	// second half of "Create and switch" (branch_create.go).
 	create bool
+	// track is set, with create, when the branch is made to track a remote branch (GG-30, track_branch.go): the
+	// confirmation and its pick are the switch's, with the title and the button of a tracking.
+	track gitgraph.Track
 }
+
+// tracking says the target is the tracking of a remote branch: the branch is made at the commit the line showed, its
+// upstream is set to the line, then it is switched to.
+func (t switchTarget) tracking() bool { return t.track.Local != "" }
 
 // sameAs says the target is the one the view displays now, apart from the number and the list of files: the
 // same branch at the same commit, with HEAD and the status as they were.
@@ -189,7 +196,7 @@ func (m Model) switchStateRefusal(name string) (gitgraph.Refusal, bool) {
 func (m Model) switchAvailability(s selection) shortcut.Availability {
 	switch {
 	case s.target == keymap.GitRemoteBranch:
-		return reasonNotYet.Availability()
+		return m.trackAvailability(s)
 	case m.bare():
 		return gitgraph.ReasonBareRepository.Availability()
 	}
@@ -396,10 +403,17 @@ const (
 // having the focus. The lines are in the order of what matters most; each is wrapped at the width of the modal.
 func newSwitchModal(t switchTarget) *components.ChoiceModal {
 	title, label := "Switch to "+cut(components.Printable(t.branch), switchBranchCells)+"?", switchLabel
-	if t.create {
+	if t.tracking() {
+		// the title holds the remote branch alone (64 cells at most), the local name is in the wrapped message
+		title = "Track " + cut(components.Printable(strings.TrimPrefix(t.track.Upstream, "refs/remotes/")), switchBranchCells) + " and switch to it?"
+		label = trackLabel
+	} else if t.create {
 		title, label = "Create "+cut(components.Printable(t.branch), switchBranchCells)+" and switch to it?", createSwitchLabel
 	}
 	var lines []string
+	if t.tracking() {
+		lines = append(lines, "It makes the local branch "+cut(components.Printable(t.branch), switchBranchCells)+" and sets its upstream to that remote branch.")
+	}
 	if t.total > 0 {
 		lines = append(lines,
 			"Your local changes go with you: "+gitgraph.FileList(t.carried, t.total),
@@ -456,8 +470,11 @@ func (m Model) handleSwitchPicked(msg switchPickedMsg) (tea.Model, tea.Cmd) {
 	}
 	t := m.switchConfirm.target
 	m.closeSwitch()
-	if msg.label != switchLabel && msg.label != createSwitchLabel {
+	if msg.label != switchLabel && msg.label != createSwitchLabel && msg.label != trackLabel {
 		return m, nil
+	}
+	if t.tracking() {
+		return m.handleTrackPicked(t)
 	}
 	if t.create {
 		return m.handleCreatePicked(t)

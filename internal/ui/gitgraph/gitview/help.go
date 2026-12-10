@@ -15,9 +15,9 @@ import (
 func (m Model) GetHelpContent() help.Content {
 	return help.Content{
 		Title: "Git",
-		Description: "The history, the changes, the branches and the stash of one repository, read-only apart from F, Z, the switch of a branch, N, which makes one, and D, which deletes a merged one: " +
+		Description: "The history, the changes, the branches and the stash of one repository, read-only apart from F, Z, the switch of a branch, the tracking of a remote branch, N, which makes a branch, and D and P, which delete merged ones: " +
 			"the view reads the repository when it is opened and when you ask, never on a timer, and starts no program the repository names. " +
-			"Enter on a commit lists the files it changed, and enter on a file or on a changed file shows its diff in the viewer; F fetches the remote of the upstream and fast-forwards the branch; Z pushes the branch to its upstream and nothing else; enter on a local branch of the Branches level switches to it; N makes a branch at a commit; D on a local branch deletes it when it is merged; the keys of the other actions are in the header, greyed, until the actions are delivered.",
+			"Enter on a commit lists the files it changed, and enter on a file or on a changed file shows its diff in the viewer; F fetches the remote of the upstream and fast-forwards the branch; Z pushes the branch to its upstream and nothing else; enter on a local branch of the Branches level switches to it and enter on a remote branch tracks it; N makes a branch at a commit; D on a local branch deletes it when it is merged; P on the Branches level deletes the merged local branches in one go; the keys of the other actions are in the header, greyed, until the actions are delivered.",
 		KeyBindings: gitgraph.HelpBindings(m.level),
 		Sections: []help.Section{
 			{
@@ -93,6 +93,15 @@ func (m Model) GetHelpContent() help.Content {
 					"It is also refused, with nothing sent, when the remote is a folder on this machine (the repository it names would run its own hooks here: push it in a terminal), a mirror, not configured or not an http, https, ssh or git address. " +
 					"A failure of the network, of the authentication or of the time limit is named, and says whether anything was sent; esc stops the push and says it may have reached the remote, which F checks. " +
 					"The remote branches the counts come from are as old as the last fetch: the server decides whether the push is a fast-forward.",
+			},
+			{
+				Title: "Tracking a remote branch",
+				Body: "Enter on a remote branch of the Branches level makes the local branch of the same name without the remote's prefix (origin/feat becomes feat), at the commit the row shows, sets its upstream to that remote branch, then switches to it under the rules of switching. " +
+					"The remote is never guessed: DevDesk reads the refspecs of every remote when you press enter and again right before it writes, and refuses unless exactly one remote can be meant (for example when two remotes fetch into the same references, none does, or the remote excludes the branch from its fetch). " +
+					"It is greyed on origin/HEAD, which only points at another remote branch, and when a local branch of that name already exists: the footer says 'Local branch <name> already exists', and nothing is switched to it for you. " +
+					"On a clean working tree on a branch it starts at once and the footer says 'Created <branch> tracking <remote>/<branch> and switched to it'; with changes in the working tree, or from a detached HEAD, the question of a switch is asked first, with the title 'Track <remote>/<branch> and switch to it?', which says the local branch it makes. " +
+					"Nothing is fetched first, so the row is as old as the last fetch. Each step that fails leaves a state the footer names: nothing made, or the branch made with an upstream that is not the row's, or with none, and not switched ('Created <branch> — its upstream is not <remote>/<branch> — not switched: check logs'), or the branch made with its upstream and not switched. " +
+					"Once git has started, the tracking cannot be stopped: esc says 'Switching can't be interrupted once started'. The user's branch.autoSetupRebase setting still applies to the new branch.",
 			},
 			{
 				Title: "Switching branches",
