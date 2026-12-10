@@ -381,9 +381,9 @@ func TestTheCreationListsTheReasonsOfTheSwitchAndItsOwn(t *testing.T) {
 		others, _ := ActionRefusals(a)
 		for _, code := range []Code{CodeBranchExists, CodeBranchNameConflict, CodeBranchNameRefused, CodeBranchNotCreated, CodeCreatedNotSwitched} {
 			// GG-30: tracking a remote branch makes the branch with the same command and ends with the same switch, so it
-			// meets the same conflicts and failures; only "a branch of that name exists" is worded its own way there
-			// (local-branch-exists, Q2) and stays the creation's alone
-			if a == keymap.ActTrackBranch && code != CodeBranchExists {
+			// meets the same conflicts and failures; what it lists is held to an exact set by its own test
+			// (TestTheTrackingListsTheReasonsOfTheSwitchAndExactlyTheseOfItsOwn), not by a skip here
+			if a == keymap.ActTrackBranch {
 				continue
 			}
 			if slices.Contains(others, code) {
@@ -586,5 +586,43 @@ func TestTheSentencesOfACreationKeepTheirEndWithALongName(t *testing.T) {
 	// the two names of a conflict share what is left: a short one is kept whole
 	if got := BranchNameConflict(strings.Repeat("n", 100), "a").Text; !strings.HasSuffix(got, "branch a is in the way") || ansi.StringWidth(got) > 80 {
 		t.Errorf("%q", got)
+	}
+}
+
+// GG-30: what tracking a remote branch lists is the reasons of a switch, which it ends with, plus an EXACT set of its own:
+// the three words of the tracking, and the four the creation's command and the switch that follows it can meet. The
+// creation's "a branch of that name exists" is not among them (the tracking words it as local-branch-exists). The set is
+// compared, so a code added to either side fails here and has to be argued.
+func TestTheTrackingListsTheReasonsOfTheSwitchAndExactlyTheseOfItsOwn(t *testing.T) {
+	track, ok := ActionRefusals(keymap.ActTrackBranch)
+	if !ok {
+		t.Fatal("no declaration")
+	}
+	sw, _ := ActionRefusals(keymap.ActSwitchBranch)
+	for _, code := range sw {
+		if !slices.Contains(track, code) {
+			t.Errorf("the switch can meet %s and the tracking, which ends with one, does not list it", code)
+		}
+	}
+	for _, code := range writeRefusals {
+		if !slices.Contains(track, code) {
+			t.Errorf("a write meets %s and the tracking does not list it", code)
+		}
+	}
+	var own []Code
+	for _, code := range track {
+		if !slices.Contains(sw, code) && !slices.Contains(writeRefusals, code) {
+			own = append(own, code)
+		}
+	}
+	want := []Code{CodeLocalBranchExists, CodeRemoteNotTrackable, CodeCreatedNotTracked,
+		CodeBranchNameConflict, CodeBranchNameRefused, CodeBranchNotCreated, CodeCreatedNotSwitched}
+	slices.Sort(own)
+	slices.Sort(want)
+	if !slices.Equal(own, want) {
+		t.Errorf("the tracking lists %v beyond the switch and the writes, want exactly %v", own, want)
+	}
+	if slices.Contains(track, CodeBranchExists) {
+		t.Errorf("the tracking lists %s, which is the creation's alone", CodeBranchExists)
 	}
 }
