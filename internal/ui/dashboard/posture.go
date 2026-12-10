@@ -87,7 +87,7 @@ func readPosture(context string, images docker.ImageIndex, imagesKnown bool) pos
 
 	p := posture{Read: true}
 	for name, entry := range imageCache.GetAll() {
-		if cache.ImageGone(name, images, imagesKnown) {
+		if cache.ImageStale(name, entry, images, imagesKnown) {
 			continue
 		}
 		p.Images.add(entry.Critical, entry.Sensitive, entry.ScannedAt)
