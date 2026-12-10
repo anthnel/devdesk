@@ -129,7 +129,7 @@ func TestTheGitViewPageQuotesTheSentencesOfATrack(t *testing.T) {
 		gitgraph.RemoteNotTrackable("origin/feat", gitgraph.WhyTrackExcludes).Text,
 		gitgraph.CreatedNotTracked("feat", "origin/feat").Text,
 		gitgraph.BranchTrackedAndSwitched("feat", "origin/feat"),
-		"Track origin/feat as feat and switch to it?",
+		"Track origin/feat and switch to it?",
 		noteUninterruptible,
 	} {
 		if !strings.Contains(page, sentence) {

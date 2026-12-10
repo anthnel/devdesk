@@ -431,7 +431,7 @@ func TestATrackCarriesLocalChangesUnderTheRulesOfSwitching(t *testing.T) {
 		t.Error("a write started before the user answered")
 	}
 	text := modalText(s.modal)
-	for _, want := range []string{"Track origin/feature-x as feature-x and switch to it?", "Your local changes go with you: scratch.txt",
+	for _, want := range []string{"Track origin/feature-x and switch to it?", "It makes the local branch feature-x", "Your local changes go with you: scratch.txt",
 		"None of them differs between the two branches.", "Track and switch", "Cancel"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the confirmation does not say %q:\n%s", want, text)
@@ -498,7 +498,7 @@ func TestATrackFromADetachedHeadAsksAboutTheCommitsLeftBehind(t *testing.T) {
 		t.Fatalf("no question (footer %q)", s.after)
 	}
 	text := modalText(s.modal)
-	for _, want := range []string{"Track origin/feat as feat and switch to it?", "2 commits are on no branch and will be left behind: " + shortOf(r) + " orphan 2"} {
+	for _, want := range []string{"Track origin/feat and switch to it?", "It makes the local branch feat", "2 commits are on no branch and will be left behind: " + shortOf(r) + " orphan 2"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the question lacks %q:\n%s", want, text)
 		}

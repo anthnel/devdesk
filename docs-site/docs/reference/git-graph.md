@@ -516,7 +516,7 @@ DevDesk runs three commands, each read again right before it runs: it makes the 
   `origin/feat cannot be tracked: several remotes fetch into it`, `origin/feat cannot be tracked: no remote fetches into it` or
   `origin/feat cannot be tracked: its remote excludes some branches from its fetch`. The same words say when the remotes could not be read in full, or when the remote fetches the branch under another name.
 - **A clean working tree on a branch** starts at once: `Tracking origin/feat...`, then `Created feat tracking origin/feat and switched to it`.
-- **With changes in the working tree, or from a detached HEAD**, the question of a switch is asked first, with the title `Track origin/feat as feat and switch to it?` and the button `Track and switch`:
+- **With changes in the working tree, or from a detached HEAD**, the question of a switch is asked first, with the title `Track origin/feat and switch to it?` (the message names the local branch it makes) and the button `Track and switch`:
   your changes that go along are named, and the commits a detached HEAD would leave on no branch are said. `Cancel` has the focus, `←` `→` choose and `enter` answers.
   A changed file that the two branches differ on refuses it, with nothing made, as for a switch.
 - **A local branch of that name that already exists is refused**: `Local branch feat already exists`. DevDesk does not switch to it for you, and does not reset it:

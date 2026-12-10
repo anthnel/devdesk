@@ -404,13 +404,16 @@ const (
 func newSwitchModal(t switchTarget) *components.ChoiceModal {
 	title, label := "Switch to "+cut(components.Printable(t.branch), switchBranchCells)+"?", switchLabel
 	if t.tracking() {
-		title = "Track " + cut(components.Printable(strings.TrimPrefix(t.track.Upstream, "refs/remotes/")), switchBranchCells) +
-			" as " + cut(components.Printable(t.branch), switchBranchCells) + " and switch to it?"
+		// the title holds the remote branch alone (64 cells at most), the local name is in the wrapped message
+		title = "Track " + cut(components.Printable(strings.TrimPrefix(t.track.Upstream, "refs/remotes/")), switchBranchCells) + " and switch to it?"
 		label = trackLabel
 	} else if t.create {
 		title, label = "Create "+cut(components.Printable(t.branch), switchBranchCells)+" and switch to it?", createSwitchLabel
 	}
 	var lines []string
+	if t.tracking() {
+		lines = append(lines, "It makes the local branch "+cut(components.Printable(t.branch), switchBranchCells)+" and sets its upstream to that remote branch.")
+	}
 	if t.total > 0 {
 		lines = append(lines,
 			"Your local changes go with you: "+gitgraph.FileList(t.carried, t.total),
