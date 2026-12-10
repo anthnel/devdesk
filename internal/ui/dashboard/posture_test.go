@@ -12,6 +12,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/anthnel/devdesk/internal/cache"
+	"github.com/anthnel/devdesk/internal/docker"
 	"github.com/anthnel/devdesk/internal/shared"
 	"github.com/anthnel/devdesk/internal/status"
 	"github.com/anthnel/devdesk/internal/ui/theme"
@@ -737,7 +738,7 @@ func TestThePostureDropsAnImageThatIsGone(t *testing.T) {
 		}
 	}
 
-	p := readPosture("default", map[string]struct{}{"nginx:1.27": {}}, true)
+	p := readPosture("default", docker.ImageIndex{"nginx:1.27": {"sha256:" + strings.Repeat("a", 64)}}, true)
 
 	if p.Images.Targets != 1 || p.Images.Critical != 1 {
 		t.Errorf("Images = %d targets / %d critical, want 1 / 1 — an image the daemon no longer lists is still counted",

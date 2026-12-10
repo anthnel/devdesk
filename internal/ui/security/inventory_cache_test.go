@@ -3,6 +3,7 @@ package security
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -36,11 +37,11 @@ func findTarget(t *testing.T, targets []scanTarget, name string) scanTarget {
 func pulled(t *testing.T, names ...string) {
 	t.Helper()
 	previous := docker.ImageNames
-	present := make(map[string]struct{}, len(names))
+	present := make(docker.ImageIndex, len(names))
 	for _, name := range names {
-		present[name] = struct{}{}
+		present[name] = []string{"sha256:" + strings.Repeat("a", 64)}
 	}
-	docker.ImageNames = func() (map[string]struct{}, bool) { return present, true }
+	docker.ImageNames = func() (docker.ImageIndex, bool) { return present, true }
 	t.Cleanup(func() { docker.ImageNames = previous })
 }
 

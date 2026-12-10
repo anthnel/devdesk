@@ -41,10 +41,10 @@ const (
 func stubImageNames(t *testing.T, refs ...string) {
 	t.Helper()
 	old := docker.ImageNames
-	docker.ImageNames = func() (map[string]struct{}, bool) {
-		out := map[string]struct{}{}
+	docker.ImageNames = func() (docker.ImageIndex, bool) {
+		out := docker.ImageIndex{}
 		for _, r := range refs {
-			out[r] = struct{}{}
+			out[r] = []string{"sha256:" + strings.Repeat("a", 64)}
 		}
 		return out, true
 	}

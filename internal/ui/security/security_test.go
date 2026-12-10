@@ -41,7 +41,7 @@ func TestMain(m *testing.M) {
 	// Nor the daemon, through the inventory load (DEVDESK-799): "cannot tell" keeps
 	// every cached image, as a machine without an engine does. pulled(t, ...)
 	// answers a name list for the length of one test and restores this stub.
-	docker.ImageNames = func() (map[string]struct{}, bool) { return nil, false }
+	docker.ImageNames = func() (docker.ImageIndex, bool) { return nil, false }
 	// Nor cosign, through the Remediation tab's signature checks (§3.82).
 	newPullDeps = func(*config.Config, *scan.Report) imagepull.Deps { return imagepull.Deps{} }
 	// Nor the developer's own HTTPS_PROXY, which would add a footer warning to

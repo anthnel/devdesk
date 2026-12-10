@@ -3,6 +3,7 @@ package security
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/anthnel/devdesk/internal/cache"
@@ -17,7 +18,7 @@ import (
 // callers, one of which (the outside world) cannot call anything.
 
 func TestAnImageStillPulledIsKept(t *testing.T) {
-	images := map[string]struct{}{"nginx:1.27": {}}
+	images := docker.ImageIndex{"nginx:1.27": {"sha256:" + strings.Repeat("a", 64)}}
 
 	if cache.ImageGone("nginx:1.27", images, true) {
 		t.Error("an image the daemon lists was dropped")
@@ -44,7 +45,7 @@ func TestNothingIsDroppedWhenTheImagesCannotBeListed(t *testing.T) {
 // An empty listing is an answer, not a failure: a machine with no images has no
 // image targets.
 func TestAnEmptyListingDropsEveryImage(t *testing.T) {
-	if !cache.ImageGone("nginx:1.27", map[string]struct{}{}, true) {
+	if !cache.ImageGone("nginx:1.27", docker.ImageIndex{}, true) {
 		t.Error("an image survived a listing that succeeded and named nothing")
 	}
 }
@@ -132,7 +133,7 @@ func TestAStoppedDaemonHidesNothing(t *testing.T) {
 	t.Cleanup(func() { _ = images.Delete(scanned) })
 
 	previous := docker.ImageNames
-	docker.ImageNames = func() (map[string]struct{}, bool) { return nil, false }
+	docker.ImageNames = func() (docker.ImageIndex, bool) { return nil, false }
 	t.Cleanup(func() { docker.ImageNames = previous })
 
 	found := false
