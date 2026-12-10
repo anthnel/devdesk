@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01EQnq7u7REeqzjYBTVW5vFS",
+  "agent_id": "a5e1ce2654593eb10",
+  "subagent_type": "product-team:pm",
+  "task_description": "Scan Plane for open work items",
+  "token_usage": {
+    "input_tokens": 13,
+    "cache_creation_tokens": 267249,
+    "cache_read_tokens": 991536,
+    "output_tokens": 14304,
+    "api_call_count": 6
+  },
+  "started_at": "2026-12-10T12:07:02.217235009+01:00",
+  "completed_at": "2026-12-10T12:08:19.059595675+01:00"
+}

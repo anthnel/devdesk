@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01E2bFBrh27MtuYnJAcJbGh1",
+  "agent_id": "a207c6b97ad20769b",
+  "subagent_type": "dev-team:devops",
+  "task_description": "Create worktree for DEVDESK-975",
+  "token_usage": {
+    "input_tokens": 5,
+    "cache_creation_tokens": 164532,
+    "cache_read_tokens": 321049,
+    "output_tokens": 673,
+    "api_call_count": 3
+  },
+  "started_at": "2026-12-10T13:48:18.556545456+01:00",
+  "completed_at": "2026-12-10T13:48:25.886860088+01:00"
+}

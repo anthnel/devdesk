@@ -1,0 +1,46 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "48e859263de6",
+  "strategy": "manual-commit",
+  "branch": "fix/975-stale-image-scan",
+  "checkpoints_count": 7,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/48/e859263de6/0/metadata.json",
+      "transcript": "/48/e859263de6/0/full.jsonl",
+      "compact_transcript": "/48/e859263de6/0/transcript.jsonl",
+      "content_hash": "/48/e859263de6/0/content_hash.txt",
+      "prompt": "/48/e859263de6/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 60,
+    "cache_creation_tokens": 534564,
+    "cache_read_tokens": 8689129,
+    "output_tokens": 19423,
+    "api_call_count": 22,
+    "subagent_tokens": {
+      "input_tokens": 325,
+      "cache_creation_tokens": 1532996,
+      "cache_read_tokens": 36955667,
+      "output_tokens": 127063,
+      "api_call_count": 162
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 107,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 21,
+      "entropy": 70,
+      "key_context": 16,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
