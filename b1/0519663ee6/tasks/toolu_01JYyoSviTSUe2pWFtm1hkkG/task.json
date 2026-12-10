@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01JYyoSviTSUe2pWFtm1hkkG",
+  "agent_id": "a610776bb1f9a4a06",
+  "subagent_type": "product-team:pm",
+  "task_description": "Draft release proposal",
+  "token_usage": {
+    "input_tokens": 9,
+    "cache_creation_tokens": 179394,
+    "cache_read_tokens": 681330,
+    "output_tokens": 3781,
+    "api_call_count": 5
+  },
+  "started_at": "2026-12-10T10:35:20.677010085+01:00",
+  "completed_at": "2026-12-10T10:35:53.365341879+01:00"
+}

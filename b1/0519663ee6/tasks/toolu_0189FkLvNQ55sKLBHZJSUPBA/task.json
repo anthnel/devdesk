@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_0189FkLvNQ55sKLBHZJSUPBA",
+  "agent_id": "ae5bdd847fac6ecc5",
+  "subagent_type": "team-core:tech-writer",
+  "task_description": "Docs GG-30 (D239, architecture, CLAUDE.md)",
+  "token_usage": {
+    "input_tokens": 43,
+    "cache_creation_tokens": 314199,
+    "cache_read_tokens": 5591235,
+    "output_tokens": 20171,
+    "api_call_count": 21
+  },
+  "started_at": "2026-12-10T10:05:01.521764072+01:00",
+  "completed_at": "2026-12-10T10:08:22.309382792+01:00"
+}
