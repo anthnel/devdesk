@@ -43,3 +43,22 @@ func TestTheHeaderAndTheHelpOfATrack(t *testing.T) {
 	}
 	gitgraphtest.AssertHelp(t, keymap.GitBranches, c, helpCheck(m))
 }
+
+// Rule 114: the description at the top of the help is the one place that says what the view changes, so it names every
+// action the view acts on: the tracking of a remote branch (GG-30) and the prune of the merged branches (P) are in the
+// opening sentence that lists them, not only in a section below it.
+func TestTheDescriptionOfTheHelpNamesTheTrackingAndThePrune(t *testing.T) {
+	r, _ := trackWorld(t)
+	m := onBranches(t, openedWritable(t, r.Root), "origin/feature-x")
+	c := m.GetHelpContent()
+	opening, _, _ := strings.Cut(c.Description, ": ")
+	for _, want := range []string{"tracking of a remote branch", "D", "P"} {
+		if !strings.Contains(opening, want) {
+			t.Errorf("the sentence that lists what the view changes lacks %q: %q", want, opening)
+		}
+	}
+	if !strings.Contains(c.Description, "P on the Branches level") {
+		t.Errorf("the description does not say what P does: %q", c.Description)
+	}
+	gitgraphtest.AssertHelp(t, keymap.GitBranches, c, helpCheck(m))
+}

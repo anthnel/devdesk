@@ -15,9 +15,9 @@ import (
 func (m Model) GetHelpContent() help.Content {
 	return help.Content{
 		Title: "Git",
-		Description: "The history, the changes, the branches and the stash of one repository, read-only apart from F, Z, the switch of a branch, N, which makes one, and D, which deletes a merged one: " +
+		Description: "The history, the changes, the branches and the stash of one repository, read-only apart from F, Z, the switch of a branch, the tracking of a remote branch, N, which makes a branch, and D and P, which delete merged ones: " +
 			"the view reads the repository when it is opened and when you ask, never on a timer, and starts no program the repository names. " +
-			"Enter on a commit lists the files it changed, and enter on a file or on a changed file shows its diff in the viewer; F fetches the remote of the upstream and fast-forwards the branch; Z pushes the branch to its upstream and nothing else; enter on a local branch of the Branches level switches to it and enter on a remote branch tracks it; N makes a branch at a commit; D on a local branch deletes it when it is merged; the keys of the other actions are in the header, greyed, until the actions are delivered.",
+			"Enter on a commit lists the files it changed, and enter on a file or on a changed file shows its diff in the viewer; F fetches the remote of the upstream and fast-forwards the branch; Z pushes the branch to its upstream and nothing else; enter on a local branch of the Branches level switches to it and enter on a remote branch tracks it; N makes a branch at a commit; D on a local branch deletes it when it is merged; P on the Branches level deletes the merged local branches in one go; the keys of the other actions are in the header, greyed, until the actions are delivered.",
 		KeyBindings: gitgraph.HelpBindings(m.level),
 		Sections: []help.Section{
 			{
