@@ -207,7 +207,7 @@ func TestAStoredRescanIsReadableByBothTheRowAndEnter(t *testing.T) {
 			job := inventoryScanJob{Kind: tc.kind, Name: tc.exists(t, tc.name)}
 
 			contextName := config.CurrentContextName()
-			storeRescan(job, result, contextName)
+			storeRescan(job, result, contextName, "")
 			t.Cleanup(func() {
 				testutil.Msgs(purgeInventoryCmd([]inventoryScanJob{job}, contextName))
 			})
@@ -248,7 +248,7 @@ func TestARescanLandsInTheContextItWasLaunchedIn(t *testing.T) {
 		t.Fatalf("switch the context mid-rescan: %v", err)
 	}
 	t.Cleanup(func() { _ = config.SetCurrentContext(before) })
-	storeRescan(job, result, "launched-in")
+	storeRescan(job, result, "launched-in", "")
 	t.Cleanup(func() {
 		testutil.Msgs(purgeInventoryCmd([]inventoryScanJob{job}, "launched-in"))
 	})
