@@ -7,6 +7,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/anthnel/devdesk/internal/ui/gitgraph"
+	"github.com/anthnel/devdesk/internal/wslenv"
 )
 
 // The confirmation of a tracking fits 80 columns whatever the names are: the title holds the remote branch alone (at most
@@ -43,5 +44,27 @@ func TestTheConfirmationOfATrackFitsEightyColumnsWithTwoNamesOfSixtyCells(t *tes
 	}
 	if !strings.Contains(text, "local branch "+strings.Repeat("a", 20)) {
 		t.Errorf("the message does not name the local branch:\n%s", text)
+	}
+}
+
+// The refusal of a platform that has no writes is the registry's own value, code and level included, not a text rebuilt
+// from the greyed reason of the header; and a short name with several readings, all of them taken, names the same reading
+// every time: the shortest remote, which is the longest local name (`origin/a/b` is `a/b` of `origin`).
+func TestTheRefusalsOfTheKeyAreTheRegistrysOwnAndNameOneReadingDeterministically(t *testing.T) {
+	r, _ := trackWorld(t)
+	tip := publishBranch(t, r, "origin", "a/b", "ab.txt")
+	rawGit(t, r, "branch", "a/b", tip)
+	rawGit(t, r, "branch", "b", tip)
+	m := openedWritable(t, r.Root)
+	m = onBranches(t, m, "origin/a/b")
+	row, _ := m.branches.Selected()
+	for i := 0; i < 3; i++ {
+		if got, refused := m.trackRefusal(row.Ref); !refused || got != gitgraph.LocalBranchExists("a/b") {
+			t.Fatalf("trackRefusal = %+v, %v, want the registry's %+v", got, refused, gitgraph.LocalBranchExists("a/b"))
+		}
+	}
+	m.facts.GOOS, m.facts.WSL = "windows", wslenv.KindNone
+	if got, refused := m.trackRefusal(row.Ref); !refused || got != gitgraph.ReasonWritesNeedLinux {
+		t.Errorf("trackRefusal = %+v, %v, want the registry's %+v", got, refused, gitgraph.ReasonWritesNeedLinux)
 	}
 }

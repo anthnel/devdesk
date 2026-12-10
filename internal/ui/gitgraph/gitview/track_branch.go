@@ -100,13 +100,16 @@ func (m Model) remoteRef(full string) (gitread.Ref, bool) {
 // a slash, so a name has several readings; the refspecs, read when the key is pressed, say which is the remote, and this
 // refuses only when it is certain.
 func (m Model) trackRefusal(ref gitread.Ref) (gitgraph.Refusal, bool) {
+	// the candidates come shortest remote first, so the first is the longest local name, the most probable reading
+	// (`origin/a/b` is `a/b` of `origin`): the sentences that name a branch before the refspecs are read name that one,
+	// the same one every time
 	candidates := gitgraph.TrackCandidates(ref.Name)
 	name := ref.Name
 	if len(candidates) > 0 {
 		name = candidates[0].Local
 	}
-	if a, ok := m.writesRefusal(); ok {
-		return gitgraph.Refusal{Level: gitgraph.ReasonBareRepository.Level, Text: a.Reason}, true
+	if _, ok := m.writesRefusal(); ok {
+		return gitgraph.ReasonWritesNeedLinux, true
 	}
 	if m.bare() {
 		return gitgraph.ReasonBareRepository, true
