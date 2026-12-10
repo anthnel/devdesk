@@ -19,31 +19,62 @@ import (
 	"github.com/anthnel/devdesk/internal/ui/testutil"
 )
 
-// engineStub replaces the four engine calls an update makes, and records them.
+// engineStub replaces the four engine calls an update makes, and the one write it makes to the
+// scan index (claimScanImageID, DEVDESK-975), and records them. calls holds the engine calls alone,
+// as it always did: the mark is not an engine call. timeline holds both, in order.
 type engineStub struct {
 	users     []string
 	pullErr   error
 	newID     string
 	removeErr error
 	calls     []string
+
+	// claims is every "<key> <id>" the update asked to stamp; claimErr makes the stamp fail.
+	// realClaim lets it reach the cache on disk (HOME is the test's own, see isolateScanHome).
+	claims    []string
+	claimErr  error
+	realClaim bool
+	timeline  []string
 }
 
 func stubEngine(t *testing.T, e *engineStub) {
 	t.Helper()
 	prev := [4]any{containersUsingImage, pullImageContext, imageIDOf, removeImage}
-	containersUsingImage = func(id string) ([]string, error) { e.calls = append(e.calls, "ps "+id); return e.users, nil }
-	pullImageContext = func(_ context.Context, ref string) error { e.calls = append(e.calls, "pull "+ref); return e.pullErr }
+	prevClaim := claimScanImageID
+	containersUsingImage = func(id string) ([]string, error) {
+		e.calls = append(e.calls, "ps "+id)
+		e.timeline = append(e.timeline, "ps "+id)
+		return e.users, nil
+	}
+	pullImageContext = func(_ context.Context, ref string) error {
+		e.calls = append(e.calls, "pull "+ref)
+		e.timeline = append(e.timeline, "pull "+ref)
+		return e.pullErr
+	}
 	imageIDOf = func(ref string) (string, error) { return e.newID, nil }
 	// The seam has no force parameter since OC-22: an update cannot force a removal.
 	removeImage = func(id string) error {
 		e.calls = append(e.calls, "rmi "+id)
+		e.timeline = append(e.timeline, "rmi "+id)
 		return e.removeErr
+	}
+	claimScanImageID = func(key, id string) (bool, error) {
+		e.claims = append(e.claims, key+" "+id)
+		e.timeline = append(e.timeline, "claim "+key+" "+id)
+		if e.claimErr != nil {
+			return false, e.claimErr
+		}
+		if e.realClaim {
+			return prevClaim(key, id)
+		}
+		return true, nil
 	}
 	t.Cleanup(func() {
 		containersUsingImage = prev[0].(func(string) ([]string, error))
 		pullImageContext = prev[1].(func(context.Context, string) error)
 		imageIDOf = prev[2].(func(string) (string, error))
 		removeImage = prev[3].(func(string) error)
+		claimScanImageID = prevClaim
 	})
 }
 
