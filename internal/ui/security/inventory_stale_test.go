@@ -30,7 +30,7 @@ func TestAnImageStillPulledIsKept(t *testing.T) {
 }
 
 func TestAnImageThatIsGoneIsDropped(t *testing.T) {
-	images := map[string]struct{}{"nginx:1.27": {}}
+	images := docker.ImageIndex{"nginx:1.27": {"sha256:" + strings.Repeat("a", 64)}}
 
 	if !cache.ImageGone("vsc-discours-f6f52be:latest", images, true) {
 		t.Error("an image the daemon does not list survived the reconciliation")

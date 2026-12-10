@@ -99,7 +99,7 @@ func loadInventoryCmd(forgeURL string) tea.Cmd {
 			log.Printf("ERROR [security/inventory] open image scan cache: %v", err)
 		} else {
 			for name, entry := range c.GetAll() {
-				if cache.ImageGone(name, images, imagesKnown) {
+				if cache.ImageStale(name, entry, images, imagesKnown) {
 					continue
 				}
 				targets = append(targets, scanTarget{
