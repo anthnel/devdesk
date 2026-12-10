@@ -384,7 +384,7 @@ var registry = []Entry{
 		closed: func(s []string) bool { return slices.Contains(trackWhys, s[1]) },
 		parse:  parseNotTrackable},
 	{Code: CodeCreatedNotTracked, Level: components.LevelError, Scope: ScopeRepository,
-		Format: "Created %s without its upstream %s — not switched: check logs", samples: []string{"feat", "origin/feat"}},
+		Format: "Created %s — its upstream is not %s — not switched: check logs", samples: []string{"feat", "origin/feat"}},
 	{Code: CodeBranchDeleteCurrent, Level: components.LevelWarning, Scope: ScopeRepository,
 		Format: "Cannot delete the current branch"},
 	{Code: CodeBranchNotMerged, Level: components.LevelWarning, Scope: ScopeRepository,

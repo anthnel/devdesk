@@ -25,7 +25,7 @@ import (
 //
 //	CodeLocalBranchExists  = "local-branch-exists"  Warn   "Local branch %s already exists"                          LocalBranchExists(name)
 //	CodeRemoteNotTrackable = "remote-not-trackable" Warn   "%s cannot be tracked: %s" (closed reasons)              RemoteNotTrackable(line, why)
-//	CodeCreatedNotTracked  = "created-not-tracked"  Error  "Created %s without its upstream %s - not switched: check logs"   CreatedNotTracked(name, upstream)
+//	CodeCreatedNotTracked  = "created-not-tracked"  Error  "Created %s - its upstream is not %s - not switched: check logs"   CreatedNotTracked(name, upstream)
 //	func BranchTrackedAndSwitched(name, upstream string) string  // "Created feature-x tracking origin/feature-x and switched to it"
 //
 // ResolveTrack redoes, from the refspecs of EVERY remote, the derivation git makes of the remote of a reference
@@ -515,7 +515,7 @@ func TestTheTrackSentencesTheStoryFixes(t *testing.T) {
 		{LocalBranchExists("feature-x").Text, "Local branch feature-x already exists"},
 		{RemoteNotTrackable("origin/HEAD", planWhySymbolic).Text, "origin/HEAD cannot be tracked: it only points at another remote branch"},
 		{RemoteNotTrackable("a/b/x", planWhySeveral).Text, "a/b/x cannot be tracked: several remotes fetch into it"},
-		{CreatedNotTracked("feat", "origin/feat").Text, "Created feat without its upstream origin/feat \u2014 not switched: check logs"},
+		{CreatedNotTracked("feat", "origin/feat").Text, "Created feat \u2014 its upstream is not origin/feat \u2014 not switched: check logs"},
 		{BranchTrackedAndSwitched("feature-x", "origin/feature-x"), "Created feature-x tracking origin/feature-x and switched to it"},
 		{BranchTrackedAndSwitched("feat/x", "a/b/feat/x"), "Created feat/x tracking a/b/feat/x and switched to it"},
 	} {
@@ -633,17 +633,17 @@ func TestTheSentencesOfATrackFitEightyColumns(t *testing.T) {
 			}
 		}
 	}
-	// The plan words this sentence "Created %s without its upstream %s - not switched: check logs" with a name of at most 30
+	// The plan words this sentence "Created %s - its upstream is not %s - not switched: check logs" with a name of at most 30
 	// cells and the upstream giving way, but the words around the two names are 57 cells, so a name of 30 cells and an
 	// upstream of one is already 88: the footer holds 80 and is cut from its end, which would lose "check logs". The
 	// two names share the 23 cells that are left (a short name is kept whole, the upstream gives way first).
 	// the name of the new branch comes first and is whole when it is short, the upstream is what gives way
 	r := CreatedNotTracked("feature/x", "origin/"+strings.Repeat("u", 300))
-	if !strings.HasPrefix(r.Text, "Created feature/x without its upstream origin/") || !strings.HasSuffix(r.Text, "\u2026 \u2014 not switched: check logs") {
+	if !strings.HasPrefix(r.Text, "Created feature/x \u2014 its upstream is not origin/") || !strings.HasSuffix(r.Text, "\u2026 \u2014 not switched: check logs") {
 		t.Errorf("the upstream was not the one to give way: %q", r.Text)
 	}
 	long := CreatedNotTracked(strings.Repeat("n", 300), "origin/x").Text
-	if !strings.HasPrefix(long, "Created nnnn") || strings.Count(long, "n") > 60 || !strings.Contains(long, "without its upstream origin/x") {
+	if !strings.HasPrefix(long, "Created nnnn") || strings.Count(long, "n") > 60 || !strings.Contains(long, "its upstream is not origin/x") {
 		t.Errorf("a long name of the new branch: %q", long)
 	}
 	// short names are untouched

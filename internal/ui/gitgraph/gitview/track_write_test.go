@@ -518,3 +518,28 @@ func TestWhatATrackCostsInProcesses(t *testing.T) {
 			tc, tp, sc, sp, tsubs, subs)
 	}
 }
+
+// The upstream was SET by git (the command succeeded) and reads back as another reference: the sentence must not say the
+// branch has no upstream, since its configuration holds one. The words say what is true in both cases, that it is not the
+// line's.
+func TestTheSentenceOfAnUpstreamThatReadsBackDifferentlyDoesNotSayItIsMissing(t *testing.T) {
+	r, _ := trackWorld(t)
+	m := openedTweaked(t, r.Root, func(rd *reader) {
+		rd.localBranch = func(ctx context.Context, repo, name string) (gitread.Ref, bool, error) {
+			ref, ok, err := gitread.ReadLocalBranch(ctx, repo, name)
+			ref.UpstreamFull, ref.UpstreamRemote = "refs/heads/victim", "."
+			return ref, ok, err
+		}
+	})
+	s := pressTrackOn(t, m, "origin/feature-x")
+	_, res := s.finish(t)
+	if res.Outcome != OutcomeFailed || res.Refusal.Code != gitgraph.CodeCreatedNotTracked {
+		t.Fatalf("outcome %v, refusal %+v", res.Outcome, res.Refusal)
+	}
+	if strings.Contains(s.g.footer, "without") || !strings.Contains(s.g.footer, "its upstream is not origin/") || !strings.HasSuffix(s.g.footer, "check logs") {
+		t.Errorf("footer %q", s.g.footer)
+	}
+	if upstreamOf(r, "feature-x") == "" || head(r) != "refs/heads/main" {
+		t.Errorf("the configuration holds an upstream (%q) and HEAD stays on main (%q)", upstreamOf(r, "feature-x"), head(r))
+	}
+}

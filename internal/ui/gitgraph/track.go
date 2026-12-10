@@ -98,6 +98,7 @@ func ResolveTrack(line gitread.Ref, fetch gitread.RemoteFetch) (Track, Refusal, 
 	remote := remotes[0]
 	standard := "refs/heads/*:refs/remotes/" + remote + "/*"
 	negative := false
+	merge := "refs/heads/" + strings.TrimPrefix(line.Full, "refs/remotes/"+remote+"/")
 	for _, e := range fetch.Entries {
 		if e.Remote != remote {
 			continue
@@ -106,6 +107,10 @@ func ResolveTrack(line gitread.Ref, fetch gitread.RemoteFetch) (Track, Refusal, 
 		if strings.HasPrefix(spec, "^") {
 			negative = true
 		} else if refspecMatches(e.Value, line.Full) && spec != standard {
+			return no(WhyTrackOwnName)
+		} else if dst, maps := refspecMapsSource(e.Value, merge); maps && dst != line.Full {
+			// git computes %(upstream) from the FIRST refspec whose SOURCE matches branch.<b>.merge: one that maps the
+			// branch elsewhere makes the upstream another reference than the line, although set-upstream-to succeeds
 			return no(WhyTrackOwnName)
 		}
 	}
@@ -139,6 +144,34 @@ func refspecMatches(value, full string) bool {
 		return len(full) >= len(before)+len(after) && strings.HasPrefix(full, before) && strings.HasSuffix(full, after)
 	}
 	return dst == full
+}
+
+// refspecMapsSource reports whether the SOURCE of a fetch refspec matches a reference (the one a branch's
+// `branch.<b>.merge` names) and, when it does, where the refspec maps it. A negative refspec and one with no
+// destination map nothing. A source with a `*` matches by prefix and suffix and its star fills the destination's; a
+// source or a destination with several stars is no refspec git accepts: it is said to match, with a destination no
+// reference has, so the decision refuses rather than guesses.
+func refspecMapsSource(value, ref string) (dst string, maps bool) {
+	spec := strings.TrimPrefix(value, "+")
+	if strings.HasPrefix(spec, "^") {
+		return "", false
+	}
+	src, to, ok := strings.Cut(spec, ":")
+	if !ok || to == "" {
+		return "", false
+	}
+	if strings.Count(src, "*") > 1 || strings.Count(to, "*") > 1 {
+		return "?", true
+	}
+	before, after, star := strings.Cut(src, "*")
+	if !star {
+		return to, src == ref
+	}
+	if len(ref) < len(before)+len(after) || !strings.HasPrefix(ref, before) || !strings.HasSuffix(ref, after) {
+		return "", false
+	}
+	captured := ref[len(before) : len(ref)-len(after)]
+	return strings.Replace(to, "*", captured, 1), true
 }
 
 // LocalBranchExists is the refusal of tracking a remote branch whose local name is taken: nothing is moved or

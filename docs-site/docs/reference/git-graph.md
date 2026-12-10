@@ -524,8 +524,8 @@ DevDesk runs three commands, each read again right before it runs: it makes the 
 - `enter` is greyed on `origin/HEAD`, which only points at another remote branch (`origin/HEAD cannot be tracked: it only points at another remote branch`), and under the reasons that grey a switch
   (a merge, a rebase, conflicts, a partial clone, a platform where writes are not available).
 
-A step that fails leaves a state the footer names. Nothing is made when a check fails. If the branch was made and its upstream could not be set,
-`Created feat without its upstream origin/feat — not switched: check logs`: the branch exists at the commit of the row with no upstream, HEAD and your files are as they were, and git's words are in the log.
+A step that fails leaves a state the footer names. Nothing is made when a check fails. If the branch was made and its upstream could not be set, or reads back as something else than the row,
+`Created feat — its upstream is not origin/feat — not switched: check logs`: the branch exists at the commit of the row, HEAD and your files are as they were, and git's words are in the log.
 If the switch is refused or fails after that, the branch is kept with its upstream and the footer says `Created feat — not switched: ...` with the reason of the switch.
 Once git has started the tracking cannot be stopped: `esc` says `Switching can't be interrupted once started`. Your own `branch.autoSetupRebase` setting still applies to the new branch.
 No program of the repository runs: hooks and file system monitors are off.

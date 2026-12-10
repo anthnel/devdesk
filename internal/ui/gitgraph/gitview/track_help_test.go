@@ -35,7 +35,7 @@ func TestTheHeaderAndTheHelpOfATrack(t *testing.T) {
 	}
 	for _, want := range []string{
 		"Tracking a remote branch", "never guessed", "origin/HEAD", "already exists", "refspec",
-		"Created <branch> tracking", "without its upstream", noteUninterruptible,
+		"Created <branch> tracking", "its upstream is not", noteUninterruptible,
 	} {
 		if !strings.Contains(text.String(), want) {
 			t.Errorf("the help does not say %q", want)

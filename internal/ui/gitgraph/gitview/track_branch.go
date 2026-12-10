@@ -35,7 +35,7 @@ import (
 // The key reads the refspecs on every press, a clean work tree included, then writes at once (a clean tree on a branch)
 // or asks the question of a switch (changes that go along, or a detached HEAD). The pick compares the frozen target with
 // what the view displays; the Run reads the refspecs, the tip of the line, the name and the unfinished operation again.
-// A step that fails leaves a named state: nothing made; the branch with no upstream, not switched (created-not-tracked);
+// A step that fails leaves a named state: nothing made; the branch with no upstream, or with one that is not the line's, not switched (created-not-tracked);
 // or the branch with its upstream, not switched (created-not-switched).
 
 // trackLabel is the button of the confirmation of a tracking.
@@ -408,7 +408,7 @@ func trackStillHolds(ctx context.Context, reads reader, repo string, track gitgr
 // setUpstream is the second command: it writes the configuration of the branch that was just made (`branch.<b>.remote`
 // and `branch.<b>.merge`, and `branch.<b>.rebase` when the user's configuration asks for it) and nothing else, then reads
 // the branch back and compares its upstream with the line. A command that fails, or an upstream that is not the line's,
-// is the failure of a branch made and not tracked: it exists at the commit of the line with no upstream, HEAD, the index
+// is the failure of a branch made and not tracked: it exists at the commit of the line with no upstream or one that is not the line's, HEAD, the index
 // and the work tree are as they were, and the switch never starts. Git's words are in the log only.
 func setUpstream(ctx context.Context, repo string, reads reader, track gitgraph.Track) (gitexec.Result, error) {
 	upstream := strings.TrimPrefix(track.Upstream, "refs/remotes/")

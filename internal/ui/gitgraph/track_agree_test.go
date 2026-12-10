@@ -122,6 +122,17 @@ func agreeRows() []agreeRow {
 				r.Git("update-ref", "refs/remotes/e/main", r.Head())
 				return "refs/remotes/e/main"
 			}},
+		// git computes %(upstream) from the FIRST refspec of the remote whose SOURCE matches branch.<b>.merge, so a refspec
+		// placed before the standard one that maps the branch elsewhere makes the upstream another reference than the line:
+		// set-upstream-to succeeds and the branch reads as having a different (or no) upstream.
+		{name: "a refspec before the standard one maps the same source elsewhere", accept: false, why: planWhyOwnName, strict: true,
+			setup: func(t *testing.T, r *gitrepo.Repo) string {
+				r.UnsetConfig("remote.origin.fetch")
+				r.AddConfig("remote.origin.fetch", "+refs/heads/feat:refs/heads/victim")
+				r.AddConfig("remote.origin.fetch", std("origin"))
+				r.Git("update-ref", "refs/remotes/origin/feat", r.Head())
+				return "refs/remotes/origin/feat"
+			}},
 		{name: "a source that is not the branches", accept: false, why: planWhyOwnName, strict: true,
 			setup: func(t *testing.T, r *gitrepo.Repo) string {
 				r.UnsetConfig("remote.second.fetch")

@@ -230,6 +230,14 @@ func TestWhatTheReadOfTheRefspecsSaysRefusesTheTrackingAndNothingChanges(t *test
 		{"the remote fetches the branch under another name", func(t *testing.T, r *gitrepo.Repo) {
 			rawGit(t, r, "config", "--replace-all", "remote.origin.fetch", "+refs/heads/feature-x:refs/remotes/origin/feature-x")
 		}, "origin/feature-x", gitgraph.WhyTrackOwnName},
+		// git reads the upstream of the new branch from the FIRST refspec whose source is the branch: this one, put before the
+		// standard refspec, makes it refs/heads/victim although set-upstream-to succeeds, so the branch would read as
+		// tracking another local branch
+		{"a refspec before the standard one maps the branch to a local reference", func(t *testing.T, r *gitrepo.Repo) {
+			rawGit(t, r, "config", "--unset-all", "remote.origin.fetch")
+			rawGit(t, r, "config", "--add", "remote.origin.fetch", "+refs/heads/feature-x:refs/heads/victim")
+			rawGit(t, r, "config", "--add", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*")
+		}, "origin/feature-x", gitgraph.WhyTrackOwnName},
 		{"no remote fetches into the reference", func(t *testing.T, r *gitrepo.Repo) {
 			fakeRemoteBranch(t, r, "other", "thing", "main")
 			rawGit(t, r, "config", "--remove-section", "remote.other")
