@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01PzpapCVqgoo2Np7AsGMF3U",
+  "agent_id": "ac4bd752970b2835f",
+  "subagent_type": "project-tester",
+  "task_description": "Red tests for bug 975 (steps 1-5)",
+  "token_usage": {
+    "input_tokens": 153,
+    "cache_creation_tokens": 368505,
+    "cache_read_tokens": 20908544,
+    "output_tokens": 90074,
+    "api_call_count": 77
+  },
+  "started_at": "2026-12-10T13:48:41.628906853+01:00",
+  "completed_at": "2026-12-10T13:59:20.043257004+01:00"
+}
