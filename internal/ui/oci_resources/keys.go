@@ -16,9 +16,18 @@ func (m Model) handleImagesKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if open := m.imageOpen(); !open.Enabled() {
 			return m, m.footer.Warn(open.Reason)
 		}
-		// The key the scan is cached under: its name, or its short ID when a container asked for it.
-		name := scanKeyFor(m.scanCache, *m.getSelectedImage())
-		return m, func() tea.Msg { return ScanDetailsRequestMsg{ImageName: name} }
+		// The report of a row that shows a scan: the key the scan is cached under, its name or its
+		// short ID when a container asked for it. A row that shows none is not opened: the report
+		// stored under its name may be the one of the image the tag named before an update
+		// (DEVDESK-975), so `enter` does what `S` does, guard included.
+		img := *m.getSelectedImage()
+		if key, _, ok := lookupScan(m.scanCache, img); ok {
+			return m, func() tea.Msg { return ScanDetailsRequestMsg{ImageName: key} }
+		}
+		if act := m.imageScan(); !act.Enabled() {
+			return m, m.footer.Warn(act.Reason)
+		}
+		return m.scanSelectedImage()
 	// Launching a container from an image is "create a resource from the
 	// selected row", and nothing else is created from this tab — so it is N,
 	// with no collision (§3.26).

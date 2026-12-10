@@ -67,21 +67,11 @@ func scanJobOf(img docker.Image) imageScanJob {
 // ID. It is the cache key of a scan that is not cached under a tag (OC-46).
 func shortImageID(id string) string { return docker.ShortImageID(id) }
 
-// lookupScan is the one reader of the scan cache for a listed image (OC-46). The entry cached under
-// the image's name is the image's only if it records no ID (an entry written before the cache did)
-// or records this image's ID: a tag that moved since the scan names another image, and the scan of
-// the old one must not read as the new one's. Failing that, the entry cached under the image's short
-// ID, which is where a scan started from a container puts it. It returns the key that matched.
+// lookupScan is the one reader of the scan cache for a listed image (OC-46, DEVDESK-975): the rule
+// is cache.LookupImageScan's, shared with :sec, the dashboard and MCP. It returns the key that
+// matched.
 func lookupScan(entries map[string]cache.ImageScanEntry, img docker.Image) (string, cache.ImageScanEntry, bool) {
-	if e, ok := entries[img.Name()]; ok && (e.ImageID == "" || docker.SameImageID(e.ImageID, img.ID)) {
-		return img.Name(), e, true
-	}
-	if short := shortImageID(img.ID); short != "" {
-		if e, ok := entries[short]; ok && docker.SameImageID(e.ImageID, img.ID) {
-			return short, e, true
-		}
-	}
-	return "", cache.ImageScanEntry{}, false
+	return cache.LookupImageScan(entries, img.Name(), img.ID)
 }
 
 // scanEntryFor is the cached scan of a listed image, if any.
@@ -129,7 +119,7 @@ func (m Model) browserScanCache() map[string]cache.ImageScanEntry {
 	for key, e := range m.scanCache {
 		keep := e.ImageID == "" || len(byName[key]) == 0
 		for _, img := range byName[key] {
-			keep = keep || docker.SameImageID(e.ImageID, img.ID)
+			keep = keep || e.Describes(img.ID)
 		}
 		if keep {
 			out[key] = e

@@ -95,14 +95,17 @@ func TestEnterOnAnUnscannedRowIsRefusedWhereSIs(t *testing.T) {
 // A scan under way is not started twice, by S or by enter.
 func TestEnterOnAnUnscannedRowDoesNotStartASecondScan(t *testing.T) {
 	m := feed(t, movedTag(t), jobs.ChangedMsg{Runs: runningScan("nginx:1.27")})
+	// S's own refusal for a row being scanned is the guard of imageActions, which comes before the
+	// "Scan already in progress" of scanSelectedImage: enter says what S says.
+	viaS, _ := step(t, m, testutil.Key(keymap.Scan))
 
 	m, cmd := step(t, m, testutil.Key("enter"))
 
 	if _, started := startedScanRun(cmd); started {
 		t.Error("enter started a second scan of the image being scanned")
 	}
-	if m.footer.Text() != "Scan already in progress" {
-		t.Errorf("footer = %q, want S's own sentence", m.footer.Text())
+	if m.footer.Text() == "" || m.footer.Text() != viaS.footer.Text() {
+		t.Errorf("footer = %q, want S's own sentence %q", m.footer.Text(), viaS.footer.Text())
 	}
 }
 
