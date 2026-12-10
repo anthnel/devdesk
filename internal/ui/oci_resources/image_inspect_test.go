@@ -9,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/anthnel/devdesk/internal/cache"
 	"github.com/anthnel/devdesk/internal/docker"
 	"github.com/anthnel/devdesk/internal/engine"
 	"github.com/anthnel/devdesk/internal/testutil/fakecli"
@@ -525,6 +526,10 @@ func TestEnterOnTheImagesTabIsStillTheScanDetails(t *testing.T) {
 				if atLayers(closed) {
 					t.Fatalf("setup: %s did not close the level", back)
 				}
+				// enter is the scan details of a row that IS scanned: an unscanned row scans (DEVDESK-975).
+				closed = feed(t, closed, ScanCacheLoadedMsg{Entries: map[string]cache.ImageScanEntry{
+					closed.getSelectedImage().Name(): {Critical: 1},
+				}})
 				journal := len(fake.Invocations())
 
 				_, cmd := step(t, closed, testutil.Key("enter"))
