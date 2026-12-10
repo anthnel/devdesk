@@ -160,7 +160,7 @@ type imageOut struct {
 	Created    string `json:"created"`
 
 	// Scanned says whether this context's scan cache has an entry for the
-	// image, and deliberately carries no counts: scan_inventory and scan_result
+	// image (not for the image a moved tag named before, DEVDESK-975), and deliberately carries no counts: scan_inventory and scan_result
 	// own those, and two tools reporting the same numbers is the shape D12, D24
 	// and D25 each turned out to be. The flag adds what neither of them can
 	// answer — which images have never been looked at.
@@ -199,7 +199,7 @@ func listLocalImages() ([]imageOut, error) {
 	out := make([]imageOut, 0, len(list))
 	for _, img := range list {
 		name := img.Name()
-		_, isScanned := scanned[name]
+		_, _, isScanned := cache.LookupImageScan(scanned, name, img.ID)
 		out = append(out, imageOut{
 			ID:         img.ID,
 			Repository: img.Repository,
