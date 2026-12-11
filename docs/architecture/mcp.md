@@ -118,11 +118,11 @@ execution sees a closure that registers under another name, twice, or not at all
 | `registries_list` | the configured registries, the members discovery last found (`discovery`), and `members_refused` (`at`, `age_seconds`, `status`, `anonymous`; `status` is 401 or 403, or 404 on Nexus for a pull account, DEVDESK-578) when the manager refused to list them to this account. It sits beside `discovery`, which if present is older, and a group refused and never listed has no `discovery`. A legacy cache entry with no member is read as absent, not as `0 members`. No error text, no URL |
 | `containers_list` | what the daemon holds, with the ports parsed |
 | `ports_list` | the TCP and UDP sockets open on this machine, and the process holding each |
-| `images_list` | the local images, and whether each has ever been scanned |
+| `images_list` | the local images, and whether each has been scanned: `scanned` is false for an image whose tag moved since its scan (it reads the scan by image ID, as the Images tab does; a scan a container asked for counts) |
 | `forwards_list` | the port forwards the session holds. Through the dispatcher, like the jobs: the registry is the router's, and it is not a context's either — the forwards file is global and a switch leaves them open, so the answer carries no context |
 | `templates_list` | the template catalog (`~/.devdesk/templates.yaml`, global) and the age of each cached copy. Disk only. A source URL leaves without its userinfo, and the catalog's rejected entries are counted, not quoted |
 | `monitors_status` | the context's monitors, probed now: status, response time, error, and for an `ssl` monitor the days left, expiry, issuer and cert state. The targets come from configuration, never from a call; `type` narrows the set before anything is probed. Bounded by a 30 s deadline, since the SSL probe takes no context |
-| `scan_inventory` | every target this context has scanned, reconciled against what still exists |
+| `scan_inventory` | every target this context has scanned, reconciled against what still exists: an image that is gone, or whose tag now names another image than the one scanned, is not listed |
 | `scan_result` | one scan's findings, filtered by severity and category, paginated. A vulnerability carries its `class` (`os-pkgs` / `lang-pkgs`) and `ecosystem`, which say what has to move to fix it; a misconfiguration carries its span, its own wording and its status (below) |
 | `net_check` | the `internal/netcheck` pipeline: twelve checks, each with a verdict (`OK`, `WARN`, `FAIL`, `INFO`, `N/A` or `UNKNOWN`; `INFO` is an observation with no objective to meet, and the overall verdict ignores it like `N/A`) and what to do |
 | `jobs_list` | the work this session has started, and what each run is doing right now |
@@ -216,6 +216,18 @@ inspecting the name. A repository path that looks like an image reference
 exists — `…/team/api:v2` — and an inspection would call it an image and send the
 caller writing nowhere. `TestTheTargetKindComesFromTheCacheNotTheName` is what
 holds that.
+
+**A stale image scan is refused like an unknown target (DEVDESK-975, D240).**
+`scan_inventory`, `scan_result` and `images_list.scanned` read an image entry
+through the rule of the other views (`cache.ImageStale`, `cache.LookupImageScan`,
+`scanning.md`): when an image's tag was pulled again (`G`), the scan of the
+previous image is hidden. `scan_result` on such a target answers the same "no
+stored scan" error as for an unknown one; it asks the engine (`docker.ImageNames`,
+one `image ls`) only when an index entry exists for an image target, never for a
+repository. When the engine cannot be asked nothing is hidden. This only hides:
+the entry and its result file stay on disk, and the three tools still write nothing
+(the mark that tells an old entry from the new image's is written by `G` in the TUI,
+never by this server).
 
 **The server still writes nothing.** The loop an agent closes is its own:
 
