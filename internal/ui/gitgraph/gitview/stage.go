@@ -226,11 +226,13 @@ type stageOutcome struct {
 	embedded string // the folder git said it added as an embedded repository
 	crlf     bool
 	toCRLF   bool
+	// converted are the files git said it will convert the line endings of, each once: a lot says how many
+	converted map[string]bool
 }
 
 var (
 	embeddedLine = regexp.MustCompile(`^warning: adding embedded git repository: (.+)$`)
-	crlfLine     = regexp.MustCompile(`^warning: in the working copy of '.+', (LF|CRLF) will be replaced by (?:CRLF|LF) the next time Git touches it$`)
+	crlfLine     = regexp.MustCompile(`^warning: in the working copy of '(.+)', (LF|CRLF) will be replaced by (?:CRLF|LF) the next time Git touches it$`)
 )
 
 // read takes the two warnings git printed for a stage that worked, each from a whole line (the text is English: the
@@ -240,8 +242,14 @@ func (o *stageOutcome) read(stderr string) {
 		if m := embeddedLine.FindStringSubmatch(line); m != nil && o.embedded == "" {
 			o.embedded = m[1]
 		}
-		if m := crlfLine.FindStringSubmatch(line); m != nil && !o.crlf {
-			o.crlf, o.toCRLF = true, m[1] == "LF"
+		if m := crlfLine.FindStringSubmatch(line); m != nil {
+			if !o.crlf {
+				o.crlf, o.toCRLF = true, m[2] == "LF"
+			}
+			if o.converted == nil {
+				o.converted = map[string]bool{}
+			}
+			o.converted[m[1]] = true
 		}
 	}
 }

@@ -171,9 +171,9 @@ func (m Model) stageAllWrite(t stageAllTarget) Write {
 			if out.embedded != "" {
 				return gitgraph.StagedEmbeddedSentence(out.embedded + "/")
 			}
-			return gitgraph.StagedAllSentence(count)
+			return gitgraph.StagedAllLineEndingsSentence(count, len(out.converted))
 		},
-		Warned: func() bool { return out.embedded != "" },
+		Warned: out.warns,
 	}
 }
 

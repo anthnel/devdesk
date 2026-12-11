@@ -533,3 +533,32 @@ func TestWhatAStageCostsInProcesses(t *testing.T) {
 		t.Errorf("the view read %q after the result, want the status alone (3 processes)", reread)
 	}
 }
+
+// Review point 2: "stage all" says it too. Two files with LF line ends and one that is already CRLF, under
+// core.autocrlf=true: git warns for the first two only, and the footer counts them at Warn without naming any.
+func TestTheCRLFWarningIsSaidForAStagedLotToo(t *testing.T) {
+	r := repoWith(t, "keep.txt")
+	r.SetConfig("core.autocrlf", "true")
+	r.WriteFile("lf-one.txt", "one\ntwo\n")
+	r.WriteFile("lf-two.txt", "one\ntwo\n")
+	r.WriteFile("clean.txt", "one\r\ntwo\r\n")
+	f := newFlow(t, allRowAt(t, openedWritable(t, r.Root)))
+	f.key(keymap.Space, "left", "enter")
+	if !f.started() {
+		text, _ := f.said()
+		t.Fatalf("nothing started: %q", text)
+	}
+	res := f.result()
+	if res.Outcome != OutcomeDone {
+		t.Fatalf("outcome %v, refusal %+v", res.Outcome, res.Refusal)
+	}
+	want := "Staged 3 files — git will convert line endings in 2 of them"
+	if f.g.footer != want || f.g.level != components.LevelWarning {
+		t.Errorf("footer %q at %v, want %q at Warn", f.g.footer, f.g.level, want)
+	}
+	for _, name := range []string{"lf-one", "lf-two", "clean"} {
+		if strings.Contains(f.g.footer, name) {
+			t.Errorf("the footer names %q: %q", name, f.g.footer)
+		}
+	}
+}

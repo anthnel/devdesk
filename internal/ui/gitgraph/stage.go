@@ -246,3 +246,18 @@ func StagedLineEndingsSentence(path string, toCRLF bool) string {
 	}
 	return fitNames("Staged %s — git will replace CRLF with LF in it", path)
 }
+
+// StagedAllLineEndingsSentence is the Warn of a "stage all" that git said it converted line endings in (`core.autocrlf`):
+// how many of the files, never which (a lot names none), `Staged 12 files — git will convert line endings in 2 of them`.
+// No count of converted files is the plain sentence of the lot.
+func StagedAllLineEndingsSentence(total, converted int) string {
+	switch {
+	case converted <= 0:
+		return StagedAllSentence(total)
+	case total == 1:
+		return StagedAllSentence(total) + " — git will convert its line endings"
+	case converted >= total:
+		return StagedAllSentence(total) + " — git will convert line endings in all of them"
+	}
+	return StagedAllSentence(total) + " — git will convert line endings in " + strconv.Itoa(converted) + " of them"
+}
