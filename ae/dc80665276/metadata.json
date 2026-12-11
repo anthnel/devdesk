@@ -1,0 +1,48 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "aedc80665276",
+  "strategy": "manual-commit",
+  "branch": "feat/gg-31-stage-unstage",
+  "checkpoints_count": 2,
+  "files_touched": [
+    "docs/architecture/git-graph.md"
+  ],
+  "sessions": [
+    {
+      "metadata": "/ae/dc80665276/0/metadata.json",
+      "transcript": "/ae/dc80665276/0/full.jsonl",
+      "compact_transcript": "/ae/dc80665276/0/transcript.jsonl",
+      "content_hash": "/ae/dc80665276/0/content_hash.txt",
+      "prompt": "/ae/dc80665276/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 10,
+    "cache_creation_tokens": 8819,
+    "cache_read_tokens": 2155896,
+    "output_tokens": 2142,
+    "api_call_count": 3,
+    "subagent_tokens": {
+      "input_tokens": 84,
+      "cache_creation_tokens": 771218,
+      "cache_read_tokens": 20760354,
+      "output_tokens": 45689,
+      "api_call_count": 41
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 128,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 24,
+      "entropy": 83,
+      "key_context": 21,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}

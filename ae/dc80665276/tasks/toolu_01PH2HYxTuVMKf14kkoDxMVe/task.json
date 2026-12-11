@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01PH2HYxTuVMKf14kkoDxMVe",
+  "agent_id": "ac751eb30fbb333b0",
+  "subagent_type": "dev-team:reviewer",
+  "task_description": "Code review of GG-31",
+  "token_usage": {
+    "input_tokens": 71,
+    "cache_creation_tokens": 409572,
+    "cache_read_tokens": 10986931,
+    "output_tokens": 37970,
+    "api_call_count": 34
+  },
+  "started_at": "2026-12-11T22:13:25.842082704+01:00",
+  "completed_at": "2026-12-11T22:24:10.902389735+01:00"
+}
