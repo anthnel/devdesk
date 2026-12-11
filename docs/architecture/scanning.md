@@ -2325,7 +2325,9 @@ Two things it deliberately does not do:
 - **It hides, it does not delete.** The entry and its stored result stay on
   disk: a transient answer must not destroy a scan nobody asked to purge. `A`
   only rescans the rows that are there, so a hidden entry costs nothing while it
-  waits.
+  waits. This covers a tag that moved too (DEVDESK-975, D240): an entry that
+  records the ID of an image the name no longer designates is hidden the same
+  way, and its result file stays.
 
 **The rule belongs to the caches, not to any one reader.** There are three, and
 `:sec` was only the loudest: `internal/mcp`'s `scan_inventory` had its own copy
@@ -2342,7 +2344,15 @@ One home each, and the split is by what the thing needs:
 |---|---|---|
 | `RepositoryGone(path)` | `internal/cache` | pure; `os.Stat` and `os.IsNotExist`, nothing else |
 | `ImageGone(name, present, known)` | `internal/cache` | pure; the caller supplies the enumeration, so the cache stays daemon-free |
-| `docker.ImageNames()` | `internal/docker` | the daemon call, and the `(nil, false)` answer that keeps everything |
+| `ImageStale(name, entry, present, known)` | `internal/cache` | pure; `ImageGone`, or the name now designates another image than the one the entry records (DEVDESK-975); the reader every view calls for an image entry |
+| `ImageScanEntry.Describes(id)`, `LookupImageScan(entries, name, id)` | `internal/cache` | pure; the reader for a *listed* image (Images tab, registry browser, MCP `images_list`): the entry under the name if it records no ID or this one, else the one under the short ID |
+| `docker.ImageNames()` | `internal/docker` | the daemon call, and the `(nil, false)` answer that keeps everything; it returns a `docker.ImageIndex` (see below) |
+
+`docker.ImageIndex` is `map[string][]string`: every key an entry can be cached
+under (a tag, `<none>`, a short ID) to the IDs of the local images it names. A
+tag names one image, `<none>` may name several, so the rule below compares an
+ID against a list, and it costs no engine call more than the set of names it
+replaced (the same `image ls`).
 
 `docker.ImageNames` is a package **var**, and that is the test seam all three
 packages were each declaring for themselves: a test cannot pull an image, so
@@ -2356,6 +2366,45 @@ deliberate: `os.Stat` runs inside `readPosture`, because reading a path is the
 same kind of act as reading the two cache files, while the daemon call is made
 by the Cmd and passed in (Rule 110). That is also what makes `readPosture`
 testable without touching the seam.
+
+**A scan is read by the ID of the image, not by its name (DEVDESK-975, D240).** `G` on
+the Images tab pulls the same tag again, and the tag then names another image;
+the entry cached under `repo:tag` (and its result file) still describes the old
+one. One rule, `cache.ImageStale`, is shared by every reader of an image entry
+(the `:sec` inventory, the dashboard posture, the MCP `scan_inventory`,
+`scan_result` and `images_list`): an entry is the scan of the image its name
+designates when it records no ID (it cannot be told) or when its ID is one of
+those the name covers now (`docker.SameImageID`: a full `sha256:` ID, the short
+ID `image ls` prints and Podman's form without the prefix all match);
+otherwise it is **stale** and hidden like an image that is gone. Nothing is
+deleted: the entry and the result file stay. The `known` guard is unchanged: an
+enumeration that failed hides nothing, so a stopped daemon never reads as
+`0 CRITICAL`. A hidden image counts as unscanned (the dashboard's `unscanned`
+goes up by one).
+
+An entry written before OC-46, or by a rescan that could not read an ID, has
+none, and the rule cannot tell its image: a build or scan date proves nothing.
+Two writers close that gap. **`G` marks it** (`ClaimImageID`, below): just
+before the pull the name designated `old.ID`, and once the pull changed the
+image `G` writes that ID into the entry cached under the old name if it has
+none (never overwrites one). **The rescan of `:sec` records the ID** of the image
+it scans (read before the scan; an unreadable ID records none, and a recorded
+ID is never replaced by nothing).
+
+Limits, written down:
+
+- An entry with no ID whose tag moved **outside DevDesk** (a `docker pull` in a
+  terminal) cannot be detected.
+- A `:sec` view already loaded reconciles at its next load (entry, `ctrl+r`);
+  the dashboard at its next posture read.
+- Untagged images still share the key `<none>`: the last scan wins.
+- The orphan result files are never deleted.
+- A valid scan can be hidden out of caution: the registry browser's remote scan
+  records no ID and is marked at `G` although it may describe the new build, and
+  a tag that moves during a `:sec` rescan hides that rescan (the ID is read
+  before the scan).
+- The cache index is rewritten whole by each Cmd, so a write that ends at the
+  same moment as `G`'s mark can overwrite it; the entry then stays unmarked.
 
 Three invariants, each with a test that fails without it:
 
@@ -2438,6 +2487,17 @@ DEVDESK-857): `imageScanJob.ImageID` is filled by the Images tab's `S` and scan-
 `scanOneImageCmd` writes it into the entry. (The registry browser's direct remote scan does not: it
 scans what the registry holds, which may not be the local image of that name, so it records no ID.)
 An entry written before this change has no ID.
+**`G` marks it, `:sec` records it (DEVDESK-975, D240).** After a pull that changed the image,
+`updateImageCmd` calls `ClaimImageID(old.Name(), old.ID)` (seam `claimScanImageID`) **before** it removes
+the old image: it writes the ID of the replaced image into the entry cached under the old name only when
+that entry has none, never overwrites one, and refuses a string that is not an image ID. No mark is
+written when the pull fails or is refused, when containers use the image, or when the pull brought the same
+image (`Unchanged`). A failed mark is logged and does not fail the update. The model mirrors it from
+`RegistryPullCompleteMsg.Stamped` (Rule 110). The rescan of `:sec` (`S`, `A`) reads the ID of the image
+before it scans and records it (seam `imageIDOf`). `enter` on an Images row with no scan follows the path
+of `S`, guard included, and never asks the router for the stored report of the name: that report is the
+old image's. This departs from the letter of Rule 126 (`enter` on an unscanned row says there is no scan);
+the user chose it for this fix, and aligning the two is a separate story.
 
 **Which key an entry is cached under, and who reads it** (`container_scan.go`). The Images tab caches
 a scan under the image's name (`repo:tag`; `<none>` for an untagged one, the pre-existing shared key).
@@ -2449,11 +2509,12 @@ scan-all and agent paths, and Enter, go through it): the entry cached under the 
 if it records no ID (an old entry) or this image's ID, else the entry under the image's short ID is
 taken, else the image is unscanned. So after a retag the row of the image the tag now names does not show
 the old image's scan, and the old image (now untagged) shows the scan its container asked for.
+The reader is `cache.LookupImageScan`, shared with MCP `images_list`, and `Entry.Describes(id)` is its test.
 The registry browser reads by name only: it is given `browserScanCache`, the cache without the entries a
 local image of that name contradicts (a name no local image carries is a remote tag and stays). The
-Containers view joins on `Entry.ImageID` across all entries, whatever the key. `docker.ImageNames`, which the `:sec` inventory, the dashboard posture and the MCP inventory use to drop the
-entries of images that are gone (`cache.ImageGone`), names each image by its tag **and by its short ID**
-(`docker.ShortImageID`), so an entry cached under a short ID stays while its image is here. A scan running under
+Containers view joins on `Entry.ImageID` across all entries, whatever the key. `docker.ImageNames`, which the `:sec` inventory, the dashboard posture and the MCP tools use to drop the
+entries of images that are gone or replaced (`cache.ImageGone`, `cache.ImageStale`), returns a `docker.ImageIndex`: it names each image by its tag **and by its short ID**
+(`docker.ShortImageID`) and maps each name to the IDs it covers, so an entry cached under a short ID stays while its image is here. A scan running under
 either key is seen as the image's (`scanningImageRow`), and `ctrl+a` purges both keys of an image.
 
 The Containers view's `S` sends `ociresources.ContainerImageScanRequestedMsg`; the OCI view validates it
