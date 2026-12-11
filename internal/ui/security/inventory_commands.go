@@ -286,7 +286,11 @@ func rescanOneBodyCmd(ctx context.Context, cancel context.CancelFunc, job invent
 			return InventoryScanFinishedMsg{Name: job.Name, Err: errors.New(combined)}
 		}
 
-		storeRescan(job, result, contextName, imageID)
+		if job.Kind == kindImage && imageID == "" && isUntaggedImageKey(job.Name) {
+			log.Printf("INFO [security/inventory] rescan %s: no image ID and no tag, the scan is not recorded", job.Name)
+		} else {
+			storeRescan(job, result, contextName, imageID)
+		}
 		return InventoryScanFinishedMsg{
 			Name: job.Name, Counts: result.Counts,
 			Sensitive: result.SecretVerdict(), CIScore: result.CIVerdict(),
@@ -317,6 +321,17 @@ func resolveImageID(name string) string {
 		return ""
 	}
 	return id
+}
+
+// isUntaggedImageKey says a cache key carries neither a tag nor a digest (`nginx`, `<none>`): the
+// name every dangling image of a repository is listed under. Without a resolved ID such a scan cannot
+// be tied to one image, so it is not recorded (DEVDESK-975). A registry port is not a tag.
+func isUntaggedImageKey(name string) bool {
+	if strings.Contains(name, "@") {
+		return false
+	}
+	last := name[strings.LastIndex(name, "/")+1:]
+	return !strings.Contains(last, ":")
 }
 
 // storeRescan writes a finished rescan to the cache its kind belongs to.

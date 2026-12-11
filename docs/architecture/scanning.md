@@ -2498,7 +2498,9 @@ to mark (no entry, or one that records its ID) says nothing. The index is writte
 rename (`writeFileAtomic`), so a concurrent reader never sees it truncated; there is no file lock, so a mark can be
 lost to a writer that saves at the same moment (written limit). The model mirrors it from
 `RegistryPullCompleteMsg.Stamped` (Rule 110). The rescan of `:sec` (`S`, `A`) reads the ID of the image
-before it scans and records it (seam `imageIDOf`). `enter` on an Images row with no scan follows the path
+before it scans and records it (seam `imageIDOf`). When that ID cannot be resolved and the key has no tag and no digest (`nginx`, `<none>`: the name every
+dangling image shares), the scan is not recorded at all (`isUntaggedImageKey`), since it cannot be tied to one image; a
+tagged key is still recorded with no ID, and a recorded ID is never replaced with none. `enter` on an Images row with no scan follows the path
 of `S`, guard included (one availability, `imageEnter`, read by the header, which says `Scan` instead of
 `Scan details`, and by the handler), and never asks the router for the stored report of the name: that report is the
 old image's. This departs from the letter of Rule 126 (`enter` on an unscanned row says there is no scan);
