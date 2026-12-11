@@ -364,7 +364,7 @@ var gitBindings = []GitBinding{
 		Effect: GitWriteLocal, Confirm: GitNoConfirm,
 		Why:     "it moves one file into the index and the same key moves it back; no content changes",
 		Meaning: "Stage the file; ignored files are never forced in",
-		When:    "Refused while another git process holds the index lock, when the repository changed since it was displayed and when the repository defines a clean filter for the file",
+		When:    "Greyed on a conflict (resolve it in an editor first) and on a submodule whose folder is missing; refused while another git process holds the index lock, when the repository changed since it was displayed and when the repository defines a clean filter for the file",
 		Story:   "GG-31",
 	},
 	{
@@ -372,14 +372,14 @@ var gitBindings = []GitBinding{
 		Effect: GitWriteLocal, Confirm: GitNoConfirm,
 		Why:     "it moves one file out of the index and the same key moves it back; no content changes",
 		Meaning: "Unstage the file; its content stays as it is",
-		When:    "Refused while another git process holds the index lock and when the repository changed since it was displayed",
+		When:    "Greyed on a staged file changed since, on a branch with no commit; refused while another git process holds the index lock and when the repository changed since it was displayed",
 		Story:   "GG-31",
 	},
 	{
 		Key: Space, Action: ActStageAll, Scope: GitScopeView, Levels: []GitLevel{GitChanges}, On: GitAllChanges,
 		Effect: GitWriteLocal, Confirm: GitAlwaysConfirm,
 		Meaning: "Stage every change listed, after a confirmation that names the number of files; ignored files are never forced in",
-		When:    "Refused while another git process holds the index lock and when the repository changed since it was displayed",
+		When:    "Greyed when there is nothing to stage and when the status lists fewer files than there are; refused while another git process holds the index lock, when the repository changed since it was displayed and when the repository defines a clean filter for a file of the lot",
 		Story:   "GG-31",
 	},
 	{
