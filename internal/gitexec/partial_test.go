@@ -93,12 +93,8 @@ func TestAWriteOfAPartialCloneDownloadsNothingOnAnyGit(t *testing.T) {
 			},
 			func(c string) []string { return []string{"switch", "--no-guess", "ahead-of-origin"} },
 		},
-		"restore": {
-			func(c string) Spec {
-				return Spec{Profile: WriteLocal, Sub: "restore", Opts: []string{"--source=" + c}, Paths: []string{"README.md"}}
-			},
-			func(c string) []string { return []string{"restore", "--source=" + c, "--", "README.md"} },
-		},
+		// GG-31: the `restore --source=<commit>` row is gone with the option (an unstage is `restore --staged` and
+		// reads no blob: TestTheStageFormsOfAPartialCloneDownloadNothing, which needs no downloading control)
 	}
 	for name, f := range forms {
 		t.Run(name, func(t *testing.T) {

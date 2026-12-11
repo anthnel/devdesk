@@ -113,6 +113,9 @@ func TestRunRefusesAGitOlderThanTheMinimumBeforeStartingAnything(t *testing.T) {
 			t.Run(have.String()+"/"+p.String(), func(t *testing.T) {
 				calls := recordGit(t, saying(t, "git version "+have.String()+"\n"))
 				s := Spec{Repo: r.Root, Profile: p, Sub: map[Profile]string{Read: "log", WriteLocal: "add", Network: "ls-remote", Commit: "commit"}[p]}
+				if p == WriteLocal {
+					s.Paths = []string{"f"} // an add names what it stages (GG-31): the version is read after the Spec is judged
+				}
 				_, err := Run(t.Context(), s)
 				var tooOld ErrGitTooOld
 				if !errors.As(err, &tooOld) || tooOld.Have != have {
@@ -300,7 +303,11 @@ func TestAVersionThatCannotBeReadIsRefusedWhateverTheProfile(t *testing.T) {
 			t.Run(p.String()+"/"+text, func(t *testing.T) {
 				calls := recordGit(t, saying(t, text))
 				sub := map[Profile]string{Read: "log", WriteLocal: "add", Network: "ls-remote", Commit: "commit"}[p]
-				_, err := Run(t.Context(), Spec{Repo: r.Root, Profile: p, Sub: sub})
+				spec := Spec{Repo: r.Root, Profile: p, Sub: sub}
+				if p == WriteLocal {
+					spec.Paths = []string{"f"} // an add names what it stages (GG-31): the version is read after the Spec is judged
+				}
+				_, err := Run(t.Context(), spec)
 				if !errors.Is(err, ErrGitVersionUnreadable) {
 					t.Fatalf("err = %v, want ErrGitVersionUnreadable", err)
 				}
