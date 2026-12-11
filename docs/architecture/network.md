@@ -3498,9 +3498,26 @@ would leave the update half done. The check is made twice — from the engine's
 container count to grey `G` (Rule 130; docker only, podman reports none), and
 against the engine just before the pull, since a container can appear in
 between. A pull that brings the image already held removes nothing
-(`docker.SameImageID`). It runs as a pull job, so the row spins and `K` stops
+(`docker.SameImageID`). Between the pull and the removal, `G`
+marks the scan entry cached under the old name (DEVDESK-975, D240): when that
+entry records no image ID it writes the ID of the replaced image into it
+(`cache.ImageScanCache.ClaimImageID`, never overwriting an ID), so every reader
+stops showing it for the new image. It deletes nothing: the entry and its
+report stay, and a pull that fails, is refused, finds containers or brings the
+same image marks nothing. This is bookkeeping, not an engine call: the order of
+the engine calls is unchanged. It runs as a pull job, so the row spins and `K` stops
 it; every refusal and failure is a footer line naming why (the containers in
 use, a failed pull, an old image that could not be removed).
+
+**Which image a name designates — `docker.ImageIndex` (DEVDESK-975).**
+`docker.ImageNames()` (a package var, the test seam; `(nil, false)` when the
+engine cannot be asked) returns a `docker.ImageIndex`, `map[string][]string`,
+from every key a scan can be cached under (a tag, `<none>`, the short ID of an
+image) to the full IDs of the local images it names: one for a tag, possibly
+several for `<none>`. It comes from the same `image ls` as before, so no call
+is added. `cache.ImageGone` reads its keys and `cache.ImageStale` its IDs, which
+is how a scan of an image a tag no longer names is hidden. See `scanning.md`
+("The security inventory", "Scan Cache").
 
 **On a narrow terminal**, the containers table drops the two gauges before
 Update (they are `DropFirst`, §3.71), then the I/O counters, then Update. Both
