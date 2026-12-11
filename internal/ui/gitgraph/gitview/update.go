@@ -111,6 +111,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case pruneCancelledMsg:
 		return m.handlePruneCancelled(msg)
 
+	case stageAllPickedMsg:
+		return m.handleStageAllPicked(msg)
+
+	case stageAllCancelledMsg:
+		return m.handleStageAllCancelled(msg)
+
 	case pushPickedMsg:
 		return m.handlePushPicked(msg)
 
@@ -149,6 +155,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m Model) handleEntered() (tea.Model, tea.Cmd) {
 	// a confirmation left open while the view was elsewhere is not the question of this entry
 	m.closePush()
+	m.closeStageAll()
+	m.stageCursor = nil
 	m.closeSwitch()
 	m.closeBranchForm()
 	m.closePrune()
@@ -431,6 +439,8 @@ func (m Model) handleStatus(msg StatusReadMsg) (tea.Model, tea.Cmd) {
 	m.endSlowStatus()
 	if m.answered(partStatus, keymap.GitChanges, "status", msg.Err) {
 		m.setStatus(msg.Status)
+	} else {
+		m.stageCursor = nil
 	}
 	return m, nil
 }
@@ -454,7 +464,7 @@ func (m Model) handleStashes(msg StashesReadMsg) (tea.Model, tea.Cmd) {
 // handlePaste hands pasted text to the filter while it has the keyboard; with no field focused
 // a paste is dropped, never read as keys (Rule 111).
 func (m Model) handlePaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
-	if m.push != nil || m.switchConfirm != nil || m.deleteConfirm != nil || m.pruneConfirm != nil {
+	if m.push != nil || m.stageAll != nil || m.switchConfirm != nil || m.deleteConfirm != nil || m.pruneConfirm != nil {
 		return m, nil
 	}
 	if m.branchForm != nil {
@@ -474,6 +484,9 @@ func (m Model) handlePaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.push != nil {
 		return m.updatePushModal(msg)
+	}
+	if m.stageAll != nil {
+		return m.updateStageAllModal(msg)
 	}
 	if m.switchConfirm != nil {
 		return m.updateSwitchModal(msg)
@@ -519,6 +532,9 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m.refuse(a.Delete)
 	case keymap.Space:
+		if m.level == keymap.GitChanges {
+			return m.handleSpace()
+		}
 		return m.refuse(a.Space)
 	case keymap.Fetch:
 		return m.handleFetch(a.Fetch)

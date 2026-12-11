@@ -71,6 +71,11 @@ func (s Spec) validate() error {
 			return err
 		}
 	}
+	if s.Profile == WriteLocal {
+		if err := checkStageForm(sub, s); err != nil {
+			return err
+		}
+	}
 	if s.Timeout < 0 || s.MaxOut < 0 {
 		return invalid("Timeout and MaxOut cannot be negative")
 	}
@@ -180,3 +185,16 @@ var closesRevs = set("log", "show", "diff", "diff-tree", "rev-list")
 // name is read literally all the same: with three words git reads `-foo` as a name and refuses it. What git does
 // with `@{-1}`, which it expands, is the caller's to check (the output is not the name).
 var bareRevs = set("check-ref-format")
+
+// checkStageForm hands an add, a restore or an rm to the judgement of its one shape (stage.go).
+func checkStageForm(sub string, s Spec) error {
+	switch sub {
+	case "add":
+		return checkAdd(s)
+	case "restore":
+		return checkRestore(s)
+	case "rm":
+		return checkRm(s)
+	}
+	return nil
+}

@@ -139,6 +139,14 @@ func countLFS(out string) int {
 	return n
 }
 
+// LFSFilterDefined reports whether any configuration file gives the `lfs` filter driver a program: ONE `config` of the
+// Read profile (2 processes), no path examined. A staging that asks it first can skip LFSInUse when the answer is no,
+// since LFSUse.Active needs the filter whatever the attributes say.
+func LFSFilterDefined(ctx context.Context, repo string) (bool, error) {
+	v, err := lfsFilterDefined(ctx, repo)
+	return v, fail("lfs filter", err)
+}
+
 // lfsFilterDefined reports whether any configuration file gives the `lfs` filter driver a program.
 func lfsFilterDefined(ctx context.Context, repo string) (bool, error) {
 	res, err := run(ctx, gitexec.Spec{

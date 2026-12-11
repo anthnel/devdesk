@@ -113,6 +113,22 @@ const (
 	CodeBranchPruneNothing        Code = "branch-prune-nothing"
 	CodeBranchPruneNothingKept    Code = "branch-prune-nothing-kept"
 	CodeBranchPruneDefaultUnknown Code = "branch-prune-default-unknown"
+	// The refusals and the failures of staging and unstaging (GG-31): a file the repository's own clean filter would
+	// run on, a conflict (staging would mark it resolved), a submodule whose folder is missing (staging would remove
+	// it), a staged file changed since on a branch with no commit (unstaging would lose what was staged), nothing to
+	// stage, a status too long to stage all of, an ignored file (never forced), line endings the configuration
+	// refuses to convert, a path too long for this system, and a command git did not complete.
+	CodeStageCleanFilter      Code = "stage-clean-filter"
+	CodeStageConflict         Code = "stage-conflict"
+	CodeStageSubmoduleMissing Code = "stage-submodule-missing"
+	CodeUnstageUnbornChanged  Code = "unstage-unborn-changed"
+	CodeNothingToStage        Code = "nothing-to-stage"
+	CodeStageStatusIncomplete Code = "stage-status-incomplete"
+	CodeStageIgnored          Code = "stage-ignored"
+	CodeStageLineEndings      Code = "stage-line-endings"
+	CodeStagePathTooLong      Code = "stage-path-too-long"
+	CodeStageFailed           Code = "stage-failed"
+	CodeUnstageFailed         Code = "unstage-failed"
 	// The refusals of F (GG-22): a work tree with changes, a branch that has diverged from its upstream,
 	// and an upstream whose remote cannot be fetched.
 	CodeLocalChanges Code = "local-changes"
@@ -412,6 +428,29 @@ var registry = []Entry{
 		closed: func(s []string) bool { return isPruneCount(s[0]) }},
 	{Code: CodeBranchPruneDefaultUnknown, Level: components.LevelWarning, Scope: ScopeRepository,
 		Format: "The default branch cannot be read: too many remote branches — prune in a terminal"},
+	{Code: CodeStageCleanFilter, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "%s a clean filter defined by the repository: staging would run it", samples: []string{oneCleanFilter},
+		closed: func(s []string) bool { return isCleanFilterSubject(s[0]) }},
+	{Code: CodeStageConflict, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "Resolve the conflict in an editor first: staging would mark it resolved"},
+	{Code: CodeStageSubmoduleMissing, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "Staging a submodule whose folder is missing would remove it from the index"},
+	{Code: CodeUnstageUnbornChanged, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "Unstaging this file on a branch with no commit would lose the version you staged"},
+	{Code: CodeNothingToStage, Level: components.LevelInfo, Scope: ScopeRepository,
+		Format: "Nothing to stage"},
+	{Code: CodeStageStatusIncomplete, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "Not every change is listed: stage them from a terminal"},
+	{Code: CodeStageIgnored, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "%s is ignored: DevDesk never forces it in", samples: []string{"a.log"}},
+	{Code: CodeStageLineEndings, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "Not staged: core.safecrlf refuses to convert the line endings of %s", samples: []string{"a.txt"}},
+	{Code: CodeStagePathTooLong, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "Cannot stage %s: its path is too long for this system", samples: []string{"deep/x.txt"}},
+	{Code: CodeStageFailed, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "Staging did not complete — check logs"},
+	{Code: CodeUnstageFailed, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "Unstaging did not complete — check logs"},
 	{Code: CodeSwitchIncomplete, Level: components.LevelError, Scope: ScopeRepository,
 		Format: "Switch did not complete: HEAD is on %s — check logs", samples: []string{"main"}},
 	{Code: CodeSwitchFileInUse, Level: components.LevelError, Scope: ScopeRepository,
@@ -666,7 +705,14 @@ func endCells(s string, n int) string {
 	if ansi.StringWidth(s) <= n {
 		return s
 	}
-	return "…" + ansi.TruncateLeft(s, ansi.StringWidth(s)-(n-1), "")
+	// a cut that falls inside a double-width character keeps that character whole, so the result is cut again until it fits
+	cut := ansi.StringWidth(s) - (n - 1)
+	out := ansi.TruncateLeft(s, cut, "")
+	for ansi.StringWidth(out) > n-1 {
+		cut++
+		out = ansi.TruncateLeft(s, cut, "")
+	}
+	return "…" + out
 }
 
 // Diverged is the refusal of F on a branch that has commits its upstream lacks and the other way

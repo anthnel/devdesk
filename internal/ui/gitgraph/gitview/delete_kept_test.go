@@ -134,7 +134,7 @@ func TestOnlyASuccessKeepsAndOnlyAnotherWriteOrARereadClearsIt(t *testing.T) {
 func TestAFailedWriteKeepsNothing(t *testing.T) {
 	r := newRepo(t)
 	m := openedWritable(t, r.Root)
-	w := stageWrite("no-such-file.txt")
+	w := plainStageWrite("no-such-file.txt")
 	w.Keep = func() string { return keptSentence }
 	m, res := newRig(t).run(m, w)
 	if res.Outcome != OutcomeFailed || res.kept != "" || m.kept != "" {

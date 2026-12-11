@@ -33,7 +33,7 @@ func TestAFileInBothAreasIsTwoRows(t *testing.T) {
 	m := opened(t, r.Root)
 
 	var areas []area
-	for _, row := range m.changes.Items() {
+	for _, row := range changeFiles(m) {
 		if row.File.Path == "both.txt" {
 			areas = append(areas, row.Area)
 		}
@@ -42,14 +42,15 @@ func TestAFileInBothAreasIsTwoRows(t *testing.T) {
 		t.Errorf("both.txt is in the areas %v, want staged then unstaged", areas)
 	}
 	m = onLevel(t, m, keymap.GitChanges)
-	if got := reasonOf(m, keymap.Space); got == "" {
-		t.Error("space is lit on Changes although staging is not delivered")
+	// GG-31 delivered the key: with a file to stage the "All changes" row at the top is lit (stage_test.go holds the rest)
+	if got := reasonOf(m, keymap.Space); got != "" {
+		t.Errorf("space is greyed on Changes (%q) although the repository has changes to stage", got)
 	}
 }
 
 // A renamed file shows its old and its new path.
 func TestARenameShowsBothPaths(t *testing.T) {
-	rows := changeRows([]gitread.StatusFile{{Kind: gitread.FileRenamed, Index: 'R', Worktree: '.', Path: "new.txt", From: "old.txt"}})
+	rows := onlyFiles(changeRows([]gitread.StatusFile{{Kind: gitread.FileRenamed, Index: 'R', Worktree: '.', Path: "new.txt", From: "old.txt"}}))
 	if len(rows) != 1 || rows[0].path != "old.txt → new.txt" {
 		t.Errorf("rows = %+v", rows)
 	}
@@ -57,7 +58,7 @@ func TestARenameShowsBothPaths(t *testing.T) {
 
 // A conflict is its own area, listed once.
 func TestAConflictIsListedOnce(t *testing.T) {
-	rows := changeRows([]gitread.StatusFile{{Kind: gitread.FileUnmerged, Index: 'U', Worktree: 'U', Path: "c.txt"}})
+	rows := onlyFiles(changeRows([]gitread.StatusFile{{Kind: gitread.FileUnmerged, Index: 'U', Worktree: 'U', Path: "c.txt"}}))
 	if len(rows) != 1 || rows[0].Area != areaConflict {
 		t.Errorf("rows = %+v", rows)
 	}

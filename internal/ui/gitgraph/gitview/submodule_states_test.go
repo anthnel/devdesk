@@ -90,7 +90,7 @@ func TestEverySubmoduleStateAsTheViewShowsIt(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			repo := tc.prepare(t, gitrepo.WithSubmodule(t))
 			m := onLevel(t, opened(t, repo.Root), keymap.GitChanges)
-			rows := m.changes.Items()
+			rows := changeFiles(m)
 			if len(rows) != len(tc.want) {
 				t.Fatalf("rows = %+v, want %+v", rows, tc.want)
 			}

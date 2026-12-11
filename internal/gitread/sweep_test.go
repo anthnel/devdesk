@@ -158,6 +158,14 @@ func readEverything(t *testing.T, r *gitrepo.Repo) {
 	if _, err := ReadUntrackedAmong(ctx, r.Root, []string{".gitattributes", "src/.gitattributes"}); err != nil {
 		t.Fatalf("ReadUntrackedAmong: %v", err)
 	}
+	// GG-31: what staging reads to say why a repository refuses it: the drivers the repository's own files declare and
+	// the driver each path of a stage goes through (a file, a folder written with its slash, a name that is no file)
+	if _, err := ReadRepositoryFilterDrivers(ctx, r.Root); err != nil {
+		t.Fatalf("ReadRepositoryFilterDrivers: %v", err)
+	}
+	if _, _, err := ReadPathFilters(ctx, r.Root, []string{"README.md", "src/a.txt", "src/", "no-such-file"}); err != nil {
+		t.Fatalf("ReadPathFilters: %v", err)
+	}
 	if head.Branch != "" {
 		if _, _, err := ReadBranchTip(ctx, r.Root, head.Branch); err != nil {
 			t.Fatalf("ReadBranchTip: %v", err)

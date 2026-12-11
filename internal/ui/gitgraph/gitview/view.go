@@ -79,7 +79,11 @@ func (m Model) visibleRows() int {
 	}
 	switch m.level {
 	case keymap.GitChanges:
-		return len(m.changes.Visible())
+		n := len(m.changes.Visible())
+		if n > 0 && m.changes.Visible()[0].all {
+			n-- // `All changes` is not a change
+		}
+		return n
 	case keymap.GitBranches:
 		return len(m.branches.Visible())
 	case keymap.GitStash:
@@ -91,7 +95,7 @@ func (m Model) visibleRows() int {
 // GetShortcuts returns the header's shortcut column (Rules 130, 137, 138). The keys are the same
 // at every level and in every state; only the greying and the name of the action change.
 func (m Model) GetShortcuts() shortcut.Shortcuts {
-	if m.push != nil || m.switchConfirm != nil || m.deleteConfirm != nil || m.pruneConfirm != nil {
+	if m.push != nil || m.stageAll != nil || m.switchConfirm != nil || m.deleteConfirm != nil || m.pruneConfirm != nil {
 		return pushShortcuts()
 	}
 	if m.branchForm != nil {
@@ -103,7 +107,7 @@ func (m Model) GetShortcuts() shortcut.Shortcuts {
 		{Key: "enter", Description: w.enter, Disabled: !a.Enter.Enabled()},
 		{Key: keymap.New, Description: w.create, Disabled: !a.New.Enabled()},
 		{Key: keymap.Delete, Description: w.remove, Disabled: !a.Delete.Enabled()},
-		{Key: keymap.Space, Description: "Stage", Disabled: !a.Space.Enabled()},
+		{Key: keymap.Space, Description: m.spaceWord(), Disabled: !a.Space.Enabled()},
 		{Key: keymap.Fetch, Description: "Fetch", Disabled: !a.Fetch.Enabled()},
 		{Key: keymap.Publish, Description: "Publish", Disabled: !a.Publish.Enabled()},
 		{Key: keymap.Prune, Description: "Prune", Disabled: !a.Prune.Enabled()},
@@ -178,6 +182,9 @@ func (m Model) View() tea.View { return tea.NewView(m.Render()) }
 func (m Model) Render() string {
 	if m.push != nil {
 		return m.renderPush()
+	}
+	if m.stageAll != nil {
+		return m.renderStageAll()
 	}
 	if m.switchConfirm != nil {
 		return m.renderSwitch()

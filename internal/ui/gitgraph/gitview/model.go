@@ -93,6 +93,10 @@ type Model struct {
 
 	// push is the confirmation of Z while it is open, nil otherwise (push.go).
 	push *pushConfirm
+	// stageAll is the confirmation of "stage all" while it is open, nil otherwise, and stageCursor where the cursor of
+	// the Changes level goes when the list is read again after a stage or an unstage (stage.go, stage_all.go).
+	stageAll    *stageAllConfirm
+	stageCursor *stageCursor
 	// lfs is what a check before a write learned of how the repository uses Git LFS (lfs.go).
 	lfs lfsKnowledge
 	// lfsRead is the read of how the repository uses LFS a press of Z waits for, nil when none runs (lfs.go).
@@ -226,7 +230,7 @@ func (m *Model) activeRows(l keymap.GitLevel) int {
 	}
 	switch l {
 	case keymap.GitChanges:
-		return len(m.changes.Items())
+		return m.changeFileCount()
 	case keymap.GitBranches:
 		return len(m.branches.Items())
 	case keymap.GitStash:
@@ -255,7 +259,7 @@ func (m *Model) filterBar() *components.FilterBar {
 // InEditMode tells the router the filter has the keyboard: a letter is text, and ? and q are not
 // keys of the router.
 func (m Model) InEditMode() bool {
-	return m.push != nil || m.switchConfirm != nil || m.deleteConfirm != nil || m.pruneConfirm != nil || m.branchForm != nil || m.filterBar().InEditMode()
+	return m.push != nil || m.stageAll != nil || m.switchConfirm != nil || m.deleteConfirm != nil || m.pruneConfirm != nil || m.branchForm != nil || m.filterBar().InEditMode()
 }
 
 // gitVersion is the version the detection read, and whether it could be.

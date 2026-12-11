@@ -7,6 +7,7 @@ import (
 	"github.com/anthnel/devdesk/internal/gitread"
 	"github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/datatable"
+	"github.com/anthnel/devdesk/internal/ui/gitgraph"
 )
 
 // The Changes level: the files of the status of the work tree. A file changed in the index and
@@ -35,12 +36,16 @@ func (a area) String() string {
 	return "Conflict"
 }
 
-// changeRow is one change of one area, with its text made drawable.
+// changeRow is one change of one area, with its text made drawable. The first row of the level is not a change: it is
+// `All changes (n)`, the one `space` stages the lot from (GG-31), and it has no file.
 type changeRow struct {
 	File gitread.StatusFile
 	Area area
 	what string
 	path string
+	// all marks the row `All changes (n)`: always the first row of the level, even with n = 0. count is the n.
+	all   bool
+	count int
 }
 
 // letterWords says in words what the letter of a status is.
@@ -69,7 +74,33 @@ func changeRows(files []gitread.StatusFile) []changeRow {
 			}
 		}
 	}
-	return append(staged, others...)
+	rows := append(staged, others...)
+	return append([]changeRow{allChangesRow(rows)}, rows...)
+}
+
+// allChangesRow is the row that stands for every change a "stage all" would stage: the distinct paths of the unstaged
+// and untracked rows (a folder is one), without the rows `space` refuses (a conflict, a submodule whose folder is gone).
+func allChangesRow(rows []changeRow) changeRow {
+	n := stageAllCount(rows)
+	return changeRow{all: true, count: n, path: "All changes (" + strconv.Itoa(n) + ")"}
+}
+
+// stageAllCount is how many distinct paths a "stage all" of these rows stages.
+func stageAllCount(rows []changeRow) int {
+	seen := map[string]bool{}
+	for _, r := range rows {
+		if r.Area != areaUnstaged && r.Area != areaUntracked {
+			continue
+		}
+		sr := r.stageRow()
+		if _, refused := gitgraph.StageRefusal(sr, gitgraph.StageFacts{}); refused {
+			continue
+		}
+		for _, p := range gitgraph.StagePaths(sr) {
+			seen[p] = true
+		}
+	}
+	return len(seen)
 }
 
 // conflictWords says in words what the two letters of an unmerged entry are.
@@ -147,8 +178,8 @@ func changeColumns() []datatable.Column[changeRow] {
 	return []datatable.Column[changeRow]{
 		{
 			Title: "Area", Sizing: datatable.SizingFixed, MinWidth: 9,
-			Cell:   func(r changeRow) string { return r.Area.String() },
-			Search: func(r changeRow) string { return r.Area.String() },
+			Cell:   func(r changeRow) string { return r.areaText() },
+			Search: func(r changeRow) string { return r.areaText() },
 		},
 		{
 			Title: "Change", Sizing: datatable.SizingContent, MinWidth: 12, MaxWidth: 36,
@@ -157,10 +188,24 @@ func changeColumns() []datatable.Column[changeRow] {
 		},
 		{
 			Title: "Path", Sizing: datatable.SizingContent, MinWidth: 16, Flex: 1, TruncateHead: true,
-			Cell:   func(r changeRow) string { return r.path },
-			Search: func(r changeRow) string { return r.path },
+			Cell: func(r changeRow) string { return r.path },
+			// a filter is about the files: it hides the row that stands for all of them
+			Search: func(r changeRow) string {
+				if r.all {
+					return ""
+				}
+				return r.path
+			},
 		},
 	}
+}
+
+// areaText is the Area cell: empty for `All changes`, which is in none.
+func (r changeRow) areaText() string {
+	if r.all {
+		return ""
+	}
+	return r.Area.String()
 }
 
 func newChangesTable() datatable.Model[changeRow] {
@@ -178,9 +223,24 @@ func (m *Model) setStatus(st gitread.Status) {
 	m.changes.SetItems(changeRows(st.Files))
 	m.changes.Remeasure()
 	followCursor(&m.changes, keep, rowKey)
+	m.applyStageCursor()
 }
 
-func rowKey(r changeRow) string { return strconv.Itoa(int(r.Area)) + "\x00" + r.File.Path }
+func rowKey(r changeRow) string {
+	if r.all {
+		return "all"
+	}
+	return strconv.Itoa(int(r.Area)) + "\x00" + r.File.Path
+}
+
+// changeFileCount is how many rows of the level are changes: every row but `All changes`.
+func (m *Model) changeFileCount() int {
+	n := len(m.changes.Items())
+	if n > 0 && m.changes.Items()[0].all {
+		n--
+	}
+	return n
+}
 
 // statusInfo is what the last status says about the files it does not list.
 type statusInfo struct {

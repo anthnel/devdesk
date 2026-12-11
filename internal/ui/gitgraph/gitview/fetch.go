@@ -133,7 +133,7 @@ func (m Model) dirty() bool {
 func (m Model) changedPaths() (paths []string, total int) {
 	seen := map[string]bool{}
 	for _, row := range m.changes.Items() {
-		if !seen[row.File.Path] {
+		if !row.all && !seen[row.File.Path] {
 			seen[row.File.Path] = true
 			paths = append(paths, row.File.Path)
 		}

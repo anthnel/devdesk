@@ -446,6 +446,10 @@ func (m Model) handleOpResult(msg GitOpResultMsg) (tea.Model, tea.Cmd) {
 	if msg.cause != nil || msg.Outcome == OutcomeFailed {
 		log.Printf("ERROR [ui/gitgraph] %s", msg.LogText())
 	}
+	if msg.Outcome != OutcomeDone {
+		// the cursor stays where it is when nothing was staged or unstaged
+		m.stageCursor = nil
+	}
 	footer := m.postResult(msg, stopping)
 	// a refusal that is the view being out of date (GG-10) asks for the reads too; the other
 	// constructors leave the zero set on it, which reads nothing

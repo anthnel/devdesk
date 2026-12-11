@@ -199,7 +199,7 @@ func TestEveryStateOfAFileIsListedWithItsState(t *testing.T) {
 
 	m := onLevel(t, opened(t, r.Root), keymap.GitChanges)
 	got := map[string]string{}
-	for _, row := range m.changes.Items() {
+	for _, row := range changeFiles(m) {
 		got[row.Area.String()+" "+row.path] = row.what
 	}
 	want := map[string]string{
@@ -239,7 +239,7 @@ func TestASubmoduleIsListedAsASubmodule(t *testing.T) {
 	sub.CommitFile("more.txt", "more\n", "a new commit in the submodule")
 
 	m := onLevel(t, opened(t, r.Root), keymap.GitChanges)
-	rows := m.changes.Items()
+	rows := changeFiles(m)
 	if len(rows) != 1 || rows[0].File.Path != "libs/sub" || !rows[0].File.Submodule.Is {
 		t.Fatalf("rows = %+v, want the one submodule", rows)
 	}
@@ -249,7 +249,7 @@ func TestASubmoduleIsListedAsASubmodule(t *testing.T) {
 
 	r.Git("add", "libs/sub")
 	m = onLevel(t, opened(t, r.Root), keymap.GitChanges)
-	rows = m.changes.Items()
+	rows = changeFiles(m)
 	if len(rows) != 1 || rows[0].Area != areaStaged || rows[0].what != "submodule: pointer modified" {
 		t.Errorf("the staged submodule is %+v", rows)
 	}
@@ -295,7 +295,7 @@ func TestTenThousandUntrackedFilesAreReadOffTheInterfaceWithoutALockAndCapped(t 
 	if _, err := os.Stat(lock); err != nil {
 		t.Errorf("the lock a crashed git left is gone: %v", err)
 	}
-	if got := len(m.changes.Items()); got != gitread.MaxFiles {
+	if got := len(changeFiles(m)); got != gitread.MaxFiles {
 		t.Errorf("the level lists %d rows, want the cap of %d", got, gitread.MaxFiles)
 	}
 	m = onLevel(t, m, keymap.GitChanges)
@@ -320,7 +320,7 @@ func TestAwkwardFileNamesAreExactInTheRowsAndPlainOnScreen(t *testing.T) {
 	m := onLevel(t, opened(t, r.Root), keymap.GitChanges)
 
 	exact := map[string]bool{}
-	for _, row := range m.changes.Items() {
+	for _, row := range changeFiles(m) {
 		exact[row.File.Path] = true
 	}
 	out := ansi.Strip(m.Render())
@@ -380,13 +380,13 @@ func TestTheStatusIsReadOnEntryOnCtrlRAndOnTheReturnOfTheFocusOnly(t *testing.T)
 func TestAChangeMadeWhileTheTerminalWasAwayShowsOnReturn(t *testing.T) {
 	r := newRepo(t)
 	m := onLevel(t, opened(t, r.Root), keymap.GitChanges)
-	if len(m.changes.Items()) != 0 {
+	if len(changeFiles(m)) != 0 {
 		t.Fatal("the repository is not clean")
 	}
 	r.WriteFile("later.txt", "x\n")
 	m, cmd := feed(t, m, shared.TerminalFocusMsg{Focused: true, Resume: true})
 	m = drive(t, m, cmd)
-	if rows := m.changes.Items(); len(rows) != 1 || rows[0].File.Path != "later.txt" {
+	if rows := changeFiles(m); len(rows) != 1 || rows[0].File.Path != "later.txt" {
 		t.Errorf("rows = %+v", rows)
 	}
 }
@@ -458,7 +458,7 @@ func TestTheStatusOfEveryAtypicalRepository(t *testing.T) {
 				t.Fatalf("the status could not be read: %+v %+v", m.repoFail, m.levelFail)
 			}
 			var got []string
-			for _, row := range m.changes.Items() {
+			for _, row := range changeFiles(m) {
 				got = append(got, row.Area.String()+" "+row.path+" "+row.what)
 			}
 			if strings.Join(got, "|") != strings.Join(c.files, "|") {

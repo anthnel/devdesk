@@ -264,10 +264,11 @@ func TestAConflictedFileShowsItsDiff(t *testing.T) {
 	}
 }
 
-// Enter with nothing under the cursor is greyed, and a level with no diff keeps its key greyed.
+// Enter with no file under the cursor is greyed, and a level with no diff keeps its key greyed. A Changes level with no
+// change still has its first row, `All changes (0)` (GG-31), which has no diff: the table's own reason says so.
 func TestEnterHasNoDiffWhereThereIsNoRow(t *testing.T) {
 	m := onLevel(t, opened(t, newRepo(t).Root), keymap.GitChanges)
-	if !testutil.ShortcutDisabled(m.GetShortcuts(), "enter") || reasonOf(m, "enter") != reasonNothingSelected.Text {
+	if !testutil.ShortcutDisabled(m.GetShortcuts(), "enter") || reasonOf(m, "enter") != keymap.GitReasonSelectFileForDiff {
 		t.Errorf("enter at an empty Changes level: %q", reasonOf(m, "enter"))
 	}
 	for _, l := range []keymap.GitLevel{keymap.GitBranches, keymap.GitStash} {

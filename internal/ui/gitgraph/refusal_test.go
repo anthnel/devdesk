@@ -113,6 +113,18 @@ var expectedLevel = map[Code]components.Level{
 	CodeBranchPruneNothing:        components.LevelInfo,
 	CodeBranchPruneNothingKept:    components.LevelInfo,
 	CodeBranchPruneDefaultUnknown: components.LevelWarning,
+	// GG-31: staging and unstaging
+	CodeStageCleanFilter:      components.LevelError,
+	CodeStageConflict:         components.LevelWarning,
+	CodeStageSubmoduleMissing: components.LevelWarning,
+	CodeUnstageUnbornChanged:  components.LevelWarning,
+	CodeNothingToStage:        components.LevelInfo,
+	CodeStageStatusIncomplete: components.LevelWarning,
+	CodeStageIgnored:          components.LevelWarning,
+	CodeStageLineEndings:      components.LevelError,
+	CodeStagePathTooLong:      components.LevelError,
+	CodeStageFailed:           components.LevelError,
+	CodeUnstageFailed:         components.LevelError,
 }
 
 func TestEveryReasonHasALevelAndNoneIsMissingFromTheExpectation(t *testing.T) {

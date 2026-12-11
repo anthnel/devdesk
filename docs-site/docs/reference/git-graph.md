@@ -620,9 +620,50 @@ A lock on one branch skips that branch; a lock on the repository itself stops th
 The journal keeps, for each branch that was deleted, the full commit it was on: `prune: deleted feat (was <full hash>)`. The branch goes with its configuration and its reflog, so that line is what makes it again (`git branch feat <hash>`). The footer never says a hash, and nothing is kept on its own line.
 A prune cannot be stopped once started: `esc` says `Pruning branches can't be interrupted once started` and the lot completes. No program of the repository runs: hooks and file system monitors are off.
 
+## Staging files
+
+`space` on the Changes level moves a file into the index (it will be in the next commit) or out of it. It changes no byte of what the file holds, and the same key undoes it, so it asks nothing for one file.
+On a row of the Unstaged or Untracked area it stages the file; on a row of the Staged area it unstages it. The cursor stays where it was, so a series of files is staged with `space` alone.
+
+The first row of the level is `All changes (n)`. `n` counts the files a stage of everything would stage: the unstaged and untracked rows, a folder counted once, the conflicts left out. `space` on it opens a confirmation, `Stage 12 files?`, with `Cancel` focused:
+`←→` chooses, `enter` answers, `esc` cancels and no letter answers. It says how many of the files are folders (everything in them that is not ignored is staged) and how many are deletions, then stages exactly those files in one command. The cursor goes to the first Staged row. A filter hides the row.
+
+What the key does on each kind of row:
+
+- **An ignored file is never forced in.** If git refuses one, the footer says `a.log is ignored: DevDesk never forces it in` and nothing is staged.
+- **A deleted file** is staged as a deletion (`Staged the deletion of f`).
+- **A renamed file** is unstaged under both of its names, so the index goes back as it was before the rename. The work tree keeps the move.
+- **An untracked folder** is one row, `dir/`, and is staged as it is: everything in it that is not ignored goes in. A folder that is a repository of its own goes in as one entry, and the footer says so in the warning colour: `Staged inner/ as an embedded repository, not as its files`.
+- **A file staged and changed again** is listed twice. Staging its Unstaged row replaces the version that was staged with the one on disk, and unstaging its Staged row drops the version staged in between. There is no question: the file on disk is as it was, but the version staged in between cannot be recovered by ordinary means.
+- **On a branch with no commit** a staged file is unstaged by taking it out of the index. The file is kept.
+
+`space` is greyed, with its reason in the footer, when it would do harm or cannot be sure it is complete:
+
+- `Resolve the conflict in an editor first: staging would mark it resolved`: on a conflict row. Unstaging a conflict would also erase its stages.
+- `Staging a submodule whose folder is missing would remove it from the index`.
+- `Unstaging this file on a branch with no commit would lose the version you staged`: a staged file changed again, on a branch with no commit.
+- `Nothing to stage` (information): `All changes (0)`.
+- `Not every change is listed: stage them from a terminal`: `All changes` when the status lists fewer files than there are (the list stops at 5000), or when the paths are too many for one command line.
+
+**A repository that declares a clean filter refuses every write.** The check that guards every change (see below) refuses a repository whose own configuration declares a filter, because staging would run its program.
+When a file you asked to stage goes through such a filter, the footer says so: `This file has a clean filter defined by the repository: staging would run it` (or `3 files have a clean filter ...`), and nothing is staged, even the files that the filter does not touch.
+A filter of your own, in your global configuration (Git LFS, a formatter), runs as it does for `git add`; on a branch with no commit, unstaging a file also runs it.
+
+When git converts line endings (`core.autocrlf`), the footer says so in the warning colour: `Staged f — git will replace LF with CRLF in it`. When `core.safecrlf` refuses the conversion, nothing is staged: `Not staged: core.safecrlf refuses to convert the line endings of f`.
+A path the system cannot hold is named: `Cannot stage <file>: its path is too long for this system`. Any other failure says `Staging did not complete — check logs` (or `Unstaging ...`), and git's words are in the log only. A stage never says that LFS files may be downloaded: staging stores the content locally.
+
+No program of the repository runs: hooks (the `post-index-change` hook included) and file system monitors are off. Stopping with `esc` is safe: git removes its own lock, and the index is replaced whole or not at all.
+
+Limits, said plainly:
+
+- The check and the command are not atomic: a change made in the few milliseconds between them is not seen, and git's index lock is what protects the index then. A file edited again with the same status letters is staged as it is when the command runs.
+- A repository that declares a filter of its own refuses every stage, even of a file the filter does not route.
+- A slow filter of yours can pass the one minute a local change is given. Then nothing is staged.
+- Git 2.32, Windows and macOS were not run: the write keys are greyed outside Linux and WSL2.
+
 ## Before the view changes anything
 
-`F`, `Z`, a switch, `N`, `D` and `P` change a repository so far. The checks every change goes through are in place, and say these
+`space` (staging), `F`, `Z`, a switch, `N`, `D` and `P` change a repository so far. The checks every change goes through are in place, and say these
 sentences:
 
 - `Repository changed since it was displayed — refreshed, try again`: right before a change the view reads the

@@ -222,7 +222,7 @@ func (m Model) switchPrecheck(name string) (gitgraph.Refusal, bool) {
 // conflictedPaths are the files of the status that are in conflict, in the order the table shows them.
 func (m Model) conflictedPaths() (paths []string, total int) {
 	for _, row := range m.changes.Items() {
-		if row.File.Kind == gitread.FileUnmerged {
+		if !row.all && row.File.Kind == gitread.FileUnmerged {
 			paths = append(paths, row.File.Path)
 		}
 	}
@@ -360,7 +360,9 @@ func (m Model) switchReadRefusal(branch string, msg switchReadMsg) (gitgraph.Ref
 	}
 	var changed []gitread.StatusFile
 	for _, row := range m.changes.Items() {
-		changed = append(changed, row.File)
+		if !row.all {
+			changed = append(changed, row.File)
+		}
 	}
 	if hit := gitgraph.SwitchOverlap(changed, msg.checks.set.Paths); len(hit) > 0 {
 		return gitgraph.SwitchOverwrite(branch, hit, len(hit)), true

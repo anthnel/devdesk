@@ -43,6 +43,14 @@ type reader struct {
 	// recursion into submodules, which the executor sets aside.
 	lfs       func(ctx context.Context, repo string) (gitread.LFSUse, error)
 	recursion func(ctx context.Context, repo string) (bool, error)
+	// lfsFilter says whether a program of the `lfs` filter is declared: a stage asks it before the scan of lfs, which
+	// can change nothing without one (recheck.go). A nil one is a stage that scans.
+	lfsFilter func(ctx context.Context, repo string) (bool, error)
+	// repoFilters and pathFilters are what the check before a stage reads, only when the audit refuses a repository that
+	// declares a filter, to say whether a file asked for goes through it (GG-31, recheck.go): the drivers the repository's
+	// own configuration declares, and the driver the attributes give each path. A nil one keeps the audit's sentence.
+	repoFilters func(ctx context.Context, repo string) ([]string, error)
+	pathFilters func(ctx context.Context, repo string, paths []string) ([]gitread.PathFilter, bool, error)
 	// pushTarget is what the push reads right before it runs (push.go): the branch as it is now, the kind
 	// of address its remote pushes to and whether the remote is a mirror.
 	pushTarget func(ctx context.Context, repo, branch, remote string) (gitread.PushTarget, error)
@@ -111,20 +119,24 @@ func SwapStatusSlowAfterForTest(d time.Duration) time.Duration {
 
 // gitReads is the reader of production.
 var gitReads = reader{
-	state:      gitread.ReadState,
-	head:       gitread.ReadHead,
-	worktrees:  gitread.ReadWorktrees,
-	commits:    gitread.ReadCommits,
-	status:     gitread.ReadStatus,
-	refs:       gitread.ReadRefs,
-	stashes:    gitread.ReadStashes,
-	files:      gitread.ReadCommitFiles,
-	diff:       gitread.ReadDiff,
-	audit:      gitaudit.Audit,
-	locks:      gitlock.Probe,
-	lfs:        gitread.LFSInUse,
-	recursion:  gitread.SubmoduleRecursion,
-	pushTarget: gitread.ReadPushTarget,
+	state:     gitread.ReadState,
+	head:      gitread.ReadHead,
+	worktrees: gitread.ReadWorktrees,
+	commits:   gitread.ReadCommits,
+	status:    gitread.ReadStatus,
+	refs:      gitread.ReadRefs,
+	stashes:   gitread.ReadStashes,
+	files:     gitread.ReadCommitFiles,
+	diff:      gitread.ReadDiff,
+	audit:     gitaudit.Audit,
+	locks:     gitlock.Probe,
+	lfs:       gitread.LFSInUse,
+	recursion: gitread.SubmoduleRecursion,
+	lfsFilter: gitread.LFSFilterDefined,
+
+	repoFilters: gitread.ReadRepositoryFilterDrivers,
+	pathFilters: gitread.ReadPathFilters,
+	pushTarget:  gitread.ReadPushTarget,
 
 	unreachable: gitread.ReadUnreachable,
 

@@ -275,7 +275,7 @@ func TestAWriteIsRefusedOnALockAndSaysWhere(t *testing.T) {
 		where string
 		write func() Write
 	}{
-		{"index.lock", func() Write { return stageWrite("README.md") }},
+		{"index.lock", func() Write { return plainStageWrite("README.md") }},
 		{"HEAD.lock", func() Write { return branchWrite("topic") }},
 		{"refs/heads/topic.lock", func() Write { return branchWrite("topic") }},
 		{"packed-refs.lock", func() Write { return branchWrite("topic") }},
@@ -346,7 +346,7 @@ func TestAStaleLockRefusesTheWriteAndNothingRemovesIt(t *testing.T) {
 	r := gitrepo.Locked(t)
 	m := openedWritable(t, r.Root)
 	g := newRig(t)
-	m, res := g.run(m, stageWrite("README.md"))
+	m, res := g.run(m, plainStageWrite("README.md"))
 	if res.Outcome != OutcomeRefused || res.Refusal.Code != gitgraph.CodeLockHeld {
 		t.Fatalf("result = %v %+v", res.Outcome, res.Refusal)
 	}
@@ -354,7 +354,7 @@ func TestAStaleLockRefusesTheWriteAndNothingRemovesIt(t *testing.T) {
 		t.Fatal("the stale lock was removed")
 	}
 	removeFile(t, r.GitDir+"/index.lock")
-	_, res = g.run(m, stageWrite("README.md"))
+	_, res = g.run(m, plainStageWrite("README.md"))
 	if res.Outcome != OutcomeDone {
 		t.Fatalf("after the lock was removed: %v %q", res.Outcome, res.Detail)
 	}
@@ -371,7 +371,7 @@ func TestALockThatAppearsDuringTheWriteIsRecognized(t *testing.T) {
 		write func(lock func()) Write
 	}{
 		{"index.lock", func(lock func()) Write {
-			w := stageWrite("README.md")
+			w := plainStageWrite("README.md")
 			w.Touched = RereadStatus
 			run := w.Run
 			w.Run = func(ctx context.Context, repo string) (gitexec.Result, error) { lock(); return run(ctx, repo) }

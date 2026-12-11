@@ -129,7 +129,10 @@ func GateFiles(a keymap.GitAction, f FilesFacts) FilesGate {
 		if refused, ok := lfsToolRefusal(f.Tool, f.LFS); ok {
 			return FilesGate{Refused: true, Refusal: refused}
 		}
-		g.Notices = append(g.Notices, ReasonLFSMayDownload)
+		// `add` stores the content into .git/lfs and fetches nothing (Q12): a stage says no word of a download
+		if a != keymap.ActStage && a != keymap.ActStageAll {
+			g.Notices = append(g.Notices, ReasonLFSMayDownload)
+		}
 	}
 	if f.Recursion && RecursesSubmodules(a) {
 		g.Notices = append(g.Notices, ReasonSubmodulesNotUpdated)
