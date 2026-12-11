@@ -2505,6 +2505,10 @@ of `S`, guard included (one availability, `imageEnter`, read by the header, whic
 `Scan details`, and by the handler), and never asks the router for the stored report of the name: that report is the
 old image's. This departs from the letter of Rule 126 (`enter` on an unscanned row says there is no scan);
 the user chose it for this fix, and aligning the two is a separate story.
+Limits kept for this fix: no file lock between the writers of the index (a lost update is possible); the ID an
+entry records is not validated with `docker.IsImageID` when it is read, and `Describes` compares by prefix
+(`SameImageID`); the index and the stored result file of one image are written one after the other and can disagree
+after a crash.
 
 **Which key an entry is cached under, and who reads it** (`container_scan.go`). The Images tab caches
 a scan under the image's name (`repo:tag`; `<none>` for an untagged one, the pre-existing shared key).
