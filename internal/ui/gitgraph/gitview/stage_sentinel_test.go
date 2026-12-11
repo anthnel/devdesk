@@ -24,14 +24,21 @@ import (
 type stageKind int
 
 const (
-	stageFile   stageKind = iota // `add -- new.txt`
-	stageAllRow                  // the lot, after the confirmation
-	unstageFile                  // `restore --staged -- staged.txt`
+	stageFile     stageKind = iota // `add -- new.txt`
+	stageAllRow                    // the lot, after the confirmation
+	unstageFile                    // `restore --staged -- staged.txt`
+	unstageUnborn                  // `rm --cached -- README.md` on a branch with no commit (the form HEAD's absence forces)
 )
 
 // stageSentinelWorld is a repository with a file to stage and a file already staged.
-func stageSentinelWorld(t *testing.T) *gitrepo.Repo {
+func stageSentinelWorld(t *testing.T) *gitrepo.Repo { return worldOf(t, stageFile) }
+
+// worldOf is the repository a kind presses space in: the one above, or a branch with no commit whose README.md is staged.
+func worldOf(t *testing.T, kind stageKind) *gitrepo.Repo {
 	t.Helper()
+	if kind == unstageUnborn {
+		return gitrepo.Unborn(t)
+	}
 	r := gitrepo.New(t)
 	r.WriteFile("new.txt", "new\n")
 	r.WriteFile("staged.txt", "staged\n")
@@ -49,6 +56,8 @@ func stageThroughTheView(t *testing.T, r *gitrepo.Repo, kind stageKind) (Outcome
 		m = fileRowAt(t, m, areaUntracked, "new.txt")
 	case unstageFile:
 		m = fileRowAt(t, m, areaStaged, "staged.txt")
+	case unstageUnborn:
+		m = fileRowAt(t, m, areaStaged, "README.md")
 	case stageAllRow:
 		m = allRowAt(t, m)
 	}
@@ -68,6 +77,8 @@ func stageThroughTheView(t *testing.T, r *gitrepo.Repo, kind stageKind) (Outcome
 // rawStage is the command that does the same work as the key, run raw on the repository.
 func rawStage(r *gitrepo.Repo, kind stageKind) gitrepo.Result {
 	switch kind {
+	case unstageUnborn:
+		return r.TryWith(identityEnv(r), "rm", "--cached", "-q", "--", "README.md")
 	case unstageFile:
 		return r.TryWith(identityEnv(r), "restore", "--staged", "--", "staged.txt")
 	case stageAllRow:
@@ -101,20 +112,25 @@ func TestAStageRunsNoHookOfTheRepository(t *testing.T) {
 }
 
 func TestAnUnstageRunsNoHookOfTheRepository(t *testing.T) {
-	control, prog := gitrepo.NewSentinel(t), gitrepo.NewSentinel(t)
-	raw := stageSentinelWorld(t)
-	raw.WriteHook("post-index-change", control.ScriptText())
-	if out := rawStage(raw, unstageFile); out.Err != nil {
-		t.Fatalf("control: %v\n%s", out.Err, out.Stderr)
-	}
-	control.SentinelExists(t)
+	// the second is the form of a branch with no commit, `rm --cached`, which starts the same hook (measured: filters-rm)
+	for _, kind := range []stageKind{unstageFile, unstageUnborn} {
+		t.Run(map[stageKind]string{unstageFile: "restore", unstageUnborn: "unborn"}[kind], func(t *testing.T) {
+			control, prog := gitrepo.NewSentinel(t), gitrepo.NewSentinel(t)
+			raw := worldOf(t, kind)
+			raw.WriteHook("post-index-change", control.ScriptText())
+			if out := rawStage(raw, kind); out.Err != nil {
+				t.Fatalf("control: %v\n%s", out.Err, out.Stderr)
+			}
+			control.SentinelExists(t)
 
-	r := stageSentinelWorld(t)
-	r.WriteHook("post-index-change", prog.ScriptText())
-	if outcome, footer := stageThroughTheView(t, r, unstageFile); outcome != OutcomeDone {
-		t.Fatalf("outcome %v, footer %q", outcome, footer)
+			r := worldOf(t, kind)
+			r.WriteHook("post-index-change", prog.ScriptText())
+			if outcome, footer := stageThroughTheView(t, r, kind); outcome != OutcomeDone {
+				t.Fatalf("outcome %v, footer %q", outcome, footer)
+			}
+			prog.NoSentinel(t)
+		})
 	}
-	prog.NoSentinel(t)
 }
 
 // Every vector of the harness, armed on a repository the view stages in: none starts its program. The control, the raw
@@ -125,12 +141,18 @@ func testNoVectorRuns(t *testing.T, kind stageKind, mustReach ...gitrepo.Vector)
 	reached := map[gitrepo.Vector]bool{}
 	for _, v := range gitrepo.Vectors() {
 		t.Run(string(v), func(t *testing.T) {
-			raw := stageSentinelWorld(t)
+			if kind == unstageUnborn && armsWithACommit(v) {
+				t.Skip("the harness arms this vector with a commit or on HEAD, which a branch with no commit cannot hold")
+			}
+			raw := worldOf(t, kind)
 			control := raw.Arm(v)
+			if kind == unstageUnborn && !stillUnborn(raw) {
+				t.Skip("arming this vector commits, so the branch is no longer one with no commit")
+			}
 			rawStage(raw, kind)
 			reached[v] = len(control.Calls()) > 0
 
-			r := stageSentinelWorld(t)
+			r := worldOf(t, kind)
 			tr := r.Arm(v)
 			if kind == unstageFile {
 				// arming a vector commits what the index holds (the harness commits with the index it finds), which
@@ -164,7 +186,19 @@ func TestNoVectorRunsDuringAStage(t *testing.T) {
 }
 
 func TestNoVectorRunsDuringAnUnstage(t *testing.T) {
-	testNoVectorRuns(t, unstageFile, gitrepo.HookPostIndexChange)
+	t.Run("restore", func(t *testing.T) { testNoVectorRuns(t, unstageFile, gitrepo.HookPostIndexChange) })
+	// `rm --cached` on a branch with no commit: the vectors whose arming commits are skipped, the others run
+	t.Run("unborn", func(t *testing.T) { testNoVectorRuns(t, unstageUnborn, gitrepo.HookPostIndexChange) })
+}
+
+// armsWithACommit says the harness cannot arm the vector on a repository with no commit: it needs a signed commit or reads HEAD.
+func armsWithACommit(v gitrepo.Vector) bool {
+	return v == gitrepo.GPGProgram || v == gitrepo.GPGSSHProgram || v == gitrepo.HookPostMerge
+}
+
+// stillUnborn says HEAD names no commit yet.
+func stillUnborn(r *gitrepo.Repo) bool {
+	return r.Try("rev-parse", "--verify", "-q", "HEAD").Err != nil
 }
 
 // The static half of "a stage never forces, never widens and never reaches the work tree" (GG-31, D240). The source of the

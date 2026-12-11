@@ -1,6 +1,7 @@
 package gitview
 
 import (
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -297,9 +298,12 @@ func TestStagingAnEmbeddedRepositoryIsSaidAtWarn(t *testing.T) {
 // Criterion 2: a name that looks like an option, a glob or a pathspec is a file name. Each is staged alone and unstaged
 // alone, whatever the other files are called.
 func TestHostileNamesAreStagedLiterally(t *testing.T) {
-	names := []string{"-x", "*", "?", "[", "a b", ":(top)x", ":/x", "HEAD", "--", "-"}
+	// the last four are the names a terminal cannot show as they are: a line feed, a leading and a trailing space, bytes that
+	// are not UTF-8 (review of GG-31, point 5)
+	names := []string{"-x", "*", "?", "[", "a b", ":(top)x", ":/x", "HEAD", "--", "-",
+		"line\nbreak", " leading", "trailing ", "bad\xff\xfeutf8"}
 	for _, name := range names {
-		t.Run("stage "+name, func(t *testing.T) {
+		t.Run("stage "+fmt.Sprintf("%q", name), func(t *testing.T) {
 			// a file cannot be called :/x: the form is a folder called : holding x (docs/measurements/2026-12-11-stage-unstage.md,
 			// add-literal), which the Changes level lists as the folder ":/"
 			row := name
@@ -325,7 +329,7 @@ func TestHostileNamesAreStagedLiterally(t *testing.T) {
 				t.Errorf("the decoy was staged: %q", porcelain(t, r))
 			}
 		})
-		t.Run("unstage "+name, func(t *testing.T) {
+		t.Run("unstage "+fmt.Sprintf("%q", name), func(t *testing.T) {
 			r := repoWith(t, "keep.txt")
 			r.WriteFile(name, "hostile\n")
 			r.WriteFile("other.txt", "other\n")
