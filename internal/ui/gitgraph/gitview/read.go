@@ -43,6 +43,9 @@ type reader struct {
 	// recursion into submodules, which the executor sets aside.
 	lfs       func(ctx context.Context, repo string) (gitread.LFSUse, error)
 	recursion func(ctx context.Context, repo string) (bool, error)
+	// lfsFilter says whether a program of the `lfs` filter is declared: a stage asks it before the scan of lfs, which
+	// can change nothing without one (recheck.go). A nil one is a stage that scans.
+	lfsFilter func(ctx context.Context, repo string) (bool, error)
 	// repoFilters and pathFilters are what the check before a stage reads, only when the audit refuses a repository that
 	// declares a filter, to say whether a file asked for goes through it (GG-31, recheck.go): the drivers the repository's
 	// own configuration declares, and the driver the attributes give each path. A nil one keeps the audit's sentence.
@@ -129,6 +132,7 @@ var gitReads = reader{
 	locks:     gitlock.Probe,
 	lfs:       gitread.LFSInUse,
 	recursion: gitread.SubmoduleRecursion,
+	lfsFilter: gitread.LFSFilterDefined,
 
 	repoFilters: gitread.ReadRepositoryFilterDrivers,
 	pathFilters: gitread.ReadPathFilters,

@@ -508,7 +508,14 @@ func TestWhatAStageCostsInProcesses(t *testing.T) {
 
 	// the Cmd of the write: the check (the reads of the audit, the lock, the status and HEAD, and the one of Git LFS that
 	// the gate of a stage needs) and the command; then, apart, what the view reads when the result reaches it
-	res := f.run.work().(GitOpResultMsg)
+	// a repository that declares no program of the lfs filter is not scanned for it (stage_cost_test.go)
+	skipIfTheMachineDeclaresLFS(t, r)
+	res, checked := checkReads(t, f)
+	for _, sub := range checked {
+		if sub == "ls-files" || sub == "check-attr" {
+			t.Errorf("the check of a stage scanned the tracked paths (%q): %q", sub, checked)
+		}
+	}
 	var events []gitreadEvent
 	stop := observeReads(&events)
 	f.m = f.g.settle(f.m, res)

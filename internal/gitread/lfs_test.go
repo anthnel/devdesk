@@ -362,3 +362,38 @@ func TestTheSkipSeesAUserDeclaredDriver(t *testing.T) {
 		t.Errorf("and the read sees it: %+v", u)
 	}
 }
+
+// LFSFilterDefined is the one question a stage asks before it scans (GG-31): it agrees with the filter the full read finds,
+// whether the program is the repository's or the user's, and starts two processes.
+func TestLFSFilterDefinedAgreesWithTheFullRead(t *testing.T) {
+	t.Run("declared by the repository", func(t *testing.T) {
+		r := gitrepo.WithLFS(t)
+		r.SetConfig("filter.lfs.clean", "git-lfs clean -- %f")
+		got, err := LFSFilterDefined(t.Context(), r.Root)
+		if err != nil || !got || got != lfsUse(t, r).Filter {
+			t.Errorf("defined %v, err %v, full read %+v", got, err, lfsUse(t, r))
+		}
+	})
+	t.Run("declared by the user", func(t *testing.T) {
+		userConfig(t, "[filter \"lfs\"]\n\tsmudge = git-lfs smudge -- %f\n")
+		r := gitrepo.WithLFS(t)
+		if got, err := LFSFilterDefined(t.Context(), r.Root); err != nil || !got {
+			t.Errorf("defined %v, err %v", got, err)
+		}
+	})
+	t.Run("declared nowhere", func(t *testing.T) {
+		userConfig(t, "[filter \"lfs\"]\n\trequired = true\n\tsmudge =\n")
+		r := gitrepo.WithLFS(t)
+		skipIfTheMachineDeclaresLFS(t, r)
+		var events []Event
+		stop := Observe(func(e Event) { events = append(events, e) })
+		got, err := LFSFilterDefined(t.Context(), r.Root)
+		stop()
+		if err != nil || got {
+			t.Errorf("defined %v, err %v", got, err)
+		}
+		if ProcessCount(events) != 2 {
+			t.Errorf("the question started %d process(es), want 2", ProcessCount(events))
+		}
+	})
+}

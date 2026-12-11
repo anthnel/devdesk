@@ -231,6 +231,8 @@ func TestAWriteThatConvertsNoFileReadsNothingAboutLFS(t *testing.T) {
 func TestAFailedLFSReadRefusesTheWrite(t *testing.T) {
 	r := lfsRepo(t)
 	m := openedWritable(t, r.Root)
+	// a stage scans only where a program of the filter is declared (GG-31), so one is
+	userFile(t, userDeclaresTheLFS)
 	m = withTools(t, m, &scan.Report{GitLFSAvailable: true})
 	m.reads.lfs = func(context.Context, string) (gitread.LFSUse, error) { return gitread.LFSUse{}, errors.New("boom") }
 	w := count(plainStageWrite("plain.txt"))

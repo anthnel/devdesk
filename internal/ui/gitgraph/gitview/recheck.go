@@ -185,6 +185,23 @@ func lfsRead(f gitgraph.FilesFacts) *gitread.LFSUse {
 	return &u
 }
 
+// skipsTheLFSScan answers, for a stage only, from the one cheap question whether the `lfs` filter has a program, so that a
+// repository that declares none does not pay for the scan of every tracked path at each stage. The gate decides on
+// `LFSUse.Active`, which needs that program, so the decision is the one the scan would give; what is returned is not a
+// reading of how the repository uses LFS (LFSRead stays false), so nothing is taught to the view. A read that fails, a
+// reader with no such read and a declared program all keep the full scan.
+func skipsTheLFSScan(ctx context.Context, r reader, repo string, op keymap.GitAction, f *gitgraph.FilesFacts) bool {
+	if (op != keymap.ActStage && op != keymap.ActStageAll) || r.lfsFilter == nil {
+		return false
+	}
+	defined, err := r.lfsFilter(ctx, repo)
+	if err != nil || defined {
+		return false
+	}
+	f.LFS = gitread.LFSUse{Complete: true}
+	return true
+}
+
 // errLFSUnreadable is why a push was refused with the check-failed sentence when the view has no read of how
 // the repository uses Git LFS.
 var errLFSUnreadable = errors.New("how the repository uses Git LFS cannot be read")
@@ -201,6 +218,10 @@ func filesFacts(ctx context.Context, r reader, repo string, op keymap.GitAction,
 	f := gitgraph.FilesFacts{Tool: tool}
 	var err error
 	if gitgraph.NeedsLFSFacts(op) {
+		if skipsTheLFSScan(ctx, r, repo, op, &f) {
+			// nothing to scan: LFSUse.Active needs a program of the filter, and none is declared
+			return f, nil
+		}
 		switch {
 		case r.lfs != nil:
 			if f.LFS, err = r.lfs(ctx, repo); err != nil {
