@@ -125,7 +125,7 @@ func TestASlowStatusDoesNotHideADetachedHead(t *testing.T) {
 	r := gitrepo.Detached(t)
 	r.WriteFile("untracked.txt", "x\n")
 	m := onLevel(t, opened(t, r.Root), keymap.GitChanges)
-	if len(m.changes.Items()) == 0 {
+	if len(changeFiles(m)) == 0 {
 		t.Fatal("no row on Changes: the test proves nothing")
 	}
 	m.statusSlow = true

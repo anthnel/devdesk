@@ -689,7 +689,7 @@ func TestAWriteGateDecidesWhatTheFilesGateReads(t *testing.T) {
 	}
 	t.Run("a gate that converts files refuses an action that does not", func(t *testing.T) {
 		m, _ := setup(t)
-		w := unstageWrite("plain.txt")
+		w := plainUnstageWrite("plain.txt")
 		w.Gate = keymap.ActSwitchBranch
 		_, res := newRig(t).run(m, w)
 		if res.Outcome != OutcomeRefused || res.Refusal.Text != sentenceLFSMissing || res.Op != keymap.ActUnstage {
@@ -698,7 +698,7 @@ func TestAWriteGateDecidesWhatTheFilesGateReads(t *testing.T) {
 	})
 	t.Run("no gate: the action decides, as before", func(t *testing.T) {
 		m, _ := setup(t)
-		w := stageWrite("plain.txt")
+		w := plainStageWrite("plain.txt")
 		_, res := newRig(t).run(m, w)
 		if res.Outcome != OutcomeRefused || res.Refusal.Text != sentenceLFSMissing {
 			t.Errorf("outcome %v, refusal %q", res.Outcome, res.Refusal.Text)

@@ -87,7 +87,7 @@ func TestASwitchWithAutocrlfLeavesACleanTreeClean(t *testing.T) {
 			t.Errorf("the status the view reads (%+v) is %+v, %v: want empty", req, st, err)
 		}
 	}
-	if n := len(after.changes.Items()); n != 0 {
+	if n := len(changeFiles(after)); n != 0 {
 		t.Errorf("the Changes level lists %d files", n)
 	}
 	// what the count of the failure path would be: nothing is left behind

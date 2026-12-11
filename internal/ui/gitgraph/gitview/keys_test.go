@@ -108,6 +108,9 @@ func TestEveryActionKeyIsGreyedAndSaysWhy(t *testing.T) {
 			if k == keymap.New && (l == keymap.GitGraph || l == keymap.GitBranches) {
 				continue // delivered by GG-28: N opens the form (branch_form_test.go)
 			}
+			if k == keymap.Space && l == keymap.GitChanges {
+				continue // delivered by GG-31: space stages and unstages (stage_test.go)
+			}
 			t.Run(string(l)+"/"+k, func(t *testing.T) {
 				v := m
 				for v.Level() != l {

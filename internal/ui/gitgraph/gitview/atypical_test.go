@@ -59,8 +59,8 @@ func TestAnEmptyRepositorySaysItHasNoCommitsAndShowsItsFiles(t *testing.T) {
 	if len(m.graph.Items()) != 0 {
 		t.Error("the Graph holds commits that do not exist")
 	}
-	if len(m.changes.Items()) != 1 {
-		t.Errorf("Changes holds %d rows, want the untracked file", len(m.changes.Items()))
+	if len(changeFiles(m)) != 1 {
+		t.Errorf("Changes holds %d rows, want the untracked file", len(changeFiles(m)))
 	}
 	// what needs a commit is greyed with the reason of the registry
 	for _, k := range []string{keymap.New, keymap.Fetch, keymap.Publish} {
@@ -126,7 +126,7 @@ func TestABareRepositoryIsReadOnlyAndSaysItHasNoWorkingTree(t *testing.T) {
 	if len(m.graph.Items()) == 0 || len(m.branches.Items()) == 0 {
 		t.Error("a bare repository has history and branches to show")
 	}
-	if len(m.changes.Items()) != 0 || m.levelFail[levelIndex(keymap.GitChanges)] != nil {
+	if len(changeFiles(m)) != 0 || m.levelFail[levelIndex(keymap.GitChanges)] != nil {
 		t.Error("Changes shows something for a repository with no working tree")
 	}
 	// the status is not asked of git, which would refuse
@@ -235,7 +235,7 @@ func TestAFolderThatIsGoneIsRefusedWithoutStartingGit(t *testing.T) {
 	if !strings.Contains(footerText(m), "Folder no longer exists") {
 		t.Errorf("the footer does not say it: %q", footerText(m))
 	}
-	if len(m.graph.Items())+len(m.changes.Items())+len(m.branches.Items()) != 0 {
+	if len(m.graph.Items())+len(changeFiles(m))+len(m.branches.Items()) != 0 {
 		t.Error("a table holds rows for a folder that is gone")
 	}
 	// the view still answers: esc goes back

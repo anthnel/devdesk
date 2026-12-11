@@ -272,7 +272,7 @@ func TestASubmoduleLeftOnTheOldCommitShowsAsAModifiedPointerAndRecursionIsIgnore
 		t.Errorf("the work in the submodule changed: %q", got)
 	}
 	m = onLevel(t, m, keymap.GitChanges)
-	rows := m.changes.Items()
+	rows := changeFiles(m)
 	if len(rows) != 1 || rows[0].File.Path != "libs/sub" || rows[0].what != "submodule: pointer modified" || rows[0].Area != areaUnstaged {
 		t.Fatalf("the status shows %+v, want the pointer of libs/sub modified", rows)
 	}

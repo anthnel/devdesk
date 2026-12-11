@@ -94,7 +94,7 @@ func TestAStagingIsRefusedWhenLFSIsNeededAndAbsent(t *testing.T) {
 	userFile(t, userDeclaresTheLFS)
 	m = withTools(t, m, &scan.Report{GitAvailable: true, GitLFSAvailable: false})
 	g := newRig(t)
-	w := count(stageWrite("plain.txt"))
+	w := count(plainStageWrite("plain.txt"))
 
 	m, res := g.run(m, w.Write)
 	if res.Outcome != OutcomeRefused || res.Refusal.Text != sentenceLFSMissing {
@@ -122,7 +122,7 @@ func TestEveryActionThatTouchesFilesIsRefusedWhenLFSIsNeededAndAbsent(t *testing
 			m := openedWritable(t, r.Root)
 			userFile(t, userDeclaresTheLFS)
 			m = withTools(t, m, &scan.Report{})
-			w := count(stageWrite("plain.txt"))
+			w := count(plainStageWrite("plain.txt"))
 			w.Op = op
 			_, res := newRig(t).run(m, w.Write)
 			if res.Outcome != OutcomeRefused || res.Refusal.Text != sentenceLFSMissing || w.calls.Load() != 0 {
@@ -146,7 +146,7 @@ func TestAWriteOnLFSFilesRunsAndSaysItMayDownload(t *testing.T) {
 			userFile(t, userDeclaresTheLFS)
 			m = withTools(t, m, &scan.Report{GitAvailable: true, GitLFSAvailable: true})
 			g := newRig(t)
-			w := stageWrite("plain.txt")
+			w := plainStageWrite("plain.txt")
 			w.Op = tc.op
 			m, res := g.run(m, w)
 			if res.Outcome != OutcomeDone {
@@ -188,7 +188,7 @@ func TestLFSThatGitDoesNothingAboutIsNotSaid(t *testing.T) {
 			for _, tools := range []*scan.Report{{}, {GitLFSAvailable: true}} {
 				m2 := withTools(t, m, tools)
 				g := newRig(t)
-				_, res := g.run(m2, stageWrite("plain.txt"))
+				_, res := g.run(m2, plainStageWrite("plain.txt"))
 				if res.Outcome != OutcomeDone || g.footer != "Staged the file" {
 					t.Errorf("tools %+v: outcome = %v, footer = %q", tools, res.Outcome, g.footer)
 				}
@@ -203,7 +203,7 @@ func TestAWriteOnLFSFilesWaitsForTheDetectionOfTheTools(t *testing.T) {
 	r := lfsRepo(t)
 	m := openedWritable(t, r.Root) // no ScanToolsMsg
 	userFile(t, userDeclaresTheLFS)
-	w := count(stageWrite("plain.txt"))
+	w := count(plainStageWrite("plain.txt"))
 	g := newRig(t)
 	_, res := g.run(m, w.Write)
 	if res.Outcome != OutcomeRefused || g.footer != sentenceNotDetected || w.calls.Load() != 0 {
@@ -221,7 +221,7 @@ func TestAWriteThatConvertsNoFileReadsNothingAboutLFS(t *testing.T) {
 	reads := 0
 	m.reads.lfs = func(context.Context, string) (gitread.LFSUse, error) { reads++; return gitread.LFSUse{}, nil }
 	m.reads.recursion = func(context.Context, string) (bool, error) { reads++; return false, nil }
-	_, res := newRig(t).run(m, unstageWrite("plain.txt"))
+	_, res := newRig(t).run(m, plainUnstageWrite("plain.txt"))
 	if res.Outcome != OutcomeDone || reads != 0 {
 		t.Errorf("outcome = %v, reads = %d", res.Outcome, reads)
 	}
@@ -233,7 +233,7 @@ func TestAFailedLFSReadRefusesTheWrite(t *testing.T) {
 	m := openedWritable(t, r.Root)
 	m = withTools(t, m, &scan.Report{GitLFSAvailable: true})
 	m.reads.lfs = func(context.Context, string) (gitread.LFSUse, error) { return gitread.LFSUse{}, errors.New("boom") }
-	w := count(stageWrite("plain.txt"))
+	w := count(plainStageWrite("plain.txt"))
 	g := newRig(t)
 	_, res := g.run(m, w.Write)
 	if res.Outcome != OutcomeRefused || g.footer != sentenceUnchecked || g.level != components.LevelError || w.calls.Load() != 0 {
@@ -249,7 +249,7 @@ func TestTheAuditIsAskedBeforeLFS(t *testing.T) {
 	m := openedWritable(t, r.Root)
 	m = withTools(t, m, &scan.Report{})
 	g := newRig(t)
-	_, res := g.run(m, stageWrite("plain.txt"))
+	_, res := g.run(m, plainStageWrite("plain.txt"))
 	if res.Outcome != OutcomeRefused || res.Refusal.Code == "lfs-not-installed" || !strings.Contains(res.Refusal.Text, "filter.") {
 		t.Errorf("outcome = %v, refusal = %+v", res.Outcome, res.Refusal)
 	}
@@ -262,7 +262,7 @@ func TestAChangedRepositoryIsSaidBeforeTheLFSRefusal(t *testing.T) {
 	userFile(t, userDeclaresTheLFS)
 	m = withTools(t, m, &scan.Report{})
 	g := newRig(t)
-	m, f, _ := g.begin(m, stageWrite("plain.txt"))
+	m, f, _ := g.begin(m, plainStageWrite("plain.txt"))
 	r.WriteFile("another.txt", "x\n")
 	_, res := f.finish(m)
 	if res.Outcome != OutcomeRefused || res.Refusal.Text != sentenceChanged {
@@ -430,7 +430,7 @@ func TestTheRefusalOfAnUnansweredDetectionIsInTheLog(t *testing.T) {
 	var buf bytes.Buffer
 	log.SetOutput(&buf)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
-	_, res := newRig(t).run(m, stageWrite("plain.txt"))
+	_, res := newRig(t).run(m, plainStageWrite("plain.txt"))
 	if res.Outcome != OutcomeRefused || !strings.Contains(buf.String(), "git-lfs detection has not answered") {
 		t.Errorf("outcome = %v, log = %q", res.Outcome, buf.String())
 	}

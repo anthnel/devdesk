@@ -45,8 +45,8 @@ func TestEveryLevelIsFilledFromItsRead(t *testing.T) {
 	if got := len(m.graph.Items()); got != 3 {
 		t.Errorf("Graph holds %d commits, want the 3 of the repository", got)
 	}
-	if got := len(m.changes.Items()); got != 1 || m.changes.Items()[0].Area != areaUntracked {
-		t.Errorf("Changes holds %+v, want the one untracked file", m.changes.Items())
+	if got := len(changeFiles(m)); got != 1 || changeFiles(m)[0].Area != areaUntracked {
+		t.Errorf("Changes holds %+v, want the one untracked file", changeFiles(m))
 	}
 	rows := m.branches.Items()
 	if len(rows) != 1 || rows[0].name != "main" || rows[0].Ref.Kind != gitread.RefBranch || !rows[0].Ref.Current {

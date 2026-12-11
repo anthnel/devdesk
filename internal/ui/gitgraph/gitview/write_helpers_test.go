@@ -238,7 +238,7 @@ func makeBranchAtHead(ctx context.Context, repo, name string) (gitexec.Result, e
 }
 
 // stageWrite stages one path with one WriteLocal command: it writes the index, so it meets index.lock.
-func stageWrite(path string) Write {
+func plainStageWrite(path string) Write {
 	return Write{
 		Op:      keymap.ActStage,
 		Touched: RereadStatus,
@@ -251,7 +251,7 @@ func stageWrite(path string) Write {
 
 // unstageWrite is a write that converts no file (`restore --staged` writes the index and no file of the work
 // tree, and no filter driver runs on it): the action that stands in for "a write the LFS gate does not read about".
-func unstageWrite(path string) Write {
+func plainUnstageWrite(path string) Write {
 	return Write{
 		Op:      keymap.ActUnstage,
 		Touched: RereadStatus,

@@ -483,8 +483,8 @@ func TestARefreshReadsWhileEveryLockIsHeld(t *testing.T) {
 	case <-time.After(60 * time.Second):
 		t.Fatal("a refresh waited for a lock")
 	}
-	if len(m.graph.Items()) == 0 || len(m.changes.Items()) == 0 || len(m.branches.Items()) == 0 {
-		t.Errorf("the tables were not filled: %d commits, %d changes, %d refs", len(m.graph.Items()), len(m.changes.Items()), len(m.branches.Items()))
+	if len(m.graph.Items()) == 0 || len(changeFiles(m)) == 0 || len(m.branches.Items()) == 0 {
+		t.Errorf("the tables were not filled: %d commits, %d changes, %d refs", len(m.graph.Items()), len(changeFiles(m)), len(m.branches.Items()))
 	}
 	for i := range m.levelFail {
 		if m.levelFail[i] != nil {
@@ -508,7 +508,7 @@ func TestAnUnreadableStatusKeepsTheLastKnownStateAndSaysSo(t *testing.T) {
 	r.WriteFile("scratch.txt", "x\n")
 	m := opened(t, r.Root)
 	m.level = keymap.GitChanges
-	rows := len(m.changes.Items())
+	rows := len(changeFiles(m))
 	if rows == 0 || m.Stale() {
 		t.Fatalf("setup: %d change(s), stale %v", rows, m.Stale())
 	}
@@ -519,7 +519,7 @@ func TestAnUnreadableStatusKeepsTheLastKnownStateAndSaysSo(t *testing.T) {
 	}
 	m = pressed(t, m, "ctrl+r")
 
-	if got := len(m.changes.Items()); got != rows {
+	if got := len(changeFiles(m)); got != rows {
 		t.Errorf("the table holds %d row(s) after a status that could not be read, want the last known %d", got, rows)
 	}
 	if !m.Stale() {
@@ -536,8 +536,8 @@ func TestAnUnreadableStatusKeepsTheLastKnownStateAndSaysSo(t *testing.T) {
 	// what is read again is not stale any more
 	m.reads.status = good
 	m = pressed(t, m, "ctrl+r")
-	if m.Stale() || len(m.changes.Items()) != rows {
-		t.Errorf("after a good read: stale %v, %d row(s)", m.Stale(), len(m.changes.Items()))
+	if m.Stale() || len(changeFiles(m)) != rows {
+		t.Errorf("after a good read: stale %v, %d row(s)", m.Stale(), len(changeFiles(m)))
 	}
 }
 
@@ -552,8 +552,8 @@ func TestALevelThatNeverHadRowsIsNotStale(t *testing.T) {
 	}
 	m = drive(t, m, m.Init())
 	m.level = keymap.GitChanges
-	if m.Stale() || len(m.changes.Items()) != 0 {
-		t.Errorf("stale %v with %d row(s)", m.Stale(), len(m.changes.Items()))
+	if m.Stale() || len(changeFiles(m)) != 0 {
+		t.Errorf("stale %v with %d row(s)", m.Stale(), len(changeFiles(m)))
 	}
 	if st := m.status(); st.Level != components.LevelError || !containsAll(st.Text, "Cannot read this repository") || containsAll(st.Text, noteStale) {
 		t.Errorf("status = %+v", st)
@@ -576,7 +576,7 @@ func TestAFilterThatHidesEveryRowDoesNotHideThatTheLevelIsStale(t *testing.T) {
 	r.WriteFile("scratch.txt", "x\n")
 	m := opened(t, r.Root)
 	m.level = keymap.GitChanges
-	rows := len(m.changes.Items())
+	rows := len(changeFiles(m))
 	if rows == 0 {
 		t.Fatal("setup: no change")
 	}
@@ -594,8 +594,8 @@ func TestAFilterThatHidesEveryRowDoesNotHideThatTheLevelIsStale(t *testing.T) {
 	}
 	m = pressed(t, m, "ctrl+r")
 
-	if len(m.changes.Items()) != rows || !m.Stale() {
-		t.Errorf("%d row(s) held, stale %v: the filter hid the last known state", len(m.changes.Items()), m.Stale())
+	if len(changeFiles(m)) != rows || !m.Stale() {
+		t.Errorf("%d row(s) held, stale %v: the filter hid the last known state", len(changeFiles(m)), m.Stale())
 	}
 	if st := m.status(); !strings.HasPrefix(st.Text, noteStale) {
 		t.Errorf("status = %q", st.Text)

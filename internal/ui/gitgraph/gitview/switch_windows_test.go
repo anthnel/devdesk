@@ -486,7 +486,7 @@ func TestASwitchWithAutocrlfLeavesACleanTreeCleanOnWindows(t *testing.T) {
 	if !known || len(left) != 0 {
 		t.Errorf("NotUpdated = %q, %v: a file written with CRLF was counted as left behind", left, known)
 	}
-	if n := len(after.changes.Items()); n != 0 {
+	if n := len(changeFiles(after)); n != 0 {
 		t.Errorf("the Changes level lists %d files", n)
 	}
 	for name, v := range map[string]Model{"on screen": after, "after the message": expired(t, after)} {
