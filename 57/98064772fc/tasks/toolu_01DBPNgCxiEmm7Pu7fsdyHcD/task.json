@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01DBPNgCxiEmm7Pu7fsdyHcD",
+  "agent_id": "a18d83f6a45543b9d",
+  "subagent_type": "team-core:tech-writer",
+  "task_description": "Docs for bug 975 (step 6)",
+  "token_usage": {
+    "input_tokens": 41,
+    "cache_creation_tokens": 200113,
+    "cache_read_tokens": 3650884,
+    "output_tokens": 14946,
+    "api_call_count": 22
+  },
+  "started_at": "2026-12-10T14:15:48.579379242+01:00",
+  "completed_at": "2026-12-10T16:27:53.245557954+01:00"
+}

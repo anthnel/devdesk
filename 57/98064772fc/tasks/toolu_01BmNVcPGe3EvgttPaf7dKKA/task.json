@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01BmNVcPGe3EvgttPaf7dKKA",
+  "agent_id": "a0809e8b25041be53",
+  "subagent_type": "dev-team:architect",
+  "task_description": "Plan for GG-31 (stage/unstage)",
+  "token_usage": {
+    "input_tokens": 79,
+    "cache_creation_tokens": 329013,
+    "cache_read_tokens": 9348679,
+    "output_tokens": 50916,
+    "api_call_count": 38
+  },
+  "started_at": "2026-12-11T16:41:22.014437676+01:00",
+  "completed_at": "2026-12-11T16:50:34.66389169+01:00"
+}

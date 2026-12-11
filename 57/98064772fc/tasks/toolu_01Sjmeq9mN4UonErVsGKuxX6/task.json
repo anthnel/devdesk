@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01Sjmeq9mN4UonErVsGKuxX6",
+  "agent_id": "a2f2bf1438425317c",
+  "subagent_type": "dev-team:security-reviewer",
+  "task_description": "Security review of bug 975 fix",
+  "token_usage": {
+    "input_tokens": 17,
+    "cache_creation_tokens": 189952,
+    "cache_read_tokens": 1376949,
+    "output_tokens": 12915,
+    "api_call_count": 10
+  },
+  "started_at": "2026-12-10T14:15:48.513194748+01:00",
+  "completed_at": "2026-12-10T16:27:53.159599606+01:00"
+}

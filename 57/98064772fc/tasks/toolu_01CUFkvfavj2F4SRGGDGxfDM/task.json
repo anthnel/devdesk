@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01CUFkvfavj2F4SRGGDGxfDM",
+  "agent_id": "aa01290bae4b26fc1",
+  "subagent_type": "dev-team:devops",
+  "task_description": "Create worktree for GG-31",
+  "token_usage": {
+    "input_tokens": 5,
+    "cache_creation_tokens": 164499,
+    "cache_read_tokens": 320994,
+    "output_tokens": 667,
+    "api_call_count": 3
+  },
+  "started_at": "2026-12-11T18:20:53.302273251+01:00",
+  "completed_at": "2026-12-11T18:21:05.057608946+01:00"
+}
