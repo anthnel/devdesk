@@ -206,9 +206,13 @@ var rules = map[Profile]map[string]subRule{
 		"branch": rule(o("--list", "--delete", "--all", "-a", "--remotes", "-r", "--show-current", "--format",
 			"--contains", "--merged", "--no-merged", "--track", "--no-track", "--set-upstream-to",
 			"--unset-upstream", "--quiet", "-q")),
-		"add":     rule(o("--update", "-u", "--all", "-A", "--intent-to-add", "-N", "--verbose", "-v", "--dry-run", "-n")),
-		"restore": rule(o("--staged", "--worktree", "-W", "--source", "--quiet", "-q")),
-		"rm":      rule(o("--cached", "--quiet", "-q", "--dry-run", "-n", "-r", "--ignore-unmatch")),
+		// The three forms of staging and unstaging (GG-31, stage.go): `add -- <path>...` takes no option at all,
+		// `restore --staged -- <path>...` takes that one, and `rm --cached -- <path>` that one. Nothing that forces an
+		// ignored file in (`--force`), widens the command (`--all`, `--update`), reaches the work tree (`--worktree`),
+		// reads another commit (`--source`) or removes a folder (`-r`) is here, or ever will be.
+		"add":     rule(o()),
+		"restore": rule(o("--staged")),
+		"rm":      rule(o("--cached")),
 		"merge": rule(o("--ff-only", "--ff", "--no-ff", "--no-commit", "--squash", "--quiet", "-q", "--no-edit",
 			"--no-verify-signatures")),
 		"update-ref": rule(o("--no-deref", "-d", "--create-reflog", "--stdin", "-z")),
