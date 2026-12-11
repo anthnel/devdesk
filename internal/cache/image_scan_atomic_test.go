@@ -24,7 +24,7 @@ func TestTheImageIndexIsReplacedByRenameNotRewrittenInPlace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer reader.Close()
+	t.Cleanup(func() { _ = reader.Close() })
 
 	if err := c.Set("b:1", ImageScanEntry{Critical: 2}); err != nil {
 		t.Fatal(err)
