@@ -400,8 +400,10 @@ func TestTheListIsReadAgainByMessageAndUpdateReadsNothing(t *testing.T) {
 		text, _ := f.said()
 		t.Fatalf("nothing started: %q", text)
 	}
+	// the result of the write comes first (its own check reads the repository in the same Cmd), then the view reads
+	res := f.run.work().(GitOpResultMsg)
 	stop = observeReads(&events)
-	f.result()
+	f.m = f.g.settle(f.m, res)
 	stop()
 	var subs []string
 	for _, e := range events {

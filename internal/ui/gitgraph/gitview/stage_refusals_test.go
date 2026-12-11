@@ -176,8 +176,11 @@ func TestAStageIsRefusedWhileTheIndexLockIsHeld(t *testing.T) {
 		if res.Outcome != OutcomeFailed || res.Refusal.Code != gitgraph.CodeLockHeld {
 			t.Fatalf("outcome %v, refusal %+v, want a failure with the lock's sentence", res.Outcome, res.Refusal)
 		}
-		if strings.Contains(g.footer, "Another git process") || strings.Contains(g.footer, "fatal") {
-			t.Errorf("git's words are in the footer: %q", g.footer)
+		if strings.Contains(g.footer, "File exists") || strings.Contains(g.footer, "fatal") || strings.Contains(g.footer, r.GitDir) {
+			t.Errorf("git's words or the git directory are in the footer: %q", g.footer)
+		}
+		if g.footer != res.Refusal.Text || g.level != components.LevelError {
+			t.Errorf("footer %q at %v, want the sentence of the registry (%q) at Error", g.footer, g.level, res.Refusal.Text)
 		}
 	})
 }
@@ -497,10 +500,17 @@ func TestWhatAStageCostsInProcesses(t *testing.T) {
 	t.Cleanup(func() { stageRun = old })
 	f := newFlow(t, fileRowAt(t, openedWritable(t, r.Root), areaUnstaged, "a.txt"))
 	f.key(keymap.Space)
+	if !f.started() {
+		text, _ := f.said()
+		t.Fatalf("nothing started: %q", text)
+	}
 
+	// the Cmd of the write: the check (the reads of the audit, the lock, the status and HEAD, and the one of Git LFS that
+	// the gate of a stage needs) and the command; then, apart, what the view reads when the result reaches it
+	res := f.run.work().(GitOpResultMsg)
 	var events []gitreadEvent
 	stop := observeReads(&events)
-	f.result()
+	f.m = f.g.settle(f.m, res)
 	stop()
 	if !slices.Equal(ran, []int{3}) {
 		t.Errorf("the stage started %v process(es), want one command of 3", ran)
