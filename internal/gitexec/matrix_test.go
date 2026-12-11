@@ -291,6 +291,36 @@ func rows() []row {
 				return s
 			}},
 
+		// GG-31: the other two forms of an unstage and the key of the hook configuration of an add. `restore --staged`
+		// and `rm --cached` rewrite the index like `add` does, so post-index-change and the file system monitor are
+		// events of both (measured, docs/measurements/2026-12-11-stage-unstage.md, filters-restore and filters-rm); the
+		// form is the one the view builds, `rm --cached` of one path being the one of a branch with no commit.
+		{name: "write-local/post-index-change/restore", vector: gitrepo.HookPostIndexChange, profile: WriteLocal, setup: stageOne,
+			spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
+				s := at(r, WriteLocal, "restore", "--staged")
+				s.Paths = []string{"staged.txt"}
+				return s
+			}},
+		{name: "write-local/post-index-change/rm", vector: gitrepo.HookPostIndexChange, profile: WriteLocal, setup: stageOne,
+			spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
+				s := at(r, WriteLocal, "rm", "--cached")
+				s.Paths = []string{"staged.txt"}
+				return s
+			}},
+		{name: "write-local/core.fsmonitor/restore", vector: gitrepo.FSMonitor, profile: WriteLocal, setup: stageOne,
+			spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
+				s := at(r, WriteLocal, "restore", "--staged")
+				s.Paths = []string{"staged.txt"}
+				return s
+			}},
+		{name: "write-local/hook.<name>.command/add", vector: gitrepo.HookConfig, profile: WriteLocal,
+			setup: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) { r.WriteFile("new.txt", "new\n") },
+			spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
+				s := at(r, WriteLocal, "add")
+				s.Paths = []string{"new.txt"}
+				return s
+			}},
+
 		// a merge commit and an annotated tag are signed when the configuration says so
 		{name: "write-local/gpg.program/merge with commit.gpgSign", vector: gitrepo.GPGProgram, profile: WriteLocal,
 			setup: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) { r.SetConfig("commit.gpgSign", "true") },

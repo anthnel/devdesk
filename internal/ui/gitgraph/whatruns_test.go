@@ -225,6 +225,14 @@ var delivered = map[keymap.GitAction]string{
 		"`TestProfilesNeutraliseTheVectorsTheyMean` (`write-local/reference-transaction/branch-delete`, `write-local/hook.<name>.command/branch-delete`)",
 	keymap.ActTrackBranch: "`TestATrackRunsNoHookOfTheRepository`, `TestNoVectorRunsDuringATrack`, `TestTheTrackNeverForces`, `TestTheRawSwitchCreateTrackThatTheDesignDoesNotUseLeavesTheTargetInTheIndex`, " +
 		"`TestWhatTheReadOfTheRefspecsSaysRefusesTheTrackingAndNothingChanges`, `TestTheRunReadsAgainBeforeItWrites`, `TestASetUpstreamThatFailsLeavesTheBranchWithoutUpstreamAndDoesNotSwitch`",
+	keymap.ActStage: "`TestAStageRunsNoHookOfTheRepository`, `TestNoVectorRunsDuringAStage`, `TestTheStageNeverForces`, `TestHostileNamesAreStagedLiterally`, " +
+		"`TestTheCleanFilterOfTheRepositoryRefusesWithTheStorySentence`, `TestTheUsersGlobalFilterIsAllowed`, " +
+		"`TestProfilesNeutraliseTheVectorsTheyMean` (`write-local/post-index-change/add`, `write-local/core.fsmonitor/add`, `write-local/hook.<name>.command/add`)",
+	keymap.ActUnstage: "`TestAnUnstageRunsNoHookOfTheRepository`, `TestNoVectorRunsDuringAnUnstage`, `TestTheStageNeverForces`, " +
+		"`TestSpaceUnstagesAndTheContentStaysAsItIs`, `TestSpaceUnstagesOnAnUnbornBranchWithRmCached`, " +
+		"`TestProfilesNeutraliseTheVectorsTheyMean` (`write-local/post-index-change/restore`, `write-local/post-index-change/rm`, `write-local/core.fsmonitor/restore`)",
+	keymap.ActStageAll: "`TestAStageRunsNoHookOfTheRepository`, `TestStageAllStagesExactlyTheFrozenPaths`, `TestStageAllNeverForcesAnIgnoredFile`, " +
+		"`TestStageAllIsRefusedWhenTheStatusChangedSinceTheConfirmationOpened`, `TestTheStageNeverForces`",
 	keymap.ActSwitchBranch: "`TestASwitchRunsNoHookOfTheRepository`, `TestNoVectorRunsDuringASwitch`, `TestTheSwitchNeverForces`, `TestASwitchThatWouldOverwriteAChangedFileIsRefusedAndChangesNothing`, `TestAnIgnoredFileTheOtherBranchTracksIsNeverReplaced`, `TestAnIgnoredFileTheTargetTracksIsRefusedBeforeGitAndStaysIntact`, `TestABranchThatRoutesAFileToLFSIsRefusedWithoutGitLFS`, `TestABranchThatRoutesAFileToAnotherDriverIsRefused`, `TestABranchNamedLikeAModifiedFileNeverRestoresIt`",
 }
 
