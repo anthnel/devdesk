@@ -79,7 +79,7 @@ func recheck(ctx context.Context, r reader, repo string, basis Basis, refs []str
 		return refuse(gitgraph.AuditUnread(), 0, err)
 	}
 	if f, refused := verdictOfAudit.Refusal(auditPolicy); refused {
-		if sharper, ok := cleanFilterRefusal(ctx, r, repo, f, converts); ok {
+		if sharper, ok := cleanFilterRefusal(ctx, r, repo, verdictOfAudit, converts); ok {
 			return refuse(sharper, 0, nil)
 		}
 		return refuse(gitgraph.AuditRefused(f), 0, nil)
@@ -130,14 +130,14 @@ func recheck(ctx context.Context, r reader, repo string, basis Basis, refs []str
 }
 
 // cleanFilterRefusal sharpens the audit's refusal of a stage (GG-31, Q1 b): the audit refuses every write in a repository
-// whose own configuration declares a filter, and says so with the key. When the finding is the clean or process program
+// whose own configuration declares a filter, and says so with the key. When a refused finding of the verdict is the clean or process program
 // of a driver and the files the action stages go through such a driver, the refusal says that, which is what the user
 // needs to know. The two reads are made only now, when the audit already refused, so a stage the audit accepts pays for
 // neither; a read that fails, a path the repository's drivers are not routed to and a missing read keep the audit's own
 // sentence. A folder counts as routed whenever the repository declares a driver: the attribute of the folder, not of the
 // files in it, is what a read of the paths says.
-func cleanFilterRefusal(ctx context.Context, r reader, repo string, f gitaudit.Finding, converts []string) (gitgraph.Refusal, bool) {
-	if len(converts) == 0 || r.repoFilters == nil || r.pathFilters == nil || !isCleanFilterKey(f.Key) {
+func cleanFilterRefusal(ctx context.Context, r reader, repo string, v gitaudit.Verdict, converts []string) (gitgraph.Refusal, bool) {
+	if len(converts) == 0 || r.repoFilters == nil || r.pathFilters == nil || !declaresCleanProgram(v) {
 		return gitgraph.Refusal{}, false
 	}
 	drivers, err := r.repoFilters(ctx, repo)
@@ -169,6 +169,16 @@ func cleanFilterRefusal(ctx context.Context, r reader, repo string, f gitaudit.F
 		return gitgraph.Refusal{}, false
 	}
 	return gitgraph.StageCleanFilter(make([]string, routed)), true
+}
+
+// declaresCleanProgram says one of the refused settings of the verdict is the clean or process program of a driver, wherever
+// it stands in the listing: the audit's own refusal names the first refused setting, which can be the smudge program of
+// the same driver, and that must not hide the one that matters to a stage. A setting past the bound of the findings is
+// not seen, and the audit's sentence stays.
+func declaresCleanProgram(v gitaudit.Verdict) bool {
+	return slices.ContainsFunc(v.Findings, func(f gitaudit.Finding) bool {
+		return f.Class == gitaudit.Refused && isCleanFilterKey(f.Key)
+	})
 }
 
 // isCleanFilterKey says the shape of a finding is the program a driver runs when a file is staged.

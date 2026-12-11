@@ -562,3 +562,41 @@ func TestTheCRLFWarningIsSaidForAStagedLotToo(t *testing.T) {
 		}
 	}
 }
+
+// Review point 4: the audit reports the first refused setting it lists, and a `smudge` written before the `clean` of the
+// same driver used to hide it, so the sentence of the story was never said. Any refused setting of a driver's clean or
+// process program, wherever it sits in the listing, sharpens it.
+func TestACleanFilterListedAfterASmudgeStillSharpensTheSentence(t *testing.T) {
+	for _, program := range []string{"clean", "process"} {
+		t.Run(program, func(t *testing.T) {
+			prog := gitrepo.NewSentinel(t)
+			r := gitrepo.New(t)
+			r.CommitFile(".gitattributes", "routed.txt filter=up\n", "route a file to a filter")
+			r.SetConfig("filter.up.smudge", prog.Script()) // listed first
+			r.SetConfig("filter.up.required", "true")
+			r.SetConfig("filter.up."+program, prog.Script())
+			r.WriteFile("routed.txt", "routed\n")
+			f := newFlow(t, fileRowAt(t, openedWritable(t, r.Root), areaUntracked, "routed.txt"))
+			f.key(keymap.Space)
+			res := f.result()
+			if res.Outcome != OutcomeRefused || res.Refusal.Code != gitgraph.CodeStageCleanFilter || res.Refusal.Text != storyCleanFilter {
+				t.Fatalf("outcome %v, refusal %+v, want the story sentence", res.Outcome, res.Refusal)
+			}
+			prog.NoSentinel(t)
+		})
+	}
+	t.Run("a smudge alone keeps the sentence of the audit", func(t *testing.T) {
+		prog := gitrepo.NewSentinel(t)
+		r := gitrepo.New(t)
+		r.CommitFile(".gitattributes", "routed.txt filter=up\n", "route a file to a filter")
+		r.SetConfig("filter.up.smudge", prog.Script())
+		r.WriteFile("routed.txt", "routed\n")
+		f := newFlow(t, fileRowAt(t, openedWritable(t, r.Root), areaUntracked, "routed.txt"))
+		f.key(keymap.Space)
+		res := f.result()
+		if res.Refusal.Code != gitgraph.CodeAuditRefused {
+			t.Errorf("refusal %+v, want the audit's: no program that runs when a file is staged is declared", res.Refusal)
+		}
+		prog.NoSentinel(t)
+	})
+}
