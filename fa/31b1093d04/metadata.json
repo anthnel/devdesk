@@ -1,0 +1,31 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "fa31b1093d04",
+  "strategy": "manual-commit",
+  "branch": "feat/gg-31-stage-unstage",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/fa/31b1093d04/0/metadata.json",
+      "transcript": "/fa/31b1093d04/0/full.jsonl",
+      "compact_transcript": "/fa/31b1093d04/0/transcript.jsonl",
+      "content_hash": "/fa/31b1093d04/0/content_hash.txt",
+      "prompt": "/fa/31b1093d04/0/prompt.txt"
+    }
+  ],
+  "redaction": {
+    "replacements": 128,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 24,
+      "entropy": 83,
+      "key_context": 21,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
