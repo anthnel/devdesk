@@ -2495,7 +2495,8 @@ written when the pull fails or is refused, when containers use the image, or whe
 image (`Unchanged`). A failed mark is logged and does not fail the update. The model mirrors it from
 `RegistryPullCompleteMsg.Stamped` (Rule 110). The rescan of `:sec` (`S`, `A`) reads the ID of the image
 before it scans and records it (seam `imageIDOf`). `enter` on an Images row with no scan follows the path
-of `S`, guard included, and never asks the router for the stored report of the name: that report is the
+of `S`, guard included (one availability, `imageEnter`, read by the header, which says `Scan` instead of
+`Scan details`, and by the handler), and never asks the router for the stored report of the name: that report is the
 old image's. This departs from the letter of Rule 126 (`enter` on an unscanned row says there is no scan);
 the user chose it for this fix, and aligning the two is a separate story.
 

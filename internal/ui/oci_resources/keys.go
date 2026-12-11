@@ -13,19 +13,16 @@ func (m Model) handleImagesKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case keymap.Browser:
 		return m.openMultiRegistryBrowser()
 	case "enter":
-		if open := m.imageOpen(); !open.Enabled() {
-			return m, m.footer.Warn(open.Reason)
+		if act := m.imageEnter(); !act.Enabled() {
+			return m, m.footer.Warn(act.Reason)
 		}
 		// The report of a row that shows a scan: the key the scan is cached under, its name or its
 		// short ID when a container asked for it. A row that shows none is not opened: the report
 		// stored under its name may be the one of the image the tag named before an update
-		// (DEVDESK-975), so `enter` does what `S` does, guard included.
+		// (DEVDESK-975), so `enter` does what `S` does; imageEnter already applied S's guard.
 		img := *m.getSelectedImage()
 		if key, _, ok := lookupScan(m.scanCache, img); ok {
 			return m, func() tea.Msg { return ScanDetailsRequestMsg{ImageName: key} }
-		}
-		if act := m.imageScan(); !act.Enabled() {
-			return m, m.footer.Warn(act.Reason)
 		}
 		return m.scanSelectedImage()
 	// Launching a container from an image is "create a resource from the
