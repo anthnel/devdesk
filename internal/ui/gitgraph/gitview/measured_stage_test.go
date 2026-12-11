@@ -233,11 +233,10 @@ func TestMeasuredStageTextsReplayOnThisGit(t *testing.T) {
 // does not read is the generic sentence of its action. The lock is left raw: the machinery recognizes it (GG-10).
 func TestTheViewReadsTheMeasuredTexts(t *testing.T) {
 	type want struct {
-		op      keymap.GitAction
-		code    gitgraph.Code // "" says the error is returned as it came, for the machinery to read
-		text    string        // exact, when set
-		reread  Reads         // when set
-		unknown bool
+		op     keymap.GitAction
+		code   gitgraph.Code // "" says the error is returned as it came, for the machinery to read
+		text   string        // exact, when set
+		reread Reads         // when set
 	}
 	table := map[string]want{
 		"add-ignored":         {op: keymap.ActStage, code: gitgraph.CodeStageIgnored, text: "ign is ignored: DevDesk never forces it in"},

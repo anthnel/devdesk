@@ -214,9 +214,6 @@ func spaceOn(f *flow) spaced {
 	return s
 }
 
-// the sentence of a stage of this row, as the registry's helpers say it.
-func hasText(footer, want string) bool { return strings.HasPrefix(footer, want) }
-
 // repoWith is a repository with committed files, ready for a test to change.
 func repoWith(t *testing.T, files ...string) *gitrepo.Repo {
 	t.Helper()
@@ -239,7 +236,12 @@ func observeReads(events *[]gitreadEvent) (stop func()) {
 		*events = append(*events, e)
 		mu.Unlock()
 	})
-	return func() { stopObserving(); mu.Lock(); mu.Unlock() }
+	return func() {
+		stopObserving()
+		mu.Lock() // a callback still running finishes before the caller reads the events
+		_ = len(*events)
+		mu.Unlock()
+	}
 }
 
 // statusFile is a status entry from its two letters ("." is unchanged) and its path.

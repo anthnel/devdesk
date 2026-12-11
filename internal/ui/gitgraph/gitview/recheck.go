@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"log"
+	"slices"
+	"strings"
 
 	"github.com/anthnel/devdesk/internal/gitaudit"
 	"github.com/anthnel/devdesk/internal/gitread"
@@ -57,7 +59,7 @@ func refuse(r gitgraph.Refusal, reread Reads, cause error) verdict {
 // write is going to move, whose locks are looked for besides the ones every write meets. op and tool
 // are what the gate of the files (files.go) decides on: an action that converts files is refused when
 // Git LFS would be needed and is not there.
-func recheck(ctx context.Context, r reader, repo string, basis Basis, refs []string, op keymap.GitAction, tool gitgraph.LFSTool) verdict {
+func recheck(ctx context.Context, r reader, repo string, basis Basis, refs []string, op keymap.GitAction, tool gitgraph.LFSTool, converts []string) verdict {
 	failed := func(op string, err error) verdict {
 		if ctx.Err() != nil || errors.Is(err, context.Canceled) {
 			return verdict{cancelled: true, cause: ctx.Err()}
@@ -77,6 +79,9 @@ func recheck(ctx context.Context, r reader, repo string, basis Basis, refs []str
 		return refuse(gitgraph.AuditUnread(), 0, err)
 	}
 	if f, refused := verdictOfAudit.Refusal(auditPolicy); refused {
+		if sharper, ok := cleanFilterRefusal(ctx, r, repo, f, converts); ok {
+			return refuse(sharper, 0, nil)
+		}
 		return refuse(gitgraph.AuditRefused(f), 0, nil)
 	}
 
@@ -122,6 +127,53 @@ func recheck(ctx context.Context, r reader, repo string, basis Basis, refs []str
 		return v
 	}
 	return verdict{notices: gate.Notices, lfs: lfsRead(facts)}
+}
+
+// cleanFilterRefusal sharpens the audit's refusal of a stage (GG-31, Q1 b): the audit refuses every write in a repository
+// whose own configuration declares a filter, and says so with the key. When the finding is the clean or process program
+// of a driver and the files the action stages go through such a driver, the refusal says that, which is what the user
+// needs to know. The two reads are made only now, when the audit already refused, so a stage the audit accepts pays for
+// neither; a read that fails, a path the repository's drivers are not routed to and a missing read keep the audit's own
+// sentence. A folder counts as routed whenever the repository declares a driver: the attribute of the folder, not of the
+// files in it, is what a read of the paths says.
+func cleanFilterRefusal(ctx context.Context, r reader, repo string, f gitaudit.Finding, converts []string) (gitgraph.Refusal, bool) {
+	if len(converts) == 0 || r.repoFilters == nil || r.pathFilters == nil || !isCleanFilterKey(f.Key) {
+		return gitgraph.Refusal{}, false
+	}
+	drivers, err := r.repoFilters(ctx, repo)
+	if err != nil || len(drivers) == 0 {
+		return gitgraph.Refusal{}, false
+	}
+	var folders []string
+	var files []string
+	for _, p := range converts {
+		if strings.HasSuffix(p, "/") {
+			folders = append(folders, p)
+		} else {
+			files = append(files, p)
+		}
+	}
+	routed := len(folders)
+	if len(files) > 0 {
+		attrs, _, err := r.pathFilters(ctx, repo, files)
+		if err != nil {
+			return gitgraph.Refusal{}, false
+		}
+		for _, a := range attrs {
+			if slices.Contains(drivers, a.Driver) {
+				routed++
+			}
+		}
+	}
+	if routed == 0 {
+		return gitgraph.Refusal{}, false
+	}
+	return gitgraph.StageCleanFilter(make([]string, routed)), true
+}
+
+// isCleanFilterKey says the shape of a finding is the program a driver runs when a file is staged.
+func isCleanFilterKey(key string) bool {
+	return strings.HasPrefix(key, "filter.") && (strings.HasSuffix(key, ".clean") || strings.HasSuffix(key, ".process"))
 }
 
 // lfsRead is what the check read of the use of Git LFS, to be told to the view.

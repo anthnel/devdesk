@@ -364,7 +364,8 @@ func TestTheUsersGlobalFilterIsAllowed(t *testing.T) {
 func TestAStageOfAnLFSFileWithoutGitLFSIsRefused(t *testing.T) {
 	r := lfsRepo(t)
 	r.WriteFile("assets/new.bin", "a new file routed to lfs\n")
-	m := fileRowAt(t, openedWritable(t, r.Root), areaUntracked, "assets/")
+	// assets/ is a tracked folder, so the new file is listed under its own name
+	m := fileRowAt(t, openedWritable(t, r.Root), areaUntracked, "assets/new.bin")
 	userFile(t, userDeclaresTheLFS)
 	m = withTools(t, m, &scan.Report{GitAvailable: true, GitLFSAvailable: false})
 	spies := countStages(t)

@@ -45,6 +45,10 @@ type Write struct {
 	// in place of Op: creating a branch and switching to it is gated as a switch is, a creation alone is not (GG-28).
 	// The result keeps Op.
 	Gate keymap.GitAction
+	// Converts are the paths an action stages through the filters of the repository (a stage): the check reads which of
+	// them the repository's own filter would run on only when the audit refuses a repository that declares one, to say it
+	// in the sentence of the action (GG-31). Empty for every other action.
+	Converts []string
 	// Refs are the full names of the references the commands move ("refs/heads/x"): the check
 	// looks for their locks, besides the ones every write meets.
 	Refs []string
@@ -199,7 +203,7 @@ func doWrite(ctx context.Context, gen int, repo string, w Write, basis Basis, r 
 	if w.Gate != "" {
 		gate = w.Gate
 	}
-	check := recheck(ctx, r, repo, basis, w.Refs, gate, tool)
+	check := recheck(ctx, r, repo, basis, w.Refs, gate, tool, w.Converts)
 	switch {
 	case check.cancelled:
 		return ResultOf(gen, repo, w.Op, gitexec.Result{}, context.Canceled, "", 0)

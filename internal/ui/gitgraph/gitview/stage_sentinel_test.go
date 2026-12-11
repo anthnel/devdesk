@@ -132,6 +132,13 @@ func testNoVectorRuns(t *testing.T, kind stageKind, mustReach ...gitrepo.Vector)
 
 			r := stageSentinelWorld(t)
 			tr := r.Arm(v)
+			if kind == unstageFile {
+				// arming a vector commits what the index holds (the harness commits with the index it finds), which
+				// takes the staged file with it: stage it again, then forget what that raw `add` started
+				r.WriteFile("staged.txt", "staged again\n")
+				literalAdd(t, r, "staged.txt")
+				tr.Reset()
+			}
 			outcome, footer := stageThroughTheView(t, r, kind)
 			tr.NoSentinel(t)
 			if outcome != OutcomeDone && outcome != OutcomeRefused {

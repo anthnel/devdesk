@@ -15,7 +15,7 @@ import (
 // it and the handler refuses with it (Rule 130). The keys are the same at every level; what
 // changes is the action each means and the reason it is greyed.
 //
-// The diff of `enter`, the switch of `enter` on a branch, `F` and `Z` are delivered so far; the other actions end in reasonNotYet. A story
+// The diff of `enter`, the switch of `enter` on a branch, `F`, `Z` and `space` (stage.go) are delivered so far; the other actions end in reasonNotYet. A story
 // that delivers one makes its function return the zero Availability where the action applies and keeps
 // every reason before it: the state of the repository, the cell of the table, the platform.
 type actionSet struct {
@@ -35,7 +35,7 @@ func (m Model) availability() actionSet {
 		Enter:   m.enterAvailability(),
 		New:     m.newAvailability(),
 		Delete:  m.deleteAvailability(),
-		Space:   m.spaceAvailability(),
+		Space:   m.stageAvailability(),
 		Fetch:   m.fetchAvailability(),
 		Publish: m.publishAvailability(),
 		Prune:   m.pruneAvailability(),
@@ -54,6 +54,9 @@ func (m Model) selection() selection {
 	switch m.level {
 	case keymap.GitChanges:
 		row, ok := m.changes.Selected()
+		if row.all {
+			return selection{target: keymap.GitAllChanges, has: ok}
+		}
 		if row.Area == areaStaged {
 			return selection{target: keymap.GitFileStaged, has: ok}
 		}
@@ -202,21 +205,6 @@ func (m Model) deleteAvailability() shortcut.Availability {
 	}
 	if m.opensDelete() {
 		return m.deleteBranchAvailability(s.ref)
-	}
-	return m.writeEnd()
-}
-
-// spaceAvailability is space: stage or unstage a file, at Changes only.
-func (m Model) spaceAvailability() shortcut.Availability {
-	s := m.selection()
-	if a, ok := m.cell(keymap.Space, s); ok {
-		return a
-	}
-	switch {
-	case m.bare():
-		return gitgraph.ReasonBareRepository.Availability()
-	case !s.has:
-		return m.noRow()
 	}
 	return m.writeEnd()
 }

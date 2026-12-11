@@ -15,9 +15,9 @@ import (
 func (m Model) GetHelpContent() help.Content {
 	return help.Content{
 		Title: "Git",
-		Description: "The history, the changes, the branches and the stash of one repository, read-only apart from F, Z, the switch of a branch, the tracking of a remote branch, N, which makes a branch, and D and P, which delete merged ones: " +
+		Description: "The history, the changes, the branches and the stash of one repository, read-only apart from space, which stages and unstages files, F, Z, the switch of a branch, the tracking of a remote branch, N, which makes a branch, and D and P, which delete merged ones: " +
 			"the view reads the repository when it is opened and when you ask, never on a timer, and starts no program the repository names. " +
-			"Enter on a commit lists the files it changed, and enter on a file or on a changed file shows its diff in the viewer; F fetches the remote of the upstream and fast-forwards the branch; Z pushes the branch to its upstream and nothing else; enter on a local branch of the Branches level switches to it and enter on a remote branch tracks it; N makes a branch at a commit; D on a local branch deletes it when it is merged; P on the Branches level deletes the merged local branches in one go; the keys of the other actions are in the header, greyed, until the actions are delivered.",
+			"space on a changed file stages it or, on a staged one, unstages it, and space on All changes stages every change listed; Enter on a commit lists the files it changed, and enter on a file or on a changed file shows its diff in the viewer; F fetches the remote of the upstream and fast-forwards the branch; Z pushes the branch to its upstream and nothing else; enter on a local branch of the Branches level switches to it and enter on a remote branch tracks it; N makes a branch at a commit; D on a local branch deletes it when it is merged; P on the Branches level deletes the merged local branches in one go; the keys of the other actions are in the header, greyed, until the actions are delivered.",
 		KeyBindings: gitgraph.HelpBindings(m.level),
 		Sections: []help.Section{
 			{
@@ -66,6 +66,18 @@ func (m Model) GetHelpContent() help.Content {
 					"What a repository holds is shown as text and never acted on: escape sequences and other control characters are drawn as ␛ or <U+202E>, a carriage return as ␍. " +
 					"A path that starts with a dash or looks like a glob or a pathspec is a file name, and only that file is shown. " +
 					"On a partial clone that would download an object to show a diff, enter is greyed and says so.",
+			},
+			{
+				Title: "Staging",
+				Body: "space on a changed file of the Changes level stages it: it goes into the index, and the same key on its Staged row unstages it. Nothing a file holds is ever touched, only whether the next commit will contain it. " +
+					"The first row, All changes, counts the files a stage of everything would stage, and space on it asks first ('Stage 12 files?', with Cancel focused: ←→ chooses Stage or Cancel, enter answers, esc cancels, and no letter does), then stages exactly those files in one command. " +
+					"An ignored file is never forced in, anywhere, and a file git has not got a commit for yet is unstaged by taking it out of the index. " +
+					"A folder that is not tracked is one row and is staged as it is: everything in it that is not ignored goes in; a folder that is a repository of its own goes in as one entry, and the footer says so in warning colour. " +
+					"A deleted file is staged as a deletion. A renamed file is unstaged under both of its names, so the rename comes back as it was. " +
+					"A file staged and changed again is listed twice: staging its Unstaged row replaces the version that was staged with the one on disk, and unstaging its Staged row drops the version staged in between, with no question: the file on disk is as it was. " +
+					"space is greyed on a conflict (resolve it in an editor first: staging it would mark it resolved), on a submodule whose folder is missing, on a staged file changed since on a branch with no commit, on All changes when there is nothing to stage, and when the status is not whole (more files than the level lists), where stage them from a terminal. " +
+					"A repository whose own configuration declares a clean filter refuses every write, and when a file asked for goes through that filter the footer says so: staging would run it. A filter of your own (git lfs, a formatter) runs as it does for git add. " +
+					"When git converts line endings (core.autocrlf) the footer says so in warning colour; core.safecrlf refuses the file and nothing is staged. The key waits for another git process: a lock on the index is refused with the file's name, and nothing is waited for.",
 			},
 			{
 				Title: "Fetching and fast-forwarding",
