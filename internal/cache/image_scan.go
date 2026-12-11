@@ -179,7 +179,7 @@ func (c *ImageScanCache) save() error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(c.path, data, 0600)
+	return writeFileAtomic(c.path, data)
 }
 
 // Get returns the cached scan entry for an image, or nil if not found

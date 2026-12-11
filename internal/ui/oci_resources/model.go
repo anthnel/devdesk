@@ -431,6 +431,9 @@ type RegistryPullCompleteMsg struct {
 	Unchanged bool
 	RemoveErr error
 	Stamped   string
+	// StampFailed says the mark could not be written (an error, or an entry that needed it and was
+	// refused): the update went through, the footer says the old scan may still show.
+	StampFailed bool
 }
 
 // RegistryPullRequestedMsg asks the parent model to launch a pull as a job.

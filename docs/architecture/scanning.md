@@ -2492,7 +2492,11 @@ An entry written before this change has no ID.
 the old image: it writes the ID of the replaced image into the entry cached under the old name only when
 that entry has none, never overwrites one, and refuses a string that is not an image ID. No mark is
 written when the pull fails or is refused, when containers use the image, or when the pull brought the same
-image (`Unchanged`). A failed mark is logged and does not fail the update. The model mirrors it from
+image (`Unchanged`). A failed mark (a write error, or an entry that needed it and was refused) is logged and does not fail the
+update, but the footer says so at Warn (`StampFailed`: `the old scan could not be marked: scan it again`); nothing
+to mark (no entry, or one that records its ID) says nothing. The index is written through a temporary file and a
+rename (`writeFileAtomic`), so a concurrent reader never sees it truncated; there is no file lock, so a mark can be
+lost to a writer that saves at the same moment (written limit). The model mirrors it from
 `RegistryPullCompleteMsg.Stamped` (Rule 110). The rescan of `:sec` (`S`, `A`) reads the ID of the image
 before it scans and records it (seam `imageIDOf`). `enter` on an Images row with no scan follows the path
 of `S`, guard included (one availability, `imageEnter`, read by the header, which says `Scan` instead of

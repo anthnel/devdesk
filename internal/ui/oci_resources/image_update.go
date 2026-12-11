@@ -124,13 +124,27 @@ var (
 
 // claimScanImageIDInCache is cache.ImageScanCache.ClaimImageID on the user's index. It runs in a Cmd
 // and reports whether it wrote.
+//
+// Not writing is not an error when there is nothing to mark: no entry under the name (an image
+// nobody scanned) or one that already records its ID. An entry that records none and was not
+// marked (the ID of the replaced image is not an image ID) is, so the update says so.
 func claimScanImageIDInCache(key, id string) (bool, error) {
 	c, err := cache.NewImageScanCache()
 	if err != nil {
 		return false, err
 	}
-	return c.ClaimImageID(key, id)
+	wrote, err := c.ClaimImageID(key, id)
+	if err != nil || wrote {
+		return wrote, err
+	}
+	if entry := c.Get(key); entry != nil && entry.ImageID == "" {
+		return false, errScanMarkRefused
+	}
+	return false, nil
 }
+
+// errScanMarkRefused says an entry that needs the mark was left as it was.
+var errScanMarkRefused = errors.New("the replaced image's ID was refused for the scan entry")
 
 // updateImageCmd pulls target and removes old, reporting through the pull's
 // own pair of messages so the row spins and `K` can stop the pull.
@@ -178,6 +192,7 @@ func stampReplacedScan(done *RegistryPullCompleteMsg, old docker.Image) {
 	wrote, err := claimScanImageID(old.Name(), old.ID)
 	if err != nil {
 		log.Printf("ERROR [oci_resources] mark the scan of %s as the replaced image's: %v", old.Name(), err)
+		done.StampFailed = true
 		return
 	}
 	if wrote {
@@ -203,16 +218,28 @@ func (m Model) handleImageUpdated(msg RegistryPullCompleteMsg) (tea.Model, tea.C
 		return m, tea.Batch(fetchImages(), m.footer.Info(msg.ImageName+" is already the newest — nothing replaced"))
 	case msg.RemoveErr != nil:
 		log.Printf("ERROR [oci_resources] remove %s after update: %v", msg.Replaces, msg.RemoveErr)
-		return m, tea.Batch(fetchImages(), m.footer.Warn("Pulled "+msg.ImageName+", but the old image was kept — check logs"))
+		return m, tea.Batch(fetchImages(), m.footer.Warn("Pulled "+msg.ImageName+", but the old image was kept — check logs"+unmarkedNote(msg)))
 	}
 	text := "Updated " + msg.ImageName + " — old image removed"
 	if msg.Replaces != msg.ImageName {
 		text = "Updated " + msg.Replaces + " → " + msg.ImageName + " — old image removed"
 	}
 	if msg.Check.Decision == trust.Warn {
-		return m, tea.Batch(fetchImages(), m.footer.Warn(text+" — "+msg.Check.Reason()))
+		return m, tea.Batch(fetchImages(), m.footer.Warn(text+" — "+msg.Check.Reason()+unmarkedNote(msg)))
+	}
+	if msg.StampFailed {
+		return m, tea.Batch(fetchImages(), m.footer.Warn(text+unmarkedNote(msg)))
 	}
 	return m, tea.Batch(fetchImages(), m.footer.Info(text))
+}
+
+// unmarkedNote is what an update adds when it could not mark the scan of the image it replaced: the
+// scan may still show on the row of the new image, and scanning it again is the way out.
+func unmarkedNote(msg RegistryPullCompleteMsg) string {
+	if !msg.StampFailed {
+		return ""
+	}
+	return " — the old scan could not be marked: scan it again"
 }
 
 // containerList names up to three containers, and counts the rest.

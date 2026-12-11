@@ -313,9 +313,52 @@ func TestAMarkThatFailsDoesNotFailTheUpdate(t *testing.T) {
 		t.Errorf("calls = %v: the old image must still be removed", e.calls)
 	}
 	m = feed(t, m, done)
+	// The update went through, but the user is told the old scan may still show on the new image.
 	if !strings.Contains(m.footer.Text(), "Updated alpine:latest") || !strings.Contains(m.footer.Text(), "old image removed") ||
-		m.footer.Level() != sharedcomponents.LevelInfo {
-		t.Errorf("footer = %q (level %v), want the usual Updated ... — old image removed", m.footer.Text(), m.footer.Level())
+		!strings.Contains(m.footer.Text(), "could not be marked: scan it again") ||
+		m.footer.Level() != sharedcomponents.LevelWarning {
+		t.Errorf("footer = %q (level %v), want Updated ... — old image removed, with the Warn that the scan could not be marked", m.footer.Text(), m.footer.Level())
+	}
+}
+
+// A stamp that cannot be told apart from "nothing to mark" says nothing: an image nobody scanned,
+// or an entry that already records its ID, has no old scan to hide.
+func TestAMarkThatHadNothingToMarkSaysNothing(t *testing.T) {
+	for name, seed := range map[string]func(t *testing.T){
+		"an image nobody scanned": func(t *testing.T) {},
+		"an entry that records its ID": func(t *testing.T) {
+			seedScan(t, "alpine:latest", cache.ImageScanEntry{ImageID: oldFull, Critical: 3, ScannedAt: at(1)})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			isolateScanHome(t)
+			seed(t)
+			stubEngine(t, &engineStub{newID: freshFull, realClaim: true})
+			m := onImage(t, alpineOld, newBuildFacts())
+
+			m = feed(t, m, runUpdate(t, m))
+
+			if m.footer.Level() != sharedcomponents.LevelInfo || strings.Contains(m.footer.Text(), "marked") {
+				t.Errorf("footer = %q (level %v), want the plain Info", m.footer.Text(), m.footer.Level())
+			}
+		})
+	}
+}
+
+// The mark the cache refuses to write (the entry has no ID and the ID of the replaced image is not
+// an image ID) is a mark that failed, not nothing to mark.
+func TestAMarkTheCacheRefusesIsSaidAsAFailure(t *testing.T) {
+	isolateScanHome(t)
+	seedScan(t, "alpine:latest", cache.ImageScanEntry{Critical: 3, ScannedAt: at(1)})
+	stubEngine(t, &engineStub{newID: freshFull, realClaim: true})
+	badID := alpineOld
+	badID.ID = "not-an-id"
+	m := onImage(t, badID, newBuildFacts())
+
+	m = feed(t, m, runUpdate(t, m))
+
+	if m.footer.Level() != sharedcomponents.LevelWarning || !strings.Contains(m.footer.Text(), "could not be marked: scan it again") {
+		t.Errorf("footer = %q (level %v), want the Warn that the scan could not be marked", m.footer.Text(), m.footer.Level())
 	}
 }
 
