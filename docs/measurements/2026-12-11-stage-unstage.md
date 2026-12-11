@@ -142,6 +142,16 @@ exit code: 128
 stderr:    "fatal: could not resolve HEAD\n"
 ```
 
+### restore-missing
+
+`restore --staged -- one nope` where `nope` is known to neither the index nor HEAD (added 2026-12-11, git 2.47.3, review of GG-31): git refuses the whole command, the entry that could have been unstaged (`one`, staged) stays staged, and the text is not the one of `add` and `rm` (`fatal: pathspec ... did not match any files`).
+
+```
+exit code: 1
+stderr:    "error: pathspec 'nope' did not match any file(s) known to git\n"
+status:    "M  one\n"
+```
+
 ### rm-cached-unborn-A
 
 On a branch with no commit, `A  f` (staged, not changed since): `rm --cached -q -- f` unstages it.

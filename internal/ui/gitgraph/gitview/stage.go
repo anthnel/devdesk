@@ -273,7 +273,8 @@ func (o *stageOutcome) sayFile(sr gitgraph.StageRow, unstage bool) string {
 // (docs/measurements/2026-12-11-stage-unstage.md, measured_stage_test.go) except the path that is too long, which is
 // derived from the message of the C library of each platform until the Windows probe has run.
 var (
-	pathspecMissingLine = regexp.MustCompile(`^fatal: pathspec '.*' did not match any files$`)
+	// `add` and `rm` say `fatal: ... any files`, `restore --staged` says `error: ... any file(s) known to git` (restore-missing)
+	pathspecMissingLine = regexp.MustCompile(`^(?:fatal: pathspec '.*' did not match any files|error: pathspec '.*' did not match any file\(s\) known to git)$`)
 	safeCRLFLine        = regexp.MustCompile(`^fatal: (?:LF|CRLF) would be replaced by (?:CRLF|LF) in (.+)$`)
 	tooLongLine         = regexp.MustCompile(`^error: open\("(.+)"\): (?:Filename too long|File name too long)$`)
 	indexLockLine       = regexp.MustCompile(`^fatal: Unable to create '.+\.lock': File exists\.$`)

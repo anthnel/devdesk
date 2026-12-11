@@ -65,6 +65,9 @@ var measuredStage = []struct {
 	{ID: "restore-unborn", Scenario: "`restore --staged` on a branch with no commit", Exit: 128,
 		Stderr:  "fatal: could not resolve HEAD\n",
 		Anchors: []string{"### restore-unborn", "fatal: could not resolve HEAD"}},
+	{ID: "restore-missing", Scenario: "`restore --staged -- one nope` where nope is known to neither the index nor HEAD: all or nothing", Exit: 1,
+		Stderr:  "error: pathspec 'nope' did not match any file(s) known to git\n",
+		Anchors: []string{"### restore-missing", "error: pathspec 'nope' did not match any file(s) known to git"}},
 	{ID: "rm-cached-unborn-AM", Scenario: "`rm --cached` of a file staged and changed since, on a branch with no commit", Exit: 1,
 		Stderr:  "error: the following file has staged content different from both the\nfile and the HEAD:\n    f\n(use -f to force removal)\n",
 		Anchors: []string{"### rm-cached-unborn-AM", "the following file has staged content different from both the"}},
@@ -190,6 +193,16 @@ func TestMeasuredStageTextsReplayOnThisGit(t *testing.T) {
 			res, err := run(t, r, "restore", []string{"--staged"}, "README.md")
 			return outcome{res, err, r.GitDir}
 		},
+		"restore-missing": func(t *testing.T) outcome {
+			r := repoWith(t, "one")
+			r.WriteFile("one", "staged\n")
+			literalAdd(t, r, "one")
+			res, err := run(t, r, "restore", []string{"--staged"}, "one", "nope")
+			if got := stagedOf(t, r); len(got) != 1 || got[0] != "M  one" {
+				t.Errorf("the lot was not all or nothing: staged %q", got)
+			}
+			return outcome{res, err, r.GitDir}
+		},
 		"rm-cached-unborn-AM": func(t *testing.T) outcome {
 			r := gitrepo.Unborn(t)
 			r.WriteFile("f", "staged\n")
@@ -244,6 +257,7 @@ func TestTheViewReadsTheMeasuredTexts(t *testing.T) {
 		"add-lock":            {op: keymap.ActStage},
 		"add-safecrlf":        {op: keymap.ActStage, code: gitgraph.CodeStageLineEndings, text: "Not staged: core.safecrlf refuses to convert the line endings of h"},
 		"restore-unborn":      {op: keymap.ActUnstage, code: gitgraph.CodeUnstageFailed, text: "Unstaging did not complete — check logs"},
+		"restore-missing":     {op: keymap.ActUnstage, code: gitgraph.CodeRepositoryChanged, reread: RereadEverything},
 		"rm-cached-unborn-AM": {op: keymap.ActUnstage, code: gitgraph.CodeUnstageUnbornChanged},
 	}
 	for _, m := range measuredStage {
