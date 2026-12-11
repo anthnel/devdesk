@@ -256,12 +256,16 @@ func storedResult(target string) (*scan.Result, string, error) {
 	return result, kindRepository, nil
 }
 
-// imageScanIsStale says the index entry cached under target must not be shown. A target with no
-// index entry (its result file outlived a purge) is not judged: that behavior is unchanged.
+// imageScanIsStale says the index entry cached under target must not be shown. An index that cannot
+// be read counts as stale (fail closed). A target with no index entry (its result file outlived a
+// purge) is not judged: that behavior is unchanged.
 func imageScanIsStale(target string) bool {
 	entries, err := cache.ReadImageScanEntries()
 	if err != nil {
-		return false
+		// An index that cannot be read cannot say whether the tag moved: fail closed, as
+		// scan_inventory lists nothing in that case.
+		log.Printf("ERROR [mcp/scan] read image scan cache: %v", err)
+		return true
 	}
 	entry, ok := entries[target]
 	if !ok {

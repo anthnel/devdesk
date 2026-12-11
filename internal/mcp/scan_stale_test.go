@@ -200,3 +200,27 @@ func mustRead(t *testing.T, path string) []byte {
 	}
 	return data
 }
+
+// An index that cannot be read cannot say whether the tag moved: scan_inventory lists nothing in that
+// case, and scan_result does not serve a report it could not check (fail closed).
+func TestScanResultRefusesAReportWhenTheIndexCannotBeRead(t *testing.T) {
+	home := fakeCacheHome(t)
+	storedScan(t, "nginx:1.27", cache.ImageScanEntry{ImageID: oldImage, Critical: 3})
+	stubImageIndex(t, docker.ImageIndex{"nginx:1.27": {oldImage}}, true)
+	index := filepath.Join(home, ".devdesk", "cache", "image-scans.json")
+	var served scanResultOut
+	callTool(t, connect(t, testEnv(nil)), "scan_result", map[string]any{"target": "nginx:1.27"}, &served)
+	if served.Critical != 3 {
+		t.Fatalf("setup: the report is not served with a readable index: %+v", served)
+	}
+	if err := os.WriteFile(index, []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	refused := callToolExpectingError(t, connect(t, testEnv(nil)), "scan_result", map[string]any{"target": "nginx:1.27"})
+
+	unknown := callToolExpectingError(t, connect(t, testEnv(nil)), "scan_result", map[string]any{"target": "never:scanned"})
+	if want := strings.ReplaceAll(unknown, "never:scanned", "nginx:1.27"); refused != want {
+		t.Errorf("the refusal reads %s, want the existing sentence %s", refused, want)
+	}
+}

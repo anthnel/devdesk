@@ -224,7 +224,8 @@ through the rule of the other views (`cache.ImageStale`, `cache.LookupImageScan`
 previous image is hidden. `scan_result` on such a target answers the same "no
 stored scan" error as for an unknown one; it asks the engine (`docker.ImageNames`,
 one `image ls`) only when an index entry exists for an image target, never for a
-repository. When the engine cannot be asked nothing is hidden. This only hides:
+repository. When the engine cannot be asked nothing is hidden, but an index that cannot be read refuses the report (fail
+closed, as `scan_inventory` lists nothing then). This only hides:
 the entry and its result file stay on disk, and the three tools still write nothing
 (the mark that tells an old entry from the new image's is written by `G` in the TUI,
 never by this server).
