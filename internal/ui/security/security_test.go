@@ -1,6 +1,7 @@
 package security
 
 import (
+	"errors"
 	"io"
 	"log"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"github.com/anthnel/devdesk/internal/imageupdate"
 	"github.com/anthnel/devdesk/internal/netproxy"
 	"github.com/anthnel/devdesk/internal/scan"
+	"github.com/anthnel/devdesk/internal/testutil/fakecli"
 	sharedcomponents "github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/keymap"
 	"github.com/anthnel/devdesk/internal/ui/testutil"
@@ -34,6 +36,11 @@ import (
 // the whole package: a test must not rewrite the developer's ~/.devdesk.
 
 func TestMain(m *testing.M) {
+	// The fake trivy of a rescan test is this binary started under another name (OC-02): answered
+	// before anything else, and before the temporary HOME a subprocess must neither create nor delete.
+	if code, ok := fakecli.AsTool(); ok {
+		os.Exit(code)
+	}
 	log.SetOutput(io.Discard)
 	// No engine and no registry is reached from a test (§3.88).
 	localImageDigests = func([]string) map[string][]string { return nil }
@@ -41,7 +48,11 @@ func TestMain(m *testing.M) {
 	// Nor the daemon, through the inventory load (DEVDESK-799): "cannot tell" keeps
 	// every cached image, as a machine without an engine does. pulled(t, ...)
 	// answers a name list for the length of one test and restores this stub.
-	docker.ImageNames = func() (map[string]struct{}, bool) { return nil, false }
+	docker.ImageNames = func() (docker.ImageIndex, bool) { return nil, false }
+	// Nor the engine, through the ID a rescan from the inventory records (DEVDESK-975): "cannot
+	// resolve" is an entry with no ID, as on a machine with no engine. A test that rescans installs
+	// its own answer with resolvingImageIDs.
+	imageIDOf = func(string) (string, error) { return "", errors.New("DEVDESK-799: no engine in a test") }
 	// Nor cosign, through the Remediation tab's signature checks (§3.82).
 	newPullDeps = func(*config.Config, *scan.Report) imagepull.Deps { return imagepull.Deps{} }
 	// Nor the developer's own HTTPS_PROXY, which would add a footer warning to

@@ -167,6 +167,40 @@ func (m Model) imageOpen() shortcut.Availability {
 	return shortcut.Availability{}
 }
 
+// imageEnter reports whether enter applies to the selected image, and it is the one reading of the
+// header and of the handler (Rule 130). On a row that shows a scan it opens the details, which needs
+// nothing more than a row; on a row that shows none it does what S does (DEVDESK-975: the report
+// stored under the name may be the one of the image the tag named before an update), so it is
+// refused for the reasons S is.
+func (m Model) imageEnter() shortcut.Availability {
+	if open := m.imageOpen(); !open.Enabled() {
+		return open
+	}
+	if m.imageShowsScan() {
+		return shortcut.Availability{}
+	}
+	return m.imageScan()
+}
+
+// imageShowsScan reports whether the selected row shows a scan, the condition that decides what
+// enter does with it.
+func (m Model) imageShowsScan() bool {
+	img := m.getSelectedImage()
+	if img == nil {
+		return false
+	}
+	_, _, ok := lookupScan(m.scanCache, *img)
+	return ok
+}
+
+// imageEnterLabel is what the header says enter does on the selected row.
+func (m Model) imageEnterLabel() string {
+	if m.imageShowsScan() {
+		return "Scan details"
+	}
+	return "Scan"
+}
+
 // registryEntryActions reports whether the four config actions apply.
 //
 // Inside a group the rows are cached members rather than config entries: there

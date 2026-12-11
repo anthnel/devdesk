@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/anthnel/devdesk/internal/cache"
 	"github.com/anthnel/devdesk/internal/docker"
 	"github.com/anthnel/devdesk/internal/engine"
 	"github.com/anthnel/devdesk/internal/secretenv"
@@ -332,6 +333,10 @@ func TestEnterOnAnImageStillAsksForItsScanDetails(t *testing.T) {
 	eachEngine(t, func(t *testing.T, shape engine.Shape) {
 		fake := engineWith(t, shape, fakeUsers{})
 		m := selectImageID(t, usageImagesModel(t), imgNginx)
+		// enter is the scan details of a row that IS scanned: an unscanned row scans (DEVDESK-975).
+		m = feed(t, m, ScanCacheLoadedMsg{Entries: map[string]cache.ImageScanEntry{
+			m.getSelectedImage().Name(): {Critical: 1},
+		}})
 
 		_, cmd := step(t, m, testutil.Key("enter"))
 

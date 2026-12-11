@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/anthnel/devdesk/internal/cache"
+	"github.com/anthnel/devdesk/internal/docker"
 )
 
 // posture is what the scan caches say about the current context, without
@@ -76,7 +77,7 @@ func (p posture) Total() postureSide {
 // stopped is not. `known` carries this difference — a stopped daemon keeps
 // all entries, otherwise the Images box would display `0 CRITICAL`, i.e. the
 // one wrong answer nobody would go check.
-func readPosture(context string, images map[string]struct{}, imagesKnown bool) posture {
+func readPosture(context string, images docker.ImageIndex, imagesKnown bool) posture {
 	imageCache, errImages := cache.NewImageScanCache()
 	workspaces, errWorkspaces := cache.NewWorkspaceScanCache(context)
 	if errImages != nil || errWorkspaces != nil {
@@ -86,7 +87,7 @@ func readPosture(context string, images map[string]struct{}, imagesKnown bool) p
 
 	p := posture{Read: true}
 	for name, entry := range imageCache.GetAll() {
-		if cache.ImageGone(name, images, imagesKnown) {
+		if cache.ImageStale(name, entry, images, imagesKnown) {
 			continue
 		}
 		p.Images.add(entry.Critical, entry.Sensitive, entry.ScannedAt)

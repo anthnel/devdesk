@@ -513,7 +513,7 @@ func (m Model) GetShortcuts() shortcut.Shortcuts {
 		// and the word "scanning...", in the column that lists keys. The row's
 		// own Scanned cell already carries that spinner (Rule 139).
 		base = append(base,
-			shortcut.Shortcut{Key: "enter", Description: "Scan details", Disabled: !m.imageOpen().Enabled()},
+			shortcut.Shortcut{Key: "enter", Description: m.imageEnterLabel(), Disabled: !m.imageEnter().Enabled()},
 			shortcut.Shortcut{Key: keymap.New, Description: "Launch or tag", Disabled: !m.imageNew().Enabled()},
 			shortcut.Shortcut{Key: keymap.Scan, Description: "Scan", Disabled: !m.imageScan().Enabled()},
 			shortcut.Shortcut{Key: keymap.Delete, Description: "Delete", Disabled: !m.imageDelete().Enabled()},
@@ -678,7 +678,7 @@ func (m Model) GetHelpContent() help.Content {
 		Description: "This view manages the local OCI resources " + engTitle + " holds: Images (with CVE scanning), Networks, Volumes, and Registries. Use Tab to switch between tabs.",
 		KeyBindings: []help.KeyBinding{
 			{Key: "tab", Description: "Switch between Images, Networks, Volumes, and Registries tabs"},
-			{Key: "enter (Images)", Description: "View scan details for the selected image (loads from cache; falls back to scan if not yet scanned)"},
+			{Key: "enter (Images)", Description: "View scan details for the selected image (loads from cache). On a row that shows no scan it scans the image, as S does, and is greyed for the same reasons as S"},
 			{Key: "N (Images)", Description: "Ask what to do with the selected image. Run container opens the launch form — a launch that mounts a sensitive part of the host (the root, /etc, your home, ~/.ssh, ~/.devdesk, the engine socket) or that uses the host network asks first, Cancel by default. Add tag gives the image another name (a reference such as web:dev), as many as you like; a name another image already carries asks first, Cancel by default, and the image keeps its other names. Cancel or esc leaves everything as it was. Greyed on the placeholder row of a pull"},
 			{Key: "S (Images)", Description: "Launch a scan for the selected image"},
 			{Key: "G (Images)", Description: "Update the selected image to what its Update column shows — the newer patch tag, or the same tag's new build — then remove the image it replaces. Refused while any container, running or stopped, was created from it; the footer names them"},
@@ -737,7 +737,7 @@ func (m Model) GetHelpContent() help.Content {
 					"Update: an arrow when the image's registry has something newer — a later patch tag on the same line (node:20.11.1 → 20.11.4), or new content behind the same tag (the arrow alone — a new build: latest, a codename, or a tag rebuilt in place). Only pulled images are asked; the registries are asked in the background when the list loads, and each answer is kept 6 hours. G updates it: it pulls the newer image and removes the one it replaces, and refuses while any container — running or stopped — uses that image, naming them in the footer. A pull done any other way clears the arrow too. Otherwise the cell says why there is none, with an icon: a check mark (up to date), an hourglass (the registry has not answered yet), a question mark in a circle (it did not answer — see the logs), a hammer (built or loaded here, never sent to a registry).\n" +
 					"Sig: the signature of the content you have — the digest the image was pulled under — checked against your rules (~/.devdesk/trust.yaml) and the built-in ones, in the background when the list loads. A check mark is a proven signature; a dash, no rule covers the image (nothing is asked then); a hammer, built or loaded here, with no published signature to check; an hourglass, a check still running. A red cross is an unexpected identity, or no signature where a rule asks for one; an orange sign, a check that could not run. The column only informs: G is verified when it runs, whatever the cell says.\n" +
 					"With the Misconfiguration category on, a CFG column counts what Trivy found in the Dockerfile instructions baked into the layers, coloured by the worst severity among them; a dash means no misconfiguration stage read the image, which is not a zero.\n" +
-					"Press Enter to view the last scan details (loads from cache; falls back to scan if not yet scanned).\n" +
+					"Press Enter to view the last scan details (loads from cache); on a row that shows no scan it scans the image, as S does.\n" +
 					"Press N to launch a container from the selected image (opens a form with pre-filled port mappings from EXPOSE metadata, published on 127.0.0.1).\n" +
 					"Press S to scan the selected image.",
 			},

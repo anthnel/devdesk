@@ -75,7 +75,7 @@ func inventory(contextName string) []scanTarget {
 		log.Printf("ERROR [mcp/scan] read image scan cache: %v", err)
 	} else {
 		for name, entry := range entries {
-			if cache.ImageGone(name, images, imagesKnown) {
+			if cache.ImageStale(name, entry, images, imagesKnown) {
 				continue
 			}
 			targets = append(targets, target(kindImage, name, entry.Critical, entry.High,
@@ -237,8 +237,16 @@ const (
 // name: a repository path that reads like an image reference exists, and
 // deciding by inspection would send a caller writing into a path that is not
 // there. The lookup already knows; it just used to discard the answer.
+//
+// An image's result is refused, as an unknown target is, when the name now designates another image
+// than the one the index entry records (DEVDESK-975): scan_inventory does not list it either. It
+// hides, it never deletes. The enumeration is made only when an image entry exists for the target,
+// so a repository never reaches the daemon.
 func storedResult(target string) (*scan.Result, string, error) {
 	if result, err := cache.ReadImageScanResult(target); err == nil {
+		if imageScanIsStale(target) {
+			return nil, "", fmt.Errorf("the scan of %q describes an image that name no longer designates", target)
+		}
 		return result, kindImage, nil
 	}
 	result, err := cache.ReadWorkspaceScanResult(target)
@@ -246,6 +254,25 @@ func storedResult(target string) (*scan.Result, string, error) {
 		return nil, "", err
 	}
 	return result, kindRepository, nil
+}
+
+// imageScanIsStale says the index entry cached under target must not be shown. An index that cannot
+// be read counts as stale (fail closed). A target with no index entry (its result file outlived a
+// purge) is not judged: that behavior is unchanged.
+func imageScanIsStale(target string) bool {
+	entries, err := cache.ReadImageScanEntries()
+	if err != nil {
+		// An index that cannot be read cannot say whether the tag moved: fail closed, as
+		// scan_inventory lists nothing in that case.
+		log.Printf("ERROR [mcp/scan] read image scan cache: %v", err)
+		return true
+	}
+	entry, ok := entries[target]
+	if !ok {
+		return false
+	}
+	images, known := docker.ImageNames()
+	return cache.ImageStale(target, entry, images, known)
 }
 
 // project turns a stored result into what leaves the process: the summary, the

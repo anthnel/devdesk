@@ -384,24 +384,24 @@ func existingDir(t *testing.T) string {
 // Letting them diverge would make a test pass for the wrong reason.
 func stubImages(t *testing.T, names ...string) {
 	t.Helper()
-	present := make(map[string]struct{}, len(names))
+	present := make(docker.ImageIndex, len(names))
 	images := make([]docker.Image, 0, len(names))
 	for _, name := range names {
-		present[name] = struct{}{}
 		repo, tag, _ := strings.Cut(name, ":")
 		images = append(images, docker.Image{Repository: repo, Tag: tag})
+		present[name] = []string{""} // no ID: these fixtures record none either
 	}
-	swapImageNames(t, func() (map[string]struct{}, bool) { return present, true })
+	swapImageNames(t, func() (docker.ImageIndex, bool) { return present, true })
 	swapListImages(t, func() ([]docker.Image, error) { return images, nil })
 }
 
 func stubImagesUnavailable(t *testing.T) {
 	t.Helper()
-	swapImageNames(t, func() (map[string]struct{}, bool) { return nil, false })
+	swapImageNames(t, func() (docker.ImageIndex, bool) { return nil, false })
 	swapListImages(t, func() ([]docker.Image, error) { return nil, os.ErrNotExist })
 }
 
-func swapImageNames(t *testing.T, fn func() (map[string]struct{}, bool)) {
+func swapImageNames(t *testing.T, fn func() (docker.ImageIndex, bool)) {
 	t.Helper()
 	previous := docker.ImageNames
 	docker.ImageNames = fn

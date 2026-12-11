@@ -99,7 +99,7 @@ func loadInventoryCmd(forgeURL string) tea.Cmd {
 			log.Printf("ERROR [security/inventory] open image scan cache: %v", err)
 		} else {
 			for name, entry := range c.GetAll() {
-				if cache.ImageGone(name, images, imagesKnown) {
+				if cache.ImageStale(name, entry, images, imagesKnown) {
 					continue
 				}
 				targets = append(targets, scanTarget{
@@ -264,8 +264,13 @@ func rescanOneBodyCmd(ctx context.Context, cancel context.CancelFunc, job invent
 		defer cancel()
 
 		targetType := scan.TargetImage
+		imageID := ""
 		if job.Kind == kindRepo {
 			targetType = scan.TargetDirectory
+		} else {
+			// Read BEFORE the scan: if the tag moves while the scanner runs, the entry records the
+			// older ID and is hidden, which shows "not scanned" where a wrong count would lie.
+			imageID = resolveImageID(job.Name)
 		}
 		result, err := scan.NewScanner(opts).Scan(ctx, job.Name, targetType)
 		if err != nil {
@@ -281,7 +286,11 @@ func rescanOneBodyCmd(ctx context.Context, cancel context.CancelFunc, job invent
 			return InventoryScanFinishedMsg{Name: job.Name, Err: errors.New(combined)}
 		}
 
-		storeRescan(job, result, contextName)
+		if job.Kind == kindImage && imageID == "" && isUntaggedImageKey(job.Name) {
+			log.Printf("INFO [security/inventory] rescan %s: no image ID and no tag, the scan is not recorded", job.Name)
+		} else {
+			storeRescan(job, result, contextName, imageID)
+		}
 		return InventoryScanFinishedMsg{
 			Name: job.Name, Counts: result.Counts,
 			Sensitive: result.SecretVerdict(), CIScore: result.CIVerdict(),
@@ -291,16 +300,59 @@ func rescanOneBodyCmd(ctx context.Context, cancel context.CancelFunc, job invent
 	}
 }
 
+// imageIDOf is the engine's answer to "which image does this reference name", a seam: no test
+// reaches an engine (DEVDESK-799).
+var imageIDOf = docker.ImageID
+
+// resolveImageID is the ID of the image a cached name designates now, "" when it cannot be told
+// (an engine that does not answer, a name that is not a reference, an answer that is not an ID).
+// An entry with no ID is what the rescan always wrote; it is never an error.
+func resolveImageID(name string) string {
+	if name == "" || strings.HasPrefix(name, "-") {
+		return ""
+	}
+	id, err := imageIDOf(name)
+	if err != nil {
+		log.Printf("INFO [security/inventory] image ID of %s unavailable, the rescan records none: %v", name, err)
+		return ""
+	}
+	if !docker.IsImageID(id) {
+		log.Printf("INFO [security/inventory] image ID of %s is not an ID, the rescan records none", name)
+		return ""
+	}
+	return id
+}
+
+// isUntaggedImageKey says a cache key carries neither a tag nor a digest (`nginx`, `<none>`): the
+// name every dangling image of a repository is listed under. Without a resolved ID such a scan cannot
+// be tied to one image, so it is not recorded (DEVDESK-975). A registry port is not a tag.
+func isUntaggedImageKey(name string) bool {
+	if strings.Contains(name, "@") {
+		return false
+	}
+	last := name[strings.LastIndex(name, "/")+1:]
+	return !strings.Contains(last, ":")
+}
+
 // storeRescan writes a finished rescan to the cache its kind belongs to.
+//
+// imageID is the ID of the scanned image, read before the scan ("" for a repository or an image
+// that could not be resolved): it is recorded so a reader can tell this scan from the one of the
+// image a tag names after an update (DEVDESK-975). An ID already recorded is never replaced with
+// none.
 //
 // contextName is passed rather than read here: an image cache is not scoped at
 // all (§3.39 — its key is a local Docker reference, which answers for the
 // machine), so only the repository branch uses it, and that branch must reach
 // the context the scan was launched in.
-func storeRescan(job inventoryScanJob, result *scan.Result, contextName string) {
+func storeRescan(job inventoryScanJob, result *scan.Result, contextName, imageID string) {
 	if job.Kind == kindImage {
 		if c, err := cache.NewImageScanCache(); err == nil {
+			if previous := c.Get(job.Name); imageID == "" && previous != nil {
+				imageID = previous.ImageID
+			}
 			_ = c.Set(job.Name, cache.ImageScanEntry{
+				ImageID:  imageID,
 				Critical: result.Counts.Critical, High: result.Counts.High,
 				Medium: result.Counts.Medium, Low: result.Counts.Low,
 				Sensitive: result.SecretVerdict(),

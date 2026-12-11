@@ -423,11 +423,17 @@ type RegistryPullCompleteMsg struct {
 	// The fields below belong to an update (G, §3.88) and are zero for a plain
 	// pull. Replaces is the image the pull replaces; InUse the containers that
 	// kept it from starting; Unchanged a pull that brought the same image;
-	// RemoveErr why the replaced image could not be removed.
+	// RemoveErr why the replaced image could not be removed; Stamped the ID the
+	// update wrote (as listed) into the scan entry cached under the replaced name,
+	// which recorded none, "" when nothing was written (DEVDESK-975).
 	Replaces  string
 	InUse     []string
 	Unchanged bool
 	RemoveErr error
+	Stamped   string
+	// StampFailed says the mark could not be written (an error, or an entry that needed it and was
+	// refused): the update went through, the footer says the old scan may still show.
+	StampFailed bool
 }
 
 // RegistryPullRequestedMsg asks the parent model to launch a pull as a job.

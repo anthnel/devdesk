@@ -12,6 +12,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/anthnel/devdesk/internal/cache"
+	"github.com/anthnel/devdesk/internal/docker"
 	"github.com/anthnel/devdesk/internal/shared"
 	"github.com/anthnel/devdesk/internal/status"
 	"github.com/anthnel/devdesk/internal/ui/theme"
@@ -737,7 +738,7 @@ func TestThePostureDropsAnImageThatIsGone(t *testing.T) {
 		}
 	}
 
-	p := readPosture("default", map[string]struct{}{"nginx:1.27": {}}, true)
+	p := readPosture("default", docker.ImageIndex{"nginx:1.27": {"sha256:" + strings.Repeat("a", 64)}}, true)
 
 	if p.Images.Targets != 1 || p.Images.Critical != 1 {
 		t.Errorf("Images = %d targets / %d critical, want 1 / 1 — an image the daemon no longer lists is still counted",
@@ -767,5 +768,101 @@ func TestADaemonThatCannotBeReachedKeepsEveryImageInThePosture(t *testing.T) {
 	if p.Images.Targets != 1 || p.Images.Critical != 4 {
 		t.Errorf("Images = %d targets / %d critical, want 1 / 4 — a stopped daemon read as a deletion",
 			p.Images.Targets, p.Images.Critical)
+	}
+}
+
+// ── DEVDESK-975: a tag that moved ────────────────────────────────────────────
+//
+// `G` pulls the same tag again: the entry cached under it describes the image the tag named
+// before, and the name still exists, so the "gone" rule keeps it. The dashboard reads the same rule
+// as :sec (cache.ImageStale): it counts neither its CRITICALs nor the image as scanned.
+
+const (
+	oldPostureImage = "sha256:aaaaaaaaaaaa00000000000000000000000000000000000000000000000000aa"
+	newPostureImage = "sha256:bbbbbbbbbbbb00000000000000000000000000000000000000000000000000bb"
+)
+
+func postureCache(t *testing.T) *cache.ImageScanCache {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	c, err := cache.NewImageScanCache()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func TestThePostureDoesNotCountTheScanOfAnImageTheNameNoLongerNames(t *testing.T) {
+	c := postureCache(t)
+	for name, entry := range map[string]cache.ImageScanEntry{
+		"nginx:1.27": {ImageID: oldPostureImage, Critical: 5, ScannedAt: day(1)},
+		"web:1":      {ImageID: newPostureImage, Critical: 1, ScannedAt: day(1)},
+	} {
+		if err := c.Set(name, entry); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	p := readPosture("default", docker.ImageIndex{"nginx:1.27": {newPostureImage}, "web:1": {newPostureImage}}, true)
+
+	if p.Images.Targets != 1 || p.Images.Critical != 1 {
+		t.Errorf("Images = %d targets / %d critical, want 1 / 1: the scan of the image nginx:1.27 named before is still counted",
+			p.Images.Targets, p.Images.Critical)
+	}
+
+	// The image is one more that nobody has scanned: the box says so (the model has eight images).
+	m, _ := loadedModel(t)
+	p.Read = true
+	m = feed(t, m, PostureMsg{Posture: p})
+	_, images := healthColumns(m)
+	if got := nodeUnder(images, "Images", "unscanned"); !strings.Contains(got, "7") {
+		t.Errorf("with 8 images and 1 scanned, the unscanned node reads %q, want 7", got)
+	}
+}
+
+// "Docker is stopped" and "the tag moved" are the same silence, and the dashboard is where reading
+// the first as the second shows up as 0 CRITICAL.
+func TestThePostureKeepsEveryImageWhenTheImagesCannotBeListed(t *testing.T) {
+	c := postureCache(t)
+	if err := c.Set("nginx:1.27", cache.ImageScanEntry{ImageID: oldPostureImage, Critical: 4, ScannedAt: day(1)}); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, index := range map[string]docker.ImageIndex{
+		"no index":                        nil,
+		"an index that names another one": {"nginx:1.27": {newPostureImage}},
+	} {
+		p := readPosture("default", index, false)
+
+		if p.Images.Targets != 1 || p.Images.Critical != 4 {
+			t.Errorf("%s: Images = %d targets / %d critical, want 1 / 4 — a stopped daemon read as a replaced image",
+				name, p.Images.Targets, p.Images.Critical)
+		}
+	}
+}
+
+// The slow round is what feeds the posture: the Cmd enumerates the images and hands the index over.
+func TestTheSlowRoundReadsThePostureThroughTheImageIndex(t *testing.T) {
+	c := postureCache(t)
+	if err := c.Set("nginx:1.27", cache.ImageScanEntry{ImageID: oldPostureImage, Critical: 5, ScannedAt: day(1)}); err != nil {
+		t.Fatal(err)
+	}
+	previous := docker.ImageNames
+	docker.ImageNames = func() (docker.ImageIndex, bool) {
+		return docker.ImageIndex{"nginx:1.27": {newPostureImage}}, true
+	}
+	t.Cleanup(func() { docker.ImageNames = previous })
+	m, _ := loadedModel(t)
+
+	msg, ok := m.fetchPosture()().(PostureMsg)
+
+	if !ok {
+		t.Fatal("fetchPosture produced no PostureMsg")
+	}
+	if msg.Posture.Images.Targets != 0 || msg.Posture.Images.Critical != 0 {
+		t.Errorf("the slow round counts %d targets / %d critical, want the scan of the replaced image left out",
+			msg.Posture.Images.Targets, msg.Posture.Images.Critical)
 	}
 }

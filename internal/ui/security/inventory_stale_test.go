@@ -1,12 +1,17 @@
 package security
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/anthnel/devdesk/internal/cache"
 	"github.com/anthnel/devdesk/internal/docker"
+	"github.com/anthnel/devdesk/internal/scan"
 	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 )
 
@@ -17,7 +22,7 @@ import (
 // callers, one of which (the outside world) cannot call anything.
 
 func TestAnImageStillPulledIsKept(t *testing.T) {
-	images := map[string]struct{}{"nginx:1.27": {}}
+	images := docker.ImageIndex{"nginx:1.27": {"sha256:" + strings.Repeat("a", 64)}}
 
 	if cache.ImageGone("nginx:1.27", images, true) {
 		t.Error("an image the daemon lists was dropped")
@@ -25,7 +30,7 @@ func TestAnImageStillPulledIsKept(t *testing.T) {
 }
 
 func TestAnImageThatIsGoneIsDropped(t *testing.T) {
-	images := map[string]struct{}{"nginx:1.27": {}}
+	images := docker.ImageIndex{"nginx:1.27": {"sha256:" + strings.Repeat("a", 64)}}
 
 	if !cache.ImageGone("vsc-discours-f6f52be:latest", images, true) {
 		t.Error("an image the daemon does not list survived the reconciliation")
@@ -44,7 +49,7 @@ func TestNothingIsDroppedWhenTheImagesCannotBeListed(t *testing.T) {
 // An empty listing is an answer, not a failure: a machine with no images has no
 // image targets.
 func TestAnEmptyListingDropsEveryImage(t *testing.T) {
-	if !cache.ImageGone("nginx:1.27", map[string]struct{}{}, true) {
+	if !cache.ImageGone("nginx:1.27", docker.ImageIndex{}, true) {
 		t.Error("an image survived a listing that succeeded and named nothing")
 	}
 }
@@ -132,7 +137,7 @@ func TestAStoppedDaemonHidesNothing(t *testing.T) {
 	t.Cleanup(func() { _ = images.Delete(scanned) })
 
 	previous := docker.ImageNames
-	docker.ImageNames = func() (map[string]struct{}, bool) { return nil, false }
+	docker.ImageNames = func() (docker.ImageIndex, bool) { return nil, false }
 	t.Cleanup(func() { docker.ImageNames = previous })
 
 	found := false
@@ -144,4 +149,131 @@ func TestAStoppedDaemonHidesNothing(t *testing.T) {
 	if !found {
 		t.Errorf("%q vanished because the daemon could not be reached", scanned)
 	}
+}
+
+// ── DEVDESK-975: a tag that moved ────────────────────────────────────────────
+//
+// `G` pulls the same tag again and removes the image it replaced: the entry cached under the tag
+// still describes the OLD image, and the name still exists, so ImageGone keeps it. The load now
+// asks cache.ImageStale, which also reads the ID the entry records against the IDs the name
+// covers. Hidden, never deleted, and never on an enumeration that failed.
+
+const (
+	oldImageID = "sha256:aaaaaaaaaaaa00000000000000000000000000000000000000000000000000aa"
+	newImageID = "sha256:bbbbbbbbbbbb00000000000000000000000000000000000000000000000000bb"
+)
+
+// isolateHome gives the test a cache of its own: the package shares one HOME, and these tests read
+// the files byte for byte.
+func isolateHome(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	return home
+}
+
+// listedImages makes the daemon answer with exactly this index, or fail when known is false.
+func listedImages(t *testing.T, index docker.ImageIndex, known bool) {
+	t.Helper()
+	previous := docker.ImageNames
+	docker.ImageNames = func() (docker.ImageIndex, bool) { return index, known }
+	t.Cleanup(func() { docker.ImageNames = previous })
+}
+
+func storeImageScan(t *testing.T, name string, entry cache.ImageScanEntry) {
+	t.Helper()
+	images, err := cache.NewImageScanCache()
+	if err != nil {
+		t.Fatalf("open image cache: %v", err)
+	}
+	if err := images.Set(name, entry); err != nil {
+		t.Fatalf("cache an image scan: %v", err)
+	}
+}
+
+func listed(targets []scanTarget, name string) bool {
+	for _, target := range targets {
+		if target.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+func TestAnImageWhoseTagMovedSinceItsScanLeavesTheInventory(t *testing.T) {
+	isolateHome(t)
+	storeImageScan(t, "nginx:1.27", cache.ImageScanEntry{ImageID: oldImageID, Critical: 2})
+	storeImageScan(t, "web:1", cache.ImageScanEntry{ImageID: newImageID, Critical: 1})
+	listedImages(t, docker.ImageIndex{"nginx:1.27": {newImageID}, "web:1": {newImageID}}, true)
+
+	targets := loadedTargets(t)
+
+	if listed(targets, "nginx:1.27") {
+		t.Error("the inventory lists the scan of the image nginx:1.27 named before the update")
+	}
+	// The control: an entry that records the image the name designates stays.
+	if !listed(targets, "web:1") {
+		t.Error("the inventory dropped web:1, whose entry records the image it names")
+	}
+}
+
+// "Docker is not running" and "the tag moved" are the same silence.
+func TestAStoppedDaemonKeepsAScanWhoseTagMayHaveMoved(t *testing.T) {
+	isolateHome(t)
+	storeImageScan(t, "nginx:1.27", cache.ImageScanEntry{ImageID: oldImageID, Critical: 4})
+	listedImages(t, nil, false)
+
+	targets := loadedTargets(t)
+
+	if !listed(targets, "nginx:1.27") {
+		t.Fatal("the scan vanished because the daemon could not be reached")
+	}
+	if got := findTarget(t, targets, "nginx:1.27").Counts.Critical; got != 4 {
+		t.Errorf("Critical = %d, want 4: a failed enumeration must never read as 0 CRITICAL", got)
+	}
+}
+
+// An entry written before OC-46 records no ID: nothing says which image it describes, so it stays
+// (`G` stamps the ID it replaced into such an entry, DEVDESK-975, so it does not stay for long).
+func TestAnEntryWithoutAnIDStaysInTheInventory(t *testing.T) {
+	isolateHome(t)
+	storeImageScan(t, "nginx:1.27", cache.ImageScanEntry{Critical: 2})
+	listedImages(t, docker.ImageIndex{"nginx:1.27": {newImageID}}, true)
+
+	if !listed(loadedTargets(t), "nginx:1.27") {
+		t.Error("an entry that records no ID was hidden")
+	}
+}
+
+func TestTheInventoryHidesAStaleScanAndDeletesNothing(t *testing.T) {
+	home := isolateHome(t)
+	storeImageScan(t, "nginx:1.27", cache.ImageScanEntry{ImageID: oldImageID, Critical: 2})
+	if err := cache.SaveImageScanResult("nginx:1.27", &scan.Result{Target: "nginx:1.27", Counts: scan.SeverityCounts{Critical: 2}}); err != nil {
+		t.Fatal(err)
+	}
+	listedImages(t, docker.ImageIndex{"nginx:1.27": {newImageID}}, true)
+	index := filepath.Join(home, ".devdesk", "cache", "image-scans.json")
+	result := filepath.Join(home, ".devdesk", "cache", "image-results", fmt.Sprintf("%x.json", sha256.Sum256([]byte("nginx:1.27"))))
+	indexBefore, resultBefore := bytesOf(t, index), bytesOf(t, result)
+
+	if listed(loadedTargets(t), "nginx:1.27") {
+		t.Fatal("setup: the stale scan is still listed")
+	}
+
+	if !bytes.Equal(indexBefore, bytesOf(t, index)) {
+		t.Error("the index of image scans changed: the load must hide, not rewrite")
+	}
+	if !bytes.Equal(resultBefore, bytesOf(t, result)) {
+		t.Error("the stored result changed or vanished: the load must hide, not delete")
+	}
+}
+
+func bytesOf(t *testing.T, path string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	return data
 }
