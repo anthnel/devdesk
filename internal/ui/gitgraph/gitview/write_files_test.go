@@ -132,24 +132,39 @@ func TestEveryActionThatTouchesFilesIsRefusedWhenLFSIsNeededAndAbsent(t *testing
 	}
 }
 
-// git-lfs is there: the write runs, and its sentence says it may have downloaded files.
+// git-lfs is there: the write runs, and its sentence says it may have downloaded files. A stage is the exception
+// (GG-31, Q12): `add` stores the content into .git/lfs and fetches nothing, so the notice is one a stash or a switch
+// carries and a stage does not.
 func TestAWriteOnLFSFilesRunsAndSaysItMayDownload(t *testing.T) {
-	r := lfsRepo(t)
-	m := openedWritable(t, r.Root)
-	userFile(t, userDeclaresTheLFS)
-	m = withTools(t, m, &scan.Report{GitAvailable: true, GitLFSAvailable: true})
-	g := newRig(t)
-	m, res := g.run(m, stageWrite("plain.txt"))
-	if res.Outcome != OutcomeDone {
-		t.Fatalf("outcome = %v (%q), refusal %+v", res.Outcome, res.Detail, res.Refusal)
+	for _, tc := range []struct {
+		op     keymap.GitAction
+		notice bool
+	}{{keymap.ActStash, true}, {keymap.ActSwitchBranch, true}, {keymap.ActStage, false}, {keymap.ActStageAll, false}} {
+		t.Run(string(tc.op), func(t *testing.T) {
+			r := lfsRepo(t)
+			m := openedWritable(t, r.Root)
+			userFile(t, userDeclaresTheLFS)
+			m = withTools(t, m, &scan.Report{GitAvailable: true, GitLFSAvailable: true})
+			g := newRig(t)
+			w := stageWrite("plain.txt")
+			w.Op = tc.op
+			m, res := g.run(m, w)
+			if res.Outcome != OutcomeDone {
+				t.Fatalf("outcome = %v (%q), refusal %+v", res.Outcome, res.Detail, res.Refusal)
+			}
+			want := "Staged the file"
+			if tc.notice {
+				want = sentenceDownload + " — " + want
+			}
+			if g.footer != want || g.level != components.LevelInfo {
+				t.Errorf("footer = %q at %v, want %q", g.footer, g.level, want)
+			}
+			if got := stagedPaths(r); got != "plain.txt" {
+				t.Errorf("staged = %q", got)
+			}
+			_ = m
+		})
 	}
-	if want := sentenceDownload + " — Staged the file"; g.footer != want || g.level != components.LevelInfo {
-		t.Errorf("footer = %q at %v, want %q", g.footer, g.level, want)
-	}
-	if got := stagedPaths(r); got != "plain.txt" {
-		t.Errorf("staged = %q", got)
-	}
-	_ = m
 }
 
 // The refusal and the notice need the three facts: a path routed to the filter, a declared driver,

@@ -459,6 +459,17 @@ imports neither lipgloss nor the theme (`TestTheRegistryDrawsNothing`).
 | `branch-prune-nothing` | Info | `Nothing to prune` (GG-29b; `P` found no merged branch it may delete, and none that it kept because it was never pushed) |
 | `branch-prune-nothing-kept` | Info | `Nothing to prune — <count> kept` (GG-29b; `<count>` is a closed phrase, `1 not pushed branch` or `3 not pushed branches`: the merged branches `P` kept because they were never pushed or are ahead of their upstream) |
 | `branch-prune-default-unknown` | Warn | `The default branch cannot be read: too many remote branches — prune in a terminal` (GG-29b; the list of remote branches was cut, so the default branch of a remote may be among the ones not read and nothing is pruned without knowing it) |
+| `stage-clean-filter` | Error | `This file has a clean filter defined by the repository: staging would run it`, or `<n> files have a clean filter ...` (GG-31; the audit refuses every write in a repository whose own files declare a filter, and this sentence replaces its own when a file asked for is routed to such a filter) |
+| `stage-conflict` | Warn | `Resolve the conflict in an editor first: staging would mark it resolved` (GG-31; `space` on a conflict row: `add` records it resolved and `restore --staged` erases its stages) |
+| `stage-submodule-missing` | Warn | `Staging a submodule whose folder is missing would remove it from the index` (GG-31) |
+| `unstage-unborn-changed` | Warn | `Unstaging this file on a branch with no commit would lose the version you staged` (GG-31; `rm --cached` refuses a staged file changed since and the executor has no force) |
+| `nothing-to-stage` | Info | `Nothing to stage` (GG-31; the `All changes` row with nothing the status can stage) |
+| `stage-status-incomplete` | Warn | `Not every change is listed: stage them from a terminal` (GG-31; "stage all" of a status that was cut, or of paths too long for a command line) |
+| `stage-ignored` | Warn | `<file> is ignored: DevDesk never forces it in` (GG-31; git refused an ignored file) |
+| `stage-line-endings` | Error | `Not staged: core.safecrlf refuses to convert the line endings of <file>` (GG-31) |
+| `stage-path-too-long` | Error | `Cannot stage <file>: its path is too long for this system` (GG-31) |
+| `stage-failed` | Error | `Staging did not complete — check logs` (GG-31; git's words are in the log only) |
+| `unstage-failed` | Error | `Unstaging did not complete — check logs` (GG-31; git's words are in the log only) |
 | `local-changes` | Warn | `Working tree has local changes: <up to three files and the count of the rest>` (`F`, GG-22; each name by its end, 14 cells, the whole cut at 60) |
 | `diverged` | Warn | `<branch> has diverged from <upstream>: nothing was changed` (`F`; the branch and the work tree are untouched, the fetch of the second case may have moved remote-tracking references) |
 | `diverged-after-fetch` | Warn | `<branch> has diverged from <upstream>: the branch was not moved` (`F`, for a divergence only the fetch revealed: the remote-tracking references moved, so it does not say nothing was changed) |
@@ -1230,7 +1241,7 @@ A cell of the table by action holds every letter any class of its group has in t
 | Publish | `Z` | `push` (network) | N | N | R | – | N | N/G | N/V | `TestZRunsNoHookOfTheRepository`, `TestZPushesOnlyTheCurrentBranch`, `TestZRefusesARemoteThatIsAFolderOfThisMachine`, `TestAPushSendsOnlyTheBranchItWasGivenWhateverTheConfigurationSays`, `TestTheConfirmationSaysTheHooksOfThePushDoNotRun`, `TestAPushWithTheHookOfGitLFSAndNoLFSFileFollowsGG24a` |
 | Create branch | `N` | `branch` (write-local), `switch` (write-local) | N | N | G/R | – | N | N | N/R | `TestCreateRunsNoHookOfTheRepository`, `TestNoVectorRunsDuringACreation`, `TestTheBranchCreationNeverForces`, `TestNoUpstreamIsSetWhateverTheConfigurationSays`, `TestABranchNamedLikeAFileLeavesTheFileUntouched`, `TestCreateAloneIsNotGatedAndCreateAndSwitchIsGatedLikeASwitch` |
 | Stage | `space` | `add` (write-local) | N | N | G/R | – | N | N | N/R | pending (GG-31) |
-| Unstage | `space` | `restore` (write-local) | N | N | G/R | – | N | N | N/R | pending (GG-31) |
+| Unstage | `space` | `restore` (write-local), `rm` (write-local) | N | N | G/R | – | N | N | N/R | pending (GG-31) |
 | Stage all | `space` | `add` (write-local) | N | N | G/R | – | N | N | N/R | pending (GG-31) |
 | Commit | `N` | `commit` (commit) | V/G/R | N | G/R | – | G/R | N | N | pending (GG-32) |
 | Switch branch | `enter` | `switch` (write-local) | N | N | G/R | – | N | N | N/R | `TestASwitchRunsNoHookOfTheRepository`, `TestNoVectorRunsDuringASwitch`, `TestTheSwitchNeverForces`, `TestASwitchThatWouldOverwriteAChangedFileIsRefusedAndChangesNothing`, `TestAnIgnoredFileTheOtherBranchTracksIsNeverReplaced`, `TestAnIgnoredFileTheTargetTracksIsRefusedBeforeGitAndStaysIntact`, `TestABranchThatRoutesAFileToLFSIsRefusedWithoutGitLFS`, `TestABranchThatRoutesAFileToAnotherDriverIsRefused`, `TestABranchNamedLikeAModifiedFileNeverRestoresIt` |

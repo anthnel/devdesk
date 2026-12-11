@@ -547,7 +547,7 @@ func TestTheStageSentencesFitEightyColumnsWhateverTheName(t *testing.T) {
 	long := strings.Repeat("a/", 25) + "important-file.go" // 67 cells
 	hostile := "dir/\x1b[2Jevil\x1b]0;title\x07.go"
 	wide := strings.Repeat("日本語", 30) + "/last.go"
-	for _, name := range []string{long, hostile, wide, strings.Repeat("x", 300), "a‮b.go"} {
+	for _, name := range []string{long, hostile, wide, strings.Repeat("x", 300), "a\u202eb.go"} {
 		sentences := map[string]string{
 			"staged":          StagedSentence(row(AreaUnstaged, plainFile('.', 'M', name))),
 			"staged deletion": StagedSentence(row(AreaUnstaged, plainFile('.', 'D', name))),
@@ -565,7 +565,7 @@ func TestTheStageSentencesFitEightyColumnsWhateverTheName(t *testing.T) {
 			if w := ansi.StringWidth(text); w > 80 {
 				t.Errorf("%s of %q: %d cells: %q", what, name, w, text)
 			}
-			if strings.ContainsAny(text, "\x1b\x07‮") {
+			if strings.ContainsAny(text, "\x1b\x07\u202e") {
 				t.Errorf("%s of %q: a control or bidirectional character reached the sentence: %q", what, name, text)
 			}
 		}

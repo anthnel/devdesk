@@ -64,13 +64,15 @@ var actionRefusals = map[keymap.GitAction][]Code{
 	keymap.ActSwitchBranch: writes(switchRefusals...),
 	keymap.ActTrackBranch: writes(append(slices.Clone(switchRefusals), CodeLocalBranchExists, CodeRemoteNotTrackable, CodeCreatedNotTracked,
 		CodeBranchNameConflict, CodeBranchNameRefused, CodeBranchNotCreated, CodeCreatedNotSwitched)...),
-	keymap.ActStage:    writes(CodeLFSNotInstalled),
-	keymap.ActUnstage:  writes(),
-	keymap.ActStageAll: writes(CodeLFSNotInstalled),
-	keymap.ActCommit:   writes(),
-	keymap.ActStash:    writes(CodeLFSNotInstalled),
-	keymap.ActPop:      writes(CodeLFSNotInstalled),
-	keymap.ActDrop:     writes(),
+	keymap.ActStage: writes(CodeLFSNotInstalled, CodeStageCleanFilter, CodeStageConflict, CodeStageSubmoduleMissing, CodeStageIgnored,
+		CodeStageLineEndings, CodeStagePathTooLong, CodeStageFailed),
+	keymap.ActUnstage: writes(CodeUnstageUnbornChanged, CodeUnstageFailed),
+	keymap.ActStageAll: writes(CodeLFSNotInstalled, CodeStageCleanFilter, CodeNothingToStage, CodeStageStatusIncomplete, CodeStageIgnored,
+		CodeStageLineEndings, CodeStagePathTooLong, CodeStageFailed),
+	keymap.ActCommit: writes(),
+	keymap.ActStash:  writes(CodeLFSNotInstalled),
+	keymap.ActPop:    writes(CodeLFSNotInstalled),
+	keymap.ActDrop:   writes(),
 }
 
 // ActionRefusals returns the reasons an action can meet, and whether the action is declared at
@@ -125,12 +127,14 @@ var actionRuns = map[keymap.GitAction][]Run{
 	keymap.ActSwitchBranch:  {{gitexec.WriteLocal, "switch"}},
 	keymap.ActTrackBranch:   {{gitexec.WriteLocal, "branch"}, {gitexec.WriteLocal, "branch"}, {gitexec.WriteLocal, "switch"}},
 	keymap.ActStage:         {{gitexec.WriteLocal, "add"}},
-	keymap.ActUnstage:       {{gitexec.WriteLocal, "restore"}},
-	keymap.ActStageAll:      {{gitexec.WriteLocal, "add"}},
-	keymap.ActCommit:        {{gitexec.Commit, "commit"}},
-	keymap.ActStash:         {{gitexec.WriteLocal, "stash push"}},
-	keymap.ActPop:           {{gitexec.WriteLocal, "stash pop"}},
-	keymap.ActDrop:          {{gitexec.WriteLocal, "stash drop"}},
+	// one or the other, never both: `restore --staged` once HEAD names a commit, `rm --cached` of one path on a branch
+	// with no commit (gitgraph.UnstageForm). They share the WriteLocal profile, so the table "What runs" reads one row.
+	keymap.ActUnstage:  {{gitexec.WriteLocal, "restore"}, {gitexec.WriteLocal, "rm"}},
+	keymap.ActStageAll: {{gitexec.WriteLocal, "add"}},
+	keymap.ActCommit:   {{gitexec.Commit, "commit"}},
+	keymap.ActStash:    {{gitexec.WriteLocal, "stash push"}},
+	keymap.ActPop:      {{gitexec.WriteLocal, "stash pop"}},
+	keymap.ActDrop:     {{gitexec.WriteLocal, "stash drop"}},
 }
 
 // ActionRuns returns the commands an action starts, and whether the action is declared as one
