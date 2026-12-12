@@ -690,14 +690,14 @@ When the commit is made the footer says `Committed 1a2b3c4 on main` (`Committed 
 - `This is a bare repository`.
 - `Git identity is not set (user.name, user.email)`: said when you press `N` and the identity is missing. The field does not open and `N` stays greyed with that sentence until the next full read (`ctrl+r`).
 - `Commits are signed in this repository: commit from a terminal for now`: `commit.gpgSign` is in force. Signing is not handled yet.
-- `Commit hook: pre-commit and 2 more — commit from a terminal for now`: the repository has a hook that a commit would start (`pre-commit`, `prepare-commit-msg`, `commit-msg`, `post-commit`, `reference-transaction`, `post-index-change`, or a hook your configuration declares on git 2.54 or later). DevDesk shows no hook's output yet and never skips a hook, so it does not commit in such a repository. Husky, pre-commit, lint-staged and every Git LFS repository (`git lfs install` adds a `post-commit` hook) are committed from a terminal for now.
+- `Commit hook: pre-commit and 2 more — commit from a terminal for now`: the repository has a hook that a commit would start (`pre-commit`, `prepare-commit-msg`, `commit-msg`, `post-commit`, `reference-transaction`, `post-index-change`, or a hook your configuration declares on git 2.54 or later). DevDesk shows no hook's output yet and never skips a hook on purpose, so it does not commit in such a repository. It refuses the same way when it cannot tell whether a hook exists (an unreadable hooks folder, for instance): an unknown answer is never read as "no hook". As a second guard, DevDesk also makes git ignore the repository's hooks for this commit, so a hook it did not see cannot run either. Both go away when hooks are supported. Husky, pre-commit, lint-staged and every Git LFS repository (`git lfs install` adds a `post-commit` hook) are committed from a terminal for now.
 
 The check is made again right before git runs: a repository that changed since the field opened, or a lock held by another git process, refuses the commit and says why.
 Any other failure says `Commit did not complete — check logs`, and git's words are in the log only. If the message was refused or the commit failed, your text is still in the field.
 
 A commit cannot be stopped once started: `esc` says `A commit can't be interrupted once started`.
 
-No program of the repository runs: its hooks are refused as above, its editor, pager and file system monitor are never started, and the message is never an option of the command: it goes to git in a private file that is removed afterwards.
+No program of the repository runs: its hooks are refused as above and turned off, its editor, pager and file system monitor are never started, and the message is never an option of the command: it goes to git in a private file that is removed afterwards.
 A filter program of your own, in your global configuration (Git LFS, a formatter), can run during a commit when git must re-check the files you staged just before.
 A repository that declares a filter of its own is refused by the check that guards every change (see below).
 
