@@ -51,6 +51,11 @@ func unauthorizedServer(t *testing.T) string {
 func callerArgs(s Spec) []string {
 	args := strings.Fields(s.Sub)
 	args = append(args, s.Opts...)
+	if s.Message != "" {
+		// the raw control of a commit: the executor gives git the message by file, the raw command takes it as an
+		// option, so that git does not stop at an editor before it takes the reference (GG-32)
+		args = append(args, "--message="+s.Message)
+	}
 	if s.Sub == "check-ref-format" {
 		// git takes the form of a branch name only as exactly three words: no delimiter (GG-28)
 		return append(args, s.Revs...)

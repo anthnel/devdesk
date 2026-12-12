@@ -564,7 +564,8 @@ func TestACommitWritesNoEncodingHeaderWhateverTheRepositorySays(t *testing.T) {
 	if obj := r.Git("cat-file", "commit", "HEAD"); strings.Contains(obj, "\nencoding ") {
 		t.Errorf("the commit has an encoding header:\n%s", obj)
 	}
-	if got := strings.TrimSpace(r.Git("log", "-1", "--format=%B")); got != "café" {
+	// read back as UTF-8: the repository's latin1 would also re-encode what `git log` prints
+	if got := strings.TrimSpace(r.Git("-c", "i18n.logOutputEncoding=UTF-8", "log", "-1", "--format=%B")); got != "café" {
 		t.Errorf("the message = %q, want café", got)
 	}
 }

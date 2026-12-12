@@ -43,6 +43,10 @@ func forcedOpts(p Profile, sub string) []string {
 		// gitlink from the output.
 		out = append(out, "--ignore-submodules=dirty")
 	}
+	if p == Commit && sub == "commit" {
+		// beats commit.cleanup of the repository: a message that starts with the comment character is kept
+		out = append(out, "--cleanup=whitespace")
+	}
 	if noRecurseSubs[sub] {
 		out = append(out, "--no-recurse-submodules")
 	}

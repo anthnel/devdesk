@@ -71,6 +71,13 @@ func (s Spec) validate() error {
 			return err
 		}
 	}
+	if s.Profile == Commit && sub == "commit" {
+		if err := checkCommit(s); err != nil {
+			return err
+		}
+	} else if s.Message != "" {
+		return invalid("a message is for a commit of the %s profile only", Commit)
+	}
 	if s.Profile == WriteLocal {
 		if err := checkStageForm(sub, s); err != nil {
 			return err

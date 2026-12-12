@@ -73,6 +73,10 @@ type Spec struct {
 	// MaxOut caps the standard output; the command is stopped past it. Zero is
 	// DefaultMaxOut.
 	MaxOut int64
+	// Message is the message of a commit (Commit, `commit` only; refused anywhere else): a datum and never an option.
+	// Run writes it to a private file outside the repository for the length of the command and gives git its
+	// path; it is never in the argument list, the environment or the standard input.
+	Message string
 	// Token is a forge access token for the remote the command names (Network, `fetch` and
 	// `ls-remote`, which then name a remote as their first Rev). It is offered as a Basic
 	// authorization header of the environment, scoped to the origin it was chosen for

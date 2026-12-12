@@ -240,8 +240,9 @@ var rules = map[Profile]map[string]subRule{
 		"ls-remote": rule(o("--heads", "--tags", "--refs", "--quiet", "-q", "--symref", "--sort")),
 	},
 	Commit: {
-		"commit": rule(o("--message", "--file", "--allow-empty", "--allow-empty-message", "--quiet", "-q",
-			"--cleanup=strip|whitespace|verbatim|default", "--no-status")).revs(0, 0),
+		// One shape (GG-32, commit.go): the message is the Spec's and the executor's `--file`, the cleanup is forced;
+		// nothing that skips a hook, amends, signs, adds files or allows an empty commit is, or ever will be, here.
+		"commit": rule(o("--quiet", "-q")).revs(0, 0),
 	},
 }
 
@@ -294,7 +295,14 @@ var refusedOpts = []string{"--upload-pack", "--receive-pack", "--exec", "--remot
 	// branch or overwrite an ignored file. A switch of the view takes none, and `--detach` and `-d` are not in
 	// its list either, so a shorter spelling of one of these never reaches git
 	"--discard-changes", "--orphan", "--ignore-other-worktrees", "--overwrite-ignore", "--guess", "--merge", "--conflict",
-	"--autostash"}
+	"--autostash",
+	// named for a commit (GG-32): what skips a hook, rewrites a commit, takes a message from elsewhere, adds a trailer
+	// or a signature line, reads paths from a file or changes the author. A commit of the view takes none, and a
+	// shorter spelling of one never reaches git (`--am` is `--amend`, `--no-ver` is `--no-verify`). `--all` and
+	// `--allow-empty` are not here: `--all` of `check-attr` and `branch` is a prefix of the second
+	// (TestNoRefusedOptionIsAPrefixOfAnAllowedOption), and the closed rule of `commit` keeps both out.
+	"--no-verify", "--amend", "--fixup", "--reuse-message", "--reedit-message", "--trailer", "--signoff",
+	"--pathspec-from-file", "--reset-author", "--template"}
 
 var numericOpt = []struct {
 	re    *regexp.Regexp

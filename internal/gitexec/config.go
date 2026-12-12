@@ -166,6 +166,13 @@ func profileConfig(p Profile, hooksDir string, entries []configEntry) (cfg []kv,
 		cfg = append(cfg, kv{"diff.renameLimit", renameLimit})
 		cfg = append(cfg, filterOverrides(entries)...)
 	}
+	if p == Commit {
+		// git never makes an identity up from EMAIL, the host name or the gecos field: the executor drops the
+		// GIT_AUTHOR_* and GIT_COMMITTER_* variables, so the identity is the configuration's or there is none
+		// (GG-32). The encoding is the one the message is written in, whatever the repository says. And a commit
+		// takes the diff in its editor only when asked to edit, which no commit of the executor does
+		cfg = append(cfg, kv{"user.useConfigOnly", "true"}, kv{"i18n.commitEncoding", "UTF-8"}, kv{"commit.verbose", "false"})
+	}
 	if p != Commit {
 		// and each hook the listing names, whatever event its configuration gives it: a second
 		// line for the profiles that read the configuration, for an event the list above lacks
