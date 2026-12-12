@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01WEoUfzeAkbxnnH1xMdaAHC",
+  "agent_id": "a73962139a9e65163",
+  "subagent_type": "dev-team:security-reviewer",
+  "task_description": "Security review of GG-32",
+  "token_usage": {
+    "input_tokens": 25,
+    "cache_creation_tokens": 206922,
+    "cache_read_tokens": 2187536,
+    "output_tokens": 12046,
+    "api_call_count": 13
+  },
+  "started_at": "2026-12-12T12:34:32.911932598+01:00",
+  "completed_at": "2026-12-12T12:36:55.492059139+01:00"
+}
