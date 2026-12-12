@@ -115,7 +115,7 @@ func SubjectHint(clean string) (string, bool) {
 	if w <= SubjectCells {
 		return "", false
 	}
-	return fmt.Sprintf("Subject is %d characters: %d or fewer reads best in git log", w, SubjectCells), true
+	return fmt.Sprintf("Subject is %d cells: %d or fewer reads best in git log", w, SubjectCells), true
 }
 
 // NotStagedNote says what a commit leaves alone (Q11): the changes of the work tree that are not staged. With a

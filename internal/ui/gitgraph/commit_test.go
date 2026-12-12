@@ -41,7 +41,7 @@ import (
 //	    "" -> (CommitMessageEmpty, true); more than MaxCommitMessageChars runes -> `Commit message is too long: 1204
 //	    characters, at most 1000`; else ("", false). It is the text of the underlined field (Rule 140), not a registry reason.
 //	func SubjectHint(clean string) (string, bool)
-//	    past SubjectCells CELLS: `Subject is 84 characters: 72 or fewer reads best in git log` (the number is the width in
+//	    past SubjectCells CELLS: `Subject is 84 cells: 72 or fewer reads best in git log` (the number is the width in
 //	    cells, which is what git log shows), an Info hint and never a refusal; at 72 or less, none.
 //	func NotStagedNote(unstaged int, more bool) (string, bool)
 //	    `1 change not staged stays as it is`, `2 changes not staged stay as they are`, and with the status incomplete
@@ -244,14 +244,14 @@ func TestSubjectHint(t *testing.T) {
 	if _, ok := SubjectHint(strings.Repeat("a", 72)); ok {
 		t.Error("a hint at exactly 72 cells")
 	}
-	if text, ok := SubjectHint(strings.Repeat("a", 73)); !ok || text != "Subject is 73 characters: 72 or fewer reads best in git log" {
+	if text, ok := SubjectHint(strings.Repeat("a", 73)); !ok || text != "Subject is 73 cells: 72 or fewer reads best in git log" {
 		t.Errorf("73: %q, %v", text, ok)
 	}
-	if text, ok := SubjectHint(strings.Repeat("a", 84)); !ok || text != "Subject is 84 characters: 72 or fewer reads best in git log" {
+	if text, ok := SubjectHint(strings.Repeat("a", 84)); !ok || text != "Subject is 84 cells: 72 or fewer reads best in git log" {
 		t.Errorf("84: %q, %v", text, ok)
 	}
 	// the width git log shows is in cells: 40 wide characters are 80 of them
-	if text, ok := SubjectHint(strings.Repeat("日", 40)); !ok || text != "Subject is 80 characters: 72 or fewer reads best in git log" {
+	if text, ok := SubjectHint(strings.Repeat("日", 40)); !ok || text != "Subject is 80 cells: 72 or fewer reads best in git log" {
 		t.Errorf("40 wide characters: %q, %v", text, ok)
 	}
 	if text, _ := SubjectHint(strings.Repeat("a", 5000)); ansi.StringWidth(text) > 80 {
