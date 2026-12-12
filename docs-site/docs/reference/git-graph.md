@@ -673,7 +673,7 @@ The message is one line and is taken as typed. DevDesk adds no prefix and checks
 
 - A line break or a tab in what you paste becomes a space. Control characters, direction controls and zero-width characters are removed (the zero width joiner stays, emoji need it).
 - An empty message is refused: the field is underlined and the footer says `Commit message is empty`.
-- A message longer than 1000 characters is refused (`Commit message is too long: 1204 characters, at most 1000`). Nothing is cut in silence.
+- A message longer than 1000 characters is refused (`Commit message is too long: 1204 characters, at most 1000`). The field holds 4096 characters: a paste that fills it is refused too (`Commit message is too long: 4096 characters or more, at most 1000`), as the rest of it was not taken. Nothing is cut in silence.
 - A subject wider than 72 cells only gets a hint (`Subject is 84 cells: 72 or fewer reads best in git log`). The commit still goes.
 
 **A detached HEAD asks first**, after `enter`, with your message already typed: `Commit on a detached HEAD?`, `You are on a detached HEAD: this commit will belong to no branch`, then `To keep it, create a branch from the Graph level with N afterwards.` `Cancel` has the focus, `←→` chooses, `enter` answers, `esc` cancels and no letter answers.

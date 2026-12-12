@@ -95,16 +95,35 @@ func TestAMessageOverAThousandCharactersIsRefusedAndTheFieldIsUnderlined(t *test
 	}
 }
 
-// A paste far past the limit of the field says it is too long, with a number, and is not committed cut.
-func TestAPasteFarPastTheLimitIsRefusedAsTooLong(t *testing.T) {
+// A paste far past the limit of the field is refused, and the sentence tells the truth: the field cuts at maxCommitInput, so
+// the number of what was pasted is not known and none is said (4096 would be the field's, not the user's). A paste that
+// the field took whole is counted exactly.
+func TestAPasteFarPastTheLimitIsRefusedAsTooLongWithoutAWrongNumber(t *testing.T) {
 	r := committable(t)
 	spies := countCommits(t)
 	f := formOpen(t, r)
 	f.pasteText(strings.Repeat("b", 5000))
 	f.key("enter")
 	text, level := f.said()
-	if !strings.HasPrefix(text, "Commit message is too long: ") || level != components.LevelError || spies.count() != 0 || f.started() {
-		t.Errorf("footer %q at %v, %d start(s)", text, level, spies.count())
+	if want := gitgraph.CommitMessageCut(maxCommitInput); text != want || level != components.LevelError || spies.count() != 0 || f.started() {
+		t.Errorf("footer %q at %v, want %q at Error, %d start(s)", text, level, want, spies.count())
+	}
+	if strings.Contains(text, "5000") || strings.Contains(text, "4096 characters,") {
+		t.Errorf("the sentence claims a count it does not have: %q", text)
+	}
+	// a paste the field took whole says its exact size
+	g := formOpen(t, committable(t))
+	g.pasteText(strings.Repeat("c", 4000))
+	g.key("enter")
+	if text, _ := g.said(); text != "Commit message is too long: 4000 characters, at most 1000" {
+		t.Errorf("footer %q, want the exact count of a message the field holds whole", text)
+	}
+	// and a message typed into a full field is no better: it is cut too
+	h := formOpen(t, committable(t))
+	h.pasteText(strings.Repeat("d ", 2048)) // exactly the cap, spaces included
+	h.key("enter")
+	if text, _ := h.said(); text != gitgraph.CommitMessageCut(maxCommitInput) {
+		t.Errorf("a field that is full says %q", text)
 	}
 }
 

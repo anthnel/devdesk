@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"sync/atomic"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -188,8 +189,13 @@ func (m *Model) fitCommitForm() {
 	f.input.SetDisplayWidth(m.width)
 }
 
-// messageErrors are the problems of the cleaned message, in the words of the underlined field (Rule 140).
-func messageErrors(clean string) []components.FieldError {
+// messageErrors are the problems of the message, in the words of the underlined field (Rule 140). A field that is full
+// has cut what was pasted past its limit (maxCommitInput), so the count of the cleaned text would be the field's and not
+// the user's: the message is refused with a sentence that says so and gives no count of what was pasted.
+func messageErrors(raw, clean string) []components.FieldError {
+	if utf8.RuneCountInString(raw) >= maxCommitInput {
+		return []components.FieldError{{Key: "message", Text: gitgraph.CommitMessageCut(maxCommitInput)}}
+	}
 	if s, bad := gitgraph.CommitMessageProblem(clean); bad {
 		return []components.FieldError{{Key: "message", Text: s}}
 	}
@@ -201,7 +207,8 @@ func messageErrors(clean string) []components.FieldError {
 // earlier press would hide it.
 func (m *Model) syncCommitMarks() {
 	f := m.commitForm
-	f.validation.Revalidate(messageErrors(gitgraph.CleanCommitMessage(f.input.Value())))
+	raw := f.input.Value()
+	f.validation.Revalidate(messageErrors(raw, gitgraph.CleanCommitMessage(raw)))
 	f.input.SetInvalid(f.validation.Invalid("message"))
 	if f.validation.Status().Text != "" {
 		m.footer.Clear()
@@ -250,7 +257,7 @@ func (m Model) submitCommit() (tea.Model, tea.Cmd) {
 	f := m.commitForm
 	raw := f.input.Value()
 	clean := gitgraph.CleanCommitMessage(raw)
-	ok := f.validation.Submit(messageErrors(clean))
+	ok := f.validation.Submit(messageErrors(raw, clean))
 	f.input.SetInvalid(f.validation.Invalid("message"))
 	if !ok {
 		m.footer.Clear()

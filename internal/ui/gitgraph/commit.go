@@ -108,6 +108,13 @@ func CommitMessageProblem(clean string) (string, bool) {
 	return "", false
 }
 
+// CommitMessageCut is the text of the underlined field when the field was full: it holds at most fieldLimit characters
+// and cuts a longer paste, so what was pasted is not known and the sentence gives no count of it, only the limit of the
+// field and of the message. A message the field holds whole is counted by CommitMessageProblem.
+func CommitMessageCut(fieldLimit int) string {
+	return fmt.Sprintf("Commit message is too long: %d characters or more, at most %d", fieldLimit, MaxCommitMessageChars)
+}
+
 // SubjectHint is the Info line shown while the cleaned message is wider than SubjectCells cells: git log shows a
 // subject in cells, so the number is the width and not a count of characters. It never refuses anything.
 func SubjectHint(clean string) (string, bool) {
