@@ -310,13 +310,12 @@ func TestReadCommitHooksFailsOnARepositoryThatIsNotOne(t *testing.T) {
 // ONE rev-parse for the directories and ONE config, whatever the hooks: the probe is a `stat`.
 func TestReadCommitHooksCostsTwoCommandsAndAtMostThreeProcesses(t *testing.T) {
 	r := gitrepo.New(t)
-	var events []Event
-	stop := Observe(func(e Event) { events = append(events, e) })
-	defer stop()
+	// doState runs its two commands together, so the observer is called from two goroutines: the trace locks
+	tr := observed(t)
 	if _, err := ReadCommitHooks(t.Context(), r.Root); err != nil {
 		t.Fatal(err)
 	}
-	stop()
+	events := tr.all()
 	var subs []string
 	for _, e := range events {
 		if e.Done {
@@ -333,13 +332,12 @@ func TestReadCommitHooksCostsTwoCommandsAndAtMostThreeProcesses(t *testing.T) {
 // configuration read ReadState already makes (its key pattern is wider, nothing is added).
 func TestTheOpeningStillCostsWhatItCost(t *testing.T) {
 	r := gitrepo.New(t)
-	var events []Event
-	stop := Observe(func(e Event) { events = append(events, e) })
-	defer stop()
+	// doState runs its two commands together, so the observer is called from two goroutines: the trace locks
+	tr := observed(t)
 	if _, err := ReadState(t.Context(), r.Root); err != nil {
 		t.Fatal(err)
 	}
-	stop()
+	events := tr.all()
 	var subs []string
 	for _, e := range events {
 		if e.Done {
