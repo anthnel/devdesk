@@ -77,6 +77,7 @@ func TestAChildThatKeepsTheOutputOpenDoesNotHoldTheCommand(t *testing.T) {
 // (A real hook that backgrounds a process on the output is a commit that succeeded.)
 func TestRunSaysWhenADescendantHeldTheOutput(t *testing.T) {
 	skip.OnWindows(t, "the hook is a POSIX shell script")
+	runsTheHooksOfACommit(t)
 	lowerWaits(t)
 	useGlobalConfig(t, committer) // a commit needs an identity, and the runner has none
 	r := newRepo(t)
@@ -107,6 +108,7 @@ func TestRunSaysWhenADescendantHeldTheOutput(t *testing.T) {
 // not made and Run says it was cancelled (GX-3 criterion 1; GG-33b criterion 3 builds on it).
 func TestCancellingACommitStopsTheHookAndItsChildren(t *testing.T) {
 	skip.OnWindows(t, "the hook is a POSIX shell script")
+	runsTheHooksOfACommit(t)
 	lowerWaits(t)
 	useGlobalConfig(t, committer) // a commit needs an identity, and the runner has none
 	r := newRepo(t)
@@ -135,6 +137,7 @@ func TestCancellingACommitStopsTheHookAndItsChildren(t *testing.T) {
 // A timeout ends the hook's children the same way, and Run says timeout, not cancelled.
 func TestTheTimeoutOfACommitStopsTheHookAndItsChildren(t *testing.T) {
 	skip.OnWindows(t, "the hook is a POSIX shell script")
+	runsTheHooksOfACommit(t)
 	lowerWaits(t)
 	useGlobalConfig(t, committer) // a commit needs an identity, and the runner has none
 	r := newRepo(t)

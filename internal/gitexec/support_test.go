@@ -106,3 +106,14 @@ func rawGit(t *testing.T, args ...string) error {
 	}
 	return err
 }
+
+// runsTheHooksOfACommit lets the Commit profile run the hooks of the repository for the length of a test, the way GG-33a
+// will: until then the profile turns them off (commitHooksOff), so a test of the process control that needs a commit
+// that takes time, a hook that sleeps, asks for it. No test that proves what a hook may not do calls it. Global: no
+// t.Parallel.
+func runsTheHooksOfACommit(t *testing.T) {
+	t.Helper()
+	old := commitHooksOff
+	commitHooksOff = false
+	t.Cleanup(func() { commitHooksOff = old })
+}

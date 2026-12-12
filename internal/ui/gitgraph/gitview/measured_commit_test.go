@@ -223,14 +223,18 @@ func TestMeasuredCommitTextsReplayOnThisGit(t *testing.T) {
 			res, err := run(t, r)
 			return outcome{res: res, err: err, dir: r.GitDir}
 		},
+		// the Commit profile switches signing off until GG-34, so the executor never meets this text: it is what the raw
+		// command says, which is what the classifier will read once a commit may be signed
 		"signing-program-missing": func(t *testing.T) outcome {
 			const prog = "/nonexistent-devdesk-test/gpg-program"
-			isolate(t)
-			withUserConfig(t, "[user]\n\tname = "+adaName+"\n\temail = "+adaEmail+"\n[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = "+prog+"\n")
 			r := gitrepo.New(t)
 			stagedFile(t, r)
-			res, err := run(t, r)
-			return outcome{res: res, err: err, dir: r.GitDir, path: prog}
+			r.SetConfig("commit.gpgsign", "true")
+			r.SetConfig("gpg.program", prog)
+			raw := r.TryWith(identityEnv(r), "commit", "--quiet", "--cleanup=whitespace", "-m", "m")
+			// the harness trims the end of what it returns, git ended its last line with a line feed
+			return outcome{res: gitexec.Result{Stdout: raw.Stdout, Stderr: raw.Stderr + "\n", ExitCode: raw.ExitCode},
+				err: &gitexec.ExitError{Sub: "commit", Code: raw.ExitCode}, dir: r.GitDir, path: prog}
 		},
 	}
 	for _, m := range measuredCommit {

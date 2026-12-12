@@ -191,10 +191,13 @@ func TestTheCommitProfileSettings(t *testing.T) {
 			t.Errorf("the Commit profile sets %s to %v, want %s", key, got, want)
 		}
 	}
-	// the hooks and the signature stay the user's and the repository's to ask for: no setting names one
-	for _, key := range []string{"commit.gpgSign", "core.hooksPath", "gpg.program"} {
-		if got := lookup(cfg, key); len(got) != 0 {
-			t.Errorf("the Commit profile sets %s to %v", key, got)
+	// until GG-33a and GG-34 the hooks and the signature are switched off, as in every other profile (the second line
+	// behind the refusals of the view): the settings name the empty hooks directory and the path nothing is at
+	for key, want := range map[string]string{
+		"commit.gpgSign": "false", "core.hooksPath": "/hooks", "gpg.program": noSignatureProgram("/hooks"),
+	} {
+		if got := lookup(cfg, key); !slices.Equal(got, []string{want}) {
+			t.Errorf("the Commit profile sets %s to %v, want %s", key, got, want)
 		}
 	}
 	if got := forcedOpts(Commit, "commit"); !slices.Equal(got, []string{"--cleanup=whitespace"}) {
@@ -387,6 +390,7 @@ func TestTheMessageFileIsPrivateOutsideTheRepositoryAndRemoved(t *testing.T) {
 
 	t.Run("after a cancellation", func(t *testing.T) {
 		skip.OnWindows(t, "the hook is a POSIX shell script")
+		runsTheHooksOfACommit(t)
 		lowerWaits(t)
 		useGlobalConfig(t, committer)
 		r := newRepo(t)
@@ -408,6 +412,7 @@ func TestTheMessageFileIsPrivateOutsideTheRepositoryAndRemoved(t *testing.T) {
 
 	t.Run("after a timeout", func(t *testing.T) {
 		skip.OnWindows(t, "the hook is a POSIX shell script")
+		runsTheHooksOfACommit(t)
 		lowerWaits(t)
 		useGlobalConfig(t, committer)
 		r := newRepo(t)

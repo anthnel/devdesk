@@ -373,7 +373,7 @@ func rows() []row {
 				s.Revs = []string{"trapout", "refs/heads/main:refs/heads/hook-out"}
 				return s
 			}},
-		{name: "commit/hook.<name>.command/commit", vector: gitrepo.HookConfig, profile: Commit, wantFires: true,
+		{name: "commit/hook.<name>.command/commit", vector: gitrepo.HookConfig, profile: Commit,
 			setup: stageOne,
 			spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
 				return committing(r, "from the executor")
@@ -448,8 +448,11 @@ func rows() []row {
 				return s
 			}},
 
-		// Commit: the hooks of the repository run, the rest does not
-		{name: "commit/pre-commit/commit", vector: gitrepo.HookPreCommit, profile: Commit, wantFires: true,
+		// Commit: until GG-33a the hooks of the repository do not run either (the profile turns them off as WriteLocal does:
+		// the view refuses a repository that has one, and this is the second line for a hook added after its last look), and
+		// nor does a signing program (until GG-34). The raw command is the control of every row: it fires. GG-33a removes the
+		// hook rows' silence, GG-34 the signature's.
+		{name: "commit/pre-commit/commit", vector: gitrepo.HookPreCommit, profile: Commit,
 			setup: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) {
 				r.WriteFile("staged.txt", "staged\n")
 				r.Git("add", "--", "staged.txt")
@@ -457,15 +460,14 @@ func rows() []row {
 			spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
 				return committing(r, "from the executor")
 			}},
-		// the directory of hooks is the repository's, so every hook a commit meets runs, not only the
-		// ones the user thinks of as commit hooks: the reference update and the write of the index are
-		// two (GG-33a lists the hooks before it asks, and passes the directory it listed)
-		{name: "commit/reference-transaction/commit", vector: gitrepo.HookReferenceTransaction, profile: Commit, wantFires: true,
+		// every hook a commit meets is turned off, not only the ones the user thinks of as commit hooks: the reference
+		// update and the write of the index are two
+		{name: "commit/reference-transaction/commit", vector: gitrepo.HookReferenceTransaction, profile: Commit,
 			setup: stageOne,
 			spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
 				return committing(r, "from the executor")
 			}},
-		{name: "commit/post-index-change/commit", vector: gitrepo.HookPostIndexChange, profile: Commit, wantFires: true,
+		{name: "commit/post-index-change/commit", vector: gitrepo.HookPostIndexChange, profile: Commit,
 			setup: stageOne,
 			spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
 				return committing(r, "from the executor")
@@ -483,6 +485,16 @@ func rows() []row {
 					t.Fatal(err)
 				}
 				r.Git("add", "--", "README.md")
+			},
+			spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
+				return committing(r, "from the executor")
+			}},
+		// a repository whose commit.gpgSign turned true after the view looked: the program of the format is not started
+		{name: "commit/gpg.program/commit with commit.gpgSign", vector: gitrepo.GPGProgram, profile: Commit,
+			setup: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) {
+				r.WriteFile("staged.txt", "staged\n")
+				r.Git("add", "--", "staged.txt")
+				r.SetConfig("commit.gpgSign", "true")
 			},
 			spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
 				return committing(r, "from the executor")

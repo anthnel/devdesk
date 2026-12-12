@@ -43,17 +43,31 @@ func parseConfigList(out string) ([]configEntry, error) {
 // start one, noFilterForms), a Network command for the credential helpers and the ssh command of
 // the user's own files, and every WriteLocal command for the hooks the configuration declares, by
 // name (git 2.54 turns off a hook by its name only, hook.<event>.enabled came with 2.55). It costs
-// a write one more process. Commit reads none: its hooks are the ones that run, and what it may do
-// is gated by the audit of the configuration, which reads it itself.
+// a write one more process. Commit lists it too while it turns the hooks off (commitHooksOff), for the
+// names of the hooks of the configuration.
 func listsConfig(p Profile, sub string) bool {
 	switch p {
 	case Read:
 		return !noFilterForms[sub]
 	case Network, WriteLocal:
 		return true
+	case Commit:
+		return commitHooksOff
 	}
 	return false
 }
+
+// commitHooksOff makes the Commit profile turn the hooks of the repository off as WriteLocal does (an empty hooks
+// directory, the hooks of the configuration off by event and by name). The view refuses a commit in a repository that
+// has a hook or whose hooks it cannot rule out, and this is the second line: a hook added between its last look and the
+// command does not run. GG-33a removes this, when it runs the hooks of the user announced and fingerprinted; the tests of
+// the process control that need a hook that takes time swap it (runsTheHooksOfACommit), which keeps the possibility.
+var commitHooksOff = true
+
+// commitSignatureOff makes the Commit profile switch off what asks for a signature and point every signing program at a
+// path nothing is at, as every other profile does. The view refuses a commit that would be signed, and this is the second
+// line: a commit.gpgSign that turned true after the view looked does not start gpg.program. GG-34 removes this.
+var commitSignatureOff = true
 
 // trusted reports whether a scope is the user's own configuration: the system and the
 // global files. The repository's (local, worktree) and anything else are not.
@@ -100,19 +114,22 @@ func profileConfig(p Profile, hooksDir string, entries []configEntry) (cfg []kv,
 		// an empty value empties the list of credential helpers every file made so far
 		{"credential.helper", ""},
 	}
-	// What signs is the user's to ask for, and a commit is the one place that does: the
-	// others never sign (a merge commit or an annotated tag would start gpg.program of the
-	// repository), and no program of a signature format runs at all, so a format that
-	// reads a signature (%G?, %(signature)) says there is none instead of running it.
+	// Nothing signs: the others never sign (a merge commit or an annotated tag would start gpg.program of the
+	// repository), and no program of a signature format runs at all, so a format that reads a signature (%G?,
+	// %(signature)) says there is none instead of running it. A commit is the one place that will sign, when GG-34
+	// delivers it (commitSignatureOff).
 	cfg = append(cfg, kv{"tag.gpgSign", "false"}, kv{"tag.forceSignAnnotated", "false"}, kv{"push.gpgSign", "false"})
-	if p != Commit {
+	if p != Commit || commitHooksOff {
 		// the hooks declared in the configuration (git 2.54: hook.<name>.command and .event) run
 		// wherever git runs the event they name, whatever core.hooksPath says: core.hooksPath is the
 		// directory of hooks, and these are another source. A hook is turned off by its name from git
-		// 2.54 (hookOverrides, from the listing, which every profile but Commit reads) and every hook
-		// of an event is turned off by the event from git 2.55 ("hook.<event>.enabled"); an older git
-		// ignores the keys it does not know, as it ignores the rest of that section
+		// 2.54 (hookOverrides, from the listing) and every hook of an event is turned off by the event
+		// from git 2.55 ("hook.<event>.enabled"); an older git ignores the keys it does not know, as it
+		// ignores the rest of that section
 		cfg = append(cfg, hookEventSwitches()...)
+		cfg = append(cfg, kv{"core.hooksPath", hooksDir})
+	}
+	if p != Commit || commitSignatureOff {
 		// a program of a signature format is a path nothing is at: git cannot start it, so it is
 		// never written to. `false` was a program found on the PATH, which git did start for a
 		// signature to verify, and which exited before it had read the payload: SIGPIPE ended the
@@ -121,8 +138,7 @@ func profileConfig(p Profile, hooksDir string, entries []configEntry) (cfg []kv,
 		cfg = append(cfg,
 			kv{"commit.gpgSign", "false"},
 			kv{"gpg.program", none}, kv{"gpg.openpgp.program", none},
-			kv{"gpg.x509.program", none}, kv{"gpg.ssh.program", none},
-			kv{"core.hooksPath", hooksDir})
+			kv{"gpg.x509.program", none}, kv{"gpg.ssh.program", none})
 	}
 	if p == Network {
 		// a stalled transfer is stopped by git itself, which cleans up after it
@@ -173,9 +189,9 @@ func profileConfig(p Profile, hooksDir string, entries []configEntry) (cfg []kv,
 		// takes the diff in its editor only when asked to edit, which no commit of the executor does
 		cfg = append(cfg, kv{"user.useConfigOnly", "true"}, kv{"i18n.commitEncoding", "UTF-8"}, kv{"commit.verbose", "false"})
 	}
-	if p != Commit {
+	if p != Commit || commitHooksOff {
 		// and each hook the listing names, whatever event its configuration gives it: a second
-		// line for the profiles that read the configuration, for an event the list above lacks
+		// line for an event the list above lacks
 		cfg = append(cfg, hookOverrides(entries)...)
 	}
 	return cfg, sshCmd
