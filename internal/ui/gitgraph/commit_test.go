@@ -445,7 +445,7 @@ func TestCommitRefusalIsDecidedInOrder(t *testing.T) {
 	}{
 		{"a bare repository", CodeBareRepository, func(f *CommitFacts) { f.Bare = false }},
 		{"an operation in progress", CodeOperationInProgress, func(f *CommitFacts) { f.Operation = gitlock.OpNone }},
-		{"unmerged entries", CodeConflictsUnresolved, func(f *CommitFacts) { f.Unmerged, f.UnmergedTotal = nil, 0 }},
+		{"unmerged entries", CodeCommitUnmerged, func(f *CommitFacts) { f.Unmerged, f.UnmergedTotal = nil, 0 }},
 		{"nothing staged", CodeNothingStaged, func(f *CommitFacts) { f.Staged = 3 }},
 		{"no identity", CodeIdentityUnset, func(f *CommitFacts) { f.Config = cfg(true, true) }},
 		{"signing", CodeCommitSigning, func(f *CommitFacts) { f.Config = cfg(true, false) }},
@@ -498,7 +498,7 @@ func TestCommitRefusalOfEachCase(t *testing.T) {
 		"an am session":                                                     {with(func(f *CommitFacts) { f.Operation = gitlock.OpAm }), CodeOperationInProgress},
 		"a sequence":                                                        {with(func(f *CommitFacts) { f.Operation = gitlock.OpSequence }), CodeOperationInProgress},
 		"a bare repository":                                                 {with(func(f *CommitFacts) { f.Bare = true }), CodeBareRepository},
-		"conflicts":                                                         {with(func(f *CommitFacts) { f.Unmerged, f.UnmergedTotal = []string{"a.go", "b.go"}, 5 }), CodeConflictsUnresolved},
+		"conflicts":                                                         {with(func(f *CommitFacts) { f.Unmerged, f.UnmergedTotal = []string{"a.go", "b.go"}, 5 }), CodeCommitUnmerged},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r, refused := CommitRefusal(tc.f)
@@ -553,7 +553,7 @@ func TestEveryCommitRefusalIsDeclared(t *testing.T) {
 	if !ok {
 		t.Fatal("the commit declares no refusal")
 	}
-	for _, w := range append(slices.Clone(writeRefusals), CodeBareRepository, CodeOperationInProgress, CodeConflictsUnresolved,
+	for _, w := range append(slices.Clone(writeRefusals), CodeBareRepository, CodeOperationInProgress, CodeCommitUnmerged,
 		CodeNothingStaged, CodeIdentityUnset, CodeCommitHooks, CodeCommitSigning, CodeCommitNotMade) {
 		if !slices.Contains(codes, w) {
 			t.Errorf("the commit does not list %s", w)

@@ -470,6 +470,12 @@ imports neither lipgloss nor the theme (`TestTheRegistryDrawsNothing`).
 | `stage-path-too-long` | Error | `Cannot stage <file>: its path is too long for this system` (GG-31) |
 | `stage-failed` | Error | `Staging did not complete — check logs` (GG-31; git's words are in the log only) |
 | `unstage-failed` | Error | `Unstaging did not complete — check logs` (GG-31; git's words are in the log only) |
+| `commit-unmerged` | Warn | `Resolve the conflicts first: a commit needs every file merged` (`N` on the Changes level with unmerged entries, GG-32; the sentence of a switch says "before switching", which is false for a commit) |
+| `nothing-staged` | Warn | `Nothing is staged` (GG-32; a complete status with no staged row, or git's own refusal for a commit with nothing to commit) |
+| `identity-unset` | Warn | `Git identity is not set (user.name, user.email)` (GG-32; the configuration only counts, never the environment, and git is given `user.useConfigOnly`) |
+| `commit-hooks` | Warn | `Commit hook: <first hook>[ and N more] — commit from a terminal for now` (GG-32, until GG-33a; a hook a commit would start, files in the hooks directory git would use or hooks of the configuration) |
+| `commit-signing` | Warn | `Commits are signed in this repository: commit from a terminal for now` (GG-32, until GG-34; `commit.gpgSign` is in force) |
+| `commit-not-made` | Error | `Commit did not complete — check logs` (GG-32; git's words are in the log only) |
 | `local-changes` | Warn | `Working tree has local changes: <up to three files and the count of the rest>` (`F`, GG-22; each name by its end, 14 cells, the whole cut at 60) |
 | `diverged` | Warn | `<branch> has diverged from <upstream>: nothing was changed` (`F`; the branch and the work tree are untouched, the fetch of the second case may have moved remote-tracking references) |
 | `diverged-after-fetch` | Warn | `<branch> has diverged from <upstream>: the branch was not moved` (`F`, for a divergence only the fetch revealed: the remote-tracking references moved, so it does not say nothing was changed) |

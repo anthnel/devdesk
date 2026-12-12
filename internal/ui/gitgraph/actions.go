@@ -69,10 +69,11 @@ var actionRefusals = map[keymap.GitAction][]Code{
 	keymap.ActUnstage: writes(CodeUnstageUnbornChanged, CodeUnstageFailed),
 	keymap.ActStageAll: writes(CodeLFSNotInstalled, CodeStageCleanFilter, CodeNothingToStage, CodeStageStatusIncomplete, CodeStageIgnored,
 		CodeStageLineEndings, CodeStagePathTooLong, CodeStageFailed),
-	keymap.ActCommit: writes(),
-	keymap.ActStash:  writes(CodeLFSNotInstalled),
-	keymap.ActPop:    writes(CodeLFSNotInstalled),
-	keymap.ActDrop:   writes(),
+	keymap.ActCommit: writes(CodeBareRepository, CodeOperationInProgress, CodeCommitUnmerged, CodeNothingStaged, CodeIdentityUnset,
+		CodeCommitHooks, CodeCommitSigning, CodeCommitNotMade),
+	keymap.ActStash: writes(CodeLFSNotInstalled),
+	keymap.ActPop:   writes(CodeLFSNotInstalled),
+	keymap.ActDrop:  writes(),
 }
 
 // ActionRefusals returns the reasons an action can meet, and whether the action is declared at
