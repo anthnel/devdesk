@@ -3,6 +3,7 @@ package gitread
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"syscall"
 	"testing"
 	"time"
@@ -198,6 +199,45 @@ func TestADotDotAfterALinkIsUnknownForACommit(t *testing.T) {
 			r.SetConfig("core.hooksPath", hp)
 			if got := unknownOf(t, r); !got.Unknown {
 				t.Errorf("CommitHooks = %+v, want unknown", got)
+			}
+		})
+	}
+}
+
+// An event the reader does not recognize counts: a hook of the configuration with an event written in another case, a
+// name of an event git may have added since, or no event at all, is counted (fail closed), and only an event git is known
+// to start for something else than a commit is left out. The scope of the command line is never counted.
+func TestAHookOfTheConfigurationWhoseEventCannotBeReadCountsAsOne(t *testing.T) {
+	entry := func(scope, key, value string) string { return scope + "\x00" + key + "\n" + value + "\x00" }
+	valueless := func(scope, key string) string { return scope + "\x00" + key + "\x00" }
+	for name, tc := range map[string]struct {
+		out  string
+		want []string
+	}{
+		"a commit event":                {entry("local", "hook.a.event", "pre-commit"), []string{"a"}},
+		"another case":                  {entry("local", "hook.a.event", "PRE-COMMIT"), []string{"a"}},
+		"an event nobody knows":         {entry("local", "hook.a.event", "post-future-thing"), []string{"a"}},
+		"an empty event":                {entry("global", "hook.a.event", ""), []string{"a"}},
+		"no value":                      {valueless("local", "hook.a.event"), []string{"a"}},
+		"a dotted name":                 {entry("local", "hook.my.dotted.event", "no-such"), []string{"my.dotted"}},
+		"an event of a push":            {entry("local", "hook.a.event", "pre-push"), nil},
+		"an event of a push, any case":  {entry("local", "hook.a.event", "Pre-Push"), nil},
+		"another event git runs":        {entry("local", "hook.a.event", "post-merge"), nil},
+		"the command line":              {entry("command", "hook.a.event", "pre-commit"), nil},
+		"the command line, no value":    {valueless("command", "hook.a.event"), nil},
+		"two events, one of a commit":   {entry("local", "hook.a.event", "pre-push") + entry("local", "hook.a.event", "commit-msg"), []string{"a"}},
+		"the same hook twice is one":    {entry("local", "hook.a.event", "pre-commit") + entry("global", "hook.a.event", "bogus"), []string{"a"}},
+		"two hooks keep their order":    {entry("local", "hook.b.event", "bogus") + entry("local", "hook.a.event", "pre-commit"), []string{"b", "a"}},
+		"an empty name is no hook":      {entry("local", "hook..event", "pre-commit"), nil},
+		"a key that only ends in event": {entry("local", "hook.a.preevent", "pre-commit"), nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := parseStateConfig(tc.out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(got.configured, tc.want) {
+				t.Errorf("configured = %q, want %q", got.configured, tc.want)
 			}
 		})
 	}

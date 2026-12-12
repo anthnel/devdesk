@@ -105,9 +105,12 @@ func (h CommitHooks) First() string {
 	return ""
 }
 
-// commitHookEvents are the events of the configuration hooks a commit starts.
-var commitHookEvents = set(HookPreCommit, HookPrepareCommitMsg, HookCommitMsg, HookPostCommit, HookReferenceTransaction,
-	HookPostIndexChange)
+// otherHookEvents are the events git is known to run hooks for that a commit does not start (githooks(5); the events of a
+// commit are pre-commit, prepare-commit-msg, commit-msg, post-commit, reference-transaction and post-index-change). A configured
+// hook whose event is one of these is not counted for a commit; every other event, known or not, is.
+var otherHookEvents = set("applypatch-msg", "pre-applypatch", "post-applypatch", "pre-rebase", "post-checkout", "post-merge",
+	"pre-push", "pre-receive", "update", "proc-receive", "post-receive", "post-update", "push-to-checkout", "post-rewrite",
+	"sendemail-validate", "p4-changelist", "p4-prepare-changelist", "p4-post-changelist", "p4-pre-submit")
 
 func set(items ...string) map[string]bool {
 	m := make(map[string]bool, len(items))

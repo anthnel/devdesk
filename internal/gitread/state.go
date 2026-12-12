@@ -153,7 +153,7 @@ func parseStateConfig(out string) (stateConfig, error) {
 		case key == "":
 		case strings.HasPrefix(key, "hook.") && strings.HasSuffix(key, ".event"):
 			name := strings.TrimSuffix(strings.TrimPrefix(key, "hook."), ".event")
-			if scope != "command" && hasValue && name != "" && commitHookEvents[value] && !slices.Contains(c.configured, name) {
+			if scope != "command" && name != "" && startsForACommit(value, hasValue) && !slices.Contains(c.configured, name) {
 				c.configured = append(c.configured, name)
 			}
 		case key == "core.hookspath":
@@ -171,6 +171,17 @@ func parseStateConfig(out string) (stateConfig, error) {
 		}
 	}
 	return c, nil
+}
+
+// startsForACommit says a hook of the configuration may run for a commit, from the event it names. Only an event git is
+// known to run for something else (a push, a merge, a checkout...) is left out; the events of a commit, an event written
+// in another case, one git added since, an empty one and a key with no value all count (fail closed: a commit runs the
+// hooks, and a hook nobody could read is not one that does not run).
+func startsForACommit(event string, hasValue bool) bool {
+	if !hasValue {
+		return true
+	}
+	return !otherHookEvents[strings.ToLower(strings.TrimSpace(event))]
 }
 
 // isTrue reads a boolean value of git's configuration.
