@@ -11,7 +11,7 @@ For now the view **only reads**, with six exceptions: `F`, which fetches and fas
 [Switching a branch](#switching-a-branch)), `N`, which makes a branch (see [Creating a branch](#creating-a-branch)), `D`, which deletes a merged local branch (see
 [Deleting a branch](#deleting-a-branch)), and `P`, which deletes all the merged local branches that are safe to lose in one go (see
 [Pruning merged branches](#pruning-merged-branches)). `enter` on a commit lists the files it changed, `enter` on a file of that list or on a
-changed file shows its diff (see [The files of a commit](#the-files-of-a-commit) and [Diffs](#diffs)). The keys of the other actions (stage, commit, stash) are in the header, greyed, and the footer
+changed file shows its diff (see [The files of a commit](#the-files-of-a-commit) and [Diffs](#diffs)). `N` on the Changes level commits what is staged (see [Committing](#committing)). The keys of the other actions (stash) are in the header, greyed, and the footer
 says why when you press one. They are delivered one by one.
 
 ## Opening it
@@ -660,6 +660,52 @@ Limits, said plainly:
 - A repository that declares a filter of its own refuses every stage, even of a file the filter does not route.
 - A slow filter of yours can pass the one minute a local change is given. Then nothing is staged.
 - Git 2.32, Windows and macOS were not run: the write keys are greyed outside Linux and WSL2.
+
+## Committing
+
+`N` on the Changes level commits what is staged, with a message of one line. Only what is staged goes in: files that are not staged stay as they are, and the field says how many (`2 changes not staged stay as they are`).
+Stage the files first (see [Staging files](#staging-files)).
+
+Pressing `N` reads your git identity once, then opens a field. Its title says where the commit goes (`Commit to main · 3 staged files`, `First commit on main` on a branch with no commit, or `Commit on a detached HEAD at 1a2b3c4`), the line under it says who the commit is by (`Author › Ada <ada@example.invalid>`), and you type the message below.
+`enter` commits and `esc` closes the field without committing. There are no buttons: the field is the confirmation. What you typed is kept as a draft until you leave the view, so `N` brings it back, also after a commit that did not happen.
+
+The message is one line and is taken as typed. DevDesk adds no prefix and checks no convention.
+
+- A line break or a tab in what you paste becomes a space. Control characters, direction controls and zero-width characters are removed (the zero width joiner stays, emoji need it).
+- An empty message is refused: the field is underlined and the footer says `Commit message is empty`.
+- A message longer than 1000 characters is refused (`Commit message is too long: 1204 characters, at most 1000`). Nothing is cut in silence.
+- A subject wider than 72 cells only gets a hint (`Subject is 84 characters: 72 or fewer reads best in git log`). The commit still goes.
+
+**A detached HEAD asks first**, after `enter`, with your message already typed: `Commit on a detached HEAD?`, `You are on a detached HEAD: this commit will belong to no branch`, then `To keep it, create a branch from the Graph level with N afterwards.` `Cancel` has the focus, `←→` chooses, `enter` answers, `esc` cancels and no letter answers.
+
+When the commit is made the footer says `Committed 1a2b3c4 on main` (`Committed 1a2b3c4 on a detached HEAD`, or `Committed 1a2b3c4 — first commit on main` for a first commit). The view stays on the Changes level with the cursor on the first row. If git does not say the hash, the footer reads `Committed on main`.
+
+**The identity comes from the git configuration only**: `user.name` and `user.email`, or `author.*` and `committer.*`, from any file git reads (system, global, the repository's, the files they include). Environment variables such as `GIT_AUTHOR_NAME` or `EMAIL` do not count, and DevDesk never guesses a name from your host name and never writes a configuration.
+
+`N` is greyed, with its reason in the footer when you press it, when it would do harm or cannot be sure:
+
+- `Nothing is staged`.
+- `Resolve the conflicts first: a commit needs every file merged`: unmerged files in the index.
+- `A merge is in progress: finish or abort it in a terminal`, and the same for a rebase, a cherry-pick, a revert or an am session: git would make a commit you did not ask for (a merge commit with your one line, or a commit that keeps someone else's author).
+- `This is a bare repository`.
+- `Git identity is not set (user.name, user.email)`: said when you press `N` and the identity is missing. The field does not open and `N` stays greyed with that sentence until the next full read (`ctrl+r`).
+- `Commits are signed in this repository: commit from a terminal for now`: `commit.gpgSign` is in force. Signing is not handled yet.
+- `Commit hook: pre-commit and 2 more — commit from a terminal for now`: the repository has a hook that a commit would start (`pre-commit`, `prepare-commit-msg`, `commit-msg`, `post-commit`, `reference-transaction`, `post-index-change`, or a hook your configuration declares on git 2.54 or later). DevDesk shows no hook's output yet and never skips a hook, so it does not commit in such a repository. Husky, pre-commit, lint-staged and every Git LFS repository (`git lfs install` adds a `post-commit` hook) are committed from a terminal for now.
+
+The check is made again right before git runs: a repository that changed since the field opened, or a lock held by another git process, refuses the commit and says why.
+Any other failure says `Commit did not complete — check logs`, and git's words are in the log only. If the message was refused or the commit failed, your text is still in the field.
+
+A commit cannot be stopped once started: `esc` says `A commit can't be interrupted once started`.
+
+No program of the repository runs: its hooks are refused as above, its editor, pager and file system monitor are never started, and the message is never an option of the command: it goes to git in a private file that is removed afterwards.
+A filter program of your own, in your global configuration (Git LFS, a formatter), can run during a commit when git must re-check the files you staged just before.
+A repository that declares a filter of its own is refused by the check that guards every change (see below).
+
+Limits, said plainly:
+
+- The check and the command are not atomic: a hook added in the few milliseconds between them runs, and a file staged by another process in that window goes in.
+- A `post-commit` hook that fails would not undo the commit (git exits 0); DevDesk refuses the repositories that have one for now.
+- Git 2.32, git 2.54 or later, Windows, macOS and a real `gpg` were not run. Writes are greyed outside Linux and WSL2.
 
 ## Before the view changes anything
 
