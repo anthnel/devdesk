@@ -33,6 +33,90 @@ type PushHooks struct {
 // Any reports whether at least one of the hooks is there.
 func (h PushHooks) Any() bool { return h.PrePush || h.ReferenceTransaction }
 
+// The names of the other hooks a commit starts (GG-32): `post-index-change` when the index is written, then
+// `pre-commit`, `prepare-commit-msg` and `commit-msg` before the commit is made, `reference-transaction` around
+// the update of the branch and `post-commit` after it. `reference-transaction` is the push's too.
+const (
+	HookPreCommit        = "pre-commit"
+	HookPrepareCommitMsg = "prepare-commit-msg"
+	HookCommitMsg        = "commit-msg"
+	HookPostCommit       = "post-commit"
+	HookPostIndexChange  = "post-index-change"
+)
+
+// CommitHooks says which of the hooks a commit starts the repository has, found as the hooks of a push are (a
+// probe by name that opens nothing, reads nothing and starts nothing), and how many hooks the user's configuration
+// declares for one of those events (git 2.54 or later: `hook.<name>.event`). The executor does not turn any of them
+// off for a commit, so every one of them runs from DevDesk. GG-33a names them in a confirmation; until then the
+// view refuses to commit in a repository that has one. The struct holds no slice, so a RepoState stays comparable.
+type CommitHooks struct {
+	PreCommit, PrepareCommitMsg, CommitMsg, PostCommit, ReferenceTransaction, PostIndexChange bool
+	// Configured is the number of hooks the configuration declares for an event a commit starts, FirstConfigured
+	// the name of the first of them in the order of the configuration, raw (the repository's own text).
+	Configured      int
+	FirstConfigured string
+}
+
+// commitFileHooks are the file hooks, in the order git starts them (measured on git 2.47.3).
+func (h CommitHooks) commitFileHooks() []struct {
+	name string
+	has  bool
+} {
+	return []struct {
+		name string
+		has  bool
+	}{
+		{HookPostIndexChange, h.PostIndexChange}, {HookPreCommit, h.PreCommit}, {HookPrepareCommitMsg, h.PrepareCommitMsg},
+		{HookCommitMsg, h.CommitMsg}, {HookReferenceTransaction, h.ReferenceTransaction}, {HookPostCommit, h.PostCommit},
+	}
+}
+
+// Count is the number of hooks a commit would start: the files found and the hooks of the configuration.
+func (h CommitHooks) Count() int {
+	n := h.Configured
+	for _, f := range h.commitFileHooks() {
+		if f.has {
+			n++
+		}
+	}
+	return n
+}
+
+// Any reports whether a commit would start at least one hook.
+func (h CommitHooks) Any() bool { return h.Count() > 0 }
+
+// First is the name of the first hook git would start: a file hook in the order of a commit, then the first of the
+// configuration. It is empty when there is none.
+func (h CommitHooks) First() string {
+	for _, f := range h.commitFileHooks() {
+		if f.has {
+			return f.name
+		}
+	}
+	if h.Configured > 0 {
+		return h.FirstConfigured
+	}
+	return ""
+}
+
+// commitHookEvents are the events of the configuration hooks a commit starts.
+var commitHookEvents = set(HookPreCommit, HookPrepareCommitMsg, HookCommitMsg, HookPostCommit, HookReferenceTransaction,
+	HookPostIndexChange)
+
+func set(items ...string) map[string]bool {
+	m := make(map[string]bool, len(items))
+	for _, it := range items {
+		m[it] = true
+	}
+	return m
+}
+
+// hookProbe is what one probe of the hooks directory finds: the hooks of a push and those of a commit.
+type hookProbe struct {
+	push   PushHooks
+	commit CommitHooks
+}
+
 // hooksGOOS is the system the probe runs on: a seam, so that a test stands on another one. The probe is made
 // only where a push exists (Linux and WSL2, which is Linux for the process: the writes of the view are greyed
 // everywhere else, D211), and nowhere else asks the file system about a path a repository chose.
@@ -86,27 +170,40 @@ const (
 // opening). Each link on the way is held to the same rule. Nothing is opened: one `lstat` for each
 // component of the path.
 func probePushHooks(top, commonDir, hooksPath string, setting hooksSetting) PushHooks {
+	return probeHooks(top, commonDir, hooksPath, setting).push
+}
+
+// probeHooks is probePushHooks for the hooks of a push and of a commit together: one bounded probe, so a mount that
+// never answers holds the same few goroutines whatever is looked for.
+func probeHooks(top, commonDir, hooksPath string, setting hooksSetting) hookProbe {
 	if hooksGOOS != "linux" || setting == hooksUnknown {
-		return PushHooks{}
+		return hookProbe{}
 	}
 	roots := trustedRoots(top, commonDir)
 	dir, ok := hooksDirectory(top, commonDir, hooksPath, setting == hooksSet)
 	if !ok || !under(dir, roots) {
-		return PushHooks{}
+		return hookProbe{}
 	}
-	return boundedProbe(func() PushHooks {
-		return PushHooks{PrePush: hookExists(dir, HookPrePush, roots), ReferenceTransaction: hookExists(dir, HookReferenceTransaction, roots)}
+	return boundedProbe(func() hookProbe {
+		has := func(name string) bool { return hookExists(dir, name, roots) }
+		return hookProbe{
+			push: PushHooks{PrePush: has(HookPrePush), ReferenceTransaction: has(HookReferenceTransaction)},
+			commit: CommitHooks{
+				PreCommit: has(HookPreCommit), PrepareCommitMsg: has(HookPrepareCommitMsg), CommitMsg: has(HookCommitMsg),
+				PostCommit: has(HookPostCommit), ReferenceTransaction: has(HookReferenceTransaction), PostIndexChange: has(HookPostIndexChange),
+			},
+		}
 	})
 }
 
 // boundedProbe runs the probe for at most hooksProbeTimeout; past it, or when too many calls are stuck
 // already, no hook is known.
-func boundedProbe(probe func() PushHooks) PushHooks {
+func boundedProbe(probe func() hookProbe) hookProbe {
 	if probesInFlight.Add(1) > maxStuckProbes {
 		probesInFlight.Add(-1)
-		return PushHooks{}
+		return hookProbe{}
 	}
-	done := make(chan PushHooks, 1) // buffered: a probe that ends after the wait does not block on it
+	done := make(chan hookProbe, 1) // buffered: a probe that ends after the wait does not block on it
 	go func() {
 		defer probesInFlight.Add(-1)
 		done <- probe()
@@ -117,7 +214,7 @@ func boundedProbe(probe func() PushHooks) PushHooks {
 	case h := <-done:
 		return h
 	case <-timer.C:
-		return PushHooks{}
+		return hookProbe{}
 	}
 }
 

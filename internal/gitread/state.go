@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/anthnel/devdesk/internal/gitexec"
@@ -24,6 +25,9 @@ type RepoState struct {
 	// Hooks says which of the hooks a push would start the repository holds (GG-24b). DevDesk starts none
 	// of them; the view says so in the confirmation of a push. Never set for a bare repository.
 	Hooks PushHooks
+	// CommitHooks says which of the hooks a commit would start the repository holds, files and hooks of the
+	// configuration (GG-32), found by the same probe as Hooks. Never set for a bare repository.
+	CommitHooks CommitHooks
 	// Operation is the merge, rebase, cherry-pick, revert or am session the work tree is in the middle of
 	// (GG-26a), from the files git leaves in the git directory of the work tree: found with the facts the check
 	// of the repository already gave, so no process is added. Never set for a bare repository. A directory that
@@ -66,7 +70,9 @@ func doState(ctx context.Context, repo string) (RepoState, error) {
 	}
 	s.Partial = conf.partial
 	if !s.Bare {
-		s.Hooks = probePushHooks(repo, got.CommonDir, conf.hooksPath, conf.hooks)
+		found := probeHooks(repo, got.CommonDir, conf.hooksPath, conf.hooks)
+		s.Hooks, s.CommitHooks = found.push, found.commit
+		s.CommitHooks.Configured, s.CommitHooks.FirstConfigured = conf.configuredHooks(ctx)
 		s.Operation, _ = gitlock.Detect(got.GitDir)
 	}
 	return s, nil
@@ -89,7 +95,7 @@ func sameDirectory(a, b, dir string) bool {
 // stateKeys are the settings ReadState looks for: the keys of a partial clone (the extension, and a
 // remote that is a promisor) and the directory git takes its hooks from. Keys are matched in their
 // lower-case form.
-const stateKeys = `^(extensions\.partialclone|remote\..*\.promisor|core\.hookspath)$`
+const stateKeys = `^(extensions\.partialclone|remote\..*\.promisor|core\.hookspath|hook\..*\.event)$`
 
 // stateConfig is what readStateConfig found.
 type stateConfig struct {
@@ -100,6 +106,21 @@ type stateConfig struct {
 	// value is hooksUnknown, which never keeps an earlier value.
 	hooksPath string
 	hooks     hooksSetting
+	// configured are the names of the hooks of the configuration that name an event a commit starts, in the order
+	// of the configuration, each once (git 2.54 or later runs them; an older git ignores the keys).
+	configured []string
+}
+
+// configuredHooks is how many hooks of the configuration a commit would start, and the name of the first. They are
+// counted unless the git that runs is known to be older than 2.54, which ignores `hook.<name>.event`.
+func (c stateConfig) configuredHooks(ctx context.Context) (int, string) {
+	if len(c.configured) == 0 {
+		return 0, ""
+	}
+	if v, err := gitexec.Version(ctx); err == nil && v.Less(gitversion.Version{Major: 2, Minor: 54}) {
+		return 0, ""
+	}
+	return len(c.configured), c.configured[0]
 }
 
 func readStateConfig(ctx context.Context, repo string) (stateConfig, error) {
@@ -130,6 +151,11 @@ func parseStateConfig(out string) (stateConfig, error) {
 		key, value, hasValue := strings.Cut(entry, "\n")
 		switch {
 		case key == "":
+		case strings.HasPrefix(key, "hook.") && strings.HasSuffix(key, ".event"):
+			name := strings.TrimSuffix(strings.TrimPrefix(key, "hook."), ".event")
+			if scope != "command" && hasValue && name != "" && commitHookEvents[value] && !slices.Contains(c.configured, name) {
+				c.configured = append(c.configured, name)
+			}
 		case key == "core.hookspath":
 			switch {
 			case scope == "command":
@@ -154,6 +180,16 @@ func isTrue(v string) bool {
 		return true
 	}
 	return false
+}
+
+// ReadCommitHooks is ReadState's reading of the hooks a commit would start, made again right before a commit: one
+// `rev-parse` for the directories and one `config`, at most three processes, and the same answer.
+func ReadCommitHooks(ctx context.Context, repo string) (CommitHooks, error) {
+	s, err := doState(ctx, repo)
+	if err != nil {
+		return CommitHooks{}, fail("commit hooks", err)
+	}
+	return s.CommitHooks, nil
 }
 
 // LazyFetchRisk reports whether a read of this repository on this git may download a missing
