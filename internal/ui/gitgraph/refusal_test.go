@@ -125,6 +125,12 @@ var expectedLevel = map[Code]components.Level{
 	CodeStagePathTooLong:      components.LevelError,
 	CodeStageFailed:           components.LevelError,
 	CodeUnstageFailed:         components.LevelError,
+	// GG-32: the commit
+	CodeNothingStaged: components.LevelWarning,
+	CodeIdentityUnset: components.LevelWarning,
+	CodeCommitHooks:   components.LevelWarning,
+	CodeCommitSigning: components.LevelWarning,
+	CodeCommitNotMade: components.LevelError,
 }
 
 func TestEveryReasonHasALevelAndNoneIsMissingFromTheExpectation(t *testing.T) {
