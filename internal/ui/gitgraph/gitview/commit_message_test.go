@@ -181,16 +181,16 @@ func TestAPastedMultiLineMessageBecomesOneLine(t *testing.T) {
 	if strings.ContainsAny(value, "\n\r\u2028\u2029") {
 		t.Errorf("the field holds a line break: %q", value)
 	}
-	for _, w := range []string{"fix: one", "second line", "third", "fourth", "tab"} {
-		if !strings.Contains(value, w) {
-			t.Errorf("%q is not in the field: %q", w, value)
-		}
+	// one space for each break, whatever it was made of: "\r\n" is one break, not two spaces
+	const want = "fix: one second line third fourth tab"
+	if value != want {
+		t.Errorf("the field holds %q, want %q", value, want)
 	}
 	f.key("enter")
 	f.result()
 	got := lastMessage(r)
-	if want := gitgraph.CleanCommitMessage(value); got != want || strings.Contains(got, "\n") {
-		t.Errorf("committed %q, want the cleaned field %q on one line", got, want)
+	if got != want || strings.Contains(got, "\n") {
+		t.Errorf("committed %q, want %q on one line", got, want)
 	}
 }
 

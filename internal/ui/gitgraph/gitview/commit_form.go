@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"regexp"
 	"strings"
 	"sync/atomic"
 
@@ -223,16 +224,15 @@ func (m Model) updateCommitForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m.editCommitMessage(msg)
 }
 
-// handleCommitPaste is a paste (Rule 111): text for the field, and no key. A line break, a tab and the other separators of
-// lines become a space before the input sees them, so the field never holds more than one line.
+// pasteBreak is a run of line breaks and tabs with the white space around it: one break of a paste, whatever it is made
+// of ("\r\n" is one, not two), which becomes a single space.
+var pasteBreak = regexp.MustCompile(`[ \t\f\r\n\x{0085}\x{2028}\x{2029}]*[\t\r\n\x{0085}\x{2028}\x{2029}][ \t\f\r\n\x{0085}\x{2028}\x{2029}]*`)
+
+// handleCommitPaste is a paste (Rule 111): text for the field, and no key. A line break, a tab and the other separators
+// of lines, with the blanks around them, become one space before the input sees them, so the field never holds more than
+// one line and the folded text is the one the commit will say.
 func (m Model) handleCommitPaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
-	msg.Content = strings.Map(func(r rune) rune {
-		switch r {
-		case '\n', '\r', '\t', '\u0085', ' ', ' ':
-			return ' '
-		}
-		return r
-	}, msg.Content)
+	msg.Content = pasteBreak.ReplaceAllString(msg.Content, " ")
 	return m.editCommitMessage(msg)
 }
 
