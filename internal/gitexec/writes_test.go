@@ -167,7 +167,7 @@ func TestAWriteStartsNoMaintenance(t *testing.T) {
 		raw  []string
 	}{
 		{"commit", func(r *gitrepo.Repo) Spec {
-			return Spec{Repo: r.Root, Profile: Commit, Sub: "commit", Opts: []string{"--allow-empty", "--message=m"}}
+			return stagedCommitting(r, "m")
 		}, []string{"commit", "--allow-empty", "--message=m"}},
 		{"merge", func(r *gitrepo.Repo) Spec {
 			return Spec{Repo: r.Root, Profile: WriteLocal, Sub: "merge", Opts: []string{"--ff-only"}, Revs: []string{"write-ahead"}}
@@ -275,7 +275,7 @@ func TestEveryWriteIsBoundedAndHasNoInput(t *testing.T) {
 			return Spec{Repo: r.Root, Profile: Network, Sub: "ls-remote", Revs: []string{r.Root}}
 		}, 5 * time.Minute},
 		{Commit, func(r *gitrepo.Repo) Spec {
-			return Spec{Repo: r.Root, Profile: Commit, Sub: "commit", Opts: []string{"--allow-empty", "--message=m"}}
+			return stagedCommitting(r, "m")
 		}, 0},
 	}
 	for _, c := range cases {

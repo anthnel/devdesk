@@ -246,6 +246,9 @@ func TestTheOptionsTheViewNeedsPass(t *testing.T) {
 		for i := 0; i < rules[p][sub].minRevs; i++ {
 			s.Revs = append(s.Revs, "x")
 		}
+		if p == Commit && sub == "commit" {
+			s.Message = "m"
+		}
 		if err := s.validate(); err != nil {
 			t.Errorf("%s %s %q: %v", p, sub, opts, err)
 		}
@@ -274,7 +277,10 @@ func TestTheOptionsTheViewNeedsPass(t *testing.T) {
 		t.Errorf("write-local branch --delete x: %v", err)
 	}
 	ok(Network, "fetch", "--no-prune", "--no-prune-tags")
-	ok(Commit, "commit", "--message=m", "--cleanup=strip")
+	// GG-32: a commit takes --quiet and nothing else, and its message is the Spec's, not an option
+	ok(Commit, "commit", "--quiet")
+	ok(Commit, "commit", "-q")
+	ok(Commit, "commit")
 }
 
 func TestEveryProfileHasADocumentedTimeout(t *testing.T) {

@@ -455,7 +455,7 @@ func TestAGrandchildHoldingThePipesDoesNotHoldRun(t *testing.T) {
 	r.WriteFile("staged.txt", "staged\n")
 	r.Git("add", "--", "staged.txt")
 	start := time.Now()
-	_, err := Run(t.Context(), Spec{Repo: r.Root, Profile: Commit, Sub: "commit", Opts: []string{"--message=held"}})
+	_, err := Run(t.Context(), committing(r, "held"))
 	if err != nil {
 		t.Logf("run: %v", err) // the pipes were cut: a failure is acceptable, a wait is not
 	}

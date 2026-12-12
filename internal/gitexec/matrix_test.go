@@ -374,7 +374,7 @@ func rows() []row {
 		{name: "commit/hook.<name>.command/commit", vector: gitrepo.HookConfig, profile: Commit, wantFires: true,
 			setup: stageOne,
 			spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
-				return at(r, Commit, "commit", "--message=from the executor")
+				return committing(r, "from the executor")
 			}},
 
 		// Network
@@ -453,7 +453,7 @@ func rows() []row {
 				r.Git("add", "--", "staged.txt")
 			},
 			spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
-				return at(r, Commit, "commit", "--message=from the executor")
+				return committing(r, "from the executor")
 			}},
 		// the directory of hooks is the repository's, so every hook a commit meets runs, not only the
 		// ones the user thinks of as commit hooks: the reference update and the write of the index are
@@ -461,12 +461,12 @@ func rows() []row {
 		{name: "commit/reference-transaction/commit", vector: gitrepo.HookReferenceTransaction, profile: Commit, wantFires: true,
 			setup: stageOne,
 			spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
-				return at(r, Commit, "commit", "--message=from the executor")
+				return committing(r, "from the executor")
 			}},
 		{name: "commit/post-index-change/commit", vector: gitrepo.HookPostIndexChange, profile: Commit, wantFires: true,
 			setup: stageOne,
 			spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
-				return at(r, Commit, "commit", "--message=from the executor")
+				return committing(r, "from the executor")
 			}},
 		{name: "commit/core.fsmonitor/commit", vector: gitrepo.FSMonitor, profile: Commit,
 			setup: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) {
@@ -474,7 +474,7 @@ func rows() []row {
 				r.Git("add", "--", "staged.txt")
 			},
 			spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
-				return at(r, Commit, "commit", "--message=from the executor")
+				return committing(r, "from the executor")
 			}},
 	}
 }
