@@ -78,6 +78,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case branchNameCheckedMsg:
 		return m.handleBranchNameChecked(msg)
 
+	case commitReadMsg:
+		return m.handleCommitRead(msg)
+
+	case commitPickedMsg:
+		return m.handleCommitPicked(msg)
+
+	case commitCancelledMsg:
+		return m.handleCommitCancelled(msg)
+
 	case pushLFSReadMsg:
 		return m.handlePushLFSRead(msg)
 
@@ -159,8 +168,9 @@ func (m Model) handleEntered() (tea.Model, tea.Cmd) {
 	m.stageCursor = nil
 	m.closeSwitch()
 	m.closeBranchForm()
+	m.closeCommit()
 	m.closePrune()
-	m.branchDraft = ""
+	m.branchDraft, m.commitDraft = "", ""
 	m.dropLFSRead()
 	m.dropSwitchRead()
 	m.dropTrackRead()
@@ -186,6 +196,8 @@ func (m *Model) startRead() tea.Cmd {
 	m.pending = partFacts
 	m.repoFail = nil
 	m.lfs = lfsKnowledge{}
+	m.commitKnown = nil
+	m.dropCommitRead()
 	m.dropLFSRead()
 	m.dropSwitchRead()
 	m.dropTrackRead()
@@ -467,8 +479,14 @@ func (m Model) handlePaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 	if m.push != nil || m.stageAll != nil || m.switchConfirm != nil || m.deleteConfirm != nil || m.pruneConfirm != nil {
 		return m, nil
 	}
+	if m.commitAsk != nil {
+		return m, nil
+	}
 	if m.branchForm != nil {
 		return m.handleBranchPaste(msg)
+	}
+	if m.commitForm != nil {
+		return m.handleCommitPaste(msg)
 	}
 	if m.InEditMode() {
 		return m, m.tableUpdate(msg)
@@ -500,6 +518,12 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.branchForm != nil {
 		return m.updateBranchForm(msg)
 	}
+	if m.commitAsk != nil {
+		return m.updateCommitModal(msg)
+	}
+	if m.commitForm != nil {
+		return m.updateCommitForm(msg)
+	}
 	if m.InEditMode() {
 		return m, m.tableUpdate(msg)
 	}
@@ -524,6 +548,9 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case keymap.New:
 		if m.level == keymap.GitGraph || m.level == keymap.GitBranches {
 			return m.handleNewBranch(a.New)
+		}
+		if m.level == keymap.GitChanges {
+			return m.handleNewCommit()
 		}
 		return m.refuse(a.New)
 	case keymap.Delete:
@@ -557,6 +584,10 @@ func (m Model) handleEsc() (tea.Model, tea.Cmd) {
 	}
 	if m.lfsRead != nil {
 		m.dropLFSRead()
+		return m, nil
+	}
+	if m.commitPre != nil {
+		m.dropCommitRead()
 		return m, nil
 	}
 	if m.switchPre != nil {
@@ -676,6 +707,7 @@ func (m *Model) tableUpdate(msg tea.Msg) tea.Cmd {
 func (m *Model) resize(width, height int) {
 	m.width, m.height = width, height
 	m.fitBranchForm()
+	m.fitCommitForm()
 	m.refitPruneModal()
 	h := max(height-1, 1)
 	if cells := graphBudget(width); cells != m.graphCells {

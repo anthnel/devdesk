@@ -51,6 +51,11 @@ func unauthorizedServer(t *testing.T) string {
 func callerArgs(s Spec) []string {
 	args := strings.Fields(s.Sub)
 	args = append(args, s.Opts...)
+	if s.Message != "" {
+		// the raw control of a commit: the executor gives git the message by file, the raw command takes it as an
+		// option, so that git does not stop at an editor before it takes the reference (GG-32)
+		args = append(args, "--message="+s.Message)
+	}
 	if s.Sub == "check-ref-format" {
 		// git takes the form of a branch name only as exactly three words: no delimiter (GG-28)
 		return append(args, s.Revs...)
@@ -100,4 +105,15 @@ func rawGit(t *testing.T, args ...string) error {
 		t.Logf("raw git %v: %v\n%s", args, err, out)
 	}
 	return err
+}
+
+// runsTheHooksOfACommit lets the Commit profile run the hooks of the repository for the length of a test, the way GG-33a
+// will: until then the profile turns them off (commitHooksOff), so a test of the process control that needs a commit
+// that takes time, a hook that sleeps, asks for it. No test that proves what a hook may not do calls it. Global: no
+// t.Parallel.
+func runsTheHooksOfACommit(t *testing.T) {
+	t.Helper()
+	old := commitHooksOff
+	commitHooksOff = false
+	t.Cleanup(func() { commitHooksOff = old })
 }

@@ -40,8 +40,14 @@ func (m Model) status() components.Status {
 	if m.trackPre != nil {
 		return components.Status{Text: noteCheckingTrack(m.trackPre.line.Name), Activity: true}
 	}
+	if m.commitPre != nil {
+		return components.Status{Text: noteCheckingIdentity, Activity: true}
+	}
 	if m.branchForm != nil {
 		return m.branchFormStatus()
+	}
+	if m.commitForm != nil {
+		return m.commitFormStatus()
 	}
 	if m.levelLoading() {
 		if m.level == keymap.GitChanges && m.statusSlow {

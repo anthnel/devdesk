@@ -116,6 +116,9 @@ func TestRunRefusesAGitOlderThanTheMinimumBeforeStartingAnything(t *testing.T) {
 				if p == WriteLocal {
 					s.Paths = []string{"f"} // an add names what it stages (GG-31): the version is read after the Spec is judged
 				}
+				if p == Commit {
+					s.Message = "m" // a commit carries its message (GG-32): the version is read after the Spec is judged
+				}
 				_, err := Run(t.Context(), s)
 				var tooOld ErrGitTooOld
 				if !errors.As(err, &tooOld) || tooOld.Have != have {
@@ -306,6 +309,9 @@ func TestAVersionThatCannotBeReadIsRefusedWhateverTheProfile(t *testing.T) {
 				spec := Spec{Repo: r.Root, Profile: p, Sub: sub}
 				if p == WriteLocal {
 					spec.Paths = []string{"f"} // an add names what it stages (GG-31): the version is read after the Spec is judged
+				}
+				if p == Commit {
+					spec.Message = "m" // a commit carries its message (GG-32): the version is read after the Spec is judged
 				}
 				_, err := Run(t.Context(), spec)
 				if !errors.Is(err, ErrGitVersionUnreadable) {

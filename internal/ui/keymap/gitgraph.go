@@ -386,7 +386,7 @@ var gitBindings = []GitBinding{
 		Key: New, Action: ActCommit, Scope: GitScopeView, Levels: []GitLevel{GitChanges}, On: GitAny,
 		Effect: GitWriteLocal, Confirm: GitFormConfirms, Family: "create",
 		Meaning: "Commit what is staged with a one-line message; the form is the confirmation, and a detached HEAD asks first",
-		When:    "Greyed when nothing is staged and when the git identity is not set; an empty message underlines the field",
+		When:    "Greyed when nothing is staged, with unresolved conflicts, during a merge, rebase, cherry-pick, revert or am, in a bare repository, in a repository that has a hook a commit would start (until GG-33a) and, once a press found it, when the git identity is not set or the repository signs its commits (until GG-34); refused while another git process holds the repository and when it changed since it was displayed; an empty or too long message underlines the field",
 		Story:   "GG-32",
 	},
 

@@ -3,7 +3,9 @@ package gitexec
 import (
 	"context"
 	"errors"
+	"os"
 	"testing"
+	"time"
 
 	"github.com/anthnel/devdesk/internal/gitversion"
 	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
@@ -371,10 +373,10 @@ func rows() []row {
 				s.Revs = []string{"trapout", "refs/heads/main:refs/heads/hook-out"}
 				return s
 			}},
-		{name: "commit/hook.<name>.command/commit", vector: gitrepo.HookConfig, profile: Commit, wantFires: true,
+		{name: "commit/hook.<name>.command/commit", vector: gitrepo.HookConfig, profile: Commit,
 			setup: stageOne,
 			spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
-				return at(r, Commit, "commit", "--message=from the executor")
+				return committing(r, "from the executor")
 			}},
 
 		// Network
@@ -446,27 +448,56 @@ func rows() []row {
 				return s
 			}},
 
-		// Commit: the hooks of the repository run, the rest does not
-		{name: "commit/pre-commit/commit", vector: gitrepo.HookPreCommit, profile: Commit, wantFires: true,
+		// Commit: until GG-33a the hooks of the repository do not run either (the profile turns them off as WriteLocal does:
+		// the view refuses a repository that has one, and this is the second line for a hook added after its last look), and
+		// nor does a signing program (until GG-34). The raw command is the control of every row: it fires. GG-33a removes the
+		// hook rows' silence, GG-34 the signature's.
+		{name: "commit/pre-commit/commit", vector: gitrepo.HookPreCommit, profile: Commit,
 			setup: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) {
 				r.WriteFile("staged.txt", "staged\n")
 				r.Git("add", "--", "staged.txt")
 			},
 			spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
-				return at(r, Commit, "commit", "--message=from the executor")
+				return committing(r, "from the executor")
 			}},
-		// the directory of hooks is the repository's, so every hook a commit meets runs, not only the
-		// ones the user thinks of as commit hooks: the reference update and the write of the index are
-		// two (GG-33a lists the hooks before it asks, and passes the directory it listed)
-		{name: "commit/reference-transaction/commit", vector: gitrepo.HookReferenceTransaction, profile: Commit, wantFires: true,
+		// every hook a commit meets is turned off, not only the ones the user thinks of as commit hooks: the reference
+		// update and the write of the index are two
+		{name: "commit/reference-transaction/commit", vector: gitrepo.HookReferenceTransaction, profile: Commit,
 			setup: stageOne,
 			spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
-				return at(r, Commit, "commit", "--message=from the executor")
+				return committing(r, "from the executor")
 			}},
-		{name: "commit/post-index-change/commit", vector: gitrepo.HookPostIndexChange, profile: Commit, wantFires: true,
+		{name: "commit/post-index-change/commit", vector: gitrepo.HookPostIndexChange, profile: Commit,
 			setup: stageOne,
 			spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
-				return at(r, Commit, "commit", "--message=from the executor")
+				return committing(r, "from the executor")
+			}},
+		// What a commit DOES run besides its hooks (GG-32, docs/measurements/2026-12-12-commit.md, clean-filter): a filter
+		// of the user's, when the entries of the index are racily clean, which a file whose time is not older than the index
+		// makes certain. The row fires from the raw command and from Run alike: the Commit profile reads no listing, so it
+		// empties no driver. A filter of the repository's own configuration is refused by the audit before any write, and
+		// ActCommit is not in filesTouched only because no file of the work tree is written.
+		{name: "commit/filter.clean/commit", vector: gitrepo.FilterClean, profile: Commit, wantFires: true,
+			setup: func(t *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) {
+				r.WriteFile("README.md", "changed under the filter\n")
+				future := time.Now().Add(time.Hour)
+				if err := os.Chtimes(r.Path("README.md"), future, future); err != nil {
+					t.Fatal(err)
+				}
+				r.Git("add", "--", "README.md")
+			},
+			spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
+				return committing(r, "from the executor")
+			}},
+		// a repository whose commit.gpgSign turned true after the view looked: the program of the format is not started
+		{name: "commit/gpg.program/commit with commit.gpgSign", vector: gitrepo.GPGProgram, profile: Commit,
+			setup: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) {
+				r.WriteFile("staged.txt", "staged\n")
+				r.Git("add", "--", "staged.txt")
+				r.SetConfig("commit.gpgSign", "true")
+			},
+			spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
+				return committing(r, "from the executor")
 			}},
 		{name: "commit/core.fsmonitor/commit", vector: gitrepo.FSMonitor, profile: Commit,
 			setup: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) {
@@ -474,7 +505,7 @@ func rows() []row {
 				r.Git("add", "--", "staged.txt")
 			},
 			spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
-				return at(r, Commit, "commit", "--message=from the executor")
+				return committing(r, "from the executor")
 			}},
 	}
 }

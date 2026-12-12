@@ -130,11 +130,12 @@ func TestTheLineOfTheStartDrawsTheSubjectAsPlainText(t *testing.T) {
 	}
 }
 
-// Changes and Stash are as before: N there is not this story's (a commit and a stash entry have their own).
+// Stash is as before: N there is not this story's (a stash entry has its own). N at Changes is the commit of GG-32
+// (commit_form_test.go).
 func TestNOnChangesAndStashIsAsBefore(t *testing.T) {
 	r := newRepo(t)
 	r.WriteFile("new.txt", "x\n")
-	for _, l := range []keymap.GitLevel{keymap.GitChanges, keymap.GitStash} {
+	for _, l := range []keymap.GitLevel{keymap.GitStash} {
 		t.Run(string(l), func(t *testing.T) {
 			m := onLevel(t, openedWritable(t, r.Root), l)
 			if got := m.availability().New.Reason; got != reasonNotYet.Text {

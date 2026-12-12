@@ -120,7 +120,8 @@ func TestEveryWriteStartsItsCommandInASessionOfItsOwn(t *testing.T) {
 	}{
 		{WriteLocal, "branch", []string{"--list"}, nil},
 		{Network, "ls-remote", nil, func(r string) []string { return []string{r} }},
-		{Commit, "commit", []string{"--allow-empty", "--message=m"}, nil},
+		// a commit carries its message in the Spec (GG-32) and needs something staged
+		{Commit, "commit", nil, nil},
 	} {
 		t.Run(c.p.String(), func(t *testing.T) {
 			r := newRepo(t)
@@ -133,6 +134,9 @@ func TestEveryWriteStartsItsCommandInASessionOfItsOwn(t *testing.T) {
 			s := Spec{Repo: r.Root, Profile: c.p, Sub: c.sub, Opts: c.opts}
 			if c.revs != nil {
 				s.Revs = c.revs(r.Root)
+			}
+			if c.p == Commit {
+				s = stagedCommitting(r, "m")
 			}
 			mustRun(t, s)
 			if len(cmds) == 0 {

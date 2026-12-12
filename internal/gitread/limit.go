@@ -304,8 +304,9 @@ var (
 )
 
 // Observe reports the start and the end of every command the reads run, to f, until the
-// returned function is called. f is called from the goroutine of the read, inside its slot, and
-// must return at once. One observer at a time: it is how the timing tool counts the commands
+// returned function is called. f is called from the goroutine of the command, inside its slot, and
+// must return at once; the commands of one read can run together (ReadState, ReadHead), so f can
+// be called from several goroutines at once and guards what it keeps. One observer at a time: it is how the timing tool counts the commands
 // and how a test counts the order they ran in.
 func Observe(f func(Event)) (stop func()) {
 	mine := &f

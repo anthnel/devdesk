@@ -19,6 +19,13 @@ func readEverything(t *testing.T, r *gitrepo.Repo) {
 	if _, err := ReadState(ctx, r.Root); err != nil {
 		t.Fatalf("ReadState: %v", err)
 	}
+	// GG-32: what a commit asks before the field opens and right before git runs, and the hooks it would start
+	if _, err := ReadCommitConfig(ctx, r.Root); err != nil {
+		t.Fatalf("ReadCommitConfig: %v", err)
+	}
+	if _, err := ReadCommitHooks(ctx, r.Root); err != nil {
+		t.Fatalf("ReadCommitHooks: %v", err)
+	}
 	page, err := ReadCommits(ctx, r.Root, CommitsRequest{})
 	if err != nil {
 		t.Fatalf("ReadCommits: %v", err)

@@ -455,6 +455,7 @@ func (m Model) handleOpResult(msg GitOpResultMsg) (tea.Model, tea.Cmd) {
 	// constructors leave the zero set on it, which reads nothing
 	m.takeSwitchLeft(msg)
 	m.settleBranchDraft(msg)
+	m.settleCommitDraft(msg)
 	reread := m.startReread(msg.Snapshot.Reread)
 	// after the reads: a whole new generation forgets what was known, and what this check read is the
 	// newest of it
@@ -573,6 +574,7 @@ func (m *Model) startReread(reads Reads) tea.Cmd {
 	var cmds []tea.Cmd
 	m.cancelReads()
 	m.dropLFSRead()
+	m.dropCommitRead()
 	m.dropSwitchRead()
 	m.dropTrackRead()
 	m.dropDeleteRead()

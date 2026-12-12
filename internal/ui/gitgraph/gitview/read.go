@@ -78,6 +78,11 @@ type reader struct {
 	// commit a full hash names (GG-28). A nil one is a refusal (checkBranchName, checkCommit), never a yes.
 	branchName   func(ctx context.Context, repo, name string) (bool, error)
 	commitExists func(ctx context.Context, repo, hash string) (bool, error)
+	// commitConfig is the identity and the signing a commit would have, read by a press of N and again right before the
+	// commit, and commitHooks the hooks it would start, read again right before it (GG-32, commit.go). A nil one is a
+	// check that failed, never a yes.
+	commitConfig func(ctx context.Context, repo string) (gitread.CommitConfig, error)
+	commitHooks  func(ctx context.Context, repo string) (gitread.CommitHooks, error)
 	// holdsFiles says whether the folder of a submodule has files in it, ignoredFiles lists the ignored files of the
 	// work tree (the whole tree with directories collapsed, or the directories given), filterDrivers the drivers the
 	// configuration gives a program a checkout runs and targetFilters the drivers the attributes of a commit give a
@@ -150,6 +155,8 @@ var gitReads = reader{
 	operation:       gitlock.InProgress,
 	branchName:      gitread.CheckBranchName,
 	commitExists:    gitread.ReadCommitExists,
+	commitConfig:    gitread.ReadCommitConfig,
+	commitHooks:     gitread.ReadCommitHooks,
 	holdsFiles:      folderHoldsFiles,
 	ignoredFiles:    gitread.ReadIgnoredFiles,
 	filterDrivers:   gitread.ReadFilterDrivers,

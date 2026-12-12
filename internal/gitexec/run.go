@@ -137,7 +137,18 @@ func run(ctx context.Context, s Spec, launched *launches) (Result, error) {
 		env = withoutFileProtocol(env)
 	}
 
-	stdout, stderr, code, err := execute(ctx, s.Repo, env, s.Stdin, maxOut, buildArgv(s)...)
+	args := buildArgv(s)
+	if s.Message != "" {
+		// the message goes by a private file that exists for the length of the command, never by the argv or the
+		// standard input (commit.go)
+		path, remove, err := writeMessage(s.Repo, s.Message)
+		if err != nil {
+			return Result{}, err
+		}
+		defer remove()
+		args = withMessageFile(args, path)
+	}
+	stdout, stderr, code, err := execute(ctx, s.Repo, env, s.Stdin, maxOut, args...)
 	res := Result{Stdout: stdout, Stderr: maskStderr(stderr, append(slices.Clone(s.Revs), configURLs(entries, s.Revs)...)), ExitCode: code, TokenWithheld: withheld,
 		WindowsHelper: namesWindowsHelper(s.Profile, entries)}
 	return finish(ctx, sub, res, err)

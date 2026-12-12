@@ -98,8 +98,8 @@ func TestResultProcessesIsZeroForARefusedSpec(t *testing.T) {
 	}
 }
 
-// Only the Read profile lists less: the others keep what they read. Commit reads no listing (its
-// hooks are the ones that run, and the audit of the configuration gates what it may do); Network
+// Only the Read profile lists less: the others keep what they read. Commit lists too while it turns
+// the hooks off (until GG-33a), for the names of the hooks of the configuration; Network
 // always lists, for the credential helpers and the ssh command of the user's own files, and
 // WriteLocal always lists, for the hooks the configuration declares (git 2.54 turns a hook off by
 // its name), whatever the form.
@@ -111,8 +111,8 @@ func TestOnlyTheReadProfileLeavesTheListingOut(t *testing.T) {
 		if !listsConfig(WriteLocal, sub) {
 			t.Errorf("a WriteLocal command of the form %q does not list: the table is for the Read profile", sub)
 		}
-		if listsConfig(Commit, sub) {
-			t.Errorf("a Commit command of the form %q lists", sub)
+		if !listsConfig(Commit, sub) {
+			t.Errorf("a Commit command of the form %q does not list: it turns the hooks of the configuration off by name", sub)
 		}
 		if listsConfig(Read, sub) {
 			t.Errorf("a Read command of the form %q lists", sub)

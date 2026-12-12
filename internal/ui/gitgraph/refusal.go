@@ -129,6 +129,17 @@ const (
 	CodeStagePathTooLong      Code = "stage-path-too-long"
 	CodeStageFailed           Code = "stage-failed"
 	CodeUnstageFailed         Code = "unstage-failed"
+	// The refusals and the failure of a commit (GG-32): unmerged entries (a commit needs every file merged), nothing
+	// staged, no identity in the configuration, a hook a commit would start and a signature it would ask for (both
+	// refused until GG-33a and GG-34 make them visible), and a command git did not complete.
+	CodeCommitUnmerged Code = "commit-unmerged"
+	CodeNothingStaged  Code = "nothing-staged"
+	CodeIdentityUnset  Code = "identity-unset"
+	CodeCommitHooks    Code = "commit-hooks"
+	// CodeCommitHooksUnknown: the probe could not tell whether the repository has a hook a commit would start.
+	CodeCommitHooksUnknown Code = "commit-hooks-unknown"
+	CodeCommitSigning      Code = "commit-signing"
+	CodeCommitNotMade      Code = "commit-not-made"
 	// The refusals of F (GG-22): a work tree with changes, a branch that has diverged from its upstream,
 	// and an upstream whose remote cannot be fetched.
 	CodeLocalChanges Code = "local-changes"
@@ -451,6 +462,20 @@ var registry = []Entry{
 		Format: "Staging did not complete — check logs"},
 	{Code: CodeUnstageFailed, Level: components.LevelError, Scope: ScopeRepository,
 		Format: "Unstaging did not complete — check logs"},
+	{Code: CodeCommitUnmerged, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "Resolve the conflicts first: a commit needs every file merged"},
+	{Code: CodeNothingStaged, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "Nothing is staged"},
+	{Code: CodeIdentityUnset, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "Git identity is not set (user.name, user.email)"},
+	{Code: CodeCommitHooks, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "Commit hook: %s — commit from a terminal for now", samples: []string{"pre-commit and 2 more"}},
+	{Code: CodeCommitHooksUnknown, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "Cannot tell if this repository has commit hooks: commit from a terminal for now"},
+	{Code: CodeCommitSigning, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "Commits are signed in this repository: commit from a terminal for now"},
+	{Code: CodeCommitNotMade, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "Commit did not complete — check logs"},
 	{Code: CodeSwitchIncomplete, Level: components.LevelError, Scope: ScopeRepository,
 		Format: "Switch did not complete: HEAD is on %s — check logs", samples: []string{"main"}},
 	{Code: CodeSwitchFileInUse, Level: components.LevelError, Scope: ScopeRepository,

@@ -78,19 +78,13 @@ func TestEveryProfileSwitchesOffTheCommonVectors(t *testing.T) {
 	}
 }
 
-// Every profile but Commit points the hooks at the empty directory; a commit runs the
-// hooks of the repository, so it sets nothing.
-func TestOnlyCommitLeavesTheHooksAlone(t *testing.T) {
+// Every profile points the hooks at the empty directory, Commit included: until GG-33a announces and fingerprints the hooks
+// of a commit, the executor turns them off (the view refuses a repository that has one, and this is the second line: a
+// hook added between its last look and the command does not run). GG-33a removes this.
+func TestEveryProfileTurnsTheHooksOfTheDirectoryOffUntilGG33a(t *testing.T) {
 	for p := Read; p <= Commit; p++ {
 		cfg, _ := profileConfig(p, "/hooks", nil)
-		got := lookup(cfg, "core.hooksPath")
-		if p == Commit {
-			if len(got) != 0 {
-				t.Errorf("commit sets core.hooksPath = %q", got)
-			}
-			continue
-		}
-		if !slices.Equal(got, []string{"/hooks"}) {
+		if got := lookup(cfg, "core.hooksPath"); !slices.Equal(got, []string{"/hooks"}) {
 			t.Errorf("%s: core.hooksPath = %q", p, got)
 		}
 	}
@@ -233,9 +227,10 @@ func TestReadEmptiesEveryFilterDriver(t *testing.T) {
 	}
 }
 
-// Only a commit runs a signing program, and it leaves commit.gpgSign to the user: the other
-// profiles switch off what asks for a signature and every program of every format.
-func TestOnlyCommitMaySign(t *testing.T) {
+// No profile signs, Commit included, until GG-34: the view refuses a commit that would be signed, and this is the second
+// line, so a repository whose commit.gpgSign turned true between its last look and the command does not start gpg.program.
+// Every profile switches off what asks for a signature and every program of every format. GG-34 removes this for Commit.
+func TestNoProfileSignsUntilGG34(t *testing.T) {
 	for p := Read; p <= Commit; p++ {
 		cfg, _ := profileConfig(p, "/h", nil)
 		for _, k := range []string{"tag.gpgSign", "tag.forceSignAnnotated", "push.gpgSign"} {
@@ -246,11 +241,9 @@ func TestOnlyCommitMaySign(t *testing.T) {
 		for _, k := range []string{"commit.gpgSign", "gpg.program", "gpg.openpgp.program", "gpg.x509.program", "gpg.ssh.program"} {
 			got := lookup(cfg, k)
 			switch {
-			case p == Commit && len(got) != 0:
-				t.Errorf("commit sets %s = %q: signing is what the user asked for", k, got)
-			case p != Commit && k == "commit.gpgSign" && !slices.Equal(got, []string{"false"}):
+			case k == "commit.gpgSign" && !slices.Equal(got, []string{"false"}):
 				t.Errorf("%s: %s = %q", p, k, got)
-			case p != Commit && k != "commit.gpgSign" && !slices.Equal(got, []string{noSignatureProgram("/h")}):
+			case k != "commit.gpgSign" && !slices.Equal(got, []string{noSignatureProgram("/h")}):
 				// a path nothing is at, not a program of the PATH that git would start and write to
 				t.Errorf("%s: %s = %q", p, k, got)
 			}
@@ -279,20 +272,17 @@ func TestCheckNetworkRefusesAFetchOfAGroupOrOfNothing(t *testing.T) {
 }
 
 // GG-9: git 2.54 reads hooks from the configuration (`hook.<name>.command` and `.event`) as well
-// as from a directory, and core.hooksPath only empties the directory. Every profile but Commit
-// turns off the hooks of every event, and the profiles that list the configuration turn off each
-// hook it names too. An older git ignores the keys, so the settings are sent whatever git is
+// as from a directory, and core.hooksPath only empties the directory. Every profile (Commit too, until
+// GG-33a) turns off the hooks of every event, and each lists the configuration to turn off each hook
+// it names too. An older git ignores the keys, so the settings are sent whatever git is
 // there; what a git that has the section does with them is the matrix's (`hook.<name>.command`
 // rows, which run from git 2.54 on).
-func TestEveryProfileButCommitTurnsOffTheHooksOfTheConfiguration(t *testing.T) {
+func TestEveryProfileTurnsOffTheHooksOfTheConfiguration(t *testing.T) {
 	for p := Read; p <= Commit; p++ {
 		cfg, _ := profileConfig(p, "/hooks", nil)
 		for _, e := range hookEvents {
 			got := lookup(cfg, "hook."+e+".enabled")
-			switch {
-			case p == Commit && len(got) != 0:
-				t.Errorf("commit turns off the hooks of %s: its hooks are the ones that run", e)
-			case p != Commit && !slices.Equal(got, []string{"false"}):
+			if !slices.Equal(got, []string{"false"}) {
 				t.Errorf("%s: hook.%s.enabled = %q, want false", p, e, got)
 			}
 		}
@@ -317,20 +307,14 @@ func TestEachHookTheListingNamesIsTurnedOff(t *testing.T) {
 	}
 	want := []kv{{"hook.My.Dotted.name.enabled", "false"}, {"hook.Upper.enabled", "false"}, {"hook.mine.enabled", "false"},
 		{"hook.pre-push.enabled", "false"}}
-	for _, p := range []Profile{Read, WriteLocal, Network} {
+	for _, p := range []Profile{Read, WriteLocal, Network, Commit} {
 		cfg, _ := profileConfig(p, "/hooks", entries)
 		got := cfg[len(cfg)-len(want):]
 		if !slices.Equal(got, want) {
 			t.Errorf("%s: the hooks of the listing end as %v, want %v", p, got, want)
 		}
 	}
-	// a commit runs the hooks it is asked to, and names none of them
-	cfg, _ := profileConfig(Commit, "/hooks", entries)
-	for _, e := range cfg {
-		if strings.HasPrefix(e.key, "hook.") {
-			t.Errorf("commit sets %s", e.key)
-		}
-	}
+
 }
 
 // The Read profile bounds the detection of renames and copies, and what the repository sets for it
