@@ -3,7 +3,9 @@ package gitexec
 import (
 	"context"
 	"errors"
+	"os"
 	"testing"
+	"time"
 
 	"github.com/anthnel/devdesk/internal/gitversion"
 	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
@@ -465,6 +467,23 @@ func rows() []row {
 			}},
 		{name: "commit/post-index-change/commit", vector: gitrepo.HookPostIndexChange, profile: Commit, wantFires: true,
 			setup: stageOne,
+			spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
+				return committing(r, "from the executor")
+			}},
+		// What a commit DOES run besides its hooks (GG-32, docs/measurements/2026-12-12-commit.md, clean-filter): a filter
+		// of the user's, when the entries of the index are racily clean, which a file whose time is not older than the index
+		// makes certain. The row fires from the raw command and from Run alike: the Commit profile reads no listing, so it
+		// empties no driver. A filter of the repository's own configuration is refused by the audit before any write, and
+		// ActCommit is not in filesTouched only because no file of the work tree is written.
+		{name: "commit/filter.clean/commit", vector: gitrepo.FilterClean, profile: Commit, wantFires: true,
+			setup: func(t *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) {
+				r.WriteFile("README.md", "changed under the filter\n")
+				future := time.Now().Add(time.Hour)
+				if err := os.Chtimes(r.Path("README.md"), future, future); err != nil {
+					t.Fatal(err)
+				}
+				r.Git("add", "--", "README.md")
+			},
 			spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
 				return committing(r, "from the executor")
 			}},

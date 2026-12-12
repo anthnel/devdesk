@@ -233,6 +233,9 @@ var delivered = map[keymap.GitAction]string{
 		"`TestProfilesNeutraliseTheVectorsTheyMean` (`write-local/post-index-change/restore`, `write-local/post-index-change/rm`, `write-local/core.fsmonitor/restore`)",
 	keymap.ActStageAll: "`TestAStageRunsNoHookOfTheRepository`, `TestStageAllStagesExactlyTheFrozenPaths`, `TestStageAllNeverForcesAnIgnoredFile`, " +
 		"`TestStageAllIsRefusedWhenTheStatusChangedSinceTheConfirmationOpened`, `TestTheStageNeverForces`",
+	keymap.ActCommit: "`TestACommitRunsNoHookOfTheRepository`, `TestACommitRefusesARepositoryWithAHookAndRunsNone`, `TestNoVectorRunsDuringACommit`, `TestACommitNeverStartsAnEditorOrAPager`, " +
+		"`TestTheCommitNeverBypassesTheHooksOrSkipsAnyCheck`, `TestOnlyTheCommitUsesTheCommitProfile`, `TestARepositoryThatNamesAProgramIsRefusedByTheAuditBeforeAnyCommit`, " +
+		"`TestProfilesNeutraliseTheVectorsTheyMean` (`commit/filter.clean/commit`, `commit/pre-commit/commit`, `commit/core.fsmonitor/commit`)",
 	keymap.ActSwitchBranch: "`TestASwitchRunsNoHookOfTheRepository`, `TestNoVectorRunsDuringASwitch`, `TestTheSwitchNeverForces`, `TestASwitchThatWouldOverwriteAChangedFileIsRefusedAndChangesNothing`, `TestAnIgnoredFileTheOtherBranchTracksIsNeverReplaced`, `TestAnIgnoredFileTheTargetTracksIsRefusedBeforeGitAndStaysIntact`, `TestABranchThatRoutesAFileToLFSIsRefusedWithoutGitLFS`, `TestABranchThatRoutesAFileToAnotherDriverIsRefused`, `TestABranchNamedLikeAModifiedFileNeverRestoresIt`",
 }
 
