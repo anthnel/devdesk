@@ -66,7 +66,7 @@ func TestReadStateSeesTheHooksOfACommitByTheirNames(t *testing.T) {
 		"reference-transaction":          {[]string{HookReferenceTransaction}, CommitHooks{ReferenceTransaction: true}},
 		"post-index-change":              {[]string{HookPostIndexChange}, CommitHooks{PostIndexChange: true}},
 		"two":                            {[]string{HookPreCommit, HookCommitMsg}, CommitHooks{PreCommit: true, CommitMsg: true}},
-		"all six":                        {commitHookNames, CommitHooks{true, true, true, true, true, true, 0, ""}},
+		"all six":                        {commitHookNames, CommitHooks{true, true, true, true, true, true, 0, "", false}},
 		"a hook a commit does not start": {[]string{"pre-push", "pre-rebase", "post-checkout", "pre-merge-commit", "post-merge", "pre-commit.sample"}, CommitHooks{}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -233,7 +233,7 @@ func TestFirstNamesTheHookGitStartsFirst(t *testing.T) {
 		"one":                {CommitHooks{PostCommit: true}, HookPostCommit, 1},
 		"pre-commit first":   {CommitHooks{PostCommit: true, CommitMsg: true, PreCommit: true}, HookPreCommit, 3},
 		"the index first":    {CommitHooks{PostIndexChange: true, PreCommit: true}, HookPostIndexChange, 2},
-		"all six":            {CommitHooks{true, true, true, true, true, true, 0, ""}, HookPostIndexChange, 6},
+		"all six":            {CommitHooks{true, true, true, true, true, true, 0, "", false}, HookPostIndexChange, 6},
 		"a configured one":   {CommitHooks{Configured: 1, FirstConfigured: "mine"}, "mine", 1},
 		"files, then config": {CommitHooks{CommitMsg: true, Configured: 2, FirstConfigured: "mine"}, HookCommitMsg, 3},
 	} {

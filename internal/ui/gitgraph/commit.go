@@ -231,7 +231,7 @@ type CommitFacts struct {
 // CommitRefusal says why a commit cannot be started, in this order: a bare repository, an operation in progress
 // (Q10), unmerged entries, nothing staged (a complete status with no staged row; an incomplete one with none seen
 // leaves the key lit and git decides), an identity known to be absent (Q3), signing (Q2), a hook a commit would
-// start (Q1). It is the one reading of the header, the key and the check before the write (Rule 130).
+// start or that cannot be ruled out (Q1). It is the one reading of the header, the key and the check before the write (Rule 130).
 func CommitRefusal(f CommitFacts) (Refusal, bool) {
 	switch {
 	case f.Bare:
@@ -254,6 +254,9 @@ func CommitRefusal(f CommitFacts) (Refusal, bool) {
 	if f.Hooks.Any() {
 		return CommitHooksRefusal(f.Hooks.First(), f.Hooks.Count()-1), true
 	}
+	if f.Hooks.Unknown {
+		return ReasonCommitHooksUnknown, true
+	}
 	return Refusal{}, false
 }
 
@@ -263,5 +266,7 @@ var (
 	ReasonNothingStaged  = fixed(CodeNothingStaged)
 	ReasonIdentityUnset  = fixed(CodeIdentityUnset)
 	ReasonCommitSigning  = fixed(CodeCommitSigning)
-	ReasonCommitNotMade  = fixed(CodeCommitNotMade)
+	// ReasonCommitHooksUnknown is a repository whose hooks the probe could not see: absence is only said when proven.
+	ReasonCommitHooksUnknown = fixed(CodeCommitHooksUnknown)
+	ReasonCommitNotMade      = fixed(CodeCommitNotMade)
 )

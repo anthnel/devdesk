@@ -55,6 +55,12 @@ type CommitHooks struct {
 	// the name of the first of them in the order of the configuration, raw (the repository's own text).
 	Configured      int
 	FirstConfigured string
+	// Unknown says the probe could not tell whether the repository has a hook a commit would start: absence is
+	// only ever said when the directory git would use was resolved and probed in full (a core.hooksPath outside
+	// the roots the probe trusts, a link that leaves them, a `..` after a link, a call that failed otherwise than
+	// "not there", a probe that ran past its bound, a setting git cannot resolve). A commit runs the hooks, so the
+	// view refuses it on Unknown as on a hook that is there. The probe of a push keeps no such state.
+	Unknown bool
 }
 
 // commitFileHooks are the file hooks, in the order git starts them (measured on git 2.47.3).
@@ -174,34 +180,51 @@ func probePushHooks(top, commonDir, hooksPath string, setting hooksSetting) Push
 }
 
 // probeHooks is probePushHooks for the hooks of a push and of a commit together: one bounded probe, so a mount that
-// never answers holds the same few goroutines whatever is looked for.
+// never answers holds the same few goroutines whatever is looked for. The hooks of a push answer "none" for what the
+// probe cannot see; the hooks of a commit say so (CommitHooks.Unknown), since a commit runs them.
 func probeHooks(top, commonDir, hooksPath string, setting hooksSetting) hookProbe {
+	unseen := hookProbe{commit: CommitHooks{Unknown: true}}
 	if hooksGOOS != "linux" || setting == hooksUnknown {
-		return hookProbe{}
+		return unseen
 	}
 	roots := trustedRoots(top, commonDir)
 	dir, ok := hooksDirectory(top, commonDir, hooksPath, setting == hooksSet)
 	if !ok || !under(dir, roots) {
-		return hookProbe{}
+		return unseen
 	}
-	return boundedProbe(func() hookProbe {
-		has := func(name string) bool { return hookExists(dir, name, roots) }
-		return hookProbe{
+	// a `..` that follows a name is resolved on the text by the probe and through the link by the system: the
+	// folder git uses cannot be told, so a commit says unknown (a push keeps the textual answer)
+	dotdot := setting == hooksSet && dotDotAfterName(hooksPath)
+	got, ran := boundedProbe(func() hookProbe {
+		state := probeFound
+		has := func(name string) bool {
+			found, st := hookState(dir, name, roots)
+			state = max(state, st)
+			return found
+		}
+		h := hookProbe{
 			push: PushHooks{PrePush: has(HookPrePush), ReferenceTransaction: has(HookReferenceTransaction)},
 			commit: CommitHooks{
 				PreCommit: has(HookPreCommit), PrepareCommitMsg: has(HookPrepareCommitMsg), CommitMsg: has(HookCommitMsg),
 				PostCommit: has(HookPostCommit), ReferenceTransaction: has(HookReferenceTransaction), PostIndexChange: has(HookPostIndexChange),
 			},
 		}
+		h.commit.Unknown = state == probeUnknown
+		return h
 	})
+	if !ran {
+		return unseen
+	}
+	got.commit.Unknown = got.commit.Unknown || dotdot
+	return got
 }
 
 // boundedProbe runs the probe for at most hooksProbeTimeout; past it, or when too many calls are stuck
-// already, no hook is known.
-func boundedProbe(probe func() hookProbe) hookProbe {
+// already, it did not run (false) and no hook is known.
+func boundedProbe(probe func() hookProbe) (hookProbe, bool) {
 	if probesInFlight.Add(1) > maxStuckProbes {
 		probesInFlight.Add(-1)
-		return hookProbe{}
+		return hookProbe{}, false
 	}
 	done := make(chan hookProbe, 1) // buffered: a probe that ends after the wait does not block on it
 	go func() {
@@ -212,10 +235,28 @@ func boundedProbe(probe func() hookProbe) hookProbe {
 	defer timer.Stop()
 	select {
 	case h := <-done:
-		return h
+		return h, true
 	case <-timer.C:
-		return hookProbe{}
+		return hookProbe{}, false
 	}
+}
+
+// dotDotAfterName says a path has a `..` component after a component that is a name: `a/../b`, `/x/lnk/..`.
+// Leading `..` components only climb out of where the path starts and are not in doubt.
+func dotDotAfterName(p string) bool {
+	named := false
+	for _, part := range strings.FieldsFunc(p, func(r rune) bool { return r == '/' || r == filepath.Separator }) {
+		switch part {
+		case "", ".":
+		case "..":
+			if named {
+				return true
+			}
+		default:
+			named = true
+		}
+	}
+	return false
 }
 
 // trustedRoots are the places a hooks directory may lie in: the work tree, the common git directory and the
@@ -288,30 +329,52 @@ func hooksDirectory(top, commonDir, hooksPath string, hasHooksPath bool) (string
 	return p, true
 }
 
+// probeState is what the probe of one path proved: found, absent (the walk of the path ended at a component that is
+// not there, or at a file git would not run) or unknown (the walk could not be made in full).
+type probeState uint8
+
+const (
+	probeFound probeState = iota
+	probeAbsent
+	probeUnknown
+)
+
 // hookExists reports whether dir holds a hook called name that git would run. A link is followed as git
 // follows it, one component at a time and each target held to the trusted roots (statWithin); a dangling
 // link, a folder and a file with no execute bit are none.
 func hookExists(dir, name string, roots []string) bool {
-	info, ok := statWithin(filepath.Join(dir, name), roots)
-	return ok && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0
+	found, _ := hookState(dir, name, roots)
+	return found
+}
+
+// hookState is hookExists with what the walk proved: a hook is found, or it is absent for a reason the walk
+// reached the end of (a component that is not there, a file that is not a hook), or the walk could not tell.
+func hookState(dir, name string, roots []string) (bool, probeState) {
+	info, st := statWithin(filepath.Join(dir, name), roots)
+	if st != probeFound {
+		return false, st
+	}
+	if info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0 {
+		return true, probeFound
+	}
+	return false, probeAbsent
 }
 
 // statWithin is a `stat` that never leaves the roots: it walks the path below the root that holds it, `lstat`
 // for each component, and a link is resolved by text and the target held to the roots again, at most
-// maxHookLinks times. Where it would leave them, or a component is missing, it answers false. A `..` that
-// follows a link is resolved on the text (filepath.Join cleans it), not through the link as the system
-// would: the answer can be wrong about which file git runs, and nothing it asks about leaves the roots, since
-// each path is held to them before it is walked.
-func statWithin(path string, roots []string) (os.FileInfo, bool) {
+// maxHookLinks times. Where it would leave them, or cannot be sure (a call that fails otherwise than "not there",
+// too many links, a `..` in a link's target after a name), it answers probeUnknown; a component that is not there
+// is probeAbsent.
+func statWithin(path string, roots []string) (os.FileInfo, probeState) {
 	cur := filepath.Clean(path)
 	for hops := 0; hops <= maxHookLinks; hops++ {
 		root, ok := rootOf(cur, roots)
 		if !ok {
-			return nil, false
+			return nil, probeUnknown
 		}
 		rel, err := filepath.Rel(root, cur)
 		if err != nil {
-			return nil, false
+			return nil, probeUnknown
 		}
 		at := root
 		parts := strings.Split(rel, string(filepath.Separator))
@@ -323,14 +386,20 @@ func statWithin(path string, roots []string) (os.FileInfo, bool) {
 		for i, part := range parts {
 			at = filepath.Join(at, part)
 			if info, err = lstatHook(at); err != nil {
-				return nil, false
+				if os.IsNotExist(err) {
+					return nil, probeAbsent
+				}
+				return nil, probeUnknown
 			}
 			if info.Mode()&os.ModeSymlink == 0 {
+				if i < len(parts)-1 && !info.IsDir() {
+					return nil, probeAbsent // a file with something below it: nothing can be there
+				}
 				continue
 			}
 			target, err := readlinkHook(at)
-			if err != nil || networkPath(target) {
-				return nil, false
+			if err != nil || networkPath(target) || dotDotAfterName(target) {
+				return nil, probeUnknown
 			}
 			if !filepath.IsAbs(target) {
 				target = filepath.Join(filepath.Dir(at), target)
@@ -340,10 +409,13 @@ func statWithin(path string, roots []string) (os.FileInfo, bool) {
 			break
 		}
 		if !followed {
-			return info, info != nil
+			if info == nil {
+				return nil, probeUnknown
+			}
+			return info, probeFound
 		}
 	}
-	return nil, false
+	return nil, probeUnknown
 }
 
 // rootOf is the root that holds path.

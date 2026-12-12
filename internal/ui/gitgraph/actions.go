@@ -70,7 +70,7 @@ var actionRefusals = map[keymap.GitAction][]Code{
 	keymap.ActStageAll: writes(CodeLFSNotInstalled, CodeStageCleanFilter, CodeNothingToStage, CodeStageStatusIncomplete, CodeStageIgnored,
 		CodeStageLineEndings, CodeStagePathTooLong, CodeStageFailed),
 	keymap.ActCommit: writes(CodeBareRepository, CodeOperationInProgress, CodeCommitUnmerged, CodeNothingStaged, CodeIdentityUnset,
-		CodeCommitHooks, CodeCommitSigning, CodeCommitNotMade),
+		CodeCommitHooks, CodeCommitHooksUnknown, CodeCommitSigning, CodeCommitNotMade),
 	keymap.ActStash: writes(CodeLFSNotInstalled),
 	keymap.ActPop:   writes(CodeLFSNotInstalled),
 	keymap.ActDrop:  writes(),

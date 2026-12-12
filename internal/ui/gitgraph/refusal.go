@@ -136,8 +136,10 @@ const (
 	CodeNothingStaged  Code = "nothing-staged"
 	CodeIdentityUnset  Code = "identity-unset"
 	CodeCommitHooks    Code = "commit-hooks"
-	CodeCommitSigning  Code = "commit-signing"
-	CodeCommitNotMade  Code = "commit-not-made"
+	// CodeCommitHooksUnknown: the probe could not tell whether the repository has a hook a commit would start.
+	CodeCommitHooksUnknown Code = "commit-hooks-unknown"
+	CodeCommitSigning      Code = "commit-signing"
+	CodeCommitNotMade      Code = "commit-not-made"
 	// The refusals of F (GG-22): a work tree with changes, a branch that has diverged from its upstream,
 	// and an upstream whose remote cannot be fetched.
 	CodeLocalChanges Code = "local-changes"
@@ -468,6 +470,8 @@ var registry = []Entry{
 		Format: "Git identity is not set (user.name, user.email)"},
 	{Code: CodeCommitHooks, Level: components.LevelWarning, Scope: ScopeRepository,
 		Format: "Commit hook: %s — commit from a terminal for now", samples: []string{"pre-commit and 2 more"}},
+	{Code: CodeCommitHooksUnknown, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "Cannot tell if this repository has commit hooks: commit from a terminal for now"},
 	{Code: CodeCommitSigning, Level: components.LevelWarning, Scope: ScopeRepository,
 		Format: "Commits are signed in this repository: commit from a terminal for now"},
 	{Code: CodeCommitNotMade, Level: components.LevelError, Scope: ScopeRepository,
