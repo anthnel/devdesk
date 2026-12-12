@@ -1,0 +1,48 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "bf9b45a7c898",
+  "strategy": "manual-commit",
+  "branch": "feat/gg-32-commit",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "docs/architecture/git-graph.md"
+  ],
+  "sessions": [
+    {
+      "metadata": "/bf/9b45a7c898/0/metadata.json",
+      "transcript": "/bf/9b45a7c898/0/full.jsonl",
+      "compact_transcript": "/bf/9b45a7c898/0/transcript.jsonl",
+      "content_hash": "/bf/9b45a7c898/0/content_hash.txt",
+      "prompt": "/bf/9b45a7c898/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 0,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 0,
+    "output_tokens": 0,
+    "api_call_count": 0,
+    "subagent_tokens": {
+      "input_tokens": 38,
+      "cache_creation_tokens": 476704,
+      "cache_read_tokens": 7241772,
+      "output_tokens": 20862,
+      "api_call_count": 19
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 129,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 24,
+      "entropy": 83,
+      "key_context": 22,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
