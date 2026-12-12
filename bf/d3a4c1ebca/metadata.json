@@ -1,0 +1,33 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "bfd3a4c1ebca",
+  "strategy": "manual-commit",
+  "branch": "feat/gg-32-commit",
+  "checkpoints_count": 2,
+  "files_touched": [
+    "docs-site/docs/reference/git-graph.md"
+  ],
+  "sessions": [
+    {
+      "metadata": "/bf/d3a4c1ebca/0/metadata.json",
+      "transcript": "/bf/d3a4c1ebca/0/full.jsonl",
+      "compact_transcript": "/bf/d3a4c1ebca/0/transcript.jsonl",
+      "content_hash": "/bf/d3a4c1ebca/0/content_hash.txt",
+      "prompt": "/bf/d3a4c1ebca/0/prompt.txt"
+    }
+  ],
+  "redaction": {
+    "replacements": 144,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 27,
+      "entropy": 92,
+      "key_context": 25,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
