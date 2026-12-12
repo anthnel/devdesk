@@ -55,7 +55,7 @@ func TestNCommitsTheStagedFilesOnlyAndLeavesTheRestAsItIs(t *testing.T) {
 		t.Errorf("message %q", got)
 	}
 	// what was not staged is untouched, byte for byte
-	if got := r.Git("show", "HEAD:a.txt"); got != "base a\n" {
+	if got := r.Git("show", "HEAD:a.txt"); got != "base a" { // Repo.Git trims the output
 		t.Errorf("a.txt in the commit is %q: an unstaged change went in", got)
 	}
 	if got := fileContent(t, r, "a.txt"); got != "changed a\n" {
@@ -135,7 +135,7 @@ func TestTheSuccessSaysAShortHashOfTheNewCommitAndTheBranch(t *testing.T) {
 
 // Q5: the first commit of a branch is made, as a root commit.
 func TestTheFirstCommitOfABranchWithNoCommit(t *testing.T) {
-	r := withIdentity(gitrepo.Unborn(t)) // README.md is staged
+	r := withIdentity(gitrepo.Unborn(t)) // README.md is staged, on the orphan branch the harness calls `unborn`
 	f, res := committed(t, r, "initial import")
 	if res.Outcome != OutcomeDone {
 		t.Fatalf("outcome %v (%+v)", res.Outcome, res.Refusal)
@@ -143,8 +143,8 @@ func TestTheFirstCommitOfABranchWithNoCommit(t *testing.T) {
 	if parents := strings.Fields(r.Git("rev-list", "--parents", "-n1", "HEAD")); len(parents) != 1 {
 		t.Errorf("the commit has parents: %v", parents)
 	}
-	want := gitgraph.Committed(short7(r.Head()), gitgraph.CommitPlace{Branch: "main", Unborn: true})
-	if f.g.footer != want || !strings.Contains(want, "first commit on main") {
+	want := gitgraph.Committed(short7(r.Head()), gitgraph.CommitPlace{Branch: "unborn", Unborn: true})
+	if f.g.footer != want || !strings.Contains(want, "first commit on unborn") {
 		t.Errorf("footer %q, want %q", f.g.footer, want)
 	}
 	if got := lastMessage(r); got != "initial import" {
@@ -227,8 +227,8 @@ func TestADetachedHeadCommitsAfterTheConfirmation(t *testing.T) {
 	if strings.TrimSpace(r.Git("rev-parse", "HEAD~1")) != old {
 		t.Error("the commit is not on the detached head")
 	}
-	if head := strings.TrimSpace(r.Git("symbolic-ref", "-q", "--short", "HEAD")); head != "" {
-		t.Errorf("HEAD is on %q: a branch was made or switched to", head)
+	if res := r.Try("symbolic-ref", "-q", "--short", "HEAD"); res.Err == nil {
+		t.Errorf("HEAD is on %q: a branch was made or switched to", strings.TrimSpace(res.Stdout))
 	}
 	if want := gitgraph.Committed(short7(r.Head()), gitgraph.CommitPlace{Detached: true}); f.g.footer != want {
 		t.Errorf("footer %q, want %q", f.g.footer, want)

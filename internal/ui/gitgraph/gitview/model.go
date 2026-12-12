@@ -126,6 +126,16 @@ type Model struct {
 	branchForm  *branchForm
 	branchDraft string
 
+	// commitForm is the field of a commit while it is open, nil otherwise, commitDraft the raw text a field that was closed
+	// or whose commit did not happen leaves for the next one, commitAsk the question of a detached HEAD while it is open,
+	// commitPre the read of the identity a press of N waits for and commitKnown what the last such read said, forgotten
+	// by the next full read (commit.go, commit_form.go).
+	commitForm  *commitForm
+	commitDraft string
+	commitAsk   *commitConfirm
+	commitPre   *commitRead
+	commitKnown *gitread.CommitConfig
+
 	// files is the list of the files of a commit when it is open on the Graph level, nil otherwise.
 	files *commitFiles
 
@@ -217,7 +227,7 @@ func (m Model) shift(n int) keymap.GitLevel {
 // Cmd of D, of enter on a branch, of Z or of P. A second key that starts such a read is ignored until it answers or esc
 // ends it, so two confirmations are never opened one over the other.
 func (m Model) numberedReadRunning() bool {
-	return m.lfsRead != nil || m.switchPre != nil || m.trackPre != nil || m.deletePre != nil || m.prunePre != nil
+	return m.lfsRead != nil || m.switchPre != nil || m.trackPre != nil || m.deletePre != nil || m.prunePre != nil || m.commitPre != nil
 }
 
 // reading reports whether a read of the current generation has not answered.
@@ -259,7 +269,7 @@ func (m *Model) filterBar() *components.FilterBar {
 // InEditMode tells the router the filter has the keyboard: a letter is text, and ? and q are not
 // keys of the router.
 func (m Model) InEditMode() bool {
-	return m.push != nil || m.stageAll != nil || m.switchConfirm != nil || m.deleteConfirm != nil || m.pruneConfirm != nil || m.branchForm != nil || m.filterBar().InEditMode()
+	return m.push != nil || m.stageAll != nil || m.switchConfirm != nil || m.deleteConfirm != nil || m.pruneConfirm != nil || m.branchForm != nil || m.commitForm != nil || m.commitAsk != nil || m.filterBar().InEditMode()
 }
 
 // gitVersion is the version the detection read, and whether it could be.

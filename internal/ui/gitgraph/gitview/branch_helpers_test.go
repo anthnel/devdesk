@@ -77,13 +77,19 @@ func newFlow(t *testing.T, m Model) *flow { return &flow{t: t, g: newRig(t), m: 
 func (f *flow) settle(cmds ...tea.Cmd) {
 	f.t.Helper()
 	queue := cmds
-	for steps := 0; len(queue) > 0; steps++ {
-		if steps > 100 {
-			f.t.Fatal("the view keeps returning commands")
-		}
+	for steps := 0; len(queue) > 0; {
 		c := queue[0]
 		queue = queue[1:]
-		for _, msg := range leafMsgs(c) {
+		msgs := leafMsgs(c)
+		if len(msgs) == 0 {
+			// typing a long text hands settle one Cmd per key, most of them the cursor's or nil: a Cmd that answers
+			// nothing is not a step of a view that keeps returning commands
+			continue
+		}
+		if steps++; steps > 100 {
+			f.t.Fatal("the view keeps returning commands")
+		}
+		for _, msg := range msgs {
 			switch x := msg.(type) {
 			case LeaveMsg:
 				continue

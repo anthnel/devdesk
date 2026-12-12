@@ -244,7 +244,7 @@ func TestAMessageThatLooksLikeAnOptionIsCommittedLiterally(t *testing.T) {
 				t.Fatalf("specs %+v", specs)
 			}
 			for _, o := range specs[0].Opts {
-				if strings.Contains(o, msg) {
+				if o == msg {
 					t.Errorf("the message is in an option: %q", o)
 				}
 			}

@@ -15,7 +15,7 @@ import (
 func (m Model) GetHelpContent() help.Content {
 	return help.Content{
 		Title: "Git",
-		Description: "The history, the changes, the branches and the stash of one repository, read-only apart from space, which stages and unstages files, F, Z, the switch of a branch, the tracking of a remote branch, N, which makes a branch, and D and P, which delete merged ones: " +
+		Description: "The history, the changes, the branches and the stash of one repository, read-only apart from space, which stages and unstages files, F, Z, the switch of a branch, the tracking of a remote branch, N, which makes a branch or, at the Changes level, commits what is staged, and D and P, which delete merged ones: " +
 			"the view reads the repository when it is opened and when you ask, never on a timer, and starts no program the repository names. " +
 			"space on a changed file stages it or, on a staged one, unstages it, and space on All changes stages every change listed; Enter on a commit lists the files it changed, and enter on a file or on a changed file shows its diff in the viewer; F fetches the remote of the upstream and fast-forwards the branch; Z pushes the branch to its upstream and nothing else; enter on a local branch of the Branches level switches to it and enter on a remote branch tracks it; N makes a branch at a commit; D on a local branch deletes it when it is merged; P on the Branches level deletes the merged local branches in one go; the keys of the other actions are in the header, greyed, until the actions are delivered.",
 		KeyBindings: gitgraph.HelpBindings(m.level),
@@ -154,6 +154,18 @@ func (m Model) GetHelpContent() help.Content {
 					"The tip of each deleted branch is written to the log, with its full hash, so a branch can be made again at it; the footer never says them. " +
 					"A hook of the repository does not run. P is greyed on the other levels, on a detached HEAD, with no commit, during a merge, rebase, cherry-pick, revert or am, when the default branches cannot be read (too many remote branches), and where Git writes are not available. " +
 					"The prune cannot be stopped once started: esc says so and the lot completes.",
+			},
+			{
+				Title: "Committing",
+				Body: "N on the Changes level commits what is staged, with a message of one line. A press reads the git identity once (user.name and user.email, or author.* and committer.*, from the configuration only: the environment variables of git and EMAIL do not count), " +
+					"and the field opens with who the commit is by, where it goes (the branch and how many files are staged, or 'First commit on main', or the commit a detached HEAD is on) and how many changes stay as they are: only what is staged goes in, never an unstaged file. " +
+					"enter commits and esc closes the field without committing; what was typed is kept as a draft until the view is closed, and N brings it back, also after a commit that did not happen. " +
+					"A line break or a tab in a paste is a space, control characters and invisible ones are removed, and the message is taken as typed, with no prefix added. A message that is empty or longer than 1000 characters underlines the field and says why in the footer; a subject wider than 72 cells only gets a hint. " +
+					"A detached HEAD asks first, after enter: the commit will belong to no branch, and Cancel has the focus (←→ chooses, enter answers, esc cancels, and no letter does). " +
+					"The commit is one git command, never forced and never skipping a hook, and it cannot be stopped once git has started it: esc then says so. The footer says 'Committed 1a2b3c4 on main' and the view stays on the Changes level. " +
+					"N is greyed with nothing staged, with unresolved conflicts, during a merge, rebase, cherry-pick, revert or am, in a bare repository and where Git writes are not available; the press says why without opening the field when the identity is not set, " +
+					"when the repository signs its commits (commit.gpgSign) or when it has a hook a commit would start (pre-commit, prepare-commit-msg, commit-msg, post-commit, reference-transaction, post-index-change, or a hook of the configuration): DevDesk runs none of them for now, so those commits are made from a terminal. " +
+					"What was learned stays until the next full read (ctrl+r).",
 			},
 			{
 				Title: "Creating a branch",

@@ -63,9 +63,9 @@ func TestNOpensTheFieldWithTheBranchTheIdentityAndWhatStaysUnstaged(t *testing.T
 
 func TestTheTitleOfTheFieldFollowsTheKindOfHead(t *testing.T) {
 	t.Run("a branch with no commit is a first commit (Q5)", func(t *testing.T) {
-		r := withIdentity(gitrepo.Unborn(t)) // README.md is staged
+		r := withIdentity(gitrepo.Unborn(t)) // README.md is staged, on the orphan branch the harness calls `unborn`
 		f := formOpen(t, r)
-		if want := gitgraph.CommitTitle(gitgraph.CommitPlace{Branch: "main", Unborn: true}); !strings.Contains(f.screen(), want) {
+		if want := gitgraph.CommitTitle(gitgraph.CommitPlace{Branch: "unborn", Unborn: true}); !strings.Contains(f.screen(), want) {
 			t.Errorf("the form does not say %q:\n%s", want, f.screen())
 		}
 	})

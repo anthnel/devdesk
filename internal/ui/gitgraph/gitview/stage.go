@@ -358,6 +358,8 @@ const (
 	cursorLast
 	// cursorFirstStaged is the first row of the Staged area: after "stage all".
 	cursorFirstStaged
+	// cursorTop is the first row, `All changes`: after a commit, whose staged rows are gone.
+	cursorTop
 )
 
 // cursorAfter is where the cursor goes once the row under it is staged or unstaged: after an unstage it stays where it
@@ -392,6 +394,8 @@ func (m *Model) applyStageCursor() {
 		m.changes.SetCursor(min(c.index, len(rows)-1))
 	case cursorLast:
 		m.changes.SetCursor(len(rows) - 1)
+	case cursorTop:
+		m.changes.SetCursor(0)
 	case cursorFirstStaged:
 		for i, r := range rows {
 			if !r.all && r.Area == areaStaged {
