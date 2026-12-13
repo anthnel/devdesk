@@ -1,0 +1,53 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "aae788e785b7",
+  "strategy": "manual-commit",
+  "branch": "feat/gg-33a-commit-hooks",
+  "checkpoints_count": 21,
+  "files_touched": [
+    "internal/gitread/argv_test.go",
+    "internal/gitread/commithooks_print_test.go",
+    "internal/gitread/commithooks_test.go",
+    "internal/gitread/fstat.go",
+    "internal/gitread/fstat_linux.go",
+    "internal/gitread/fstat_other.go",
+    "internal/gitread/guard_test.go",
+    "internal/gitread/headcommit_test.go",
+    "internal/gitread/hooks.go",
+    "internal/gitread/indexdigest.go",
+    "internal/gitread/indexdigest_test.go",
+    "internal/gitread/platform_linux_test.go",
+    "internal/gitread/platform_notlinux_test.go",
+    "internal/gitread/platform_other_test.go",
+    "internal/gitread/platform_unix_test.go",
+    "internal/gitread/stamps.go",
+    "internal/gitread/stamps_test.go",
+    "internal/gitread/state.go",
+    "internal/gitread/state_test.go",
+    "internal/gitread/sweep_test.go",
+    "internal/gitread/untouched_test.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/aa/e788e785b7/0/metadata.json",
+      "transcript": "/aa/e788e785b7/0/full.jsonl",
+      "compact_transcript": "/aa/e788e785b7/0/transcript.jsonl",
+      "content_hash": "/aa/e788e785b7/0/content_hash.txt",
+      "prompt": "/aa/e788e785b7/0/prompt.txt"
+    }
+  ],
+  "redaction": {
+    "replacements": 176,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 33,
+      "entropy": 115,
+      "key_context": 28,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
