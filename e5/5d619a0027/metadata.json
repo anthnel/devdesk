@@ -1,0 +1,51 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "e55d619a0027",
+  "strategy": "manual-commit",
+  "branch": "feat/gg-33a-commit-hooks",
+  "checkpoints_count": 21,
+  "files_touched": [
+    "internal/gitexec/commit_hooks_test.go",
+    "internal/gitexec/commit_test.go",
+    "internal/gitexec/config.go",
+    "internal/gitexec/config_test.go",
+    "internal/gitexec/env.go",
+    "internal/gitexec/env_test.go",
+    "internal/gitexec/headtail.go",
+    "internal/gitexec/headtail_test.go",
+    "internal/gitexec/launches_test.go",
+    "internal/gitexec/lsfiles_stage_test.go",
+    "internal/gitexec/matrix_test.go",
+    "internal/gitexec/measured_trace2_test.go",
+    "internal/gitexec/process_test.go",
+    "internal/gitexec/profile.go",
+    "internal/gitexec/run.go",
+    "internal/gitexec/spec.go",
+    "internal/gitexec/support_test.go",
+    "internal/gitexec/trace2.go",
+    "internal/gitexec/trace2_test.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/e5/5d619a0027/0/metadata.json",
+      "transcript": "/e5/5d619a0027/0/full.jsonl",
+      "compact_transcript": "/e5/5d619a0027/0/transcript.jsonl",
+      "content_hash": "/e5/5d619a0027/0/content_hash.txt",
+      "prompt": "/e5/5d619a0027/0/prompt.txt"
+    }
+  ],
+  "redaction": {
+    "replacements": 176,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 33,
+      "entropy": 115,
+      "key_context": 28,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
