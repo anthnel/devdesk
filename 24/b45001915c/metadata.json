@@ -1,0 +1,55 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "24b45001915c",
+  "strategy": "manual-commit",
+  "branch": "feat/gg-33a-commit-hooks",
+  "checkpoints_count": 21,
+  "files_touched": [
+    "internal/app/app.go",
+    "internal/app/git_hook_output_test.go",
+    "internal/ui/gitgraph/gitview/availability.go",
+    "internal/ui/gitgraph/gitview/canary_commit_hooks_test.go",
+    "internal/ui/gitgraph/gitview/commit.go",
+    "internal/ui/gitgraph/gitview/commit_docs_page_test.go",
+    "internal/ui/gitgraph/gitview/commit_form.go",
+    "internal/ui/gitgraph/gitview/commit_form_test.go",
+    "internal/ui/gitgraph/gitview/commit_guard_test.go",
+    "internal/ui/gitgraph/gitview/commit_hooks_view_test.go",
+    "internal/ui/gitgraph/gitview/commit_sentinel_test.go",
+    "internal/ui/gitgraph/gitview/commit_write_test.go",
+    "internal/ui/gitgraph/gitview/help.go",
+    "internal/ui/gitgraph/gitview/hook_output_test.go",
+    "internal/ui/gitgraph/gitview/measured_commit_hooks_test.go",
+    "internal/ui/gitgraph/gitview/model.go",
+    "internal/ui/gitgraph/gitview/network.go",
+    "internal/ui/gitgraph/gitview/operation.go",
+    "internal/ui/gitgraph/gitview/operation_test.go",
+    "internal/ui/gitgraph/gitview/read.go",
+    "internal/ui/gitgraph/gitview/update.go",
+    "internal/ui/gitgraph/gitview/view.go",
+    "internal/ui/gitgraph/gitview/write.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/24/b45001915c/0/metadata.json",
+      "transcript": "/24/b45001915c/0/full.jsonl",
+      "compact_transcript": "/24/b45001915c/0/transcript.jsonl",
+      "content_hash": "/24/b45001915c/0/content_hash.txt",
+      "prompt": "/24/b45001915c/0/prompt.txt"
+    }
+  ],
+  "redaction": {
+    "replacements": 176,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 33,
+      "entropy": 115,
+      "key_context": 28,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
