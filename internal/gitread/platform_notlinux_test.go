@@ -1,0 +1,16 @@
+//go:build !linux
+
+package gitread
+
+import (
+	"os"
+	"testing"
+)
+
+// lstatStamp has no answer outside Linux: `statOf` keeps the mode, the size and the mtime only there (`fstat_other.go`),
+// so a comparison with the full `lstat` data has nothing to compare.
+func lstatStamp(t testing.TB, _ os.FileInfo) stamp {
+	t.Helper()
+	t.Skip("the stamp with the device, the inode and the ctime is read on Linux only")
+	return stamp{}
+}

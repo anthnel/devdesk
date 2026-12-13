@@ -26,6 +26,14 @@ func readEverything(t *testing.T, r *gitrepo.Repo) {
 	if _, err := ReadCommitHooks(ctx, r.Root); err != nil {
 		t.Fatalf("ReadCommitHooks: %v", err)
 	}
+	// GG-33a: the digest of the index a commit with hooks compares before and after git (`ls-files --stage`, a read)
+	if _, err := ReadIndexDigest(ctx, r.Root); err != nil {
+		t.Fatalf("ReadIndexDigest: %v", err)
+	}
+	// GG-33a: the commit HEAD is on and its parents, which proves a commit was made
+	if _, err := ReadHeadCommit(ctx, r.Root); err != nil {
+		t.Fatalf("ReadHeadCommit: %v", err)
+	}
 	page, err := ReadCommits(ctx, r.Root, CommitsRequest{})
 	if err != nil {
 		t.Fatalf("ReadCommits: %v", err)

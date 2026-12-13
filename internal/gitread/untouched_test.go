@@ -135,6 +135,10 @@ func TestNoReadChangesAnythingUnderTheGitDirectory(t *testing.T) {
 			}
 			return nil
 		},
+		"the digest of the index": func(r *gitrepo.Repo) error {
+			_, e := ReadIndexDigest(t.Context(), r.Root)
+			return e
+		},
 		"the existence of a commit": func(r *gitrepo.Repo) error {
 			for _, c := range []string{r.Head(), strings.Repeat("b", 40)} {
 				if _, e := ReadCommitExists(t.Context(), r.Root, c); e != nil {

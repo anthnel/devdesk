@@ -1,9 +1,12 @@
 package gitread
 
 import (
+	"crypto/sha256"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -61,6 +64,39 @@ type CommitHooks struct {
 	// "not there", a probe that ran past its bound, a setting git cannot resolve). A commit runs the hooks, so the
 	// view refuses it on Unknown as on a hook that is there. The probe of a push keeps no such state.
 	Unknown bool
+	// NotExecutable says, per file hook and in the order of commitFileHooks, that the repository has a regular file of
+	// that name with no execute bit: git skips it with a hint (GG-33a). It is not a hook (Any and Count leave it out).
+	NotExecutable [6]bool
+	// Print is a SHA-256 of what the probe saw (GG-33a): by hook, its state, resolved path and `lstat` data (device,
+	// inode, mode, size, mtime and ctime), the raw core.hooksPath and its scope, and a hash of the values of the
+	// `hook.<name>.command` and `.event` keys. It opens no hook and keeps no value. It is zero for a repository the
+	// probe never ran on (a bare one).
+	Print [32]byte
+}
+
+// stamp is the `lstat` data of a hook that goes into Print. The ctime is the one date a program cannot set.
+type stamp struct {
+	Dev, Ino, Mode         uint64
+	Size, MtimeNs, CtimeNs int64
+}
+
+// hookStamp reads the stamp of a file: a seam, so a test changes one field. The platform file says how.
+var hookStamp = statOf
+
+// commitHookOrder are the names of the file hooks of a commit in the order git starts them, the order of
+// commitFileHooks and of CommitHooks.NotExecutable.
+var commitHookOrder = [6]string{HookPostIndexChange, HookPreCommit, HookPrepareCommitMsg, HookCommitMsg, HookReferenceTransaction, HookPostCommit}
+
+// NotExecutableNames are the names of the file hooks that are present with no execute bit, in the order git starts
+// them; nil when there is none.
+func (h CommitHooks) NotExecutableNames() []string {
+	var names []string
+	for i, no := range h.NotExecutable {
+		if no {
+			names = append(names, commitHookOrder[i])
+		}
+	}
+	return names
 }
 
 // commitFileHooks are the file hooks, in the order git starts them (measured on git 2.47.3).
@@ -124,6 +160,9 @@ func set(items ...string) map[string]bool {
 type hookProbe struct {
 	push   PushHooks
 	commit CommitHooks
+	// files is the part of the fingerprint the probe knows: what it saw of each of the six hooks. The settings part
+	// (core.hooksPath and its scope, the hook.* keys) is added by the caller that read them (printOf).
+	files [32]byte
 }
 
 // hooksGOOS is the system the probe runs on: a seam, so that a test stands on another one. The probe is made
@@ -186,13 +225,28 @@ func probePushHooks(top, commonDir, hooksPath string, setting hooksSetting) Push
 // never answers holds the same few goroutines whatever is looked for. The hooks of a push answer "none" for what the
 // probe cannot see; the hooks of a commit say so (CommitHooks.Unknown), since a commit runs them.
 func probeHooks(top, commonDir, hooksPath string, setting hooksSetting) hookProbe {
+	return probeHooksScoped(top, commonDir, hooksPath, setting, "")
+}
+
+// probeHooksScoped is probeHooks for a core.hooksPath whose value in force came from a scope. A value of the user's own
+// files (system, global) is the user's choice, not the repository's text: the folder it names is a root the probe trusts
+// for the hooks, wherever it is (a company folder outside the home), except what hooksDirectory refuses (a network or
+// device path, `~user/`, an empty value) and the root of the file system. A value of the repository (local, worktree)
+// keeps the limits of the three roots.
+func probeHooksScoped(top, commonDir, hooksPath string, setting hooksSetting, scope string) hookProbe {
 	unseen := hookProbe{commit: CommitHooks{Unknown: true}}
 	if hooksGOOS != "linux" || setting == hooksUnknown {
 		return unseen
 	}
 	roots := trustedRoots(top, commonDir)
 	dir, ok := hooksDirectory(top, commonDir, hooksPath, setting == hooksSet)
-	if !ok || !under(dir, roots) {
+	if !ok {
+		return unseen
+	}
+	if setting == hooksSet && (scope == "system" || scope == "global") {
+		roots = addRoot(roots, dir)
+	}
+	if !under(dir, roots) {
 		return unseen
 	}
 	// a `..` that follows a name is resolved on the text by the probe and through the link by the system: the
@@ -200,17 +254,30 @@ func probeHooks(top, commonDir, hooksPath string, setting hooksSetting) hookProb
 	dotdot := setting == hooksSet && dotDotAfterName(hooksPath)
 	got, ran := boundedProbe(func() hookProbe {
 		state := probeFound
-		has := func(name string) bool {
-			found, st := hookState(dir, name, roots)
-			state = max(state, st)
-			return found
+		seen := func(name string) hookSeen {
+			s := seeHook(dir, name, roots)
+			state = max(state, s.state)
+			return s
+		}
+		prePush, refTx := seen(HookPrePush), seen(HookReferenceTransaction)
+		var six [6]hookSeen
+		for i, name := range commitHookOrder {
+			if name == HookReferenceTransaction {
+				six[i] = refTx
+			} else {
+				six[i] = seen(name)
+			}
 		}
 		h := hookProbe{
-			push: PushHooks{PrePush: has(HookPrePush), ReferenceTransaction: has(HookReferenceTransaction)},
+			push: PushHooks{PrePush: prePush.exec, ReferenceTransaction: refTx.exec},
 			commit: CommitHooks{
-				PreCommit: has(HookPreCommit), PrepareCommitMsg: has(HookPrepareCommitMsg), CommitMsg: has(HookCommitMsg),
-				PostCommit: has(HookPostCommit), ReferenceTransaction: has(HookReferenceTransaction), PostIndexChange: has(HookPostIndexChange),
+				PostIndexChange: six[0].exec, PreCommit: six[1].exec, PrepareCommitMsg: six[2].exec,
+				CommitMsg: six[3].exec, ReferenceTransaction: six[4].exec, PostCommit: six[5].exec,
 			},
+			files: filesPrint(six),
+		}
+		for i, s := range six {
+			h.commit.NotExecutable[i] = s.notExec
 		}
 		h.commit.Unknown = state == probeUnknown
 		return h
@@ -220,6 +287,43 @@ func probeHooks(top, commonDir, hooksPath string, setting hooksSetting) hookProb
 	}
 	got.commit.Unknown = got.commit.Unknown || dotdot
 	return got
+}
+
+// filesPrint hashes what the probe saw of the six hooks, in the order of git: the state, the resolved path of the
+// final file and its stamp. Nothing is opened to make it.
+func filesPrint(six [6]hookSeen) [32]byte {
+	h := sha256.New()
+	for i, s := range six {
+		writeFields(h, commitHookOrder[i], s.kind(), strconv.Itoa(int(s.state)), strconv.Quote(s.path),
+			u(s.stamp.Dev), u(s.stamp.Ino), u(s.stamp.Mode), strconv.FormatInt(s.stamp.Size, 10),
+			strconv.FormatInt(s.stamp.MtimeNs, 10), strconv.FormatInt(s.stamp.CtimeNs, 10))
+	}
+	var sum [32]byte
+	copy(sum[:], h.Sum(nil))
+	return sum
+}
+
+func u(v uint64) string { return strconv.FormatUint(v, 10) }
+
+// writeFields writes one line of '|'-separated fields to the hash.
+func writeFields(h interface{ Write([]byte) (int, error) }, fields ...string) {
+	_, _ = h.Write([]byte(strings.Join(fields, "|") + "\n"))
+}
+
+// fingerprint is the fingerprint of the hooks a commit would start: what the probe saw of the six files, the raw
+// core.hooksPath with its scope, and a hash of the values of the hook.<name>.command and .event keys (kept nowhere).
+func fingerprint(files [32]byte, c stateConfig) [32]byte {
+	h := sha256.New()
+	h.Write(files[:])
+	writeFields(h, "hooksPath", strconv.Itoa(int(c.hooks)), strconv.Quote(c.hooksPath), strconv.Quote(c.hooksScope))
+	values := append([]string(nil), c.hookValues...)
+	slices.Sort(values)
+	for _, v := range values {
+		writeFields(h, strconv.Quote(v))
+	}
+	var sum [32]byte
+	copy(sum[:], h.Sum(nil))
+	return sum
 }
 
 // boundedProbe runs the probe for at most hooksProbeTimeout; past it, or when too many calls are stuck
@@ -267,11 +371,7 @@ func dotDotAfterName(p string) bool {
 // path trusted, an automounted `/net/...` included): a root equal to its own parent is left out.
 func trustedRoots(top, commonDir string) []string {
 	var roots []string
-	add := func(r string) {
-		if r = filepath.Clean(r); filepath.Dir(r) != r {
-			roots = append(roots, r)
-		}
-	}
+	add := func(r string) { roots = addRoot(roots, r) }
 	add(top)
 	if commonDir != "" {
 		if !filepath.IsAbs(commonDir) {
@@ -281,6 +381,14 @@ func trustedRoots(top, commonDir string) []string {
 	}
 	if home, err := os.UserHomeDir(); err == nil && filepath.IsAbs(home) {
 		add(home)
+	}
+	return roots
+}
+
+// addRoot adds r to the roots, unless it is the root of the file system (a root equal to its own parent).
+func addRoot(roots []string, r string) []string {
+	if r = filepath.Clean(r); filepath.Dir(r) != r {
+		return append(roots, r)
 	}
 	return roots
 }
@@ -353,31 +461,67 @@ func hookExists(dir, name string, roots []string) bool {
 // hookState is hookExists with what the walk proved: a hook is found, or it is absent for a reason the walk
 // reached the end of (a component that is not there, a file that is not a hook), or the walk could not tell.
 func hookState(dir, name string, roots []string) (bool, probeState) {
-	info, st := statWithin(filepath.Join(dir, name), roots)
+	s := seeHook(dir, name, roots)
+	return s.exec, s.state
+}
+
+// hookSeen is what the walk to one hook found: whether git would run it (exec), whether it is a regular file with no
+// execute bit that git skips (notExec), what the walk proved, and for a regular file the path it ended at (every
+// link resolved) and its stamp.
+type hookSeen struct {
+	exec, notExec bool
+	state         probeState
+	path          string
+	stamp         stamp
+}
+
+// kind is the word of the fingerprint for what was found.
+func (s hookSeen) kind() string {
+	switch {
+	case s.exec:
+		return "exec"
+	case s.notExec:
+		return "plain"
+	case s.state == probeUnknown:
+		return "unknown"
+	}
+	return "absent"
+}
+
+// seeHook walks to the hook called name in dir. Only `lstat` and `readlink` are called, on a path inside the roots:
+// the file is never opened or read, so a FIFO or a file nobody can read costs nothing.
+func seeHook(dir, name string, roots []string) hookSeen {
+	info, path, st := statWithin(filepath.Join(dir, name), roots)
 	if st != probeFound {
-		return false, st
+		return hookSeen{state: st}
 	}
-	if info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0 {
-		return true, probeFound
+	if !info.Mode().IsRegular() {
+		return hookSeen{state: probeAbsent}
 	}
-	return false, probeAbsent
+	seen := hookSeen{path: path, stamp: hookStamp(info)}
+	if info.Mode().Perm()&0o111 != 0 {
+		seen.exec, seen.state = true, probeFound
+		return seen
+	}
+	seen.notExec, seen.state = true, probeAbsent
+	return seen
 }
 
 // statWithin is a `stat` that never leaves the roots: it walks the path below the root that holds it, `lstat`
 // for each component, and a link is resolved by text and the target held to the roots again, at most
 // maxHookLinks times. Where it would leave them, or cannot be sure (a call that fails otherwise than "not there",
 // too many links, a `..` in a link's target after a name), it answers probeUnknown; a component that is not there
-// is probeAbsent.
-func statWithin(path string, roots []string) (os.FileInfo, probeState) {
+// is probeAbsent. The path it ended at, every link resolved, comes with the answer.
+func statWithin(path string, roots []string) (os.FileInfo, string, probeState) {
 	cur := filepath.Clean(path)
 	for hops := 0; hops <= maxHookLinks; hops++ {
 		root, ok := rootOf(cur, roots)
 		if !ok {
-			return nil, probeUnknown
+			return nil, "", probeUnknown
 		}
 		rel, err := filepath.Rel(root, cur)
 		if err != nil {
-			return nil, probeUnknown
+			return nil, "", probeUnknown
 		}
 		at := root
 		parts := strings.Split(rel, string(filepath.Separator))
@@ -390,19 +534,19 @@ func statWithin(path string, roots []string) (os.FileInfo, probeState) {
 			at = filepath.Join(at, part)
 			if info, err = lstatHook(at); err != nil {
 				if os.IsNotExist(err) {
-					return nil, probeAbsent
+					return nil, "", probeAbsent
 				}
-				return nil, probeUnknown
+				return nil, "", probeUnknown
 			}
 			if info.Mode()&os.ModeSymlink == 0 {
 				if i < len(parts)-1 && !info.IsDir() {
-					return nil, probeAbsent // a file with something below it: nothing can be there
+					return nil, "", probeAbsent // a file with something below it: nothing can be there
 				}
 				continue
 			}
 			target, err := readlinkHook(at)
 			if err != nil || networkPath(target) || dotDotAfterName(target) {
-				return nil, probeUnknown
+				return nil, "", probeUnknown
 			}
 			if !filepath.IsAbs(target) {
 				target = filepath.Join(filepath.Dir(at), target)
@@ -413,12 +557,12 @@ func statWithin(path string, roots []string) (os.FileInfo, probeState) {
 		}
 		if !followed {
 			if info == nil {
-				return nil, probeUnknown
+				return nil, "", probeUnknown
 			}
-			return info, probeFound
+			return info, at, probeFound
 		}
 	}
-	return nil, probeUnknown
+	return nil, "", probeUnknown
 }
 
 // rootOf is the root that holds path.

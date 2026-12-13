@@ -26,6 +26,13 @@ func TestReadState(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			r := tt.repo(t)
 			got, err := ReadState(t.Context(), r.Root)
+			// the fingerprint of the hooks (GG-33a) is tested on its own (commithooks_print_test.go): an unbare
+			// repository has one, a bare one has none
+			if tt.want.Bare == (got.CommitHooks.Print == [32]byte{}) {
+				got.CommitHooks.Print = [32]byte{}
+			} else if err == nil {
+				t.Errorf("fingerprint = %x, bare = %v", got.CommitHooks.Print, tt.want.Bare)
+			}
 			if err != nil || got != tt.want {
 				t.Errorf("state = %+v (%v), want %+v", got, err, tt.want)
 			}
