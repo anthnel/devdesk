@@ -1,0 +1,44 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "b0226291014e",
+  "strategy": "manual-commit",
+  "branch": "feat/gg-33a-commit-hooks",
+  "checkpoints_count": 21,
+  "files_touched": [
+    "internal/ui/gitgraph/actions.go",
+    "internal/ui/gitgraph/commit.go",
+    "internal/ui/gitgraph/commit_hooks.go",
+    "internal/ui/gitgraph/commit_hooks_test.go",
+    "internal/ui/gitgraph/commit_hooks_unknown_test.go",
+    "internal/ui/gitgraph/commit_test.go",
+    "internal/ui/gitgraph/hook_output_test.go",
+    "internal/ui/gitgraph/refusal.go",
+    "internal/ui/gitgraph/refusal_test.go",
+    "internal/ui/keymap/gitgraph.go",
+    "internal/ui/keymap/gitgraph_hook_output_test.go",
+    "internal/ui/keymap/gitgraph_test.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/b0/226291014e/0/metadata.json",
+      "transcript": "/b0/226291014e/0/full.jsonl",
+      "compact_transcript": "/b0/226291014e/0/transcript.jsonl",
+      "content_hash": "/b0/226291014e/0/content_hash.txt",
+      "prompt": "/b0/226291014e/0/prompt.txt"
+    }
+  ],
+  "redaction": {
+    "replacements": 176,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 33,
+      "entropy": 115,
+      "key_context": 28,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
