@@ -70,10 +70,17 @@ var actionRefusals = map[keymap.GitAction][]Code{
 	keymap.ActStageAll: writes(CodeLFSNotInstalled, CodeStageCleanFilter, CodeNothingToStage, CodeStageStatusIncomplete, CodeStageIgnored,
 		CodeStageLineEndings, CodeStagePathTooLong, CodeStageFailed),
 	keymap.ActCommit: writes(CodeBareRepository, CodeOperationInProgress, CodeCommitUnmerged, CodeNothingStaged, CodeIdentityUnset,
-		CodeCommitHooks, CodeCommitHooksUnknown, CodeCommitSigning, CodeCommitNotMade),
-	keymap.ActStash: writes(CodeLFSNotInstalled),
-	keymap.ActPop:   writes(CodeLFSNotInstalled),
-	keymap.ActDrop:  writes(),
+		CodeCommitHooksUnknown, CodeCommitSigning, CodeCommitNotMade,
+		// what a commit whose hooks run can end in (GG-33a)
+		CodeCommitHookFailed, CodeCommitHookSignal, CodeCommitHookNotStarted, CodeCommitHookFailedUnnamed, CodeCommitHooksTimeout,
+		CodeCommittedHookFailed, CodeCommittedHookTimeout, CodeCommitHeadUnexpected, CodeCommitHookIndexChanged,
+		CodeCommitHookModifiedFiles, CodeCommitHookSkipped, CodeCommitHookAddedFiles),
+	// the key that shows the output of the hooks of the last commit is a read of text the view holds: no platform, audit or
+	// lock reason applies, only that there is nothing to show yet (GG-33a)
+	keymap.ActHookOutput: {CodeNoHookOutput},
+	keymap.ActStash:      writes(CodeLFSNotInstalled),
+	keymap.ActPop:        writes(CodeLFSNotInstalled),
+	keymap.ActDrop:       writes(),
 }
 
 // ActionRefusals returns the reasons an action can meet, and whether the action is declared at

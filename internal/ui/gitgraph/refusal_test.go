@@ -129,10 +129,24 @@ var expectedLevel = map[Code]components.Level{
 	CodeCommitUnmerged:     components.LevelWarning,
 	CodeNothingStaged:      components.LevelWarning,
 	CodeIdentityUnset:      components.LevelWarning,
-	CodeCommitHooks:        components.LevelWarning,
 	CodeCommitHooksUnknown: components.LevelWarning,
 	CodeCommitSigning:      components.LevelWarning,
 	CodeCommitNotMade:      components.LevelError,
+	// GG-33a: a commit whose hooks run
+	CodeCommitHookFailed:        components.LevelError,
+	CodeCommitHookSignal:        components.LevelError,
+	CodeCommitHookNotStarted:    components.LevelError,
+	CodeCommitHookFailedUnnamed: components.LevelError,
+	CodeCommitHooksTimeout:      components.LevelError,
+	CodeCommittedHookFailed:     components.LevelWarning,
+	CodeCommittedHookTimeout:    components.LevelWarning,
+	CodeCommitHeadUnexpected:    components.LevelWarning,
+	CodeCommitHookIndexChanged:  components.LevelWarning,
+	CodeCommitHookModifiedFiles: components.LevelWarning,
+	CodeCommitHookSkipped:       components.LevelInfo,
+	CodeCommitHookAddedFiles:    components.LevelInfo,
+	CodeNoHookOutput:            components.LevelWarning,
+	CodeOnlyChangesHookOutput:   components.LevelWarning,
 }
 
 func TestEveryReasonHasALevelAndNoneIsMissingFromTheExpectation(t *testing.T) {

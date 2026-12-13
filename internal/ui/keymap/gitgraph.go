@@ -99,6 +99,7 @@ const (
 	ActUnstage       GitAction = "Unstage"
 	ActStageAll      GitAction = "Stage all"
 	ActCommit        GitAction = "Commit"
+	ActHookOutput    GitAction = "Show hook output"
 	ActStash         GitAction = "Stash changes"
 	ActPop           GitAction = "Pop stash entry"
 	ActDrop          GitAction = "Drop stash entry"
@@ -221,6 +222,7 @@ var actionFamily = map[string]string{
 	Copy:     "copy",
 	Terminal: "terminal",
 	IDE:      "ide",
+	Pager:    "pager",
 }
 
 // gitExceptions are the keys of the table that deviate from the vocabulary.
@@ -385,9 +387,16 @@ var gitBindings = []GitBinding{
 	{
 		Key: New, Action: ActCommit, Scope: GitScopeView, Levels: []GitLevel{GitChanges}, On: GitAny,
 		Effect: GitWriteLocal, Confirm: GitFormConfirms, Family: "create",
-		Meaning: "Commit what is staged with a one-line message; the form is the confirmation, and a detached HEAD asks first",
-		When:    "Greyed when nothing is staged, with unresolved conflicts, during a merge, rebase, cherry-pick, revert or am, in a bare repository, in a repository that has a hook a commit would start (until GG-33a) and, once a press found it, when the git identity is not set or the repository signs its commits (until GG-34); refused while another git process holds the repository and when it changed since it was displayed; an empty or too long message underlines the field",
+		Meaning: "Commit what is staged with a one-line message; the form is the confirmation and names the hooks git will run, and a detached HEAD asks first",
+		When:    "Greyed when nothing is staged, with unresolved conflicts, during a merge, rebase, cherry-pick, revert or am, in a bare repository, in a repository whose hooks cannot be listed and, once a press found it, when the git identity is not set or the repository signs its commits (until GG-34); refused while another git process holds the repository, when the repository or its hooks changed since the field was shown; an empty or too long message underlines the field",
 		Story:   "GG-32",
+	},
+	{
+		Key: Pager, Action: ActHookOutput, Scope: GitScopeView, Levels: []GitLevel{GitChanges}, On: GitAny,
+		Effect: GitRead, Confirm: GitNoConfirm, Family: "pager",
+		Meaning: "Show in the viewer the output the hooks of the last commit printed; it opens by itself when a hook failed and this view is on screen; esc there comes back here",
+		When:    "Greyed with " + GitReasonNoHookOutput + " until a commit of this view ran hooks that printed something",
+		Story:   "GG-33a",
 	},
 
 	// --- Branches ---
@@ -465,6 +474,8 @@ const (
 	GitReasonTagHasNoAction           = "Tags have no action here"
 	GitReasonNotCreatedByDevDesk      = "Not created by DevDesk"
 	GitReasonOnlyBranchesPrunes       = "Only the Branches level prunes branches"
+	GitReasonNoHookOutput             = "No hook output yet"
+	GitReasonOnlyChangesHookOutput    = "Only the Changes level shows the hook output"
 )
 
 // gitGreys are the cells where the header shows a key greyed.
@@ -475,6 +486,10 @@ var gitGreys = []GitGrey{
 	{Prune, GitGraph, GitAny, GitReasonOnlyBranchesPrunes, "GG-29b"},
 	{Prune, GitChanges, GitAny, GitReasonOnlyBranchesPrunes, "GG-29b"},
 	{Prune, GitStash, GitAny, GitReasonOnlyBranchesPrunes, "GG-29b"},
+
+	{Pager, GitGraph, GitAny, GitReasonOnlyChangesHookOutput, "GG-33a"},
+	{Pager, GitBranches, GitAny, GitReasonOnlyChangesHookOutput, "GG-33a"},
+	{Pager, GitStash, GitAny, GitReasonOnlyChangesHookOutput, "GG-33a"},
 
 	{Delete, GitChanges, GitAny, GitReasonChangesNotDiscardable, "GG-31"},
 	{keyEnter, GitChanges, GitAllChanges, GitReasonSelectFileForDiff, "GG-19"},
