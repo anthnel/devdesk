@@ -22,7 +22,7 @@ func TestTheGitViewPageQuotesTheSentencesOfACommit(t *testing.T) {
 		gitgraph.ReasonCommitSigning.Text,
 		gitgraph.ReasonCommitNotMade.Text,
 		gitgraph.OperationInProgress(gitlock.OpMerge).Text,
-		gitgraph.CommitHooksRefusal("pre-commit", 2).Text,
+		// GG-33a step 10: the page quotes the sentences of the hooks (commit-hooks is gone from the registry)
 		gitgraph.CommitMessageEmpty,
 		tooLong,
 		hint,

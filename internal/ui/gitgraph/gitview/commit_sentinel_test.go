@@ -1,6 +1,8 @@
 package gitview
 
 import (
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
@@ -8,11 +10,12 @@ import (
 	"github.com/anthnel/devdesk/internal/ui/keymap"
 )
 
-// GG-32 (DEVDESK-933), what a commit may run. A commit is the one write whose profile leaves the hooks of the repository
-// alone (the executor does not turn any of them off for it: GG-33a will name them and ask), so until then the view refuses
-// to commit in a repository that has one (Q1), and everything else a repository or a user's configuration can name is
-// switched off by the executor or refused by the audit. Two identical repositories are armed: the raw command that does
-// the same work starts the sentinel on the first, which is the control, and the commit of the view leaves the second silent.
+// GG-32 (DEVDESK-933) and GG-33a (DEVDESK-935), what a commit may run. A commit is the one write whose profile leaves the
+// hooks of the repository alone (the executor does not turn any of them off for it): the field names them before the
+// commit (commit_hooks_view_test.go: they RUN, announced and fingerprinted), and everything else a repository or a user's
+// configuration can name is switched off by the executor or refused by the audit. Two identical repositories are armed: the
+// raw command that does the same work starts the sentinel on the first, which is the control, and the commit of the view
+// leaves the second silent, except for the three hooks a commit starts, which it runs.
 // The matrix of the executor (internal/gitexec, TestProfilesNeutraliseTheVectorsTheyMean) holds the same for Run alone, with
 // the row `commit/filter.clean/commit` that shows what a commit does run: the user's own clean filter on a racy index.
 
@@ -52,65 +55,12 @@ func rawCommit(r *gitrepo.Repo) gitrepo.Result {
 	return r.TryWith(identityEnv(r), "commit", "-q", "-m", "control")
 }
 
-// The six hooks a commit starts: the raw commit starts each one (the control), the view refuses to commit while one is
-// there and says which, and starts nothing. Q1: husky, pre-commit and Git LFS repositories are committed from a terminal
-// until GG-33a.
-func TestACommitRefusesARepositoryWithAHookAndRunsNone(t *testing.T) {
-	skipNoSentinel(t)
-	for _, hook := range []string{"pre-commit", "prepare-commit-msg", "commit-msg", "post-commit", "reference-transaction", "post-index-change"} {
-		t.Run(hook, func(t *testing.T) {
-			control, prog := gitrepo.NewSentinel(t), gitrepo.NewSentinel(t)
-
-			raw := stagedOnly(t)
-			raw.WriteHook(hook, control.ScriptText())
-			if res := rawCommit(raw); res.Err != nil {
-				t.Fatalf("control: %v\n%s", res.Err, res.Stderr)
-			}
-			control.SentinelExists(t)
-
-			r := stagedOnly(t)
-			r.WriteHook(hook, prog.ScriptText())
-			spies := countCommits(t)
-			head := commitCount(r)
-			outcome, footer := commitThroughTheView(t, r)
-			if want := gitgraph.CommitHooksRefusal(hook, 0).Text; outcome != OutcomeRefused || footer != want {
-				t.Errorf("outcome %v, footer %q, want the refusal %q", outcome, footer, want)
-			}
-			prog.NoSentinel(t)
-			if spies.count() != 0 || commitCount(r) != head {
-				t.Errorf("git started %d time(s) or a commit was made", spies.count())
-			}
-		})
-	}
-}
-
-// A hook that appears after the view has displayed the repository is met by the check in the Cmd: the raw control runs it, the
-// commit of the view does not start git.
-func TestACommitRunsNoHookOfTheRepository(t *testing.T) {
-	skipNoSentinel(t)
-	control, prog := gitrepo.NewSentinel(t), gitrepo.NewSentinel(t)
-	raw := stagedOnly(t)
-	raw.WriteHook("pre-commit", control.ScriptText())
-	if res := rawCommit(raw); res.Err != nil {
-		t.Fatalf("control: %v\n%s", res.Err, res.Stderr)
-	}
-	control.SentinelExists(t)
-
-	r := stagedOnly(t)
-	f := typed(t, r, "msg")
-	r.WriteHook("pre-commit", prog.ScriptText())
-	f.key("enter")
-	res := f.result()
-	if res.Outcome != OutcomeRefused || res.Refusal.Code != gitgraph.CodeCommitHooks {
-		t.Fatalf("outcome %v, refusal %+v", res.Outcome, res.Refusal)
-	}
-	prog.NoSentinel(t)
-}
-
-// Every vector of the harness, armed on a repository the view commits in: none starts its program. The hooks of a commit
-// are refused before git (Q1), the settings the audit refuses end in a refusal, the others are switched off by the executor.
-// The control, the raw commit on a second armed repository, shows which of them a commit does reach.
+// Every vector of the harness, armed on a repository the view commits in: none starts its program but the hooks a commit
+// starts (pre-commit, reference-transaction and post-index-change are WANTED since GG-33a: the field names them and the commit
+// runs them, and the view commits), the settings the audit refuses end in a refusal, the others are switched off by the
+// executor. The control, the raw commit on a second armed repository, shows which of them a commit does reach.
 func TestNoVectorRunsDuringACommit(t *testing.T) {
+	hooksOfACommit := map[gitrepo.Vector]bool{gitrepo.HookPreCommit: true, gitrepo.HookReferenceTransaction: true, gitrepo.HookPostIndexChange: true}
 	skipNoSentinel(t)
 	reached := map[gitrepo.Vector]bool{}
 	for _, v := range gitrepo.Vectors() {
@@ -125,6 +75,13 @@ func TestNoVectorRunsDuringACommit(t *testing.T) {
 			tr := r.Arm(v)
 			stageThenForget(t, r, tr)
 			outcome, footer := commitThroughTheView(t, r)
+			if hooksOfACommit[v] {
+				tr.SentinelExists(t)
+				if outcome != OutcomeDone {
+					t.Errorf("outcome %v, footer %q: the hook runs and the commit is made", outcome, footer)
+				}
+				return
+			}
 			tr.NoSentinel(t)
 			if outcome != OutcomeDone && outcome != OutcomeRefused {
 				t.Errorf("outcome %v, footer %q", outcome, footer)
@@ -201,4 +158,180 @@ func TestARepositoryThatNamesAProgramIsRefusedByTheAuditBeforeAnyCommit(t *testi
 		t.Errorf("git started %d time(s) or a commit was made", spies.count())
 	}
 	prog.NoSentinel(t)
+}
+
+// ── What a commit may run, in one picture (GG-33a, criterion 4) ─────────────────────────────────────────────
+
+// announcedInTheTest are the hooks the first picture installs: the field names three in full and cuts a longer list
+// (TestTheFieldCutsALongListOfHooksAsTheRegistryDoes), and the six of a commit are run one by one by
+// TestACommitRunsTheHooksOfTheRepository.
+var announcedInTheTest = []string{"pre-commit", "commit-msg", "post-commit"}
+
+// announcedHooks reads the hooks the field names from the screen: the line `This repository's hooks will run: a, b, c`.
+func announcedHooks(screen string) []string {
+	const lead = "This repository's hooks will run: "
+	for _, line := range strings.Split(screen, "\n") {
+		if _, rest, ok := strings.Cut(line, lead); ok {
+			var names []string
+			for _, n := range strings.Split(strings.TrimSpace(rest), ",") {
+				if n = strings.TrimSpace(n); n != "" {
+					names = append(names, n)
+				}
+			}
+			return names
+		}
+	}
+	return nil
+}
+
+// A commit runs the hooks of the repository, the ones the field named, and nothing else a repository or a user's
+// configuration can name. Three pictures, each with its control (the raw command on an identical repository starts the
+// program it is the control of, so a silent sentinel is never a dead trap):
+//
+//   - the user's own configuration and environment arm a file system monitor, a pager, two editors and a credential helper
+//     while the repository holds three hooks: exactly the hooks the field announced run, the programs stay silent;
+//   - a repository that arms programs of its own next to a hook is refused whole by the audit, the hook included: nothing
+//     runs, since the audit is the answer before git is asked;
+//   - a configuration that makes a commit sign is refused at the key, and neither the signing program nor the hook runs.
+func TestACommitRunsTheAnnouncedHooksAndNothingElse(t *testing.T) {
+	skipNoSentinel(t)
+
+	t.Run("the hooks announced run and the user's programs do not", func(t *testing.T) {
+		mon, pager, editor, helper := gitrepo.NewSentinel(t), gitrepo.NewSentinel(t), gitrepo.NewSentinel(t), gitrepo.NewSentinel(t)
+
+		// the controls: a raw commit starts the monitor, and a raw commit with no message starts the editor
+		twin := stagedOnly(t)
+		twin.SetConfig("core.fsmonitor", mon.Script())
+		if res := rawCommit(twin); res.Err != nil {
+			t.Fatalf("control: %v\n%s", res.Err, res.Stderr)
+		}
+		mon.SentinelExists(t)
+		mon.Reset()
+		twin2 := stagedOnly(t)
+		twin2.SetConfig("core.editor", editor.Script())
+		twin2.TryWith(append(identityEnv(twin2), "GIT_EDITOR="+editor.Script()), "commit", "-q")
+		editor.SentinelExists(t)
+		editor.Reset()
+
+		hooks := map[string]*gitrepo.Sentinel{}
+		r := stagedOnly(t)
+		for _, name := range announcedInTheTest {
+			hooks[name] = gitrepo.NewSentinel(t)
+			r.WriteHook(name, hooks[name].ScriptText())
+		}
+		f := opensOnChanges(t, r)
+		quoted := func(p string) string { return "\"" + p + "\"" }
+		withUserConfig(t, "[core]\n\tfsmonitor = "+quoted(mon.Script())+"\n\tpager = "+quoted(pager.Script())+"\n\teditor = "+quoted(editor.Script())+
+			"\n[sequence]\n\teditor = "+quoted(editor.Script())+"\n[credential]\n\thelper = "+quoted(helper.Script())+"\n")
+		for _, k := range []string{"GIT_EDITOR", "EDITOR", "VISUAL", "GIT_SEQUENCE_EDITOR"} {
+			t.Setenv(k, editor.Script())
+		}
+		for _, k := range []string{"GIT_PAGER", "PAGER"} {
+			t.Setenv(k, pager.Script())
+		}
+
+		f.key(keymap.New)
+		if f.m.commitForm == nil {
+			text, _ := f.said()
+			t.Fatalf("N did not open the field (footer %q)", text)
+		}
+		announced := announcedHooks(f.screen())
+		if !slices.Equal(slices.Sorted(slices.Values(announced)), slices.Sorted(slices.Values(announcedInTheTest))) {
+			t.Fatalf("the field names %v, the repository has %v", announced, announcedInTheTest)
+		}
+		f.typ("only what was announced")
+		f.key("enter")
+		if res := f.result(); res.Outcome != OutcomeDone {
+			t.Fatalf("outcome %v (%+v)", res.Outcome, res.Refusal)
+		}
+
+		// what ran is what was announced, hook for hook
+		var ran []string
+		for name, s := range hooks {
+			if len(s.Calls()) > 0 {
+				ran = append(ran, name)
+			}
+		}
+		if !slices.Equal(slices.Sorted(slices.Values(ran)), slices.Sorted(slices.Values(announced))) {
+			t.Errorf("the hooks that ran are %v, the field announced %v", ran, announced)
+		}
+		for _, once := range announcedInTheTest {
+			if got := len(hooks[once].Calls()); got != 1 {
+				t.Errorf("%s ran %d time(s), want once", once, got)
+			}
+		}
+		for name, s := range map[string]*gitrepo.Sentinel{"core.fsmonitor": mon, "core.pager": pager, "an editor": editor, "a credential helper": helper} {
+			if calls := s.Calls(); len(calls) != 0 {
+				t.Errorf("%s ran during the commit: %v", name, calls)
+			}
+		}
+	})
+
+	t.Run("a repository that arms programs next to a hook is refused whole", func(t *testing.T) {
+		vectors := []gitrepo.Vector{gitrepo.FSMonitor, gitrepo.GPGProgram, gitrepo.FilterClean, gitrepo.CorePager}
+		for _, v := range vectors {
+			control := stagedOnly(t)
+			tr := control.Arm(v)
+			tr.Fire() // the raw command may fail (the pager's pipe closes): only the sentinel counts
+			tr.SentinelExists(t)
+		}
+
+		// armed first, staged after (arming commits beside the index), and what staging started is forgotten
+		r := withIdentity(gitrepo.New(t))
+		hook := r.Arm(gitrepo.HookPreCommit)
+		traps := []*gitrepo.Trap{hook}
+		for _, v := range vectors {
+			traps = append(traps, r.Arm(v))
+		}
+		r.WriteFile("b.txt", "staged b\n")
+		literalAdd(t, r, "b.txt")
+		for _, tr := range traps {
+			tr.Reset()
+		}
+		spies := countCommits(t)
+		commits := commitCount(r)
+		f := formOpen(t, r)
+		f.typ("armed")
+		f.key("enter")
+		res := f.result()
+		if res.Outcome != OutcomeRefused || res.Refusal.Code != gitgraph.CodeAuditRefused {
+			t.Errorf("outcome %v, refusal %+v, want the audit's", res.Outcome, res.Refusal)
+		}
+		if spies.count() != 0 || commitCount(r) != commits {
+			t.Errorf("git started %d time(s) or a commit was made", spies.count())
+		}
+		for _, tr := range traps {
+			tr.NoSentinel(t)
+		}
+	})
+
+	t.Run("a commit that would sign is refused before any program runs", func(t *testing.T) {
+		gpg, hook := gitrepo.NewSentinel(t), gitrepo.NewSentinel(t)
+		twin := stagedOnly(t)
+		twin.SetConfig("commit.gpgSign", "true")
+		twin.SetConfig("gpg.program", gpg.Script())
+		rawCommit(twin) // git fails to sign with a program that signs nothing: only the sentinel counts
+		gpg.SentinelExists(t)
+		gpg.Reset()
+
+		r := stagedOnly(t)
+		r.WriteHook("pre-commit", hook.ScriptText())
+		spies := countCommits(t)
+		commits := commitCount(r)
+		f := opensOnChanges(t, r)
+		withUserConfig(t, "[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = \""+gpg.Script()+"\"\n")
+		f.key(keymap.New)
+		if f.m.commitForm != nil {
+			t.Fatal("N opened the field on a repository that signs its commits")
+		}
+		text, level := f.said()
+		if want := gitgraph.ReasonCommitSigning; text != want.Text || level != want.Level {
+			t.Errorf("footer %q at %v, want %q at %v", text, level, want.Text, want.Level)
+		}
+		if spies.count() != 0 || commitCount(r) != commits {
+			t.Errorf("git started %d time(s) or a commit was made", spies.count())
+		}
+		gpg.NoSentinel(t)
+		hook.NoSentinel(t)
+	})
 }

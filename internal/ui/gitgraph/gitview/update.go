@@ -569,6 +569,8 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.handlePublish(a.Publish)
 	case keymap.Prune:
 		return m.handlePrune(a.Prune)
+	case keymap.Pager:
+		return m.handleHookOutput(a.HookOutput)
 	}
 	return m, nil
 }

@@ -14,6 +14,7 @@ import (
 
 	"github.com/anthnel/devdesk/internal/gitexec"
 	"github.com/anthnel/devdesk/internal/gitlock"
+	"github.com/anthnel/devdesk/internal/gitread"
 	"github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/gitgraph"
 	"github.com/anthnel/devdesk/internal/ui/keymap"
@@ -27,9 +28,10 @@ import (
 // (gitexec.Spec.Message): never in an option, on the standard input or in the environment. What the command may be is
 // the executor's closed shape; this file builds it from literals and names nothing else of git's options.
 //
-// A commit runs every hook of the repository (the profile does not turn them off), so until GG-33a says which ones run
-// and what they did, a repository that has one is refused (gitgraph.CommitHooksRefusal), and so is one that signs
-// (GG-34): the refusal is the one availability of the key, read by the header, the key and the check before the write.
+// A commit runs every hook of the repository (the profile does not turn them off): the field names them (commit_form.go),
+// the fingerprint it froze is compared again right before git, and what the hooks did is said afterwards
+// (commit_hooks.go). A repository whose hooks cannot be ruled out is refused, and so is one that signs (GG-34): the
+// refusal is the one availability of the key, read by the header, the key and the check before the write.
 
 // commitLabel is the button that commits after the question of a detached HEAD; Cancel has the focus and no letter
 // answers.
@@ -71,11 +73,15 @@ type commitTarget struct {
 	place   gitgraph.CommitPlace
 	// head is the commit HEAD was on when the question opened: a pick compares it with the display.
 	head string
+	// hooks is what the field named, frozen with it (GG-33a): the Cmd compares its fingerprint with what is there right
+	// before git. Update reads nothing, so the pick of the question carries it unchanged.
+	hooks gitread.CommitHooks
 }
 
 // sameAs says the target is the one the view displays now: HEAD still detached on the same commit.
 func (t commitTarget) sameAs(o commitTarget) bool {
-	return t.head == o.head && t.place.Detached == o.place.Detached && t.place.Unborn == o.place.Unborn && t.place.Branch == o.place.Branch
+	return t.head == o.head && t.place.Detached == o.place.Detached && t.place.Unborn == o.place.Unborn && t.place.Branch == o.place.Branch &&
+		t.hooks.Print == o.hooks.Print
 }
 
 // commitConfirm is the open question.
@@ -199,7 +205,9 @@ func (m Model) handleCommitPicked(msg commitPickedMsg) (tea.Model, tea.Cmd) {
 	if msg.label != commitLabel {
 		return m, nil
 	}
-	if now := m.commitTargetNow(target.message); !target.sameAs(now) {
+	now := m.commitTargetNow(target.message)
+	now.hooks = target.hooks // the hooks are compared in the Cmd: Update reads nothing
+	if !target.sameAs(now) {
 		return m, tea.Batch(gitgraph.ReasonRepositoryChanged.Post(&m.footer), m.startReread(RereadEverything))
 	}
 	return m.startCommit(target)
@@ -242,8 +250,18 @@ func (m *Model) settleCommitDraft(msg GitOpResultMsg) {
 	}
 }
 
-// commitOutcome is what a commit that ran says, read by Say after Run, in the closure of one Write.
-type commitOutcome struct{ sentence string }
+// commitOutcome is what a commit that ran says, read by Say, Level, Notes and Effects after Run, in the closure of one Write.
+type commitOutcome struct {
+	sentence string
+	level    components.Level
+	// notices are Info: a hook git skipped, the files the hooks added to the commit. effects are Warn: what the hooks did
+	// to the staged files and to the work tree, said on a line of the footer of its own (hook_effects.go).
+	notices, effects []gitgraph.Refusal
+	// docName and docOpens are the title the output of the hooks is shown under and whether a failed hook opens it by
+	// itself (Write.Document); empty when no hook was announced.
+	docName  string
+	docOpens bool
+}
 
 // commitWrite is the Write of a commit, from copies of what the target names (Rule 110).
 func (m Model) commitWrite(t commitTarget) Write {
@@ -262,17 +280,21 @@ func (m Model) commitWrite(t commitTarget) Write {
 		Uninterruptible:     true,
 		UninterruptibleNote: noteCommitUninterruptible,
 		Run: func(ctx context.Context, repo string) (gitexec.Result, error) {
-			return runCommit(ctx, repo, reads, t.message, place, out)
+			return runCommit(ctx, repo, reads, t, out)
 		},
-		Say: func() string { return out.sentence },
+		Say:      func() string { return out.sentence },
+		Level:    func() components.Level { return out.level },
+		Notes:    func() []gitgraph.Refusal { return out.notices },
+		Effects:  func() []gitgraph.Refusal { return out.effects },
+		Document: func() (string, bool) { return out.docName, out.docOpens },
 	}
 }
 
 // runCommit is the Run of a commit: the identity, the signing and the hooks are read again right before git (what the
-// press read may be out of date), and then ONE command. Once git has started the commit is not stopped (a signal in the
-// middle of its writes can leave a lock), so it runs under a context that ends with its own time limit alone. It
-// touches nothing of the model (it runs in a Cmd, Rule 110).
-func runCommit(ctx context.Context, repo string, r reader, message string, place gitgraph.CommitPlace, out *commitOutcome) (gitexec.Result, error) {
+// press read may be out of date), a hook that is not the one the field named is refused, and then ONE command. Once git
+// has started the commit is not stopped (a signal in the middle of its writes can leave a lock), so it runs under a
+// context that ends with its own time limit alone. It touches nothing of the model (it runs in a Cmd, Rule 110).
+func runCommit(ctx context.Context, repo string, r reader, t commitTarget, out *commitOutcome) (gitexec.Result, error) {
 	cfg, err := r.readCommitConfig(ctx, repo)
 	if err != nil {
 		return gitexec.Result{}, &refusalError{refusal: gitgraph.ReasonCheckFailed, cause: err}
@@ -293,17 +315,27 @@ func runCommit(ctx context.Context, repo string, r reader, message string, place
 	if refusal, refused := gitgraph.CommitRefusal(gitgraph.CommitFacts{Config: &cfg, Hooks: hooks}); refused {
 		return gitexec.Result{}, &refusalError{refusal: refusal, reread: RereadEverything}
 	}
+	// what the field named is what runs: a hook added, replaced or changed since is not run unannounced
+	if hooks.Print != t.hooks.Print {
+		return gitexec.Result{}, &refusalError{refusal: gitgraph.ReasonRepositoryChanged, reread: RereadEverything}
+	}
 	if err := ctx.Err(); err != nil {
 		return gitexec.Result{}, err
 	}
-	res, err := commitRun(context.WithoutCancel(ctx), gitexec.Spec{
-		Repo: repo, Profile: gitexec.Commit, Sub: "commit", Opts: []string{"--quiet"}, Message: message, Timeout: commitTimeout,
-	})
+	if len(gitgraph.HooksLine(t.hooks)) > 0 {
+		return runAnnouncedCommit(ctx, repo, r, t, out)
+	}
+	res, err := commitRun(context.WithoutCancel(ctx), commitSpec(repo, t.message))
 	if err != nil {
 		return res, classifyCommit(res, err)
 	}
-	out.sentence = commitSentence(ctx, repo, r, place)
+	out.sentence = commitSentence(ctx, repo, r, t.place)
 	return res, nil
+}
+
+// commitSpec is the one command of a commit.
+func commitSpec(repo, message string) gitexec.Spec {
+	return gitexec.Spec{Repo: repo, Profile: gitexec.Commit, Sub: "commit", Opts: []string{"--quiet"}, Message: message, Timeout: commitTimeout}
 }
 
 // commitSentence is the line of the footer for a commit that was made: the short hash of the new commit, read from HEAD,
@@ -333,6 +365,9 @@ type commitFailure struct {
 }
 
 func (e *commitFailure) Error() string {
+	if e.err == nil { // git exited 0 and HEAD did not move: only the hooks' summary is left to say
+		return e.said
+	}
 	if e.said == "" {
 		return e.err.Error()
 	}
@@ -352,29 +387,46 @@ func classifyCommit(res gitexec.Result, err error) error {
 		errors.Is(err, gitexec.ErrTimeout) || !errors.As(err, &exit) || exit.Signal != "" {
 		return err
 	}
-	said := boundedText(res.Stdout + "\n" + res.Stderr + "\n" + exit.Detail)
-	lines := textLines(said)
-	for _, line := range lines {
-		if commitLockLine.MatchString(strings.TrimSpace(line)) {
-			return err
-		}
+	if commitLockedByGit(res, exit) {
+		return err
 	}
-	refused := func(r gitgraph.Refusal, reread Reads) error {
+	if r, reread, ok := commitGitRefusal(res, exit); ok {
 		return &refusalError{refusal: r, reread: reread, cause: err}
-	}
-	for _, line := range lines {
-		line = strings.TrimSpace(line)
-		switch {
-		case commitNothingLine.MatchString(line):
-			return refused(gitgraph.ReasonNothingStaged, RereadStatus)
-		case commitIdentityLine.MatchString(line):
-			return refused(gitgraph.ReasonIdentityUnset, 0)
-		case commitUnmergedLine.MatchString(line):
-			return refused(gitgraph.ReasonCommitUnmerged, RereadStatus)
-		}
 	}
 	return &refusalError{refusal: gitgraph.ReasonCommitNotMade, reread: RereadEverything, failed: true,
 		cause: &commitFailure{err: err, said: oneLine(boundedText(res.Stderr))}}
+}
+
+// commitLinesOf are the lines git printed on both outputs, as the classification reads them.
+func commitLinesOf(res gitexec.Result, exit *gitexec.ExitError) []string {
+	return textLines(boundedText(res.Stdout + "\n" + res.Stderr + "\n" + exit.Detail))
+}
+
+// commitLockedByGit says git met a lock: the machinery reads it (lockFailure), not the classification.
+func commitLockedByGit(res gitexec.Result, exit *gitexec.ExitError) bool {
+	for _, line := range commitLinesOf(res, exit) {
+		if commitLockLine.MatchString(strings.TrimSpace(line)) {
+			return true
+		}
+	}
+	return false
+}
+
+// commitGitRefusal reads the refusals git words itself (nothing staged, an identity, unmerged files) and what the view
+// reads again after each.
+func commitGitRefusal(res gitexec.Result, exit *gitexec.ExitError) (gitgraph.Refusal, Reads, bool) {
+	for _, line := range commitLinesOf(res, exit) {
+		line = strings.TrimSpace(line)
+		switch {
+		case commitNothingLine.MatchString(line):
+			return gitgraph.ReasonNothingStaged, RereadStatus, true
+		case commitIdentityLine.MatchString(line):
+			return gitgraph.ReasonIdentityUnset, 0, true
+		case commitUnmergedLine.MatchString(line):
+			return gitgraph.ReasonCommitUnmerged, RereadStatus, true
+		}
+	}
+	return gitgraph.Refusal{}, 0, false
 }
 
 // oneLine is a text on one line for the log, the line breaks being " | ".

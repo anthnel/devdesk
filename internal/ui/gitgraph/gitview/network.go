@@ -89,7 +89,7 @@ func networkFailure(gen int, repo string, w Write, res gitexec.Result, err error
 	}
 	cause := fmt.Errorf("%s %s: %w (git said: %s)", n.Op, w.Op, err, gitnet.FirstLine(res.Stderr))
 	return GitOpResultMsg{Gen: gen, Repo: repo, Op: w.Op, Outcome: OutcomeFailed, Refusal: refusal, Detail: refusal.Text,
-		Output: SafeOutput(joinOutput(res)), Snapshot: Snapshot{Reread: w.touched()}, cause: cause}, true
+		Output: resultOutput(res), Snapshot: Snapshot{Reread: w.touched()}, cause: cause}, true
 }
 
 // underWSL says whether this process runs under WSL, whichever version: a Windows program called

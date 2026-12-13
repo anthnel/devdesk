@@ -26,19 +26,22 @@ type actionSet struct {
 	Fetch   shortcut.Availability
 	Publish shortcut.Availability
 	Prune   shortcut.Availability
+	// HookOutput is the key that shows what the hooks of the last commit printed (hook_output.go).
+	HookOutput shortcut.Availability
 }
 
 // availability works out what applies to the row under the cursor of the level, in this
 // repository, on this machine.
 func (m Model) availability() actionSet {
 	return actionSet{
-		Enter:   m.enterAvailability(),
-		New:     m.newAvailability(),
-		Delete:  m.deleteAvailability(),
-		Space:   m.stageAvailability(),
-		Fetch:   m.fetchAvailability(),
-		Publish: m.publishAvailability(),
-		Prune:   m.pruneAvailability(),
+		Enter:      m.enterAvailability(),
+		New:        m.newAvailability(),
+		Delete:     m.deleteAvailability(),
+		Space:      m.stageAvailability(),
+		Fetch:      m.fetchAvailability(),
+		Publish:    m.publishAvailability(),
+		Prune:      m.pruneAvailability(),
+		HookOutput: m.hookOutputAvailability(),
 	}
 }
 

@@ -332,7 +332,7 @@ func TestResultOfClassifiesWhatTheExecutorAnswered(t *testing.T) {
 func TestTheOutputOfAWriteIsCappedAndDrawable(t *testing.T) {
 	big := "FIRST LINE\n" + strings.Repeat("é", MaxOutput) + "\nLAST LINE\x1b[2J"
 	capped := CapOutput(big)
-	if len(capped) > MaxOutput+len(outputCutMarker) || !strings.Contains(capped, "[output cut]") {
+	if len(capped) > MaxOutput+len(outputCutMarker) || !strings.Contains(capped, "\n… truncated\n") {
 		t.Errorf("CapOutput kept %d bytes", len(capped))
 	}
 	if !strings.HasPrefix(capped, "FIRST LINE") || !strings.HasSuffix(capped, "LAST LINE\x1b[2J") {

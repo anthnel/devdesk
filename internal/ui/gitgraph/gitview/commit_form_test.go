@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"unicode"
@@ -235,27 +236,6 @@ func TestNIsGreyedWithItsReasonAndStartsNothing(t *testing.T) {
 		{"unmerged files and no operation", func(t *testing.T) (*gitrepo.Repo, gitgraph.Refusal) {
 			return unmergedWorld(t), gitgraph.ReasonCommitUnmerged
 		}},
-		{"a pre-commit hook (Q1)", func(t *testing.T) (*gitrepo.Repo, gitgraph.Refusal) {
-			r := stagedOnly(t)
-			r.WriteHook("pre-commit", hookScript())
-			return r, gitgraph.CommitHooksRefusal("pre-commit", 0)
-		}},
-		{"a commit-msg hook (Q1)", func(t *testing.T) (*gitrepo.Repo, gitgraph.Refusal) {
-			r := stagedOnly(t)
-			r.WriteHook("commit-msg", hookScript())
-			return r, gitgraph.CommitHooksRefusal("commit-msg", 0)
-		}},
-		{"two hooks name the first one git starts and count the rest (Q1)", func(t *testing.T) (*gitrepo.Repo, gitgraph.Refusal) {
-			r := stagedOnly(t)
-			r.WriteHook("commit-msg", hookScript())
-			r.WriteHook("pre-commit", hookScript())
-			return r, gitgraph.CommitHooksRefusal("pre-commit", 1)
-		}},
-		{"the hook Git LFS installs (Q1)", func(t *testing.T) (*gitrepo.Repo, gitgraph.Refusal) {
-			r := stagedOnly(t)
-			r.WriteHook("post-commit", hookScript())
-			return r, gitgraph.CommitHooksRefusal("post-commit", 0)
-		}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -434,8 +414,10 @@ func TestWhatAPressOfNCostsInProcesses(t *testing.T) {
 			procs += e.Processes
 		}
 	}
-	if len(subs) != 1 || subs[0] != "config" || procs != 2 {
-		t.Errorf("the press ran %v (%d processes), want one `config` of 2 processes", subs, procs)
+	// the identity (one `config`, 2 processes) and, since GG-33a, the hooks the field names (the probe's `rev-parse` and
+	// `config`, 3 processes): 5 in all, read once
+	if !slices.Equal(subs, []string{"config", "rev-parse", "config"}) || procs != 5 {
+		t.Errorf("the press ran %v (%d processes), want the identity then the hooks: config, rev-parse, config (5 processes)", subs, procs)
 	}
 	if f.m.commitForm == nil {
 		t.Error("the form is not open")

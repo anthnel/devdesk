@@ -115,6 +115,14 @@ type Model struct {
 	deleteConfirm *deleteConfirm
 	deletePre     *deleteRead
 	kept          string
+	// hookEffects are what the hooks of the last commit did to the staged files and to the work tree, one line each, kept
+	// until the next write or the next press of N (hook_effects.go, GG-33a).
+	hookEffects []string
+	// hookOut is what the hooks of the last commit that ran some printed, the document the key shows (hook_output.go,
+	// GG-33a), and hookSaying says the footer is to tell which key shows it: a state with no timer, kept until the next
+	// write or the next press of N.
+	hookOut    hookOutput
+	hookSaying bool
 	// pruneConfirm is the confirmation of the prune of the merged branches and prunePre the read its key waits for (GG-29b,
 	// prune_branches.go).
 	pruneConfirm *pruneConfirm

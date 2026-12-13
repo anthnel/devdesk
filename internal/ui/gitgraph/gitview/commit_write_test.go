@@ -368,35 +368,6 @@ func TestALockMetByGitIsSaidWithTheRegistrysSentence(t *testing.T) {
 	}
 }
 
-// Q1: a hook added after the view read the repository is met by the check in the Cmd, before git.
-func TestAHookAddedAfterTheViewReadTheRepositoryRefusesTheCommitBeforeGit(t *testing.T) {
-	skipNoSentinel(t)
-	prog := gitrepo.NewSentinel(t)
-	r := stagedOnly(t)
-	spies := countCommits(t)
-	f := typed(t, r, "msg")
-	commits := commitCount(r)
-	r.WriteHook("pre-commit", prog.ScriptText())
-
-	f.key("enter")
-	res := f.result()
-	want := gitgraph.CommitHooksRefusal("pre-commit", 0)
-	if res.Outcome != OutcomeRefused || res.Refusal.Code != gitgraph.CodeCommitHooks || res.Refusal.Text != want.Text {
-		t.Fatalf("outcome %v, refusal %+v, want %q", res.Outcome, res.Refusal, want.Text)
-	}
-	if f.g.footer != want.Text || f.g.level != want.Level {
-		t.Errorf("footer %q at %v", f.g.footer, f.g.level)
-	}
-	if spies.count() != 0 || commitCount(r) != commits {
-		t.Error("git was started or a commit was made")
-	}
-	prog.NoSentinel(t)
-	// the repository is read again, so the key is greyed with the same sentence
-	if got := reasonOf(f.m, keymap.New); got != want.Text {
-		t.Errorf("N is greyed with %q after the refusal, want %q", got, want.Text)
-	}
-}
-
 // Q3 and Q2 once more in the Cmd: what the press read may be out of date when enter is pressed.
 func TestAnIdentityOrASigningSettingThatChangedSinceThePressRefusesTheCommit(t *testing.T) {
 	cases := map[string]struct {
@@ -548,8 +519,8 @@ func TestWhatACommitReadsAndWhatItNeverScans(t *testing.T) {
 	}
 	f := newFlow(t, m)
 	f.key(keymap.New)
-	if cfg != 1 || hooks != 0 {
-		t.Fatalf("the press read the configuration %d time(s) and the hooks %d time(s), want 1 and 0", cfg, hooks)
+	if cfg != 1 || hooks != 1 {
+		t.Fatalf("the press read the configuration %d time(s) and the hooks %d time(s), want 1 and 1: the field names the hooks (GG-33a)", cfg, hooks)
 	}
 	f.typ("msg")
 	f.key("enter")
@@ -561,8 +532,8 @@ func TestWhatACommitReadsAndWhatItNeverScans(t *testing.T) {
 	if res.Outcome != OutcomeDone {
 		t.Fatalf("outcome %v (%+v)", res.Outcome, res.Refusal)
 	}
-	if cfg != 2 || hooks != 1 {
-		t.Errorf("the write read the configuration %d time(s) in all and the hooks %d, want 2 and 1: they are read again before git", cfg, hooks)
+	if cfg != 2 || hooks != 2 {
+		t.Errorf("the write read the configuration %d time(s) in all and the hooks %d, want 2 and 2: they are read again before git", cfg, hooks)
 	}
 	for _, e := range events {
 		if e.Done && (e.Sub == "ls-files" || e.Sub == "check-attr") {

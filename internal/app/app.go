@@ -865,7 +865,12 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// handed to the view second, whether or not the view is still held (GG-11), so a write whose
 	// view was dropped still frees the repository. Before the case below, which would hand it to
 	// the view alone.
+	//
+	// A commit whose hook failed opens what the hook printed by itself, but only on the user who is looking at the git
+	// view: a result that lands while another view is on screen (or the viewer) says so to the view, which keeps the output
+	// and the key that shows it, and asks for no document (GG-33a).
 	case gitview.GitOpResultMsg:
+		msg.OffScreen = a.currentView != command.ViewGit
 		return a.routeWork(command.ViewGit, msg)
 
 	case gitview.Answer:
