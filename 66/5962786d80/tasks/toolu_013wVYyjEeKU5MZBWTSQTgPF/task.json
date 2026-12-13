@@ -1,0 +1,18 @@
+{
+  "tool_use_id": "toolu_013wVYyjEeKU5MZBWTSQTgPF",
+  "agent_id": "a3b0442698244b78c",
+  "subagent_type": "project-coder",
+  "task_description": "Lecture dédiée HEAD+parent après commit",
+  "files": [
+    "internal/gitread/headcommit_test.go"
+  ],
+  "token_usage": {
+    "input_tokens": 83,
+    "cache_creation_tokens": 353543,
+    "cache_read_tokens": 12826723,
+    "output_tokens": 30018,
+    "api_call_count": 41
+  },
+  "started_at": "2026-12-13T09:23:32.108196863+01:00",
+  "completed_at": "2026-12-13T09:37:51.604888448+01:00"
+}

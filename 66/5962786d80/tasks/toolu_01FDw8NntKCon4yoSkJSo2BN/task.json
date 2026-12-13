@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01FDw8NntKCon4yoSkJSo2BN",
+  "agent_id": "abcc12d764ebd3780",
+  "subagent_type": "project-tester",
+  "task_description": "Tests étape 9 gardes et sentinelles",
+  "token_usage": {
+    "input_tokens": 111,
+    "cache_creation_tokens": 295817,
+    "cache_read_tokens": 13210520,
+    "output_tokens": 67128,
+    "api_call_count": 56
+  },
+  "started_at": "2026-12-13T09:23:32.175162139+01:00",
+  "completed_at": "2026-12-13T09:39:51.243168521+01:00"
+}

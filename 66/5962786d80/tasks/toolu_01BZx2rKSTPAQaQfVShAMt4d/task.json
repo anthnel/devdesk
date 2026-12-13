@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01BZx2rKSTPAQaQfVShAMt4d",
+  "agent_id": "aa337c6a0c0f164da",
+  "subagent_type": "dev-team:architect",
+  "task_description": "Architect plan for GG-33a hooks",
+  "token_usage": {
+    "input_tokens": 75,
+    "cache_creation_tokens": 853065,
+    "cache_read_tokens": 9381300,
+    "output_tokens": 72864,
+    "api_call_count": 36
+  },
+  "started_at": "2026-12-12T17:33:44.000940966+01:00",
+  "completed_at": "2026-12-12T17:43:36.021189619+01:00"
+}

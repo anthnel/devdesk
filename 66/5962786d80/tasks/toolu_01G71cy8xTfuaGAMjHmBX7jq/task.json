@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01G71cy8xTfuaGAMjHmBX7jq",
+  "agent_id": "a94381f3a9089960d",
+  "subagent_type": "project-tester",
+  "task_description": "Mesures datées hooks de commit (étape 0)",
+  "token_usage": {
+    "input_tokens": 119,
+    "cache_creation_tokens": 466963,
+    "cache_read_tokens": 21100239,
+    "output_tokens": 103101,
+    "api_call_count": 59
+  },
+  "started_at": "2026-12-12T22:10:28.994992214+01:00",
+  "completed_at": "2026-12-12T22:24:41.570790523+01:00"
+}

@@ -1,0 +1,48 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "665962786d80",
+  "strategy": "manual-commit",
+  "branch": "feat/gg-33a-commit-hooks",
+  "checkpoints_count": 21,
+  "files_touched": [
+    "docs/measurements/2026-12-12-commit-hooks.md"
+  ],
+  "sessions": [
+    {
+      "metadata": "/66/5962786d80/0/metadata.json",
+      "transcript": "/66/5962786d80/0/full.jsonl",
+      "compact_transcript": "/66/5962786d80/0/transcript.jsonl",
+      "content_hash": "/66/5962786d80/0/content_hash.txt",
+      "prompt": "/66/5962786d80/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 156,
+    "cache_creation_tokens": 723641,
+    "cache_read_tokens": 14642720,
+    "output_tokens": 59908,
+    "api_call_count": 55,
+    "subagent_tokens": {
+      "input_tokens": 1250,
+      "cache_creation_tokens": 8605582,
+      "cache_read_tokens": 191291964,
+      "output_tokens": 816713,
+      "api_call_count": 619
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 176,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 33,
+      "entropy": 115,
+      "key_context": 28,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01QC12hgt4pVjNvVUJSGxPrh",
+  "agent_id": "a5f00da8756a1cbc0",
+  "subagent_type": "dev-team:devops",
+  "task_description": "Remove merged GG-32 worktree",
+  "token_usage": {
+    "input_tokens": 7,
+    "cache_creation_tokens": 164367,
+    "cache_read_tokens": 506857,
+    "output_tokens": 707,
+    "api_call_count": 4
+  },
+  "started_at": "2026-12-12T17:33:07.512603403+01:00",
+  "completed_at": "2026-12-12T17:33:20.039794545+01:00"
+}
