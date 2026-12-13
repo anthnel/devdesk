@@ -43,26 +43,16 @@ func parseConfigList(out string) ([]configEntry, error) {
 // start one, noFilterForms), a Network command for the credential helpers and the ssh command of
 // the user's own files, and every WriteLocal command for the hooks the configuration declares, by
 // name (git 2.54 turns off a hook by its name only, hook.<event>.enabled came with 2.55). It costs
-// a write one more process. Commit lists it too while it turns the hooks off (commitHooksOff), for the
-// names of the hooks of the configuration.
+// a write one more process. Commit does not: it runs the hooks (GG-33a), so it has none to turn off.
 func listsConfig(p Profile, sub string) bool {
 	switch p {
 	case Read:
 		return !noFilterForms[sub]
 	case Network, WriteLocal:
 		return true
-	case Commit:
-		return commitHooksOff
 	}
 	return false
 }
-
-// commitHooksOff makes the Commit profile turn the hooks of the repository off as WriteLocal does (an empty hooks
-// directory, the hooks of the configuration off by event and by name). The view refuses a commit in a repository that
-// has a hook or whose hooks it cannot rule out, and this is the second line: a hook added between its last look and the
-// command does not run. GG-33a removes this, when it runs the hooks of the user announced and fingerprinted; the tests of
-// the process control that need a hook that takes time swap it (runsTheHooksOfACommit), which keeps the possibility.
-var commitHooksOff = true
 
 // commitSignatureOff makes the Commit profile switch off what asks for a signature and point every signing program at a
 // path nothing is at, as every other profile does. The view refuses a commit that would be signed, and this is the second
@@ -119,7 +109,7 @@ func profileConfig(p Profile, hooksDir string, entries []configEntry) (cfg []kv,
 	// %(signature)) says there is none instead of running it. A commit is the one place that will sign, when GG-34
 	// delivers it (commitSignatureOff).
 	cfg = append(cfg, kv{"tag.gpgSign", "false"}, kv{"tag.forceSignAnnotated", "false"}, kv{"push.gpgSign", "false"})
-	if p != Commit || commitHooksOff {
+	if p != Commit {
 		// the hooks declared in the configuration (git 2.54: hook.<name>.command and .event) run
 		// wherever git runs the event they name, whatever core.hooksPath says: core.hooksPath is the
 		// directory of hooks, and these are another source. A hook is turned off by its name from git
@@ -189,7 +179,7 @@ func profileConfig(p Profile, hooksDir string, entries []configEntry) (cfg []kv,
 		// takes the diff in its editor only when asked to edit, which no commit of the executor does
 		cfg = append(cfg, kv{"user.useConfigOnly", "true"}, kv{"i18n.commitEncoding", "UTF-8"}, kv{"commit.verbose", "false"})
 	}
-	if p != Commit || commitHooksOff {
+	if p != Commit {
 		// and each hook the listing names, whatever event its configuration gives it: a second
 		// line for an event the list above lacks
 		cfg = append(cfg, hookOverrides(entries)...)

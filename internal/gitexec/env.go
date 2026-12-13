@@ -25,7 +25,9 @@ func environment(base []string, p Profile, cfg []kv, sshCmd string) []string {
 		if upper == sshVariable {
 			inherited = value
 		}
-		if dropped(upper) {
+		if dropped(upper) || (p == Commit && upper == "HUSKY") {
+			// HUSKY=0 of the machine would make the husky hooks of the repository skip themselves, and the
+			// commit would look checked (GG-33a)
 			continue
 		}
 		out = append(out, e)
@@ -33,8 +35,6 @@ func environment(base []string, p Profile, cfg []kv, sshCmd string) []string {
 	out = append(out,
 		// git's messages are parsed by DevDesk: they are English, whatever the locale
 		"LC_ALL=C",
-		// a pathspec is a file name, never magic or a glob
-		"GIT_LITERAL_PATHSPECS=1",
 		// no prompt, no browser, no askpass: nothing a child could take the terminal with.
 		// An empty GIT_ASKPASS also beats core.askPass of the repository.
 		"GIT_TERMINAL_PROMPT=0",
@@ -53,6 +53,12 @@ func environment(base []string, p Profile, cfg []kv, sshCmd string) []string {
 		"GIT_PROXY_COMMAND=",
 		"GIT_SSH_COMMAND="+sshCommand(p, sshCmd, inherited),
 	)
+	if p != Commit {
+		// a pathspec is a file name, never magic or a glob. A commit has no path (checkCommit refuses one), and the
+		// hooks it runs read pathspecs as they do from a terminal: the variable would make a lint hook that lists the
+		// staged "*.go" files see none of them and succeed having checked nothing (GG-33a)
+		out = append(out, "GIT_LITERAL_PATHSPECS=1")
+	}
 	if p == Read {
 		// the refresh of the index is an optional write, and a status must not take the lock
 		out = append(out, "GIT_OPTIONAL_LOCKS=0")

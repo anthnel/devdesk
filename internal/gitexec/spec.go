@@ -119,6 +119,12 @@ type Result struct {
 	// when a token is sent, and the command. The probe of the version of git is not counted: it
 	// is shared and kept. It is what a caller counts a read in, and it is set when Run fails too.
 	Processes int
+	// StderrDropped is the number of bytes of standard error that were read and kept in neither the head nor the
+	// tail of Stderr, 32 KiB each (GG-33a).
+	StderrDropped int64
+	// Hooks are the hooks git reported through trace2 for a commit, in the order they started; empty for every other
+	// profile (GG-33a, indicative only: a hook can write to the trace file).
+	Hooks []HookRun
 }
 
 var (

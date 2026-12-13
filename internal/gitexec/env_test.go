@@ -61,8 +61,9 @@ var fixedGit = map[string]bool{
 }
 
 func TestTheFixedVariablesAreSet(t *testing.T) {
+	// GIT_LITERAL_PATHSPECS is every profile's but Commit's (GG-33a): a hook of the user's reads pathspecs as a terminal does
 	want := map[string]string{
-		"LC_ALL": "C", "GIT_LITERAL_PATHSPECS": "1", "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never",
+		"LC_ALL": "C", "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never",
 		"GIT_ASKPASS": "", "SSH_ASKPASS": "", "GIT_EDITOR": "false", "GIT_SEQUENCE_EDITOR": "false",
 		"GIT_PAGER": "cat", "GIT_PROXY_COMMAND": "",
 	}
@@ -74,6 +75,9 @@ func TestTheFixedVariablesAreSet(t *testing.T) {
 			if got, ok := envValue(env, k); !ok || got != v {
 				t.Errorf("%s: %s = %q (set %v), want %q", p, k, got, ok, v)
 			}
+		}
+		if got, ok := envValue(env, "GIT_LITERAL_PATHSPECS"); (p == Commit) == ok || (ok && got != "1") {
+			t.Errorf("%s: GIT_LITERAL_PATHSPECS = %q (set %v), want 1 for every profile but Commit and unset for it", p, got, ok)
 		}
 		// ext:: and the other remote helpers are not transports of ours; and a read talks to no
 		// remote at all, nor does a write that stays in the repository

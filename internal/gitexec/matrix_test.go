@@ -373,11 +373,6 @@ func rows() []row {
 				s.Revs = []string{"trapout", "refs/heads/main:refs/heads/hook-out"}
 				return s
 			}},
-		{name: "commit/hook.<name>.command/commit", vector: gitrepo.HookConfig, profile: Commit,
-			setup: stageOne,
-			spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
-				return committing(r, "from the executor")
-			}},
 
 		// Network
 		{name: "network/credential.helper/ls-remote", mayFail: true, vector: gitrepo.CredentialHelper, profile: Network,
@@ -448,30 +443,9 @@ func rows() []row {
 				return s
 			}},
 
-		// Commit: until GG-33a the hooks of the repository do not run either (the profile turns them off as WriteLocal does:
-		// the view refuses a repository that has one, and this is the second line for a hook added after its last look), and
-		// nor does a signing program (until GG-34). The raw command is the control of every row: it fires. GG-33a removes the
-		// hook rows' silence, GG-34 the signature's.
-		{name: "commit/pre-commit/commit", vector: gitrepo.HookPreCommit, profile: Commit,
-			setup: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) {
-				r.WriteFile("staged.txt", "staged\n")
-				r.Git("add", "--", "staged.txt")
-			},
-			spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
-				return committing(r, "from the executor")
-			}},
-		// every hook a commit meets is turned off, not only the ones the user thinks of as commit hooks: the reference
-		// update and the write of the index are two
-		{name: "commit/reference-transaction/commit", vector: gitrepo.HookReferenceTransaction, profile: Commit,
-			setup: stageOne,
-			spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
-				return committing(r, "from the executor")
-			}},
-		{name: "commit/post-index-change/commit", vector: gitrepo.HookPostIndexChange, profile: Commit,
-			setup: stageOne,
-			spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
-				return committing(r, "from the executor")
-			}},
+		// Commit: the hooks of the repository run (GG-33a: TestTheCommitProfileRunsTheHooksOfTheRepository, which has the
+		// rows the matrix had for them), and a signing program does not run (until GG-34). The raw command is the control of
+		// every row: it fires.
 		// What a commit DOES run besides its hooks (GG-32, docs/measurements/2026-12-12-commit.md, clean-filter): a filter
 		// of the user's, when the entries of the index are racily clean, which a file whose time is not older than the index
 		// makes certain. The row fires from the raw command and from Run alike: the Commit profile reads no listing, so it

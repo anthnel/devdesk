@@ -8,7 +8,7 @@ import (
 // DefaultMaxOut caps the standard output of a command that gave no MaxOut.
 const DefaultMaxOut int64 = 16 << 20
 
-// maxStderr is how much of the standard error is kept; the rest is read and dropped.
+// maxStderr is how much of the standard error is kept, half from its head and half from its tail; the rest is read and dropped.
 const maxStderr = 64 << 10
 
 // waitDelay is how long Run waits for the output pipes after the command was stopped, or
