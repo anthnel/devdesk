@@ -671,7 +671,7 @@ Limits, said plainly:
 `N` on the Changes level commits what is staged, with a message of one line. Only what is staged goes in: files that are not staged stay as they are, and the field says how many (`2 changes not staged stay as they are`).
 Stage the files first (see [Staging files](#staging-files)).
 
-Pressing `N` reads your git identity once, then opens a field. Its title says where the commit goes (`Commit to main · 3 staged files`, `First commit on main` on a branch with no commit, or `Commit on a detached HEAD at 1a2b3c4`), the line under it says who the commit is by (`Author › Ada <ada@example.invalid>`), and you type the message below.
+Pressing `N` reads your git identity and the hooks git would run, once, then opens a field. Its title says where the commit goes (`Commit to main · 3 staged files`, `First commit on main` on a branch with no commit, or `Commit on a detached HEAD at 1a2b3c4`), the line under it says who the commit is by (`Author › Ada <ada@example.invalid>`), and you type the message below.
 `enter` commits and `esc` closes the field without committing. There are no buttons: the field is the confirmation. What you typed is kept as a draft until you leave the view, so `N` brings it back, also after a commit that did not happen.
 
 The message is one line and is taken as typed. DevDesk adds no prefix and checks no convention.
@@ -695,22 +695,67 @@ When the commit is made the footer says `Committed 1a2b3c4 on main` (`Committed 
 - `This is a bare repository`.
 - `Git identity is not set (user.name, user.email)`: said when you press `N` and the identity is missing. The field does not open and `N` stays greyed with that sentence until the next full read (`ctrl+r`).
 - `Commits are signed in this repository: commit from a terminal for now`: `commit.gpgSign` is in force. Signing is not handled yet.
-- `Commit hook: pre-commit and 2 more — commit from a terminal for now`: the repository has a hook that a commit would start (`pre-commit`, `prepare-commit-msg`, `commit-msg`, `post-commit`, `reference-transaction`, `post-index-change`, or a hook your configuration declares on git 2.54 or later). DevDesk shows no hook's output yet and never skips a hook on purpose, so it does not commit in such a repository. It refuses the same way when it cannot tell whether a hook exists (an unreadable hooks folder, for instance): an unknown answer is never read as "no hook". As a second guard, DevDesk also makes git ignore the repository's hooks for this commit, so a hook it did not see cannot run either. Both go away when hooks are supported. Husky, pre-commit, lint-staged and every Git LFS repository (`git lfs install` adds a `post-commit` hook) are committed from a terminal for now.
+- `Cannot tell which hooks a commit would run: commit from a terminal`: DevDesk could not establish which hooks git would start (an unreadable hooks folder, a `core.hooksPath` of the repository that leaves the work tree, the git folder and your home, a link out of them). An unknown answer is never read as "no hook". A repository that has hooks is not refused: the field names them (see [Commit hooks](#commit-hooks)).
 
 The check is made again right before git runs: a repository that changed since the field opened, or a lock held by another git process, refuses the commit and says why.
 Any other failure says `Commit did not complete — check logs`, and git's words are in the log only. If the message was refused or the commit failed, your text is still in the field.
 
 A commit cannot be stopped once started: `esc` says `A commit can't be interrupted once started`.
 
-No program of the repository runs: its hooks are refused as above and turned off, its editor, pager and file system monitor are never started, and the message is never an option of the command: it goes to git in a private file that is removed afterwards.
+No program of the repository runs but the hooks git runs for a commit, which the field names first (see [Commit hooks](#commit-hooks)): its editor, pager and file system monitor are never started, no signing program runs, and the message is never an option of the command: it goes to git in a private file that is removed afterwards.
 A filter program of your own, in your global configuration (Git LFS, a formatter), can run during a commit when git must re-check the files you staged just before.
 A repository that declares a filter of its own is refused by the check that guards every change (see below).
 
 Limits, said plainly:
 
-- The check and the command are not atomic: a hook added in the few milliseconds between them runs, and a file staged by another process in that window goes in.
-- A `post-commit` hook that fails would not undo the commit (git exits 0); DevDesk refuses the repositories that have one for now.
-- Git 2.32, git 2.54 or later, Windows, macOS and a real `gpg` were not run. Writes are greyed outside Linux and WSL2.
+- The check and the command are not atomic: a hook added in the few milliseconds between them runs unannounced, and a file staged by another process in that window goes in.
+- A `post-commit` hook that fails does not undo the commit (git exits 0): DevDesk says it and keeps the commit (see [Commit hooks](#commit-hooks)).
+- Git 2.32 beyond its minimum job, git 2.54 or later, Windows, macOS and a real `gpg` were not run. Writes are greyed outside Linux and WSL2.
+
+### Commit hooks
+
+A commit runs the hooks git runs for a commit: `pre-commit`, `prepare-commit-msg`, `commit-msg`, `post-commit`, `reference-transaction` and `post-index-change`, from the folder git would use (`core.hooksPath`, else the `hooks` folder of the repository), and the hooks your configuration declares on git 2.54 or later. Husky, pre-commit, lint-staged and Git LFS repositories commit from DevDesk. **There is no way to skip a hook from DevDesk**: no key passes `--no-verify`, on purpose.
+
+**The field names them before anything runs.** Between the identity and the message it says what will run, and never what a hook contains:
+
+```
+This repository's hooks will run: pre-commit, commit-msg
+Your configured hooks will run: lint
+pre-commit is not executable: git will skip it
+```
+
+Hooks are named in the order git starts them, and a long list ends with `and 2 more`. The field is still the confirmation: `enter` commits and there is no second question.
+
+**A hook is a program of the repository, run with your rights, so the list is checked again right before git starts.** DevDesk takes a fingerprint of the hooks when the field opens (for each hook: whether it is there, executable or not, where it really is once links are followed, its size and its dates, which a program cannot put back; plus the value of `core.hooksPath` and the hooks your configuration declares) and compares it again in the last moment, after DevDesk has read the index and the status and just before `git commit` starts. If a hook was added, replaced, made executable or edited since, nothing runs: the footer says `Repository changed since it was displayed — refreshed, try again`, and your message is still in the field. The fingerprint is made without opening a hook, so a hook that is a pipe or a file nobody can read costs nothing. A `core.hooksPath` set in your own git files (system or global) is your choice and is looked at wherever it points (a link in it is followed first, so a link to a network folder is treated as that folder); one set by the repository, outside the work tree, the git folder and your home, is not looked at and refuses the commit (`Cannot tell which hooks a commit would run: commit from a terminal`).
+
+**When a hook fails**, the footer says which one and its exit code, and what became of the commit:
+
+- `pre-commit hook failed (exit 3) — nothing was committed`. Git exits 1 whatever the code of a failing `pre-commit`, `prepare-commit-msg` or `commit-msg`, so the code comes from git's own trace of the hooks it started; that trace is a hint, and a hook can write to it. Whether the commit exists is read from HEAD (it advanced, and its parent is the commit HEAD was on), never from the trace.
+- `pre-commit hook was stopped by signal 15 — nothing was committed`, said only when git itself says the hook died of that signal. `pre-commit hook could not be started — nothing was committed` is a hook whose interpreter is missing.
+- `A commit hook failed — nothing was committed`: git failed and the trace names no hook.
+- `Commit hooks ran past 1 minute and were stopped — nothing was committed`: the hook and its children are stopped. A hook that starts a process of its own outside the group (`setsid`, a daemon) is not.
+- A `post-commit` that fails leaves the commit made, and git exits 0: `Committed 1a2b3c4 on main — post-commit hook failed (exit 5)`, in the colour of a warning. `Committed 1a2b3c4 on main — post-commit hook stopped after 1 minute` is the same with the limit.
+- `HEAD moved during the commit — check logs` is HEAD somewhere the commit does not explain.
+
+**What the hooks did to your files** is said on lines of their own at the bottom, one each, which stay until the next change or the next `N`:
+
+- `The hook changed the staged files — check them before committing again`: a hook ran `git add` or `git reset` and the commit was not made. **Git does not give the index back, and neither does DevDesk**: it never restores anything, so what the hook staged on purpose is not lost. Look at the Changes level before you commit again.
+- `The hook modified 3 files in the working tree`: a formatter or a fixer rewrote, created or deleted files. Counted from the status and the dates of the paths before and after, whatever the outcome; it is not said when either reading was cut.
+- `The hooks added 2 files to the commit` (Info): the commit holds files that were not staged when it began, because a hook staged them, exactly as in a terminal.
+- `Git skipped pre-commit: it is not executable` (Info): a hook file with no execute bit is ignored by git; the field already said so.
+
+**What a hook printed** is shown in the viewer and nowhere else (not in the footer, not in the log, not in a file). It opens by itself when a hook failed, including a failing `post-commit`, if the git view is on screen, and `esc` there brings you back to the Changes level as you left it. Otherwise, after a commit whose hooks printed something, the footer says `V shows the hook output` until the next change, and **`V`** shows it at any time. `V` is greyed with `No hook output yet` until a commit of this view ran hooks that printed something, and on the other levels. Escape sequences, bells, direction controls and carriage returns are made harmless before the text is shown. Past 64 KiB the first 32 KiB and the last 32 KiB are kept, with `… truncated` between them, so the end of a linter's report is not lost.
+
+**A hook does not see exactly what it sees in a terminal.** DevDesk starts git so that:
+
+- git speaks English (`LC_ALL=C`), because its messages are read;
+- the network protocols are cut (`GIT_ALLOW_PROTOCOL=none`), so a hook that runs `git fetch` or `git clone` fails (the `pre-commit` framework clones its hook repositories on its first run, so it is expected to fail until it has been run once in a terminal; this was not run);
+- the credential helper of the repository is emptied, the programs that sign are pointed at nothing, and no editor, pager or prompt is available;
+- no terminal and no input are attached: a hook that asks a question or opens `/dev/tty` fails (with its shell's words), and it sees an empty standard input;
+- a hook that lists the staged files with a pattern such as `"*.go"` sees them, as in a terminal: DevDesk does not turn pathspecs literal for a commit;
+- the variables that make a hook framework skip its hooks are removed (`HUSKY`, `HUSKY_SKIP_HOOKS`, `SKIP`, `LEFTHOOK`, `LEFTHOOK_EXCLUDE`, `SKIP_SIMPLE_GIT_HOOKS` and `OVERCOMMIT_DISABLE`): if you export `HUSKY=0`, the husky hooks still run from DevDesk, and they are announced in the field.
+
+**Limits, said plainly.** The codes of the hooks come from git's own trace of them, which is a hint: a hook can write to it, and if it grows past 64 MiB or cannot be opened safely (a hook deleted or replaced it) the footer says `Hook results may be incomplete`. A hook that leaves a daemon holding git's output open does not stop DevDesk from reading the result of the commit. The fingerprint does not cover what a hook reads or starts itself: the script husky sources behind its hook file, `.pre-commit-config.yaml`, `node_modules`, a script that a configured hook calls. The check is not atomic: a few milliseconds separate it from the hook starting. A commit with hooks cannot be stopped once started (`esc` says `A commit can't be interrupted once started`) and ends after one minute; long or interactive hooks are a later story. Git 2.54 or later (hooks in the configuration), Windows, macOS, WSL2 on `/mnt/c` and the real husky, `pre-commit` and lint-staged were not run; on a `/mnt/c` mount without `metadata` every file looks executable.
 
 ## Before the view changes anything
 
