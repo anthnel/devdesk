@@ -1,0 +1,52 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "ba5fcfea7deb",
+  "strategy": "manual-commit",
+  "branch": "feat/gg-33a-commit-hooks",
+  "checkpoints_count": 3,
+  "files_touched": [
+    "docs/measurements/2026-12-12-commit-hooks.md",
+    "internal/ui/gitgraph/commit_hooks.go",
+    "internal/ui/gitgraph/commit_hooks_test.go",
+    "internal/ui/gitgraph/gitview/commit_guard_test.go",
+    "internal/ui/gitgraph/gitview/measured_commit_hooks_test.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/ba/5fcfea7deb/0/metadata.json",
+      "transcript": "/ba/5fcfea7deb/0/full.jsonl",
+      "compact_transcript": "/ba/5fcfea7deb/0/transcript.jsonl",
+      "content_hash": "/ba/5fcfea7deb/0/content_hash.txt",
+      "prompt": "/ba/5fcfea7deb/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 28,
+    "cache_creation_tokens": 12492,
+    "cache_read_tokens": 3472239,
+    "output_tokens": 5166,
+    "api_call_count": 11,
+    "subagent_tokens": {
+      "input_tokens": 98,
+      "cache_creation_tokens": 1406719,
+      "cache_read_tokens": 25393200,
+      "output_tokens": 31579,
+      "api_call_count": 48
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 199,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 36,
+      "entropy": 126,
+      "key_context": 37,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
