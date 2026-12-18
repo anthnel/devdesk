@@ -1,0 +1,42 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "9b84964ed4cb",
+  "strategy": "manual-commit",
+  "branch": "feat/gg-33a-commit-hooks",
+  "checkpoints_count": 3,
+  "files_touched": [
+    "docs-site/docs/reference/git-graph.md",
+    "docs/architecture/git-graph.md",
+    "docs/backlog.md"
+  ],
+  "sessions": [
+    {
+      "metadata": "/9b/84964ed4cb/0/metadata.json",
+      "transcript": "/9b/84964ed4cb/0/full.jsonl",
+      "compact_transcript": "/9b/84964ed4cb/0/transcript.jsonl",
+      "content_hash": "/9b/84964ed4cb/0/content_hash.txt",
+      "prompt": "/9b/84964ed4cb/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 2,
+    "cache_creation_tokens": 1167,
+    "cache_read_tokens": 302635,
+    "output_tokens": 431,
+    "api_call_count": 1
+  },
+  "redaction": {
+    "replacements": 195,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 36,
+      "entropy": 124,
+      "key_context": 35,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
