@@ -28,7 +28,9 @@ func (a *App) handleGitGraphOpen(msg workspaces.OpenGitGraphMsg) (tea.Model, tea
 		return a, nil
 	}
 	a.dropGitView()
-	a.setView(command.ViewGit, gitview.New(msg.Repo))
+	// the store and the forge of this context, so that F offers the forge token as F of `ws` does
+	// (DEVDESK-1030); nothing is read here, the token is loaded in the Cmd of a fetch
+	a.setView(command.ViewGit, gitview.New(msg.Repo).WithForgeToken(a.sharedState.Secrets.Storage, a.config.Forge.URL))
 	a.sendScanToolsTo(command.ViewGit)
 	return a, a.switchView(command.ViewGit)
 }

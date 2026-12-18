@@ -285,9 +285,29 @@ func RemoteURL(repoPath string) (string, error) {
 	return remoteURL(ctx, top)
 }
 
+// RemoteURLOf returns the URL of the named remote, in whatever form it is stored, under a
+// context. It is RemoteURL for a remote that is not always `origin`: the git view fetches the
+// remote of the upstream, and asks for that one's URL before it decides whether the forge token
+// may be read at all. A name ValidRemoteName refuses is ErrInvalidRemoteName, nothing started.
+func RemoteURLOf(ctx context.Context, repoPath, remote string) (string, error) {
+	if !ValidRemoteName(remote) {
+		return "", ErrInvalidRemoteName
+	}
+	top, err := topOf(ctx, repoPath)
+	if err != nil {
+		return "", err
+	}
+	return namedRemoteURL(ctx, top, remote)
+}
+
 // remoteURL is RemoteURL for the top of a repository.
 func remoteURL(ctx context.Context, top string) (string, error) {
-	out, err := read(ctx, top, "remote get-url", nil, "origin")
+	return namedRemoteURL(ctx, top, "origin")
+}
+
+// namedRemoteURL is the URL of one remote of the repository at its top.
+func namedRemoteURL(ctx context.Context, top, remote string) (string, error) {
+	out, err := read(ctx, top, "remote get-url", nil, remote)
 	if err != nil {
 		return "", err
 	}
