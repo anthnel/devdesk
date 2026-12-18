@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_0195UkRHhxvDPRxZeSHr21Kx",
+  "agent_id": "a845f364ffbebf52f",
+  "subagent_type": "team-core:tech-writer",
+  "task_description": "Docs for DEVDESK-1030 fix",
+  "token_usage": {
+    "input_tokens": 19,
+    "cache_creation_tokens": 179876,
+    "cache_read_tokens": 1523913,
+    "output_tokens": 6601,
+    "api_call_count": 10
+  },
+  "started_at": "2026-12-18T16:20:15.505185957+01:00",
+  "completed_at": "2026-12-18T16:21:02.50245424+01:00"
+}

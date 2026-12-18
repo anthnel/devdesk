@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01F8yE722Gat8fGXY1HByqdw",
+  "agent_id": "a74049e919a62770b",
+  "subagent_type": "dev-team:reviewer",
+  "task_description": "Review DEVDESK-1030 diff",
+  "token_usage": {
+    "input_tokens": 21,
+    "cache_creation_tokens": 201803,
+    "cache_read_tokens": 1888078,
+    "output_tokens": 8227,
+    "api_call_count": 11
+  },
+  "started_at": "2026-12-18T16:20:15.409203167+01:00",
+  "completed_at": "2026-12-18T16:22:10.725630496+01:00"
+}
