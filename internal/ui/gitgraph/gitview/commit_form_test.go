@@ -415,9 +415,15 @@ func TestWhatAPressOfNCostsInProcesses(t *testing.T) {
 		}
 	}
 	// the identity (one `config`, 2 processes) and, since GG-33a, the hooks the field names (the probe's `rev-parse` and
-	// `config`, 3 processes): 5 in all, read once
-	if !slices.Equal(subs, []string{"config", "rev-parse", "config"}) || procs != 5 {
-		t.Errorf("the press ran %v (%d processes), want the identity then the hooks: config, rev-parse, config (5 processes)", subs, procs)
+	// `config`, 3 processes): 5 in all, read once. The Cmd reads the identity first and the hooks after it, so the first
+	// command to end is the identity's `config`; the hooks' `rev-parse` and `config` run together (gitread's doState), so
+	// the order they end in is not defined: only the sorted set is asserted for the rest.
+	if len(subs) != 3 || subs[0] != "config" {
+		t.Errorf("the press ran %v, want the identity's config first", subs)
+	}
+	slices.Sort(subs)
+	if !slices.Equal(subs, []string{"config", "config", "rev-parse"}) || procs != 5 {
+		t.Errorf("the press ran %v (%d processes), want the identity and the hooks: config, config, rev-parse (5 processes)", subs, procs)
 	}
 	if f.m.commitForm == nil {
 		t.Error("the form is not open")
