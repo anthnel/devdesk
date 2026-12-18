@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_014MdjUNB6eJiwVoR1NA5Zoa",
+  "agent_id": "abacc41ba2c397a15",
+  "subagent_type": "dev-team:reviewer",
+  "task_description": "Re-review GG-33a fix delta",
+  "token_usage": {
+    "input_tokens": 29,
+    "cache_creation_tokens": 225054,
+    "cache_read_tokens": 2896257,
+    "output_tokens": 17360,
+    "api_call_count": 15
+  },
+  "started_at": "2026-12-18T16:23:08.013311463+01:00",
+  "completed_at": "2026-12-18T16:29:16.204998208+01:00"
+}
