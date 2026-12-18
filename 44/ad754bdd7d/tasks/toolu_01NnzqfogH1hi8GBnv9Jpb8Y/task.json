@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01NnzqfogH1hi8GBnv9Jpb8Y",
+  "agent_id": "a7067791629724794",
+  "subagent_type": "dev-team:reviewer",
+  "task_description": "Revue de code GG-33a",
+  "token_usage": {
+    "input_tokens": 51,
+    "cache_creation_tokens": 434549,
+    "cache_read_tokens": 7600006,
+    "output_tokens": 35606,
+    "api_call_count": 24
+  },
+  "started_at": "2026-12-13T09:58:03.099325932+01:00",
+  "completed_at": "2026-12-13T10:05:21.152567973+01:00"
+}

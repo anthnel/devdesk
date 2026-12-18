@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01V2CtbgnG9zihZc5noSbwNZ",
+  "agent_id": "aea686d64f7d37c0a",
+  "subagent_type": "dev-team:security-reviewer",
+  "task_description": "Revue sécurité GG-33a",
+  "token_usage": {
+    "input_tokens": 69,
+    "cache_creation_tokens": 367613,
+    "cache_read_tokens": 9698703,
+    "output_tokens": 33009,
+    "api_call_count": 33
+  },
+  "started_at": "2026-12-13T09:58:03.15922699+01:00",
+  "completed_at": "2026-12-13T10:05:40.299986297+01:00"
+}

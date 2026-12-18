@@ -1,0 +1,82 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "44ad754bdd7d",
+  "strategy": "manual-commit",
+  "branch": "main",
+  "checkpoints_count": 6,
+  "files_touched": [
+    "docs-site/docs/reference/git-graph.md",
+    "docs/architecture/git-graph.md",
+    "docs/backlog.md",
+    "docs/product/agent-usage-prices/stories.md",
+    "docs/product/ci-tests-rapides/journal-entry.md",
+    "docs/product/dagger-ci-release/brief.md",
+    "docs/product/dagger-ci-release/research.md",
+    "docs/product/dagger-ci-release/stories.md",
+    "docs/product/dhi-image-search/research.md",
+    "docs/product/image-search/brief.md",
+    "docs/product/image-search/feasibility.md",
+    "docs/product/image-search/research.md",
+    "docs/product/image-search/stories.md",
+    "docs/product/network-map/brief.local.md",
+    "docs/product/network-map/feasibility.local.md",
+    "docs/product/network-map/research.md",
+    "docs/product/network-map/stories.md",
+    "docs/product/nexus-support/stories.md",
+    "docs/product/oci-containers/brief.md",
+    "docs/product/oci-containers/plane-mapping.md",
+    "docs/product/oci-containers/stories.md",
+    "docs/ux/bubbletea-v2-improvements.md",
+    "docs/ux/command-suggestions.md",
+    "docs/ux/context-switch.md",
+    "docs/ux/footer-activity-indicator.md",
+    "docs/ux/oci-containers-gap-analysis.md",
+    "internal/app/git_hook_output_test.go",
+    "internal/gitread/headcommit_test.go",
+    "internal/ui/gitgraph/gitview/canary_commit_hooks_test.go",
+    "internal/ui/gitgraph/gitview/commit_docs_page_test.go",
+    "internal/ui/gitgraph/gitview/commit_help_test.go",
+    "internal/ui/gitgraph/gitview/commit_helpers_test.go",
+    "internal/ui/gitgraph/gitview/hook_output_test.go",
+    "internal/ui/gitgraph/hook_output_test.go",
+    "internal/ui/keymap/gitgraph_hook_output_test.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/44/ad754bdd7d/0/metadata.json",
+      "transcript": "/44/ad754bdd7d/0/full.jsonl",
+      "compact_transcript": "/44/ad754bdd7d/0/transcript.jsonl",
+      "content_hash": "/44/ad754bdd7d/0/content_hash.txt",
+      "prompt": "/44/ad754bdd7d/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 48,
+    "cache_creation_tokens": 488232,
+    "cache_read_tokens": 6942644,
+    "output_tokens": 21447,
+    "api_call_count": 18,
+    "subagent_tokens": {
+      "input_tokens": 319,
+      "cache_creation_tokens": 2966745,
+      "cache_read_tokens": 52523522,
+      "output_tokens": 175946,
+      "api_call_count": 152
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 179,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 33,
+      "entropy": 115,
+      "key_context": 31,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
