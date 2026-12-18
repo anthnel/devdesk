@@ -499,6 +499,14 @@ view. Before this, a second `D` fired a second `os.RemoveAll` and reported its
 failure to the user for a deletion that had in fact succeeded (§3.23).
 
 **The token goes to the configured GitLab host and nowhere else.**
+(Since DEVDESK-1030 the loader and the host rule are `internal/forgetoken`
+(`Loader`, `ForRemote`), shared with `F` of the git view, which gives the token
+to the forge's remote the same way (the store is read only for a stored URL that
+is http(s), scheme case-insensitive, on the forge's host: an ssh or `git://` remote
+never touches it, and a global `insteadOf` rewriting ssh to https no longer gets
+the token; the WARN line of both views says `the forge token was not sent: the
+repository's own configuration rewrites the URL of its remote or sets a connection
+setting, or the URL git contacts is not of the forge's origin`); `tokenForRemote` below is `ForRemote`.)
 `tokenForRemote` compares the repository's remote host with `gitlab.url`'s and
 returns `""` otherwise. This is not tidiness: the workspaces view holds whatever
 the user has cloned — GitHub, a customer's Gitea, a path on a share — and
@@ -508,7 +516,7 @@ of them. It is also why `internal/git` exists as a package separate from
 after one forge invites the default that must not exist. A foreign remote never even
 reaches the loader, so the secret store is not read for it.
 
-The keyring is read **once per batch** (`tokenLoader`, a `sync.Once` closure) and
+The keyring is read **once per batch** (`forgetoken.Loader`, a `sync.Once` closure) and
 on a command's goroutine, not in `Update` — same reasoning as the clone
 pipeline's. `gitlab.pull.parallel_jobs` bounds both: one number meaning "how many
 git network operations at once" beats two the user has to keep in step.
