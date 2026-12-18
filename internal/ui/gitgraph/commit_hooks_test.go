@@ -1206,3 +1206,48 @@ func TestEveryCommitHookReasonIsMetByTheCommitAlone(t *testing.T) {
 		t.Error("the commit still lists commit-hooks")
 	}
 }
+
+// The trace of the hooks could not be read in full (a hook swapped the file, or it is past the cap): the commit says it in an
+// Info notice instead of keeping silent about a hook it may not have seen. Only a commit that announced a hook says it.
+func TestAnIncompleteTraceOfTheHooksIsSaidAsANotice(t *testing.T) {
+	e, ok := Lookup(CodeCommitHooksIncomplete)
+	if !ok || string(CodeCommitHooksIncomplete) != "commit-hooks-incomplete" || e.Level != components.LevelInfo || !e.Fixed() ||
+		e.Sample().Text != "Hook results may be incomplete" {
+		t.Fatalf("registry entry %+v", e)
+	}
+	if codes, _ := ActionRefusals(keymap.ActCommit); !slices.Contains(codes, CodeCommitHooksIncomplete) {
+		t.Error("the commit does not declare commit-hooks-incomplete")
+	}
+	codes := func(rs []Refusal) []Code {
+		var out []Code
+		for _, r := range rs {
+			out = append(out, r.Code)
+		}
+		return out
+	}
+	for name, tc := range map[string]struct {
+		facts func(*CommitRunFacts)
+		want  bool
+	}{
+		"made, incomplete":          {func(f *CommitRunFacts) { f.HooksIncomplete = true }, true},
+		"made, complete":            {func(f *CommitRunFacts) {}, false},
+		"not announced, incomplete": {func(f *CommitRunFacts) { f.HooksIncomplete, f.Announced = true, false }, false},
+		"made, failed, incomplete": {func(f *CommitRunFacts) {
+			f.HooksIncomplete = true
+			f.HookRuns = []gitexec.HookRun{{Name: "post-commit", Code: 5, Ended: true}}
+		}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			v := JudgeCommitRun(madeFacts(tc.facts))
+			got := slices.ContainsFunc(v.Notices, func(r Refusal) bool { return r.Code == CodeCommitHooksIncomplete })
+			if got != tc.want {
+				t.Errorf("notices %v, want the notice %v", codes(v.Notices), tc.want)
+			}
+			checkRefusals(t, v)
+		})
+	}
+	v := JudgeCommitRun(notMadeFacts(func(f *CommitRunFacts) { f.HooksIncomplete = true }))
+	if !slices.ContainsFunc(v.Notices, func(r Refusal) bool { return r.Code == CodeCommitHooksIncomplete }) {
+		t.Errorf("a commit that was not made: notices %v", codes(v.Notices))
+	}
+}

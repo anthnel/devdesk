@@ -145,6 +145,7 @@ var expectedLevel = map[Code]components.Level{
 	CodeCommitHookModifiedFiles: components.LevelWarning,
 	CodeCommitHookSkipped:       components.LevelInfo,
 	CodeCommitHookAddedFiles:    components.LevelInfo,
+	CodeCommitHooksIncomplete:   components.LevelInfo,
 	CodeNoHookOutput:            components.LevelWarning,
 	CodeOnlyChangesHookOutput:   components.LevelWarning,
 }

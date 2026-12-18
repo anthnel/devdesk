@@ -4,7 +4,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/anthnel/devdesk/internal/gitexec"
 	"github.com/anthnel/devdesk/internal/gitlock"
+	"github.com/anthnel/devdesk/internal/gitread"
 	"github.com/anthnel/devdesk/internal/ui/gitgraph"
 )
 
@@ -38,6 +40,72 @@ func TestTheGitViewPageQuotesTheSentencesOfACommit(t *testing.T) {
 		gitgraph.CommitTitle(gitgraph.CommitPlace{Short: "1a2b3c4", Detached: true}),
 		noteCommitUninterruptible,
 	} {
+		if !strings.Contains(page, sentence) {
+			t.Errorf("the page does not quote %q", sentence)
+		}
+	}
+}
+
+// The user page quotes the sentences a commit says when its hooks run (GG-33a, D243): what the field announces, how a
+// hook that failed is said, what the hooks did to the files and the key that shows what they printed. A sentence the
+// page quotes must be the one the view says, so each is built by the code that says it.
+func TestTheGitViewPageQuotesTheSentencesOfCommitHooks(t *testing.T) {
+	page := readDoc(t, docsPage)
+	var sentences []string
+
+	// what the field announces
+	h := gitread.CommitHooks{PreCommit: true, CommitMsg: true, Configured: 1, FirstConfigured: "lint"}
+	h.NotExecutable[1] = true // pre-commit, in the order git starts them
+	sentences = append(sentences, gitgraph.HooksLine(h)...)
+
+	// the registry's own fixed sentences
+	for _, code := range []gitgraph.Code{
+		gitgraph.CodeCommitHooksUnknown, gitgraph.CodeCommitHookFailedUnnamed, gitgraph.CodeCommitHooksTimeout,
+		gitgraph.CodeCommitHeadUnexpected, gitgraph.CodeCommitHookIndexChanged, gitgraph.CodeCommitHooksIncomplete, gitgraph.CodeNoHookOutput, gitgraph.CodeRepositoryChanged,
+	} {
+		e, ok := gitgraph.Lookup(code)
+		if !ok {
+			t.Fatalf("the registry has no %q", code)
+		}
+		sentences = append(sentences, e.Format)
+	}
+
+	// the sentences with a subject, as the verdict builds them
+	const before, after = "1111111111111111111111111111111111111111", "1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b"
+	notMade := func(runs ...gitexec.HookRun) gitgraph.CommitRunFacts {
+		return gitgraph.CommitRunFacts{
+			End: gitgraph.EndedExit, ExitCode: 1, HeadBefore: before, HeadAfter: before, HeadRead: true,
+			Announced: true, HookRuns: runs,
+		}
+	}
+	made := func(end gitgraph.CommitEnd, runs ...gitexec.HookRun) gitgraph.CommitRunFacts {
+		return gitgraph.CommitRunFacts{
+			End: end, HeadBefore: before, HeadAfter: after, ParentOfAfter: before, HeadRead: true, Announced: true,
+			Place: gitgraph.CommitPlace{Branch: "main"}, HookRuns: runs,
+		}
+	}
+	failed := notMade(gitexec.HookRun{Name: "pre-commit", Code: 3, Ended: true})
+	failed.Touched, failed.TouchedKnown = 3, true
+	failed.Skipped = []string{"pre-commit"}
+	signalled := notMade(gitexec.HookRun{Name: "pre-commit", Code: 143, Ended: true})
+	signalled.Stderr = "error: .git/hooks/pre-commit died of signal 15\n"
+	post := made(gitgraph.EndedClean, gitexec.HookRun{Name: "post-commit", Code: 5, Ended: true})
+	post.AddedToCommit, post.AddedKnown = 2, true
+	slow := made(gitgraph.EndedTimeout, gitexec.HookRun{Name: "post-commit"})
+	for _, f := range []gitgraph.CommitRunFacts{
+		failed, signalled, notMade(gitexec.HookRun{Name: "pre-commit", Code: -1, Ended: true}), post, slow,
+	} {
+		v := gitgraph.JudgeCommitRun(f)
+		sentences = append(sentences, v.Sentence)
+		for _, r := range append(append([]gitgraph.Refusal{}, v.Notices...), v.Effects...) {
+			sentences = append(sentences, r.Text)
+		}
+	}
+
+	// what the key that shows the output says
+	sentences = append(sentences, keyThatShowsTheOutput())
+
+	for _, sentence := range sentences {
 		if !strings.Contains(page, sentence) {
 			t.Errorf("the page does not quote %q", sentence)
 		}

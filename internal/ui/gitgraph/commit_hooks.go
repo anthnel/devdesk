@@ -120,6 +120,9 @@ type CommitRunFacts struct {
 	AddedToCommit           int
 	AddedKnown              bool
 	Skipped                 []string
+	// HooksIncomplete says the trace of the hooks could not be read in full (gitexec.Result.HooksIncomplete): HookRuns may
+	// miss a hook.
+	HooksIncomplete bool
 }
 
 // CommitVerdict is what the view says of a commit whose hooks may have run.
@@ -341,6 +344,9 @@ func hookNoticesAndEffects(f CommitRunFacts, made bool) (notices, effects []Refu
 	}
 	if made && f.AddedKnown && f.AddedToCommit > 0 {
 		notices = append(notices, build(CodeCommitHookAddedFiles, filesText(f.AddedToCommit)))
+	}
+	if f.HooksIncomplete {
+		notices = append(notices, fixed(CodeCommitHooksIncomplete))
 	}
 	if !made && f.IndexBefore.Complete && f.IndexAfter.Complete && f.IndexBefore != f.IndexAfter {
 		effects = append(effects, fixed(CodeCommitHookIndexChanged))

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"slices"
 	"strings"
 
@@ -66,6 +67,39 @@ func (r reader) watch(ctx context.Context, repo string, index bool) commitWatch 
 	return w
 }
 
+// hooksAsAnnounced reads the hooks again and says they are the ones the field named: a hook added, replaced or changed since
+// is refused as `repository-changed` (nothing is run), and hooks that cannot be ruled out are refused like at the press.
+func (r reader) hooksAsAnnounced(ctx context.Context, repo string, announced gitread.CommitHooks) error {
+	hooks, err := r.readCommitHooks(ctx, repo)
+	if err != nil {
+		return &refusalError{refusal: gitgraph.ReasonCheckFailed, cause: err}
+	}
+	if refusal, refused := gitgraph.CommitRefusal(gitgraph.CommitFacts{Hooks: hooks}); refused {
+		return &refusalError{refusal: refusal, reread: RereadEverything}
+	}
+	if hooks.Print != announced.Print {
+		return &refusalError{refusal: gitgraph.ReasonRepositoryChanged, reread: RereadEverything}
+	}
+	return nil
+}
+
+// commandMayHaveCommitted says the command ended in a way commitEnd does not read, and that a commit may still have been
+// made: the process of git was started and the executor stopped reading it (the output cap, a failure of its own after the
+// work), so the verdict is HEAD's. What went wrong before git was started (a refused Spec, a folder that is no longer the top of
+// a repository, a git too old, unreadable or lacking a form, a program that could not be run), a cancellation and the time
+// limit are not: they keep the executor's own sentence.
+func commandMayHaveCommitted(res gitexec.Result, err error) bool {
+	var tooOld gitexec.ErrGitTooOld
+	var unsupported gitexec.ErrUnsupportedByGit
+	switch {
+	case err == nil, errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded), errors.Is(err, gitexec.ErrTimeout),
+		errors.Is(err, gitexec.ErrInvalidSpec), errors.Is(err, gitexec.ErrWrongRepository), errors.Is(err, gitexec.ErrGitVersionUnreadable),
+		errors.As(err, &tooOld), errors.As(err, &unsupported):
+		return false
+	}
+	return res.CommandStarted
+}
+
 // commitEnd says how the command of a commit ended, and false for an end the verdict does not read (a refusal to start, too
 // much output, a cancellation): those go the ordinary way.
 func commitEnd(err error) (gitgraph.CommitEnd, int, bool) {
@@ -123,19 +157,27 @@ func runAnnouncedCommit(ctx context.Context, repo string, r reader, t commitTarg
 	var before commitWatch
 	if reads {
 		before = r.watch(ctx, repo, true)
+		// the reads above take several processes: a hook added or changed while they ran is caught by reading the hooks again
+		// as the last thing before git
+		if err := r.hooksAsAnnounced(ctx, repo, t.hooks); err != nil {
+			return gitexec.Result{}, err
+		}
 	}
 	res, err := commitRun(context.WithoutCancel(ctx), commitSpec(repo, t.message))
-	end, code, ok := commitEnd(err)
-	if !ok {
-		return res, classifyCommit(res, scrubbed(err))
-	}
+	end, code, understood := commitEnd(err)
 	var exit *gitexec.ExitError
 	if errors.As(err, &exit) && commitLockedByGit(res, exit) {
 		return res, scrubbed(err) // a lock git met is the machinery's to say (lockFailure)
 	}
+	if !understood && !commandMayHaveCommitted(res, err) {
+		return res, classifyCommit(res, scrubbed(err))
+	}
 	f := gitgraph.CommitRunFacts{
 		End: end, ExitCode: code, HeadBefore: t.head, Place: t.place, Stderr: res.Stderr,
 		HookRuns: res.Hooks, Announced: true, Skipped: gitgraph.SkippedHooks(res.Stderr),
+		// what a hook printed may have been cut when the executor stopped reading (the cap) or let go of a descendant that held
+		// the output: the results are not known to be whole
+		HooksIncomplete: res.HooksIncomplete || res.PipesHeld || !understood,
 	}
 	var gitReread Reads
 	if exit != nil && !hookFailed(res.Hooks) {
@@ -156,6 +198,10 @@ func runAnnouncedCommit(ctx context.Context, repo string, r reader, t commitTarg
 	out.sentence, out.level, out.notices, out.effects = v.Sentence, v.Level, v.Notices, v.Effects
 	out.docName, out.docOpens = gitgraph.HookOutputTitle(v, f)
 	if v.Made {
+		if err != nil {
+			// the commit exists whatever the executor said: HEAD decides. The class of the error is kept, and nothing a hook printed
+			log.Printf("WARN [ui/gitgraph] commit: the command ended with an error after the commit was made: %s", FailureDetail(err))
+		}
 		return res, nil
 	}
 	failed := v.Refusal.Code != f.GitRefusal.Code

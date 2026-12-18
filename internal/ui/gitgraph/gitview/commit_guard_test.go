@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/parser"
+	"go/printer"
 	"go/token"
 	"os"
 	"path/filepath"
@@ -159,9 +160,9 @@ func TestTheCommitNeverBypassesTheHooksOrSkipsAnyCheck(t *testing.T) {
 		if files < 8 {
 			t.Errorf("%d files read: the guard went blind", files)
 		}
-		// an exception that is no longer there is a guarantee that is gone: the machine's HUSKY=0 would skip the husky hooks
-		// of the repository and the commit would look checked
-		for kind, want := range map[string]int{useHuskyRemoval: 1, useGitHint: 1} {
+		// an exception that is no longer there is a guarantee that is gone: the machine's HUSKY=0 or SKIP=... would skip the
+		// hooks of the repository and the commit would look checked
+		for kind, want := range map[string]int{useHookSkipTable: hookSkipTableSize, useGitHint: 1} {
 			if kinds[kind] != want {
 				t.Errorf("the exception %q was seen %d time(s), want %d", kind, kinds[kind], want)
 			}
@@ -202,19 +203,31 @@ var commitSourceSets = []commitSourceSet{
 	{"../../../gitexec/env.go", 1},
 }
 
-// The two exceptions, each in one file: the executor DROPS husky's switch from the environment of a commit, and the decisions
+// The two exceptions, each in one file: the executor DROPS from the environment of a commit the variables that make a hook
+// framework skip itself, from ONE named table (env.go, hookSkipVariables, names only, never a value), and the decisions
 // recognise the two lines git prints for a hook it skipped.
 const (
-	useHuskyRemoval = "HUSKY removed from the environment of a commit"
-	useGitHint      = "the hint git prints for a hook that is not executable"
+	useHookSkipTable = "the table of the variables a commit does not pass on"
+	useGitHint       = "the hint git prints for a hook that is not executable"
 )
 
-var allowedUse = map[string]string{useHuskyRemoval: "env.go", useGitHint: "commit_hooks.go"}
+var allowedUse = map[string]string{useHookSkipTable: "env.go", useGitHint: "commit_hooks.go"}
+
+// hookSkipTableName is the one table, in env.go, whose elements may spell the names of the variables to drop; hookSkipTableSize
+// is how many the guard expects to see (the executor's own test holds the exact list).
+const (
+	hookSkipTableName = "hookSkipVariables"
+	hookSkipTableSize = 7
+)
+
+// hookSkipName is the shape of an element of the table: a name in capitals, never `NAME=value` (a value set is the thing the
+// guard forbids).
+var hookSkipName = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
 
 // skipWords are the spellings, lower-cased, that mean "do not run the hook" or "do not check": a literal that holds one is
 // reported. A bare `-n` and a bare `SKIP` are caught by equality, since `-n` and `skip` are common inside longer words.
 var (
-	skipSubstrings = []string{"--no-verify", "hookspath", "husky", "skip=", "advice.ignoredhook", "no-post-rewrite", "pre_commit_allow_no_config", "git_skip"}
+	skipSubstrings = []string{"--no-verify", "hookspath", "husky", "skip=", "advice.ignoredhook", "no-post-rewrite", "pre_commit_allow_no_config", "git_skip", "lefthook", "skip_simple_git_hooks", "overcommit_disable"}
 	skipExact      = []string{"-n", "skip"}
 )
 
@@ -223,10 +236,13 @@ var (
 //   - a literal that holds --no-verify, core.hooksPath (any case), HUSKY (any case), SKIP=, advice.ignoredHook, the
 //     --no-post-rewrite flag or the variable of the pre-commit framework, or is exactly -n or SKIP, is reported;
 //   - so is a literal that holds both `hook.` and `.enabled` (hook.<name>.enabled=false switches a hook off);
-//   - EXCEPT, each once and each in the file allowedUse names: (1) the literal "HUSKY" as the right side of `upper ==` in
-//     `p == Commit && upper == "HUSKY"`, in an if whose whole body is `continue`: the exact shape of a removal from the
-//     environment of a commit, never a value set; (2) advice.ignoredHook inside a literal that starts with `hint: `, which is
-//     git's own sentence being recognised, not a setting being given.
+//   - EXCEPT, each in the file allowedUse names: (1) the string literals that are the elements of the table
+//     `var hookSkipVariables = [...]string{...}`, each a bare name in capitals (never `NAME=value`): the list of the variables
+//     the environment of a commit DROPS; in env.go the way that table is used is held too (skipsHooks is exactly
+//     `p == Commit && slices.Contains(hookSkipVariables[:], upper)` and environment skips on it with an `if` whose whole body is
+//     `continue`), so a removal turned into a value, kept for another profile or left in the environment is reported;
+//     (2) advice.ignoredHook inside a literal that starts with `hint: `, which is git's own sentence being recognised, not a
+//     setting being given.
 //
 // Limits: a word split over two literals ("HUS" + "KY") and a word built at run time are not seen; comments are not scanned.
 func hookSkipFindings(name string, src []byte) (findings, used []string) {
@@ -235,27 +251,10 @@ func hookSkipFindings(name string, src []byte) (findings, used []string) {
 	if err != nil {
 		return []string{name + ": " + err.Error()}, nil
 	}
-	removals := map[*ast.BasicLit]bool{}
-	ast.Inspect(f, func(n ast.Node) bool {
-		ifs, ok := n.(*ast.IfStmt)
-		if !ok || len(ifs.Body.List) != 1 {
-			return true
-		}
-		if b, ok := ifs.Body.List[0].(*ast.BranchStmt); !ok || b.Tok != token.CONTINUE || b.Label != nil {
-			return true
-		}
-		ast.Inspect(ifs.Cond, func(c ast.Node) bool {
-			and, ok := c.(*ast.BinaryExpr)
-			if !ok || and.Op != token.LAND {
-				return true
-			}
-			if lit := huskyRemovalOf(and); lit != nil {
-				removals[lit] = true
-			}
-			return true
-		})
-		return true
-	})
+	table := hookSkipTableOf(f)
+	if filepath.Base(name) == "env.go" {
+		findings = append(findings, hookSkipUseFindings(fset, f, name)...)
+	}
 	ast.Inspect(f, func(n ast.Node) bool {
 		lit, ok := n.(*ast.BasicLit)
 		if !ok || lit.Kind != token.STRING {
@@ -283,8 +282,8 @@ func hookSkipFindings(name string, src []byte) (findings, used []string) {
 			return true
 		}
 		// the exceptions: each one explains the whole literal, so a literal that holds anything else is reported
-		if removals[lit] && s == "HUSKY" {
-			used = append(used, useHuskyRemoval)
+		if table[lit] && hookSkipName.MatchString(s) {
+			used = append(used, useHookSkipTable)
 			return true
 		}
 		if strings.HasPrefix(s, "hint: ") && len(spelled) == 1 && spelled[0] == "advice.ignoredhook" {
@@ -297,28 +296,85 @@ func hookSkipFindings(name string, src []byte) (findings, used []string) {
 	return findings, used
 }
 
-// huskyRemovalOf returns the literal of `p == Commit && upper == "HUSKY"` (the sides in either order, parentheses allowed),
-// or nil for any other `&&`.
-func huskyRemovalOf(and *ast.BinaryExpr) *ast.BasicLit {
-	for _, pair := range [][2]ast.Expr{{and.X, and.Y}, {and.Y, and.X}} {
-		profile, ok := ast.Unparen(pair[0]).(*ast.BinaryExpr)
-		if !ok || profile.Op != token.EQL || !isIdent(profile.X, "p") || !isIdent(profile.Y, "Commit") {
+// hookSkipTableOf returns the elements of `var hookSkipVariables = [...]string{...}` that are string literals.
+func hookSkipTableOf(f *ast.File) map[*ast.BasicLit]bool {
+	out := map[*ast.BasicLit]bool{}
+	for _, d := range f.Decls {
+		gd, ok := d.(*ast.GenDecl)
+		if !ok || gd.Tok != token.VAR {
 			continue
 		}
-		name, ok := ast.Unparen(pair[1]).(*ast.BinaryExpr)
-		if !ok || name.Op != token.EQL || !isIdent(name.X, "upper") {
-			continue
-		}
-		if lit, ok := name.Y.(*ast.BasicLit); ok && lit.Kind == token.STRING && lit.Value == `"HUSKY"` {
-			return lit
+		for _, sp := range gd.Specs {
+			vs, ok := sp.(*ast.ValueSpec)
+			if !ok || len(vs.Names) != 1 || vs.Names[0].Name != hookSkipTableName || len(vs.Values) != 1 {
+				continue
+			}
+			lit, ok := vs.Values[0].(*ast.CompositeLit)
+			if !ok {
+				continue
+			}
+			for _, e := range lit.Elts {
+				if b, ok := e.(*ast.BasicLit); ok && b.Kind == token.STRING {
+					out[b] = true
+				}
+			}
 		}
 	}
-	return nil
+	return out
 }
 
-func isIdent(e ast.Expr, name string) bool {
-	id, ok := ast.Unparen(e).(*ast.Ident)
-	return ok && id.Name == name
+// exprText is the source form of an expression.
+func exprText(fset *token.FileSet, e ast.Node) string {
+	var b strings.Builder
+	_ = printer.Fprint(&b, fset, e)
+	return b.String()
+}
+
+// hookSkipUseFindings holds the use of the table in env.go: the predicate is Commit-only and the loop of the environment
+// skips on it, in an `if` whose whole body is `continue`.
+func hookSkipUseFindings(fset *token.FileSet, f *ast.File, name string) []string {
+	const wantPredicate = "p == Commit && slices.Contains(hookSkipVariables[:], upper)"
+	var out []string
+	sawPredicate, sawSkip := false, false
+	for _, d := range f.Decls {
+		fd, ok := d.(*ast.FuncDecl)
+		if !ok {
+			continue
+		}
+		switch fd.Name.Name {
+		case "skipsHooks":
+			sawPredicate = true
+			ret, ok := ast.Node(nil), false
+			if fd.Body != nil && len(fd.Body.List) == 1 {
+				if r, isRet := fd.Body.List[0].(*ast.ReturnStmt); isRet && len(r.Results) == 1 {
+					ret, ok = r.Results[0], true
+				}
+			}
+			if !ok || exprText(fset, ret) != wantPredicate {
+				out = append(out, name+": skipsHooks is not exactly `return "+wantPredicate+"`: the variables are dropped for the Commit profile alone")
+			}
+		case "environment":
+			ast.Inspect(fd.Body, func(n ast.Node) bool {
+				ifs, ok := n.(*ast.IfStmt)
+				if !ok || !strings.Contains(exprText(fset, ifs.Cond), "skipsHooks(p, upper)") {
+					return true
+				}
+				if len(ifs.Body.List) == 1 {
+					if b, ok := ifs.Body.List[0].(*ast.BranchStmt); ok && b.Tok == token.CONTINUE && b.Label == nil {
+						sawSkip = true
+					}
+				}
+				return true
+			})
+		}
+	}
+	if !sawPredicate {
+		out = append(out, name+": no skipsHooks: the removal of the variables that skip a hook is gone or moved")
+	}
+	if !sawSkip {
+		out = append(out, name+": environment does not `continue` on skipsHooks(p, upper): a variable that skips a hook is passed on")
+	}
+	return out
 }
 
 // The detector is not blind: a synthetic source holding each spelling is reported, the two exceptions pass only in their
@@ -341,29 +397,20 @@ func TestTheHookSkipGuardSeesWhatItForbids(t *testing.T) {
 		"SKIP":                    `package x; var a = "SKIP"`,
 		"post-rewrite":            `package x; var a = "--no-post-rewrite"`,
 		"pre-commit framework":    `package x; var a = "PRE_COMMIT_ALLOW_NO_CONFIG"`,
-		"husky removal, wrong body": `package x
-func f(p Profile, upper string, out []string, e string) []string {
-	if dropped(upper) || (p == Commit && upper == "HUSKY") {
-		out = append(out, e)
-	}
-	return out
-}`,
-		"husky removal, two statements": `package x
-func f(p Profile, upper string, out []string, e string) []string {
-	if p == Commit && upper == "HUSKY" {
-		out = append(out, "x")
-		continue
-	}
-	return out
-}`,
-		"husky removal for every profile": `package x
-func f(upper string) { if upper == "HUSKY" { continue } }`,
-		"husky removal for a read": `package x
-func f(p Profile, upper string) { if p == Read && upper == "HUSKY" { continue } }`,
-		"husky removal of another name": `package x
-func f(p Profile, upper string) { if p == Commit && upper == "HUSKY_SKIP_HOOKS" { continue } }`,
-		"husky, other variable": `package x
-func f(p Profile, name string) { if p == Commit && name == "HUSKY" { continue } }`,
+		"husky compared by hand": `package x
+func f(p Profile, upper string) { if p == Commit && upper == "HUSKY" { continue } }`,
+		"a skip variable compared by hand": `package x
+func f(p Profile, upper string) { if p == Commit && upper == "LEFTHOOK" { continue } }`,
+		"the table under another name": `package x
+var skipNames = [...]string{"HUSKY", "SKIP"}`,
+		"a value set in the table": `package x
+var hookSkipVariables = [...]string{"HUSKY", "SKIP=pre-commit"}`,
+		"a lower case name in the table": `package x
+var hookSkipVariables = [...]string{"husky"}`,
+		"a table that is not a list of names": `package x
+var hookSkipVariables = map[string]string{"HUSKY": "0"}`,
+		"a skip word in a list passed to the child": `package x
+func f() []string { return []string{"HUSKY_SKIP_HOOKS"} }`,
 		"hint that also sets": `package x; var a = "hint: advice.ignoredHook false HUSKY=0"`,
 		"hint prefix missing": `package x; var a = "You can disable this warning with git config advice.ignoredHook false"`,
 	}
@@ -377,17 +424,8 @@ func f(p Profile, name string) { if p == Commit && name == "HUSKY" { continue } 
 	}
 
 	allowed := map[string]struct{ src, kind string }{
-		"the removal of HUSKY": {`package x
-func f(base []string, p Profile) {
-	for _, e := range base {
-		upper := e
-		if dropped(upper) || (p == Commit && upper == "HUSKY") {
-			continue
-		}
-	}
-}`, useHuskyRemoval},
-		"the removal, sides swapped": {`package x
-func f(p Profile, upper string) { if upper == "HUSKY" && p == Commit { continue } }`, useHuskyRemoval},
+		"the table of the names": {`package x
+var hookSkipVariables = [...]string{"SKIP"}`, useHookSkipTable},
 		"the hint of git": {"package x\nconst a = \"hint: You can disable this warning with `git config advice.ignoredHook false`.\"", useGitHint},
 	}
 	for name, c := range allowed {
@@ -650,25 +688,33 @@ func TestOnlyTheCommitProfileRunsTheHooksOfTheRepository(t *testing.T) {
 	})
 }
 
-// The same detector on the real environment of the executor, mutated in memory: the removal as written passes, and the
-// three ways it could be turned the other way round (kept for another profile, made a value, left in the environment) are
-// each reported.
+// The same detector on the real environment of the executor, mutated in memory: the table and its use as written pass, and
+// the ways they could be turned the other way round (kept for another profile, a value set, left in the environment, a name
+// compared by hand) are each reported.
 func TestTheHookSkipGuardSeesTheEnvironmentOfTheExecutorGoWrong(t *testing.T) {
 	src, err := os.ReadFile("../../../gitexec/env.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if found, used := hookSkipFindings("env.go", src); len(found) != 0 || !slices.Equal(used, []string{useHuskyRemoval}) {
+	found, used := hookSkipFindings("env.go", src)
+	if len(found) != 0 || len(used) != hookSkipTableSize || slices.ContainsFunc(used, func(k string) bool { return k != useHookSkipTable }) {
 		t.Fatalf("the real environment: findings %v, exceptions %v", found, used)
 	}
 	text := string(src)
 	for name, mutate := range map[string]func(string) string{
 		"removal for the other profiles": func(s string) string {
-			return strings.Replace(s, `p == Commit && upper == "HUSKY"`, `p != Commit && upper == "HUSKY"`, 1)
+			return strings.Replace(s, `return p == Commit && slices.Contains(`, `return p != Commit && slices.Contains(`, 1)
 		},
-		"a value set": func(s string) string { return strings.Replace(s, `"LC_ALL=C",`, `"LC_ALL=C", "HUSKY=0",`, 1) },
+		"removal for every profile": func(s string) string {
+			return strings.Replace(s, `return p == Commit && slices.Contains(`, `return slices.Contains(`, 1)
+		},
+		"a value set in the table": func(s string) string { return strings.Replace(s, `"SKIP", //`, `"SKIP=pre-commit", //`, 1) },
+		"a value set elsewhere":    func(s string) string { return strings.Replace(s, `"LC_ALL=C",`, `"LC_ALL=C", "HUSKY=0",`, 1) },
 		"kept in the environment": func(s string) string {
-			return strings.Replace(s, "\t\t\tcontinue\n", "\t\t\tout = append(out, e)\n", 1)
+			return strings.Replace(s, "if dropped(upper) || skipsHooks(p, upper) {\n\t\t\tcontinue", "if dropped(upper) || skipsHooks(p, upper) {\n\t\t\tout = append(out, e)", 1)
+		},
+		"a name compared by hand": func(s string) string {
+			return strings.Replace(s, "dropped(upper) || skipsHooks(p, upper)", `dropped(upper) || (p == Commit && upper == "HUSKY")`, 1)
 		},
 		"a skip of the pre-commit framework": func(s string) string {
 			return strings.Replace(s, `"LC_ALL=C",`, `"LC_ALL=C", "SKIP=pre-commit",`, 1)

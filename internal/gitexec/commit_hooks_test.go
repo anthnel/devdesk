@@ -260,11 +260,13 @@ func settingsOf(env []string) []kv {
 }
 
 // What the environment of a commit says about hooks: nothing turns one off (no core.hooksPath, no hook.<event>.enabled
-// or hook.<name>.enabled), no variable that makes a hook framework skip itself is passed on (HUSKY=0 of the machine would
+// or hook.<name>.enabled), no variable that makes a hook framework skip itself is passed on (hookSkipVariables: HUSKY=0 of the machine would
 // make husky exit at once, so a commit would "succeed" with no lint), and a hook gets no literal pathspecs. What is kept
 // on purpose is listed too: git speaks English, no transport, no lazy fetch, no editor, no pager, no prompt.
 func TestTheCommitEnvironmentTurnsNoHookOff(t *testing.T) {
-	t.Setenv("HUSKY", "0")
+	for _, n := range hookSkipVariables {
+		t.Setenv(n, "1")
+	}
 	t.Setenv("husky", "0")
 	t.Setenv("GIT_LITERAL_PATHSPECS", "1") // inherited GIT_ variables are dropped, this one included
 	env, _ := commitEnvironment(t)
@@ -280,7 +282,7 @@ func TestTheCommitEnvironmentTurnsNoHookOff(t *testing.T) {
 	}
 	for _, e := range env {
 		name, _, _ := strings.Cut(e, "=")
-		if strings.EqualFold(name, "HUSKY") {
+		if slices.Contains(hookSkipVariables[:], strings.ToUpper(name)) {
 			t.Errorf("%s reached the commit: a hook framework would skip itself", e)
 		}
 		if name == "GIT_LITERAL_PATHSPECS" {

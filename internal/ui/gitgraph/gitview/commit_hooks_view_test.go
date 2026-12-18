@@ -854,12 +854,15 @@ func TestWhatACommitWithHooksCostsInProcesses(t *testing.T) {
 	if !slices.Contains(extra, "status:3") {
 		t.Errorf("the status was not read before git (extra reads %q)", extra)
 	}
-	if got := totalProcesses(extra); got > 14 {
-		t.Errorf("the hooks cost %d processes more (%q), want 14 at most: the index and the status before and after, and HEAD once", got, extra)
+	if got := totalProcesses(extra); got > 16 {
+		t.Errorf("the hooks cost %d processes more (%q), want 16 at most: the index and the status before and after, HEAD once, and the hooks read again right before git", got, extra)
+	}
+	if !slices.Contains(extra, "config:2") {
+		t.Errorf("the hooks were not read again right before git (extra reads %q)", extra)
 	}
 	for _, s := range extra {
 		switch sub := s[:strings.Index(s, ":")]; sub {
-		case "ls-files", "status", "log", "rev-parse", "symbolic-ref":
+		case "ls-files", "status", "log", "rev-parse", "symbolic-ref", "config":
 		default:
 			t.Errorf("the commit started %q, which only the index, the status and HEAD justify", s)
 		}

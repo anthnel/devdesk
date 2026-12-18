@@ -125,6 +125,13 @@ type Result struct {
 	// Hooks are the hooks git reported through trace2 for a commit, in the order they started; empty for every other
 	// profile (GG-33a, indicative only: a hook can write to the trace file).
 	Hooks []HookRun
+	// HooksIncomplete says the trace could not be read in full: its file was not the regular file git made (a hook swapped it
+	// for a FIFO or a link, or removed it) or it is longer than the cap, so a hook may have run that Hooks does not show.
+	HooksIncomplete bool
+	// CommandStarted says the process of the command itself was started: false for everything Run refused or failed before
+	// it (a refused Spec, a repository that is not the top, a git too old, a program that could not be run). A caller that
+	// reads what the command did to the repository (HEAD after a commit) does so only when it is true.
+	CommandStarted bool
 }
 
 var (

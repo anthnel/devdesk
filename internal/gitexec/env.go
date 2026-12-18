@@ -6,6 +6,23 @@ import (
 	"strings"
 )
 
+// hookSkipVariables is the one list of the inherited variables a commit does not pass on: each makes a hook framework (or
+// a hook of the repository) exit at once, so a `SKIP=pre-commit` or a `HUSKY=0` of the machine would let the commit look
+// checked when nothing ran (GG-33a). Names are in capitals; the match ignores the case of the variable, as dropped does.
+var hookSkipVariables = [...]string{
+	"HUSKY", "HUSKY_SKIP_HOOKS", // husky
+	"SKIP", // the pre-commit framework
+	"LEFTHOOK", "LEFTHOOK_EXCLUDE",
+	"SKIP_SIMPLE_GIT_HOOKS",
+	"OVERCOMMIT_DISABLE",
+}
+
+// skipsHooks says an inherited variable (its name in capitals) is one of hookSkipVariables and the command is a commit: the
+// other profiles run no hook of the repository, so they keep what they inherit.
+func skipsHooks(p Profile, upper string) bool {
+	return p == Commit && slices.Contains(hookSkipVariables[:], upper)
+}
+
 // sshVariable names the one GIT_* variable that is read before the others are dropped: the
 // ssh command the user's own environment names is theirs, and the transport keeps it.
 const sshVariable = "GIT_SSH_COMMAND"
@@ -25,9 +42,7 @@ func environment(base []string, p Profile, cfg []kv, sshCmd string) []string {
 		if upper == sshVariable {
 			inherited = value
 		}
-		if dropped(upper) || (p == Commit && upper == "HUSKY") {
-			// HUSKY=0 of the machine would make the husky hooks of the repository skip themselves, and the
-			// commit would look checked (GG-33a)
+		if dropped(upper) || skipsHooks(p, upper) {
 			continue
 		}
 		out = append(out, e)

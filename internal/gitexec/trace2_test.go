@@ -467,8 +467,9 @@ func TestTheTraceFileLivesInThePrivateDirectoryAndIsRemoved(t *testing.T) {
 	if lines[3] != "MESSAGE trace2.json " {
 		t.Errorf("the private directory holds %q, want the message and the trace file", lines[3])
 	}
-	// measured on git 2.47.3: git adds the two PARENT variables for its children itself; the executor sets the one
-	if want := "GIT_TRACE2_EVENT GIT_TRACE2_PARENT_NAME GIT_TRACE2_PARENT_SID "; lines[4] != want {
+	// measured on git 2.47.3: git adds the two PARENT variables for its children itself; the executor sets the event file and
+	// the two that keep the user's configuration and environment out of it
+	if want := "GIT_TRACE2_CONFIG_PARAMS GIT_TRACE2_ENV_VARS GIT_TRACE2_EVENT GIT_TRACE2_PARENT_NAME GIT_TRACE2_PARENT_SID "; lines[4] != want {
 		t.Errorf("the hook saw the trace2 variables %q, want %q", lines[4], want)
 	}
 	if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {

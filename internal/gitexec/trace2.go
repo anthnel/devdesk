@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
-	"os"
 	"path/filepath"
 	"slices"
 )
@@ -22,13 +21,24 @@ const (
 	traceVariable = "GIT_TRACE2_EVENT"
 	// traceFile is the name of the file in the private directory of the message.
 	traceFile = "trace2.json"
-	// maxTraceBytes bounds what is read of the file.
-	maxTraceBytes = 1 << 20
+	// traceConfigParams and traceEnvVars are the two variables that decide which configuration keys and environment
+	// variables trace2 copies into the file. An empty value does NOT switch them off (git falls back to the trace2.configParams
+	// and trace2.envVars keys of the user's configuration: measured on git 2.47.3), so each names one that matches nothing:
+	// a secret of the user's configuration or environment never reaches a file a hook can read.
+	traceConfigParams   = "GIT_TRACE2_CONFIG_PARAMS"
+	traceNoConfigParams = "devdesk.trace2.nothing"
+	traceEnvVars        = "GIT_TRACE2_ENV_VARS"
+	traceNoEnvVars      = "DEVDESK_TRACE2_NOTHING"
 	// maxHookRuns bounds the runs kept.
 	maxHookRuns = 32
 	// maxTraceLine bounds one line; a longer one is skipped.
 	maxTraceLine = 64 << 10
 )
+
+// maxTraceBytes bounds what is read of the trace file. Every git a hook starts writes its events to the same file (400
+// `git rev-parse` are about 1 MB) and the end of the hook is the last of them, so the cap is far above what a hook
+// plausibly writes; a variable so a test can lower it.
+var maxTraceBytes = 64 << 20
 
 // HookRun is one run of a hook that git reported through trace2 during a commit.
 type HookRun struct {
@@ -57,22 +67,32 @@ type traceEvent struct {
 	Code       *int     `json:"code"`
 }
 
-// readHookTrace reads the trace file of a commit; a file that cannot be read gives no hook.
-func readHookTrace(path string) []HookRun {
-	f, err := os.Open(path) //nolint:gosec // the file is in the private directory Run made for this command
-	if err != nil {
-		return nil
+// readHookTrace reads the trace file of a commit and returns the hooks it reports and whether the reading may have missed
+// some: the file could not be opened as the regular file git made (a hook swapped it for a FIFO or a link, or removed it), or
+// it is longer than maxTraceBytes. A file that cannot be read gives no hook.
+func readHookTrace(path string) (runs []HookRun, incomplete bool) {
+	f, ok := openTrace(path)
+	if !ok {
+		return nil, true
 	}
 	defer func() { _ = f.Close() }()
-	return parseHookTrace(f, maxTraceBytes)
+	return scanHookTrace(f, maxTraceBytes)
 }
 
-// parseHookTrace reads the trace2 event stream of a commit and returns the hooks of the command's own session, in
-// the order they started, at most 32. The session is the sid of the first event (git writes `version` first); an
-// event of another sid, a nested `parent/child` one included, is not ours. It reads at most max bytes, skips a line
-// that is not a JSON object and never fails.
+// parseHookTrace is scanHookTrace without the flag.
 func parseHookTrace(r io.Reader, max int) []HookRun {
-	br := bufio.NewReaderSize(io.LimitReader(r, int64(max)), 16<<10)
+	runs, _ := scanHookTrace(r, max)
+	return runs
+}
+
+// scanHookTrace reads the trace2 event stream of a commit and returns the hooks of the command's own session, in the
+// order they started, at most 32, and whether the stream goes on past max bytes (what follows is not read: the answer may
+// miss the end of a hook). The session is the sid of the first event (git writes `version` first); an event of another
+// sid, a nested `parent/child` one included, is not ours. It is read line by line and nothing but the hook runs is kept,
+// so what it holds does not grow with the file; it skips a line that is not a JSON object and never fails.
+func scanHookTrace(r io.Reader, max int) ([]HookRun, bool) {
+	lr := &io.LimitedReader{R: r, N: int64(max)}
+	br := bufio.NewReaderSize(lr, 16<<10)
 	var (
 		sid  string
 		runs []HookRun
@@ -80,7 +100,9 @@ func parseHookTrace(r io.Reader, max int) []HookRun {
 	)
 	for {
 		line, ok := nextLine(br)
-		if line != nil {
+		// once the session is known, only a line that mentions a child can matter: the others (the events of every git
+		// a hook starts are most of the file) are not parsed
+		if line != nil && (sid == "" || bytes.Contains(line, childMarker)) {
 			var ev traceEvent
 			if json.Unmarshal(line, &ev) == nil && ev.Event != "" {
 				if sid == "" {
@@ -92,10 +114,20 @@ func parseHookTrace(r io.Reader, max int) []HookRun {
 			}
 		}
 		if !ok {
-			return runs
+			break
 		}
 	}
+	incomplete := false
+	if lr.N <= 0 {
+		var b [1]byte
+		_, err := io.ReadFull(r, b[:])
+		incomplete = err == nil
+	}
+	return runs, incomplete
 }
+
+// childMarker is in the line of every child_start and child_exit event.
+var childMarker = []byte(`"child_`)
 
 // apply folds one event of the session into the runs.
 func apply(runs []HookRun, open map[int]int, ev traceEvent) []HookRun {

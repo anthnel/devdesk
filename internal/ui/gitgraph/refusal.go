@@ -154,6 +154,8 @@ const (
 	CodeCommitHookModifiedFiles Code = "commit-hook-modified-files"
 	CodeCommitHookSkipped       Code = "commit-hook-skipped"
 	CodeCommitHookAddedFiles    Code = "commit-hook-added-files"
+	// CodeCommitHooksIncomplete: the trace of the hooks could not be read in full, so a hook may have run that is not named.
+	CodeCommitHooksIncomplete Code = "commit-hooks-incomplete"
 	// CodeNoHookOutput: the key that shows the output of the hooks of a commit has nothing to show yet (GG-33a).
 	CodeNoHookOutput Code = "no-hook-output"
 	// CodeOnlyChangesHookOutput is the cell of that key on the levels that do not commit.
@@ -524,6 +526,8 @@ var registry = []Entry{
 	{Code: CodeCommitHookAddedFiles, Level: components.LevelInfo, Scope: ScopeRepository,
 		Format: "The hooks added %s to the commit", samples: []string{"2 files"},
 		closed: func(s []string) bool { return countText.MatchString(s[0]) }},
+	{Code: CodeCommitHooksIncomplete, Level: components.LevelInfo, Scope: ScopeRepository,
+		Format: "Hook results may be incomplete"},
 	{Code: CodeNoHookOutput, Level: components.LevelWarning, Scope: ScopeRepository,
 		Format: keymap.GitReasonNoHookOutput},
 	{Code: CodeSwitchIncomplete, Level: components.LevelError, Scope: ScopeRepository,

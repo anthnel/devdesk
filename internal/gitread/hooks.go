@@ -2,6 +2,7 @@ package gitread
 
 import (
 	"crypto/sha256"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -243,16 +244,24 @@ func probeHooksScoped(top, commonDir, hooksPath string, setting hooksSetting, sc
 	if !ok {
 		return unseen
 	}
-	if setting == hooksSet && (scope == "system" || scope == "global") {
-		roots = addRoot(roots, dir)
-	}
-	if !under(dir, roots) {
+	userScope := setting == hooksSet && (scope == "system" || scope == "global")
+	if !userScope && !under(dir, roots) {
 		return unseen
 	}
 	// a `..` that follows a name is resolved on the text by the probe and through the link by the system: the
 	// folder git uses cannot be told, so a commit says unknown (a push keeps the textual answer)
 	dotdot := setting == hooksSet && dotDotAfterName(hooksPath)
 	got, ran := boundedProbe(func() hookProbe {
+		dir, roots := dir, roots
+		if userScope {
+			// the folder the user's own file names is a root, but the one the system reaches: a link to a mounted share or to
+			// `/` is judged by where it leads. The resolution asks the file system, so it runs here, under the bound.
+			real, ok := resolveHooksDir(dir)
+			if !ok || filepath.Dir(real) == real {
+				return unseen
+			}
+			dir, roots = real, addRoot(slices.Clone(roots), real)
+		}
 		state := probeFound
 		seen := func(name string) hookSeen {
 			s := seeHook(dir, name, roots)
@@ -287,6 +296,32 @@ func probeHooksScoped(top, commonDir, hooksPath string, setting hooksSetting, sc
 	}
 	got.commit.Unknown = got.commit.Unknown || dotdot
 	return got
+}
+
+// evalHooksPath resolves the links of a path: a seam, so a test can make a folder resolve to a place a real file system
+// cannot be made to show.
+var evalHooksPath = filepath.EvalSymlinks
+
+// resolveHooksDir returns the folder the system reaches for a hooks path of the user's own files, links resolved as far as
+// the path exists (a folder that is not there holds no hook, and the part beyond what exists is appended as written). It
+// refuses what the probe never follows: a network or device path, and anything it cannot resolve.
+func resolveHooksDir(dir string) (string, bool) {
+	rest := ""
+	for p := dir; ; {
+		real, err := evalHooksPath(p)
+		if err == nil {
+			if networkPath(real) {
+				return "", false
+			}
+			return filepath.Join(real, rest), true
+		}
+		parent := filepath.Dir(p)
+		if !errors.Is(err, os.ErrNotExist) || parent == p {
+			return "", false
+		}
+		rest = filepath.Join(filepath.Base(p), rest)
+		p = parent
+	}
 }
 
 // filesPrint hashes what the probe saw of the six hooks, in the order of git: the state, the resolved path of the

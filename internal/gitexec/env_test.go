@@ -178,3 +178,46 @@ func TestGitSeesTheSettingsOfTheProfile(t *testing.T) {
 		t.Errorf("core.hooksPath %q must be an existing empty directory: %v %v", dir, entries, err)
 	}
 }
+
+// The variables that make a hook framework skip itself (GG-33a review): a `SKIP=pre-commit` or `HUSKY=0` of the machine would
+// make the hooks of the repository exit at once and a commit would look checked. Each is dropped for the Commit profile, in
+// any case, and for it alone: the table is the one list, and a name that is not in it is passed on.
+func TestTheCommitDropsEveryVariableThatSkipsAHook(t *testing.T) {
+	want := []string{"HUSKY", "HUSKY_SKIP_HOOKS", "SKIP", "LEFTHOOK", "LEFTHOOK_EXCLUDE", "SKIP_SIMPLE_GIT_HOOKS", "OVERCOMMIT_DISABLE"}
+	for _, n := range want {
+		if !slices.Contains(hookSkipVariables[:], n) {
+			t.Errorf("hookSkipVariables lacks %s", n)
+		}
+	}
+	if len(hookSkipVariables) != len(want) {
+		t.Errorf("hookSkipVariables = %v, want exactly %v", hookSkipVariables, want)
+	}
+	var base []string
+	for _, n := range want {
+		base = append(base, n+"=1", strings.ToLower(n)+"=1", strings.ToUpper(n[:1])+strings.ToLower(n[1:])+"=1")
+	}
+	base = append(base, "SKIPPER=1", "HUSKY_DEBUG=1", "PATH=/usr/bin")
+	for p := Read; p <= Commit; p++ {
+		env := environment(base, p, nil, "")
+		for _, n := range want {
+			_, set := envValue(env, n)
+			if p == Commit && set {
+				t.Errorf("Commit: %s reached git", n)
+			}
+			if p != Commit && !set {
+				t.Errorf("%s: %s was dropped: only a commit runs the hooks of the repository", p, n)
+			}
+		}
+		for _, e := range env {
+			name, _, _ := strings.Cut(e, "=")
+			if p == Commit && slices.Contains(hookSkipVariables[:], strings.ToUpper(name)) {
+				t.Errorf("Commit: %s reached git (another case of a listed name)", e)
+			}
+		}
+		for _, n := range []string{"SKIPPER", "HUSKY_DEBUG", "PATH"} {
+			if _, set := envValue(env, n); !set {
+				t.Errorf("%s: %s was dropped: only the listed names go", p, n)
+			}
+		}
+	}
+}

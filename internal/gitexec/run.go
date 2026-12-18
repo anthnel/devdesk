@@ -153,14 +153,16 @@ func run(ctx context.Context, s Spec, launched *launches) (Result, error) {
 			// the one place trace2 is switched on, and only for the commit: it says which hook ran and with what
 			// code (trace2.go). The file is in the private directory of the message, which Run removes.
 			trace = filepath.Join(filepath.Dir(path), traceFile)
-			env = append(slices.Clone(env), traceVariable+"="+trace)
+			env = append(slices.Clone(env), traceVariable+"="+trace,
+				traceConfigParams+"="+traceNoConfigParams, traceEnvVars+"="+traceNoEnvVars)
 		}
 	}
 	out := execute2(ctx, s.Repo, env, s.Stdin, maxOut, args...)
 	res := Result{Stdout: out.stdout, Stderr: maskStderr(out.stderr, append(slices.Clone(s.Revs), configURLs(entries, s.Revs)...)), ExitCode: out.code, TokenWithheld: withheld,
-		WindowsHelper: namesWindowsHelper(s.Profile, entries), StderrDropped: out.dropped}
-	if trace != "" {
-		res.Hooks = readHookTrace(trace)
+		WindowsHelper: namesWindowsHelper(s.Profile, entries), StderrDropped: out.dropped, CommandStarted: out.started}
+	if trace != "" && out.started {
+		// git that never ran wrote no trace: its absence is not an incomplete reading
+		res.Hooks, res.HooksIncomplete = readHookTrace(trace)
 	}
 	return finish(ctx, sub, res, out.err)
 }
@@ -237,6 +239,8 @@ type executed struct {
 	dropped        int64
 	code           int
 	err            error
+	// started says the process of the command was started (a program that could not be run was not).
+	started bool
 }
 
 // execute2 is execute with the count of the standard error that was dropped.
@@ -275,7 +279,7 @@ func executeCmd2(runCtx context.Context, cancel context.CancelFunc, cmd *exec.Cm
 	err = cmd.Wait()
 	stop()
 	group.release()
-	o = executed{stdout: out.buf.String(), stderr: errw.String(), dropped: errw.Dropped()}
+	o = executed{stdout: out.buf.String(), stderr: errw.String(), dropped: errw.Dropped(), started: true}
 	if out.exceeded {
 		o.code, o.err = -1, ErrOutputTooLarge
 		return o
