@@ -1,0 +1,48 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "961895edaacb",
+  "strategy": "manual-commit",
+  "branch": "feat/gg-33a-commit-hooks",
+  "checkpoints_count": 9,
+  "files_touched": [
+    "internal/ui/gitgraph/gitview/commit_form_test.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/96/1895edaacb/0/metadata.json",
+      "transcript": "/96/1895edaacb/0/full.jsonl",
+      "compact_transcript": "/96/1895edaacb/0/transcript.jsonl",
+      "content_hash": "/96/1895edaacb/0/content_hash.txt",
+      "prompt": "/96/1895edaacb/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 49,
+    "cache_creation_tokens": 169860,
+    "cache_read_tokens": 7597081,
+    "output_tokens": 7688,
+    "api_call_count": 20,
+    "subagent_tokens": {
+      "input_tokens": 57,
+      "cache_creation_tokens": 997673,
+      "cache_read_tokens": 6068116,
+      "output_tokens": 9949,
+      "api_call_count": 28
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 218,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 39,
+      "entropy": 137,
+      "key_context": 42,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
