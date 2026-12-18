@@ -46,7 +46,10 @@ type commitForm struct {
 	// wrap is the width of the fold of the input, which it cannot change: a new window width makes a new input.
 	wrap int
 	// cfg is what the press read of the identity: the field shows who the commit is by.
-	cfg        gitread.CommitConfig
+	cfg gitread.CommitConfig
+	// hooks is what the press read of the hooks a commit would start, frozen with the field: the field names them and the
+	// fingerprint (hooks.Print) is compared again in the Cmd, right before git (GG-33a).
+	hooks      gitread.CommitHooks
 	validation components.Validation
 }
 
@@ -63,7 +66,9 @@ type commitReadMsg struct {
 	gen  int
 	repo string
 	cfg  gitread.CommitConfig
-	err  error
+	// hooks is what the same press read of the hooks.
+	hooks gitread.CommitHooks
+	err   error
 }
 
 func (commitReadMsg) gitviewAnswer() {}
@@ -84,11 +89,16 @@ func (r reader) readCommitHooks(ctx context.Context, repo string) (gitread.Commi
 	return r.commitHooks(ctx, repo)
 }
 
-// readCommitConfigCmd is the Cmd of the press: one read, copies in, one message out (Rule 110).
+// readCommitConfigCmd is the Cmd of the press: the identity and the hooks, each read once, copies in, one message out
+// (Rule 110).
 func readCommitConfigCmd(ctx context.Context, seq, gen int, repo string, r reader) tea.Cmd {
 	return func() tea.Msg {
-		cfg, err := r.readCommitConfig(ctx, repo)
-		return commitReadMsg{seq: seq, gen: gen, repo: repo, cfg: cfg, err: err}
+		msg := commitReadMsg{seq: seq, gen: gen, repo: repo}
+		if msg.cfg, msg.err = r.readCommitConfig(ctx, repo); msg.err != nil {
+			return msg
+		}
+		msg.hooks, msg.err = r.readCommitHooks(ctx, repo)
+		return msg
 	}
 }
 
@@ -107,6 +117,8 @@ func (m Model) handleNewCommit() (tea.Model, tea.Cmd) {
 	if m.reading() || m.repoFail != nil || !m.haveHead || !m.haveState {
 		return m, reasonStateUnread.Post(&m.footer)
 	}
+	// what the last commit said of its hooks is about that commit: the next one starts without it
+	m.hookEffects, m.hookSaying = nil, false
 	m.commitPre = &commitRead{seq: int(commitReadSeq.Add(1)), gen: m.gen}
 	return m, readCommitConfigCmd(m.ctx, m.commitPre.seq, m.gen, m.repo, m.reads)
 }
@@ -134,10 +146,14 @@ func (m Model) handleCommitRead(msg commitReadMsg) (tea.Model, tea.Cmd) {
 	if r, refused := m.commitRefusal(); refused {
 		return m, r.Post(&m.footer)
 	}
+	// a repository whose hooks cannot be ruled out would run some that the field cannot name (GG-33a, Q2 b)
+	if msg.hooks.Unknown {
+		return m, gitgraph.ReasonCommitHooksUnknown.Post(&m.footer)
+	}
 	if m.level != keymap.GitChanges {
 		return m, nil
 	}
-	return m.openCommitForm(cfg)
+	return m.openCommitForm(cfg, msg.hooks)
 }
 
 // commitWrapWidth is the width the message folds at: the window less the margins, at most 80 characters (Rule 133).
@@ -152,10 +168,10 @@ func newCommitInput(width int) (components.WrappedInput, int) {
 }
 
 // openCommitForm opens the field with the draft a closed or refused one left.
-func (m Model) openCommitForm(cfg gitread.CommitConfig) (tea.Model, tea.Cmd) {
+func (m Model) openCommitForm(cfg gitread.CommitConfig, hooks gitread.CommitHooks) (tea.Model, tea.Cmd) {
 	in, wrap := newCommitInput(m.width)
 	in.SetValue(m.commitDraft)
-	f := &commitForm{id: int(commitFormSeq.Add(1)), input: in, wrap: wrap, cfg: cfg}
+	f := &commitForm{id: int(commitFormSeq.Add(1)), input: in, wrap: wrap, cfg: cfg, hooks: hooks}
 	m.commitForm = f
 	m.footer.Clear()
 	return m, f.input.Focus()
@@ -264,6 +280,7 @@ func (m Model) submitCommit() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	t := m.commitTargetNow(clean)
+	t.hooks = f.hooks
 	if t.place.Detached {
 		return m.openCommitQuestion(t, raw)
 	}
@@ -301,6 +318,10 @@ func (m Model) renderCommitForm() string {
 	lines = append(lines, paint(theme.Bg("  Author "+theme.IconChevronRight+" "+author)))
 	if committer := gitgraph.IdentityLine(f.cfg.CommitterName, f.cfg.CommitterEmail); committer != author {
 		lines = append(lines, paint(theme.Bg("  Committer "+theme.IconChevronRight+" "+committer)))
+	}
+	// the hooks the commit will run, named before it starts (GG-33a): the field stays the confirmation
+	for _, line := range gitgraph.HooksLine(f.hooks) {
+		lines = append(lines, paint(theme.Bg("  "+line)))
 	}
 	lines = append(lines,
 		theme.EmptyLineBg(w),

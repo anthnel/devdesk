@@ -83,6 +83,14 @@ type reader struct {
 	// check that failed, never a yes.
 	commitConfig func(ctx context.Context, repo string) (gitread.CommitConfig, error)
 	commitHooks  func(ctx context.Context, repo string) (gitread.CommitHooks, error)
+	// indexDigest and stampPaths are what a commit that announced hooks reads before and after git to say what the
+	// hooks did (GG-33a, commit_hooks.go): a digest of the staged files and the `lstat` of the paths of the status. A nil
+	// one is "not checked", never "unchanged".
+	indexDigest func(ctx context.Context, repo string) (gitread.IndexDigest, error)
+	stampPaths  func(top string, paths []string) (map[string]gitread.PathStamp, bool)
+	// headCommit is the commit HEAD is on and its parents, read after a commit that announced hooks to prove it was made
+	// (GG-33a): a nil one leaves the commit "not proved", never made.
+	headCommit func(ctx context.Context, repo string) (gitread.HeadCommit, error)
 	// holdsFiles says whether the folder of a submodule has files in it, ignoredFiles lists the ignored files of the
 	// work tree (the whole tree with directories collapsed, or the directories given), filterDrivers the drivers the
 	// configuration gives a program a checkout runs and targetFilters the drivers the attributes of a commit give a
@@ -157,6 +165,9 @@ var gitReads = reader{
 	commitExists:    gitread.ReadCommitExists,
 	commitConfig:    gitread.ReadCommitConfig,
 	commitHooks:     gitread.ReadCommitHooks,
+	indexDigest:     gitread.ReadIndexDigest,
+	stampPaths:      gitread.StampPaths,
+	headCommit:      gitread.ReadHeadCommit,
 	holdsFiles:      folderHoldsFiles,
 	ignoredFiles:    gitread.ReadIgnoredFiles,
 	filterDrivers:   gitread.ReadFilterDrivers,

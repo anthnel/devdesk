@@ -12,17 +12,18 @@ import (
 )
 
 // GG-32 (DEVDESK-933, D242), the review of the security: a repository whose hooks the probe could not see is refused
-// like one that has a hook, with a reason of its own, since a commit runs the hooks.
+// with a reason of its own, since a commit runs the hooks. GG-33a (Q2 b) keeps this refusal: a hook that may be there and cannot be seen would
+// run unannounced. A hook that IS there is no longer refused (it is named in the field).
 
 func TestAHookThatCannotBeRuledOutRefusesTheCommit(t *testing.T) {
 	r, refused := CommitRefusal(CommitFacts{Hooks: gitread.CommitHooks{Unknown: true}})
 	if !refused || r.Code != CodeCommitHooksUnknown || r.Level != components.LevelWarning {
 		t.Fatalf("CommitRefusal = %+v, %v", r, refused)
 	}
-	// a hook that is there is the more precise sentence
+	// GG-33a: a hook that is there no longer refuses; what could not be ruled out still does
 	r, _ = CommitRefusal(CommitFacts{Hooks: gitread.CommitHooks{Unknown: true, PreCommit: true}})
-	if r.Code != CodeCommitHooks {
-		t.Errorf("a known hook and an unknown folder say %s, want commit-hooks", r.Code)
+	if r.Code != CodeCommitHooksUnknown {
+		t.Errorf("a known hook and an unknown folder say %s, want commit-hooks-unknown", r.Code)
 	}
 	// the identity and the signing come before it, as the hooks do
 	cfg := gitread.CommitConfig{}
@@ -45,7 +46,7 @@ func TestTheUnknownHooksSentenceIsDeclaredAndFitsEightyColumns(t *testing.T) {
 	if w := ansi.StringWidth(text); w > 80 {
 		t.Errorf("%d cells: %q", w, text)
 	}
-	if text != "Cannot tell if this repository has commit hooks: commit from a terminal for now" {
+	if text != "Cannot tell which hooks a commit would run: commit from a terminal" {
 		t.Errorf("the sentence is %q", text)
 	}
 	codes, _ := ActionRefusals(keymap.ActCommit)

@@ -164,8 +164,23 @@ func (m Model) GetHelpContent() help.Content {
 					"A detached HEAD asks first, after enter: the commit will belong to no branch, and Cancel has the focus (←→ chooses, enter answers, esc cancels, and no letter does). " +
 					"The commit is one git command, never forced and never skipping a hook, and it cannot be stopped once git has started it: esc then says so. The footer says 'Committed 1a2b3c4 on main' and the view stays on the Changes level. " +
 					"N is greyed with nothing staged, with unresolved conflicts, during a merge, rebase, cherry-pick, revert or am, in a bare repository and where Git writes are not available; the press says why without opening the field when the identity is not set, " +
-					"when the repository signs its commits (commit.gpgSign) or when it has a hook a commit would start (pre-commit, prepare-commit-msg, commit-msg, post-commit, reference-transaction, post-index-change, or a hook of the configuration): DevDesk runs none of them for now, so those commits are made from a terminal. " +
+					"when the repository signs its commits (commit.gpgSign) or when git cannot be asked which hooks a commit would start: those commits are made from a terminal. " +
+					"The hooks of the repository run, and the field names them first (see Commit hooks). " +
 					"What was learned stays until the next full read (ctrl+r).",
+			},
+			{
+				Title: "Commit hooks",
+				Body: "A commit runs the hooks git runs for a commit: pre-commit, prepare-commit-msg, commit-msg, post-commit, reference-transaction and post-index-change, and the hooks the configuration declares, " +
+					"from the folder git would use (core.hooksPath, else the hooks folder of the repository). Nothing is skipped: there is no way to commit without them here. " +
+					"The field announces them by name before anything runs ('This repository's hooks will run: pre-commit, commit-msg'), and never shows what a hook contains. " +
+					"A fingerprint of the hooks is taken when the field opens and compared again right before git starts: a hook added, replaced, made executable or edited since is not run, the commit is refused as 'repository changed', and your message is kept. " +
+					"The fingerprint does not cover what a hook reads or starts itself (a script it calls, its configuration, node_modules). A hook that is not executable is skipped by git, and the field and the footer say so. " +
+					"When a hook fails the footer says which one and its exit code ('pre-commit hook failed (exit 3) — nothing was committed'); when post-commit fails after the commit was made, it says so and the commit stays. " +
+					"What the hooks did to your files is said on lines of their own: when the staged files changed, how many files of the working tree a hook modified, and how many files a hook added to the commit. " +
+					"What a hook printed opens by itself in the viewer when a hook failed and this view is on screen, and esc there comes back here; V shows the output of the last commit whose hooks printed something, at any time, and is greyed until one did. " +
+					"Otherwise the footer says 'V shows the hook output' until the next write. The output is never written to the log, and past 64 KiB its head and its tail are kept with '… truncated' between them. " +
+					"A hook does not see exactly what it sees in a terminal: git speaks English (LC_ALL=C), network protocols are cut so a hook cannot fetch or clone, the credential helper of the repository is empty, no terminal is attached, and no editor, pager or signing program starts. " +
+					"A commit with hooks cannot be stopped once git has started it, and a hook that runs past one minute is stopped with its processes.",
 			},
 			{
 				Title: "Creating a branch",

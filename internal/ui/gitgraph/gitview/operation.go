@@ -151,6 +151,18 @@ type GitOpResultMsg struct {
 	// that went on to switch leaves the state a switch leaves, which takeSwitchLeft reads (GG-28).
 	switched bool
 
+	// outputName is the name of the document Output is when it holds what the hooks of a commit printed (Write.Document),
+	// empty for every other write, and outputOpens says it is to be shown by itself: a hook failed.
+	outputName  string
+	outputOpens bool
+	// OffScreen is set by the router when the git view is not the view on screen as the result arrives: what the hooks
+	// printed is kept and said, and no document is opened, so the user is not taken from what they are doing.
+	OffScreen bool
+
+	// effects are what the command did besides its outcome (Write.Effects): the lines of the footer that stay until the
+	// next write or the next press of N.
+	effects []string
+
 	// kept is the sentence the write keeps on a line of the footer (Write.Keep) and warned says the command, which did
 	// what was asked, said something about it (Write.Warned): the footer gives the success at level Warn.
 	kept   string
@@ -238,13 +250,25 @@ func logBody(text string) string {
 	return strings.TrimSpace(string(r))
 }
 
-// outputCutMarker is the line that stands for what CapOutput left out.
-const outputCutMarker = "\n[output cut]\n"
+// outputCutMarker is the line that stands for what the output lost between its head and its tail, whether the executor
+// dropped it (Result.StderrDropped) or CapOutput did. The user's decision (Q3 a) is the 64 KiB of MaxOutput, 32 of the head and 32
+// of the tail, and this marker between them.
+const outputCutMarker = "\n… truncated\n"
 
 // CapOutput keeps the beginning and the end of an output of more than MaxOutput bytes, each cut at
 // a character boundary, and says on a line between them that the middle is not there: what a hook
-// printed last is as much what the user needs as what it printed first.
+// printed last is as much what the user needs as what it printed first. It is idempotent: a text that already
+// holds the marker and fits what CapOutput itself produces is returned as it is, so the cut is said once however many
+// times an output goes through it.
 func CapOutput(s string) string {
+	if len(s) <= MaxOutput {
+		return s
+	}
+	if len(s) <= MaxOutput+len(outputCutMarker) && strings.Contains(s, outputCutMarker) {
+		return s
+	}
+	// a cut made earlier is replaced by this one, never added to it
+	s = strings.ReplaceAll(s, outputCutMarker, "\n")
 	if len(s) <= MaxOutput {
 		return s
 	}
@@ -290,7 +314,7 @@ func OpRefused(gen int, repo string, op keymap.GitAction, r gitgraph.Refusal) Gi
 // to be read again, since a command that failed may have changed some of it. done is the
 // sentence of a success.
 func ResultOf(gen int, repo string, op keymap.GitAction, res gitexec.Result, err error, done string, touched Reads) GitOpResultMsg {
-	out := SafeOutput(joinOutput(res))
+	out := resultOutput(res)
 	switch {
 	case err == nil:
 		return GitOpResultMsg{Gen: gen, Repo: repo, Op: op, Outcome: OutcomeDone, Detail: done, Output: out,
@@ -301,6 +325,22 @@ func ResultOf(gen int, repo string, op keymap.GitAction, res gitexec.Result, err
 	}
 	return GitOpResultMsg{Gen: gen, Repo: repo, Op: op, Outcome: OutcomeFailed, Detail: FailureDetail(err), Output: out,
 		Snapshot: Snapshot{Reread: touched}, cause: err}
+}
+
+// resultOutput is the output a result carries for a command: what it printed on both outputs, made safe, with the cut
+// said where the executor made one. The executor keeps the head and the tail of standard error and counts what it
+// dropped between them (Result.StderrDropped): the marker goes where that cut was, between the two halves it kept, even
+// when what is left fits under MaxOutput.
+func resultOutput(res gitexec.Result) string {
+	if res.StderrDropped <= 0 {
+		return SafeOutput(joinOutput(res))
+	}
+	at := min(len(res.Stderr), MaxOutput/2)
+	for at < len(res.Stderr) && !utf8.RuneStart(res.Stderr[at]) {
+		at++
+	}
+	res.Stderr = res.Stderr[:at] + outputCutMarker + res.Stderr[at:]
+	return SafeOutput(joinOutput(res))
 }
 
 func joinOutput(res gitexec.Result) string {
@@ -392,6 +432,8 @@ func (m *Model) beginOperation(op keymap.GitAction) (gen int, ctx context.Contex
 	gen = int(opGen.Add(1))
 	m.op = operation{gen: gen, op: op, cancel: cancel}
 	m.opOutput = ""
+	m.hookEffects = nil
+	m.hookSaying = false
 	return gen, ctx, true
 }
 
@@ -460,10 +502,12 @@ func (m Model) handleOpResult(msg GitOpResultMsg) (tea.Model, tea.Cmd) {
 	// after the reads: a whole new generation forgets what was known, and what this check read is the
 	// newest of it
 	m.takeKept(msg)
+	m.hookEffects = msg.effects
+	opening := m.takeHookOutput(msg)
 	if teachesLFS(msg) {
 		m.lfs.learn(msg.LFS)
 	}
-	return m, tea.Batch(footer, reread)
+	return m, tea.Batch(footer, reread, opening)
 }
 
 // handleWriteBusy takes the router's refusal to admit a write: nothing was started, so the place

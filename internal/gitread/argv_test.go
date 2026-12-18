@@ -71,6 +71,18 @@ func TestEveryReadUsesAStableFormat(t *testing.T) {
 				}
 				continue
 			}
+			if slices.Contains(s.Opts, "--format=%H%x00%P") {
+				// the commit HEAD is on and its parents (GG-33a): one commit, HEAD alone, never the other references
+				for _, want := range []string{"-z", "--max-count=1", "--ignore-missing"} {
+					if !slices.Contains(s.Opts, want) {
+						t.Errorf("the commit HEAD is on lacks %s: %v", want, s.Opts)
+					}
+				}
+				if !slices.Equal(s.Revs, []string{"HEAD"}) || len(s.Paths) != 0 {
+					t.Errorf("the commit HEAD is on: %v %v", s.Revs, s.Paths)
+				}
+				continue
+			}
 			for _, want := range []string{"-z", "--topo-order", "--branches", "--remotes", "--tags", logFormat} {
 				if !slices.Contains(s.Opts, want) {
 					t.Errorf("log lacks %s: %v", want, s.Opts)

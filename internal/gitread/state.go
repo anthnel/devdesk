@@ -70,9 +70,10 @@ func doState(ctx context.Context, repo string) (RepoState, error) {
 	}
 	s.Partial = conf.partial
 	if !s.Bare {
-		found := probeHooks(repo, got.CommonDir, conf.hooksPath, conf.hooks)
+		found := probeHooksScoped(repo, got.CommonDir, conf.hooksPath, conf.hooks, conf.hooksScope)
 		s.Hooks, s.CommitHooks = found.push, found.commit
 		s.CommitHooks.Configured, s.CommitHooks.FirstConfigured = conf.configuredHooks(ctx)
+		s.CommitHooks.Print = fingerprint(found.files, conf)
 		s.Operation, _ = gitlock.Detect(got.GitDir)
 	}
 	return s, nil
@@ -95,7 +96,7 @@ func sameDirectory(a, b, dir string) bool {
 // stateKeys are the settings ReadState looks for: the keys of a partial clone (the extension, and a
 // remote that is a promisor) and the directory git takes its hooks from. Keys are matched in their
 // lower-case form.
-const stateKeys = `^(extensions\.partialclone|remote\..*\.promisor|core\.hookspath|hook\..*\.event)$`
+const stateKeys = `^(extensions\.partialclone|remote\..*\.promisor|core\.hookspath|hook\..*\.event|hook\..*\.command)$`
 
 // stateConfig is what readStateConfig found.
 type stateConfig struct {
@@ -106,6 +107,13 @@ type stateConfig struct {
 	// value is hooksUnknown, which never keeps an earlier value.
 	hooksPath string
 	hooks     hooksSetting
+	// hooksScope is the scope of the value of core.hooksPath that is in force (system, global, local, worktree): the
+	// user's own files are not the repository's text.
+	hooksScope string
+	// hookValues are the `<key>=<value>` entries of the hook.<name>.command and .event keys of every scope but the
+	// command line's. They exist to be hashed into the fingerprint and are never kept past it: the value of a
+	// command is the repository's own text.
+	hookValues []string
 	// configured are the names of the hooks of the configuration that name an event a commit starts, in the order
 	// of the configuration, each once (git 2.54 or later runs them; an older git ignores the keys).
 	configured []string
@@ -153,16 +161,24 @@ func parseStateConfig(out string) (stateConfig, error) {
 		case key == "":
 		case strings.HasPrefix(key, "hook.") && strings.HasSuffix(key, ".event"):
 			name := strings.TrimSuffix(strings.TrimPrefix(key, "hook."), ".event")
+			if scope != "command" {
+				c.hookValues = append(c.hookValues, entry)
+			}
 			if scope != "command" && name != "" && startsForACommit(value, hasValue) && !slices.Contains(c.configured, name) {
 				c.configured = append(c.configured, name)
+			}
+		case strings.HasPrefix(key, "hook.") && strings.HasSuffix(key, ".command"):
+			// only hashed: a command is no event, and is never taken for a key of a partial clone
+			if scope != "command" {
+				c.hookValues = append(c.hookValues, entry)
 			}
 		case key == "core.hookspath":
 			switch {
 			case scope == "command":
 			case hasValue:
-				c.hooksPath, c.hooks = value, hooksSet
+				c.hooksPath, c.hooks, c.hooksScope = value, hooksSet, scope
 			default:
-				c.hooksPath, c.hooks = "", hooksUnknown
+				c.hooksPath, c.hooks, c.hooksScope = "", hooksUnknown, scope
 			}
 		case strings.HasPrefix(key, "extensions."):
 			c.partial = true

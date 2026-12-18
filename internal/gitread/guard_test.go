@@ -22,8 +22,8 @@ import (
 
 // allowedImports is the whole list: a new import is a decision made here.
 var allowedImports = map[string]bool{
-	"context": true, "errors": true, "os": true, "path/filepath": true, "runtime": true, "slices": true, "strconv": true, "strings": true,
-	"sync": true, "sync/atomic": true, "testing": true, "time": true, "unicode/utf8": true,
+	"context": true, "crypto/sha256": true, "errors": true, "os": true, "path/filepath": true, "runtime": true, "slices": true, "strconv": true, "strings": true,
+	"sync": true, "sync/atomic": true, "syscall": true, "testing": true, "time": true, "unicode/utf8": true,
 	"github.com/anthnel/devdesk/internal/gitexec":    true,
 	"github.com/anthnel/devdesk/internal/gitgraph":   true,
 	"github.com/anthnel/devdesk/internal/gitlock":    true,
@@ -160,16 +160,17 @@ func TestAReadStopsWithItsContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	reads := map[string]func() error{
-		"head":      func() error { _, err := ReadHead(ctx, r.Root); return err },
-		"state":     func() error { _, err := ReadState(ctx, r.Root); return err },
-		"commits":   func() error { _, err := ReadCommits(ctx, r.Root, CommitsRequest{}); return err },
-		"status":    func() error { _, err := ReadStatus(ctx, r.Root, StatusRequest{}); return err },
-		"refs":      func() error { _, err := ReadRefs(ctx, r.Root, RefsRequest{}); return err },
-		"stashes":   func() error { _, err := ReadStashes(ctx, r.Root); return err },
-		"worktrees": func() error { _, err := ReadWorktrees(ctx, r.Root); return err },
-		"diff":      func() error { _, err := ReadDiff(ctx, r.Root, DiffRequest{Target: DiffWorktree}); return err },
-		"lfs":       func() error { _, err := LFSInUse(ctx, r.Root); return err },
-		"recursion": func() error { _, err := SubmoduleRecursion(ctx, r.Root); return err },
+		"head":       func() error { _, err := ReadHead(ctx, r.Root); return err },
+		"state":      func() error { _, err := ReadState(ctx, r.Root); return err },
+		"commits":    func() error { _, err := ReadCommits(ctx, r.Root, CommitsRequest{}); return err },
+		"headcommit": func() error { _, err := ReadHeadCommit(ctx, r.Root); return err },
+		"status":     func() error { _, err := ReadStatus(ctx, r.Root, StatusRequest{}); return err },
+		"refs":       func() error { _, err := ReadRefs(ctx, r.Root, RefsRequest{}); return err },
+		"stashes":    func() error { _, err := ReadStashes(ctx, r.Root); return err },
+		"worktrees":  func() error { _, err := ReadWorktrees(ctx, r.Root); return err },
+		"diff":       func() error { _, err := ReadDiff(ctx, r.Root, DiffRequest{Target: DiffWorktree}); return err },
+		"lfs":        func() error { _, err := LFSInUse(ctx, r.Root); return err },
+		"recursion":  func() error { _, err := SubmoduleRecursion(ctx, r.Root); return err },
 		"files": func() error {
 			_, err := ReadCommitFiles(ctx, r.Root, CommitFilesRequest{Commit: r.Head()})
 			return err

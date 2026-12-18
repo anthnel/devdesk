@@ -19,6 +19,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -138,6 +139,7 @@ func run(ctx context.Context, s Spec, launched *launches) (Result, error) {
 	}
 
 	args := buildArgv(s)
+	var trace string
 	if s.Message != "" {
 		// the message goes by a private file that exists for the length of the command, never by the argv or the
 		// standard input (commit.go)
@@ -147,11 +149,22 @@ func run(ctx context.Context, s Spec, launched *launches) (Result, error) {
 		}
 		defer remove()
 		args = withMessageFile(args, path)
+		if s.Profile == Commit {
+			// the one place trace2 is switched on, and only for the commit: it says which hook ran and with what
+			// code (trace2.go). The file is in the private directory of the message, which Run removes.
+			trace = filepath.Join(filepath.Dir(path), traceFile)
+			env = append(slices.Clone(env), traceVariable+"="+trace,
+				traceConfigParams+"="+traceNoConfigParams, traceEnvVars+"="+traceNoEnvVars)
+		}
 	}
-	stdout, stderr, code, err := execute(ctx, s.Repo, env, s.Stdin, maxOut, args...)
-	res := Result{Stdout: stdout, Stderr: maskStderr(stderr, append(slices.Clone(s.Revs), configURLs(entries, s.Revs)...)), ExitCode: code, TokenWithheld: withheld,
-		WindowsHelper: namesWindowsHelper(s.Profile, entries)}
-	return finish(ctx, sub, res, err)
+	out := execute2(ctx, s.Repo, env, s.Stdin, maxOut, args...)
+	res := Result{Stdout: out.stdout, Stderr: maskStderr(out.stderr, append(slices.Clone(s.Revs), configURLs(entries, s.Revs)...)), ExitCode: out.code, TokenWithheld: withheld,
+		WindowsHelper: namesWindowsHelper(s.Profile, entries), StderrDropped: out.dropped, CommandStarted: out.started}
+	if trace != "" && out.started {
+		// git that never ran wrote no trace: its absence is not an incomplete reading
+		res.Hooks, res.HooksIncomplete = readHookTrace(trace)
+	}
+	return finish(ctx, sub, res, out.err)
 }
 
 // finish turns what execute reported into the error of Run: the output cap, a descendant
@@ -215,20 +228,42 @@ var errPipesHeld = errors.New("gitexec: a descendant of the command kept its out
 // stopped and returns ErrOutputTooLarge. git runs in a process group of its own, with no
 // terminal, and the end of ctx stops the whole group (process.go and its files).
 func execute(ctx context.Context, dir string, env []string, stdin io.Reader, maxOut int64, args ...string) (stdout, stderr string, code int, err error) {
+	o := execute2(ctx, dir, env, stdin, maxOut, args...)
+	return o.stdout, o.stderr, o.code, o.err
+}
+
+// executed is what a command wrote and how it ended; dropped is the number of bytes of standard error kept in
+// neither its head nor its tail.
+type executed struct {
+	stdout, stderr string
+	dropped        int64
+	code           int
+	err            error
+	// started says the process of the command was started (a program that could not be run was not).
+	started bool
+}
+
+// execute2 is execute with the count of the standard error that was dropped.
+func execute2(ctx context.Context, dir string, env []string, stdin io.Reader, maxOut int64, args ...string) executed {
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	countLaunch(runCtx)
-	return executeCmd(runCtx, cancel, gitCommand(runCtx, args...), dir, env, stdin, maxOut)
+	return executeCmd2(runCtx, cancel, gitCommand(runCtx, args...), dir, env, stdin, maxOut)
 }
 
 // executeCmd is execute for a command gitCommand built on runCtx; cancel ends runCtx.
 func executeCmd(runCtx context.Context, cancel context.CancelFunc, cmd *exec.Cmd, dir string, env []string, stdin io.Reader, maxOut int64) (stdout, stderr string, code int, err error) {
+	o := executeCmd2(runCtx, cancel, cmd, dir, env, stdin, maxOut)
+	return o.stdout, o.stderr, o.code, o.err
+}
+
+func executeCmd2(runCtx context.Context, cancel context.CancelFunc, cmd *exec.Cmd, dir string, env []string, stdin io.Reader, maxOut int64) (o executed) {
 	cmd.Dir = dir
 	cmd.Env = env
 	cmd.Stdin = stdin
 	cmd.WaitDelay = waitDelay
 	out := &capWriter{max: maxOut, stop: cancel}
-	errw := &capWriter{max: maxStderr, truncate: true}
+	errw := newHeadTailWriter(maxStderr/2, maxStderr/2)
 	cmd.Stdout, cmd.Stderr = out, errw
 	group, err := startCommand(cmd)
 	if err != nil {
@@ -238,27 +273,30 @@ func executeCmd(runCtx context.Context, cancel context.CancelFunc, cmd *exec.Cmd
 			cancel()
 			_ = cmd.Wait()
 		}
-		return "", "", -1, err
+		return executed{code: -1, err: err}
 	}
 	stop := context.AfterFunc(runCtx, group.interrupt)
 	err = cmd.Wait()
 	stop()
 	group.release()
-	stdout, stderr = out.buf.String(), errw.buf.String()
+	o = executed{stdout: out.buf.String(), stderr: errw.String(), dropped: errw.Dropped(), started: true}
 	if out.exceeded {
-		return stdout, stderr, -1, ErrOutputTooLarge
+		o.code, o.err = -1, ErrOutputTooLarge
+		return o
 	}
 	if errors.Is(err, exec.ErrWaitDelay) {
-		return stdout, stderr, 0, errPipesHeld
+		o.err = errPipesHeld
+		return o
 	}
 	if err != nil {
-		code = -1
+		o.code = -1
 		var ee *exec.ExitError
 		if errors.As(err, &ee) {
-			code = ee.ExitCode()
+			o.code = ee.ExitCode()
 		}
 	}
-	return stdout, stderr, code, err
+	o.err = err
+	return o
 }
 
 // killedBy is the signal that ended a command, in the words of the standard library, or "" when
@@ -276,13 +314,11 @@ func killedBy(err error) string {
 	return sig
 }
 
-// capWriter keeps at most max bytes. Past it, a writer that truncates drops the rest and
-// reports success; the other stops the command, since a command that talks past its
-// allowance is not worth waiting for.
+// capWriter keeps at most max bytes. Past it, it stops the command, since a command that
+// talks past its allowance is not worth waiting for.
 type capWriter struct {
 	buf      bytes.Buffer
 	max      int64
-	truncate bool
 	stop     context.CancelFunc
 	exceeded bool
 }
@@ -291,12 +327,6 @@ func (w *capWriter) Write(p []byte) (int, error) {
 	room := w.max - int64(w.buf.Len())
 	if int64(len(p)) <= room {
 		return w.buf.Write(p)
-	}
-	if w.truncate {
-		if room > 0 {
-			w.buf.Write(p[:room])
-		}
-		return len(p), nil
 	}
 	if room > 0 {
 		w.buf.Write(p[:room])

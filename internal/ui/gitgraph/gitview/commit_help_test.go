@@ -35,7 +35,7 @@ func TestTheHelpDescribesTheCommit(t *testing.T) {
 		"one line",    // the message
 		"identity",    // user.name and user.email must be set
 		"environment", // and the environment does not count (Q3)
-		"hook",        // a repository with a hook of a commit is refused for now (Q1)
+		"hook",        // the hooks a commit runs are named in the field (GG-33a); only an unknown probe refuses
 		"sign",        // and one that signs (Q2)
 		"terminal",    // where to commit those
 		"detached",    // the question (Q13)

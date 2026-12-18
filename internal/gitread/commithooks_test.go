@@ -49,7 +49,14 @@ func commitHooksOf(t *testing.T, r *gitrepo.Repo) CommitHooks {
 	return s.CommitHooks
 }
 
-func sameHooks(a, b CommitHooks) bool { return a == b }
+// sameHooks compares what the probe found, not the fingerprint (Print: GG-33a, tested on its own in
+// commithooks_print_test.go).
+func sameHooks(a, b CommitHooks) bool {
+	a.Print, b.Print = [32]byte{}, [32]byte{}
+	return a == b
+}
+
+var allSixFiles = CommitHooks{PreCommit: true, PrepareCommitMsg: true, CommitMsg: true, PostCommit: true, ReferenceTransaction: true, PostIndexChange: true}
 
 func TestReadStateSeesTheHooksOfACommitByTheirNames(t *testing.T) {
 	skip.OnWindows(t, "the hooks are POSIX shell scripts with an execute bit")
@@ -66,7 +73,7 @@ func TestReadStateSeesTheHooksOfACommitByTheirNames(t *testing.T) {
 		"reference-transaction":          {[]string{HookReferenceTransaction}, CommitHooks{ReferenceTransaction: true}},
 		"post-index-change":              {[]string{HookPostIndexChange}, CommitHooks{PostIndexChange: true}},
 		"two":                            {[]string{HookPreCommit, HookCommitMsg}, CommitHooks{PreCommit: true, CommitMsg: true}},
-		"all six":                        {commitHookNames, CommitHooks{true, true, true, true, true, true, 0, "", false}},
+		"all six":                        {commitHookNames, allSixFiles},
 		"a hook a commit does not start": {[]string{"pre-push", "pre-rebase", "post-checkout", "pre-merge-commit", "post-merge", "pre-commit.sample"}, CommitHooks{}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -110,8 +117,8 @@ func TestOnlyAFileGitWouldRunIsAHookOfACommit(t *testing.T) {
 	if err := os.Symlink("real-hook", filepath.Join(dir, HookPrepareCommitMsg)); err != nil {
 		t.Fatal(err)
 	}
-	if got := commitHooksOf(t, r); !sameHooks(got, CommitHooks{PrepareCommitMsg: true}) {
-		t.Errorf("CommitHooks = %+v, want only the linked prepare-commit-msg", got)
+	if got := commitHooksOf(t, r); !sameHooks(got, CommitHooks{PrepareCommitMsg: true, NotExecutable: [6]bool{1: true}}) {
+		t.Errorf("CommitHooks = %+v, want only the linked prepare-commit-msg (and the file with no execute bit noted, not run)", got)
 	}
 }
 
@@ -233,7 +240,7 @@ func TestFirstNamesTheHookGitStartsFirst(t *testing.T) {
 		"one":                {CommitHooks{PostCommit: true}, HookPostCommit, 1},
 		"pre-commit first":   {CommitHooks{PostCommit: true, CommitMsg: true, PreCommit: true}, HookPreCommit, 3},
 		"the index first":    {CommitHooks{PostIndexChange: true, PreCommit: true}, HookPostIndexChange, 2},
-		"all six":            {CommitHooks{true, true, true, true, true, true, 0, "", false}, HookPostIndexChange, 6},
+		"all six":            {allSixFiles, HookPostIndexChange, 6},
 		"a configured one":   {CommitHooks{Configured: 1, FirstConfigured: "mine"}, "mine", 1},
 		"files, then config": {CommitHooks{CommitMsg: true, Configured: 2, FirstConfigured: "mine"}, HookCommitMsg, 3},
 	} {

@@ -130,16 +130,36 @@ const (
 	CodeStageFailed           Code = "stage-failed"
 	CodeUnstageFailed         Code = "unstage-failed"
 	// The refusals and the failure of a commit (GG-32): unmerged entries (a commit needs every file merged), nothing
-	// staged, no identity in the configuration, a hook a commit would start and a signature it would ask for (both
-	// refused until GG-33a and GG-34 make them visible), and a command git did not complete.
+	// staged, no identity in the configuration, hooks the probe could not rule out and a signature a commit would ask for
+	// (the second is refused until GG-34; a hook that is there no longer is, GG-33a), and a command git did not complete.
 	CodeCommitUnmerged Code = "commit-unmerged"
 	CodeNothingStaged  Code = "nothing-staged"
 	CodeIdentityUnset  Code = "identity-unset"
-	CodeCommitHooks    Code = "commit-hooks"
 	// CodeCommitHooksUnknown: the probe could not tell whether the repository has a hook a commit would start.
 	CodeCommitHooksUnknown Code = "commit-hooks-unknown"
 	CodeCommitSigning      Code = "commit-signing"
 	CodeCommitNotMade      Code = "commit-not-made"
+	// The outcomes of a commit whose hooks ran (GG-33a, judged by JudgeCommitRun in commit_hooks.go): a hook that failed,
+	// was stopped by a signal, could not be started or ran past the time limit (nothing was committed); the same
+	// failures after the commit was made; HEAD that moved some other way; and what the hooks did besides.
+	CodeCommitHookFailed        Code = "commit-hook-failed"
+	CodeCommitHookSignal        Code = "commit-hook-signal"
+	CodeCommitHookNotStarted    Code = "commit-hook-not-started"
+	CodeCommitHookFailedUnnamed Code = "commit-hook-failed-unknown"
+	CodeCommitHooksTimeout      Code = "commit-hooks-timeout"
+	CodeCommittedHookFailed     Code = "committed-hook-failed"
+	CodeCommittedHookTimeout    Code = "committed-hook-timeout"
+	CodeCommitHeadUnexpected    Code = "commit-head-unexpected"
+	CodeCommitHookIndexChanged  Code = "commit-hook-index-changed"
+	CodeCommitHookModifiedFiles Code = "commit-hook-modified-files"
+	CodeCommitHookSkipped       Code = "commit-hook-skipped"
+	CodeCommitHookAddedFiles    Code = "commit-hook-added-files"
+	// CodeCommitHooksIncomplete: the trace of the hooks could not be read in full, so a hook may have run that is not named.
+	CodeCommitHooksIncomplete Code = "commit-hooks-incomplete"
+	// CodeNoHookOutput: the key that shows the output of the hooks of a commit has nothing to show yet (GG-33a).
+	CodeNoHookOutput Code = "no-hook-output"
+	// CodeOnlyChangesHookOutput is the cell of that key on the levels that do not commit.
+	CodeOnlyChangesHookOutput Code = "only-changes-hook-output"
 	// The refusals of F (GG-22): a work tree with changes, a branch that has diverged from its upstream,
 	// and an upstream whose remote cannot be fetched.
 	CodeLocalChanges Code = "local-changes"
@@ -468,14 +488,48 @@ var registry = []Entry{
 		Format: "Nothing is staged"},
 	{Code: CodeIdentityUnset, Level: components.LevelWarning, Scope: ScopeRepository,
 		Format: "Git identity is not set (user.name, user.email)"},
-	{Code: CodeCommitHooks, Level: components.LevelWarning, Scope: ScopeRepository,
-		Format: "Commit hook: %s — commit from a terminal for now", samples: []string{"pre-commit and 2 more"}},
 	{Code: CodeCommitHooksUnknown, Level: components.LevelWarning, Scope: ScopeRepository,
-		Format: "Cannot tell if this repository has commit hooks: commit from a terminal for now"},
+		Format: "Cannot tell which hooks a commit would run: commit from a terminal"},
 	{Code: CodeCommitSigning, Level: components.LevelWarning, Scope: ScopeRepository,
 		Format: "Commits are signed in this repository: commit from a terminal for now"},
 	{Code: CodeCommitNotMade, Level: components.LevelError, Scope: ScopeRepository,
 		Format: "Commit did not complete — check logs"},
+	{Code: CodeCommitHookFailed, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "%s hook failed (exit %s) — nothing was committed", samples: []string{"pre-commit", "3"},
+		closed: func(s []string) bool { return hookNamed(s[0]) && integerText.MatchString(s[1]) }},
+	{Code: CodeCommitHookSignal, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "%s hook was stopped by signal %s — nothing was committed", samples: []string{"pre-commit", "15"},
+		closed: func(s []string) bool { return hookNamed(s[0]) && integerText.MatchString(s[1]) }},
+	{Code: CodeCommitHookNotStarted, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "%s hook could not be started — nothing was committed", samples: []string{"pre-commit"},
+		closed: func(s []string) bool { return hookNamed(s[0]) }},
+	{Code: CodeCommitHookFailedUnnamed, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "A commit hook failed — nothing was committed"},
+	{Code: CodeCommitHooksTimeout, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "Commit hooks ran past 1 minute and were stopped — nothing was committed"},
+	{Code: CodeCommittedHookFailed, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "%s — %s failed (exit %s)", samples: []string{"Committed 1a2b3c4 on main", "post-commit hook", "5"},
+		parse: func(text string) ([]string, bool) { return matchSubjects(committedFailedText, text) }},
+	{Code: CodeCommittedHookTimeout, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "%s — %s stopped after 1 minute", samples: []string{"Committed 1a2b3c4 on main", "post-commit hook"},
+		parse: func(text string) ([]string, bool) { return matchSubjects(committedTimeoutText, text) }},
+	{Code: CodeCommitHeadUnexpected, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "HEAD moved during the commit — check logs"},
+	{Code: CodeCommitHookIndexChanged, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "The hook changed the staged files — check them before committing again"},
+	{Code: CodeCommitHookModifiedFiles, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "The hook modified %s in the working tree", samples: []string{"3 files"},
+		closed: func(s []string) bool { return countText.MatchString(s[0]) }},
+	{Code: CodeCommitHookSkipped, Level: components.LevelInfo, Scope: ScopeRepository,
+		Format: "Git skipped %s: it is not executable", samples: []string{"pre-commit"},
+		closed: func(s []string) bool { return hookNamed(s[0]) }},
+	{Code: CodeCommitHookAddedFiles, Level: components.LevelInfo, Scope: ScopeRepository,
+		Format: "The hooks added %s to the commit", samples: []string{"2 files"},
+		closed: func(s []string) bool { return countText.MatchString(s[0]) }},
+	{Code: CodeCommitHooksIncomplete, Level: components.LevelInfo, Scope: ScopeRepository,
+		Format: "Hook results may be incomplete"},
+	{Code: CodeNoHookOutput, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: keymap.GitReasonNoHookOutput},
 	{Code: CodeSwitchIncomplete, Level: components.LevelError, Scope: ScopeRepository,
 		Format: "Switch did not complete: HEAD is on %s — check logs", samples: []string{"main"}},
 	{Code: CodeSwitchFileInUse, Level: components.LevelError, Scope: ScopeRepository,
@@ -564,6 +618,7 @@ var registry = []Entry{
 	{Code: CodeTagNoAction, Level: components.LevelWarning, Scope: ScopeCell, Format: keymap.GitReasonTagHasNoAction},
 	{Code: CodeNotOurStash, Level: components.LevelWarning, Scope: ScopeCell, Format: keymap.GitReasonNotCreatedByDevDesk},
 	{Code: CodeOnlyBranchesPrunes, Level: components.LevelWarning, Scope: ScopeCell, Format: keymap.GitReasonOnlyBranchesPrunes},
+	{Code: CodeOnlyChangesHookOutput, Level: components.LevelWarning, Scope: ScopeCell, Format: keymap.GitReasonOnlyChangesHookOutput},
 }
 
 // Entries returns the registry, in order.

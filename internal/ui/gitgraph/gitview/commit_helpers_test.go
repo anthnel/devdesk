@@ -30,7 +30,8 @@ import (
 //	                                     // Write.Precheck read the same thing. In this order: the platform
 //	                                     // (writesRefusal), then gitgraph.CommitRefusal over the facts the view holds
 //	                                     // (bare, operation, unmerged rows, a complete status with no staged row, the
-//	                                     // identity/signing the last press of N read, the hooks of RepoState.CommitHooks).
+//	                                     // identity/signing the last press of N read, and the hooks the probe could not
+//	                                     // list: since GG-33a a repository that HAS hooks is not refused, the field names them).
 //	                                     // Greyed or not, it starts nothing: the press says the reason at the registry's
 //	                                     // level. N at the Stash level stays reasonNotYet.
 //	Model.commitForm *commitForm          // the open form, nil otherwise; it holds the keyboard (InEditMode())
@@ -51,8 +52,9 @@ import (
 // What the key does, from the questions of the plan:
 //
 //   - the press of N reads the identity and the signing ONCE, in a numbered Cmd (2 processes, reader.commitConfig),
-//     never in Update and never when the view opens (Q4); the hooks are known from the state read at the opening
-//     (RepoState.CommitHooks, a stat, no process). A missing identity or a signing repository refuses with the registry's
+//     never in Update and never when the view opens (Q4); since GG-33a the same Cmd reads the hooks (reader.commitHooks,
+//     2 processes and a stat of each name), the field names them and a repository whose hooks cannot be listed refuses
+//     with commit-hooks-unknown. A missing identity or a signing repository refuses with the registry's
 //     sentence at Warn, opens nothing, and greys N with it until the next full read of the repository (Q1, Q2, Q3);
 //   - the form is a title (`Commit to main · 1 staged file`, `First commit on main`, `Commit on a detached HEAD at
 //     1a2b3c4`), the identity, a field and the note about what stays unstaged (Q11), no button: enter commits (Q14);

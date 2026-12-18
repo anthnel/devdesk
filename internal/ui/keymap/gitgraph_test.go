@@ -26,7 +26,7 @@ func TestEveryActionOfTheTableIsNamed(t *testing.T) {
 	want := []GitAction{
 		ActOpenView, ActLeave, ActNextLevel, ActPreviousLevel, ActFilter, ActRefresh, ActHelp,
 		ActFetch, ActPublish, ActShowDiff, ActShowFiles, ActCreateBranch, ActDeleteBranch, ActPruneBranches, ActSwitchBranch,
-		ActTrackBranch, ActStage, ActUnstage, ActStageAll, ActCommit, ActStash, ActPop, ActDrop,
+		ActTrackBranch, ActStage, ActUnstage, ActStageAll, ActCommit, ActHookOutput, ActStash, ActPop, ActDrop,
 	}
 	have := map[GitAction]bool{}
 	for _, b := range GitBindings() {

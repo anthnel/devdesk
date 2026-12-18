@@ -93,6 +93,14 @@ type Write struct {
 	// outcome stays Done. The higher of Level and Warn (when Warned says so) wins; a write that sets neither is at
 	// Info.
 	Level func() components.Level
+	// Effects, when set, is called after Run whatever its error and gives what the command did besides its outcome, at
+	// level Warn (the hooks of a commit changed the staged files, modified files of the work tree): the view says it on
+	// a line of the footer of its own with no timer, until the next write or the next press of N (hook_effects.go).
+	Effects func() []gitgraph.Refusal
+	// Document, when set, is called after Run whatever its error: it says the output of the command is what hooks printed,
+	// the name the viewer shows it under and whether it opens by itself (a hook failed). A write that ran no hook leaves it
+	// nil, so what a hook printed earlier is not replaced by the words of another command (hook_output.go).
+	Document func() (name string, opens bool)
 	// Uninterruptible is set by a write that must not be stopped once its command has started (a checkout killed
 	// half way leaves files of the other branch in the work tree): esc then says so and cancels nothing.
 	Uninterruptible bool
@@ -106,6 +114,28 @@ type Write struct {
 	// It is called once, after the check, with the context of the operation. It touches nothing of
 	// the model (it runs in a Cmd, Rule 110).
 	Run func(ctx context.Context, repo string) (gitexec.Result, error)
+}
+
+// document is what Document says, the zero values when it is not set.
+func (w Write) document() (string, bool) {
+	if w.Document == nil {
+		return "", false
+	}
+	return w.Document()
+}
+
+// effects are the lines the write says besides its outcome, each a sentence of the registry.
+func (w Write) effects() []string {
+	if w.Effects == nil {
+		return nil
+	}
+	var lines []string
+	for _, r := range w.Effects() {
+		if r, ok := r.Checked(); ok {
+			lines = append(lines, r.Text)
+		}
+	}
+	return lines
 }
 
 func (w Write) touched() Reads {
@@ -217,9 +247,14 @@ func doWrite(ctx context.Context, gen int, repo string, w Write, basis Basis, r 
 	}
 	res, err := w.Run(ctx, repo)
 	switched := w.Switched != nil && w.Switched()
+	effects := w.effects()
+	docName, docOpens := w.document()
 	if err != nil {
 		if msg, ok := refusedByTheWrite(gen, repo, w, res, err); ok {
-			msg.ran, msg.switched = true, switched
+			msg.ran, msg.switched, msg.effects = true, switched, effects
+			if msg.Outcome == OutcomeFailed {
+				msg.outputName, msg.outputOpens = docName, docOpens
+			}
 			return msg
 		}
 		if msg, ok := lockFailure(ctx, gen, repo, w, res, err); ok {
@@ -236,7 +271,8 @@ func doWrite(ctx context.Context, gen int, repo string, w Write, basis Basis, r 
 		done = w.Say()
 	}
 	msg := ResultOf(gen, repo, w.Op, res, err, done, w.touched())
-	msg.ran, msg.switched = true, switched
+	msg.ran, msg.switched, msg.effects = true, switched, effects
+	msg.outputName, msg.outputOpens = docName, docOpens
 	if msg.Outcome == OutcomeCancelled && w.OnCancel != nil {
 		if note := w.OnCancel(); note != "" {
 			msg.Detail = note
@@ -320,7 +356,7 @@ func refusedByTheWrite(gen int, repo string, w Write, res gitexec.Result, err er
 			reread = w.touched()
 		}
 		return GitOpResultMsg{Gen: gen, Repo: repo, Op: w.Op, Outcome: OutcomeFailed, Refusal: refusal.refusal, Detail: refusal.refusal.Text,
-			Output: SafeOutput(joinOutput(res)), Snapshot: Snapshot{Reread: reread}, cause: refusal, left: refusal.left, kept: refusal.keep}, true
+			Output: resultOutput(res), Snapshot: Snapshot{Reread: reread}, cause: refusal, left: refusal.left, kept: refusal.keep}, true
 	}
 	return OpRefused(gen, repo, w.Op, refusal.refusal).WithReread(refusal.reread), true
 }
@@ -352,5 +388,5 @@ func lockFailure(ctx context.Context, gen int, repo string, w Write, res gitexec
 	}
 	refusal := gitgraph.LockHeld(held.Rel)
 	return GitOpResultMsg{Gen: gen, Repo: repo, Op: w.Op, Outcome: OutcomeFailed, Refusal: refusal, Detail: refusal.Text,
-		Output: SafeOutput(joinOutput(res)), Snapshot: Snapshot{Reread: w.touched()}, cause: err}, true
+		Output: resultOutput(res), Snapshot: Snapshot{Reread: w.touched()}, cause: err}, true
 }

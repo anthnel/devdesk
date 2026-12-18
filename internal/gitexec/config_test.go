@@ -78,15 +78,32 @@ func TestEveryProfileSwitchesOffTheCommonVectors(t *testing.T) {
 	}
 }
 
-// Every profile points the hooks at the empty directory, Commit included: until GG-33a announces and fingerprints the hooks
-// of a commit, the executor turns them off (the view refuses a repository that has one, and this is the second line: a
-// hook added between its last look and the command does not run). GG-33a removes this.
-func TestEveryProfileTurnsTheHooksOfTheDirectoryOffUntilGG33a(t *testing.T) {
-	for p := Read; p <= Commit; p++ {
+// Every profile but Commit points the hooks at the empty directory: a repository's hook is code of the repository, and
+// only a commit runs it, announced and fingerprinted by the view (GG-33a). The Commit profile sends no setting that
+// moves, empties or switches off a hook: not core.hooksPath, not hook.<event>.enabled, not hook.<name>.enabled.
+func TestEveryProfileButCommitTurnsTheHooksOff(t *testing.T) {
+	for _, p := range []Profile{Read, WriteLocal, Network} {
 		cfg, _ := profileConfig(p, "/hooks", nil)
 		if got := lookup(cfg, "core.hooksPath"); !slices.Equal(got, []string{"/hooks"}) {
-			t.Errorf("%s: core.hooksPath = %q", p, got)
+			t.Errorf("%s: core.hooksPath = %q, want the empty directory", p, got)
 		}
+	}
+	entries := []configEntry{{"local", "hook.mine.command", "x"}, {"global", "hook.user.event", "post-commit"}}
+	cfg, _ := profileConfig(Commit, "/hooks", entries)
+	if got := lookup(cfg, "core.hooksPath"); len(got) != 0 {
+		t.Errorf("Commit: core.hooksPath = %q, want none: the hooks of the repository run", got)
+	}
+	var off []string
+	for _, c := range cfg {
+		if hookEnabledKey.MatchString(c.key) {
+			off = append(off, c.key+"="+c.value)
+		}
+	}
+	if len(off) > 0 {
+		t.Errorf("Commit: %d settings turn a hook off, among them %v", len(off), off[:min(3, len(off))])
+	}
+	if got := lookup(cfg, "commit.gpgSign"); !slices.Equal(got, []string{"false"}) {
+		t.Errorf("Commit: commit.gpgSign = %q: the signature stays off until GG-34", got)
 	}
 }
 
@@ -272,13 +289,13 @@ func TestCheckNetworkRefusesAFetchOfAGroupOrOfNothing(t *testing.T) {
 }
 
 // GG-9: git 2.54 reads hooks from the configuration (`hook.<name>.command` and `.event`) as well
-// as from a directory, and core.hooksPath only empties the directory. Every profile (Commit too, until
-// GG-33a) turns off the hooks of every event, and each lists the configuration to turn off each hook
+// as from a directory, and core.hooksPath only empties the directory. Every profile but Commit (which runs the
+// hooks, GG-33a) turns off the hooks of every event, and each lists the configuration to turn off each hook
 // it names too. An older git ignores the keys, so the settings are sent whatever git is
 // there; what a git that has the section does with them is the matrix's (`hook.<name>.command`
 // rows, which run from git 2.54 on).
 func TestEveryProfileTurnsOffTheHooksOfTheConfiguration(t *testing.T) {
-	for p := Read; p <= Commit; p++ {
+	for _, p := range []Profile{Read, WriteLocal, Network} {
 		cfg, _ := profileConfig(p, "/hooks", nil)
 		for _, e := range hookEvents {
 			got := lookup(cfg, "hook."+e+".enabled")
@@ -307,7 +324,7 @@ func TestEachHookTheListingNamesIsTurnedOff(t *testing.T) {
 	}
 	want := []kv{{"hook.My.Dotted.name.enabled", "false"}, {"hook.Upper.enabled", "false"}, {"hook.mine.enabled", "false"},
 		{"hook.pre-push.enabled", "false"}}
-	for _, p := range []Profile{Read, WriteLocal, Network, Commit} {
+	for _, p := range []Profile{Read, WriteLocal, Network} {
 		cfg, _ := profileConfig(p, "/hooks", entries)
 		got := cfg[len(cfg)-len(want):]
 		if !slices.Equal(got, want) {

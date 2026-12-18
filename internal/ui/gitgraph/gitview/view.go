@@ -114,6 +114,7 @@ func (m Model) GetShortcuts() shortcut.Shortcuts {
 		{Key: keymap.Fetch, Description: "Fetch", Disabled: !a.Fetch.Enabled()},
 		{Key: keymap.Publish, Description: "Publish", Disabled: !a.Publish.Enabled()},
 		{Key: keymap.Prune, Description: "Prune", Disabled: !a.Prune.Enabled()},
+		{Key: keymap.Pager, Description: "Hook output", Disabled: !a.HookOutput.Enabled()},
 		{Key: "tab", Description: "Next level"},
 		{Key: "/", Description: "Filter"},
 		{Key: "ctrl+r", Description: "Refresh"},
@@ -144,7 +145,7 @@ func (m Model) actionWords() words {
 // row of the levels, the blank line, the line that says the state a switch git cut short left while
 // there is one, and the message.
 func (m Model) GetFooterHeight() int {
-	return 3 + m.filterBar().ExtraHeight() + m.switchStateHeight() + m.keptHeight()
+	return 3 + m.filterBar().ExtraHeight() + m.switchStateHeight() + m.keptHeight() + len(m.hookEffects) + m.hookOutputHeight()
 }
 
 // RenderFooter renders the lines below the viewport (Rule 124): the filter bar, the tab row
@@ -161,6 +162,10 @@ func (m Model) RenderFooter(width int) string {
 		parts = append(parts, line)
 	}
 	if line, ok := m.keptLine(width); ok {
+		parts = append(parts, line)
+	}
+	parts = append(parts, m.hookEffectLines(width)...)
+	if line, ok := m.hookOutputLine(width); ok {
 		parts = append(parts, line)
 	}
 	parts = append(parts, m.footer.View(width, m.status()))

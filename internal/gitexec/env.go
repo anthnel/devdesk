@@ -6,6 +6,23 @@ import (
 	"strings"
 )
 
+// hookSkipVariables is the one list of the inherited variables a commit does not pass on: each makes a hook framework (or
+// a hook of the repository) exit at once, so a `SKIP=pre-commit` or a `HUSKY=0` of the machine would let the commit look
+// checked when nothing ran (GG-33a). Names are in capitals; the match ignores the case of the variable, as dropped does.
+var hookSkipVariables = [...]string{
+	"HUSKY", "HUSKY_SKIP_HOOKS", // husky
+	"SKIP", // the pre-commit framework
+	"LEFTHOOK", "LEFTHOOK_EXCLUDE",
+	"SKIP_SIMPLE_GIT_HOOKS",
+	"OVERCOMMIT_DISABLE",
+}
+
+// skipsHooks says an inherited variable (its name in capitals) is one of hookSkipVariables and the command is a commit: the
+// other profiles run no hook of the repository, so they keep what they inherit.
+func skipsHooks(p Profile, upper string) bool {
+	return p == Commit && slices.Contains(hookSkipVariables[:], upper)
+}
+
 // sshVariable names the one GIT_* variable that is read before the others are dropped: the
 // ssh command the user's own environment names is theirs, and the transport keeps it.
 const sshVariable = "GIT_SSH_COMMAND"
@@ -25,7 +42,7 @@ func environment(base []string, p Profile, cfg []kv, sshCmd string) []string {
 		if upper == sshVariable {
 			inherited = value
 		}
-		if dropped(upper) {
+		if dropped(upper) || skipsHooks(p, upper) {
 			continue
 		}
 		out = append(out, e)
@@ -33,8 +50,6 @@ func environment(base []string, p Profile, cfg []kv, sshCmd string) []string {
 	out = append(out,
 		// git's messages are parsed by DevDesk: they are English, whatever the locale
 		"LC_ALL=C",
-		// a pathspec is a file name, never magic or a glob
-		"GIT_LITERAL_PATHSPECS=1",
 		// no prompt, no browser, no askpass: nothing a child could take the terminal with.
 		// An empty GIT_ASKPASS also beats core.askPass of the repository.
 		"GIT_TERMINAL_PROMPT=0",
@@ -53,6 +68,12 @@ func environment(base []string, p Profile, cfg []kv, sshCmd string) []string {
 		"GIT_PROXY_COMMAND=",
 		"GIT_SSH_COMMAND="+sshCommand(p, sshCmd, inherited),
 	)
+	if p != Commit {
+		// a pathspec is a file name, never magic or a glob. A commit has no path (checkCommit refuses one), and the
+		// hooks it runs read pathspecs as they do from a terminal: the variable would make a lint hook that lists the
+		// staged "*.go" files see none of them and succeed having checked nothing (GG-33a)
+		out = append(out, "GIT_LITERAL_PATHSPECS=1")
+	}
 	if p == Read {
 		// the refresh of the index is an optional write, and a status must not take the lock
 		out = append(out, "GIT_OPTIONAL_LOCKS=0")

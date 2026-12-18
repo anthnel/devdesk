@@ -205,19 +205,6 @@ func Committed(short string, p CommitPlace) string {
 	return "Committed " + short + " on " + branchCells(p.Branch)
 }
 
-// CommitHooksRefusal is the refusal of a commit in a repository that has a hook a commit would start (Q1: the
-// executor does not turn any of them off, and until GG-33a says which ones run and what they did, the commit is made
-// from a terminal). It names the first hook in the order git starts them and, when there are more, how many.
-func CommitHooksRefusal(first string, more int) Refusal {
-	const budget = 34 // the cells of the subject that keep the sentence within the 80 of the footer
-	tail := ""
-	if more > 0 {
-		tail = " and " + strconv.Itoa(more) + " more"
-	}
-	name := ansi.Truncate(components.Printable(first), budget-ansi.StringWidth(tail), "…")
-	return build(CodeCommitHooks, subject(name+tail))
-}
-
 // CommitFacts are what the decision to grey the key reads, copied by the view: the platform is the view's own,
 // asked first. A detached HEAD and a branch with no commit grey nothing (the first is asked after `enter`, the
 // second is a first commit), so no field says either.
@@ -237,8 +224,9 @@ type CommitFacts struct {
 
 // CommitRefusal says why a commit cannot be started, in this order: a bare repository, an operation in progress
 // (Q10), unmerged entries, nothing staged (a complete status with no staged row; an incomplete one with none seen
-// leaves the key lit and git decides), an identity known to be absent (Q3), signing (Q2), a hook a commit would
-// start or that cannot be ruled out (Q1). It is the one reading of the header, the key and the check before the write (Rule 130).
+// leaves the key lit and git decides), an identity known to be absent (Q3), signing (Q2), hooks that cannot be ruled
+// out (a hook that is there is no refusal since GG-33a: the field names it, Q2 b). It is the one reading of the header,
+// the key and the check before the write (Rule 130).
 func CommitRefusal(f CommitFacts) (Refusal, bool) {
 	switch {
 	case f.Bare:
@@ -258,9 +246,6 @@ func CommitRefusal(f CommitFacts) (Refusal, bool) {
 			return ReasonCommitSigning, true
 		}
 	}
-	if f.Hooks.Any() {
-		return CommitHooksRefusal(f.Hooks.First(), f.Hooks.Count()-1), true
-	}
 	if f.Hooks.Unknown {
 		return ReasonCommitHooksUnknown, true
 	}
@@ -273,7 +258,11 @@ var (
 	ReasonNothingStaged  = fixed(CodeNothingStaged)
 	ReasonIdentityUnset  = fixed(CodeIdentityUnset)
 	ReasonCommitSigning  = fixed(CodeCommitSigning)
-	// ReasonCommitHooksUnknown is a repository whose hooks the probe could not see: absence is only said when proven.
+	// ReasonCommitHooksUnknown is a repository whose hooks the probe could not see: a hook that may be there and cannot be
+	// named would run unannounced.
 	ReasonCommitHooksUnknown = fixed(CodeCommitHooksUnknown)
-	ReasonCommitNotMade      = fixed(CodeCommitNotMade)
+	// ReasonNoHookOutput is the key that shows the output of the hooks of a commit when no commit of the view ran hooks
+	// that printed (GG-33a).
+	ReasonNoHookOutput  = fixed(CodeNoHookOutput)
+	ReasonCommitNotMade = fixed(CodeCommitNotMade)
 )

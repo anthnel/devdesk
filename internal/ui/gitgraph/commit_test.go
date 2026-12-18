@@ -116,11 +116,9 @@ func TestTheCommitReasonsAreInTheRegistry(t *testing.T) {
 			t.Errorf("%s: %d cells, the footer holds 80", w.id, width)
 		}
 	}
-	if e, ok := Lookup(CodeCommitHooks); !ok || e.Level != components.LevelWarning || e.Fixed() {
-		t.Errorf("commit-hooks: %+v, want a Warn sentence that holds the name of a hook", e)
-	}
-	if string(CodeCommitHooks) != "commit-hooks" {
-		t.Errorf("code %q, want commit-hooks", CodeCommitHooks)
+	// GG-33a: a hook that is there no longer refuses a commit, the code of that refusal is gone
+	if e, ok := Lookup(Code("commit-hooks")); ok {
+		t.Errorf("commit-hooks is still in the registry: %+v", e)
 	}
 }
 
@@ -389,43 +387,6 @@ func TestTheDetachedHeadQuestion(t *testing.T) {
 	}
 }
 
-func TestCommitHooksRefusal(t *testing.T) {
-	r := CommitHooksRefusal("pre-commit", 0)
-	if r.Code != CodeCommitHooks || r.Level != components.LevelWarning {
-		t.Fatalf("%+v", r)
-	}
-	if !strings.Contains(r.Text, "pre-commit") || !strings.Contains(r.Text, "terminal") || strings.Contains(r.Text, "more") {
-		t.Errorf("one hook: %q", r.Text)
-	}
-	if r := CommitHooksRefusal("pre-commit", 2); !strings.Contains(r.Text, "pre-commit") || !strings.Contains(r.Text, "2 more") {
-		t.Errorf("a hook and two more: %q", r.Text)
-	}
-	// every case fits the footer, whatever the name (a hook of the configuration is the repository's text) and the count
-	for _, first := range []string{"post-index-change", "prepare-commit-msg", "reference-transaction", strings.Repeat("h", 100), "bad\x1b[2J\u202e\nname", strings.Repeat("日本", 40)} {
-		for _, more := range []int{0, 1, 9, 123} {
-			r := CommitHooksRefusal(first, more)
-			if w := ansi.StringWidth(r.Text); w > 80 {
-				t.Errorf("CommitHooksRefusal(%q, %d) is %d cells: %q", first, more, w, r.Text)
-			}
-			if strings.ContainsAny(r.Text, "\x1b\u202e\n") {
-				t.Errorf("a control or bidirectional character reached %q", r.Text)
-			}
-			if !strings.Contains(r.Text, "terminal") {
-				t.Errorf("%q does not say what to do", r.Text)
-			}
-			if again, ok := r.Checked(); !ok || again != r {
-				t.Errorf("%q does not survive Checked: %+v, %v", r.Text, again, ok)
-			}
-		}
-	}
-	// the six names of the hooks git starts are said whole
-	for _, name := range []string{"post-index-change", "pre-commit", "prepare-commit-msg", "commit-msg", "reference-transaction", "post-commit"} {
-		if r := CommitHooksRefusal(name, 0); !strings.Contains(r.Text, name) {
-			t.Errorf("%q does not name %s", r.Text, name)
-		}
-	}
-}
-
 func TestCommitRefusalIsDecidedInOrder(t *testing.T) {
 	cfg := func(identity, signs bool) *gitread.CommitConfig {
 		c := gitread.CommitConfig{Signs: signs}
@@ -436,7 +397,7 @@ func TestCommitRefusalIsDecidedInOrder(t *testing.T) {
 	}
 	everythingWrong := CommitFacts{
 		Bare: true, Operation: gitlock.OpMerge, Unmerged: []string{"a.go"}, UnmergedTotal: 1, StatusWhole: true, Staged: 0,
-		Config: cfg(false, true), Hooks: gitread.CommitHooks{PreCommit: true},
+		Config: cfg(false, true), Hooks: gitread.CommitHooks{Unknown: true},
 	}
 	steps := []struct {
 		name  string
@@ -449,7 +410,7 @@ func TestCommitRefusalIsDecidedInOrder(t *testing.T) {
 		{"nothing staged", CodeNothingStaged, func(f *CommitFacts) { f.Staged = 3 }},
 		{"no identity", CodeIdentityUnset, func(f *CommitFacts) { f.Config = cfg(true, true) }},
 		{"signing", CodeCommitSigning, func(f *CommitFacts) { f.Config = cfg(true, false) }},
-		{"a hook", CodeCommitHooks, func(f *CommitFacts) { f.Hooks = gitread.CommitHooks{} }},
+		{"hooks that cannot be ruled out", CodeCommitHooksUnknown, func(f *CommitFacts) { f.Hooks = gitread.CommitHooks{} }},
 	}
 	f := everythingWrong
 	for _, s := range steps {
@@ -490,8 +451,9 @@ func TestCommitRefusalOfEachCase(t *testing.T) {
 		"an empty name":                                                     {with(func(f *CommitFacts) { f.Config.AuthorName = "" }), CodeIdentityUnset},
 		"an empty committer e-mail":                                         {with(func(f *CommitFacts) { f.Config.CommitterEmail = "" }), CodeIdentityUnset},
 		"signing on":                                                        {with(func(f *CommitFacts) { f.Config.Signs = true }), CodeCommitSigning},
-		"a post-commit hook":                                                {with(func(f *CommitFacts) { f.Hooks.PostCommit = true }), CodeCommitHooks},
-		"a hook of the configuration":                                       {with(func(f *CommitFacts) { f.Hooks.Configured, f.Hooks.FirstConfigured = 1, "mine" }), CodeCommitHooks},
+		"a post-commit hook (GG-33a: it runs, the field names it)":          {with(func(f *CommitFacts) { f.Hooks.PostCommit = true }), ""},
+		"a hook of the configuration":                                       {with(func(f *CommitFacts) { f.Hooks.Configured, f.Hooks.FirstConfigured = 1, "mine" }), ""},
+		"hooks the probe could not see":                                     {with(func(f *CommitFacts) { f.Hooks.Unknown = true }), CodeCommitHooksUnknown},
 		"a rebase":                                                          {with(func(f *CommitFacts) { f.Operation = gitlock.OpRebase }), CodeOperationInProgress},
 		"a cherry-pick":                                                     {with(func(f *CommitFacts) { f.Operation = gitlock.OpCherryPick }), CodeOperationInProgress},
 		"a revert":                                                          {with(func(f *CommitFacts) { f.Operation = gitlock.OpRevert }), CodeOperationInProgress},
@@ -537,7 +499,7 @@ func TestTheCommitSentencesFitEightyColumns(t *testing.T) {
 		}
 		all = append(all, e.Sample().Text)
 	}
-	if e, ok := Lookup(CodeCommitHooks); ok {
+	if e, ok := Lookup(CodeCommitHooksUnknown); ok {
 		all = append(all, e.Sample().Text)
 	}
 	all = append(all, DetachedCommitQuestion, DetachedCommitHint, DetachedCommitTitle, "Commit message is too long: 100000 characters, at most 1000")
@@ -554,7 +516,11 @@ func TestEveryCommitRefusalIsDeclared(t *testing.T) {
 		t.Fatal("the commit declares no refusal")
 	}
 	for _, w := range append(slices.Clone(writeRefusals), CodeBareRepository, CodeOperationInProgress, CodeCommitUnmerged,
-		CodeNothingStaged, CodeIdentityUnset, CodeCommitHooks, CodeCommitSigning, CodeCommitNotMade) {
+		CodeNothingStaged, CodeIdentityUnset, CodeCommitHooksUnknown, CodeCommitSigning, CodeCommitNotMade,
+		// GG-33a: what a commit whose hooks run can end in (the list of commit_hooks_test.go holds the sentences)
+		CodeCommitHookFailed, CodeCommitHookSignal, CodeCommitHookNotStarted, CodeCommitHookFailedUnnamed, CodeCommitHooksTimeout,
+		CodeCommittedHookFailed, CodeCommittedHookTimeout, CodeCommitHeadUnexpected, CodeCommitHookIndexChanged,
+		CodeCommitHookModifiedFiles, CodeCommitHookSkipped, CodeCommitHookAddedFiles) {
 		if !slices.Contains(codes, w) {
 			t.Errorf("the commit does not list %s", w)
 		}
@@ -566,7 +532,7 @@ func TestEveryCommitRefusalIsDeclared(t *testing.T) {
 		}
 	}
 	// the new reasons are met by the commit alone
-	for _, c := range []Code{CodeNothingStaged, CodeIdentityUnset, CodeCommitHooks, CodeCommitSigning, CodeCommitNotMade} {
+	for _, c := range []Code{CodeNothingStaged, CodeIdentityUnset, CodeCommitHooksUnknown, CodeCommitSigning, CodeCommitNotMade} {
 		for _, a := range DeclaredActions() {
 			if a == keymap.ActCommit {
 				continue

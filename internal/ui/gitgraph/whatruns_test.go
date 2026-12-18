@@ -68,21 +68,24 @@ type class struct {
 func (c class) letterOf(p gitexec.Profile) letter { return c.by[p-gitexec.Read] }
 
 var classes = []class{
-	{gHooks, "pre-commit, prepare-commit-msg, commit-msg, post-commit",
-		[4]letter{neutralized, neutralized, neutralized, neutralized},
-		"`TestEveryProfileTurnsTheHooksOfTheDirectoryOffUntilGG33a`, `TestProfilesNeutraliseTheVectorsTheyMean` (`commit/pre-commit/commit`: silent, its control fires), `TestCancellingACommitStopsTheHookAndItsChildren` (it asks for the hooks back)"},
+	{gHooks, "pre-commit, prepare-commit-msg, commit-msg, post-commit (the hooks folder git would use: core.hooksPath of the repository, else its hooks folder)",
+		[4]letter{neutralized, neutralized, neutralized, wanted},
+		"`TestEveryProfileButCommitTurnsTheHooksOff`, `TestTheCommitProfileRunsTheHooksOfTheRepository` (the four hooks, its raw control fires), `TestACommitRunsTheAnnouncedHooksAndNothingElse`, `TestAHookAddedAfterTheFieldOpenedRefusesTheCommitBeforeGit`, `TestCancellingACommitStopsTheHookAndItsChildren`"},
 	{gHooks, "reference-transaction, post-index-change",
-		[4]letter{neutralized, neutralized, neutralized, neutralized},
-		"`TestProfilesNeutraliseTheVectorsTheyMean` (`read/post-index-change/status`, `write-local/reference-transaction/update-ref`, `write-local/post-index-change/add`, `commit/reference-transaction/commit`, `commit/post-index-change/commit`)"},
+		[4]letter{neutralized, neutralized, neutralized, wanted},
+		"`TestProfilesNeutraliseTheVectorsTheyMean` (`read/post-index-change/status`, `write-local/reference-transaction/update-ref`, `write-local/post-index-change/add`), `TestTheCommitProfileRunsTheHooksOfTheRepository` (both run from a commit, the raw command is the control)"},
 	{gHooks, "post-checkout, post-merge, pre-push",
 		[4]letter{neutralized, neutralized, neutralized, unreachable},
 		"`TestProfilesNeutraliseTheVectorsTheyMean` (`write-local/post-checkout/switch`, `write-local/post-merge/merge`, `network/pre-push/push`, `write-local/core.hooksPath/switch`), `TestSyncRunsNoHookOfTheRepository`"},
 	{gHooks, "hooks declared in the repository's configuration (git 2.54: hook.<name>.command and .event; turned off by name from 2.54, by event too from 2.55)",
-		[4]letter{neutralized, neutralized, neutralized, neutralized},
+		[4]letter{neutralized, neutralized, neutralized, refused},
 		"`TestEveryProfileTurnsOffTheHooksOfTheConfiguration`, `TestEachHookTheListingNamesIsTurnedOff`, `TestAWriteSendsTheNameOfEveryHookTheConfigurationDeclares`, `TestAWriteTurnsAHookOffByItsNameAlone`, `TestClassify`, `TestProfilesNeutraliseTheVectorsTheyMean` (`write-local/hook.<name>.command/update-ref`, `write-local/hook.<name>.command/update-ref/include`, `write-local/hook.<name>.command/switch`, `network/hook.<name>.command/push`)"},
-	{gHooks, "hooks declared in the user's configuration",
-		[4]letter{neutralized, neutralized, neutralized, neutralized},
-		"`TestEveryProfileTurnsOffTheHooksOfTheConfiguration`, `TestProfilesNeutraliseTheVectorsTheyMean` (`commit/hook.<name>.command/commit`: silent, its control fires)"},
+	{gHooks, "hooks declared in the user's configuration (git 2.54: hook.<name>.command, announced by name and fingerprinted)",
+		[4]letter{neutralized, neutralized, neutralized, trusted},
+		"`TestEveryProfileTurnsOffTheHooksOfTheConfiguration`, `TestTheCommitProfileRunsTheHooksOfTheRepository` (`hook.<name>.command`: from git 2.54, its raw control fires), `TestTheFingerprintChangesWhenWhatGitWouldRunChanges`"},
+	{gHooks, "a core.hooksPath of the user's own files (system, global): probed, announced and fingerprinted wherever it points",
+		[4]letter{neutralized, neutralized, neutralized, trusted},
+		"`TestACoreHooksPathOfTheUsersOwnFilesOutsideTheRootsIsProbed`, `TestTheFingerprintKnowsWhoSetCoreHooksPath`, `TestACoreHooksPathOfTheUsersFilesIsNotTrustedWhenItCannotBeSeenInFull`, `TestTheCommitProfileRunsTheHooksOfTheRepository` (`core.hooksPath under ~`)"},
 	{gMonitor, "core.fsmonitor",
 		[4]letter{neutralized, neutralized, neutralized, neutralized},
 		"`TestProfilesNeutraliseTheVectorsTheyMean` (`read/core.fsmonitor/status`, `write-local/core.fsmonitor/add`, `commit/core.fsmonitor/commit`), `TestEveryProfileSwitchesOffTheCommonVectors`, `TestTheSettingsReachTheProcessesGitStarts`"},
@@ -233,9 +236,9 @@ var delivered = map[keymap.GitAction]string{
 		"`TestProfilesNeutraliseTheVectorsTheyMean` (`write-local/post-index-change/restore`, `write-local/post-index-change/rm`, `write-local/core.fsmonitor/restore`)",
 	keymap.ActStageAll: "`TestAStageRunsNoHookOfTheRepository`, `TestStageAllStagesExactlyTheFrozenPaths`, `TestStageAllNeverForcesAnIgnoredFile`, " +
 		"`TestStageAllIsRefusedWhenTheStatusChangedSinceTheConfirmationOpened`, `TestTheStageNeverForces`",
-	keymap.ActCommit: "`TestACommitRunsNoHookOfTheRepository`, `TestACommitRefusesARepositoryWithAHookAndRunsNone`, `TestNoVectorRunsDuringACommit`, `TestACommitNeverStartsAnEditorOrAPager`, " +
-		"`TestTheCommitNeverBypassesTheHooksOrSkipsAnyCheck`, `TestOnlyTheCommitUsesTheCommitProfile`, `TestARepositoryThatNamesAProgramIsRefusedByTheAuditBeforeAnyCommit`, " +
-		"`TestProfilesNeutraliseTheVectorsTheyMean` (`commit/filter.clean/commit`, `commit/pre-commit/commit`, `commit/core.fsmonitor/commit`)",
+	keymap.ActCommit: "`TestACommitRunsTheAnnouncedHooksAndNothingElse`, `TestTheCommitProfileRunsTheHooksOfTheRepository`, `TestTheCommitProfileStillNeutralisesTheRest`, `TestNoVectorRunsDuringACommit`, `TestACommitNeverStartsAnEditorOrAPager`, " +
+		"`TestTheCommitNeverBypassesTheHooksOrSkipsAnyCheck`, `TestOnlyTheCommitUsesTheCommitProfile`, `TestOnlyTheCommitProfileRunsTheHooksOfTheRepository`, `TestARepositoryThatNamesAProgramIsRefusedByTheAuditBeforeAnyCommit`, " +
+		"`TestProfilesNeutraliseTheVectorsTheyMean` (`commit/filter.clean/commit`, `commit/core.fsmonitor/commit`)",
 	keymap.ActSwitchBranch: "`TestASwitchRunsNoHookOfTheRepository`, `TestNoVectorRunsDuringASwitch`, `TestTheSwitchNeverForces`, `TestASwitchThatWouldOverwriteAChangedFileIsRefusedAndChangesNothing`, `TestAnIgnoredFileTheOtherBranchTracksIsNeverReplaced`, `TestAnIgnoredFileTheTargetTracksIsRefusedBeforeGitAndStaysIntact`, `TestABranchThatRoutesAFileToLFSIsRefusedWithoutGitLFS`, `TestABranchThatRoutesAFileToAnotherDriverIsRefused`, `TestABranchNamedLikeAModifiedFileNeverRestoresIt`",
 }
 
