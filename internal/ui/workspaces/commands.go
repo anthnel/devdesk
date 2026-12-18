@@ -5,15 +5,13 @@ import (
 	"log"
 	"runtime"
 	"strings"
-	"sync"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/anthnel/devdesk/internal/clipboard"
 
 	"github.com/anthnel/devdesk/internal/cache"
 	"github.com/anthnel/devdesk/internal/config"
-	"github.com/anthnel/devdesk/internal/credentials"
-	"github.com/anthnel/devdesk/internal/forge/session"
+	"github.com/anthnel/devdesk/internal/forgetoken"
 	"github.com/anthnel/devdesk/internal/git"
 	"github.com/anthnel/devdesk/internal/scan"
 )
@@ -28,28 +26,6 @@ type syncSpec struct {
 	// do not produce twelve reads.
 	token func() string
 	jobs  int
-}
-
-// tokenLoader returns a function that loads the GitLab token once and then
-// answers from memory. A missing token is not an error: a public repository
-// fetches without one, and a private one fails with git's own reason.
-func tokenLoader(storage credentials.Storage, gitlabURL string) func() string {
-	if storage == nil || gitlabURL == "" {
-		return func() string { return "" }
-	}
-	var once sync.Once
-	var token string
-	return func() string {
-		once.Do(func() {
-			loaded, err := session.NewAuth(storage).LoadCredentials(gitlabURL)
-			if err != nil {
-				log.Printf("ERROR [workspaces] loading the sync token: %v", err)
-				return
-			}
-			token = loaded
-		})
-		return token
-	}
 }
 
 // syncOneRepoCmd syncs a single repository, bounded by the batch's semaphore.
@@ -75,15 +51,16 @@ func syncOneRepoCmd(repoPath string, spec syncSpec, sem chan struct{}) tea.Cmd {
 			}
 
 			result, err := git.Sync(repoPath, git.SyncOptions{
-				Token:    tokenForRemote(remote, spec.gitlabURL, spec.token),
+				Token:    forgetoken.ForRemote(remote, spec.gitlabURL, spec.token),
 				TokenURL: spec.gitlabURL,
 			})
 			if result.TokenWithheld {
-				// Not a failure of the sync: the repository's own configuration redirects
-				// or rewrites its remote, or the remote is not the forge's, so the token
+				// Not a failure of the sync: the repository's own configuration rewrites the
+				// URL of its remote or sets a connection setting, or the remote the branch
+				// fetches is not of the forge's origin (scheme, host, port), so the token
 				// was not offered to a host it was not meant for (D209). The footer says
 				// it too, in fixed words; the log names the repository.
-				log.Printf("WARN [workspaces] sync %s: the forge token was not sent: the repository redirects or rewrites its remote, or the remote is not the forge's", repoPath)
+				log.Printf("WARN [workspaces] sync %s: the forge token was not sent: the repository's own configuration rewrites the URL of its remote or sets a connection setting, or the URL git contacts is not of the forge's origin", repoPath)
 				msg.TokenWithheld = true
 			}
 			msg.Error = err
@@ -243,11 +220,11 @@ func copyPathCmd(path string) tea.Cmd {
 // loader cannot be forgotten at one of the four call sites that start a scan.
 //
 // The loader is shared across the whole batch and reads the store once
-// (tokenLoader is a sync.Once closure); which repositories actually receive the
+// (forgetoken.Loader is a sync.Once closure); which repositories actually receive the
 // token is decided per target, by the forge-host rule in internal/scan.
 func (m Model) scanOptions() scan.ScanOptions {
 	opts := scan.OptionsFromConfig(m.config)
-	opts.LoadForgeToken = tokenLoader(m.secrets, m.config.Forge.URL)
+	opts.LoadForgeToken = forgetoken.Loader(m.secrets, m.config.Forge.URL)
 	opts.Detected = m.deps
 	return opts
 }

@@ -371,8 +371,13 @@ updated, and the footer says `Done before the cancellation arrived`; a fast-forw
 files can run past the one minute a local change may take, and then fails.
 
 No hook of the repository, no file system monitor and no program its configuration names runs; your own credential helper
-and ssh agent are used. The view does not hold DevDesk's forge token: a repository that can only be reached with it is
-fetched from Workspaces. Not run: Windows and macOS (where the view's changes are greyed), a remote that asks for a login
+and ssh agent are used. For a remote of your forge over https, `F` also sends DevDesk's forge token, exactly as `F` in
+Workspaces does, so a private repository on the forge fetches without a login prompt. The token is only considered for a remote whose stored URL is http or https: an ssh or git:// remote on the forge's host
+never touches the secret store, and neither does a host that is not the forge's. A global `insteadOf` that turns an ssh
+remote into https no longer gets the token, and it is held back when the repository's own configuration rewrites the
+remote or redirects the connection. In that case the fetch still runs, without the token, and the footer starts with
+`Fetched without the forge token (check logs) —` before the usual sentence. If a fetch that was held back then fails,
+only the log says the token was not sent. Not run: Windows and macOS (where the view's changes are greyed), a remote that asks for a login
 over https or ssh, git 2.32 beyond the minimum version.
 
 ## Pushing

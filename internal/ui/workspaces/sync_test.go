@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/anthnel/devdesk/internal/command"
+	"github.com/anthnel/devdesk/internal/forgetoken"
 	"github.com/anthnel/devdesk/internal/git"
 	"github.com/anthnel/devdesk/internal/gitexec"
 	"github.com/anthnel/devdesk/internal/gitversion"
@@ -405,84 +406,32 @@ func gitRepoFixture(t *testing.T) string {
 	return r.Root
 }
 
-// ── The credential ───────────────────────────────────────────────────────────
+// countingSecrets is a secret store that counts its reads.
+type countingSecrets struct{ reads int }
 
-// The workspaces view holds whatever the user has cloned. A personal access
-// token authenticates one host, and offering DevDesk's GitLab credential to
-// anything else hands it to a third party over the wire.
-func TestTheTokenGoesToTheConfiguredGitLabHostAndNowhereElse(t *testing.T) {
-	load := func() string { return "glpat-secret" }
-
-	tests := []struct {
-		name      string
-		remote    string
-		gitlabURL string
-		want      string
-	}{
-		{"the configured host over https", "https://gitlab.example.com/g/p.git", "https://gitlab.example.com", "glpat-secret"},
-		{"the configured host over ssh", "git@gitlab.example.com:g/p.git", "https://gitlab.example.com", "glpat-secret"},
-		{"the configured host with a port", "https://gitlab.example.com:8443/g/p.git", "https://gitlab.example.com", "glpat-secret"},
-		{"a different case", "https://GitLab.Example.COM/g/p.git", "https://gitlab.example.com", "glpat-secret"},
-		{"another forge", "https://github.com/anthnel/devdesk.git", "https://gitlab.example.com", ""},
-		{"a host that merely ends the same way", "https://evil-gitlab.example.com.attacker.net/g/p.git", "https://gitlab.example.com", ""},
-		{"a local path with no host at all", "/srv/git/bare.git", "https://gitlab.example.com", ""},
-		{"no GitLab configured", "https://gitlab.example.com/g/p.git", "", ""},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := tokenForRemote(tt.remote, tt.gitlabURL, load); got != tt.want {
-				t.Errorf("tokenForRemote(%q, %q) = %q, want %q", tt.remote, tt.gitlabURL, got, tt.want)
-			}
-		})
-	}
-}
-
-// countingStore records how often the secret store is read.
-type countingStore struct {
-	token string
-	reads int
-}
-
-func (s *countingStore) Save(string, string) error { return nil }
-func (s *countingStore) Delete(string) error       { return nil }
-func (s *countingStore) Load(string) (string, error) {
+func (s *countingSecrets) Save(string, string) error { return nil }
+func (s *countingSecrets) Delete(string) error       { return nil }
+func (s *countingSecrets) Load(string) (string, error) {
 	s.reads++
-	return s.token, nil
+	return "glpat-secret", nil
 }
 
-// The keyring is not free, and a batch of a dozen repositories must not read it
-// a dozen times — the same reason the clone pipeline loads its token once.
-func TestTheSyncTokenIsReadFromTheStoreOnlyOnce(t *testing.T) {
-	store := &countingStore{token: "glpat-secret"}
-	load := tokenLoader(store, "https://gitlab.example.com")
+// F of ws on a repository whose remote is ssh on the forge's host: the token only travels over http(s), so the
+// secret store is never read (DEVDESK-1030, shared with F of the git view through forgetoken).
+func TestSyncOfAnSSHRemoteOnTheForgeHostNeverReadsTheSecretStore(t *testing.T) {
+	r := gitrepo.New(t)
+	r.SetConfig("remote.origin.url", "ssh://git@127.0.0.1:1/team/repo.git")
+	store := &countingSecrets{}
+	spec := syncSpec{gitlabURL: "https://127.0.0.1", token: forgetoken.Loader(store, "https://127.0.0.1"), jobs: 1}
 
-	for range 5 {
-		if got := load(); got != "glpat-secret" {
-			t.Fatalf("load() = %q, want the stored token", got)
-		}
-	}
-
-	if store.reads != 1 {
-		t.Errorf("the store was read %d times, want once for the whole batch", store.reads)
-	}
-}
-
-// A foreign remote must not even reach the loader: no read, no token.
-func TestAForeignRemoteNeverTouchesTheSecretStore(t *testing.T) {
-	store := &countingStore{token: "glpat-secret"}
-	load := tokenLoader(store, "https://gitlab.example.com")
-
-	if got := tokenForRemote("https://github.com/anthnel/devdesk.git", "https://gitlab.example.com", load); got != "" {
-		t.Errorf("tokenForRemote() = %q for a foreign remote", got)
+	done, ok := testutil.MsgOf[WorkspaceSyncCompleteMsg](syncOneRepoCmd(r.Root, spec, make(chan struct{}, 1)))
+	if !ok {
+		t.Fatal("the sync did not complete")
 	}
 	if store.reads != 0 {
-		t.Errorf("the store was read %d times for a remote the token is not for", store.reads)
+		t.Errorf("the store was read %d times for an ssh remote, want never", store.reads)
 	}
-}
-
-func TestTokenLoaderWithoutAStoreAnswersEmpty(t *testing.T) {
-	if got := tokenLoader(nil, "https://gitlab.example.com")(); got != "" {
-		t.Errorf("tokenLoader(nil, …) = %q, want no token", got)
+	if done.TokenWithheld {
+		t.Error("an ssh remote reported a withheld token")
 	}
 }

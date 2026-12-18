@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/anthnel/devdesk/internal/forgetoken"
 	"github.com/anthnel/devdesk/internal/git"
 	"github.com/anthnel/devdesk/internal/jobs"
 )
@@ -85,7 +86,7 @@ func (m Model) startSync() (tea.Model, tea.Cmd) {
 func (m Model) syncSpec() syncSpec {
 	return syncSpec{
 		gitlabURL: m.config.Forge.URL,
-		token:     tokenLoader(m.secrets, m.config.Forge.URL),
+		token:     forgetoken.Loader(m.secrets, m.config.Forge.URL),
 		jobs:      m.config.Forge.Pull.ParallelJobs,
 	}
 }
@@ -199,19 +200,4 @@ func (e *Entry) copyGitFrom(status Entry) {
 	e.GitUnpulled = status.GitUnpulled
 	e.GitNoUpstream = status.GitNoUpstream
 	e.GitLastTags = status.GitLastTags
-}
-
-// tokenForRemote returns the configured GitLab token when the repository's
-// remote is on the configured GitLab host, and "" otherwise.
-//
-// A personal access token authenticates one host. The workspaces view holds
-// whatever the user has cloned — GitHub, a customer's Gitea, a bare path on a
-// network share — and offering DevDesk's GitLab credential to any of them would
-// hand it to a third party over the wire. So the host has to match, and a
-// repository elsewhere fetches anonymously or fails saying so.
-func tokenForRemote(remoteURL, gitlabURL string, load func() string) string {
-	if !git.SameHost(remoteURL, gitlabURL) {
-		return ""
-	}
-	return load()
 }

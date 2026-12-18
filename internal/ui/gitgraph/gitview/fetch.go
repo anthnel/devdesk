@@ -3,10 +3,12 @@ package gitview
 import (
 	"context"
 	"errors"
+	"log"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/anthnel/devdesk/internal/forgetoken"
 	"github.com/anthnel/devdesk/internal/git"
 	"github.com/anthnel/devdesk/internal/gitexec"
 	"github.com/anthnel/devdesk/internal/gitlock"
@@ -19,7 +21,8 @@ import (
 
 // F in the view (GG-22): fetch the remote of the upstream, then fast-forward the current branch and
 // nothing else. It is the same action as F of `ws`, and the same code: Run is git.SyncContext, which
-// `ws` calls too (with the token of the forge, which this view does not hold), so the remote, the
+// `ws` calls too, with the same forge token chosen by the same rule (forgetoken: the store is read in
+// the Cmd, only for a remote on the forge's host; DEVDESK-1030), so the remote, the token, the
 // executor, the refusals and the hardening are one. It is never `git pull`: the fast-forward is
 // `merge --ff-only @{u}`, so `pull.rebase`, `pull.ff`, `branch.<b>.rebase` and
 // `branch.<b>.mergeOptions` cannot make it a merge or a rebase, and no autostash exists
@@ -53,7 +56,9 @@ func (m Model) handleFetch(a shortcut.Availability) (tea.Model, tea.Cmd) {
 // upstream and the remote the references named.
 func (m Model) fetchWrite(t tracking) Write {
 	branch, upstream, remote := m.facts.Head.Branch, t.Upstream, t.Remote
-	var outcome fetchOutcome
+	// the loader reads nothing until Run calls it, in the Cmd (Rule 110); one per write, as `ws` makes one
+	// per batch, so a token stored since the last F is found
+	outcome := fetchOutcome{forgeURL: m.forge.url, loadToken: forgetoken.Loader(m.forge.storage, m.forge.url)}
 	return Write{
 		Op:       keymap.ActFetch,
 		Refs:     m.fetchRefs(branch, upstream, remote),
@@ -63,7 +68,8 @@ func (m Model) fetchWrite(t tracking) Write {
 		Run: func(ctx context.Context, repo string) (gitexec.Result, error) {
 			return outcome.run(ctx, repo, branch, remote)
 		},
-		Say: func() string { return outcome.say(branch, remote) },
+		Say:    func() string { return outcome.say(branch, remote) },
+		Warned: func() bool { return outcome.result.TokenWithheld },
 	}
 }
 
@@ -145,6 +151,25 @@ func (m Model) changedPaths() (paths []string, total int) {
 // and written by the one Cmd of that write, one step after the other.
 type fetchOutcome struct {
 	result git.SyncResult
+	// forgeURL is the forge the token was stored for ("" when no forge is configured), and loadToken reads
+	// the token from the store the first time it is called, from Run.
+	forgeURL  string
+	loadToken func() string
+}
+
+// forgeToken is the token and the forge it is for, as `ws` gives them to the sync: the token only when
+// the URL of the remote the view fetches is on the forge's host (forgetoken.ForRemote, which reads the
+// store only then), and the forge always, so git.SyncContext can say it withheld a token it was given.
+// A remote whose URL cannot be read gets no token: the sync then fails or refuses on its own.
+func (o *fetchOutcome) forgeToken(ctx context.Context, repo, remote string) (token, forgeURL string) {
+	if o.forgeURL == "" || o.loadToken == nil {
+		return "", ""
+	}
+	url, err := git.RemoteURLOf(ctx, repo, remote)
+	if err != nil {
+		return "", o.forgeURL
+	}
+	return forgetoken.ForRemote(url, o.forgeURL, o.loadToken), o.forgeURL
 }
 
 // run is the sync: the one the workspaces' F runs, for the one remote the view displayed. A refusal
@@ -152,7 +177,14 @@ type fetchOutcome struct {
 // are said apart: the first is a reason of the registry, the second is named as a network failure,
 // the third never is.
 func (o *fetchOutcome) run(ctx context.Context, repo, branch, remote string) (gitexec.Result, error) {
-	res, err := git.SyncContext(ctx, repo, git.SyncOptions{Remote: remote})
+	token, forgeURL := o.forgeToken(ctx, repo, remote)
+	res, err := git.SyncContext(ctx, repo, git.SyncOptions{Remote: remote, Token: token, TokenURL: forgeURL})
+	if res.TokenWithheld {
+		// not a failure of the sync: the repository's own configuration rewrites the URL of its remote or sets a
+		// connection setting, or the URL git contacts is of another scheme or port than the forge's, so the token
+		// was not offered to a host it was not meant for (D209); the footer says it in fixed words (say)
+		log.Printf("WARN [ui/gitgraph] fetch %s: the forge token was not sent: the repository's own configuration rewrites the URL of its remote or sets a connection setting, or the URL git contacts is not of the forge's origin", repo)
+	}
 	if err != nil {
 		return syncFailure(err)
 	}
@@ -172,13 +204,21 @@ func (o *fetchOutcome) run(ctx context.Context, repo, branch, remote string) (gi
 	return gitexec.Result{}, &refusalError{refusal: gitgraph.ReasonRepositoryChanged, reread: RereadEverything}
 }
 
-// say is the sentence of a success.
+// say is the sentence of a success. A sync that held the forge token back says so first, at Warn
+// (Warned), since the footer is cut from its end: the same fact the footer of `ws` gives in its words.
 func (o *fetchOutcome) say(branch, remote string) string {
+	sentence := "Fetched " + gitgraph.Subject(remote) + ": already up to date"
 	if o.result.Outcome == git.SyncUpdated {
-		return "Fast-forwarded " + gitgraph.Subject(branch) + ": " + components.Plural(o.result.Behind, "commit", "commits")
+		sentence = "Fast-forwarded " + gitgraph.Subject(branch) + ": " + components.Plural(o.result.Behind, "commit", "commits")
 	}
-	return "Fetched " + gitgraph.Subject(remote) + ": already up to date"
+	if o.result.TokenWithheld {
+		return withheldTokenNote + sentence
+	}
+	return sentence
 }
+
+// withheldTokenNote leads the sentence of an F that fetched without the forge token it was given.
+const withheldTokenNote = "Fetched without the forge token (check logs) — "
 
 // syncFailure sorts what the sync returned. The fetch's own error goes up as the executor gave it,
 // with what the command printed, so the failure is classified (network.go); a failure of the

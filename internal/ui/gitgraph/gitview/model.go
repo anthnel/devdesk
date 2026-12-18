@@ -22,6 +22,7 @@ import (
 	"context"
 	"path/filepath"
 
+	"github.com/anthnel/devdesk/internal/credentials"
 	"github.com/anthnel/devdesk/internal/gitread"
 	"github.com/anthnel/devdesk/internal/gitversion"
 	"github.com/anthnel/devdesk/internal/jobs"
@@ -139,6 +140,10 @@ type Model struct {
 	// files is the list of the files of a commit when it is open on the Graph level, nil otherwise.
 	files *commitFiles
 
+	// forge is where F finds the forge token, as `ws` does (DEVDESK-1030): the store and the forge URL of the
+	// context, copied by the router when it builds the view. Nothing is read from the store until a fetch runs.
+	forge forgeSource
+
 	// resuming says a diff was opened in the viewer and the router will enter the view again when
 	// the user comes back: that entry reads nothing, the tables are as they were left.
 	resuming bool
@@ -165,6 +170,20 @@ func New(repo string) Model {
 
 		graphCells: lanedraw.MaxCells,
 	}
+}
+
+// forgeSource is the secret store and the forge URL of the context the view was opened in.
+type forgeSource struct {
+	storage credentials.Storage
+	url     string
+}
+
+// WithForgeToken gives the view the secret store and the forge URL of the context, so that F offers the
+// forge token to the forge's remote as F of `ws` does (DEVDESK-1030). It reads nothing: the token is
+// loaded in the Cmd of a fetch, and only for a remote on the forge's host.
+func (m Model) WithForgeToken(storage credentials.Storage, forgeURL string) Model {
+	m.forge = forgeSource{storage: storage, url: forgeURL}
+	return m
 }
 
 // Repo is the repository the view shows.

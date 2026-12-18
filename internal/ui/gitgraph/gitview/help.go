@@ -90,7 +90,7 @@ func (m Model) GetHelpContent() help.Content {
 					"It writes its branches only under refs/remotes/<remote>/ and moves no tag: whatever remote.<name>.fetch says, another local branch and a local tag keep their values, a tag the remote moved keeps its value here, and the remote-tracking branch of a branch the remote deleted stays. Tags that are new and that point into what was fetched are created, as git brings them, and none that exists is moved; a remote you do not trust can still create a tag named like a local branch of yours. Two remotes whose names nest (one called a/b and one called a) can write the same remote branch, which then changes at each fetch: that is git's default. " +
 					"A repository that fetches every tag (tagOpt = --tags) whose remote moved a tag makes git refuse the fetch: F fails, the branch is not moved and the remote branches are updated. " +
 					"A failure of the network, of the authentication or of the time limit is named, and the branch is not moved. esc stops it before the fast-forward starts; once it has started it finishes, so the working tree is never half updated, and the footer says 'Done before the cancellation arrived'. " +
-					"It uses your own credential helper or ssh agent: the forge token of DevDesk is only used by F in the workspaces list.",
+					"It uses your own credential helper or ssh agent, and the forge token of DevDesk for a remote of the forge over https, as F in the workspaces list does: the token is not sent when the repository's own configuration rewrites or redirects the remote, and the footer then starts with 'Fetched without the forge token (check logs)'.",
 			},
 			{
 				Title: "Pushing",
