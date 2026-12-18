@@ -162,7 +162,7 @@ func TestTheCommitNeverBypassesTheHooksOrSkipsAnyCheck(t *testing.T) {
 		}
 		// an exception that is no longer there is a guarantee that is gone: the machine's HUSKY=0 or SKIP=... would skip the
 		// hooks of the repository and the commit would look checked
-		for kind, want := range map[string]int{useHookSkipTable: hookSkipTableSize, useGitHint: 1} {
+		for kind, want := range map[string]int{useHookSkipTable: hookSkipTableSize, useGitHint: gitHintWordings} {
 			if kinds[kind] != want {
 				t.Errorf("the exception %q was seen %d time(s), want %d", kind, kinds[kind], want)
 			}
@@ -219,6 +219,9 @@ const (
 	hookSkipTableName = "hookSkipVariables"
 	hookSkipTableSize = 7
 )
+
+// gitHintWordings is how many wordings of git's advice line commit_hooks.go spells: 2.47.3 and 2.56.1 (measured).
+const gitHintWordings = 2
 
 // hookSkipName is the shape of an element of the table: a name in capitals, never `NAME=value` (a value set is the thing the
 // guard forbids).

@@ -411,20 +411,28 @@ func worktreeSide(f gitread.StatusFile) bool {
 	return f.Unstaged() || f.Kind == gitread.FileUntracked
 }
 
-// skippedHint is the first of the two consecutive lines git prints for a hook that is not executable, and skippedAdvice the
-// second (advice.ignoredHook=false prints neither).
+// skippedHint is the first of the two consecutive lines git prints for a hook that is not executable. The second is advice,
+// and its wording changed with the command it names: git 2.47.3 says `git config advice.ignoredHook false`, git 2.56.1
+// `git config set advice.ignoredHook false` (both measured, docs/measurements/2026-12-12-commit-hooks.md). The first line says
+// which hook; the second is one of the two known wordings, whole (advice.ignoredHook=false prints neither).
 var skippedHint = regexp.MustCompile(`^hint: The '(.+)' hook was ignored because it's not set as executable\.$`)
 
-const skippedAdvice = "hint: You can disable this warning with `git config advice.ignoredHook false`."
+const (
+	skippedAdvice    = "hint: You can disable this warning with `git config advice.ignoredHook false`."
+	skippedAdviceSet = "hint: You can disable this warning with `git config set advice.ignoredHook false`."
+)
 
-// SkippedHooks reads the hooks git skipped from the two consecutive lines it prints for each, CRLF read as LF. The path is
+// isSkippedAdvice says a line is the second line of the pair, in a wording measured on a git.
+func isSkippedAdvice(line string) bool { return line == skippedAdvice || line == skippedAdviceSet }
+
+// SkippedHooks reads the hooks git skipped from the two consecutive lines it prints for each (either wording of the second), CRLF read as LF. The path is
 // never shown: its base name is, when it is one of the six. In the order of appearance, each once.
 func SkippedHooks(stderr string) []string {
 	lines := strings.Split(strings.ReplaceAll(stderr, "\r\n", "\n"), "\n")
 	var out []string
 	for i := 0; i+1 < len(lines); i++ {
 		m := skippedHint.FindStringSubmatch(lines[i])
-		if m == nil || lines[i+1] != skippedAdvice {
+		if m == nil || !isSkippedAdvice(lines[i+1]) {
 			continue
 		}
 		if name := hookName(baseName(m[1])); name != "" && !slices.Contains(out, name) {

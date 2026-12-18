@@ -441,6 +441,33 @@ trace: (no hook event)
 
 git 2.32.7 (raw run by hand, same hooks): identical exit code, outputs, HEAD, staged files and trace.
 
+### hook-not-executable-git-2-56
+
+The same case on git 2.56.1 (2026-12-18, Linux, `LC_ALL=C`, built from the kernel.org tarball whose SHA-256 was checked, never installed; no libcurl, no Rust): the behaviour is the one of 2.47.3 (exit 0, the commit is made, no trace2 event for the hook) and so is the first `hint:` line. **The second line names another command**: `git config set advice.ignoredHook false` (git 2.47.3 prints `git config advice.ignoredHook false`). A reader that waited for the exact text of 2.47.3 missed the skipped hook on 2.56.1, and the notice `Git skipped pre-commit: it is not executable` was not said (the CI of the pull request, job Test). With `advice.ignoredHook=false` git 2.56.1 is silent too.
+
+Hooks written for the case:
+
+`pre-commit` (mode 0644: not executable):
+
+```sh
+#!/bin/sh
+echo ran >&2
+```
+
+```
+git exit code: 0
+standard output: ""
+standard error: "hint: The '.git/hooks/pre-commit' hook was ignored because it's not set as executable.\nhint: You can disable this warning with `git config set advice.ignoredHook false`.\n"
+head moved: yes
+index changed: no
+committed: s
+trace: (no hook event)
+```
+
+`gitgraph.SkippedHooks` reads the first line as the hook and either wording of the second as the advice, each whole.
+
+Replaying the other rows of the note on git 2.56.1 (the replay test runs a row only on the git it was measured on) shows two more differences, none of which a sentence of DevDesk reads: `reference-transaction` runs once more per transaction (a `preparing` call with no lock held, so seven runs for the commit of `all-six-hooks` instead of five, all within the 32 runs kept), and a `reference-transaction` that refuses `prepared` ends with `fatal: in 'prepared' phase, update aborted by the reference-transaction hook` instead of `fatal: ref updates aborted by hook` (git still exits 128; the name and the code of the hook come from trace2, not from that line). The lock messages of git 2.56.1 are shorter after their first line (`Unable to create '<git dir>/index.lock': File exists.` is unchanged, and it is the only line read), and the hint lines of other commands name `git config set advice.<name> false`.
+
 ### hook-without-shebang
 
 An executable hook with no `#!` line is run (by `sh`, through the kernel's ENOEXEC fallback in git): exit 0, the commit is made.

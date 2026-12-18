@@ -2,6 +2,7 @@ package gitview
 
 import (
 	"bufio"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -52,6 +53,9 @@ type measuredHook struct {
 	Message      string
 	Trace        []measuredRun
 	Anchors      []string
+	// Minor is the minor version of git 2.x the row was measured on, 47 (2.47.3) when it is 0: the replay runs a row only on
+	// that git and skips it on another.
+	Minor int
 }
 
 // hookFile is a hook as the test writes it: `#!/bin/sh` and the body, unless Raw gives the whole file.
@@ -117,6 +121,14 @@ var measuredHooks = []measuredHook{
 			"hint: You can disable this warning with `git config advice.ignoredHook false`.\n",
 		Trace:   nil,
 		Anchors: []string{"### hook-not-executable", "was ignored because it's not set as executable."}},
+	// git 2.56.1 words the advice line with `git config set` (measured 2026-12-18); the first line did not change
+	{ID: "hook-not-executable-git-2-56", Scenario: "a pre-commit that is not executable, on git 2.56.1", Minor: 56,
+		Hooks: []hookFile{{Name: "pre-commit", Body: `echo ran >&2`, NotExec: true}},
+		Exit:  0, HeadMoved: true,
+		Stderr: "hint: The '.git/hooks/pre-commit' hook was ignored because it's not set as executable.\n" +
+			"hint: You can disable this warning with `git config set advice.ignoredHook false`.\n",
+		Trace:   nil,
+		Anchors: []string{"### hook-not-executable-git-2-56", "git config set advice.ignoredHook false"}},
 	{ID: "hook-not-executable-advice-off", Scenario: "the same with advice.ignoredHook=false",
 		Hooks:  []hookFile{{Name: "pre-commit", Body: `echo ran >&2`, NotExec: true}},
 		Config: [][2]string{{"advice.ignoredHook", "false"}},
@@ -400,11 +412,12 @@ func topLevelHookRuns(t *testing.T, file string) []measuredRun {
 // A hook of the table, the commit it runs on the git of the machine, and what came of it.
 func TestMeasuredHookTextsReplayOnThisGit(t *testing.T) {
 	skipNoSentinel(t) // the harness's hooks are POSIX shell scripts, which no trap arms on Windows
-	if v := gitrepo.GitVersion(t); v.Major != 2 || v.Minor != 47 {
-		t.Skipf("the facts were measured on git 2.47.3, this git is %s", v)
-	}
+	v := gitrepo.GitVersion(t)
 	for _, m := range measuredHooks {
 		t.Run(m.ID, func(t *testing.T) {
+			if want := cmp.Or(m.Minor, 47); v.Major != 2 || v.Minor != want {
+				t.Skipf("the row was measured on git 2.%d, this git is %s", want, v)
+			}
 			r := gitrepo.New(t)
 			r.CommitFile("a", "1\n", "add a")
 			r.CommitFile("b", "1\n", "add b")

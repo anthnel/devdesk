@@ -1063,6 +1063,8 @@ func FuzzHookTouched(f *testing.F) {
 const (
 	skipHint = "hint: The '%s' hook was ignored because it's not set as executable.\n"
 	skipLine = "hint: You can disable this warning with `git config advice.ignoredHook false`.\n"
+	// the second line of git 2.56.1 (measured 2026-12-18): `git config set` replaced the form of the command
+	skipLineSet = "hint: You can disable this warning with `git config set advice.ignoredHook false`.\n"
 )
 
 func TestSkippedHooks(t *testing.T) {
@@ -1071,16 +1073,21 @@ func TestSkippedHooks(t *testing.T) {
 		in   string
 		want []string
 	}{
-		"the measured text":             {pair(".git/hooks/pre-commit"), []string{"pre-commit"}},
-		"nothing printed":               {"", nil},
-		"another output":                {"pre says no\n", nil},
-		"two hooks, in order":           {pair(".git/hooks/commit-msg") + pair(".git/hooks/pre-commit"), []string{"commit-msg", "pre-commit"}},
-		"the same hook twice":           {pair(".git/hooks/pre-commit") + pair(".git/hooks/pre-commit"), []string{"pre-commit"}},
-		"among the output of hooks":     {"linting\n" + pair(".git/hooks/post-commit") + "done\n", []string{"post-commit"}},
-		"CRLF":                          {strings.ReplaceAll(pair(".git/hooks/pre-commit"), "\n", "\r\n"), []string{"pre-commit"}},
-		"a hooks directory of the user": {pair("/opt/company-hooks/reference-transaction"), []string{"reference-transaction"}},
-		"a Windows path":                {pair(`C:\repo\.git\hooks\pre-commit`), []string{"pre-commit"}},
-		"a relative core.hooksPath":     {pair("hk/prepare-commit-msg"), []string{"prepare-commit-msg"}},
+		"the measured text":                    {pair(".git/hooks/pre-commit"), []string{"pre-commit"}},
+		"the text of git 2.56":                 {fmt.Sprintf(skipHint, ".git/hooks/pre-commit") + skipLineSet, []string{"pre-commit"}},
+		"both wordings, two hooks":             {fmt.Sprintf(skipHint, "h/commit-msg") + skipLineSet + pair("h/pre-commit"), []string{"commit-msg", "pre-commit"}},
+		"the 2.56 advice inside a longer line": {fmt.Sprintf(skipHint, ".git/hooks/pre-commit") + "x" + skipLineSet, nil},
+		"a longer 2.56 advice":                 {fmt.Sprintf(skipHint, ".git/hooks/pre-commit") + strings.TrimSuffix(skipLineSet, "\n") + " Really.\n", nil},
+		"another setting named in the advice":  {fmt.Sprintf(skipHint, ".git/hooks/pre-commit") + "hint: You can disable this warning with `git config set advice.other false`.\n", nil},
+		"nothing printed":                      {"", nil},
+		"another output":                       {"pre says no\n", nil},
+		"two hooks, in order":                  {pair(".git/hooks/commit-msg") + pair(".git/hooks/pre-commit"), []string{"commit-msg", "pre-commit"}},
+		"the same hook twice":                  {pair(".git/hooks/pre-commit") + pair(".git/hooks/pre-commit"), []string{"pre-commit"}},
+		"among the output of hooks":            {"linting\n" + pair(".git/hooks/post-commit") + "done\n", []string{"post-commit"}},
+		"CRLF":                                 {strings.ReplaceAll(pair(".git/hooks/pre-commit"), "\n", "\r\n"), []string{"pre-commit"}},
+		"a hooks directory of the user":        {pair("/opt/company-hooks/reference-transaction"), []string{"reference-transaction"}},
+		"a Windows path":                       {pair(`C:\repo\.git\hooks\pre-commit`), []string{"pre-commit"}},
+		"a relative core.hooksPath":            {pair("hk/prepare-commit-msg"), []string{"prepare-commit-msg"}},
 		"every name of the list": {
 			pair("h/post-index-change") + pair("h/pre-commit") + pair("h/prepare-commit-msg") + pair("h/commit-msg") + pair("h/reference-transaction") + pair("h/post-commit"),
 			[]string{"post-index-change", "pre-commit", "prepare-commit-msg", "commit-msg", "reference-transaction", "post-commit"}},
@@ -1107,6 +1114,7 @@ func TestSkippedHooks(t *testing.T) {
 
 func FuzzSkippedHooks(f *testing.F) {
 	pair := func(path string) string { return fmt.Sprintf(skipHint, path) + skipLine }
+	f.Add(fmt.Sprintf(skipHint, ".git/hooks/pre-commit") + skipLineSet)
 	for _, s := range []string{
 		"", pair(".git/hooks/pre-commit"), strings.ReplaceAll(pair(".git/hooks/commit-msg"), "\n", "\r\n"), pair(`C:\r\.git\hooks\post-commit`),
 		pair("a/b/pre-push"), pair(".git/hooks/evil\x1b[2J\u202e"), "hint: The '", "\r\r\n\n", pair("") + pair("x"),
