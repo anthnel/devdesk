@@ -101,6 +101,15 @@ type Write struct {
 	// the name the viewer shows it under and whether it opens by itself (a hook failed). A write that ran no hook leaves it
 	// nil, so what a hook printed earlier is not replaced by the words of another command (hook_output.go).
 	Document func() (name string, opens bool)
+	// Progress, when set, is the derived line of the footer while the write runs, in place of Running: it is called at
+	// every render of the status with the time elapsed (and, once esc was pressed, the time since) and returns the line,
+	// its level and its dot. It is pure and does no I/O: the clock is read by the view (opNow), so the text moves with the
+	// router's frames and needs no timer and no message (Rules 110, 128).
+	Progress func(OpProgress) components.Status
+	// WordsItsStop says the write words its own stop: a result that arrives after esc says the write's own sentence
+	// (its Say or Done at the level it gave, a failure its registry sentence, OnCancel for a cancellation) in place of
+	// the D220 sentences `Done before the cancellation arrived` and `Cancelled`. Every other write keeps those.
+	WordsItsStop bool
 	// Uninterruptible is set by a write that must not be stopped once its command has started (a checkout killed
 	// half way leaves files of the other branch in the work tree): esc then says so and cancels nothing.
 	Uninterruptible bool
@@ -175,6 +184,7 @@ func (m Model) startWrite(w Write) (tea.Model, tea.Cmd) {
 		return m, gitgraph.ReasonOperationRunning.Post(&m.footer)
 	}
 	m.op.label, m.op.uninterruptible, m.op.note = w.Running, w.Uninterruptible, w.UninterruptibleNote
+	m.op.progress = w.Progress
 	repo, op, r, tool := m.repo, w.Op, m.reads, gitgraph.LFSToolOf(m.tools)
 	run := jobs.NewImmediateRun(jobs.KindGitWrite, command.ViewGit, "", m.name, repo)
 	busy := func() tea.Msg { return WriteBusyMsg{Gen: gen, Repo: repo, Op: op} }
@@ -224,8 +234,16 @@ func writeCmd(ctx context.Context, gen int, repo string, w Write, basis Basis, r
 	}
 }
 
-// doWrite is the body of the Cmd, apart from it so that a test runs it on its own.
+// doWrite is the body of the Cmd, apart from it so that a test runs it on its own. Whatever path built the result, it
+// carries whether the write words its own stop (Write.WordsItsStop), which postResult reads after an esc.
 func doWrite(ctx context.Context, gen int, repo string, w Write, basis Basis, r reader, tool gitgraph.LFSTool) GitOpResultMsg {
+	msg := writeResult(ctx, gen, repo, w, basis, r, tool)
+	msg.ownStop = w.WordsItsStop
+	return msg
+}
+
+// writeResult checks, runs and builds the result of doWrite.
+func writeResult(ctx context.Context, gen int, repo string, w Write, basis Basis, r reader, tool gitgraph.LFSTool) GitOpResultMsg {
 	if err := ctx.Err(); err != nil {
 		return ResultOf(gen, repo, w.Op, gitexec.Result{}, err, "", 0)
 	}

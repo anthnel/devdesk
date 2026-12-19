@@ -140,15 +140,13 @@ const (
 	CodeCommitSigning      Code = "commit-signing"
 	CodeCommitNotMade      Code = "commit-not-made"
 	// The outcomes of a commit whose hooks ran (GG-33a, judged by JudgeCommitRun in commit_hooks.go): a hook that failed,
-	// was stopped by a signal, could not be started or ran past the time limit (nothing was committed); the same
-	// failures after the commit was made; HEAD that moved some other way; and what the hooks did besides.
+	// was stopped by a signal or could not be started (nothing was committed); the same failures after the commit was
+	// made; HEAD that moved some other way; and what the hooks did besides. A commit has no time limit (D244).
 	CodeCommitHookFailed        Code = "commit-hook-failed"
 	CodeCommitHookSignal        Code = "commit-hook-signal"
 	CodeCommitHookNotStarted    Code = "commit-hook-not-started"
 	CodeCommitHookFailedUnnamed Code = "commit-hook-failed-unknown"
-	CodeCommitHooksTimeout      Code = "commit-hooks-timeout"
 	CodeCommittedHookFailed     Code = "committed-hook-failed"
-	CodeCommittedHookTimeout    Code = "committed-hook-timeout"
 	CodeCommitHeadUnexpected    Code = "commit-head-unexpected"
 	CodeCommitHookIndexChanged  Code = "commit-hook-index-changed"
 	CodeCommitHookModifiedFiles Code = "commit-hook-modified-files"
@@ -156,6 +154,14 @@ const (
 	CodeCommitHookAddedFiles    Code = "commit-hook-added-files"
 	// CodeCommitHooksIncomplete: the trace of the hooks could not be read in full, so a hook may have run that is not named.
 	CodeCommitHooksIncomplete Code = "commit-hooks-incomplete"
+	// The outcomes of a commit that esc stopped, or whose hook asked for a terminal it does not have (GG-33b, D244): a hook
+	// that needed interaction (the commit was not made, or was made because the hook went on without it), the stop of a
+	// commit that was not made, the stop of one that was made all the same, and the lock a stop left behind.
+	CodeCommitHookInteraction    Code = "commit-hook-interaction"
+	CodeCommittedHookInteraction Code = "committed-hook-interaction"
+	CodeCommitHooksStopped       Code = "commit-hooks-stopped"
+	CodeCommittedHooksStopped    Code = "committed-hooks-stopped"
+	CodeCommitStoppedLockLeft    Code = "commit-stopped-lock-left"
 	// CodeNoHookOutput: the key that shows the output of the hooks of a commit has nothing to show yet (GG-33a).
 	CodeNoHookOutput Code = "no-hook-output"
 	// CodeOnlyChangesHookOutput is the cell of that key on the levels that do not commit.
@@ -505,14 +511,19 @@ var registry = []Entry{
 		closed: func(s []string) bool { return hookNamed(s[0]) }},
 	{Code: CodeCommitHookFailedUnnamed, Level: components.LevelError, Scope: ScopeRepository,
 		Format: "A commit hook failed — nothing was committed"},
-	{Code: CodeCommitHooksTimeout, Level: components.LevelError, Scope: ScopeRepository,
-		Format: "Commit hooks ran past 1 minute and were stopped — nothing was committed"},
 	{Code: CodeCommittedHookFailed, Level: components.LevelWarning, Scope: ScopeRepository,
 		Format: "%s — %s failed (exit %s)", samples: []string{"Committed 1a2b3c4 on main", "post-commit hook", "5"},
 		parse: func(text string) ([]string, bool) { return matchSubjects(committedFailedText, text) }},
-	{Code: CodeCommittedHookTimeout, Level: components.LevelWarning, Scope: ScopeRepository,
-		Format: "%s — %s stopped after 1 minute", samples: []string{"Committed 1a2b3c4 on main", "post-commit hook"},
-		parse: func(text string) ([]string, bool) { return matchSubjects(committedTimeoutText, text) }},
+	{Code: CodeCommitHookInteraction, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "Hook needs interaction: commit from a terminal — nothing was committed"},
+	{Code: CodeCommittedHookInteraction, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "%s — a hook needed a terminal", samples: []string{"Committed 1a2b3c4 on main"},
+		parse: func(text string) ([]string, bool) { return matchSubjects(committedInteractionText, text) }},
+	{Code: CodeCommitHooksStopped, Level: components.LevelInfo, Scope: ScopeRepository,
+		Format: "Commit stopped — nothing was committed"},
+	{Code: CodeCommittedHooksStopped, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "%s — %s", samples: []string{"Committed 1a2b3c4 on main", "post-commit hook was stopped"},
+		parse: func(text string) ([]string, bool) { return matchSubjects(committedStoppedText, text) }},
 	{Code: CodeCommitHeadUnexpected, Level: components.LevelWarning, Scope: ScopeRepository,
 		Format: "HEAD moved during the commit — check logs"},
 	{Code: CodeCommitHookIndexChanged, Level: components.LevelWarning, Scope: ScopeRepository,
@@ -528,6 +539,10 @@ var registry = []Entry{
 		closed: func(s []string) bool { return countText.MatchString(s[0]) }},
 	{Code: CodeCommitHooksIncomplete, Level: components.LevelInfo, Scope: ScopeRepository,
 		Format: "Hook results may be incomplete"},
+	{Code: CodeCommitStoppedLockLeft, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "Lock found: %s — %s", samples: []string{"index.lock", lockTailRepository},
+		parse:  func(text string) ([]string, bool) { return matchSubjects(lockFoundText, text) },
+		closed: lockFound},
 	{Code: CodeNoHookOutput, Level: components.LevelWarning, Scope: ScopeRepository,
 		Format: keymap.GitReasonNoHookOutput},
 	{Code: CodeSwitchIncomplete, Level: components.LevelError, Scope: ScopeRepository,

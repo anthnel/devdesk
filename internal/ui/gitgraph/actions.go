@@ -72,9 +72,12 @@ var actionRefusals = map[keymap.GitAction][]Code{
 	keymap.ActCommit: writes(CodeBareRepository, CodeOperationInProgress, CodeCommitUnmerged, CodeNothingStaged, CodeIdentityUnset,
 		CodeCommitHooksUnknown, CodeCommitSigning, CodeCommitNotMade,
 		// what a commit whose hooks run can end in (GG-33a)
-		CodeCommitHookFailed, CodeCommitHookSignal, CodeCommitHookNotStarted, CodeCommitHookFailedUnnamed, CodeCommitHooksTimeout,
-		CodeCommittedHookFailed, CodeCommittedHookTimeout, CodeCommitHeadUnexpected, CodeCommitHookIndexChanged,
-		CodeCommitHookModifiedFiles, CodeCommitHookSkipped, CodeCommitHookAddedFiles, CodeCommitHooksIncomplete),
+		CodeCommitHookFailed, CodeCommitHookSignal, CodeCommitHookNotStarted, CodeCommitHookFailedUnnamed,
+		CodeCommittedHookFailed, CodeCommitHeadUnexpected, CodeCommitHookIndexChanged,
+		CodeCommitHookModifiedFiles, CodeCommitHookSkipped, CodeCommitHookAddedFiles, CodeCommitHooksIncomplete,
+		// a stop with esc, and a hook that asked for a terminal (GG-33b)
+		CodeCommitHookInteraction, CodeCommittedHookInteraction, CodeCommitHooksStopped, CodeCommittedHooksStopped,
+		CodeCommitStoppedLockLeft),
 	// the key that shows the output of the hooks of the last commit is a read of text the view holds: no platform, audit or
 	// lock reason applies, only that there is nothing to show yet (GG-33a)
 	keymap.ActHookOutput: {CodeNoHookOutput},

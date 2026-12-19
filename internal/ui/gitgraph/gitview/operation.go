@@ -6,6 +6,7 @@ import (
 	"log"
 	"strings"
 	"sync/atomic"
+	"time"
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
@@ -169,6 +170,9 @@ type GitOpResultMsg struct {
 	warned bool
 	// level is the level the write gave its success (Write.Level); the zero value is Info.
 	level components.Level
+
+	// ownStop says the write words its own stop (Write.WordsItsStop): postResult leaves its sentence alone after esc.
+	ownStop bool
 }
 
 func (GitOpResultMsg) gitviewAnswer() {}
@@ -404,6 +408,34 @@ type operation struct {
 	// stopping says the user asked it to stop: the context is ended and the footer says so, and the
 	// operation stays until its result comes, which is what frees the place
 	stopping bool
+	// started is when beginOperation ran and stopAt when esc was first pressed (zero until then), both read from opNow;
+	// progress is Write.Progress, called by status() with the time elapsed since them.
+	started, stopAt time.Time
+	progress        func(OpProgress) components.Status
+}
+
+// OpProgress is what a write's derived line is built from: the facts of the operation at the instant of a render.
+type OpProgress struct {
+	// Elapsed is the time since the operation began.
+	Elapsed time.Duration
+	// Stopping says esc was pressed.
+	Stopping bool
+	// SinceStop is the time since the first esc, when Stopping (a second esc does not restart it).
+	SinceStop time.Duration
+}
+
+// opNow is the one clock of the elapsed time of a write: beginOperation, cancelOperation and status() read it and
+// nothing else in the package reads the time (Rules 110, 128). It is a seam for the tests.
+var opNow = time.Now
+
+// progressNow gives the facts of the operation that runs, read from the clock at this instant.
+func (o operation) progressNow() OpProgress {
+	now := opNow()
+	p := OpProgress{Elapsed: max(now.Sub(o.started), 0), Stopping: o.stopping}
+	if o.stopping {
+		p.SinceStop = max(now.Sub(o.stopAt), 0)
+	}
+	return p
 }
 
 func (o operation) running() bool { return o.gen != 0 }
@@ -430,7 +462,7 @@ func (m *Model) beginOperation(op keymap.GitAction) (gen int, ctx context.Contex
 	// it runs (the entry of the view, a ctrl+r the availability lets through) must not end it
 	ctx, cancel := context.WithCancel(context.Background())
 	gen = int(opGen.Add(1))
-	m.op = operation{gen: gen, op: op, cancel: cancel}
+	m.op = operation{gen: gen, op: op, cancel: cancel, started: opNow()}
 	m.opOutput = ""
 	m.hookEffects = nil
 	m.hookSaying = false
@@ -438,9 +470,9 @@ func (m *Model) beginOperation(op keymap.GitAction) (gen int, ctx context.Contex
 }
 
 // cancelOperation asks the write that runs to stop: the processes of its command end with its
-// context, the footer says `Cancelling...` and the operation goes on holding its number and its
-// place until its result arrives (handleOpResult), so no second write starts while the first still
-// holds the index lock. Asking again says the same.
+// context, the footer says `Cancelling...` (a write that has a derived line, Write.Progress, says it there instead) and
+// the operation goes on holding its number and its place until its result arrives (handleOpResult), so no second write
+// starts while the first still holds the index lock. Asking again says the same.
 func (m *Model) cancelOperation() tea.Cmd {
 	if !m.op.running() {
 		return nil
@@ -454,11 +486,17 @@ func (m *Model) cancelOperation() tea.Cmd {
 	var mark tea.Cmd
 	if !m.op.stopping {
 		m.op.stopping = true
+		m.op.stopAt = opNow()
 		m.op.cancel()
 		log.Printf("INFO [ui/gitgraph] %s: cancellation asked", m.op.op)
 		// the registry says the run is stopping too (`:jobs` reads stopping, then cancelled); it ends
 		// no work, the context above did, and the result still settles the run
 		mark = jobs.CancelTarget(jobs.KindGitWrite, m.repo)
+	}
+	if m.op.progress != nil {
+		// the derived line of the write already says it is stopping and for how long (Write.Progress): a message of three
+		// seconds in front of it would hide it
+		return mark
 	}
 	return tea.Batch(m.footer.Info(noteCancelling), mark)
 }
@@ -531,7 +569,7 @@ func (m Model) handleWriteBusy(msg WriteBusyMsg) (tea.Model, tea.Cmd) {
 func (m *Model) postResult(msg GitOpResultMsg, stopping bool) tea.Cmd {
 	switch msg.Outcome {
 	case OutcomeDone:
-		if stopping {
+		if stopping && !msg.ownStop {
 			return m.footer.Info(DetailDoneBeforeCancel)
 		}
 		text := withNotices(resultText(msg.Detail, "Done"), msg.Notices)
@@ -555,7 +593,7 @@ func (m *Model) postResult(msg GitOpResultMsg, stopping bool) tea.Cmd {
 		log.Printf("ERROR [ui/gitgraph] %s refused for a reason the registry does not hold", msg.Op)
 		return m.footer.Warn("Not done — check logs")
 	}
-	if stopping {
+	if stopping && !msg.ownStop {
 		return m.footer.Info(DetailCancelled)
 	}
 	// a failure the registry has a sentence for (a lock git met while it ran) is said as the

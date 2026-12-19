@@ -10,7 +10,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/anthnel/devdesk/internal/gitexec"
 	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
@@ -265,10 +264,6 @@ func withUserConfig(t *testing.T, text string) {
 		t.Fatal(err)
 	}
 }
-
-// commitDeadline is the limit the Spec of a commit carries (H3 of the plan): a commit with no hook and no signature ends in
-// milliseconds, so a minute is never reached in practice, and when it is the group is stopped.
-const commitDeadline = time.Minute
 
 // gitexecResultOf is what a failed commit leaves in the Result, and exitErrorOf the error of the command: the pair a stub
 // answers with.
