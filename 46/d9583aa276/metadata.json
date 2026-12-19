@@ -1,0 +1,51 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "46d9583aa276",
+  "strategy": "manual-commit",
+  "branch": "feat/gg-33b-hook-interaction-esc",
+  "checkpoints_count": 20,
+  "files_touched": [
+    "internal/gitexec/commit_cancel_test.go",
+    "internal/gitexec/commit_terminal_linux_test.go",
+    "internal/gitexec/measured_commit_stop_support_test.go",
+    "internal/gitexec/measured_commit_stop_test.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/46/d9583aa276/0/metadata.json",
+      "transcript": "/46/d9583aa276/0/full.jsonl",
+      "compact_transcript": "/46/d9583aa276/0/transcript.jsonl",
+      "content_hash": "/46/d9583aa276/0/content_hash.txt",
+      "prompt": "/46/d9583aa276/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 125,
+    "cache_creation_tokens": 1418817,
+    "cache_read_tokens": 25534896,
+    "output_tokens": 44061,
+    "api_call_count": 45,
+    "subagent_tokens": {
+      "input_tokens": 906,
+      "cache_creation_tokens": 10084247,
+      "cache_read_tokens": 169947387,
+      "output_tokens": 585567,
+      "api_call_count": 444
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 242,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 42,
+      "entropy": 154,
+      "key_context": 46,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
