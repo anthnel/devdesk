@@ -700,7 +700,7 @@ When the commit is made the footer says `Committed 1a2b3c4 on main` (`Committed 
 The check is made again right before git runs: a repository that changed since the field opened, or a lock held by another git process, refuses the commit and says why.
 Any other failure says `Commit did not complete — check logs`, and git's words are in the log only. If the message was refused or the commit failed, your text is still in the field.
 
-A commit cannot be stopped once started: `esc` says `A commit can't be interrupted once started`.
+A commit can be stopped with `esc`, and has no time limit: see [Stopping a commit](#stopping-a-commit).
 
 No program of the repository runs but the hooks git runs for a commit, which the field names first (see [Commit hooks](#commit-hooks)): its editor, pager and file system monitor are never started, no signing program runs, and the message is never an option of the command: it goes to git in a private file that is removed afterwards.
 A filter program of your own, in your global configuration (Git LFS, a formatter), can run during a commit when git must re-check the files you staged just before.
@@ -733,8 +733,8 @@ Hooks are named in the order git starts them, and a long list ends with `and 2 m
 - `pre-commit hook failed (exit 3) — nothing was committed`. Git exits 1 whatever the code of a failing `pre-commit`, `prepare-commit-msg` or `commit-msg`, so the code comes from git's own trace of the hooks it started; that trace is a hint, and a hook can write to it. Whether the commit exists is read from HEAD (it advanced, and its parent is the commit HEAD was on), never from the trace.
 - `pre-commit hook was stopped by signal 15 — nothing was committed`, said only when git itself says the hook died of that signal. `pre-commit hook could not be started — nothing was committed` is a hook whose interpreter is missing.
 - `A commit hook failed — nothing was committed`: git failed and the trace names no hook.
-- `Commit hooks ran past 1 minute and were stopped — nothing was committed`: the hook and its children are stopped. A hook that starts a process of its own outside the group (`setsid`, a daemon) is not.
-- A `post-commit` that fails leaves the commit made, and git exits 0: `Committed 1a2b3c4 on main — post-commit hook failed (exit 5)`, in the colour of a warning. `Committed 1a2b3c4 on main — post-commit hook stopped after 1 minute` is the same with the limit.
+- `Hook needs interaction: commit from a terminal — nothing was committed`: the hook tried to open the terminal, which it does not have (see [Stopping a commit](#stopping-a-commit)).
+- A `post-commit` that fails leaves the commit made, and git exits 0: `Committed 1a2b3c4 on main — post-commit hook failed (exit 5)`, in the colour of a warning. `Committed 1a2b3c4 on main — post-commit hook was stopped` is the same after you pressed `esc`.
 - `HEAD moved during the commit — check logs` is HEAD somewhere the commit does not explain.
 
 **What the hooks did to your files** is said on lines of their own at the bottom, one each, which stay until the next change or the next `N`:
@@ -755,7 +755,33 @@ Hooks are named in the order git starts them, and a long list ends with `and 2 m
 - a hook that lists the staged files with a pattern such as `"*.go"` sees them, as in a terminal: DevDesk does not turn pathspecs literal for a commit;
 - the variables that make a hook framework skip its hooks are removed (`HUSKY`, `HUSKY_SKIP_HOOKS`, `SKIP`, `LEFTHOOK`, `LEFTHOOK_EXCLUDE`, `SKIP_SIMPLE_GIT_HOOKS` and `OVERCOMMIT_DISABLE`): if you export `HUSKY=0`, the husky hooks still run from DevDesk, and they are announced in the field.
 
-**Limits, said plainly.** The codes of the hooks come from git's own trace of them, which is a hint: a hook can write to it, and if it grows past 64 MiB or cannot be opened safely (a hook deleted or replaced it) the footer says `Hook results may be incomplete`. A hook that leaves a daemon holding git's output open does not stop DevDesk from reading the result of the commit. The fingerprint does not cover what a hook reads or starts itself: the script husky sources behind its hook file, `.pre-commit-config.yaml`, `node_modules`, a script that a configured hook calls. The check is not atomic: a few milliseconds separate it from the hook starting. A commit with hooks cannot be stopped once started (`esc` says `A commit can't be interrupted once started`) and ends after one minute; long or interactive hooks are a later story. Git 2.54 or later (hooks in the configuration), Windows, macOS, WSL2 on `/mnt/c` and the real husky, `pre-commit` and lint-staged were not run; on a `/mnt/c` mount without `metadata` every file looks executable.
+**Limits, said plainly.** The codes of the hooks come from git's own trace of them, which is a hint: a hook can write to it, and if it grows past 64 MiB or cannot be opened safely (a hook deleted or replaced it) the footer says `Hook results may be incomplete`. A hook that leaves a daemon holding git's output open does not stop DevDesk from reading the result of the commit. The fingerprint does not cover what a hook reads or starts itself: the script husky sources behind its hook file, `.pre-commit-config.yaml`, `node_modules`, a script that a configured hook calls. The check is not atomic: a few milliseconds separate it from the hook starting. A commit with hooks has no time limit: it is stopped by `esc`, and nothing else stops it. Git 2.54 or later (hooks in the configuration), Windows, macOS, WSL2 on `/mnt/c` and the real husky, `pre-commit` and lint-staged were not run; on a `/mnt/c` mount without `metadata` every file looks executable.
+
+### Stopping a commit
+
+**A commit has no time limit and `esc` stops it.** A hook is your own program (a test suite, a linter), so DevDesk does not decide how long it may take. While a commit runs, the footer says what it is doing and for how long, and that `esc` stops it:
+
+```
+Running commit hooks — 12s · esc stops them
+Committing — 2s · esc stops it
+```
+
+After one minute the line turns to a warning (`Commit hooks still running — 1m04s · esc stops them`, or `Commit still running — 1m04s · esc stops it` when no hook was announced). **It is only a warning: nothing is stopped for you.**
+
+`esc` ends git and the hooks with every process they started: they are asked to stop, and killed if they have not stopped after 2 seconds. The footer says `Stopping the commit — 2s` at once (no `Cancelling...` message first) until they are gone. Changing context, configuration or forge, or opening the git view on another repository, stops the commit the same way. **What the commit became is read from HEAD, never from the stop**:
+
+- `Commit stopped — nothing was committed` (Info): HEAD did not move.
+- `Committed 1a2b3c4 on main — post-commit hook was stopped` (Warn): the commit already existed when the stop arrived (git makes it before it runs `post-commit`), and stopping a hook does not undo it. The same line reads `Committed 1a2b3c4 on main — a hook was stopped` when another hook was running, and `Committed 1a2b3c4 on main — the stop came after it was made` when none was.
+
+**A stop rolls nothing back.** If a hook staged a file or rewrote files before it was stopped, the footer says so on its own lines (`The hook changed the staged files — check them before committing again`, `The hook modified 3 files in the working tree`), as it does when a hook fails. DevDesk restores nothing.
+
+**A lock is said, never removed.** When git is stopped politely it removes its own locks (measured: none left). If a stop had to kill it, a lock can stay, and the footer says `Lock found: index.lock — writes that need it fail until removed` (`Lock found: refs/heads/main.lock — writes to that reference fail until removed` for a reference; only the first lock found is said). The footer line has no timer. DevDesk never deletes it: check that no git program is running in the repository and remove the file yourself. The next write of the view refuses while it is there.
+
+**A hook that wants a terminal fails.** A hook gets no terminal and no input: git gives it an empty standard input, and DevDesk starts git with no terminal. A hook that opens `/dev/tty` (to ask a question, to run `commitizen`) fails with its shell's words (`cannot open /dev/tty: No such device or address`), and DevDesk recognizes that line and says what to do: `Hook needs interaction: commit from a terminal — nothing was committed`. Some hooks go on after the failed open and the commit is made all the same; the footer then says `Committed 1a2b3c4 on main — a hook needed a terminal`. **The line a hook prints decides only which sentence is said, never whether the commit exists:** that is HEAD's word. A hook that hides the error prints nothing to recognize, and fails like any hook (`pre-commit hook failed (exit 1)`).
+
+**If a hook had already failed when you pressed `esc`**, the footer says that hook, not the stop (`pre-commit hook failed (exit 2) — nothing was committed`); a hook that was stopped by `esc` itself is a stop. HEAD alone says whether the commit was made. The interaction sentence does not name the hook (80 cells are not enough): the title of the output panel does (`Hook output — hook needs a terminal`). A hook that copes with the missing terminal using `|| true` and lets the commit succeed still gets the warning `Committed 1a2b3c4 on main — a hook needed a terminal`.
+
+**Limits, said plainly.** The lock probe says only the first lock it finds, from a fixed list (the index, `HEAD`, `packed-refs`, `shallow`, `config`, the reference written, reftable). The reads after a stop cannot be cancelled (up to 30 s each, and the repository stays busy meanwhile). A hook can print the terminal line on purpose, which can hide the name of a hook that failed. Quitting DevDesk (`q`, `ctrl+c`) does not stop git: the commit and its hooks go on in their own session and may complete it. The `:jobs` view and the MCP server still refuse to stop a git write, and their sentence (`cannot be stopped once it has started`) is wrong for a commit: stop it with `esc` in the git view. A hook that starts a process outside its group (`setsid`, a daemon) is not stopped, and can keep the stop waiting for about 2 seconds. A hook that needs more than 2 seconds to clean up after itself (restoring a stash) is killed in the middle; DevDesk says what it can see in the index and the files, not a stash entry. Windows, macOS and git 2.32 or 2.54 and later were not run (writes are greyed outside Linux and WSL2).
 
 ## Before the view changes anything
 

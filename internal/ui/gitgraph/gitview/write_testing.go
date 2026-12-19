@@ -2,6 +2,7 @@ package gitview
 
 import (
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -34,4 +35,16 @@ func SwapPlatformForTest() (restore func()) {
 	previous := gitReads.platform
 	gitReads.platform = func() (string, wslenv.Kind) { return "linux", wslenv.KindNone }
 	return func() { gitReads.platform = previous }
+}
+
+// SwapOpClockForTest makes the elapsed time of a write (Write.Progress) read the given clock instead of the real one and
+// returns the function that restores it, for the tests of the router, which repaint the line from its animation chain. It
+// panics outside a test binary. The clock is global: no t.Parallel.
+func SwapOpClockForTest(now func() time.Time) (restore func()) {
+	if !testing.Testing() {
+		panic("gitview: SwapOpClockForTest is reserved for tests")
+	}
+	previous := opNow
+	opNow = now
+	return func() { opNow = previous }
 }

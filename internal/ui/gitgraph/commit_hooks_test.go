@@ -54,8 +54,9 @@ import (
 //	       `…`, then ` and N more` for the others (`lint and 2 more`);
 //	    3. one line per NotExecutable hook, in the order of the list: `pre-commit is not executable: git will skip it` (Info).
 //
-//	type CommitEnd; EndedClean, EndedExit, EndedTimeout, EndedSignal, EndedCancel
-//	    how the command ended: 0, an exit code (git's own, ExitCode), the time limit, git killed by a signal, a cancellation
+//	type CommitEnd; EndedClean, EndedExit, EndedSignal, EndedCancel
+//	    how the command ended: 0, an exit code (git's own, ExitCode), git killed by a signal, a stop with esc (GG-33b: a commit
+//	    has no time limit any more, EndedTimeout is gone, D244)
 //	type CommitRunFacts struct {
 //		End CommitEnd; ExitCode int
 //		HeadBefore, HeadAfter, ParentOfAfter string // full hashes; HeadBefore "" is a branch with no commit
@@ -85,8 +86,7 @@ import (
 //	    1. HeadRead and HEAD advanced and the parent is HeadBefore: MADE. `Committed 1a2b3c4 on main` (Committed(HeadAfter[:7],
 //	       Place)), Info and the zero Refusal; a run with a code not 0 turns it into `<Committed> — <hook> hook failed (exit 5)`
 //	       (committed-hook-failed, Warn, the first such run; a name not in the closed list says `a hook`: ... — a hook hook
-//	       is not written, see below); the time limit, with a run that never ended or none known, into `<Committed> — post-commit
-//	       hook stopped after 1 minute` / `— a hook stopped after 1 minute` (committed-hook-timeout, Warn);
+//	       is not written, see below); a stop with esc, a hook that asked for a terminal: commit_stop_test.go (GG-33b);
 //	    2. HEAD moved any other way (a parent that is not HeadBefore; a root commit where there was one) or cannot be read:
 //	       NOT made; `HEAD moved during the commit — check logs` (commit-head-unexpected, Warn) when it was read, the generic
 //	       commit-not-made when it was not;
@@ -95,9 +95,9 @@ import (
 //	       (commit-hook-not-started), 128+N confirmed by git's own `died of signal N` line `X hook was stopped by signal N —
 //	       nothing was committed` (commit-hook-signal), any other `X hook failed (exit N) — nothing was committed`
 //	       (commit-hook-failed), and with no usable name `A commit hook failed — nothing was committed`
-//	       (commit-hook-failed-unknown); else the time limit `Commit hooks ran past 1 minute and were stopped — nothing was
-//	       committed` (commit-hooks-timeout); else an exit of git of 1 with hooks announced and no run to blame the unnamed
-//	       sentence; else `Commit did not complete — check logs` (commit-not-made).
+//	       (commit-hook-failed-unknown); else an exit of git of 1 with hooks announced and no run to blame the unnamed
+//	       sentence; else `Commit did not complete — check logs` (commit-not-made). A stop with esc and a hook that asked
+//	       for a terminal come before the hook that failed (GG-33b, commit_stop_test.go).
 //	    Every Refusal of the verdict (main, notices, effects) survives Checked, since it crosses a goroutine in a message,
 //	    and every sentence fits the 80 cells of the footer whatever the branch (the part with the branch is cut to make room).
 //	    Effects and notices are given for every outcome and need Announced (a commit with no hook costs no read and says
@@ -122,7 +122,7 @@ import (
 // The registry (refusal.go, ActionRefusals(ActCommit)): `commit-hooks` is gone and `CommitHooksRefusal` with it;
 // `commit-hooks-unknown` stays at Warn with the sentence `Cannot tell which hooks a commit would run: commit from a terminal`.
 // New codes, all met by the commit alone: commit-hook-failed, commit-hook-signal, commit-hook-not-started,
-// commit-hook-failed-unknown, commit-hooks-timeout, committed-hook-failed, committed-hook-timeout, commit-head-unexpected,
+// commit-hook-failed-unknown, committed-hook-failed, commit-head-unexpected,
 // commit-hook-index-changed, commit-hook-modified-files, commit-hook-skipped, commit-hook-added-files. (The plan called
 // committed-hook-failed `post-commit-failed`: the same sentence also says a failed post-index-change, so the code is general.)
 
@@ -249,15 +249,7 @@ func TestJudgeCommitRunSaysWhatHappened(t *testing.T) {
 		"a forged trace that blames a pre-commit does not unmake a commit HEAD shows": {
 			madeFacts(func(f *CommitRunFacts) { f.HookRuns = hkRuns(hkRun("pre-commit", 3)) }),
 			wantVerdict{true, CodeCommittedHookFailed, "Committed bbbbbbb on main — pre-commit hook failed (exit 3)", components.LevelWarning}},
-		"a hook that stopped being waited for during post-commit": {
-			madeFacts(func(f *CommitRunFacts) {
-				f.End, f.ExitCode = EndedTimeout, -1
-				f.HookRuns = hkRuns(hkRun("pre-commit", 0), gitexec.HookRun{Name: "post-commit"})
-			}),
-			wantVerdict{true, CodeCommittedHookTimeout, "Committed bbbbbbb on main — post-commit hook stopped after 1 minute", components.LevelWarning}},
-		"the limit with no run of known name": {
-			madeFacts(func(f *CommitRunFacts) { f.End, f.ExitCode = EndedTimeout, -1 }),
-			wantVerdict{true, CodeCommittedHookTimeout, "Committed bbbbbbb on main — a hook stopped after 1 minute", components.LevelWarning}},
+		// (the commit that was made although the command was stopped is in commit_stop_test.go: a commit has no time limit, D244)
 
 		// ---- HEAD moved some other way, or cannot be read: never "made"
 		"HEAD moved to a commit that is not a child of the old one": {
@@ -394,20 +386,11 @@ func TestJudgeCommitRunSaysWhatHappened(t *testing.T) {
 		"git was killed": {
 			notMadeFacts(func(f *CommitRunFacts) { f.End, f.ExitCode = EndedSignal, -1 }),
 			wantVerdict{false, CodeCommitNotMade, "Commit did not complete — check logs", components.LevelError}},
+		// GG-33b: a command that was cancelled is a stop with esc, said as one (commit_stop_test.go holds the other cases); it
+		// used to be the generic failure, and the time limit that had its own sentences is gone (D244)
 		"git was cancelled": {
 			notMadeFacts(func(f *CommitRunFacts) { f.End, f.ExitCode = EndedCancel, -1 }),
-			wantVerdict{false, CodeCommitNotMade, "Commit did not complete — check logs", components.LevelError}},
-
-		// ---- the time limit
-		"the limit ended a pre-commit": {
-			notMadeFacts(func(f *CommitRunFacts) {
-				f.End, f.ExitCode = EndedTimeout, -1
-				f.HookRuns = hkRuns(gitexec.HookRun{Name: "pre-commit"})
-			}),
-			wantVerdict{false, CodeCommitHooksTimeout, "Commit hooks ran past 1 minute and were stopped — nothing was committed", components.LevelError}},
-		"the limit with nothing known of the hooks": {
-			notMadeFacts(func(f *CommitRunFacts) { f.End, f.ExitCode, f.Announced = EndedTimeout, -1, false }),
-			wantVerdict{false, CodeCommitHooksTimeout, "Commit hooks ran past 1 minute and were stopped — nothing was committed", components.LevelError}},
+			wantVerdict{false, CodeCommitHooksStopped, "Commit stopped — nothing was committed", components.LevelInfo}},
 	} {
 		t.Run(name, func(t *testing.T) { judged(t, tc.f, tc.want) })
 	}
@@ -670,7 +653,7 @@ func TestTheCommitHookSentencesFitEightyColumns(t *testing.T) {
 			func(f *CommitRunFacts) { f.HookRuns = hkRuns(hkRun("post-index-change", 1)) },
 			func(f *CommitRunFacts) { f.HookRuns = hkRuns(hkRun("reference-transaction", 1)) },
 			func(f *CommitRunFacts) {
-				f.End, f.ExitCode, f.HookRuns = EndedTimeout, -1, hkRuns(gitexec.HookRun{Name: "post-commit"})
+				f.End, f.ExitCode, f.HookRuns = EndedCancel, -1, hkRuns(gitexec.HookRun{Name: "post-commit"})
 			},
 			func(f *CommitRunFacts) {
 				f.Skipped, f.AddedToCommit, f.AddedKnown, f.Touched, f.TouchedKnown = []string{"reference-transaction"}, 12345, true, 12345, true
@@ -688,13 +671,13 @@ func TestTheCommitHookSentencesFitEightyColumns(t *testing.T) {
 				!strings.HasSuffix(v.Sentence, " hook failed (exit 1)") {
 				t.Errorf("the end of the sentence is not the hook and its code: %q", v.Sentence)
 			}
-			if v.Refusal.Code == CodeCommittedHookTimeout && !strings.HasSuffix(v.Sentence, " stopped after 1 minute") {
-				t.Errorf("the end of the sentence is not the time limit: %q", v.Sentence)
+			if v.Refusal.Code == CodeCommittedHooksStopped && !strings.HasSuffix(v.Sentence, " hook was stopped") {
+				t.Errorf("the end of the sentence is not the stop: %q", v.Sentence)
 			}
 		}
 	}
-	for _, c := range []Code{CodeCommitHookFailed, CodeCommitHookSignal, CodeCommitHookNotStarted, CodeCommitHookFailedUnnamed, CodeCommitHooksTimeout,
-		CodeCommittedHookFailed, CodeCommittedHookTimeout, CodeCommitHeadUnexpected, CodeCommitHookIndexChanged, CodeCommitHookModifiedFiles,
+	for _, c := range []Code{CodeCommitHookFailed, CodeCommitHookSignal, CodeCommitHookNotStarted, CodeCommitHookFailedUnnamed,
+		CodeCommittedHookFailed, CodeCommitHeadUnexpected, CodeCommitHookIndexChanged, CodeCommitHookModifiedFiles,
 		CodeCommitHookSkipped, CodeCommitHookAddedFiles, CodeCommitHooksUnknown} {
 		e, ok := Lookup(c)
 		if !ok {
@@ -725,9 +708,7 @@ func TestTheCommitHookReasonsAreInTheRegistry(t *testing.T) {
 		{CodeCommitHookSignal, "commit-hook-signal", components.LevelError, false},
 		{CodeCommitHookNotStarted, "commit-hook-not-started", components.LevelError, false},
 		{CodeCommitHookFailedUnnamed, "commit-hook-failed-unknown", components.LevelError, true},
-		{CodeCommitHooksTimeout, "commit-hooks-timeout", components.LevelError, true},
 		{CodeCommittedHookFailed, "committed-hook-failed", components.LevelWarning, false},
-		{CodeCommittedHookTimeout, "committed-hook-timeout", components.LevelWarning, false},
 		{CodeCommitHeadUnexpected, "commit-head-unexpected", components.LevelWarning, true},
 		{CodeCommitHookIndexChanged, "commit-hook-index-changed", components.LevelWarning, true},
 		{CodeCommitHookModifiedFiles, "commit-hook-modified-files", components.LevelWarning, false},
@@ -752,7 +733,6 @@ func TestTheCommitHookReasonsAreInTheRegistry(t *testing.T) {
 	// the fixed sentences of the plan, word for word
 	for code, text := range map[Code]string{
 		CodeCommitHookFailedUnnamed: "A commit hook failed — nothing was committed",
-		CodeCommitHooksTimeout:      "Commit hooks ran past 1 minute and were stopped — nothing was committed",
 		CodeCommitHeadUnexpected:    "HEAD moved during the commit — check logs",
 		CodeCommitHookIndexChanged:  "The hook changed the staged files — check them before committing again",
 		CodeCommitHooksUnknown:      "Cannot tell which hooks a commit would run: commit from a terminal",
@@ -1193,8 +1173,8 @@ func TestEveryCommitHookReasonIsMetByTheCommitAlone(t *testing.T) {
 	if !ok {
 		t.Fatal("the commit declares no refusal")
 	}
-	mine := []Code{CodeCommitHookFailed, CodeCommitHookSignal, CodeCommitHookNotStarted, CodeCommitHookFailedUnnamed, CodeCommitHooksTimeout,
-		CodeCommittedHookFailed, CodeCommittedHookTimeout, CodeCommitHeadUnexpected, CodeCommitHookIndexChanged, CodeCommitHookModifiedFiles,
+	mine := []Code{CodeCommitHookFailed, CodeCommitHookSignal, CodeCommitHookNotStarted, CodeCommitHookFailedUnnamed,
+		CodeCommittedHookFailed, CodeCommitHeadUnexpected, CodeCommitHookIndexChanged, CodeCommitHookModifiedFiles,
 		CodeCommitHookSkipped, CodeCommitHookAddedFiles, CodeCommitHooksUnknown}
 	for _, c := range mine {
 		if !slices.Contains(codes, c) {
