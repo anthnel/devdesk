@@ -1,0 +1,134 @@
+{
+  "cli_version": "0.13.4",
+  "checkpoint_id": "4d8cd9d8f894",
+  "session_id": "c86c859a-bf13-4665-8f18-630a032ef924",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-20T20:48:34.918010714Z",
+  "branch": "docs/restructure-claude-md",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "docs-site/docs/reference/git-graph.md",
+    "docs/architecture/git-graph.md",
+    "docs/backlog.md",
+    "docs/measurements/2026-12-20-commit-signing.md",
+    "docs/testing/git-view-actions.md",
+    "internal/app/git_commit_test.go",
+    "internal/gitaudit/audit_test.go",
+    "internal/gitaudit/classify_test.go",
+    "internal/gitaudit/signing_shape_test.go",
+    "internal/gitaudit/table.go",
+    "internal/gitexec/commit_hooks_test.go",
+    "internal/gitexec/commit_test.go",
+    "internal/gitexec/config.go",
+    "internal/gitexec/config_test.go",
+    "internal/gitexec/env.go",
+    "internal/gitexec/isolated_gnupg_test.go",
+    "internal/gitexec/launches_test.go",
+    "internal/gitexec/matrix_test.go",
+    "internal/gitexec/signing_test.go",
+    "internal/gitexec/signing_tty_linux_test.go",
+    "internal/gitread/commitconfig.go",
+    "internal/gitread/commitconfig_test.go",
+    "internal/testutil/gitrepo/isolation.go",
+    "internal/testutil/gitrepo/isolation_gpg_test.go",
+    "internal/testutil/gitrepo/isolation_test.go",
+    "internal/testutil/gitrepo/main_test.go",
+    "internal/testutil/gitrepo/signing.go",
+    "internal/testutil/gitrepo/signing_other.go",
+    "internal/testutil/gitrepo/signing_test.go",
+    "internal/testutil/gitrepo/signing_unix.go",
+    "internal/ui/gitgraph/actions.go",
+    "internal/ui/gitgraph/commit.go",
+    "internal/ui/gitgraph/commit_hooks.go",
+    "internal/ui/gitgraph/commit_signing.go",
+    "internal/ui/gitgraph/commit_signing_failure.go",
+    "internal/ui/gitgraph/commit_signing_test.go",
+    "internal/ui/gitgraph/commit_test.go",
+    "internal/ui/gitgraph/gitview/commit.go",
+    "internal/ui/gitgraph/gitview/commit_docs_page_test.go",
+    "internal/ui/gitgraph/gitview/commit_form.go",
+    "internal/ui/gitgraph/gitview/commit_form_test.go",
+    "internal/ui/gitgraph/gitview/commit_guard_test.go",
+    "internal/ui/gitgraph/gitview/commit_help_test.go",
+    "internal/ui/gitgraph/gitview/commit_hooks.go",
+    "internal/ui/gitgraph/gitview/commit_sentinel_test.go",
+    "internal/ui/gitgraph/gitview/commit_signing_gate_test.go",
+    "internal/ui/gitgraph/gitview/commit_signing_guard_test.go",
+    "internal/ui/gitgraph/gitview/commit_signing_test.go",
+    "internal/ui/gitgraph/gitview/commit_write_test.go",
+    "internal/ui/gitgraph/gitview/help.go",
+    "internal/ui/gitgraph/gitview/measured_commit_test.go",
+    "internal/ui/gitgraph/gitview/measured_signing_test.go",
+    "internal/ui/gitgraph/gitview/recheck.go",
+    "internal/ui/gitgraph/refusal.go",
+    "internal/ui/gitgraph/refusal_test.go",
+    "internal/ui/gitgraph/whatruns_test.go",
+    "internal/ui/keymap/gitgraph.go"
+  ],
+  "agent": "Claude Code",
+  "model": "claude-sonnet-5-5",
+  "turn_id": "d825f9e8cb25",
+  "compact_transcript_start": 0,
+  "token_usage": {
+    "input_tokens": 18,
+    "cache_creation_tokens": 178720,
+    "cache_read_tokens": 1403116,
+    "output_tokens": 4678,
+    "api_call_count": 8
+  },
+  "session_token_usage": {
+    "input_tokens": 18,
+    "cache_creation_tokens": 178720,
+    "cache_read_tokens": 1403116,
+    "output_tokens": 4678,
+    "api_call_count": 8
+  },
+  "redaction": {
+    "replacements": 0,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 0,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "skill_events_version": 1,
+  "skill_events": [
+    {
+      "id": "claude-skill-toolu_01VNLm91VYDTN2qKWtkgVgzt",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "git-worktree-pr"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "d825f9e8cb25",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 32,
+        "end": 33,
+        "entry_ids": [
+          "5419884c-51f4-4ccb-af75-df47538e5c01"
+        ],
+        "tool_use_id": "toolu_01VNLm91VYDTN2qKWtkgVgzt"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_01VNLm91VYDTN2qKWtkgVgzt"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: git-worktree-pr",
+        "default_collapsed": true
+      }
+    }
+  ]
+}
