@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/anthnel/devdesk/internal/gitexec"
 	"github.com/anthnel/devdesk/internal/gitread"
 	"github.com/anthnel/devdesk/internal/testutil/canary"
 	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
@@ -85,22 +84,6 @@ func failedWith(t *testing.T, f *flow, res GitOpResultMsg, r *gitrepo.Repo, comm
 	if res.Snapshot.Reread == 0 {
 		t.Error("nothing is read again after a command that ran hooks: they may have changed anything")
 	}
-}
-
-// lowerCommitDeadline makes the commit started by the view carry a short time limit, through the seam the view starts git by.
-func lowerCommitDeadline(t *testing.T, d time.Duration) *commitSpies {
-	t.Helper()
-	spies := &commitSpies{}
-	old := commitRun
-	commitRun = func(ctx context.Context, s gitexec.Spec) (gitexec.Result, error) {
-		s.Timeout = d
-		spies.mu.Lock()
-		spies.specs = append(spies.specs, s)
-		spies.mu.Unlock()
-		return old(ctx, s)
-	}
-	t.Cleanup(func() { commitRun = old })
-	return spies
 }
 
 // processGone says the process is gone or only a zombie nobody reaped (Linux).
@@ -592,51 +575,7 @@ func TestAHookKilledBySignalIsSaid(t *testing.T) {
 	}
 }
 
-func TestAHookThatNeverEndsIsStoppedAfterTheLimit(t *testing.T) {
-	r := withHook(t, stagedOnly, "pre-commit", shHook("sleep 300 &\necho $! > hook-child.pid\nwait"))
-	spies := lowerCommitDeadline(t, time.Second)
-	commits := commitCount(r)
-	start := time.Now()
-	f, res := committed(t, r, "msg")
-	failedWith(t, f, res, r, commits, gitgraph.CodeCommitHooksTimeout, "Commit hooks ran past 1 minute and were stopped — nothing was committed")
-	if spent := time.Since(start); spent > 30*time.Second {
-		t.Errorf("the hook was waited for %v: the limit did not stop it", spent)
-	}
-	if specs := spies.all(); len(specs) != 1 || specs[0].Timeout != time.Second {
-		t.Errorf("the commit started with %+v", specs)
-	}
-	assertProcessEnds(t, r, "hook-child.pid")
-}
-
-// A hook that dies with a lock of git's behind it (what a SIGKILL during reference-transaction leaves, measured): the
-// machinery of GG-10 says it at the next commit, with the registry's sentence, before git is asked again. The leftover is
-// made by the hook itself, inside the repository, since the executor ends the group with SIGTERM first and git cleans up.
-func TestALockALimitStoppedHookLeftBehindIsSaidByTheNextCommit(t *testing.T) {
-	r := withHook(t, stagedOnly, "pre-commit", shHook("touch .git/refs/heads/main.lock\nsleep 300 &\nwait"))
-	lowerCommitDeadline(t, time.Second)
-	commits := commitCount(r)
-	f, res := committed(t, r, "msg")
-	if res.Outcome != OutcomeFailed || res.Refusal.Code != gitgraph.CodeCommitHooksTimeout {
-		t.Fatalf("outcome %v, refusal %+v", res.Outcome, res.Refusal)
-	}
-	if _, err := os.Stat(r.Path(".git", "refs", "heads", "main.lock")); err != nil {
-		t.Fatalf("the lock the hook made is not there: the case proves nothing (%v)", err)
-	}
-	spies := countCommits(t)
-	f.key(keymap.New)
-	if f.m.commitForm == nil {
-		text, level := f.said()
-		t.Fatalf("N did not open the field again (footer %q at %v)", text, level)
-	}
-	f.key("enter")
-	again := f.result()
-	if again.Outcome != OutcomeRefused || again.Refusal.Code != gitgraph.CodeLockHeld || !strings.Contains(f.g.footer, "refs/heads/main.lock") {
-		t.Errorf("outcome %v, refusal %+v, footer %q, want the lock of the branch", again.Outcome, again.Refusal, f.g.footer)
-	}
-	if spies.count() != 0 || commitCount(r) != commits {
-		t.Errorf("git started %d time(s) or a commit was made", spies.count())
-	}
-}
+// (a hook that never ends, a lock a stop leaves: GG-33b, commit_stop_test.go)
 
 // M7: no terminal reaches a hook. A hook that wants one fails, and says it itself.
 func TestAHookThatOpensTheTerminalFails(t *testing.T) {

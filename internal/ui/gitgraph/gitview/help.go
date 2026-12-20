@@ -162,7 +162,7 @@ func (m Model) GetHelpContent() help.Content {
 					"enter commits and esc closes the field without committing; what was typed is kept as a draft until the view is closed, and N brings it back, also after a commit that did not happen. " +
 					"A line break or a tab in a paste is a space, control characters and invisible ones are removed, and the message is taken as typed, with no prefix added. A message that is empty or longer than 1000 characters underlines the field and says why in the footer; a subject wider than 72 cells only gets a hint. " +
 					"A detached HEAD asks first, after enter: the commit will belong to no branch, and Cancel has the focus (←→ chooses, enter answers, esc cancels, and no letter does). " +
-					"The commit is one git command, never forced and never skipping a hook, and it cannot be stopped once git has started it: esc then says so. The footer says 'Committed 1a2b3c4 on main' and the view stays on the Changes level. " +
+					"The commit is one git command, never forced and never skipping a hook, and it can be stopped: esc stops the commit and its hooks, and HEAD says whether the commit was made (see Commit hooks). The footer says 'Committed 1a2b3c4 on main' and the view stays on the Changes level. " +
 					"N is greyed with nothing staged, with unresolved conflicts, during a merge, rebase, cherry-pick, revert or am, in a bare repository and where Git writes are not available; the press says why without opening the field when the identity is not set, " +
 					"when the repository signs its commits (commit.gpgSign) or when git cannot be asked which hooks a commit would start: those commits are made from a terminal. " +
 					"The hooks of the repository run, and the field names them first (see Commit hooks). " +
@@ -180,7 +180,10 @@ func (m Model) GetHelpContent() help.Content {
 					"What a hook printed opens by itself in the viewer when a hook failed and this view is on screen, and esc there comes back here; V shows the output of the last commit whose hooks printed something, at any time, and is greyed until one did. " +
 					"Otherwise the footer says 'V shows the hook output' until the next write. The output is never written to the log, and past 64 KiB its head and its tail are kept with '… truncated' between them. " +
 					"A hook does not see exactly what it sees in a terminal: git speaks English (LC_ALL=C), network protocols are cut so a hook cannot fetch or clone, the credential helper of the repository is empty, no terminal is attached, and no editor, pager or signing program starts. " +
-					"A commit with hooks cannot be stopped once git has started it, and a hook that runs past one minute is stopped with its processes.",
+					"esc stops the commit and its hooks: git and the hook with every process it started are ended (SIGTERM, then SIGKILL after 2 seconds), and the footer says 'Stopping the commit' until they are. " +
+					"HEAD says whether the commit was made, never the stop: 'Commit stopped — nothing was committed', or 'Committed 1a2b3c4 on main — post-commit hook was stopped' when the commit existed before the stop arrived. A stop rolls nothing back: the footer says when a hook changed the staged files or the working tree, and a lock git left behind is named and never removed. " +
+					"There is no time limit: a commit that runs past a minute turns its footer line to a warning ('Commit hooks still running — 1m04s · esc stops them') and goes on until you press esc. " +
+					"A hook gets no terminal and no input (git gives it /dev/null as its input): one that opens the terminal fails, and the footer says 'Hook needs interaction: commit from a terminal — nothing was committed', or 'a hook needed a terminal' after a commit that was made all the same. Commit from a terminal for those hooks.",
 			},
 			{
 				Title: "Creating a branch",

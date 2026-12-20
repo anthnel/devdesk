@@ -518,8 +518,8 @@ func TestEveryCommitRefusalIsDeclared(t *testing.T) {
 	for _, w := range append(slices.Clone(writeRefusals), CodeBareRepository, CodeOperationInProgress, CodeCommitUnmerged,
 		CodeNothingStaged, CodeIdentityUnset, CodeCommitHooksUnknown, CodeCommitSigning, CodeCommitNotMade,
 		// GG-33a: what a commit whose hooks run can end in (the list of commit_hooks_test.go holds the sentences)
-		CodeCommitHookFailed, CodeCommitHookSignal, CodeCommitHookNotStarted, CodeCommitHookFailedUnnamed, CodeCommitHooksTimeout,
-		CodeCommittedHookFailed, CodeCommittedHookTimeout, CodeCommitHeadUnexpected, CodeCommitHookIndexChanged,
+		CodeCommitHookFailed, CodeCommitHookSignal, CodeCommitHookNotStarted, CodeCommitHookFailedUnnamed,
+		CodeCommittedHookFailed, CodeCommitHeadUnexpected, CodeCommitHookIndexChanged,
 		CodeCommitHookModifiedFiles, CodeCommitHookSkipped, CodeCommitHookAddedFiles) {
 		if !slices.Contains(codes, w) {
 			t.Errorf("the commit does not list %s", w)

@@ -100,8 +100,8 @@ func TestEveryCommitHookRefusalIsInTheRegistryAndAnActionDeclaresIt(t *testing.T
 		}
 	}
 	// the hook reasons GG-33a added are all there: the guard is not looking at an empty list
-	for _, want := range []Code{CodeCommitHookFailed, CodeCommitHookSignal, CodeCommitHookNotStarted, CodeCommitHookFailedUnnamed, CodeCommitHooksTimeout,
-		CodeCommittedHookFailed, CodeCommittedHookTimeout, CodeCommitHeadUnexpected, CodeCommitHookIndexChanged, CodeCommitHookModifiedFiles,
+	for _, want := range []Code{CodeCommitHookFailed, CodeCommitHookSignal, CodeCommitHookNotStarted, CodeCommitHookFailedUnnamed,
+		CodeCommittedHookFailed, CodeCommittedHooksStopped, CodeCommitHeadUnexpected, CodeCommitHookIndexChanged, CodeCommitHookModifiedFiles,
 		CodeCommitHookSkipped, CodeCommitHookAddedFiles, CodeCommitHooksUnknown} {
 		if !slices.Contains(ofTheCommit, want) {
 			t.Errorf("the registry has no %q", want)
@@ -160,11 +160,11 @@ func TestTheRegistrySourceReaderSeesWhatItShould(t *testing.T) {
 	}
 	got := codesNamedBy([]byte(`package x
 var a = CodeCommitHookFailed
-var b = gitgraph.CodeCommittedHookTimeout
+var b = gitgraph.CodeCommittedHooksStopped
 var c = notACode.CodeMadeUp
 var d = CodeCommitHookFailed
 `), values)
-	want := []Code{CodeCommitHookFailed, CodeCommittedHookTimeout}
+	want := []Code{CodeCommitHookFailed, CodeCommittedHooksStopped}
 	if !slices.Equal(got, want) {
 		t.Errorf("codes %v, want %v", got, want)
 	}

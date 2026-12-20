@@ -7,7 +7,6 @@ import (
 	"regexp"
 	"strings"
 	"sync/atomic"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -36,13 +35,6 @@ import (
 // commitLabel is the button that commits after the question of a detached HEAD; Cancel has the focus and no letter
 // answers.
 const commitLabel = "Commit"
-
-// commitTimeout bounds the command: a commit with no hook and no signature ends in milliseconds, so a minute is never
-// reached in practice, and when it is the group of processes is stopped.
-const commitTimeout = time.Minute
-
-// noteCommitUninterruptible is what esc says while the command runs: a commit killed half way can leave a lock behind.
-const noteCommitUninterruptible = "A commit can't be interrupted once started"
 
 // commitRun is the one start of git by a commit: a test counts it, keeps its Spec or makes git answer a text no
 // repository produces on demand.
@@ -261,6 +253,9 @@ type commitOutcome struct {
 	// itself (Write.Document); empty when no hook was announced.
 	docName  string
 	docOpens bool
+	// stopSentence is what the footer says when esc stopped the command and HEAD did not move (`Commit stopped — nothing was
+	// committed`), set only then: a stop before git started leaves it empty, and the plain `Cancelled` is said (Write.OnCancel).
+	stopSentence string
 }
 
 // commitWrite is the Write of a commit, from copies of what the target names (Rule 110).
@@ -271,16 +266,26 @@ func (m Model) commitWrite(t commitTarget) Write {
 	if !place.Detached && m.facts.Head.Full != "" {
 		refs = []string{m.facts.Head.Full}
 	}
+	announced := len(gitgraph.HooksLine(t.hooks)) > 0
 	return Write{
-		Op:                  keymap.ActCommit,
-		Refs:                refs,
-		Touched:             RereadEverything,
-		Running:             "Committing...",
-		Precheck:            commitPrecheck,
-		Uninterruptible:     true,
-		UninterruptibleNote: noteCommitUninterruptible,
+		Op:       keymap.ActCommit,
+		Refs:     refs,
+		Touched:  RereadEverything,
+		Running:  "Committing...",
+		Precheck: commitPrecheck,
+		// a commit can be stopped with esc, hooks included (D244): the line says how long it has run and that esc stops it, and
+		// a stop is worded by the commit itself, since HEAD, not the stop, says whether the commit was made
+		Progress: func(p OpProgress) components.Status {
+			text, level := gitgraph.CommitProgress(gitgraph.CommitProgressFacts{
+				Elapsed: p.Elapsed, Stopping: p.Stopping, SinceStop: p.SinceStop,
+				Announced: announced, WarnAfter: gitexec.WarnAfter(gitexec.Commit),
+			})
+			return components.Status{Text: text, Level: level, Activity: true}
+		},
+		WordsItsStop: true,
+		OnCancel:     func() string { return out.stopSentence },
 		Run: func(ctx context.Context, repo string) (gitexec.Result, error) {
-			return runCommit(ctx, repo, reads, t, out)
+			return runCommit(ctx, repo, reads, t, refs, out)
 		},
 		Say:      func() string { return out.sentence },
 		Level:    func() components.Level { return out.level },
@@ -291,23 +296,23 @@ func (m Model) commitWrite(t commitTarget) Write {
 }
 
 // runCommit is the Run of a commit: the identity, the signing and the hooks are read again right before git (what the
-// press read may be out of date), a hook that is not the one the field named is refused, and then ONE command. Once git
-// has started the commit is not stopped (a signal in the middle of its writes can leave a lock), so it runs under a
-// context that ends with its own time limit alone. It touches nothing of the model (it runs in a Cmd, Rule 110).
-func runCommit(ctx context.Context, repo string, r reader, t commitTarget, out *commitOutcome) (gitexec.Result, error) {
+// press read may be out of date), a hook that is not the one the field named is refused, and then ONE command, under the
+// context of the operation: esc ends it, hooks and their children with it, and HEAD says what was done (commit_hooks.go).
+// A read cut by esc is the cancellation and git is not started. It touches nothing of the model (it runs in a Cmd, Rule 110).
+func runCommit(ctx context.Context, repo string, r reader, t commitTarget, refs []string, out *commitOutcome) (gitexec.Result, error) {
 	cfg, err := r.readCommitConfig(ctx, repo)
 	if err != nil {
-		return gitexec.Result{}, &refusalError{refusal: gitgraph.ReasonCheckFailed, cause: err}
+		return gitexec.Result{}, readFailure(ctx, err)
 	}
 	hooks, err := r.readCommitHooks(ctx, repo)
 	if err != nil {
-		return gitexec.Result{}, &refusalError{refusal: gitgraph.ReasonCheckFailed, cause: err}
+		return gitexec.Result{}, readFailure(ctx, err)
 	}
 	if r.operation != nil {
 		op, err := r.operation(ctx, repo)
 		switch {
 		case err != nil:
-			return gitexec.Result{}, &refusalError{refusal: gitgraph.ReasonCheckFailed, cause: err}
+			return gitexec.Result{}, readFailure(ctx, err)
 		case op != gitlock.OpNone:
 			return gitexec.Result{}, &refusalError{refusal: gitgraph.OperationInProgress(op), reread: RereadEverything}
 		}
@@ -323,19 +328,24 @@ func runCommit(ctx context.Context, repo string, r reader, t commitTarget, out *
 		return gitexec.Result{}, err
 	}
 	if len(gitgraph.HooksLine(t.hooks)) > 0 {
-		return runAnnouncedCommit(ctx, repo, r, t, out)
+		return runAnnouncedCommit(ctx, repo, r, t, refs, out)
 	}
-	res, err := commitRun(context.WithoutCancel(ctx), commitSpec(repo, t.message))
-	if err != nil {
-		return res, classifyCommit(res, err)
+	res, err := commitRun(ctx, commitSpec(repo, t.message))
+	switch {
+	case err == nil:
+		out.sentence = commitSentence(context.WithoutCancel(ctx), repo, r, t.place)
+		return res, nil
+	case commandStopped(res, err):
+		// no hook was announced, but esc ended git all the same: the verdict is HEAD's here too
+		return commitCall{repo: repo, r: r, t: t, refs: refs, out: out}.judge(ctx, res, err)
 	}
-	out.sentence = commitSentence(ctx, repo, r, t.place)
-	return res, nil
+	return res, classifyCommit(res, err)
 }
 
-// commitSpec is the one command of a commit.
+// commitSpec is the one command of a commit. It has no time limit (the Commit profile's "none"): esc is the stop, and the
+// view only warns after gitexec.WarnAfter(gitexec.Commit).
 func commitSpec(repo, message string) gitexec.Spec {
-	return gitexec.Spec{Repo: repo, Profile: gitexec.Commit, Sub: "commit", Opts: []string{"--quiet"}, Message: message, Timeout: commitTimeout}
+	return gitexec.Spec{Repo: repo, Profile: gitexec.Commit, Sub: "commit", Opts: []string{"--quiet"}, Message: message}
 }
 
 // commitSentence is the line of the footer for a commit that was made: the short hash of the new commit, read from HEAD,

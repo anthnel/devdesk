@@ -100,17 +100,24 @@ func commandMayHaveCommitted(res gitexec.Result, err error) bool {
 	return res.CommandStarted
 }
 
+// commandStopped says the command was ended by esc after git was started: the executor returns context.Canceled, and that
+// is all it says (it returns it even when git had finished and the commit was made, measured), so HEAD decides what was done.
+// A cancellation before git started is not one: nothing ran.
+func commandStopped(res gitexec.Result, err error) bool {
+	return errors.Is(err, context.Canceled) && !errors.Is(err, gitexec.ErrTimeout) && res.CommandStarted
+}
+
 // commitEnd says how the command of a commit ended, and false for an end the verdict does not read (a refusal to start, too
-// much output, a cancellation): those go the ordinary way.
-func commitEnd(err error) (gitgraph.CommitEnd, int, bool) {
+// much output, a cancellation before git started): those go the ordinary way.
+func commitEnd(res gitexec.Result, err error) (gitgraph.CommitEnd, int, bool) {
 	var exit *gitexec.ExitError
 	switch {
 	case err == nil:
 		return gitgraph.EndedClean, 0, true
+	case commandStopped(res, err):
+		return gitgraph.EndedCancel, 0, true
 	case errors.Is(err, context.Canceled) && !errors.Is(err, gitexec.ErrTimeout):
 		return 0, 0, false
-	case errors.Is(err, gitexec.ErrTimeout), errors.Is(err, context.DeadlineExceeded):
-		return gitgraph.EndedTimeout, 0, true
 	case errors.As(err, &exit) && exit.Signal != "":
 		return gitgraph.EndedSignal, exit.Code, true
 	case errors.As(err, &exit):
@@ -150,21 +157,59 @@ func hookJournal(res gitexec.Result) string {
 	return fmt.Sprintf("hooks ran [%s]; %d bytes of standard error not logged", strings.Join(parts, ", "), len(res.Stderr)+int(res.StderrDropped))
 }
 
+// commitCall is what the end of the one command of a commit needs to be judged: the reads made before git, and what the
+// view announced.
+type commitCall struct {
+	repo string
+	r    reader
+	t    commitTarget
+	// refs are the references the write names, whose locks the probe after a stop looks for.
+	refs []string
+	out  *commitOutcome
+	// before is what was read before git, filled only when the field named hooks (reads).
+	before commitWatch
+	reads  bool
+	// announced says the field named hooks, which JudgeCommitRun reads to say what they did.
+	announced bool
+}
+
+// readFailure is the error of a read of runCommit that failed: the cancellation when esc ended the context (a read cut by it
+// says nothing about the repository, and git was not started), else a check that failed.
+func readFailure(ctx context.Context, err error) error {
+	if c := ctx.Err(); c != nil {
+		return c
+	}
+	return &refusalError{refusal: gitgraph.ReasonCheckFailed, cause: err}
+}
+
 // runAnnouncedCommit is the commit of a field that named hooks: the reads before git, the command, the reads after it and
-// the verdict. The hooks are the repository's own programs, so what they print never reaches the journal (see above).
-func runAnnouncedCommit(ctx context.Context, repo string, r reader, t commitTarget, out *commitOutcome) (gitexec.Result, error) {
-	reads := t.hooks.Any()
-	var before commitWatch
-	if reads {
-		before = r.watch(ctx, repo, true)
+// the verdict. The hooks are the repository's own programs, so what they print never reaches the journal (see above). The
+// command runs under the context of the operation, so esc stops it with its hooks.
+func runAnnouncedCommit(ctx context.Context, repo string, r reader, t commitTarget, refs []string, out *commitOutcome) (gitexec.Result, error) {
+	c := commitCall{repo: repo, r: r, t: t, refs: refs, out: out, reads: t.hooks.Any(), announced: true}
+	if c.reads {
+		c.before = r.watch(ctx, repo, true)
+		// watch says nothing of a read that failed: a stop that cut it is the cancellation, and git is not started
+		if err := ctx.Err(); err != nil {
+			return gitexec.Result{}, err
+		}
 		// the reads above take several processes: a hook added or changed while they ran is caught by reading the hooks again
 		// as the last thing before git
 		if err := r.hooksAsAnnounced(ctx, repo, t.hooks); err != nil {
+			if cancelled := ctx.Err(); cancelled != nil {
+				return gitexec.Result{}, cancelled
+			}
 			return gitexec.Result{}, err
 		}
 	}
-	res, err := commitRun(context.WithoutCancel(ctx), commitSpec(repo, t.message))
-	end, code, understood := commitEnd(err)
+	res, err := commitRun(ctx, commitSpec(repo, t.message))
+	return c.judge(ctx, res, err)
+}
+
+// judge turns the end of the command into the result of the write. Whether the commit was made is HEAD's word, read under a
+// context the stop did not end: the executor returns context.Canceled for a command esc ended, even one that had finished.
+func (c commitCall) judge(ctx context.Context, res gitexec.Result, err error) (gitexec.Result, error) {
+	end, code, understood := commitEnd(res, err)
 	var exit *gitexec.ExitError
 	if errors.As(err, &exit) && commitLockedByGit(res, exit) {
 		return res, scrubbed(err) // a lock git met is the machinery's to say (lockFailure)
@@ -172,9 +217,12 @@ func runAnnouncedCommit(ctx context.Context, repo string, r reader, t commitTarg
 	if !understood && !commandMayHaveCommitted(res, err) {
 		return res, classifyCommit(res, scrubbed(err))
 	}
+	// the command is over: what is read now is read whatever esc did, each read keeping its own delay
+	settle := context.WithoutCancel(ctx)
+	repo, r, t := c.repo, c.r, c.t
 	f := gitgraph.CommitRunFacts{
 		End: end, ExitCode: code, HeadBefore: t.head, Place: t.place, Stderr: res.Stderr,
-		HookRuns: res.Hooks, Announced: true, Skipped: gitgraph.SkippedHooks(res.Stderr),
+		HookRuns: res.Hooks, Announced: c.announced, Skipped: gitgraph.SkippedHooks(res.Stderr),
 		// what a hook printed may have been cut when the executor stopped reading (the cap) or let go of a descendant that held
 		// the output: the results are not known to be whole
 		HooksIncomplete: res.HooksIncomplete || res.PipesHeld || !understood,
@@ -183,26 +231,35 @@ func runAnnouncedCommit(ctx context.Context, repo string, r reader, t commitTarg
 	if exit != nil && !hookFailed(res.Hooks) {
 		f.GitRefusal, gitReread, _ = commitGitRefusal(res, exit)
 	}
-	readCommitHeadAfter(ctx, repo, r, &f)
+	readCommitHeadAfter(settle, repo, r, &f)
 	made := gitgraph.JudgeCommitRun(f).Made
-	var after commitWatch
-	if reads {
-		after = afterReads(ctx, repo, r, before, made)
-		f.IndexBefore, f.IndexAfter = before.index, after.index
-		f.Touched, f.TouchedKnown = touchedBy(before, after)
+	if c.reads {
+		after := afterReads(settle, repo, r, c.before, made)
+		f.IndexBefore, f.IndexAfter = c.before.index, after.index
+		f.Touched, f.TouchedKnown = touchedBy(c.before, after)
 		if made {
-			f.AddedToCommit, f.AddedKnown = addedToCommit(ctx, repo, r, before, f.HeadAfter)
+			f.AddedToCommit, f.AddedKnown = addedToCommit(settle, repo, r, c.before, f.HeadAfter)
 		}
 	}
+	if end == gitgraph.EndedCancel {
+		f.LockLeft = lockLeftAfterTheStop(settle, repo, r, c.refs)
+	}
 	v := gitgraph.JudgeCommitRun(f)
-	out.sentence, out.level, out.notices, out.effects = v.Sentence, v.Level, v.Notices, v.Effects
-	out.docName, out.docOpens = gitgraph.HookOutputTitle(v, f)
+	c.out.sentence, c.out.level, c.out.notices, c.out.effects = v.Sentence, v.Level, v.Notices, v.Effects
+	if c.announced {
+		c.out.docName, c.out.docOpens = gitgraph.HookOutputTitle(v, f)
+	}
 	if v.Made {
-		if err != nil {
+		if err != nil && end != gitgraph.EndedCancel {
 			// the commit exists whatever the executor said: HEAD decides. The class of the error is kept, and nothing a hook printed
 			log.Printf("WARN [ui/gitgraph] commit: the command ended with an error after the commit was made: %s", FailureDetail(err))
 		}
 		return res, nil
+	}
+	if end == gitgraph.EndedCancel && v.Refusal.Code == gitgraph.CodeCommitHooksStopped {
+		// esc stopped it and HEAD did not move: a cancellation, said with the sentence of the commit
+		c.out.stopSentence = v.Sentence
+		return res, err
 	}
 	failed := v.Refusal.Code != f.GitRefusal.Code
 	reread := gitReread
@@ -211,6 +268,24 @@ func runAnnouncedCommit(ctx context.Context, repo string, r reader, t commitTarg
 	}
 	return res, &refusalError{refusal: v.Refusal, reread: reread, failed: failed,
 		cause: &commitFailure{err: scrubbed(err), said: hookJournal(res)}}
+}
+
+// lockLeftAfterTheStop looks, with an Lstat and nothing else, for a lock of git's under the git directory after a stop: the
+// check before the write proved there was none, so one found now is said and never removed. A probe that cannot answer says
+// nothing (the log says why).
+func lockLeftAfterTheStop(ctx context.Context, repo string, r reader, refs []string) string {
+	if r.locks == nil {
+		return ""
+	}
+	held, locked, err := r.locks(ctx, repo, refs)
+	if err != nil {
+		log.Printf("WARN [ui/gitgraph] commit: the locks could not be probed after the stop: %s", gitgraph.Drawable(logText(err)))
+		return ""
+	}
+	if !locked {
+		return ""
+	}
+	return held.Rel
 }
 
 // readCommitHeadAfter fills HEAD after the command and, when it moved, the first parent of the new commit. The new commit

@@ -22,6 +22,9 @@ const noteStatusSlow = "Reading the status is slow — run git status once in a 
 // The load is the load of THIS level: the reads answer one by one, so a level that has its answer
 // (or its rows) does not say "Reading" because another is still under way.
 func (m Model) status() components.Status {
+	if m.op.running() && m.op.progress != nil {
+		return m.op.progress(m.op.progressNow())
+	}
 	if m.op.running() && m.op.label != "" {
 		return components.Status{Text: m.op.label, Activity: true}
 	}

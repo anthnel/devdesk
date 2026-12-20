@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"strings"
-	"sync/atomic"
 	"testing"
 
 	"github.com/anthnel/devdesk/internal/gitexec"
@@ -85,8 +84,9 @@ func TestNCommitsTheStagedFilesOnlyAndLeavesTheRestAsItIs(t *testing.T) {
 			t.Errorf("the commit carries the option %q: --quiet is the one the view may give", o)
 		}
 	}
-	if s.Timeout != commitDeadline {
-		t.Errorf("the deadline is %v, want %v", s.Timeout, commitDeadline)
+	// a commit has no time limit of its own (GG-33b, D244): the Commit profile's "none" applies, and esc is the stop
+	if s.Timeout != 0 {
+		t.Errorf("the commit carries a time limit of %v, want none (Spec.Timeout 0)", s.Timeout)
 	}
 
 	// the sentence, the place and the draft (Q9)
@@ -434,56 +434,7 @@ func TestAFailureGitWordsIsGenericAndKeepsItsWordsInTheLog(t *testing.T) {
 
 // ── esc while it runs ───────────────────────────────────────────────────────────────────────────────────────
 
-func TestEscWhileTheCommitRunsSaysItCannotBeInterruptedAndCancelsNothing(t *testing.T) {
-	r := committable(t)
-	started, release := make(chan struct{}), make(chan struct{})
-	var undisturbed atomic.Bool
-	old := commitRun
-	commitRun = func(ctx context.Context, s gitexec.Spec) (gitexec.Result, error) {
-		close(started)
-		<-release
-		undisturbed.Store(ctx.Err() == nil)
-		return old(ctx, s)
-	}
-	t.Cleanup(func() { commitRun = old })
-
-	f := typed(t, r, "not interrupted")
-	f.key("enter")
-	if !f.started() {
-		t.Fatal("the commit did not start")
-	}
-	out := make(chan GitOpResultMsg, 1)
-	go func() { out <- f.run.work().(GitOpResultMsg) }()
-	waitStarted(t, started)
-
-	afterEsc, cmd := press(t, f.m, "esc")
-	if got := afterEsc.footer.Text(); got != "A commit can't be interrupted once started" {
-		t.Errorf("esc says %q", got)
-	}
-	if afterEsc.op.stopping {
-		t.Error("the operation reads stopping")
-	}
-	for _, msg := range msgsOf(cmd) {
-		if _, ok := msg.(jobs.CancelTargetMsg); ok {
-			t.Error("the registry was asked to stop the run")
-		}
-	}
-	if runs := f.g.reg.Snapshot(); len(runs) != 1 || runs[0].State() != jobs.RunRunning {
-		t.Errorf("the run was marked: %+v", runs)
-	}
-	close(release)
-	res := <-out
-	f.m = f.g.settle(afterEsc, res)
-	if res.Outcome != OutcomeDone || !undisturbed.Load() {
-		t.Errorf("outcome %v, git saw a cancelled context: %v", res.Outcome, !undisturbed.Load())
-	}
-	if got := lastMessage(r); got != "not interrupted" {
-		t.Errorf("message %q", got)
-	}
-	if want := "Committed " + short7(r.Head()) + " on main"; f.g.footer != want {
-		t.Errorf("footer %q, want %q", f.g.footer, want)
-	}
-}
+// (esc while the commit runs: GG-33b, commit_stop_test.go)
 
 // A second N while the write runs is refused with the registry's sentence and opens nothing.
 func TestAnotherNWhileTheCommitRunsIsRefused(t *testing.T) {

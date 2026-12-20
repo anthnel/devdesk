@@ -95,8 +95,9 @@ type CommitEnd int
 const (
 	EndedClean CommitEnd = iota
 	EndedExit
-	EndedTimeout
 	EndedSignal
+	// EndedCancel is a command that esc stopped (GG-33b): a commit has no time limit, so a stop is the only way the view ends
+	// one before git does.
 	EndedCancel
 )
 
@@ -123,6 +124,10 @@ type CommitRunFacts struct {
 	// HooksIncomplete says the trace of the hooks could not be read in full (gitexec.Result.HooksIncomplete): HookRuns may
 	// miss a hook.
 	HooksIncomplete bool
+	// LockLeft is the lock the probe found after a stop, relative to the git directory (`index.lock`,
+	// `refs/heads/main.lock`), "" when there was no probe or it found none (GG-33b). It is a fact of the probe, not of the
+	// trace, so it is said whether or not a hook was announced.
+	LockLeft string
 }
 
 // CommitVerdict is what the view says of a commit whose hooks may have run.
@@ -140,8 +145,9 @@ type CommitVerdict struct {
 }
 
 // JudgeCommitRun decides what happened. The main sentence follows a fixed order: a commit that was made (HEAD advanced and
-// the first parent is HeadBefore), HEAD that moved some other way or could not be read, a refusal git printed, the hook that
-// failed, the time limit, an exit of git that only a hook explains, else the generic failure.
+// the first parent is HeadBefore), HEAD that moved some other way or could not be read, a refusal git printed, a stop with
+// esc, a hook that asked for a terminal, the hook that failed, an exit of git that only a hook explains, else the generic
+// failure. Whether the commit exists is HEAD's word alone: neither a stop nor a line a hook printed changes it.
 func JudgeCommitRun(f CommitRunFacts) CommitVerdict {
 	made := commitMade(f)
 	var main Refusal
@@ -163,6 +169,9 @@ func JudgeCommitRun(f CommitRunFacts) CommitVerdict {
 	}
 	if f.Announced {
 		v.Notices, v.Effects = hookNoticesAndEffects(f, made)
+	}
+	if f.LockLeft != "" {
+		v.Effects = append(v.Effects, lockLeftRefusal(f.LockLeft))
 	}
 	return v
 }
@@ -197,9 +206,12 @@ var (
 	integerText = regexp.MustCompile(`^-?[0-9]{1,10}$`)
 	countText   = regexp.MustCompile(`^[0-9]{1,9} files?$`)
 	hookAlt     = "(?:" + strings.Join(quotedHooks(), "|") + ") hook|a hook"
-	// committedFailedText and committedTimeoutText are the sentences of a commit that was made, whose lead is variable.
-	committedFailedText  = regexp.MustCompile(`^(Committed .+) — (` + hookAlt + `) failed \(exit (-?[0-9]{1,10})\)$`)
-	committedTimeoutText = regexp.MustCompile(`^(Committed .+) — (` + hookAlt + `) stopped after 1 minute$`)
+	// committedFailedText is the sentence of a commit that was made, whose lead is variable.
+	committedFailedText = regexp.MustCompile(`^(Committed .+) — (` + hookAlt + `) failed \(exit (-?[0-9]{1,10})\)$`)
+	// committedInteractionText and committedStoppedText are the sentences of a commit that was made all the same, after a
+	// hook asked for a terminal or after esc: the end is one of a closed list.
+	committedInteractionText = regexp.MustCompile(`^(Committed .+) — a hook needed a terminal$`)
+	committedStoppedText     = regexp.MustCompile(`^(Committed .+) — (post-commit hook was stopped|a hook was stopped|the stop came after it was made)$`)
 )
 
 func quotedHooks() []string {
@@ -227,31 +239,55 @@ func hookWords(name string) string {
 	return "a hook"
 }
 
-// committedRefusal is the Warn a commit that was made gets when a hook ended badly, the zero Refusal when none did. The
-// part with the branch is cut to leave the end of the line (the hook and its code, the limit) whole: the footer cuts from
-// its end.
+// committedRefusal is the Warn a commit that was made gets when a hook ended badly, was stopped or asked for a terminal, the
+// zero Refusal when none did. The part with the branch is cut to leave the end of the line (the hook and its code, the stop)
+// whole: the footer cuts from its end. A hook that asked for a terminal is said first: it is the reason a hook went on or
+// failed, and the lines a hook printed are the only way to know. Then a hook that ended with a code, then a stop.
 func committedRefusal(f CommitRunFacts) Refusal {
 	short := shortHash(f.HeadAfter)
+	if NeedsTerminal(f.Stderr) {
+		lead := committedFitting(short, f.Place, interactionTail)
+		return build(CodeCommittedHookInteraction, subject(lead))
+	}
 	for _, r := range f.HookRuns {
-		if r.Ended && r.Code != 0 {
+		if r.Ended && r.Code != 0 && !endedByTheStop(f, r) {
 			code := strconv.Itoa(r.Code)
 			what := hookWords(r.Name)
 			lead := committedFitting(short, f.Place, " — "+what+" failed (exit "+code+")")
 			return build(CodeCommittedHookFailed, subject(lead), what, code)
 		}
 	}
-	if f.End == EndedTimeout {
-		what := "a hook"
+	if f.End == EndedCancel {
+		tail := tailStoppedAfter
 		for _, r := range f.HookRuns {
-			if !r.Ended {
-				what = hookWords(r.Name)
+			if !r.Ended || endedByTheStop(f, r) {
+				tail = tailStoppedHook
+				if hookName(r.Name) == "post-commit" {
+					tail = tailStoppedPostCommit
+				}
 				break
 			}
 		}
-		lead := committedFitting(short, f.Place, " — "+what+" stopped after 1 minute")
-		return build(CodeCommittedHookTimeout, subject(lead), what)
+		lead := committedFitting(short, f.Place, " — "+tail)
+		return build(CodeCommittedHooksStopped, subject(lead), tail)
 	}
 	return Refusal{}
+}
+
+// The three closed ends of the sentence of a commit that was made although esc stopped the command.
+const (
+	tailStoppedPostCommit = "post-commit hook was stopped"
+	tailStoppedHook       = "a hook was stopped"
+	tailStoppedAfter      = "the stop came after it was made"
+)
+
+// interactionTail is the end of the sentence of a commit that was made by a hook that went on without its terminal.
+const interactionTail = " — a hook needed a terminal"
+
+// endedByTheStop says a run ended with the code of the signal our own stop sends (SIGTERM, then SIGKILL after the grace)
+// while the command was being stopped: that hook did not fail, it was stopped.
+func endedByTheStop(f CommitRunFacts, r gitexec.HookRun) bool {
+	return f.End == EndedCancel && r.Ended && (r.Code == 128+15 || r.Code == 128+9)
 }
 
 // committedFitting is the `Committed ...` sentence cut so that it and tail fit the footer, and the subject limit of the
@@ -273,22 +309,35 @@ func committedFitting(short string, p CommitPlace, tail string) string {
 	return "Committed " + components.Printable(short)
 }
 
-// notMadeRefusal says why HEAD did not move: what git printed, the hook that failed, the time limit, else the generic
-// sentence.
+// notMadeRefusal says why HEAD did not move: what git printed, a hook that really failed, a stop with esc, a hook that asked
+// for a terminal, else the generic sentence. A hook ended by our own signal has the code 143 (or 137 after the grace) and is
+// not a failing hook, and the user asked for it: that is a stop. A hook that ended with another code failed before the stop
+// arrived (the executor returns context.Canceled even for a command that had finished), and says so.
 func notMadeRefusal(f CommitRunFacts) Refusal {
 	if f.GitRefusal.Code != "" {
 		return f.GitRefusal
 	}
 	// post-index-change is the one hook whose failure git ignores: it is never the reason a commit was not made
-	for _, r := range f.HookRuns {
-		if r.Ended && r.Code != 0 && r.Name != "post-index-change" {
-			return failedHook(r, f.Stderr)
+	blamed := -1
+	for i, r := range f.HookRuns {
+		if r.Ended && r.Code != 0 && r.Name != "post-index-change" && !endedByTheStop(f, r) {
+			blamed = i
+			break
 		}
 	}
-	switch {
-	case f.End == EndedTimeout:
-		return fixed(CodeCommitHooksTimeout)
-	case f.End == EndedExit && f.ExitCode == 1 && f.Announced:
+	if f.End == EndedCancel && blamed < 0 {
+		return fixed(CodeCommitHooksStopped)
+	}
+	unnamed := f.End == EndedExit && f.ExitCode == 1 && f.Announced
+	// the line a hook prints when it opens the terminal it does not have is the reason only where something explains the
+	// failure: a hook that failed, an exit of git that only a hook explains, or a trace that cannot be trusted to be whole
+	if NeedsTerminal(f.Stderr) && (blamed >= 0 || unnamed || f.HooksIncomplete) {
+		return fixed(CodeCommitHookInteraction)
+	}
+	if blamed >= 0 {
+		return failedHook(f.HookRuns[blamed], f.Stderr)
+	}
+	if unnamed {
 		return fixed(CodeCommitHookFailedUnnamed)
 	}
 	return ReasonCommitNotMade
