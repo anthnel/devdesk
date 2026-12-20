@@ -1,0 +1,9 @@
+une pr a été mergée sur main il y a un conflit a résoudre avant de pousser les derniere pr qui rtravaille le claude.md
+
+---
+
+un autre probleme est que les tests prennent trop de temps ils échouent sur les runner git
+
+---
+
+Fais la piste 1, découpe le job Test
