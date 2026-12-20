@@ -1690,7 +1690,7 @@ not use, keys a cache on something a fork controls, or reaches `ci.yml` or `mise
 
 | What | Where | When | Command |
 |---|---|---|---|
-| the git packages, `-race` | `ubuntu`, `Test` job of `ci.yml` (required) | every pull request | `mise run test-race` |
+| the git packages, `-race` | `ubuntu`, the `Test shard (...)` jobs of `ci.yml`, gathered by the required `Test` check | every pull request | `mise run test-race:<shard>` (`gitview` has its own, the other git packages are in `rest`) |
 | the git packages, no `-race` | `Git (ubuntu-latest)`, `Git (macos-latest)`, `Git (windows-latest)` | pull request or push to main touching `internal/git*`, `internal/testutil/gitrepo`, `internal/ui/gitgraph`, the workflow, `mise.toml` or the summary script; every night at 03:00 UTC on main; by hand | `mise run test-git` |
 | the traps, the audit and the reads on git 2.32.7 | `Git 2.32 (minimum)` (ubuntu) | every Monday at 04:00 UTC; by hand; the same paths as above | `mise run test-git-minimum` |
 

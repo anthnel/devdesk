@@ -3,6 +3,7 @@ package testutil
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -32,6 +33,13 @@ import (
 // secret, restores the Go build and module caches with actions/cache/restore on
 // every run and saves them with actions/cache/save only on a push to main. The
 // TestCITestJob* tests below read ci.yml as YAML and check each of these points.
+//
+// The tests run as four parallel shards, one job each (`Test shard (...)`, a
+// matrix of `mise run test-race:<shard>`), because three packages weigh as much as
+// the rest of the suite and one job took 17 of its 20 minutes. Every point above
+// is held on the shard job, the one that runs the tests. The required check `Test`
+// is a separate job that only waits for the shards (TestCITestJobIsTheGateOfTheShards),
+// and TestCIShardsPartitionTheSuite holds that the shards are exactly `go test ./...`.
 
 var ciSteps = []string{"fmt-check", "vet", "lint", "build", "test-race"}
 
@@ -129,7 +137,14 @@ func TestMiseCIMatchesWorkflowSteps(t *testing.T) {
 	for _, job := range loadWorkflowJobs(t) {
 		for _, s := range job.Steps {
 			if task, ok := strings.CutPrefix(strings.TrimSpace(s.Run), "mise run "); ok {
-				fromCI = append(fromCI, strings.TrimSpace(task))
+				task = strings.TrimSpace(task)
+				// The shard matrix is `test-race`, split: TestCIShardsPartitionTheSuite
+				// and TestCIShardMatrixIsTheSetOfMiseShardTasks hold that the shards
+				// are the whole of it.
+				if task == shardStepTask {
+					task = "test-race"
+				}
+				fromCI = append(fromCI, task)
 			}
 		}
 	}
@@ -216,13 +231,26 @@ type workflowJob struct {
 	If             string `yaml:"if"`
 	Needs          any    `yaml:"needs"`
 	TimeoutMinutes int    `yaml:"timeout-minutes"`
-	Steps          []workflowStep
-	Node           *yaml.Node `yaml:"-"`
+	Strategy       struct {
+		FailFast any `yaml:"fail-fast"`
+		Matrix   struct {
+			Shard []string `yaml:"shard"`
+		} `yaml:"matrix"`
+	} `yaml:"strategy"`
+	Steps []workflowStep
+	Node  *yaml.Node `yaml:"-"`
 }
 
 const (
 	lintJobName = "Lint and build"
+	// testJobName is the check the main-protection ruleset requires. It names the
+	// gate job, which runs nothing and waits for the shards.
 	testJobName = "Test"
+	// shardJobKey and shardJobName are the matrix job that runs the tests.
+	shardJobKey  = "test-shards"
+	shardJobName = "Test shard (${{ matrix.shard }})"
+	// shardStepTask is the `mise run` argument of the shard job's test step.
+	shardStepTask = "test-race:${{ matrix.shard }}"
 )
 
 func readWorkflow(t *testing.T) []byte {
@@ -262,9 +290,9 @@ func loadWorkflowJobs(t *testing.T) []workflowJob {
 	return jobs
 }
 
-// testJob returns the job whose display name is exactly `Test`: the name, not
+// gateJob returns the job whose display name is exactly `Test`: the name, not
 // the key, is what the main-protection ruleset requires.
-func testJob(t *testing.T) workflowJob {
+func gateJob(t *testing.T) workflowJob {
 	t.Helper()
 	var found []workflowJob
 	for _, j := range loadWorkflowJobs(t) {
@@ -278,6 +306,21 @@ func testJob(t *testing.T) workflowJob {
 	return found[0]
 }
 
+// testJob returns the job that runs the tests: the matrix of shards.
+func testJob(t *testing.T) workflowJob {
+	t.Helper()
+	for _, j := range loadWorkflowJobs(t) {
+		if j.Key == shardJobKey {
+			if j.Name != shardJobName {
+				t.Fatalf("ci.yml job %q is named %q, want %q", shardJobKey, j.Name, shardJobName)
+			}
+			return j
+		}
+	}
+	t.Fatalf("ci.yml has no job %q: the tests run there, in a matrix of shards", shardJobKey)
+	return workflowJob{}
+}
+
 // stepUsing returns the index of the first step using the action (any version)
 // or -1.
 func stepUsing(job workflowJob, action string) int {
@@ -287,10 +330,10 @@ func stepUsing(job workflowJob, action string) int {
 }
 
 // testRaceStep returns the index of the step written exactly `mise run
-// test-race`, or -1.
+// test-race:${{ matrix.shard }}`, or -1.
 func testRaceStep(job workflowJob) int {
 	return slices.IndexFunc(job.Steps, func(s workflowStep) bool {
-		return strings.TrimSpace(s.Run) == "mise run test-race"
+		return strings.TrimSpace(s.Run) == "mise run "+shardStepTask
 	})
 }
 
@@ -315,8 +358,8 @@ func requireTestRaceStep(t *testing.T, job workflowJob) int {
 			runs = append(runs, s.Run)
 		}
 	}
-	t.Fatalf("job %q has no step written exactly `run: mise run test-race`; its run steps are %q "+
-		"(an `echo` stub, a different task or a wrapper does not count)", testJobName, runs)
+	t.Fatalf("job %q has no step written exactly `run: mise run %s`; its run steps are %q "+
+		"(an `echo` stub, a different task or a wrapper does not count)", shardJobName, shardStepTask, runs)
 	return -1
 }
 
@@ -331,19 +374,20 @@ func scalarsOf(n *yaml.Node, visit func(string)) {
 
 // DEVDESK-649 criterion 6: the two job names the main-protection ruleset
 // requires are unchanged, and `Test` comes after `Lint and build` in the file
-// (`mise run ci` runs the steps in file order, test-race last).
+// (`mise run ci` runs the steps in file order, test-race last). Between them sits
+// the matrix job that runs the tests: `Test` waits for it.
 func TestCIJobNamesAndOrderAreUnchanged(t *testing.T) {
 	var names []string
 	for _, j := range loadWorkflowJobs(t) {
 		names = append(names, j.Name)
 	}
-	if want := []string{lintJobName, testJobName}; !slices.Equal(names, want) {
+	if want := []string{lintJobName, shardJobName, testJobName}; !slices.Equal(names, want) {
 		t.Errorf("ci.yml job names in file order = %q, want %q", names, want)
 	}
 }
 
-// DEVDESK-649 criterion 1: the job named Test runs the tests, written exactly
-// `mise run test-race`, as a plain step.
+// DEVDESK-649 criterion 1: the job that runs the tests is written exactly
+// `mise run test-race:${{ matrix.shard }}`, as a plain step.
 func TestCITestJobRunsMiseTestRace(t *testing.T) {
 	job := testJob(t)
 	step := job.Steps[requireTestRaceStep(t, job)]
@@ -360,17 +404,17 @@ func TestCITestJobIsNeverSkipped(t *testing.T) {
 	job := testJob(t)
 	i := requireTestRaceStep(t, job)
 	if job.If != "" {
-		t.Errorf("job %q has `if: %s`: it must run on every pull request", testJobName, job.If)
+		t.Errorf("job %q has `if: %s`: it must run on every pull request", shardJobName, job.If)
 	}
 	for k, s := range job.Steps[:i+1] {
 		if s.If != "" {
 			t.Errorf("step %d of job %q (%s%s) has `if: %s`: nothing up to the test-race step may be skippable",
-				k, testJobName, s.Uses, s.Run, s.If)
+				k, shardJobName, s.Uses, s.Run, s.If)
 		}
 	}
 	scalarsOf(job.Node, func(v string) {
 		if strings.Contains(v, "docs_only") || strings.Contains(v, "docs-only") {
-			t.Errorf("job %q mentions the docs-only classifier (%q): only %q may short-circuit", testJobName, v, lintJobName)
+			t.Errorf("job %q mentions the docs-only classifier (%q): only %q may short-circuit", shardJobName, v, lintJobName)
 		}
 	})
 }
@@ -381,13 +425,13 @@ func TestCITestJobIsNeverSkipped(t *testing.T) {
 // here and in ci.yml, once the durations allow.
 func TestCITestJobTimeoutIs20Minutes(t *testing.T) {
 	if got := testJob(t).TimeoutMinutes; got != 20 {
-		t.Errorf("job %q timeout-minutes = %d, want 20: a stuck test must turn the check red, not run forever", testJobName, got)
+		t.Errorf("job %q timeout-minutes = %d, want 20: a stuck test must turn the check red, not run forever", shardJobName, got)
 	}
 }
 
 func TestCITestJobHasNoNeeds(t *testing.T) {
 	if job := testJob(t); job.Needs != nil {
-		t.Errorf("job %q has `needs: %v`: it must run in parallel with %q", testJobName, job.Needs, lintJobName)
+		t.Errorf("job %q has `needs: %v`: it must run in parallel with %q", shardJobName, job.Needs, lintJobName)
 	}
 }
 
@@ -397,17 +441,17 @@ func TestCITestJobInstallsOnlyGo(t *testing.T) {
 	job := testJob(t)
 	i := stepUsing(job, "jdx/mise-action")
 	if i < 0 {
-		t.Fatalf("job %q has no jdx/mise-action step: mise is what runs `mise run test-race`", testJobName)
+		t.Fatalf("job %q has no jdx/mise-action step: mise is what runs `mise run test-race`", shardJobName)
 	}
 	if got := withString(job.Steps[i], "install_args"); got != "go kubeconform" {
-		t.Errorf("job %q mise-action install_args = %q, want \"go kubeconform\": no golangci-lint, goreleaser or uv in the test job", testJobName, got)
+		t.Errorf("job %q mise-action install_args = %q, want \"go kubeconform\": no golangci-lint, goreleaser or uv in the test job", shardJobName, got)
 	}
 }
 
 func TestCITestJobUsesNoSecret(t *testing.T) {
 	scalarsOf(testJob(t).Node, func(v string) {
 		if v == "secrets" || strings.Contains(v, "secrets.") {
-			t.Errorf("job %q references a secret (%q): the test job receives none", testJobName, v)
+			t.Errorf("job %q references a secret (%q): the test job receives none", shardJobName, v)
 		}
 	})
 }
@@ -428,7 +472,7 @@ func TestCITestJobRestoresAndSavesTheGoCaches(t *testing.T) {
 	si := stepUsing(job, "actions/cache/save")
 	if ri < 0 || si < 0 {
 		t.Fatalf("job %q needs an actions/cache/restore step (found: %v) and an actions/cache/save step (found: %v)",
-			testJobName, ri >= 0, si >= 0)
+			shardJobName, ri >= 0, si >= 0)
 	}
 	restore, save := job.Steps[ri], job.Steps[si]
 
@@ -473,7 +517,7 @@ func checkGoVersionInKey(t *testing.T, job workflowJob, restoreAt int, key strin
 	}
 	from := slices.IndexFunc(job.Steps, func(s workflowStep) bool { return s.ID == m[1] })
 	if from < 0 || from >= restoreAt {
-		t.Errorf("restore key reads the output of step %q, which is not an earlier step of job %q", m[1], testJobName)
+		t.Errorf("restore key reads the output of step %q, which is not an earlier step of job %q", m[1], shardJobName)
 		return
 	}
 	if !regexp.MustCompile(`(?i)goversion|go version|mise (current|ls)`).MatchString(job.Steps[from].Run) {
@@ -513,12 +557,12 @@ func TestCITestJobStepsRunInOrder(t *testing.T) {
 	prev := -1
 	for _, o := range order {
 		if o.at < 0 {
-			t.Errorf("job %q has no %s step", testJobName, o.name)
+			t.Errorf("job %q has no %s step", shardJobName, o.name)
 			continue
 		}
 		if o.at < prev {
 			t.Errorf("job %q runs %s (step %d) before an earlier stage: want checkout, mise, cache restore, test-race, cache save",
-				testJobName, o.name, o.at)
+				shardJobName, o.name, o.at)
 		}
 		prev = o.at
 	}
@@ -530,7 +574,156 @@ func TestCIWorkflowNoLongerClaimsTestsAreDisabled(t *testing.T) {
 	raw := strings.ToLower(string(readWorkflow(t)))
 	for _, stale := range []string{"d149", "tests are disabled", "tests are not run", "runs no tests"} {
 		if strings.Contains(raw, stale) {
-			t.Errorf("ci.yml still says %q: the Test job runs `mise run test-race` on every pull request", stale)
+			t.Errorf("ci.yml still says %q: the test shards run `mise run test-race:<shard>` on every pull request", stale)
+		}
+	}
+}
+
+var shardTaskRe = regexp.MustCompile(`(?m)^\[tasks\."test-race:([a-z0-9-]+)"\]\s*$`)
+
+// miseShardTasks returns the shards mise.toml defines as `test-race:<shard>`,
+// each with the body of its section.
+func miseShardTasks(t *testing.T) map[string]string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(moduleRoot(t), "mise.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(raw)
+	out := map[string]string{}
+	for _, m := range shardTaskRe.FindAllStringSubmatchIndex(src, -1) {
+		rest := src[m[1]:]
+		if next := sectionRe.FindStringIndex(rest); next != nil {
+			rest = rest[:next[0]]
+		}
+		out[src[m[2]:m[3]]] = rest
+	}
+	return out
+}
+
+// The matrix of ci.yml and the `test-race:<shard>` tasks of mise.toml are one
+// list: a shard in the matrix with no task fails its job, and a task with no
+// shard in the matrix is a part of the suite no CI job runs. Each task runs its
+// shard through the script, under the race detector, with cgo.
+func TestCIShardMatrixIsTheSetOfMiseShardTasks(t *testing.T) {
+	job := testJob(t)
+	if got := fmt.Sprint(job.Strategy.FailFast); got != "false" {
+		t.Errorf("job %q strategy.fail-fast = %q, want false: every shard must report, a red one must not hide the others", shardJobName, got)
+	}
+	matrix := slices.Clone(job.Strategy.Matrix.Shard)
+	tasks := miseShardTasks(t)
+	var defined []string
+	for name, body := range tasks {
+		defined = append(defined, name)
+		if want := "bash .github/scripts/test-shard.sh run " + name; !strings.Contains(body, `run = "`+want+`"`) {
+			t.Errorf("mise task test-race:%s must run `%s`; its section is:\n%s", name, want, body)
+		}
+		if !strings.Contains(body, `CGO_ENABLED = "1"`) {
+			t.Errorf("mise task test-race:%s must set CGO_ENABLED = \"1\": -race needs cgo", name)
+		}
+	}
+	slices.Sort(matrix)
+	slices.Sort(defined)
+	if !slices.Equal(matrix, defined) {
+		t.Errorf("ci.yml matrix shards = %v, mise.toml `test-race:<shard>` tasks = %v: they must be the same list", matrix, defined)
+	}
+	if len(matrix) < 2 {
+		t.Errorf("the matrix has %d shard(s): the job exists to split the suite", len(matrix))
+	}
+	if _, all := miseSection(t, "test-race"); !all["test-race"] {
+		t.Error("mise.toml must keep the `test-race` task: it is the whole suite that `mise run ci` runs locally")
+	}
+}
+
+// The shards are exactly the suite: every package of `go list ./...` is in one
+// shard and in only one. The script defines `rest` as the complement of the heavy
+// packages, so this holds by construction; the test is what notices a heavy
+// package that was renamed, a shard added to one list and not the other, or a
+// script that stopped listing.
+func TestCIShardsPartitionTheSuite(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash is not on PATH: the shard script needs it")
+	}
+	root := moduleRoot(t)
+	run := func(name string, args ...string) []string {
+		cmd := exec.Command(name, args...)
+		cmd.Dir = root
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("%s %v: %v", name, args, err)
+		}
+		return strings.Fields(string(out))
+	}
+	suite := run("go", "list", "./...")
+	seen := map[string]string{}
+	for _, shard := range testJob(t).Strategy.Matrix.Shard {
+		pkgs := run("bash", ".github/scripts/test-shard.sh", "list", shard)
+		if len(pkgs) == 0 {
+			t.Errorf("shard %q lists no package", shard)
+		}
+		for _, p := range pkgs {
+			if other, dup := seen[p]; dup {
+				t.Errorf("package %s is in shard %q and in shard %q: it would be tested twice", p, other, shard)
+			}
+			seen[p] = shard
+		}
+	}
+	for _, p := range suite {
+		if _, ok := seen[p]; !ok {
+			t.Errorf("package %s is in no shard: no CI job would test it", p)
+		}
+	}
+	if len(seen) != len(suite) {
+		t.Errorf("the shards hold %d packages, `go list ./...` %d", len(seen), len(suite))
+	}
+}
+
+// The job named `Test` is what the ruleset requires, and it runs no test: it
+// turns the result of the shards into one check. Everything here is what keeps a
+// red shard from merging.
+//
+//   - `needs` the shard job, and nothing else, so it waits for all of them;
+//   - `if: always()`, because a job whose `needs` failed is SKIPPED otherwise, and
+//     GitHub counts a skipped required check as passing;
+//   - a step that fails unless the result of the shards is exactly `success`
+//     (a failure, a cancellation and a skip all end red), never continue-on-error;
+//   - a timeout, so a stuck wait ends red.
+func TestCITestJobIsTheGateOfTheShards(t *testing.T) {
+	job := gateJob(t)
+	if job.Key != "test" {
+		t.Errorf("the job named %q has the key %q, want \"test\"", testJobName, job.Key)
+	}
+	needs := fmt.Sprint(job.Needs)
+	if needs != shardJobKey && needs != "["+shardJobKey+"]" {
+		t.Errorf("job %q has `needs: %v`, want exactly %q", testJobName, job.Needs, shardJobKey)
+	}
+	if !strings.Contains(job.If, "always()") {
+		t.Errorf("job %q has `if: %q`, want always(): a failed shard would skip it, and a skipped required check passes", testJobName, job.If)
+	}
+	if job.TimeoutMinutes <= 0 || job.TimeoutMinutes > 10 {
+		t.Errorf("job %q timeout-minutes = %d, want 1 to 10: it only reads a result", testJobName, job.TimeoutMinutes)
+	}
+	var reads, fails bool
+	scalarsOf(job.Node, func(v string) {
+		if strings.Contains(v, "needs."+shardJobKey+".result") {
+			reads = true
+		}
+		if strings.Contains(v, "exit 1") && strings.Contains(v, `"success"`) {
+			fails = true
+		}
+	})
+	if !reads {
+		t.Errorf("job %q never reads needs.%s.result", testJobName, shardJobKey)
+	}
+	if !fails {
+		t.Errorf("job %q has no step that runs `exit 1` unless the result is \"success\"", testJobName)
+	}
+	for k, s := range job.Steps {
+		if s.ContinueOnError != nil && fmt.Sprint(s.ContinueOnError) != "false" {
+			t.Errorf("step %d of job %q sets continue-on-error: %v, the gate must turn red", k, testJobName, s.ContinueOnError)
+		}
+		if s.If != "" {
+			t.Errorf("step %d of job %q has `if: %s`: the check of the result must always run", k, testJobName, s.If)
 		}
 	}
 }

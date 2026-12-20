@@ -73,8 +73,33 @@ description = "Run tests with race detector (requires a C toolchain: gcc/clang)"
 env = { CGO_ENABLED = "1" }
 # -timeout 15m: the default is 10 min per test binary and internal/ui/containers takes
 # 450-590 s under -race (DEVDESK-958). Widened as a stopgap until internal/ui/containers
-# is lightened or split; the CI `Test` job keeps its own 20 min limit.
+# is lightened or split. This is the WHOLE suite, what `mise run ci` runs locally; CI runs
+# the same packages as the four `test-race:<shard>` jobs below, in parallel.
 run = "go test -race -timeout 15m ./..."
+
+# The shards of test-race, one CI job each (ci.yml, job `Test shard`; the required check
+# `Test` waits for all of them). The packages of a shard are chosen by
+# .github/scripts/test-shard.sh, where `rest` is the complement of the heavy ones, so the
+# four together are exactly `go test -race ./...`. Same flags and timeout as test-race.
+[tasks."test-race:containers"]
+description = "test-race, shard 1 of 4: internal/ui/containers (the heaviest package, about 11 min under -race)"
+env = { CGO_ENABLED = "1" }
+run = "bash .github/scripts/test-shard.sh run containers"
+
+[tasks."test-race:gitview"]
+description = "test-race, shard 2 of 4: internal/ui/gitgraph/gitview (about 10 min under -race)"
+env = { CGO_ENABLED = "1" }
+run = "bash .github/scripts/test-shard.sh run gitview"
+
+[tasks."test-race:oci"]
+description = "test-race, shard 3 of 4: internal/ui/oci_resources (about 8 min under -race)"
+env = { CGO_ENABLED = "1" }
+run = "bash .github/scripts/test-shard.sh run oci"
+
+[tasks."test-race:rest"]
+description = "test-race, shard 4 of 4: every other package (the complement of the three above)"
+env = { CGO_ENABLED = "1" }
+run = "bash .github/scripts/test-shard.sh run rest"
 
 [tasks.test-windows]
 description = "Run, natively and without -race, the tests of the packages the native Windows support of local clusters touches (DEVDESK-981); the CI job `Test (Windows)` runs it, informative and not required; a single go command so it runs under the cmd of mise on Windows"

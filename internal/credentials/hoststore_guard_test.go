@@ -624,7 +624,7 @@ type docRequirement struct {
 // the section title, the isolation entry points, the seam and the guard.
 var hostStoreDocRequirements = []docRequirement{
 	{
-		File: ".claude/CLAUDE.md",
+		File: "docs/testing/engine-containers-security.md",
 		Want: []string{
 			"**Tests and the host secret store (DEVDESK-610).**",
 			"fakekeyring.Install()",
