@@ -1,0 +1,81 @@
+{
+  "cli_version": "0.13.4",
+  "checkpoint_id": "b9b92453e027",
+  "session_id": "68b5455e-dc71-4363-95f5-68e82dfa5be4",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-20T20:05:12.907458829Z",
+  "branch": "docs/restructure-claude-md",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "docs/testing/clusters.md",
+    "docs/testing/engine-containers-security.md",
+    "docs/testing/git-view-actions.md",
+    "docs/testing/git-view-foundations.md"
+  ],
+  "agent": "Claude Code",
+  "model": "claude-sonnet-5-5",
+  "turn_id": "ab6db54d3658",
+  "compact_transcript_start": 0,
+  "token_usage": {
+    "input_tokens": 20,
+    "cache_creation_tokens": 215850,
+    "cache_read_tokens": 1633915,
+    "output_tokens": 9129,
+    "api_call_count": 9
+  },
+  "session_token_usage": {
+    "input_tokens": 20,
+    "cache_creation_tokens": 215850,
+    "cache_read_tokens": 1633915,
+    "output_tokens": 9129,
+    "api_call_count": 9
+  },
+  "redaction": {
+    "replacements": 0,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 0,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "skill_events_version": 1,
+  "skill_events": [
+    {
+      "id": "claude-skill-toolu_01WYYtRowj1wcctvQ3y4aFtr",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "git-worktree-pr"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "ab6db54d3658",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 33,
+        "end": 34,
+        "entry_ids": [
+          "57b3f297-3b78-4208-8dae-f91e99e9149e"
+        ],
+        "tool_use_id": "toolu_01WYYtRowj1wcctvQ3y4aFtr"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_01WYYtRowj1wcctvQ3y4aFtr"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: git-worktree-pr",
+        "default_collapsed": true
+      }
+    }
+  ]
+}
