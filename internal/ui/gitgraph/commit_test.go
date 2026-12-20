@@ -1,6 +1,7 @@
 package gitgraph
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -78,7 +79,7 @@ import (
 //	nothing-staged   Warn   `Nothing is staged`
 //	identity-unset   Warn   `Git identity is not set (user.name, user.email)`
 //	commit-hooks     Warn   a sentence that names the first hook and says to commit from a terminal for now (Q1)
-//	commit-signing   Warn   `Commits are signed in this repository: commit from a terminal for now`
+//	commit-signing   (GG-34: gone from the registry, signing is no refusal any more)
 //	commit-not-made  Error  `Commit did not complete — check logs`
 //	bare-repository, operation-in-progress, conflicts-unresolved, lock-held, repository-changed: reused as they are
 
@@ -92,7 +93,9 @@ func TestTheCommitReasonsAreInTheRegistry(t *testing.T) {
 	}{
 		{CodeNothingStaged, "nothing-staged", components.LevelWarning, "Nothing is staged", ReasonNothingStaged},
 		{CodeIdentityUnset, "identity-unset", components.LevelWarning, "Git identity is not set (user.name, user.email)", ReasonIdentityUnset},
-		{CodeCommitSigning, "commit-signing", components.LevelWarning, "Commits are signed in this repository: commit from a terminal for now", ReasonCommitSigning},
+		// GG-34: the two fixed sentences of a signature that needed a passphrase (the sentence of the story takes 83 cells)
+		{CodeCommitSigningPassphrase, "commit-signing-passphrase", components.LevelError, "Signing needs a passphrase: unlock your key agent, or commit from a terminal", ReasonSigningPassphrase},
+		{CodeCommitSigningPassphraseSSH, "commit-signing-passphrase-ssh", components.LevelError, "SSH signing needs a passphrase: unlock your key agent, or commit from a terminal", ReasonSigningPassphraseSSH},
 		{CodeCommitNotMade, "commit-not-made", components.LevelError, "Commit did not complete — check logs", ReasonCommitNotMade},
 	} {
 		if string(w.code) != w.id {
@@ -119,6 +122,155 @@ func TestTheCommitReasonsAreInTheRegistry(t *testing.T) {
 	// GG-33a: a hook that is there no longer refuses a commit, the code of that refusal is gone
 	if e, ok := Lookup(Code("commit-hooks")); ok {
 		t.Errorf("commit-hooks is still in the registry: %+v", e)
+	}
+}
+
+// GG-34 (DEVDESK-936, D245): signing is no refusal of the key any more. The contract, for the code to be written:
+//
+//	gitread.CommitConfig gains Format and LocalProgram (commitconfig.go); CommitConfig.Signs stays (the field says
+//	"Signed with your GPG key" with it, Q9)
+//	func SigningProgramRefused(shape string) Refusal            // commit-signing-program, Warn, `The repository sets <shape>: refusing to run it`
+//	var ReasonSigningPassphrase, ReasonSigningPassphraseSSH     // fixed: commit-signing-passphrase, commit-signing-passphrase-ssh, Error
+//	func SigningFailed(reason string) Refusal                   // commit-signing-failed, Error, `Signing failed: <reason> — nothing was committed`
+//	CommitRefusal: no refusal for Config.Signs; a non-empty Config.LocalProgram is SigningProgramRefused(LocalProgram),
+//	after the identity and before the hooks that cannot be ruled out. A signing program of the user's own files is
+//	no LocalProgram and greys nothing (criterion 4).
+//	The code commit-signing leaves the registry and the const CodeCommitSigning, ReasonCommitSigning are removed.
+//	The four new codes are listed by ActionRefusals(ActCommit) and by no other action.
+
+// signingProgramShapes are the shapes gitread.CommitConfig.LocalProgram can have (the raw subsection never).
+var signingProgramShapes = []string{"gpg.program", "gpg.openpgp.program", "gpg.x509.program", "gpg.ssh.program",
+	"gpg.ssh.defaultKeyCommand", "gpg.<name>.program"}
+
+func TestCommitSigningIsNoLongerARefusal(t *testing.T) {
+	// the code has left the registry
+	if e, ok := Lookup(Code("commit-signing")); ok {
+		t.Errorf("commit-signing is still in the registry: %+v", e)
+	}
+	for _, e := range Entries() {
+		if e.Code == Code("commit-signing") {
+			t.Errorf("commit-signing is still listed by Entries")
+		}
+	}
+	if codes, _ := ActionRefusals(keymap.ActCommit); slices.Contains(codes, Code("commit-signing")) {
+		t.Error("the commit still lists commit-signing")
+	}
+	// the setting alone refuses nothing, whatever the format
+	for _, format := range []string{"", "openpgp", "ssh", "x509"} {
+		f := CommitFacts{StatusWhole: true, Staged: 1, Config: &gitread.CommitConfig{
+			AuthorName: "A", AuthorEmail: "a@x", CommitterName: "A", CommitterEmail: "a@x", Signs: true, Format: format}}
+		if r, refused := CommitRefusal(f); refused {
+			t.Errorf("commit.gpgSign with format %q refuses: %+v", format, r)
+		}
+	}
+}
+
+// Q8b: the press already reads the configuration, so a program the repository names greys N with the same sentence
+// the check before git gives (Rule 130: one computation).
+func TestNIsGreyedByALocalSigningProgramWithItsSentence(t *testing.T) {
+	for _, shape := range signingProgramShapes {
+		t.Run(shape, func(t *testing.T) {
+			f := CommitFacts{StatusWhole: true, Staged: 1, Config: &gitread.CommitConfig{
+				AuthorName: "A", AuthorEmail: "a@x", CommitterName: "A", CommitterEmail: "a@x", Signs: true, Format: "ssh", LocalProgram: shape}}
+			r, refused := CommitRefusal(f)
+			want := "The repository sets " + shape + ": refusing to run it"
+			if !refused || r.Code != CodeCommitSigningProgram || r.Level != components.LevelWarning || r.Text != want {
+				t.Fatalf("CommitRefusal = %+v, %v, want %s at Warn saying %q", r, refused, CodeCommitSigningProgram, want)
+			}
+			if a := r.Availability(); a.Enabled() || a.Reason != want {
+				t.Errorf("the key is not greyed with the sentence: %+v", a)
+			}
+			if r != SigningProgramRefused(shape) {
+				t.Errorf("CommitRefusal and SigningProgramRefused disagree: %+v and %+v", r, SigningProgramRefused(shape))
+			}
+			if again, ok := r.Checked(); !ok || again != r {
+				t.Errorf("the refusal does not survive Checked: %+v, %v", again, ok)
+			}
+			if w := ansi.StringWidth(r.Text); w > 80 {
+				t.Errorf("%d cells: %q", w, r.Text)
+			}
+		})
+	}
+	// a shape that is not one of the closed ones is no refusal of the registry (the subsection is the repository's text)
+	for _, text := range []string{
+		"The repository sets \x1b[31mevil: refusing to run it", "The repository sets gpg.evil.program: refusing to run it",
+		"The repository sets : refusing to run it", "The repository sets gpg.ssh.program: refusing to run it, really",
+	} {
+		if r, ok := (Refusal{Code: CodeCommitSigningProgram, Level: components.LevelWarning, Text: text}).Checked(); ok {
+			t.Errorf("%q passes Checked as %+v", text, r)
+		}
+	}
+	// the identity still comes first, the hooks that cannot be ruled out come after
+	noIdentity := CommitFacts{Config: &gitread.CommitConfig{LocalProgram: "gpg.program"}}
+	if r, _ := CommitRefusal(noIdentity); r.Code != CodeIdentityUnset {
+		t.Errorf("an unset identity and a program say %s, want identity-unset", r.Code)
+	}
+	both := CommitFacts{StatusWhole: true, Staged: 1, Hooks: gitread.CommitHooks{Unknown: true}, Config: &gitread.CommitConfig{
+		AuthorName: "A", AuthorEmail: "a@x", CommitterName: "A", CommitterEmail: "a@x", LocalProgram: "gpg.program"}}
+	if r, _ := CommitRefusal(both); r.Code != CodeCommitSigningProgram {
+		t.Errorf("a program and hooks that cannot be ruled out say %s, want commit-signing-program", r.Code)
+	}
+}
+
+// Criterion 4: a program of the user's own files (1Password's op-ssh-sign, a gpg wrapper) is allowed, so it is no
+// LocalProgram and the key stays lit, however the format is set.
+func TestAGlobalSigningProgramGreysNothing(t *testing.T) {
+	f := CommitFacts{StatusWhole: true, Staged: 2, Config: &gitread.CommitConfig{
+		AuthorName: "A", AuthorEmail: "a@x", CommitterName: "A", CommitterEmail: "a@x", Signs: true, Format: "ssh", LocalProgram: ""}}
+	if r, refused := CommitRefusal(f); refused {
+		t.Errorf("a configuration with no local program refuses: %+v", r)
+	}
+}
+
+// Signing needs a closed vocabulary: the passphrase sentences are the two of the plan, widths included (the story's
+// sentence takes 83 cells and the footer is cut from its end).
+func TestTheSigningSentencesFitEightyColumns(t *testing.T) {
+	for _, c := range []struct {
+		code  Code
+		cells int // 0: only "at most 80"
+	}{{CodeCommitSigningPassphrase, 76}, {CodeCommitSigningPassphraseSSH, 80}, {CodeCommitSigningProgram, 0}, {CodeCommitSigningFailed, 0}} {
+		e, ok := Lookup(c.code)
+		if !ok {
+			t.Errorf("%s is not in the registry", c.code)
+			continue
+		}
+		if e.Level != components.LevelError && c.code != CodeCommitSigningProgram {
+			t.Errorf("%s is at %v, want Error", c.code, e.Level)
+		}
+		if c.code == CodeCommitSigningProgram && e.Level != components.LevelWarning {
+			t.Errorf("%s is at %v, want Warn", c.code, e.Level)
+		}
+		text := e.Sample().Text
+		if w := ansi.StringWidth(text); w > 80 || (c.cells != 0 && w != c.cells) {
+			t.Errorf("%s: %d cells, want %d (at most 80): %q", c.code, w, c.cells, text)
+		}
+		// a sentence with a subject must still fit with the longest one: a reason of 40 cells, a shape of 25
+		if !e.Fixed() {
+			long := strings.Repeat("x", 40)
+			if w := ansi.StringWidth(fmt.Sprintf(e.Format, long)); w > 80 {
+				t.Errorf("%s: %d cells with a 40-cell subject: %q", c.code, w, fmt.Sprintf(e.Format, long))
+			}
+		}
+	}
+	for _, r := range []Refusal{ReasonSigningPassphrase, ReasonSigningPassphraseSSH} {
+		if w := ansi.StringWidth(r.Text); r.Text == "" || w > 80 {
+			t.Errorf("%d cells: %q", w, r.Text)
+		}
+	}
+	// the sentence of a failure says nothing was committed, and its reason is a subject of the sentence
+	e, _ := Lookup(CodeCommitSigningFailed)
+	if e.Format != "Signing failed: %s — nothing was committed" {
+		t.Errorf("the format of commit-signing-failed is %q", e.Format)
+	}
+	if e.Fixed() || len(e.samples) != 1 {
+		t.Fatalf("commit-signing-failed has ONE subject and a sample for it, got %+v", e)
+	}
+	r := e.Sample()
+	if again, ok := r.Checked(); !ok || again != r {
+		t.Errorf("the sample does not survive Checked: %+v, %v", again, ok)
+	}
+	if built := SigningFailed(e.samples[0]); built != r {
+		t.Errorf("SigningFailed does not build the sample of its entry: %+v and %+v", built, r)
 	}
 }
 
@@ -388,8 +540,9 @@ func TestTheDetachedHeadQuestion(t *testing.T) {
 }
 
 func TestCommitRefusalIsDecidedInOrder(t *testing.T) {
-	cfg := func(identity, signs bool) *gitread.CommitConfig {
-		c := gitread.CommitConfig{Signs: signs}
+	// signing alone is no refusal since GG-34: only a program the repository names is, so every config signs
+	cfg := func(identity bool, program string) *gitread.CommitConfig {
+		c := gitread.CommitConfig{Signs: true, LocalProgram: program}
 		if identity {
 			c.AuthorName, c.AuthorEmail, c.CommitterName, c.CommitterEmail = "A", "a@x", "A", "a@x"
 		}
@@ -397,7 +550,7 @@ func TestCommitRefusalIsDecidedInOrder(t *testing.T) {
 	}
 	everythingWrong := CommitFacts{
 		Bare: true, Operation: gitlock.OpMerge, Unmerged: []string{"a.go"}, UnmergedTotal: 1, StatusWhole: true, Staged: 0,
-		Config: cfg(false, true), Hooks: gitread.CommitHooks{Unknown: true},
+		Config: cfg(false, "gpg.ssh.program"), Hooks: gitread.CommitHooks{Unknown: true},
 	}
 	steps := []struct {
 		name  string
@@ -408,8 +561,8 @@ func TestCommitRefusalIsDecidedInOrder(t *testing.T) {
 		{"an operation in progress", CodeOperationInProgress, func(f *CommitFacts) { f.Operation = gitlock.OpNone }},
 		{"unmerged entries", CodeCommitUnmerged, func(f *CommitFacts) { f.Unmerged, f.UnmergedTotal = nil, 0 }},
 		{"nothing staged", CodeNothingStaged, func(f *CommitFacts) { f.Staged = 3 }},
-		{"no identity", CodeIdentityUnset, func(f *CommitFacts) { f.Config = cfg(true, true) }},
-		{"signing", CodeCommitSigning, func(f *CommitFacts) { f.Config = cfg(true, false) }},
+		{"no identity", CodeIdentityUnset, func(f *CommitFacts) { f.Config = cfg(true, "gpg.ssh.program") }},
+		{"a signing program of the repository", CodeCommitSigningProgram, func(f *CommitFacts) { f.Config = cfg(true, "") }},
 		{"hooks that cannot be ruled out", CodeCommitHooksUnknown, func(f *CommitFacts) { f.Hooks = gitread.CommitHooks{} }},
 	}
 	f := everythingWrong
@@ -450,7 +603,8 @@ func TestCommitRefusalOfEachCase(t *testing.T) {
 		"a complete status with no staged row":                              {with(func(f *CommitFacts) { f.Staged = 0 }), CodeNothingStaged},
 		"an empty name":                                                     {with(func(f *CommitFacts) { f.Config.AuthorName = "" }), CodeIdentityUnset},
 		"an empty committer e-mail":                                         {with(func(f *CommitFacts) { f.Config.CommitterEmail = "" }), CodeIdentityUnset},
-		"signing on":                                                        {with(func(f *CommitFacts) { f.Config.Signs = true }), CodeCommitSigning},
+		"signing on (GG-34: no refusal, the commit signs)":                  {with(func(f *CommitFacts) { f.Config.Signs = true }), ""},
+		"a signing program of the repository":                               {with(func(f *CommitFacts) { f.Config.LocalProgram = "gpg.program" }), CodeCommitSigningProgram},
 		"a post-commit hook (GG-33a: it runs, the field names it)":          {with(func(f *CommitFacts) { f.Hooks.PostCommit = true }), ""},
 		"a hook of the configuration":                                       {with(func(f *CommitFacts) { f.Hooks.Configured, f.Hooks.FirstConfigured = 1, "mine" }), ""},
 		"hooks the probe could not see":                                     {with(func(f *CommitFacts) { f.Hooks.Unknown = true }), CodeCommitHooksUnknown},
@@ -492,7 +646,7 @@ func TestTheCommitSentencesFitEightyColumns(t *testing.T) {
 	for _, p := range []CommitPlace{{Branch: long, Staged: 123456}, {Branch: long, Unborn: true}, {Detached: true, Short: "1a2b3c4", Staged: 9}} {
 		all = append(all, CommitTitle(p), Committed("1a2b3c4", p))
 	}
-	for _, c := range []Code{CodeNothingStaged, CodeIdentityUnset, CodeCommitSigning, CodeCommitNotMade} {
+	for _, c := range []Code{CodeNothingStaged, CodeIdentityUnset, CodeCommitNotMade} {
 		e, ok := Lookup(c)
 		if !ok {
 			t.Fatalf("%s is not in the registry", c)
@@ -516,7 +670,9 @@ func TestEveryCommitRefusalIsDeclared(t *testing.T) {
 		t.Fatal("the commit declares no refusal")
 	}
 	for _, w := range append(slices.Clone(writeRefusals), CodeBareRepository, CodeOperationInProgress, CodeCommitUnmerged,
-		CodeNothingStaged, CodeIdentityUnset, CodeCommitHooksUnknown, CodeCommitSigning, CodeCommitNotMade,
+		CodeNothingStaged, CodeIdentityUnset, CodeCommitHooksUnknown, CodeCommitNotMade,
+		// GG-34: a program the repository names, a signature that needed a passphrase, and one that failed otherwise
+		CodeCommitSigningProgram, CodeCommitSigningPassphrase, CodeCommitSigningPassphraseSSH, CodeCommitSigningFailed,
 		// GG-33a: what a commit whose hooks run can end in (the list of commit_hooks_test.go holds the sentences)
 		CodeCommitHookFailed, CodeCommitHookSignal, CodeCommitHookNotStarted, CodeCommitHookFailedUnnamed,
 		CodeCommittedHookFailed, CodeCommitHeadUnexpected, CodeCommitHookIndexChanged,
@@ -532,7 +688,8 @@ func TestEveryCommitRefusalIsDeclared(t *testing.T) {
 		}
 	}
 	// the new reasons are met by the commit alone
-	for _, c := range []Code{CodeNothingStaged, CodeIdentityUnset, CodeCommitHooksUnknown, CodeCommitSigning, CodeCommitNotMade} {
+	for _, c := range []Code{CodeNothingStaged, CodeIdentityUnset, CodeCommitHooksUnknown, CodeCommitNotMade,
+		CodeCommitSigningProgram, CodeCommitSigningPassphrase, CodeCommitSigningPassphraseSSH, CodeCommitSigningFailed} {
 		for _, a := range DeclaredActions() {
 			if a == keymap.ActCommit {
 				continue

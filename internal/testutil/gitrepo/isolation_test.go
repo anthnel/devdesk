@@ -38,6 +38,7 @@ func TestIsolationCutsEveryConfigurationLayer(t *testing.T) {
 		"HOME":                home,
 		"USERPROFILE":         home,
 		"XDG_CONFIG_HOME":     home,
+		"GNUPGHOME":           filepath.Join(home, "gnupg"), // GG-34: a gpg of a command never reaches the user's keyring
 	}
 	for k, v := range want {
 		if got[k] != v {
@@ -45,7 +46,7 @@ func TestIsolationCutsEveryConfigurationLayer(t *testing.T) {
 		}
 	}
 	if len(got) != len(want) {
-		t.Errorf("Isolation names %d variables, want exactly the %d that cut the configuration off", len(got), len(want))
+		t.Errorf("Isolation names %d variables, want exactly the %d that cut the configuration and the keyring off", len(got), len(want))
 	}
 }
 

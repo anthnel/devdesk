@@ -136,6 +136,20 @@ func (k parsedKey) shape() string {
 	return k.section + "." + k.variable
 }
 
+// shown is the shape as it leaves the package: the table's, except that the subsection of a gpg key is kept when it is one of the
+// three signature formats git knows (`gpg.ssh.program`), because those names are git's and not the repository's text and the
+// sentence of a refused commit names the key (GG-34). The names are case-sensitive in git, so only the lower-case ones count;
+// any other subsection stays `<name>`.
+func (k parsedKey) shown() string {
+	if k.section == "gpg" && k.hasSub {
+		switch k.sub {
+		case "openpgp", "x509", "ssh":
+			return k.section + "." + k.sub + "." + k.variable
+		}
+	}
+	return k.shape()
+}
+
 // rule is what the table says of a shape. refine, when set, looks at the value (and at the
 // subsection, which a rule may read but never keep) and has the last word.
 type rule struct {
@@ -514,14 +528,16 @@ func classify(e entry, repo string) (shape string, j judgement) {
 		return "<malformed>", pass(Refused, ReasonMalformed)
 	}
 	shape = k.shape()
+	// the table is spelled with `<name>`; what leaves the package keeps the subsection of a signature format
+	shown := k.shown()
 	if r, ok := exact[shape]; ok {
 		if r.refine != nil {
-			return shape, r.refine(k, e, repo)
+			return shown, r.refine(k, e, repo)
 		}
-		return shape, pass(r.class, r.reason)
+		return shown, pass(r.class, r.reason)
 	}
 	if f, ok := sections[k.section]; ok {
-		return shape, f(k, e, repo)
+		return shown, f(k, e, repo)
 	}
-	return shape, pass(Unknown, ReasonUnknown)
+	return shown, pass(Unknown, ReasonUnknown)
 }

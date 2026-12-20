@@ -444,7 +444,7 @@ func rows() []row {
 			}},
 
 		// Commit: the hooks of the repository run (GG-33a: TestTheCommitProfileRunsTheHooksOfTheRepository, which has the
-		// rows the matrix had for them), and a signing program does not run (until GG-34). The raw command is the control of
+		// rows the matrix had for them), and a signing program the repository names does not run (GG-34: the user's own does). The raw command is the control of
 		// every row: it fires.
 		// What a commit DOES run besides its hooks (GG-32, docs/measurements/2026-12-12-commit.md, clean-filter): a filter
 		// of the user's, when the entries of the index are racily clean, which a file whose time is not older than the index
@@ -463,9 +463,14 @@ func rows() []row {
 			spec: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
 				return committing(r, "from the executor")
 			}},
-		// a repository whose commit.gpgSign turned true after the view looked: the program of the format is not started
-		{name: "commit/gpg.program/commit with commit.gpgSign", vector: gitrepo.GPGProgram, profile: Commit,
-			setup: func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) {
+		// a repository whose commit.gpgSign turned true after the view looked (GG-34): the commit signs, since the user's
+		// configuration says so, but never with the program the repository names. The profile resets gpg.program to git's
+		// default (gpg, which has no key here: the commit fails and nothing is committed), so the sentinel the repository
+		// named stays silent where the raw command, the control, starts it. The user's OWN program does run:
+		// TestACommitUsesTheUsersOwnSigningProgram. It replaces "a commit does not sign", which GG-32 held until now.
+		{name: "commit/gpg.program/commit with commit.gpgSign", vector: gitrepo.GPGProgram, profile: Commit, mayFail: true,
+			setup: func(t *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) {
+				isolateSigners(t) // the default signer finds no key and no agent of the machine
 				r.WriteFile("staged.txt", "staged\n")
 				r.Git("add", "--", "staged.txt")
 				r.SetConfig("commit.gpgSign", "true")

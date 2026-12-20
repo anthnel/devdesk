@@ -22,7 +22,7 @@ func TestTheGitViewPageQuotesTheSentencesOfACommit(t *testing.T) {
 		gitgraph.ReasonCommitUnmerged.Text,
 		gitgraph.ReasonBareRepository.Text,
 		gitgraph.ReasonIdentityUnset.Text,
-		gitgraph.ReasonCommitSigning.Text,
+		// GG-34: commit-signing is gone; the sentences of the signing codes are in TestTheGitViewPageQuotesTheSentencesOfCommitSigning
 		gitgraph.ReasonCommitNotMade.Text,
 		gitgraph.OperationInProgress(gitlock.OpMerge).Text,
 		// GG-33a step 10: the page quotes the sentences of the hooks (commit-hooks is gone from the registry)
@@ -169,5 +169,51 @@ func TestTheGitViewPageQuotesTheSentencesOfAStoppedCommit(t *testing.T) {
 		if strings.Contains(page, gone) {
 			t.Errorf("the page still says %q", gone)
 		}
+	}
+}
+
+// The user page quotes the sentences a commit says when it signs (GG-34, D245): the line of the field, the refusal of a
+// program the repository names, the two passphrase sentences and the failure with its closed reasons. A sentence the page
+// quotes must be the one the view says, so each is built by the code that says it.
+func TestTheGitViewPageQuotesTheSentencesOfCommitSigning(t *testing.T) {
+	page := readDoc(t, docsPage)
+	sentences := []string{
+		gitgraph.SignedWith(""),
+		gitgraph.SignedWith("openpgp"),
+		gitgraph.SignedWith("ssh"),
+		gitgraph.SigningProgramRefused("gpg.ssh.program").Text,
+		gitgraph.ReasonSigningPassphrase.Text,
+		gitgraph.ReasonSigningPassphraseSSH.Text,
+		gitgraph.SigningFailed(gitgraph.SigningReasonNoSecretKey).Text,
+		// the generic sentence the page says an older signer can end in, and the one an unmeasured signer keeps
+		gitgraph.SigningFailed(gitgraph.SigningReasonGeneric).Text,
+		gitgraph.ReasonCommitNotMade.Text,
+	}
+	for _, sentence := range sentences {
+		if !strings.Contains(page, sentence) {
+			t.Errorf("the page does not quote %q", sentence)
+		}
+	}
+	// the closed reasons are listed by their words
+	for _, reason := range []string{
+		gitgraph.SigningReasonNoSecretKey, gitgraph.SigningReasonKeyUnreadable,
+		gitgraph.SigningReasonNoProgram, gitgraph.SigningReasonGeneric,
+	} {
+		if !strings.Contains(page, "`"+reason+"`") {
+			t.Errorf("the page does not list the reason %q", reason)
+		}
+	}
+	// every shape of a refused program is named, and the page has its own section
+	for _, shape := range []string{"gpg.program", "gpg.openpgp.program", "gpg.x509.program", "gpg.ssh.program", "gpg.ssh.defaultKeyCommand"} {
+		if !strings.Contains(page, "`"+shape+"`") {
+			t.Errorf("the page does not name %s", shape)
+		}
+	}
+	if !strings.Contains(page, "### Signed commits") {
+		t.Error("the page has no section Signed commits")
+	}
+	// the old refusal is gone from the page
+	if strings.Contains(page, "Commits are signed in this repository") {
+		t.Error("the page still quotes the refusal GG-34 removed")
 	}
 }

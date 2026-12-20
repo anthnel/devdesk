@@ -42,6 +42,12 @@ func cfgRecord(scope, key string, value *string) string {
 
 func val(s string) *string { return &s }
 
+// cc builds the identity and the signing boolean of a CommitConfig, the fields of GG-32 (GG-34 added Format and
+// LocalProgram, which a test of those names itself).
+func cc(authorName, authorEmail, committerName, committerEmail string, signs bool) CommitConfig {
+	return CommitConfig{AuthorName: authorName, AuthorEmail: authorEmail, CommitterName: committerName, CommitterEmail: committerEmail, Signs: signs}
+}
+
 func TestParseCommitConfig(t *testing.T) {
 	for name, tc := range map[string]struct {
 		out  string
@@ -49,21 +55,21 @@ func TestParseCommitConfig(t *testing.T) {
 	}{
 		"nothing": {"", CommitConfig{}},
 		"user alone": {cfgRecord("global", "user.name", val("Ada")) + cfgRecord("global", "user.email", val("a@x")),
-			CommitConfig{"Ada", "a@x", "Ada", "a@x", false}},
+			cc("Ada", "a@x", "Ada", "a@x", false)},
 		"the last value wins": {cfgRecord("global", "user.name", val("Old")) + cfgRecord("local", "user.name", val("New")) + cfgRecord("global", "user.email", val("a@x")),
-			CommitConfig{"New", "a@x", "New", "a@x", false}},
+			cc("New", "a@x", "New", "a@x", false)},
 		"author and committer beat user, each its own field": {
 			cfgRecord("global", "user.name", val("U")) + cfgRecord("global", "user.email", val("u@x")) +
 				cfgRecord("local", "author.name", val("A")) + cfgRecord("local", "committer.email", val("c@x")),
-			CommitConfig{"A", "u@x", "U", "c@x", false}},
+			cc("A", "u@x", "U", "c@x", false)},
 		"the command scope says nothing of the user": {
 			cfgRecord("global", "user.name", val("U")) + cfgRecord("command", "user.name", val("Evil")) + cfgRecord("command", "author.email", val("evil@x")) +
 				cfgRecord("global", "user.email", val("u@x")),
-			CommitConfig{"U", "u@x", "U", "u@x", false}},
+			cc("U", "u@x", "U", "u@x", false)},
 		"an empty value is the last value": {cfgRecord("global", "user.name", val("U")) + cfgRecord("local", "user.name", val("")) + cfgRecord("global", "user.email", val("u@x")),
-			CommitConfig{"", "u@x", "", "u@x", false}},
+			cc("", "u@x", "", "u@x", false)},
 		"a key with no value is an empty value, not a name": {cfgRecord("global", "user.name", nil) + cfgRecord("global", "user.email", val("u@x")),
-			CommitConfig{"", "u@x", "", "u@x", false}},
+			cc("", "u@x", "", "u@x", false)},
 		"signing, valueless is true":     {cfgRecord("global", "commit.gpgsign", nil), CommitConfig{Signs: true}},
 		"signing true":                   {cfgRecord("local", "commit.gpgsign", val("true")), CommitConfig{Signs: true}},
 		"signing yes":                    {cfgRecord("local", "commit.gpgsign", val("YES")), CommitConfig{Signs: true}},
@@ -103,18 +109,18 @@ func TestParseCommitConfig(t *testing.T) {
 }
 
 func TestIdentitySet(t *testing.T) {
-	full := CommitConfig{"A", "a@x", "C", "c@x", false}
+	full := cc("A", "a@x", "C", "c@x", false)
 	if !full.IdentitySet() {
 		t.Error("a full identity is not set")
 	}
 	for name, c := range map[string]CommitConfig{
-		"no author name":     {"", "a@x", "C", "c@x", false},
-		"no author e-mail":   {"A", "", "C", "c@x", false},
-		"no committer name":  {"A", "a@x", "", "c@x", false},
-		"no committer email": {"A", "a@x", "C", "", false},
+		"no author name":     cc("", "a@x", "C", "c@x", false),
+		"no author e-mail":   cc("A", "", "C", "c@x", false),
+		"no committer name":  cc("A", "a@x", "", "c@x", false),
+		"no committer email": cc("A", "a@x", "C", "", false),
 		// git itself commits with an empty e-mail (`N <>`, measured), but not with a name it reads as empty
-		"a name of white space":    {"  ", "a@x", "C", "c@x", false},
-		"an e-mail of white space": {"A", "\t", "C", "c@x", false},
+		"a name of white space":    cc("  ", "a@x", "C", "c@x", false),
+		"an e-mail of white space": cc("A", "\t", "C", "c@x", false),
 	} {
 		if c.IdentitySet() {
 			t.Errorf("%s: IdentitySet is true", name)
@@ -156,14 +162,14 @@ func TestReadCommitConfigFollowsTheScopesAndTheIncludes(t *testing.T) {
 	noIdentityOnThisMachine(t, r)
 
 	// global only
-	if got, want := commitConfig(t, r), (CommitConfig{"Global Name", "global@example.invalid", "Global Name", "global@example.invalid", true}); got != want {
+	if got, want := commitConfig(t, r), (cc("Global Name", "global@example.invalid", "Global Name", "global@example.invalid", true)); got != want {
 		t.Fatalf("global: %+v, want %+v", got, want)
 	}
 
 	// local beats global, field by field
 	r.SetConfig("user.name", "Local Name")
 	r.SetConfig("commit.gpgSign", "false")
-	if got, want := commitConfig(t, r), (CommitConfig{"Local Name", "global@example.invalid", "Local Name", "global@example.invalid", false}); got != want {
+	if got, want := commitConfig(t, r), (cc("Local Name", "global@example.invalid", "Local Name", "global@example.invalid", false)); got != want {
 		t.Errorf("local: %+v, want %+v", got, want)
 	}
 
@@ -173,7 +179,7 @@ func TestReadCommitConfigFollowsTheScopesAndTheIncludes(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.SetConfig("include.path", inc)
-	if got, want := commitConfig(t, r), (CommitConfig{"Local Name", "included@example.invalid", "Included Committer", "included@example.invalid", false}); got != want {
+	if got, want := commitConfig(t, r), (cc("Local Name", "included@example.invalid", "Included Committer", "included@example.invalid", false)); got != want {
 		t.Errorf("include.path: %+v, want %+v", got, want)
 	}
 
@@ -207,7 +213,7 @@ func TestAuthorAndCommitterBeatUser(t *testing.T) {
 	r.SetConfig("user.email", "u@example.invalid")
 	r.SetConfig("author.name", "A")
 	r.SetConfig("committer.email", "c@example.invalid")
-	if got, want := commitConfig(t, r), (CommitConfig{"A", "u@example.invalid", "U", "c@example.invalid", false}); got != want {
+	if got, want := commitConfig(t, r), (cc("A", "u@example.invalid", "U", "c@example.invalid", false)); got != want {
 		t.Errorf("%+v, want %+v", got, want)
 	}
 	// the same answer as git's: the raw `var` is the control
@@ -303,9 +309,216 @@ func TestReadCommitConfigAsksOneClosedQuestion(t *testing.T) {
 		t.Fatalf("%d specs: %+v", len(all), all)
 	}
 	s := all[0]
-	if s.Sub != "config" || !slices.Equal(s.Opts, []string{"--get-regexp", "--show-scope", "-z"}) || len(s.Revs) != 1 || s.Revs[0] != identityKeys || len(s.Paths) != 0 {
-		t.Errorf("spec = %+v, want config --get-regexp --show-scope -z with the identity and signing keys", s)
+	if s.Sub != "config" || !slices.Equal(s.Opts, []string{"--get-regexp", "--show-scope", "-z"}) || len(s.Revs) != 1 || len(s.Paths) != 0 {
+		t.Errorf("spec = %+v, want config --get-regexp --show-scope -z with one pattern", s)
 	}
+	// GG-34: the same command also asks for the format and the signing programs (the keys git lists in lower case),
+	// without dropping what GG-32 asked for
+	for _, want := range []string{identityKeys, `gpg\.format`, `gpg\.program`, `program`, `defaultkeycommand`} {
+		if len(s.Revs) == 1 && !strings.Contains(s.Revs[0], want) {
+			t.Errorf("the pattern %q does not hold %q", s.Revs[0], want)
+		}
+	}
+}
+
+// GG-34 (DEVDESK-936, D245): the same ONE command also says which signature format git would use and whether the
+// repository's OWN configuration names a program a signature would run. The contract the tests hold:
+//
+//	type CommitConfig struct {
+//		...                                   // what GG-32 had
+//		Format       string // the effective gpg.format: "openpgp", "ssh" or "x509"; "" is openpgp (the key is unset or has a value git would refuse)
+//		LocalProgram string // the closed shape of the first signing-program key of the `local` or `worktree` scope, "" when none
+//	}
+//
+// The keys that name a program are gpg.program, gpg.<format>.program and gpg.ssh.defaultKeyCommand. LocalProgram is
+// never the raw key: the subsection of a key is the repository's own text, so only openpgp, x509 and ssh are kept
+// and any other is the shape `gpg.<name>.program`. A program of the system, global or command scope is the user's
+// own (criterion 4 of the story allows it) and is no LocalProgram; the command scope says nothing of the user at all.
+// Still ONE command and 2 processes.
+
+// signingShapes is the closed set LocalProgram is drawn from.
+var signingShapes = []string{"", "gpg.program", "gpg.openpgp.program", "gpg.x509.program", "gpg.ssh.program",
+	"gpg.ssh.defaultKeyCommand", "gpg.<name>.program"}
+
+func TestParseCommitConfigSaysTheFormatAndALocalSigningProgram(t *testing.T) {
+	for name, tc := range map[string]struct {
+		out    string
+		format string
+		local  string
+	}{
+		"nothing":                  {"", "", ""},
+		"gpg.format ssh":           {cfgRecord("global", "gpg.format", val("ssh")), "ssh", ""},
+		"gpg.format x509":          {cfgRecord("local", "gpg.format", val("x509")), "x509", ""},
+		"gpg.format openpgp":       {cfgRecord("local", "gpg.format", val("openpgp")), "openpgp", ""},
+		"the last gpg.format wins": {cfgRecord("global", "gpg.format", val("ssh")) + cfgRecord("local", "gpg.format", val("openpgp")), "openpgp", ""},
+		"gpg.format of the command scope says nothing": {cfgRecord("command", "gpg.format", val("ssh")), "", ""},
+		"a gpg.format git would refuse is no format":   {cfgRecord("local", "gpg.format", val("\x1b[31mevil")), "", ""},
+		"a gpg.format with no value is no format":      {cfgRecord("local", "gpg.format", nil), "", ""},
+
+		"a local gpg.program":                  {cfgRecord("local", "gpg.program", val("/tmp/x")), "", "gpg.program"},
+		"a worktree gpg.program":               {cfgRecord("worktree", "gpg.program", val("/tmp/x")), "", "gpg.program"},
+		"a local gpg.ssh.program":              {cfgRecord("local", "gpg.ssh.program", val("/tmp/x")), "", "gpg.ssh.program"},
+		"a local gpg.openpgp.program":          {cfgRecord("local", "gpg.openpgp.program", val("/tmp/x")), "", "gpg.openpgp.program"},
+		"a local gpg.x509.program":             {cfgRecord("local", "gpg.x509.program", val("/tmp/x")), "", "gpg.x509.program"},
+		"a local gpg.ssh.defaultkeycommand":    {cfgRecord("local", "gpg.ssh.defaultkeycommand", val("/tmp/x")), "", "gpg.ssh.defaultKeyCommand"},
+		"an empty value still names a program": {cfgRecord("local", "gpg.ssh.program", val("")), "", "gpg.ssh.program"},
+		"a key with no value still names one":  {cfgRecord("local", "gpg.program", nil), "", "gpg.program"},
+		"the first of two local keys":          {cfgRecord("local", "gpg.ssh.program", val("a")) + cfgRecord("local", "gpg.program", val("b")), "", "gpg.ssh.program"},
+
+		// the user's own programs are allowed and grey nothing
+		"a system gpg.program":                       {cfgRecord("system", "gpg.program", val("/usr/bin/gpg2")), "", ""},
+		"a global gpg.ssh.program":                   {cfgRecord("global", "gpg.ssh.program", val("op-ssh-sign")), "", ""}, // a program says nothing of the format: only gpg.format does
+		"a global gpg.ssh.defaultkeycommand":         {cfgRecord("global", "gpg.ssh.defaultkeycommand", val("ssh-add -L")), "", ""},
+		"a program of the command scope is none":     {cfgRecord("command", "gpg.program", val("/tmp/x")), "", ""},
+		"a global program does not hide a local one": {cfgRecord("global", "gpg.ssh.program", val("op-ssh-sign")) + cfgRecord("local", "gpg.ssh.program", val("/tmp/x")), "", "gpg.ssh.program"},
+
+		// the subsection is the repository's text: it never comes out
+		"an unknown subsection":                {cfgRecord("local", "gpg.evil.program", val("/tmp/x")), "", "gpg.<name>.program"},
+		"a subsection with an escape sequence": {cfgRecord("local", "gpg.\x1b[31mred.program", val("/tmp/x")), "", "gpg.<name>.program"},
+		"a subsection with a dot":              {cfgRecord("local", "gpg.a.b.program", val("/tmp/x")), "", "gpg.<name>.program"},
+		"a subsection with a space":            {cfgRecord("local", "gpg.a b.program", val("/tmp/x")), "", "gpg.<name>.program"},
+		// git lower-cases the section and the variable and keeps the subsection as written: gpg.SSH is not gpg.ssh
+		"a subsection of another case": {cfgRecord("local", "gpg.SSH.program", val("/tmp/x")), "", "gpg.<name>.program"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := parseCommitConfig(tc.out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Format != tc.format || got.LocalProgram != tc.local {
+				t.Errorf("Format = %q, LocalProgram = %q, want %q and %q", got.Format, got.LocalProgram, tc.format, tc.local)
+			}
+		})
+	}
+}
+
+// What GG-32 read is read as before when the new keys are there too.
+func TestSigningKeysDoNotDisturbTheIdentityNorSigns(t *testing.T) {
+	out := cfgRecord("global", "user.name", val("Ada")) + cfgRecord("global", "user.email", val("a@x")) +
+		cfgRecord("local", "gpg.format", val("ssh")) + cfgRecord("local", "gpg.ssh.program", val("/tmp/x")) +
+		cfgRecord("local", "commit.gpgsign", val("true"))
+	got, err := parseCommitConfig(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := CommitConfig{AuthorName: "Ada", AuthorEmail: "a@x", CommitterName: "Ada", CommitterEmail: "a@x", Signs: true,
+		Format: "ssh", LocalProgram: "gpg.ssh.program"}
+	if got != want {
+		t.Errorf("parseCommitConfig = %+v, want %+v", got, want)
+	}
+}
+
+// On real repositories: the scopes, an include, a hostile subsection and the user's own program.
+func TestReadCommitConfigSaysTheFormatAndALocalSigningProgram(t *testing.T) {
+	t.Run("nothing set", func(t *testing.T) {
+		userConfig(t, "")
+		r := gitrepo.New(t)
+		noIdentityOnThisMachine(t, r)
+		if got := commitConfig(t, r); got.Format != "" || got.LocalProgram != "" {
+			t.Errorf("%+v, want no format and no program", got)
+		}
+	})
+	t.Run("the format of the global file and the user's own program", func(t *testing.T) {
+		userConfig(t, "[gpg]\n\tformat = ssh\n[gpg \"ssh\"]\n\tprogram = op-ssh-sign\n\tdefaultKeyCommand = ssh-add -L\n")
+		r := gitrepo.New(t)
+		noIdentityOnThisMachine(t, r)
+		got := commitConfig(t, r)
+		if got.Format != "ssh" || got.LocalProgram != "" {
+			t.Errorf("%+v, want format ssh and NO local program: the user's own program greys nothing", got)
+		}
+	})
+	t.Run("a local program of each kind", func(t *testing.T) {
+		for key, shape := range map[string]string{
+			"gpg.program": "gpg.program", "gpg.openpgp.program": "gpg.openpgp.program", "gpg.x509.program": "gpg.x509.program",
+			"gpg.ssh.program": "gpg.ssh.program", "gpg.ssh.defaultKeyCommand": "gpg.ssh.defaultKeyCommand",
+		} {
+			t.Run(key, func(t *testing.T) {
+				userConfig(t, "")
+				r := gitrepo.New(t)
+				noIdentityOnThisMachine(t, r)
+				r.SetConfig(key, "/tmp/never-run")
+				r.SetConfig("gpg.format", "ssh")
+				got := commitConfig(t, r)
+				if got.LocalProgram != shape || got.Format != "ssh" {
+					t.Errorf("LocalProgram = %q, Format = %q, want %q and ssh", got.LocalProgram, got.Format, shape)
+				}
+			})
+		}
+	})
+	t.Run("a program of the work tree configuration", func(t *testing.T) {
+		userConfig(t, "")
+		r := gitrepo.New(t)
+		noIdentityOnThisMachine(t, r)
+		r.SetConfig("extensions.worktreeConfig", "true")
+		r.Git("config", "--worktree", "gpg.program", "/tmp/never-run")
+		if got := commitConfig(t, r); got.LocalProgram != "gpg.program" {
+			t.Errorf("LocalProgram = %q, want gpg.program", got.LocalProgram)
+		}
+	})
+	t.Run("a program written in a file the local configuration includes", func(t *testing.T) {
+		userConfig(t, "")
+		r := gitrepo.New(t)
+		noIdentityOnThisMachine(t, r)
+		inc := filepath.Join(t.TempDir(), "included.cfg")
+		if err := os.WriteFile(inc, []byte("[gpg \"ssh\"]\n\tprogram = /tmp/never-run\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		r.SetConfig("include.path", inc)
+		if got := commitConfig(t, r); got.LocalProgram != "gpg.ssh.program" {
+			t.Errorf("LocalProgram = %q, want gpg.ssh.program: an included file is the repository's own", got.LocalProgram)
+		}
+	})
+	t.Run("a hostile subsection never comes out", func(t *testing.T) {
+		userConfig(t, "")
+		r := gitrepo.New(t)
+		noIdentityOnThisMachine(t, r)
+		hostile := "\x1b[31mevil\x1b[0m sub.section"
+		r.SetConfig("gpg."+hostile+".program", "/tmp/never-run")
+		got := commitConfig(t, r)
+		if got.LocalProgram != "gpg.<name>.program" {
+			t.Errorf("LocalProgram = %q, want the shape gpg.<name>.program", got.LocalProgram)
+		}
+		if strings.Contains(got.LocalProgram, "evil") || strings.ContainsRune(got.LocalProgram, 0x1b) {
+			t.Errorf("the subsection leaked: %q", got.LocalProgram)
+		}
+	})
+	t.Run("a value git would refuse is no format", func(t *testing.T) {
+		userConfig(t, "")
+		r := gitrepo.New(t)
+		noIdentityOnThisMachine(t, r)
+		r.SetConfig("gpg.format", "\x1b[31mevil")
+		if got := commitConfig(t, r); got.Format != "" {
+			t.Errorf("Format = %q: only openpgp, x509 and ssh are kept", got.Format)
+		}
+	})
+	t.Run("one command, two processes, for all of it", func(t *testing.T) {
+		userConfig(t, "[gpg]\n\tformat = ssh\n")
+		r := gitrepo.New(t)
+		r.SetConfig("gpg.program", "/tmp/never-run")
+		var events []Event
+		stop := Observe(func(e Event) { events = append(events, e) })
+		defer stop()
+		commitConfig(t, r)
+		stop()
+		var subs []string
+		for _, e := range events {
+			if e.Done {
+				subs = append(subs, e.Sub)
+			}
+		}
+		if !slices.Equal(subs, []string{"config"}) || ProcessCount(events) != 2 {
+			t.Errorf("commands %q, %d processes, want [config] and 2", subs, ProcessCount(events))
+		}
+	})
+}
+
+// Reading the program of a repository starts nothing: the sentinel of a signing program stays silent.
+func TestReadingTheSigningConfigurationOfARepositoryStartsNothing(t *testing.T) {
+	userConfig(t, "")
+	r := gitrepo.New(t)
+	tr := r.Arm(gitrepo.GPGProgram)
+	commitConfig(t, r)
+	tr.NoSentinel(t)
 }
 
 func FuzzParseCommitConfig(f *testing.F) {
@@ -314,6 +527,11 @@ func FuzzParseCommitConfig(f *testing.F) {
 	f.Add("global\x00user.name\nA")
 	f.Add("a\x00b\x00c\x00")
 	f.Add(cfgRecord("local", "author.email", val("\x1b[31m")) + cfgRecord("local", "commit.gpgsign", val("maybe")))
+	// GG-34: the format and the programs, with a subsection that is the repository's own text
+	f.Add(cfgRecord("local", "gpg.format", val("ssh")) + cfgRecord("local", "gpg.ssh.program", val("x")))
+	f.Add(cfgRecord("local", "gpg.\x1b[31mred.program", val("x")) + cfgRecord("global", "gpg.program", nil))
+	f.Add(cfgRecord("local", "gpg.a.b.program", val("x")) + cfgRecord("worktree", "gpg.ssh.defaultkeycommand", val("")))
+	f.Add(cfgRecord("local", "gpg.format", val("\x1b]0;x\x07")) + cfgRecord("command", "gpg.program", val("x")))
 	f.Fuzz(func(t *testing.T, out string) {
 		got, err := parseCommitConfig(out)
 		if err != nil {
@@ -321,6 +539,14 @@ func FuzzParseCommitConfig(f *testing.F) {
 				t.Fatalf("an error and a value: %+v", got)
 			}
 			return
+		}
+		// GG-34: whatever the output, the format and the program are drawn from closed sets, and nothing of a
+		// subsection (the repository's own text) comes out
+		if !slices.Contains([]string{"", "openpgp", "x509", "ssh"}, got.Format) {
+			t.Fatalf("Format %q is not one of the three formats", got.Format)
+		}
+		if !slices.Contains(signingShapes, got.LocalProgram) {
+			t.Fatalf("LocalProgram %q is not a closed shape", got.LocalProgram)
 		}
 		for _, s := range []string{got.AuthorName, got.AuthorEmail, got.CommitterName, got.CommitterEmail} {
 			if strings.ContainsRune(s, 0) {

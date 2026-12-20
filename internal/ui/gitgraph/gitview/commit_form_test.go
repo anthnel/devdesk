@@ -615,9 +615,12 @@ func TestAnIdentityFromAnIncludedFileOrTheUsersOwnConfigurationIsUsed(t *testing
 	})
 }
 
-// ── Signing (Q2) ────────────────────────────────────────────────────────────────────────────────────────────
+// ── Signing (GG-34, Q2 and Q8b of the plan) ──────────────────────────────────────────────────────────────────
 
-func TestASigningRepositoryIsRefusedBeforeTheFieldOpens(t *testing.T) {
+// A setting that makes a commit sign is no refusal of the key any more: the user's own program signs, the field says so on a line
+// of its own (commit_signing_test.go holds the sentence), and the press starts no process but its two reads. Only a program the
+// repository's own configuration names greys N, and that is the next test.
+func TestASigningSettingIsNoRefusalAndNeverStartsGit(t *testing.T) {
 	for _, value := range []string{"true", "yes", "1", "maybe"} { // a value that is no boolean counts as true
 		t.Run(value, func(t *testing.T) {
 			r := stagedOnly(t)
@@ -626,20 +629,19 @@ func TestASigningRepositoryIsRefusedBeforeTheFieldOpens(t *testing.T) {
 			commits := commitCount(r)
 			f := opensOnChanges(t, r)
 			f.key(keymap.New)
-			want := gitgraph.ReasonCommitSigning
-			text, level := f.said()
-			if f.m.commitForm != nil || text != want.Text || level != want.Level {
-				t.Fatalf("form %v, footer %q at %v, want %q", f.m.commitForm != nil, text, level, want.Text)
+			if f.m.commitForm == nil {
+				text, level := f.said()
+				t.Fatalf("N did not open the field (footer %q at %v): a signature is the user's to give", text, level)
+			}
+			if got := reasonOf(f.m, keymap.New); got != "" {
+				t.Errorf("N is greyed with %q", got)
 			}
 			if spies.count() != 0 || commitCount(r) != commits {
-				t.Error("git was started or a commit was made")
-			}
-			if got := reasonOf(f.m, keymap.New); got != want.Text {
-				t.Errorf("N is greyed with %q after the refusal", got)
+				t.Error("git was started or a commit was made by the press")
 			}
 		})
 	}
-	t.Run("a signing setting that is false is no refusal", func(t *testing.T) {
+	t.Run("a signing setting that is false", func(t *testing.T) {
 		r := stagedOnly(t)
 		r.SetConfig("commit.gpgsign", "false")
 		f := formOpen(t, r)
@@ -649,16 +651,63 @@ func TestASigningRepositoryIsRefusedBeforeTheFieldOpens(t *testing.T) {
 	})
 }
 
+// A program the repository names (the closed shapes of gitread.CommitConfig.LocalProgram, the subsection never said) greys N
+// with the registry's sentence, the one availability of the header, the key and the check before the write (Rule 130), and
+// opens nothing. The signing setting is not needed for it: the program is what is refused. A program of the user's files is
+// the user's own and greys nothing.
+func TestALocalSigningProgramGreysTheKeyAtThePress(t *testing.T) {
+	for _, tc := range []struct{ key, shape string }{
+		{"gpg.program", "gpg.program"},
+		{"gpg.openpgp.program", "gpg.openpgp.program"},
+		{"gpg.x509.program", "gpg.x509.program"},
+		{"gpg.ssh.program", "gpg.ssh.program"},
+		{"gpg.ssh.defaultKeyCommand", "gpg.ssh.defaultKeyCommand"},
+		{"gpg.hostile-name.program", "gpg.<name>.program"},
+	} {
+		t.Run(tc.key, func(t *testing.T) {
+			r := stagedOnly(t)
+			r.SetConfig(tc.key, "/tmp/never-run")
+			spies := countCommits(t)
+			f := opensOnChanges(t, r)
+			f.key(keymap.New)
+			want := gitgraph.SigningProgramRefused(tc.shape)
+			text, level := f.said()
+			if f.m.commitForm != nil || text != want.Text || level != want.Level {
+				t.Fatalf("form %v, footer %q at %v, want %q at %v", f.m.commitForm != nil, text, level, want.Text, want.Level)
+			}
+			if strings.Contains(text, "hostile-name") {
+				t.Errorf("the subsection of the repository is in the sentence: %q", text)
+			}
+			if got := reasonOf(f.m, keymap.New); got != want.Text {
+				t.Errorf("N is greyed with %q, want %q", got, want.Text)
+			}
+			if spies.count() != 0 {
+				t.Error("git was started")
+			}
+		})
+	}
+	t.Run("a program of the user's own files greys nothing", func(t *testing.T) {
+		r := stagedOnly(t)
+		f := opensOnChanges(t, r)
+		withUserConfig(t, "[gpg]\n\tprogram = /tmp/the-users-own\n")
+		f.key(keymap.New)
+		if f.m.commitForm == nil || reasonOf(f.m, keymap.New) != "" {
+			text, _ := f.said()
+			t.Errorf("a program of the global configuration refused the key (footer %q)", text)
+		}
+	})
+}
+
 // Every full read of the repository drops what the press learned, and so does the end of a write.
 func TestWhatThePressLearnedIsDroppedByTheNextFullRead(t *testing.T) {
 	r := stagedOnly(t)
-	r.SetConfig("commit.gpgsign", "true")
+	r.SetConfig("gpg.program", "/tmp/never-run") // GG-34: a program the repository names is what greys N now, not the setting
 	f := opensOnChanges(t, r)
 	f.key(keymap.New)
 	if reasonOf(f.m, keymap.New) == "" {
 		t.Fatal("N is not greyed by the refusal")
 	}
-	r.SetConfig("commit.gpgsign", "false")
+	r.UnsetConfig("gpg.program")
 	f.key("ctrl+r")
 	if got := reasonOf(f.m, keymap.New); got != "" {
 		t.Errorf("N is still greyed after the full read: %q", got)

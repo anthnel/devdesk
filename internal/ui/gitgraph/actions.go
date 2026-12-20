@@ -70,7 +70,9 @@ var actionRefusals = map[keymap.GitAction][]Code{
 	keymap.ActStageAll: writes(CodeLFSNotInstalled, CodeStageCleanFilter, CodeNothingToStage, CodeStageStatusIncomplete, CodeStageIgnored,
 		CodeStageLineEndings, CodeStagePathTooLong, CodeStageFailed),
 	keymap.ActCommit: writes(CodeBareRepository, CodeOperationInProgress, CodeCommitUnmerged, CodeNothingStaged, CodeIdentityUnset,
-		CodeCommitHooksUnknown, CodeCommitSigning, CodeCommitNotMade,
+		CodeCommitHooksUnknown, CodeCommitNotMade,
+		// signing: a program the repository names, a passphrase nobody can type, another failure (GG-34)
+		CodeCommitSigningProgram, CodeCommitSigningPassphrase, CodeCommitSigningPassphraseSSH, CodeCommitSigningFailed,
 		// what a commit whose hooks run can end in (GG-33a)
 		CodeCommitHookFailed, CodeCommitHookSignal, CodeCommitHookNotStarted, CodeCommitHookFailedUnnamed,
 		CodeCommittedHookFailed, CodeCommitHeadUnexpected, CodeCommitHookIndexChanged,

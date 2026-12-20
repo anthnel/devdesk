@@ -164,8 +164,11 @@ func (m Model) GetHelpContent() help.Content {
 					"A detached HEAD asks first, after enter: the commit will belong to no branch, and Cancel has the focus (←→ chooses, enter answers, esc cancels, and no letter does). " +
 					"The commit is one git command, never forced and never skipping a hook, and it can be stopped: esc stops the commit and its hooks, and HEAD says whether the commit was made (see Commit hooks). The footer says 'Committed 1a2b3c4 on main' and the view stays on the Changes level. " +
 					"N is greyed with nothing staged, with unresolved conflicts, during a merge, rebase, cherry-pick, revert or am, in a bare repository and where Git writes are not available; the press says why without opening the field when the identity is not set, " +
-					"when the repository signs its commits (commit.gpgSign) or when git cannot be asked which hooks a commit would start: those commits are made from a terminal. " +
+					"when the repository's own configuration names a signing program (gpg.program, gpg.ssh.program, gpg.ssh.defaultKeyCommand...: DevDesk never runs a program a repository chose) " +
+					"or when git cannot be asked which hooks a commit would start: those commits are made from a terminal. " +
 					"The hooks of the repository run, and the field names them first (see Commit hooks). " +
+					"A commit signs when your own configuration says so (commit.gpgSign, with your gpg.program or gpg.ssh.program), and the field says 'Signed with your GPG key' or 'your SSH key': the key agent must be unlocked before you press enter, because no terminal is attached and git cannot ask for a passphrase. " +
+					"When the signature needs a passphrase the footer says so ('Signing needs a passphrase: unlock your key agent, or commit from a terminal'), nothing is committed and the message is kept; another failure names its reason ('Signing failed: no secret key — nothing was committed'). " +
 					"What was learned stays until the next full read (ctrl+r).",
 			},
 			{
@@ -179,7 +182,7 @@ func (m Model) GetHelpContent() help.Content {
 					"What the hooks did to your files is said on lines of their own: when the staged files changed, how many files of the working tree a hook modified, and how many files a hook added to the commit. " +
 					"What a hook printed opens by itself in the viewer when a hook failed and this view is on screen, and esc there comes back here; V shows the output of the last commit whose hooks printed something, at any time, and is greyed until one did. " +
 					"Otherwise the footer says 'V shows the hook output' until the next write. The output is never written to the log, and past 64 KiB its head and its tail are kept with '… truncated' between them. " +
-					"A hook does not see exactly what it sees in a terminal: git speaks English (LC_ALL=C), network protocols are cut so a hook cannot fetch or clone, the credential helper of the repository is empty, no terminal is attached, and no editor, pager or signing program starts. " +
+					"A hook does not see exactly what it sees in a terminal: git speaks English (LC_ALL=C), network protocols are cut so a hook cannot fetch or clone, the credential helper of the repository is empty, no terminal is attached (so no askpass and no password prompt either), and no editor or pager starts; the signing program is the one of your own configuration. " +
 					"esc stops the commit and its hooks: git and the hook with every process it started are ended (SIGTERM, then SIGKILL after 2 seconds), and the footer says 'Stopping the commit' until they are. " +
 					"HEAD says whether the commit was made, never the stop: 'Commit stopped — nothing was committed', or 'Committed 1a2b3c4 on main — post-commit hook was stopped' when the commit existed before the stop arrived. A stop rolls nothing back: the footer says when a hook changed the staged files or the working tree, and a lock git left behind is named and never removed. " +
 					"There is no time limit: a commit that runs past a minute turns its footer line to a warning ('Commit hooks still running — 1m04s · esc stops them') and goes on until you press esc. " +

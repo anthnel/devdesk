@@ -130,8 +130,12 @@ var expectedLevel = map[Code]components.Level{
 	CodeNothingStaged:      components.LevelWarning,
 	CodeIdentityUnset:      components.LevelWarning,
 	CodeCommitHooksUnknown: components.LevelWarning,
-	CodeCommitSigning:      components.LevelWarning,
-	CodeCommitNotMade:      components.LevelError,
+	// GG-34: signing (commit-signing is gone)
+	CodeCommitSigningProgram:       components.LevelWarning,
+	CodeCommitSigningPassphrase:    components.LevelError,
+	CodeCommitSigningPassphraseSSH: components.LevelError,
+	CodeCommitSigningFailed:        components.LevelError,
+	CodeCommitNotMade:              components.LevelError,
 	// GG-33a: a commit whose hooks run
 	CodeCommitHookFailed:        components.LevelError,
 	CodeCommitHookSignal:        components.LevelError,

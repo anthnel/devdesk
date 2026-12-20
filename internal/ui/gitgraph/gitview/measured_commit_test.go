@@ -223,8 +223,8 @@ func TestMeasuredCommitTextsReplayOnThisGit(t *testing.T) {
 			res, err := run(t, r)
 			return outcome{res: res, err: err, dir: r.GitDir}
 		},
-		// the Commit profile switches signing off until GG-34, so the executor never meets this text: it is what the raw
-		// command says, which is what the classifier will read once a commit may be signed
+		// the raw command's text, not the executor's: this scenario's repository names the program itself, which the executor
+		// replaces by git's default since GG-34. The text is the one a user's own missing program makes (gitgraph.SigningFailure)
 		"signing-program-missing": func(t *testing.T) outcome {
 			const prog = "/nonexistent-devdesk-test/gpg-program"
 			r := gitrepo.New(t)
@@ -369,7 +369,7 @@ func TestTheViewSaysTheMeasuredCommitTextsInTheRegistrysWords(t *testing.T) {
 		"nothing-staged":          gitgraph.ReasonNothingStaged,
 		"nothing-at-all":          gitgraph.ReasonNothingStaged,
 		"unmerged":                gitgraph.ReasonCommitUnmerged,
-		"signing-program-missing": gitgraph.ReasonCommitNotMade,
+		"signing-program-missing": gitgraph.SigningFailed(gitgraph.SigningReasonNoProgram), // GG-34: a signer that cannot be run is named
 	}
 	for _, m := range measuredCommit {
 		w, ok := want[m.ID]
@@ -378,6 +378,10 @@ func TestTheViewSaysTheMeasuredCommitTextsInTheRegistrysWords(t *testing.T) {
 		}
 		t.Run(m.ID, func(t *testing.T) {
 			r := committable(t)
+			if m.ID == "signing-program-missing" {
+				// the text is a signer's only for a commit that signs: the scenario says commit.gpgsign is true (GG-34 reads it)
+				r.SetConfig("commit.gpgsign", "true")
+			}
 			stubCommit(t, gitexec.Result{Stdout: m.Stdout, Stderr: m.Stderr, ExitCode: m.Exit},
 				&gitexec.ExitError{Sub: "commit", Code: m.Exit, Detail: lastLine(m.Stderr)})
 			f := typed(t, r, "my message")

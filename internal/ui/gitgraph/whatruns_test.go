@@ -99,11 +99,11 @@ var classes = []class{
 		[4]letter{neutralized, unreachable, unreachable, unreachable},
 		"`TestDiffCommandsForceTheirSwitches`, `TestProfilesNeutraliseTheVectorsTheyMean` (`read/diff.external/diff`, `read/textconv/diff`, `read/diff.command/diff`), `TestNoWriteFormReachesAnExternalDiff`"},
 	{gSigning, "the programs of the signature formats and the user's key (a commit.gpgSign or a user.signingkey of the repository makes a commit sign with it)",
-		[4]letter{neutralized, neutralized, neutralized, neutralized},
-		"`TestNoProfileSignsUntilGG34`, `TestAReadOfAnSSHSignedCommitIsNeverEndedByBrokenPipe`, `TestNoProgramOfASignatureFormatIsASearchedProgram`, `TestProfilesNeutraliseTheVectorsTheyMean` (`read/gpg.program/log.showSignature`, `write-local/gpg.program/merge with commit.gpgSign`, `write-local/gpg.program/tag with tag.gpgSign`, `commit/gpg.program/commit with commit.gpgSign`)"},
+		[4]letter{neutralized, neutralized, neutralized, trusted},
+		"`TestOnlyTheCommitProfileSigns`, `TestACommitUsesTheUsersOwnSigningProgram`, `TestAReadOfAnSSHSignedCommitIsNeverEndedByBrokenPipe`, `TestNoProgramOfASignatureFormatIsASearchedProgram`, `TestProfilesNeutraliseTheVectorsTheyMean` (`read/gpg.program/log.showSignature`, `write-local/gpg.program/merge with commit.gpgSign`, `write-local/gpg.program/tag with tag.gpgSign`, `commit/gpg.program/commit with commit.gpgSign`)"},
 	{gSigning, "a signing program named by the repository's configuration",
-		[4]letter{neutralized, neutralized, neutralized, neutralized},
-		"`TestEveryVectorOfTheHarnessIsRefusedAndNothingRuns`, `TestClassify`, `commit/gpg.program/commit with commit.gpgSign` of `TestProfilesNeutraliseTheVectorsTheyMean`"},
+		[4]letter{neutralized, neutralized, neutralized, refused},
+		"`TestEveryVectorOfTheHarnessIsRefusedAndNothingRuns`, `TestClassify`, `TestACommitNeverRunsTheRepositorysSigningProgram`, `commit/gpg.program/commit with commit.gpgSign` of `TestProfilesNeutraliseTheVectorsTheyMean`"},
 	{gCreds, "credential.helper of the repository's configuration",
 		[4]letter{neutralized, neutralized, neutralized, neutralized},
 		"`TestNetworkStartsTheUsersCredentialHelperAndNotTheRepositorys`, `TestNetworkFetchAndPushStartTheUsersCredentialHelperAndNotTheRepositorys`, `TestProfilesNeutraliseTheVectorsTheyMean` (`network/credential.helper/ls-remote`), `TestTheRepositorysCredentialHelperDoesStartUnderPlainGit` (the control)"},
@@ -238,7 +238,8 @@ var delivered = map[keymap.GitAction]string{
 		"`TestStageAllIsRefusedWhenTheStatusChangedSinceTheConfirmationOpened`, `TestTheStageNeverForces`",
 	keymap.ActCommit: "`TestACommitRunsTheAnnouncedHooksAndNothingElse`, `TestTheCommitProfileRunsTheHooksOfTheRepository`, `TestTheCommitProfileStillNeutralisesTheRest`, `TestNoVectorRunsDuringACommit`, `TestACommitNeverStartsAnEditorOrAPager`, " +
 		"`TestTheCommitNeverBypassesTheHooksOrSkipsAnyCheck`, `TestOnlyTheCommitUsesTheCommitProfile`, `TestOnlyTheCommitProfileRunsTheHooksOfTheRepository`, `TestARepositoryThatNamesAProgramIsRefusedByTheAuditBeforeAnyCommit`, " +
-		"`TestProfilesNeutraliseTheVectorsTheyMean` (`commit/filter.clean/commit`, `commit/core.fsmonitor/commit`)",
+		"`TestProfilesNeutraliseTheVectorsTheyMean` (`commit/filter.clean/commit`, `commit/core.fsmonitor/commit`), " +
+		"`TestACommitUsesTheUsersOwnSigningProgram`, `TestACommitNeverRunsTheRepositorysSigningProgram`, `TestASignatureThatNeedsAPromptWritesNothingOnTheTerminal`, `TestALocalSigningProgramIsRefusedBeforeGitAndNeverRuns`",
 	keymap.ActSwitchBranch: "`TestASwitchRunsNoHookOfTheRepository`, `TestNoVectorRunsDuringASwitch`, `TestTheSwitchNeverForces`, `TestASwitchThatWouldOverwriteAChangedFileIsRefusedAndChangesNothing`, `TestAnIgnoredFileTheOtherBranchTracksIsNeverReplaced`, `TestAnIgnoredFileTheTargetTracksIsRefusedBeforeGitAndStaysIntact`, `TestABranchThatRoutesAFileToLFSIsRefusedWithoutGitLFS`, `TestABranchThatRoutesAFileToAnotherDriverIsRefused`, `TestABranchNamedLikeAModifiedFileNeverRestoresIt`",
 }
 

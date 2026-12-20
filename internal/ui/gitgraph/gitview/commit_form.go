@@ -323,6 +323,10 @@ func (m Model) renderCommitForm() string {
 	for _, line := range gitgraph.HooksLine(f.hooks) {
 		lines = append(lines, paint(theme.Bg("  "+line)))
 	}
+	// the signature the commit will carry, said as the hooks are: the one thing to do before enter is to unlock the agent (GG-34, Q9)
+	if f.cfg.Signs {
+		lines = append(lines, paint(theme.Bg("  "+gitgraph.SignedWith(f.cfg.Format))))
+	}
 	lines = append(lines,
 		theme.EmptyLineBg(w),
 		paint(fieldPrefix("Message "+theme.IconChevronRight, true)),

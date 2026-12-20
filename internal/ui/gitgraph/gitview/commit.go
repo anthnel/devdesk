@@ -328,18 +328,27 @@ func runCommit(ctx context.Context, repo string, r reader, t commitTarget, refs 
 		return gitexec.Result{}, err
 	}
 	if len(gitgraph.HooksLine(t.hooks)) > 0 {
-		return runAnnouncedCommit(ctx, repo, r, t, refs, out)
+		return runAnnouncedCommit(ctx, repo, r, t, refs, out, cfg.Signs)
 	}
 	res, err := commitRun(ctx, commitSpec(repo, t.message))
 	switch {
 	case err == nil:
 		out.sentence = commitSentence(context.WithoutCancel(ctx), repo, r, t.place)
 		return res, nil
-	case commandStopped(res, err):
-		// no hook was announced, but esc ended git all the same: the verdict is HEAD's here too
-		return commitCall{repo: repo, r: r, t: t, refs: refs, out: out}.judge(ctx, res, err)
+	case commandStopped(res, err), endedWithAnExit(err):
+		// no hook was announced, but esc ended git, or git ended with an error of its own: the verdict is HEAD's here too (a
+		// commit that exists is made whatever the text says, and a hook can print anything). What the standard error says of a
+		// signature is read only when the commit was to be signed (GG-34)
+		return commitCall{repo: repo, r: r, t: t, refs: refs, out: out, signs: cfg.Signs}.judge(ctx, res, err)
 	}
 	return res, classifyCommit(res, err)
+}
+
+// endedWithAnExit says git ended with an exit of its own (not a signal, a stop or a refusal of the executor): the commit may exist
+// all the same (a hook or a signer can fail after it was made), so HEAD is read.
+func endedWithAnExit(err error) bool {
+	var exit *gitexec.ExitError
+	return errors.As(err, &exit) && exit.Signal == ""
 }
 
 // commitSpec is the one command of a commit. It has no time limit (the Commit profile's "none"): esc is the stop, and the
@@ -404,7 +413,7 @@ func classifyCommit(res gitexec.Result, err error) error {
 		return &refusalError{refusal: r, reread: reread, cause: err}
 	}
 	return &refusalError{refusal: gitgraph.ReasonCommitNotMade, reread: RereadEverything, failed: true,
-		cause: &commitFailure{err: err, said: oneLine(boundedText(res.Stderr))}}
+		cause: &commitFailure{err: scrubbed(err), said: logBody(oneLine(boundedText(res.Stderr)))}}
 }
 
 // commitLinesOf are the lines git printed on both outputs, as the classification reads them.

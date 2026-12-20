@@ -23,6 +23,10 @@ func skipsHooks(p Profile, upper string) bool {
 	return p == Commit && slices.Contains(hookSkipVariables[:], upper)
 }
 
+// askpassRequire is the variable that makes ssh consult an askpass program even with a terminal or a display
+// (SSH_ASKPASS_REQUIRE=force): a commit signed with an ssh key has no one to answer it, so Commit replaces it.
+const askpassRequire = "SSH_ASKPASS_REQUIRE"
+
 // sshVariable names the one GIT_* variable that is read before the others are dropped: the
 // ssh command the user's own environment names is theirs, and the transport keeps it.
 const sshVariable = "GIT_SSH_COMMAND"
@@ -42,7 +46,7 @@ func environment(base []string, p Profile, cfg []kv, sshCmd string) []string {
 		if upper == sshVariable {
 			inherited = value
 		}
-		if dropped(upper) || skipsHooks(p, upper) {
+		if dropped(upper) || skipsHooks(p, upper) || (p == Commit && upper == askpassRequire) {
 			continue
 		}
 		out = append(out, e)
@@ -68,6 +72,12 @@ func environment(base []string, p Profile, cfg []kv, sshCmd string) []string {
 		"GIT_PROXY_COMMAND=",
 		"GIT_SSH_COMMAND="+sshCommand(p, sshCmd, inherited),
 	)
+	if p == Commit {
+		// a signer that needs a passphrase fails at once instead of asking on a terminal or a program nobody sees: no
+		// GPG_TTY (dropped), no askpass program, and ssh consults none whatever DISPLAY says. DISPLAY and WAYLAND_DISPLAY
+		// stay, as do the agent socket and the home of the keys: a graphical pinentry is the user's own way to unlock one
+		out = append(out, askpassRequire+"=never")
+	}
 	if p != Commit {
 		// a pathspec is a file name, never magic or a glob. A commit has no path (checkCommit refuses one), and the
 		// hooks it runs read pathspecs as they do from a terminal: the variable would make a lint hook that lists the

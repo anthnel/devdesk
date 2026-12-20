@@ -268,7 +268,9 @@ func TestACommitRunsTheAnnouncedHooksAndNothingElse(t *testing.T) {
 	})
 
 	t.Run("a repository that arms programs next to a hook is refused whole", func(t *testing.T) {
-		vectors := []gitrepo.Vector{gitrepo.FSMonitor, gitrepo.GPGProgram, gitrepo.FilterClean, gitrepo.CorePager}
+		// GG-34: a signing program of the repository is refused at the press, before the audit of the Cmd is reached (the next
+		// subtest); the programs the audit alone refuses are these
+		vectors := []gitrepo.Vector{gitrepo.FSMonitor, gitrepo.FilterClean, gitrepo.CorePager}
 		for _, v := range vectors {
 			control := stagedOnly(t)
 			tr := control.Arm(v)
@@ -305,33 +307,35 @@ func TestACommitRunsTheAnnouncedHooksAndNothingElse(t *testing.T) {
 		}
 	})
 
-	t.Run("a commit that would sign is refused before any program runs", func(t *testing.T) {
-		gpg, hook := gitrepo.NewSentinel(t), gitrepo.NewSentinel(t)
-		twin := stagedOnly(t)
-		twin.SetConfig("commit.gpgSign", "true")
-		twin.SetConfig("gpg.program", gpg.Script())
-		rawCommit(twin) // git fails to sign with a program that signs nothing: only the sentinel counts
-		gpg.SentinelExists(t)
-		gpg.Reset()
+	t.Run("a signing program of the repository next to a hook is refused at the press and nothing runs", func(t *testing.T) {
+		control := stagedOnly(t)
+		ctl := control.Arm(gitrepo.GPGProgram)
+		ctl.Fire() // git starts the program of the repository for a signature to verify: the trap can fire
+		ctl.SentinelExists(t)
 
-		r := stagedOnly(t)
-		r.WriteHook("pre-commit", hook.ScriptText())
+		// armed first, staged after (arming commits beside the index), and what staging started is forgotten
+		r := withIdentity(gitrepo.New(t))
+		hook := r.Arm(gitrepo.HookPreCommit)
+		gpg := r.Arm(gitrepo.GPGProgram)
+		r.WriteFile("b.txt", "staged b\n")
+		literalAdd(t, r, "b.txt")
+		hook.Reset()
+		gpg.Reset()
 		spies := countCommits(t)
 		commits := commitCount(r)
 		f := opensOnChanges(t, r)
-		withUserConfig(t, "[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = \""+gpg.Script()+"\"\n")
 		f.key(keymap.New)
-		if f.m.commitForm != nil {
-			t.Fatal("N opened the field on a repository that signs its commits")
-		}
+		want := gitgraph.SigningProgramRefused("gpg.program")
 		text, level := f.said()
-		if want := gitgraph.ReasonCommitSigning; text != want.Text || level != want.Level {
-			t.Errorf("footer %q at %v, want %q at %v", text, level, want.Text, want.Level)
+		if f.m.commitForm != nil || text != want.Text || level != want.Level {
+			t.Fatalf("form %v, footer %q at %v, want %q at Warn", f.m.commitForm != nil, text, level, want.Text)
 		}
 		if spies.count() != 0 || commitCount(r) != commits {
 			t.Errorf("git started %d time(s) or a commit was made", spies.count())
 		}
-		gpg.NoSentinel(t)
 		hook.NoSentinel(t)
+		gpg.NoSentinel(t)
 	})
+
+	// the user's own signing program, which is run, is held by TestTheGlobalSigningProgramRuns (commit_signing_test.go)
 }
