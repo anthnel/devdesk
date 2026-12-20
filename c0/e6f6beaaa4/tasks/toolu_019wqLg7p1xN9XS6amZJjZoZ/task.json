@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_019wqLg7p1xN9XS6amZJjZoZ",
+  "agent_id": "a93e07f2ec3c3fdc5",
+  "subagent_type": "dev-team:security-reviewer",
+  "task_description": "GG-34 security review of the diff",
+  "token_usage": {
+    "input_tokens": 59,
+    "cache_creation_tokens": 314019,
+    "cache_read_tokens": 6597508,
+    "output_tokens": 26458,
+    "api_call_count": 28
+  },
+  "started_at": "2026-12-20T18:34:32.940664867+01:00",
+  "completed_at": "2026-12-20T18:39:30.582787774+01:00"
+}

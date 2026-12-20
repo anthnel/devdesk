@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01KVEH5RykqzhCVzPpy2en36",
+  "agent_id": "a46c595ed1d1ccacd",
+  "subagent_type": "team-core:tech-writer",
+  "task_description": "GG-34 step 6: docs and D245",
+  "token_usage": {
+    "input_tokens": 111,
+    "cache_creation_tokens": 648923,
+    "cache_read_tokens": 14163426,
+    "output_tokens": 56010,
+    "api_call_count": 54
+  },
+  "started_at": "2026-12-20T18:25:04.606294802+01:00",
+  "completed_at": "2026-12-20T18:33:42.44598091+01:00"
+}
