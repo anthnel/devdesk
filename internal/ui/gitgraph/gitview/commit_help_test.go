@@ -98,3 +98,33 @@ func TestTheHeaderOfEachLevelStillSaysWhatNDoes(t *testing.T) {
 		}
 	}
 }
+
+// GG-34 (DEVDESK-936): the help said a repository that signs its commits is refused (`those commits are made from a terminal`) and
+// that no signing program starts. Both are wrong now: a commit signs with the user's own key when the configuration says so, the
+// agent must be unlocked, a passphrase nobody can type is a refusal that names what to do, and the program a repository names is
+// the one thing refused. Rule 114: the help changes with the feature.
+func TestTheHelpSaysWhatASignedCommitNeeds(t *testing.T) {
+	m := onLevel(t, openedWritable(t, committable(t).Root), keymap.GitChanges)
+	var all strings.Builder
+	for _, s := range m.GetHelpContent().Sections {
+		all.WriteString(s.Title + "\n" + s.Body + "\n")
+	}
+	help := all.String()
+	for _, want := range []string{
+		"key agent",  // the key agent must be unlocked: the one thing the user does before enter
+		"passphrase", // a passphrase nobody can type is refused, and the sentence says so
+		"signing program",
+	} {
+		if !strings.Contains(help, want) {
+			t.Errorf("the help does not mention %q", want)
+		}
+	}
+	for _, stale := range []string{
+		"when the repository signs its commits (commit.gpgSign)", // a signing repository is no refusal of N any more
+		"no editor, pager or signing program starts",             // the user's own signing program does
+	} {
+		if strings.Contains(help, stale) {
+			t.Errorf("the help still says %q", stale)
+		}
+	}
+}

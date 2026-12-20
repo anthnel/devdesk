@@ -224,9 +224,10 @@ type CommitFacts struct {
 
 // CommitRefusal says why a commit cannot be started, in this order: a bare repository, an operation in progress
 // (Q10), unmerged entries, nothing staged (a complete status with no staged row; an incomplete one with none seen
-// leaves the key lit and git decides), an identity known to be absent (Q3), signing (Q2), hooks that cannot be ruled
-// out (a hook that is there is no refusal since GG-33a: the field names it, Q2 b). It is the one reading of the header,
-// the key and the check before the write (Rule 130).
+// leaves the key lit and git decides), an identity known to be absent (Q3), a signing program the repository's own
+// configuration names (GG-34, Q8b: the setting to sign is no refusal), hooks that cannot be ruled out (a hook that is
+// there is no refusal since GG-33a: the field names it, Q2 b). It is the one reading of the header, the key and the
+// check before the write (Rule 130).
 func CommitRefusal(f CommitFacts) (Refusal, bool) {
 	switch {
 	case f.Bare:
@@ -242,8 +243,8 @@ func CommitRefusal(f CommitFacts) (Refusal, bool) {
 		switch {
 		case !f.Config.IdentitySet():
 			return ReasonIdentityUnset, true
-		case f.Config.Signs:
-			return ReasonCommitSigning, true
+		case f.Config.LocalProgram != "":
+			return SigningProgramRefused(f.Config.LocalProgram), true
 		}
 	}
 	if f.Hooks.Unknown {
@@ -257,7 +258,6 @@ var (
 	ReasonCommitUnmerged = fixed(CodeCommitUnmerged)
 	ReasonNothingStaged  = fixed(CodeNothingStaged)
 	ReasonIdentityUnset  = fixed(CodeIdentityUnset)
-	ReasonCommitSigning  = fixed(CodeCommitSigning)
 	// ReasonCommitHooksUnknown is a repository whose hooks the probe could not see: a hook that may be there and cannot be
 	// named would run unannounced.
 	ReasonCommitHooksUnknown = fixed(CodeCommitHooksUnknown)

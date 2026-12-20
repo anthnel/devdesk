@@ -1,6 +1,8 @@
 package app
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -288,5 +290,56 @@ func TestASecondCommitWhileOneRunsIsRefusedAtTheRouter(t *testing.T) {
 	settleKeys(t, b.a, work)
 	if lastSubject(b) != "first" {
 		t.Errorf("the first commit is missing: %q", lastSubject(b))
+	}
+}
+
+// GG-34 (DEVDESK-936): a signature that cannot be made ends the write with a failure whose sentence is the registry's, and, as
+// any other end of a write, it is routed to the view whether or not the view is on screen and it frees the repository. The signer
+// is a program the user's own configuration names that does not exist (git says it cannot run it): nothing of the machine's keys
+// is reached and nothing needs a terminal.
+func TestASigningFailureThatComesBackOffScreenFreesTheRepository(t *testing.T) {
+	b := newWriteBench(t)
+	committableBench(t, b)
+	before := commitsOf(b)
+	cfg := "[commit]\n\tgpgsign = true\n[user]\n\tsigningkey = x\n[gpg]\n\tprogram = /nonexistent-devdesk-test/gpg-program\n"
+	if err := os.WriteFile(filepath.Join(os.Getenv("HOME"), ".gitconfig"), []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b.key(t, "N")
+	if !b.view(t).InEditMode() {
+		t.Fatalf("N did not open the field: a setting that signs is no refusal (footer %q)", gitFooter(b.view(t)))
+	}
+	b.text(t, "unsigned")
+	_, cmd := b.a.Update(testutil.Key("enter"))
+	work, ok := admitted(t, b, cmd)
+	if !ok {
+		t.Fatalf("enter started nothing (footer %q)", gitFooter(b.view(t)))
+	}
+	b.a.currentView = command.ViewStatus
+	settleKeys(t, b.a, work)
+
+	if len(b.held()) != 0 {
+		t.Error("the repository is still held after a signature that failed, with the view off screen")
+	}
+	runs := b.writes()
+	if len(runs) != 1 || runs[0].State() != jobs.RunFailed {
+		t.Fatalf("runs = %+v, want one failed", runs)
+	}
+	// what :jobs and MCP read is the registry's sentence, never a word of the signing program
+	const want = "Signing failed: signing program not found — nothing was committed"
+	if items := runs[0].Items; len(items) != 1 || items[0].Detail != want {
+		t.Errorf("the registry says %+v, want the detail %q", items, want)
+	}
+	if commitsOf(b) != before {
+		t.Errorf("a commit was made: %q", lastSubject(b))
+	}
+	if b.view(t).Running() {
+		t.Error("the view still reads the write as running")
+	}
+	// back on screen, the next press opens the field again with the message that was typed: nothing was lost, and nothing grey
+	b.a.currentView = command.ViewGit
+	b.key(t, "N")
+	if !b.view(t).InEditMode() {
+		t.Errorf("N did not open the field again (footer %q)", gitFooter(b.view(t)))
 	}
 }

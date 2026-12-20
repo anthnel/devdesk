@@ -82,6 +82,9 @@ func recheck(ctx context.Context, r reader, repo string, basis Basis, refs []str
 		if sharper, ok := cleanFilterRefusal(ctx, r, repo, verdictOfAudit, converts); ok {
 			return refuse(sharper, 0, nil)
 		}
+		if sharper, ok := signingProgramRefusal(verdictOfAudit, op); ok {
+			return refuse(sharper, 0, nil)
+		}
 		return refuse(gitgraph.AuditRefused(f), 0, nil)
 	}
 
@@ -184,6 +187,31 @@ func declaresCleanProgram(v gitaudit.Verdict) bool {
 // isCleanFilterKey says the shape of a finding is the program a driver runs when a file is staged.
 func isCleanFilterKey(key string) bool {
 	return strings.HasPrefix(key, "filter.") && (strings.HasSuffix(key, ".clean") || strings.HasSuffix(key, ".process"))
+}
+
+// signingProgramRefusal sharpens the audit's refusal of a commit (GG-34): when a refused finding is a signing program the
+// repository's own configuration names, the sentence is the commit's own (`The repository sets gpg.ssh.program: refusing to run
+// it`), the same the press gave. Another write keeps the audit's sentence, which names the key. The shape is the audit's, in
+// lower case, and the registry spells defaultKeyCommand as git does; a shape the registry has no sentence for keeps the audit's.
+func signingProgramRefusal(v gitaudit.Verdict, op keymap.GitAction) (gitgraph.Refusal, bool) {
+	if op != keymap.ActCommit {
+		return gitgraph.Refusal{}, false
+	}
+	for _, f := range v.Findings {
+		if f.Class != gitaudit.Refused {
+			continue
+		}
+		shape := f.Key
+		if shape == "gpg.ssh.defaultkeycommand" {
+			shape = "gpg.ssh.defaultKeyCommand"
+		}
+		if r := gitgraph.SigningProgramRefused(shape); r.Code != "" {
+			if _, ok := r.Checked(); ok {
+				return r, true
+			}
+		}
+	}
+	return gitgraph.Refusal{}, false
 }
 
 // lfsRead is what the check read of the use of Git LFS, to be told to the view.

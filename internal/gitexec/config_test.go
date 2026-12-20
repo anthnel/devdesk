@@ -102,8 +102,8 @@ func TestEveryProfileButCommitTurnsTheHooksOff(t *testing.T) {
 	if len(off) > 0 {
 		t.Errorf("Commit: %d settings turn a hook off, among them %v", len(off), off[:min(3, len(off))])
 	}
-	if got := lookup(cfg, "commit.gpgSign"); !slices.Equal(got, []string{"false"}) {
-		t.Errorf("Commit: commit.gpgSign = %q: the signature stays off until GG-34", got)
+	if got := lookup(cfg, "commit.gpgSign"); len(got) != 0 {
+		t.Errorf("Commit: commit.gpgSign = %q: the configuration decides whether a commit is signed (GG-34)", got)
 	}
 }
 
@@ -244,27 +244,113 @@ func TestReadEmptiesEveryFilterDriver(t *testing.T) {
 	}
 }
 
-// No profile signs, Commit included, until GG-34: the view refuses a commit that would be signed, and this is the second
-// line, so a repository whose commit.gpgSign turned true between its last look and the command does not start gpg.program.
-// Every profile switches off what asks for a signature and every program of every format. GG-34 removes this for Commit.
-func TestNoProfileSignsUntilGG34(t *testing.T) {
+// effective is the value git ends up with for a key: the last setting of the list wins (the settings travel as
+// GIT_CONFIG_KEY_n in order), and a key is matched whatever its case, as git does for a section and a variable.
+func effective(cfg []kv, key string) (value string, set bool) {
+	for _, c := range cfg {
+		if strings.EqualFold(c.key, key) {
+			value, set = c.value, true
+		}
+	}
+	return value, set
+}
+
+// signingKeys are the programs git starts to sign, one per format, and the program that finds the key of an SSH
+// signature: what a repository's configuration may name and a commit of the user's may not run.
+var signingKeys = []string{"gpg.program", "gpg.openpgp.program", "gpg.x509.program", "gpg.ssh.program", "gpg.ssh.defaultKeyCommand"}
+
+// GG-34: the Commit profile is the one that signs, and it signs with the user's own program. Every other profile
+// still never signs: what asks for a signature is switched off and every program of every format is a path nothing is
+// at, whatever the user's files say (a merge commit or an annotated tag would start the user's signer, with no one to
+// unlock it). The Commit profile sets nothing that asks for a signature, so commit.gpgSign is the configuration's, and
+// it first puts every signing program back to git's own default, so that none the repository names survives, then puts
+// back, in the order of the listing, the programs of the system and global files (1Password's op-ssh-sign is one).
+// It replaces TestNoProfileSignsUntilGG34.
+func TestOnlyTheCommitProfileSigns(t *testing.T) {
+	user := []configEntry{
+		{"system", "gpg.program", "/etc/signer-gpg"},
+		{"global", "commit.gpgsign", "true"},
+		{"global", "gpg.openpgp.program", "/home/u/openpgp"},
+		{"global", "gpg.x509.program", "/home/u/x509"},
+		{"global", "gpg.ssh.program", "/opt/1Password/op-ssh-sign"},
+		{"global", "gpg.ssh.defaultkeycommand", "/home/u/keycmd"},
+		{"global", "tag.gpgsign", "true"},
+		{"local", "gpg.program", "/repo/evil-gpg"},
+		{"local", "gpg.ssh.program", "/repo/evil-ssh"},
+		{"worktree", "gpg.x509.program", "/repo/evil-x509"},
+		{"local", "gpg.ssh.defaultkeycommand", "/repo/evil-keycmd"},
+		{"local", "commit.gpgsign", "false"},
+	}
 	for p := Read; p <= Commit; p++ {
-		cfg, _ := profileConfig(p, "/h", nil)
-		for _, k := range []string{"tag.gpgSign", "tag.forceSignAnnotated", "push.gpgSign"} {
-			if got := lookup(cfg, k); !slices.Equal(got, []string{"false"}) {
-				t.Errorf("%s: %s = %q", p, k, got)
+		for _, entries := range [][]configEntry{nil, user} {
+			cfg, _ := profileConfig(p, "/h", entries)
+			// a tag and a push never sign, in any profile: no signing of those is delivered
+			for _, k := range []string{"tag.gpgSign", "tag.forceSignAnnotated", "push.gpgSign"} {
+				if got, ok := effective(cfg, k); !ok || got != "false" {
+					t.Errorf("%s (%d entries): %s = %q (set %v), want false", p, len(entries), k, got, ok)
+				}
+			}
+			if p != Commit {
+				if got, ok := effective(cfg, "commit.gpgSign"); !ok || got != "false" {
+					t.Errorf("%s (%d entries): commit.gpgSign = %q (set %v), want false", p, len(entries), got, ok)
+				}
+				for _, k := range signingKeys[:4] {
+					// a path nothing is at, not a program of the PATH that git would start and write to, and never
+					// the user's own program
+					if got, _ := effective(cfg, k); got != noSignatureProgram("/h") {
+						t.Errorf("%s (%d entries): %s = %q, want %q", p, len(entries), k, got, noSignatureProgram("/h"))
+					}
+				}
+				if got, _ := effective(cfg, "gpg.ssh.defaultKeyCommand"); got == "/home/u/keycmd" || got == "/repo/evil-keycmd" {
+					t.Errorf("%s (%d entries): gpg.ssh.defaultKeyCommand = %q is a program of a configuration", p, len(entries), got)
+				}
 			}
 		}
-		for _, k := range []string{"commit.gpgSign", "gpg.program", "gpg.openpgp.program", "gpg.x509.program", "gpg.ssh.program"} {
-			got := lookup(cfg, k)
-			switch {
-			case k == "commit.gpgSign" && !slices.Equal(got, []string{"false"}):
-				t.Errorf("%s: %s = %q", p, k, got)
-			case k != "commit.gpgSign" && !slices.Equal(got, []string{noSignatureProgram("/h")}):
-				// a path nothing is at, not a program of the PATH that git would start and write to
-				t.Errorf("%s: %s = %q", p, k, got)
+	}
+
+	// the Commit profile: nothing forces commit.gpgSign either way, the configuration decides
+	for _, entries := range [][]configEntry{nil, user} {
+		cfg, _ := profileConfig(Commit, "/h", entries)
+		if got := lookup(cfg, "commit.gpgSign"); len(got) != 0 {
+			t.Errorf("the Commit profile sets commit.gpgSign to %v: the user's configuration decides whether a commit is signed", got)
+		}
+	}
+
+	// without a trusted file, every program is git's own default and the key command is empty, so a program that the
+	// repository's files name is not started even when the repository asks for a signature
+	defaults := map[string]string{
+		"gpg.program": "gpg", "gpg.openpgp.program": "gpg", "gpg.x509.program": "gpgsm",
+		"gpg.ssh.program": "ssh-keygen", "gpg.ssh.defaultKeyCommand": "",
+	}
+	for _, entries := range [][]configEntry{nil, {
+		{"local", "gpg.program", "/repo/evil-gpg"}, {"local", "gpg.openpgp.program", "/repo/evil-openpgp"},
+		{"worktree", "gpg.x509.program", "/repo/evil-x509"}, {"local", "gpg.ssh.program", "/repo/evil-ssh"},
+		{"local", "gpg.ssh.defaultkeycommand", "/repo/evil-keycmd"},
+	}} {
+		cfg, _ := profileConfig(Commit, "/h", entries)
+		for k, want := range defaults {
+			if got, ok := effective(cfg, k); !ok || got != want {
+				t.Errorf("Commit (%d repository entries): %s = %q (set %v), want git's default %q", len(entries), k, got, ok, want)
 			}
 		}
+	}
+
+	// the user's own, from the system and global files, are put back after the reset, in the order of the listing: the
+	// later file wins as it does for git, and the repository's never does
+	cfg, _ := profileConfig(Commit, "/h", user)
+	for k, want := range map[string]string{
+		"gpg.program": "/etc/signer-gpg", "gpg.openpgp.program": "/home/u/openpgp", "gpg.x509.program": "/home/u/x509",
+		"gpg.ssh.program": "/opt/1Password/op-ssh-sign", "gpg.ssh.defaultKeyCommand": "/home/u/keycmd",
+	} {
+		if got, _ := effective(cfg, k); got != want {
+			t.Errorf("Commit: %s = %q, want the user's %q (the repository's value must not win)", k, got, want)
+		}
+	}
+	later, _ := profileConfig(Commit, "/h", []configEntry{
+		{"system", "gpg.ssh.program", "/etc/sys-sign"}, {"global", "gpg.ssh.program", "/home/u/global-sign"},
+	})
+	if got, _ := effective(later, "gpg.ssh.program"); got != "/home/u/global-sign" {
+		t.Errorf("Commit: gpg.ssh.program = %q, want the global file's, which is read after the system's", got)
 	}
 }
 

@@ -26,9 +26,12 @@ const (
 // one is also switched off, and HOME, USERPROFILE and XDG_CONFIG_HOME are the
 // directory, so a git older than 2.32 finds no file of the user either. An
 // empty file rather than the null device, which does not exist on Windows.
+// GNUPGHOME is a directory of the build too (GnuPGHome), so a gpg started by git
+// or by a test never reaches the user's keyring, nor starts an agent there.
 func Isolation(home string) []string {
 	empty := filepath.Join(home, "gitconfig")
 	return []string{
+		"GNUPGHOME=" + GnuPGHome(home),
 		"GIT_CONFIG_GLOBAL=" + empty,
 		"GIT_CONFIG_SYSTEM=" + empty,
 		"GIT_CONFIG_NOSYSTEM=1",
@@ -37,6 +40,11 @@ func Isolation(home string) []string {
 		"XDG_CONFIG_HOME=" + home,
 	}
 }
+
+// GnuPGHome is the gpg home of an isolated environment: a directory of its own under the isolated home, created private by
+// setIsolation. A test that signs makes its own with GPGHome; this one is what every other command and every test of a package
+// that starts git itself sees, so no gpg of the harness can touch ~/.gnupg.
+func GnuPGHome(home string) string { return filepath.Join(home, "gnupg") }
 
 // setIsolation makes the process of a package's tests own its git environment:
 // every variable of the given environment that env would drop (dropped: the
@@ -55,6 +63,12 @@ func setIsolation(dir string, environ []string, setenv func(key, value string) e
 	}
 	if err := os.WriteFile(filepath.Join(dir, "gitconfig"), nil, 0o600); err != nil {
 		return fmt.Errorf("creating the empty git config: %w", err)
+	}
+	if err := os.MkdirAll(GnuPGHome(dir), 0o700); err != nil {
+		return fmt.Errorf("creating the isolated gpg home: %w", err)
+	}
+	if err := os.Chmod(GnuPGHome(dir), 0o700); err != nil {
+		return fmt.Errorf("making the isolated gpg home private: %w", err)
 	}
 	for _, kv := range Isolation(dir) {
 		k, v, _ := strings.Cut(kv, "=")
@@ -100,7 +114,7 @@ func env(home, ceiling string) []string {
 	var out []string
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
-		if !dropped(k) {
+		if !dropped(k) && !desktop(k) {
 			out = append(out, kv)
 		}
 	}
@@ -123,6 +137,17 @@ func env(home, ceiling string) []string {
 	)
 }
 
+// desktop reports whether an environment variable names the graphical session of the machine. A command of the harness never
+// gets it (a gpg or an ssh-keygen a command starts would draw a window of the developer's desktop), but the process keeps it: the
+// tests that hold that the Commit profile hands it on read the environment of the test process, not of a repository.
+func desktop(name string) bool {
+	switch strings.ToUpper(name) {
+	case "DISPLAY", "WAYLAND_DISPLAY":
+		return true
+	}
+	return false
+}
+
 // dropped reports whether the machine's value of an environment variable must
 // not reach a command. Names are compared without regard to case: Windows
 // environment names are.
@@ -134,7 +159,7 @@ func dropped(name string) bool {
 	}
 	switch u {
 	case "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH",
-		"SSH_ASKPASS", "SSH_AUTH_SOCK", "GPG_AGENT_INFO", "GPG_TTY",
+		"SSH_ASKPASS", "SSH_AUTH_SOCK", "GPG_AGENT_INFO", "GPG_TTY", "GNUPGHOME", "DBUS_SESSION_BUS_ADDRESS",
 		"EDITOR", "VISUAL", "PAGER",
 		"LC_ALL", "LANG", "LANGUAGE":
 		return true
