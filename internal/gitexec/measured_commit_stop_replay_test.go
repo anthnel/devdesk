@@ -16,8 +16,23 @@ import (
 )
 
 // slowStop is the threshold between a stop that ends at once (a few milliseconds) and one that waited for the grace or for
-// the output a process outside the group held (about 2 s in the measurement).
-const slowStop = time.Second
+// the output a process outside the group held (about 2 s in the measurement, replayed here with both waits lowered to
+// replayWait: the table says only whether a stop waited, and the 2 s of the process control are held by their own tests).
+const (
+	slowStop   = 300 * time.Millisecond
+	replayWait = time.Second
+)
+
+// lowerReplayWaits shortens the grace and the wait for the output of a process outside the group, the two things a slow row
+// waits for, so that its four rows do not spend 2 s each. A fast row still ends in milliseconds, far under slowStop. The wait
+// for the output is counted from the exit of git, which a detached row reaches 400 ms before the cancellation: it still has
+// replayWait less 400 ms, more than slowStop.
+func lowerReplayWaits(t *testing.T) {
+	t.Helper()
+	oldGrace, oldDelay := termGrace, waitDelay
+	termGrace, waitDelay = replayWait, replayWait
+	t.Cleanup(func() { termGrace, waitDelay = oldGrace, oldDelay })
+}
 
 func onTheMeasuredGit(t *testing.T) {
 	t.Helper()
@@ -32,6 +47,7 @@ func onTheMeasuredGit(t *testing.T) {
 // a hook left on the output after git exited, is ended by the harness with the pid its hook wrote).
 func TestMeasuredStopRowsReplayOnThisGit(t *testing.T) {
 	onTheMeasuredGit(t)
+	lowerReplayWaits(t)
 	for _, m := range measuredStops {
 		t.Run(m.ID, func(t *testing.T) {
 			if m.Slow && testing.Short() {

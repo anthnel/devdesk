@@ -210,12 +210,32 @@ func TestAStoppedCommitLeavesNoLockWhenGitDiesOfSIGTERM(t *testing.T) {
 				t.Errorf("a stop during %s left %v behind", tc.hook, locks)
 			}
 			// git died of the same SIGTERM before it could report the end of the hook: a stopped hook is a start with no end
-			// (measured, six hooks out of six), which is what the view reads to say `post-commit hook was stopped`
-			if want := []HookRun{{tc.hook, 0, false}}; !slices.Equal(res.Hooks, want) {
-				t.Errorf("trace = %+v, want %+v: the hook that was stopped never ended", res.Hooks, want)
-			}
-			t.Logf("%s: HEAD %s", tc.hook, r.Head())
+			// (measured, six hooks out of six), which is what the view reads to say `post-commit hook was stopped`. A git may
+			// run the same hook once more before the one that blocks (2.56 calls reference-transaction with `preparing` as
+			// well as `prepared`): what holds on every version is that the runs listed are all of this hook, the earlier ones
+			// ended with 0, and the LAST one is the stopped one, a start with no end.
+			assertStoppedLast(t, tc.hook, res.Hooks)
+			t.Logf("%s: trace %+v, HEAD %s", tc.hook, res.Hooks, r.Head())
 		})
+	}
+}
+
+// assertStoppedLast says what a trace holds of a stopped hook whatever the git: at least one run, every run of the hook
+// that was stopped, the last one a start with no end and every earlier one finished normally.
+func assertStoppedLast(t *testing.T, hook string, runs []HookRun) {
+	t.Helper()
+	if len(runs) == 0 {
+		t.Errorf("trace = %+v, want the hook that was stopped, a start with no end", runs)
+		return
+	}
+	for i, h := range runs {
+		if h.Name != hook || h.Code != 0 {
+			t.Errorf("trace = %+v: run %d is %+v, want only runs of %s with code 0", runs, i, h, hook)
+		}
+		last := i == len(runs)-1
+		if h.Ended == last {
+			t.Errorf("trace = %+v: run %d has Ended = %v, want the last run alone to be a start with no end", runs, i, h.Ended)
+		}
 	}
 }
 
