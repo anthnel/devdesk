@@ -115,6 +115,11 @@ func (w *waiter) write(name string) Write {
 				return gitexec.Result{}, ctx.Err()
 			case <-w.release:
 			}
+			// Both channels can be ready when the test frees the write right after the stop (the select then picks
+			// at random): a stop that was asked for wins, as it does for a command the executor ends.
+			if err := ctx.Err(); err != nil {
+				return gitexec.Result{}, err
+			}
 		} else {
 			<-w.release
 		}
