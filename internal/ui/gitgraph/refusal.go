@@ -130,15 +130,20 @@ const (
 	CodeStageFailed           Code = "stage-failed"
 	CodeUnstageFailed         Code = "unstage-failed"
 	// The refusals and the failure of a commit (GG-32): unmerged entries (a commit needs every file merged), nothing
-	// staged, no identity in the configuration, hooks the probe could not rule out and a signature a commit would ask for
-	// (the second is refused until GG-34; a hook that is there no longer is, GG-33a), and a command git did not complete.
+	// staged, no identity in the configuration, hooks the probe could not rule out (a hook that is there is no refusal,
+	// GG-33a; nor is a signature, GG-34), and a command git did not complete.
 	CodeCommitUnmerged Code = "commit-unmerged"
 	CodeNothingStaged  Code = "nothing-staged"
 	CodeIdentityUnset  Code = "identity-unset"
 	// CodeCommitHooksUnknown: the probe could not tell whether the repository has a hook a commit would start.
 	CodeCommitHooksUnknown Code = "commit-hooks-unknown"
-	CodeCommitSigning      Code = "commit-signing"
 	CodeCommitNotMade      Code = "commit-not-made"
+	// Signing (GG-34): a program the repository's own configuration names (refused), a signature that needed a
+	// passphrase (GPG, SSH) and one that failed for another named reason; nothing was committed.
+	CodeCommitSigningProgram       Code = "commit-signing-program"
+	CodeCommitSigningPassphrase    Code = "commit-signing-passphrase"
+	CodeCommitSigningPassphraseSSH Code = "commit-signing-passphrase-ssh"
+	CodeCommitSigningFailed        Code = "commit-signing-failed"
 	// The outcomes of a commit whose hooks ran (GG-33a, judged by JudgeCommitRun in commit_hooks.go): a hook that failed,
 	// was stopped by a signal or could not be started (nothing was committed); the same failures after the commit was
 	// made; HEAD that moved some other way; and what the hooks did besides. A commit has no time limit (D244).
@@ -496,8 +501,16 @@ var registry = []Entry{
 		Format: "Git identity is not set (user.name, user.email)"},
 	{Code: CodeCommitHooksUnknown, Level: components.LevelWarning, Scope: ScopeRepository,
 		Format: "Cannot tell which hooks a commit would run: commit from a terminal"},
-	{Code: CodeCommitSigning, Level: components.LevelWarning, Scope: ScopeRepository,
-		Format: "Commits are signed in this repository: commit from a terminal for now"},
+	{Code: CodeCommitSigningProgram, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "The repository sets %s: refusing to run it", samples: []string{"gpg.program"},
+		closed: func(s []string) bool { return signingProgramShape(s[0]) }},
+	{Code: CodeCommitSigningPassphrase, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "Signing needs a passphrase: unlock your key agent, or commit from a terminal"},
+	{Code: CodeCommitSigningPassphraseSSH, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "SSH signing needs a passphrase: unlock your key agent, or commit from a terminal"},
+	{Code: CodeCommitSigningFailed, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "Signing failed: %s — nothing was committed", samples: []string{SigningReasonNoSecretKey},
+		closed: func(s []string) bool { return signingReason(s[0]) }},
 	{Code: CodeCommitNotMade, Level: components.LevelError, Scope: ScopeRepository,
 		Format: "Commit did not complete — check logs"},
 	{Code: CodeCommitHookFailed, Level: components.LevelError, Scope: ScopeRepository,

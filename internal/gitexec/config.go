@@ -43,21 +43,17 @@ func parseConfigList(out string) ([]configEntry, error) {
 // start one, noFilterForms), a Network command for the credential helpers and the ssh command of
 // the user's own files, and every WriteLocal command for the hooks the configuration declares, by
 // name (git 2.54 turns off a hook by its name only, hook.<event>.enabled came with 2.55). It costs
-// a write one more process. Commit does not: it runs the hooks (GG-33a), so it has none to turn off.
+// a write one more process. Commit reads it too, for the signing programs of the user's own files
+// (signingPrograms, GG-34); it runs the hooks (GG-33a), so it has none to turn off.
 func listsConfig(p Profile, sub string) bool {
 	switch p {
 	case Read:
 		return !noFilterForms[sub]
-	case Network, WriteLocal:
+	case Network, WriteLocal, Commit:
 		return true
 	}
 	return false
 }
-
-// commitSignatureOff makes the Commit profile switch off what asks for a signature and point every signing program at a
-// path nothing is at, as every other profile does. The view refuses a commit that would be signed, and this is the second
-// line: a commit.gpgSign that turned true after the view looked does not start gpg.program. GG-34 removes this.
-var commitSignatureOff = true
 
 // trusted reports whether a scope is the user's own configuration: the system and the
 // global files. The repository's (local, worktree) and anything else are not.
@@ -104,10 +100,9 @@ func profileConfig(p Profile, hooksDir string, entries []configEntry) (cfg []kv,
 		// an empty value empties the list of credential helpers every file made so far
 		{"credential.helper", ""},
 	}
-	// Nothing signs: the others never sign (a merge commit or an annotated tag would start gpg.program of the
-	// repository), and no program of a signature format runs at all, so a format that reads a signature (%G?,
-	// %(signature)) says there is none instead of running it. A commit is the one place that will sign, when GG-34
-	// delivers it (commitSignatureOff).
+	// Only a commit signs (GG-34): the other profiles never sign (a merge commit or an annotated tag would start the
+	// signer, with no one to unlock it), and run no program of a signature format at all, so a format that reads a
+	// signature (%G?, %(signature)) says there is none instead of running it. A tag and a push never sign, in any profile.
 	cfg = append(cfg, kv{"tag.gpgSign", "false"}, kv{"tag.forceSignAnnotated", "false"}, kv{"push.gpgSign", "false"})
 	if p != Commit {
 		// the hooks declared in the configuration (git 2.54: hook.<name>.command and .event) run
@@ -119,7 +114,7 @@ func profileConfig(p Profile, hooksDir string, entries []configEntry) (cfg []kv,
 		cfg = append(cfg, hookEventSwitches()...)
 		cfg = append(cfg, kv{"core.hooksPath", hooksDir})
 	}
-	if p != Commit || commitSignatureOff {
+	if p != Commit {
 		// a program of a signature format is a path nothing is at: git cannot start it, so it is
 		// never written to. `false` was a program found on the PATH, which git did start for a
 		// signature to verify, and which exited before it had read the payload: SIGPIPE ended the
@@ -129,6 +124,13 @@ func profileConfig(p Profile, hooksDir string, entries []configEntry) (cfg []kv,
 			kv{"commit.gpgSign", "false"},
 			kv{"gpg.program", none}, kv{"gpg.openpgp.program", none},
 			kv{"gpg.x509.program", none}, kv{"gpg.ssh.program", none})
+	} else {
+		// a commit sets nothing that asks for a signature: commit.gpgSign is the configuration's, whatever file it
+		// is in. The programs go back to git's own defaults, so that none the repository names survives (it would
+		// run in the work tree's context with the key of the user), then the system and global files' values are put
+		// back in the order of the listing, so the user's own program (op-ssh-sign, a gpg wrapper) is the one that runs
+		cfg = append(cfg, signingDefaults()...)
+		cfg = append(cfg, signingPrograms(entries)...)
 	}
 	if p == Network {
 		// a stalled transfer is stopped by git itself, which cleans up after it
@@ -187,7 +189,34 @@ func profileConfig(p Profile, hooksDir string, entries []configEntry) (cfg []kv,
 	return cfg, sshCmd
 }
 
-// noSignatureProgram is the program of a signature format for every profile but Commit: an
+// signingProgramKeys are the settings that name a program git starts to sign: one per format, and the command that finds the
+// default key of an SSH signature (git 2.34). Lower case, as the listing prints them.
+var signingProgramKeys = [...]string{"gpg.program", "gpg.openpgp.program", "gpg.x509.program", "gpg.ssh.program", "gpg.ssh.defaultkeycommand"}
+
+// signingDefaults is every signing program at git's own default, which the Commit profile sets before the user's own
+// values are put back: a value of the repository's files is thereby replaced, and git starts only a program of the
+// user's system or global files, or its default.
+func signingDefaults() []kv {
+	return []kv{
+		{"gpg.program", "gpg"}, {"gpg.openpgp.program", "gpg"}, {"gpg.x509.program", "gpgsm"},
+		{"gpg.ssh.program", "ssh-keygen"}, {"gpg.ssh.defaultKeyCommand", ""},
+	}
+}
+
+// signingPrograms is the signing programs of the system and global files, in the order of the listing (the later file
+// wins, as it does for git), to be put back after signingDefaults. The repository's own (local, worktree) and the
+// command scope are never put back.
+func signingPrograms(entries []configEntry) []kv {
+	var out []kv
+	for _, e := range entries {
+		if trusted(e.scope) && slices.Contains(signingProgramKeys[:], strings.ToLower(e.key)) {
+			out = append(out, kv{e.key, e.value})
+		}
+	}
+	return out
+}
+
+// noSignatureProgram is the program of a signature format for every profile but Commit (which signs with the user's own): an
 // absolute path inside the empty hooks directory the executor made, where no file ever is (it is
 // judged empty at each use). Slashes, since git may hand a program to the shell.
 func noSignatureProgram(hooksDir string) string {

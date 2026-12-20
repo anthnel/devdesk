@@ -714,7 +714,9 @@ func TestTheHookSkipGuardSeesTheEnvironmentOfTheExecutorGoWrong(t *testing.T) {
 		"a value set in the table": func(s string) string { return strings.Replace(s, `"SKIP", //`, `"SKIP=pre-commit", //`, 1) },
 		"a value set elsewhere":    func(s string) string { return strings.Replace(s, `"LC_ALL=C",`, `"LC_ALL=C", "HUSKY=0",`, 1) },
 		"kept in the environment": func(s string) string {
-			return strings.Replace(s, "if dropped(upper) || skipsHooks(p, upper) {\n\t\t\tcontinue", "if dropped(upper) || skipsHooks(p, upper) {\n\t\t\tout = append(out, e)", 1)
+			// the condition also drops SSH_ASKPASS_REQUIRE for Commit since GG-34: the mutation keeps the variable the table names
+			const cond = "if dropped(upper) || skipsHooks(p, upper) || (p == Commit && upper == askpassRequire) {\n\t\t\tcontinue"
+			return strings.Replace(s, cond, strings.Replace(cond, "continue", "out = append(out, e)\n\t\t\tcontinue", 1), 1)
 		},
 		"a name compared by hand": func(s string) string {
 			return strings.Replace(s, "dropped(upper) || skipsHooks(p, upper)", `dropped(upper) || (p == Commit && upper == "HUSKY")`, 1)

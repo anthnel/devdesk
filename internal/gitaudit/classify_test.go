@@ -19,9 +19,14 @@ func TestClassify(t *testing.T) {
 	}{
 		// the list the audit must refuse before any write
 		{"gpg.program", kv("gpg.program", "x"), "gpg.program", Refused, ReasonProgram},
-		{"gpg.ssh.program", kv("gpg.ssh.program", "x"), "gpg.<name>.program", Refused, ReasonProgram},
-		{"gpg.openpgp.program", kv("gpg.openpgp.program", "x"), "gpg.<name>.program", Refused, ReasonProgram},
-		{"gpg.ssh.defaultKeyCommand", kv("gpg.ssh.defaultKeyCommand", "x"), "gpg.<name>.defaultkeycommand", Refused, ReasonProgram},
+		{"gpg.ssh.program", kv("gpg.ssh.program", "x"), "gpg.ssh.program", Refused, ReasonProgram},
+		{"gpg.openpgp.program", kv("gpg.openpgp.program", "x"), "gpg.openpgp.program", Refused, ReasonProgram},
+		{"gpg.ssh.defaultKeyCommand", kv("gpg.ssh.defaultKeyCommand", "x"), "gpg.ssh.defaultkeycommand", Refused, ReasonProgram},
+		// GG-34: the subsection is kept only when it is exactly openpgp, x509 or ssh (case-sensitive); any other stays <name>
+		{"gpg.x509.program", kv("gpg.x509.program", "x"), "gpg.x509.program", Refused, ReasonProgram},
+		{"gpg.SSH.program", kv("gpg.SSH.program", "x"), "gpg.<name>.program", Refused, ReasonProgram},
+		{"gpg.other.program", kv("gpg.other.program", "x"), "gpg.<name>.program", Refused, ReasonProgram},
+		{"gpg.other.defaultKeyCommand", kv("gpg.other.defaultKeyCommand", "x"), "gpg.<name>.defaultkeycommand", Refused, ReasonProgram},
 		{"core.gitProxy", kv("core.gitProxy", "x"), "core.gitproxy", Refused, ReasonProgram},
 		{"core.askPass", kv("core.askPass", "x"), "core.askpass", Refused, ReasonProgram},
 		{"core.sshCommand", kv("core.sshCommand", "x"), "core.sshcommand", Refused, ReasonProgram},

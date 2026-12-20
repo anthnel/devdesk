@@ -171,6 +171,9 @@ type commitCall struct {
 	reads  bool
 	// announced says the field named hooks, which JudgeCommitRun reads to say what they did.
 	announced bool
+	// signs is what the configuration read right before git says of the signature: a failed signature is read from the
+	// standard error only when the commit was to be signed.
+	signs bool
 }
 
 // readFailure is the error of a read of runCommit that failed: the cancellation when esc ended the context (a read cut by it
@@ -185,8 +188,8 @@ func readFailure(ctx context.Context, err error) error {
 // runAnnouncedCommit is the commit of a field that named hooks: the reads before git, the command, the reads after it and
 // the verdict. The hooks are the repository's own programs, so what they print never reaches the journal (see above). The
 // command runs under the context of the operation, so esc stops it with its hooks.
-func runAnnouncedCommit(ctx context.Context, repo string, r reader, t commitTarget, refs []string, out *commitOutcome) (gitexec.Result, error) {
-	c := commitCall{repo: repo, r: r, t: t, refs: refs, out: out, reads: t.hooks.Any(), announced: true}
+func runAnnouncedCommit(ctx context.Context, repo string, r reader, t commitTarget, refs []string, out *commitOutcome, signs bool) (gitexec.Result, error) {
+	c := commitCall{repo: repo, r: r, t: t, refs: refs, out: out, reads: t.hooks.Any(), announced: true, signs: signs}
 	if c.reads {
 		c.before = r.watch(ctx, repo, true)
 		// watch says nothing of a read that failed: a stop that cut it is the cancellation, and git is not started
@@ -226,6 +229,7 @@ func (c commitCall) judge(ctx context.Context, res gitexec.Result, err error) (g
 		// what a hook printed may have been cut when the executor stopped reading (the cap) or let go of a descendant that held
 		// the output: the results are not known to be whole
 		HooksIncomplete: res.HooksIncomplete || res.PipesHeld || !understood,
+		Signs:           c.signs,
 	}
 	var gitReread Reads
 	if exit != nil && !hookFailed(res.Hooks) {
@@ -266,8 +270,17 @@ func (c commitCall) judge(ctx context.Context, res gitexec.Result, err error) (g
 	if failed {
 		reread = RereadEverything
 	}
+	// what the journal keeps of the standard error: a signer's lines for a failed signature, nothing of what a hook printed when
+	// hooks ran, and git's own lines, made drawable and masked, otherwise
+	said := logBody(oneLine(boundedText(res.Stderr)))
+	switch {
+	case signingCode(v.Refusal.Code):
+		said = signingJournal(res, c.announced)
+	case c.announced:
+		said = hookJournal(res)
+	}
 	return res, &refusalError{refusal: v.Refusal, reread: reread, failed: failed,
-		cause: &commitFailure{err: scrubbed(err), said: hookJournal(res)}}
+		cause: &commitFailure{err: scrubbed(err), said: said}}
 }
 
 // lockLeftAfterTheStop looks, with an Lstat and nothing else, for a lock of git's under the git directory after a stop: the
@@ -373,4 +386,38 @@ func addedToCommit(ctx context.Context, repo string, r reader, before commitWatc
 		}
 	}
 	return n, true
+}
+
+// signingCode says a refusal is one of a failed signature.
+func signingCode(c gitgraph.Code) bool {
+	switch c {
+	case gitgraph.CodeCommitSigningPassphrase, gitgraph.CodeCommitSigningPassphraseSSH, gitgraph.CodeCommitSigningFailed:
+		return true
+	}
+	return false
+}
+
+// signerLine says a line of the standard error is of the family of the lines git and the signing programs print for a failed
+// signature (git's `error:` and `fatal:`, gpg's `gpg:` and `[GNUPG:]`, ssh's prompt and key lines). A hook can print the same
+// shapes, so this only narrows what is logged when hooks ran.
+func signerLine(line string) bool {
+	for _, p := range []string{"error: ", "fatal: ", "gpg: ", "[GNUPG:] ", "Enter passphrase for ", "Load key "} {
+		if strings.HasPrefix(line, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// signingJournal is what the journal keeps of a failed signature, the user's decision (Q6): the footer says one sentence of a
+// closed list and the lines of the signing programs go to the journal, made drawable, with the credentials of a URL masked and
+// bounded (logBody), never raw. When hooks ran their output is in the same standard error and is never logged (hookJournal says
+// how many bytes there were): only the lines of the family of a signer's are kept.
+func signingJournal(res gitexec.Result, hooksRan bool) string {
+	lines := textLines(boundedText(res.Stderr))
+	if hooksRan {
+		lines = slices.DeleteFunc(slices.Clone(lines), func(l string) bool { return !signerLine(l) })
+		return hookJournal(res) + "; signing: " + logBody(oneLine(strings.Join(lines, "\n")))
+	}
+	return "signing: " + logBody(oneLine(strings.Join(lines, "\n")))
 }

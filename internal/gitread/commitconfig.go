@@ -18,8 +18,11 @@ import (
 // command line says nothing of the user), the last value of a key wins, and author.* and committer.* win over
 // user.* for their own field.
 
-// commitConfigKeys are the keys ReadCommitConfig asks for, as git lists them (lower case).
-const commitConfigKeys = `^(user|author|committer)\.(name|email)$|^commit\.gpgsign$`
+// commitConfigKeys are the keys ReadCommitConfig asks for, as git lists them (lower case): the identity, the signing
+// boolean, the signature format and the keys that name a program a signature would run (GG-34): gpg.program,
+// gpg.<name>.program (a subsection may hold dots, so any name) and gpg.ssh.defaultKeyCommand.
+const commitConfigKeys = `^(user|author|committer)\.(name|email)$|^commit\.gpgsign$` +
+	`|^gpg\.format$|^gpg\.program$|^gpg\..+\.program$|^gpg\.ssh\.defaultkeycommand$`
 
 // CommitConfig is the identity and the signing a commit would have. The values are raw (the repository's and the
 // user's own text): a view makes them drawable before it shows them.
@@ -28,6 +31,15 @@ type CommitConfig struct {
 	// Signs is the effective commit.gpgSign, read as git reads a boolean. A value that is not a boolean counts as
 	// true: a refusal that is wrong costs less than a signature nobody asked for.
 	Signs bool
+	// Format is the effective gpg.format, the last value outside the command scope: `openpgp`, `x509` or `ssh`. Empty
+	// is openpgp (the key is unset, has no value or holds a value git would refuse).
+	Format string
+	// LocalProgram is the closed shape of the first key that names a signing program in the repository's OWN
+	// configuration (the `local` and `worktree` scopes, an included file being the including file's scope): one of
+	// gpg.program, gpg.openpgp.program, gpg.x509.program, gpg.ssh.program, gpg.ssh.defaultKeyCommand or
+	// gpg.<name>.program. The subsection is the repository's text and never comes out. A program of the system,
+	// global or command scope is the user's own and is none; an empty value or a key with no value still names one.
+	LocalProgram string
 }
 
 // IdentitySet reports whether the four values hold something besides white space. Git itself commits with an
@@ -74,15 +86,25 @@ func parseCommitConfig(out string) (CommitConfig, error) {
 	}
 	last := map[string]string{}
 	signs := false
+	format, program := "", ""
 	for i := 0; i < len(fields); i += 2 {
 		scope, entry := fields[i], fields[i+1]
 		if scope == "command" {
 			continue
 		}
 		key, value, hasValue := strings.Cut(entry, "\n")
-		if key == "commit.gpgsign" {
+		switch {
+		case key == "commit.gpgsign":
 			signs = !hasValue || gitBool(value)
 			continue
+		case key == "gpg.format":
+			format = ""
+			if hasValue && (value == "openpgp" || value == "x509" || value == "ssh") {
+				format = value
+			}
+			continue
+		case program == "" && (scope == "local" || scope == "worktree"):
+			program = signingProgramShape(key)
 		}
 		last[key] = value
 	}
@@ -98,7 +120,24 @@ func parseCommitConfig(out string) (CommitConfig, error) {
 		CommitterName:  pick("committer.name", "user.name"),
 		CommitterEmail: pick("committer.email", "user.email"),
 		Signs:          signs,
+		Format:         format,
+		LocalProgram:   program,
 	}, nil
+}
+
+// signingProgramShape is the closed shape of a key that names a signing program, "" for any other key. The
+// subsection of gpg.<name>.program is the repository's own text, so only the three formats git knows are kept.
+func signingProgramShape(key string) string {
+	switch key {
+	case "gpg.program", "gpg.openpgp.program", "gpg.x509.program", "gpg.ssh.program":
+		return key
+	case "gpg.ssh.defaultkeycommand":
+		return "gpg.ssh.defaultKeyCommand"
+	}
+	if strings.HasPrefix(key, "gpg.") && strings.HasSuffix(key, ".program") && len(key) > len("gpg..program") {
+		return "gpg.<name>.program"
+	}
+	return ""
 }
 
 // gitBool reads a boolean value as git does: true, yes and on, any number but 0; false, no, off, 0 and the empty

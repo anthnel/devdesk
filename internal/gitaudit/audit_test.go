@@ -178,7 +178,7 @@ func TestEveryVectorOfTheHarnessIsRefusedAndNothingRuns(t *testing.T) {
 		gitrepo.FilterSmudge:         "filter.<name>.smudge",
 		gitrepo.FilterProcess:        "filter.<name>.process",
 		gitrepo.GPGProgram:           "gpg.program",
-		gitrepo.GPGSSHProgram:        "gpg.<name>.program",
+		gitrepo.GPGSSHProgram:        "gpg.ssh.program", // GG-34: the subsection is kept when it is one of the three formats git knows
 		gitrepo.CredentialHelper:     "credential.helper",
 		gitrepo.CorePager:            "core.pager",
 		gitrepo.SSHCommand:           "core.sshcommand",
@@ -633,8 +633,8 @@ func TestEveryRequiredKeyIsRefusedInARealRepository(t *testing.T) {
 	outside := t.TempDir()
 	keys := []struct{ key, value, shape string }{
 		{"gpg.program", "x", "gpg.program"},
-		{"gpg.ssh.program", "x", "gpg.<name>.program"},
-		{"gpg.ssh.defaultKeyCommand", "x", "gpg.<name>.defaultkeycommand"},
+		{"gpg.ssh.program", "x", "gpg.ssh.program"},
+		{"gpg.ssh.defaultKeyCommand", "x", "gpg.ssh.defaultkeycommand"},
 		{"core.gitProxy", "x", "core.gitproxy"},
 		{"core.askPass", "x", "core.askpass"},
 		{"http.sslVerify", "false", "http.sslverify"},

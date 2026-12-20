@@ -369,13 +369,19 @@ func TestALockMetByGitIsSaidWithTheRegistrysSentence(t *testing.T) {
 }
 
 // Q3 and Q2 once more in the Cmd: what the press read may be out of date when enter is pressed.
-func TestAnIdentityOrASigningSettingThatChangedSinceThePressRefusesTheCommit(t *testing.T) {
+func TestAnIdentityOrASigningProgramThatChangedSinceThePressRefusesTheCommit(t *testing.T) {
 	cases := map[string]struct {
 		change func(r *gitrepo.Repo)
 		want   gitgraph.Refusal
 	}{
 		"the identity was removed": {func(r *gitrepo.Repo) { r.UnsetConfig("user.name") }, gitgraph.ReasonIdentityUnset},
-		"signing was switched on":  {func(r *gitrepo.Repo) { r.SetConfig("commit.gpgsign", "true") }, gitgraph.ReasonCommitSigning},
+		// GG-34: signing is no refusal any more, so the case "signing was switched on" is gone; a program the repository names
+		// since the press is the audit's refusal in the Cmd (it runs first), said as the sentence of a commit: the shape is the
+		// audit's, the subsection is never the repository's text
+		"a signing program was added": {func(r *gitrepo.Repo) { r.SetConfig("gpg.program", "/tmp/never-run") },
+			gitgraph.SigningProgramRefused("gpg.program")},
+		"an ssh signing program was added": {func(r *gitrepo.Repo) { r.SetConfig("gpg.ssh.program", "/tmp/never-run") },
+			gitgraph.SigningProgramRefused("gpg.ssh.program")},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

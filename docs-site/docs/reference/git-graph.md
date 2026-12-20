@@ -694,7 +694,7 @@ When the commit is made the footer says `Committed 1a2b3c4 on main` (`Committed 
 - `A merge is in progress: finish or abort it in a terminal`, and the same for a rebase, a cherry-pick, a revert or an am session: git would make a commit you did not ask for (a merge commit with your one line, or a commit that keeps someone else's author).
 - `This is a bare repository`.
 - `Git identity is not set (user.name, user.email)`: said when you press `N` and the identity is missing. The field does not open and `N` stays greyed with that sentence until the next full read (`ctrl+r`).
-- `Commits are signed in this repository: commit from a terminal for now`: `commit.gpgSign` is in force. Signing is not handled yet.
+- `The repository sets gpg.ssh.program: refusing to run it`: the repository's own configuration names a signing program, which would run with your key (`gpg.program`, `gpg.openpgp.program`, `gpg.x509.program`, `gpg.ssh.program` or `gpg.ssh.defaultKeyCommand`). Said when you press `N`, like the identity. `commit.gpgSign` itself is no refusal: the commit is signed with your own program (see [Signed commits](#signed-commits)).
 - `Cannot tell which hooks a commit would run: commit from a terminal`: DevDesk could not establish which hooks git would start (an unreadable hooks folder, a `core.hooksPath` of the repository that leaves the work tree, the git folder and your home, a link out of them). An unknown answer is never read as "no hook". A repository that has hooks is not refused: the field names them (see [Commit hooks](#commit-hooks)).
 
 The check is made again right before git runs: a repository that changed since the field opened, or a lock held by another git process, refuses the commit and says why.
@@ -702,7 +702,7 @@ Any other failure says `Commit did not complete — check logs`, and git's words
 
 A commit can be stopped with `esc`, and has no time limit: see [Stopping a commit](#stopping-a-commit).
 
-No program of the repository runs but the hooks git runs for a commit, which the field names first (see [Commit hooks](#commit-hooks)): its editor, pager and file system monitor are never started, no signing program runs, and the message is never an option of the command: it goes to git in a private file that is removed afterwards.
+No program of the repository runs but the hooks git runs for a commit, which the field names first (see [Commit hooks](#commit-hooks)): its editor, pager and file system monitor are never started, no signing program of the repository runs (yours does, when you ask for a signature: see [Signed commits](#signed-commits)), and the message is never an option of the command: it goes to git in a private file that is removed afterwards.
 A filter program of your own, in your global configuration (Git LFS, a formatter), can run during a commit when git must re-check the files you staged just before.
 A repository that declares a filter of its own is refused by the check that guards every change (see below).
 
@@ -710,7 +710,7 @@ Limits, said plainly:
 
 - The check and the command are not atomic: a hook added in the few milliseconds between them runs unannounced, and a file staged by another process in that window goes in.
 - A `post-commit` hook that fails does not undo the commit (git exits 0): DevDesk says it and keeps the commit (see [Commit hooks](#commit-hooks)).
-- Git 2.32 beyond its minimum job, git 2.54 or later, Windows, macOS and a real `gpg` were not run. Writes are greyed outside Linux and WSL2.
+- Git 2.32 beyond its minimum job, git 2.54 or later, Windows and macOS were not run (the limits of signing are in [Signed commits](#signed-commits)). Writes are greyed outside Linux and WSL2.
 
 ### Commit hooks
 
@@ -750,7 +750,7 @@ Hooks are named in the order git starts them, and a long list ends with `and 2 m
 
 - git speaks English (`LC_ALL=C`), because its messages are read;
 - the network protocols are cut (`GIT_ALLOW_PROTOCOL=none`), so a hook that runs `git fetch` or `git clone` fails (the `pre-commit` framework clones its hook repositories on its first run, so it is expected to fail until it has been run once in a terminal; this was not run);
-- the credential helper of the repository is emptied, the programs that sign are pointed at nothing, and no editor, pager or prompt is available;
+- the credential helper of the repository is emptied, no editor, pager, askpass or prompt is available (the signing program is yours, and has no terminal either: see [Signed commits](#signed-commits));
 - no terminal and no input are attached: a hook that asks a question or opens `/dev/tty` fails (with its shell's words), and it sees an empty standard input;
 - a hook that lists the staged files with a pattern such as `"*.go"` sees them, as in a terminal: DevDesk does not turn pathspecs literal for a commit;
 - the variables that make a hook framework skip its hooks are removed (`HUSKY`, `HUSKY_SKIP_HOOKS`, `SKIP`, `LEFTHOOK`, `LEFTHOOK_EXCLUDE`, `SKIP_SIMPLE_GIT_HOOKS` and `OVERCOMMIT_DISABLE`): if you export `HUSKY=0`, the husky hooks still run from DevDesk, and they are announced in the field.
@@ -782,6 +782,37 @@ After one minute the line turns to a warning (`Commit hooks still running — 1m
 **If a hook had already failed when you pressed `esc`**, the footer says that hook, not the stop (`pre-commit hook failed (exit 2) — nothing was committed`); a hook that was stopped by `esc` itself is a stop. HEAD alone says whether the commit was made. The interaction sentence does not name the hook (80 cells are not enough): the title of the output panel does (`Hook output — hook needs a terminal`). A hook that copes with the missing terminal using `|| true` and lets the commit succeed still gets the warning `Committed 1a2b3c4 on main — a hook needed a terminal`.
 
 **Limits, said plainly.** The lock probe says only the first lock it finds, from a fixed list (the index, `HEAD`, `packed-refs`, `shallow`, `config`, the reference written, reftable). The reads after a stop cannot be cancelled (up to 30 s each, and the repository stays busy meanwhile). A hook can print the terminal line on purpose, which can hide the name of a hook that failed. Quitting DevDesk (`q`, `ctrl+c`) does not stop git: the commit and its hooks go on in their own session and may complete it. The `:jobs` view and the MCP server still refuse to stop a git write, and their sentence (`cannot be stopped once it has started`) is wrong for a commit: stop it with `esc` in the git view. A hook that starts a process outside its group (`setsid`, a daemon) is not stopped, and can keep the stop waiting for about 2 seconds. A hook that needs more than 2 seconds to clean up after itself (restoring a stash) is killed in the middle; DevDesk says what it can see in the index and the files, not a stash entry. Windows, macOS and git 2.32 or 2.54 and later were not run (writes are greyed outside Linux and WSL2).
+
+### Signed commits
+
+**A commit is signed when your own git configuration says so**, with your own programs. If `commit.gpgSign` is on, in any file git reads, the commit is signed with the key and the program you configured (`gpg`, or an SSH key with `gpg.format=ssh`, `gpg.ssh.program` included). DevDesk never turns a signature on or off, and nothing in the view skips one. The field tells you before you press `enter`:
+
+```
+Signed with your GPG key — your key agent must be unlocked
+Signed with your SSH key — your key agent must be unlocked
+```
+
+**Unlock your key agent first.** DevDesk starts git with no terminal and no one to ask: a key that needs a passphrase cannot be unlocked from the field. If the key is already unlocked (a gpg agent that has the passphrase cached, an `ssh-agent` that holds the key) the commit is made and signed. If it is not, git fails within a second or two, nothing is committed, and the footer says why:
+
+- `Signing needs a passphrase: unlock your key agent, or commit from a terminal` (a GPG key).
+- `SSH signing needs a passphrase: unlock your key agent, or commit from a terminal` (an SSH key).
+- `Signing failed: no secret key — nothing was committed`. The reason is one of `no secret key`, `key file cannot be read`, `signing program not found` or `signing failed` (anything else, such as a certificate that is not trusted). Git's own words, which can hold a key ID, an e-mail or the path of a key, are in the log only, cleaned up first (made printable, URLs masked, cut).
+
+HEAD and the index are as they were, and your message is still in the field. **`pre-commit`, `prepare-commit-msg` and `commit-msg` have already run** when git asks for the signature, so what they did to your files is said as usual (see [Commit hooks](#commit-hooks)) and pressing `enter` again runs them again. Unlock the agent (`ssh-add`, or a `gpg` command in a terminal), then commit.
+
+**A signing program that the repository names is never run.** If the repository's own configuration (`.git/config`, a work tree configuration, a file they include) sets `gpg.program`, `gpg.openpgp.program`, `gpg.x509.program`, `gpg.ssh.program` or `gpg.ssh.defaultKeyCommand`, `N` is greyed when you press it and says `The repository sets gpg.ssh.program: refusing to run it` (the key it names). Such a program would run with your key. Your own programs, set in your global or system configuration, are the ones used, and the repository can only ask for a signature to be made (`commit.gpgSign=true`), never choose the program that makes it.
+
+**Same rules as any commit.** There is no time limit and `esc` stops the commit and the signing program (see [Stopping a commit](#stopping-a-commit)); the line turns to a warning after a minute, as for hooks, and a passphrase window that waits counts as time. A commit never reads a signature from text: HEAD says whether the commit was made.
+
+**Limits, said plainly.**
+
+- **A graphical pinentry can open a window.** DevDesk keeps `DISPLAY` for git, so on a desktop whose gpg agent uses a graphical pinentry a window may open and the commit waits for it; filling it in lets the commit be made. This was not run (the test machine has no display). `esc` stops git, but a pinentry that does not watch its connection to the agent can stay open until its own timeout: the text-mode `pinentry-curses` closed at once, a program that only sleeps stayed for minutes, and a graphical one was not measured.
+- The sentences are those of GnuPG 2.4.7 and OpenSSH 10.0 on Linux. Older versions word their errors differently, and then the footer says `Commit did not complete — check logs` or `Signing failed: signing failed — nothing was committed`. A signer that signs nothing and prints an unmeasured text stays `Commit did not complete — check logs`.
+- An x509 signature (`gpg.format=x509`) uses the same agent. An untrusted certificate is measured and said as `Signing failed: signing failed — nothing was committed`; a certificate whose key has a passphrase was not run.
+- `pinentry-mac`, gpg4win and an agent relayed from Windows to WSL2, and git 2.32, were not run. Writes are greyed on macOS and Windows.
+- The repository chooses which of your keys signs (`gpg.format`, `user.signingKey`); an SSH key path that is a named pipe makes the signer wait until you press `esc`.
+- Your own program is run as you configured it: a signing helper such as `op-ssh-sign` may open a prompt or a window of its own, which DevDesk does not control.
+- A line that a hook prints can look like a signing failure; it changes the sentence only, never whether the commit exists.
 
 ## Before the view changes anything
 
@@ -823,7 +854,7 @@ sentences:
 
 The view starts git through DevDesk's one executor, with the settings that stop a
 repository from running a program of its own while it is read: no hook, no filter, no
-file system monitor, no external diff, no pager, no signing program, and no index lock.
+file system monitor, no external diff, no pager, no signing program (a commit alone signs, with your own program), and no index lock.
 These are checked by tests on real temporary repositories, including repositories set up to
 run a program if anything triggered it.
 

@@ -191,15 +191,16 @@ func TestTheCommitProfileSettings(t *testing.T) {
 			t.Errorf("the Commit profile sets %s to %v, want %s", key, got, want)
 		}
 	}
-	// until GG-34 the signature is switched off, as in every other profile (the second line behind the refusals of the
-	// view): the settings name the path nothing is at. The hooks are NOT: a commit runs them (GG-33a), so no setting
-	// moves the hooks directory
-	for key, want := range map[string]string{
-		"commit.gpgSign": "false", "gpg.program": noSignatureProgram("/hooks"),
-	} {
-		if got := lookup(cfg, key); !slices.Equal(got, []string{want}) {
-			t.Errorf("the Commit profile sets %s to %v, want %s", key, got, want)
-		}
+	// GG-34: a commit signs when the user's configuration says so, with the user's own program, so the profile no longer
+	// switches the signature off nor points the programs at a path nothing is at (every other profile still does,
+	// TestOnlyTheCommitProfileSigns). It sets nothing that asks for a signature and it resets the programs to git's
+	// defaults before the user's own are put back. The hooks are not touched either: a commit runs them (GG-33a), so
+	// no setting moves the hooks directory
+	if got := lookup(cfg, "commit.gpgSign"); len(got) != 0 {
+		t.Errorf("the Commit profile sets commit.gpgSign to %v: the configuration decides whether a commit is signed", got)
+	}
+	if got, ok := effective(cfg, "gpg.program"); !ok || got != "gpg" {
+		t.Errorf("the Commit profile sets gpg.program to %q (set %v), want git's own default, gpg", got, ok)
 	}
 	if got := lookup(cfg, "core.hooksPath"); len(got) != 0 {
 		t.Errorf("the Commit profile sets core.hooksPath to %v: the hooks of the repository run", got)

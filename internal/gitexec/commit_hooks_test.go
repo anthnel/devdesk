@@ -1,6 +1,7 @@
 package gitexec
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -132,9 +133,13 @@ func TestTheCommitProfileStillNeutralisesTheRest(t *testing.T) {
 		setup  func(r *gitrepo.Repo)
 		// rawCommit says the raw `git commit` reaches the vector: otherwise the control is the vector's own command
 		rawCommit bool
+		// mayFail says the commit is allowed to fail: with commit.gpgSign on, a commit signs (GG-34) with the default
+		// program, which has no key here, so git refuses and nothing is committed. What the row proves is that the
+		// repository's own program is not the one that was started
+		mayFail bool
 	}{
 		{name: "core.fsmonitor", vector: gitrepo.FSMonitor, rawCommit: true},
-		{name: "gpg.program with commit.gpgSign", vector: gitrepo.GPGProgram, rawCommit: true,
+		{name: "gpg.program with commit.gpgSign", vector: gitrepo.GPGProgram, rawCommit: true, mayFail: true,
 			setup: func(r *gitrepo.Repo) { r.SetConfig("commit.gpgSign", "true") }},
 		{name: "core.alternateRefsCommand", vector: gitrepo.AlternateRefsCommand},
 		{name: "credential.helper of the repository", vector: gitrepo.CredentialHelper},
@@ -165,8 +170,12 @@ func TestTheCommitProfileStillNeutralisesTheRest(t *testing.T) {
 			tr := prepare(r)
 			ran := gitrepo.NewSentinel(t)
 			r.WriteHook("pre-commit", ran.ScriptText())
+			if tc.mayFail {
+				isolateSigners(t) // the default signer is started: it finds no key, and no agent of the machine
+			}
 			res, err := Run(t.Context(), committing(r, "from the executor"))
-			if err != nil {
+			var exit *ExitError
+			if err != nil && (!tc.mayFail || !errors.As(err, &exit)) {
 				t.Fatalf("Run failed, so a silent sentinel proves nothing: %v\n%s", err, res.Stderr)
 			}
 			ran.SentinelExists(t) // the hooks are on: the trap is silent because of the profile, not because nothing ran
@@ -202,27 +211,29 @@ func TestTheCommitProfileStillNeutralisesTheRest(t *testing.T) {
 	})
 }
 
-// A Commit command asks git for its configuration listing no more than before: the hooks the configuration declares
-// are the user's to run, so the executor has no name to turn off, and a commit is the check and the command, two
-// processes, whatever the configuration holds.
-func TestTheCommitProfileReadsNoListing(t *testing.T) {
+// A Commit command reads the configuration listing (GG-34, Q7 a): the executor cannot both honour the signing program of
+// the user's own files (1Password's op-ssh-sign is common there) and empty the one a repository's configuration named
+// between the audit and git, without knowing which file says what. The hooks the configuration declares are still the
+// user's to run, so none is turned off by the listing: a commit is the check, the listing and the command, three
+// processes, whatever the configuration holds. It replaces TestTheCommitProfileReadsNoListing.
+func TestTheCommitProfileReadsTheListing(t *testing.T) {
 	useGlobalConfig(t, committer+"[hook \"user\"]\n\tcommand = true\n\tevent = post-commit\n")
 	r := newRepo(t)
 	r.SetConfig("hook.mine.command", "true")
 	r.SetConfig("hook.mine.event", "pre-commit")
 	calls := recordGit(t, nil)
-	res, err := Run(t.Context(), stagedCommitting(r, "no listing"))
+	res, err := Run(t.Context(), stagedCommitting(r, "the listing"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"rev-parse", "commit"}; !slices.Equal(subsStarted(calls), want) {
-		t.Errorf("started %v, want %v: a commit lists no configuration", subsStarted(calls), want)
+	if want := []string{"rev-parse", "config", "commit"}; !slices.Equal(subsStarted(calls), want) {
+		t.Errorf("started %v, want %v: a commit lists the configuration for the signing programs", subsStarted(calls), want)
 	}
-	if res.Processes != 2 {
-		t.Errorf("a Commit Run started %d processes, want 2 (the check and the command)", res.Processes)
+	if res.Processes != 3 {
+		t.Errorf("a Commit Run started %d processes, want 3 (the check, the listing and the command)", res.Processes)
 	}
-	if listsConfig(Commit, "commit") {
-		t.Error("listsConfig(Commit, commit) is true")
+	if !listsConfig(Commit, "commit") {
+		t.Error("listsConfig(Commit, commit) is false")
 	}
 }
 

@@ -128,6 +128,10 @@ type CommitRunFacts struct {
 	// `refs/heads/main.lock`), "" when there was no probe or it found none (GG-33b). It is a fact of the probe, not of the
 	// trace, so it is said whether or not a hook was announced.
 	LockLeft string
+	// Signs says the configuration read at the press says the commit signs (CommitConfig.Signs: an unreadable commit.gpgSign
+	// counts as true). The standard error is read for a failed signature only then: without a signature to make, a line that
+	// looks like a signer's (a hook that cannot be executed prints `fatal: cannot exec`) is not one (GG-34).
+	Signs bool
 }
 
 // CommitVerdict is what the view says of a commit whose hooks may have run.
@@ -314,9 +318,6 @@ func committedFitting(short string, p CommitPlace, tail string) string {
 // not a failing hook, and the user asked for it: that is a stop. A hook that ended with another code failed before the stop
 // arrived (the executor returns context.Canceled even for a command that had finished), and says so.
 func notMadeRefusal(f CommitRunFacts) Refusal {
-	if f.GitRefusal.Code != "" {
-		return f.GitRefusal
-	}
 	// post-index-change is the one hook whose failure git ignores: it is never the reason a commit was not made
 	blamed := -1
 	for i, r := range f.HookRuns {
@@ -324,6 +325,16 @@ func notMadeRefusal(f CommitRunFacts) Refusal {
 			blamed = i
 			break
 		}
+	}
+	// a signature that could not be made (GG-34) is read before git's own refusals and the generic sentence, and after a stop
+	// and a hook that failed: the hooks run before git asks for the signature, so a failed hook's text is the hook's own
+	if f.Signs && blamed < 0 && f.End != EndedCancel {
+		if r, ok := SigningRefusal(f.Stderr); ok {
+			return r
+		}
+	}
+	if f.GitRefusal.Code != "" {
+		return f.GitRefusal
 	}
 	if f.End == EndedCancel && blamed < 0 {
 		return fixed(CodeCommitHooksStopped)
