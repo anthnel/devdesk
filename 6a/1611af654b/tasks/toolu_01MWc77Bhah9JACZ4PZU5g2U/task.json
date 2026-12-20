@@ -1,0 +1,18 @@
+{
+  "tool_use_id": "toolu_01MWc77Bhah9JACZ4PZU5g2U",
+  "agent_id": "a23fb54f1acafe004",
+  "subagent_type": "project-tester",
+  "task_description": "Fix racy waiter test helper",
+  "files": [
+    "internal/ui/gitgraph/gitview/operation_progress_test.go"
+  ],
+  "token_usage": {
+    "input_tokens": 17,
+    "cache_creation_tokens": 283645,
+    "cache_read_tokens": 2127433,
+    "output_tokens": 3540,
+    "api_call_count": 9
+  },
+  "started_at": "2026-12-20T14:13:23.838836542+01:00",
+  "completed_at": "2026-12-20T14:13:23.839923365+01:00"
+}
