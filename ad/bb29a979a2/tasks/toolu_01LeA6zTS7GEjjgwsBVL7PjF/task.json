@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01LeA6zTS7GEjjgwsBVL7PjF",
+  "agent_id": "a231c050d97c31089",
+  "subagent_type": "project-tester",
+  "task_description": "Red test: index lock path of stash",
+  "token_usage": {
+    "input_tokens": 15,
+    "cache_creation_tokens": 57631,
+    "cache_read_tokens": 312239,
+    "output_tokens": 7179,
+    "api_call_count": 8
+  },
+  "started_at": "2026-12-21T00:34:04.216106193+01:00",
+  "completed_at": "2026-12-21T00:35:17.449018057+01:00"
+}

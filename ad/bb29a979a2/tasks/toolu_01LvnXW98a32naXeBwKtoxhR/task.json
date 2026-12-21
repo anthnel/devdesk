@@ -1,0 +1,18 @@
+{
+  "tool_use_id": "toolu_01LvnXW98a32naXeBwKtoxhR",
+  "agent_id": "aa6408d530d0754bd",
+  "subagent_type": "project-coder",
+  "task_description": "Green: lock path fix and test renames",
+  "files": [
+    "internal/ui/gitgraph/gitview/stash.go"
+  ],
+  "token_usage": {
+    "input_tokens": 11,
+    "cache_creation_tokens": 103369,
+    "cache_read_tokens": 260539,
+    "output_tokens": 2874,
+    "api_call_count": 5
+  },
+  "started_at": "2026-12-21T00:35:27.126547882+01:00",
+  "completed_at": "2026-12-21T00:36:23.174433284+01:00"
+}

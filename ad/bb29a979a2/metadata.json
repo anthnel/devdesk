@@ -1,0 +1,88 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "adbb29a979a2",
+  "strategy": "manual-commit",
+  "branch": "feat/gg-35-stash-push",
+  "checkpoints_count": 31,
+  "files_touched": [
+    "docs-site/docs/reference/git-graph.md",
+    "docs/architecture/git-graph.md",
+    "docs/backlog.md",
+    "docs/testing/git-view-actions.md",
+    "docs/testing/git-view-foundations.md",
+    "internal/gitexec/argv.go",
+    "internal/gitexec/env.go",
+    "internal/gitexec/matrix_test.go",
+    "internal/gitexec/nofilter_test.go",
+    "internal/gitexec/rules.go",
+    "internal/gitexec/run.go",
+    "internal/gitexec/stash.go",
+    "internal/gitexec/stash_test.go",
+    "internal/gitread/state.go",
+    "internal/gitread/state_commondir_test.go",
+    "internal/gitread/state_test.go",
+    "internal/stashmem/memory.go",
+    "internal/stashmem/memory_test.go",
+    "internal/ui/components/confirm_modal.go",
+    "internal/ui/gitgraph/actions.go",
+    "internal/ui/gitgraph/gitview/availability.go",
+    "internal/ui/gitgraph/gitview/branch_form_test.go",
+    "internal/ui/gitgraph/gitview/commit_form_test.go",
+    "internal/ui/gitgraph/gitview/commit_helpers_test.go",
+    "internal/ui/gitgraph/gitview/help.go",
+    "internal/ui/gitgraph/gitview/model.go",
+    "internal/ui/gitgraph/gitview/operation.go",
+    "internal/ui/gitgraph/gitview/stash.go",
+    "internal/ui/gitgraph/gitview/stash_confirm_helpers_test.go",
+    "internal/ui/gitgraph/gitview/stash_confirm_test.go",
+    "internal/ui/gitgraph/gitview/stash_failure_test.go",
+    "internal/ui/gitgraph/gitview/stash_helpers_test.go",
+    "internal/ui/gitgraph/gitview/stash_write_test.go",
+    "internal/ui/gitgraph/gitview/status.go",
+    "internal/ui/gitgraph/gitview/update.go",
+    "internal/ui/gitgraph/gitview/view.go",
+    "internal/ui/gitgraph/gitview/write.go",
+    "internal/ui/gitgraph/refusal.go",
+    "internal/ui/gitgraph/refusal_test.go",
+    "internal/ui/gitgraph/stash_test.go",
+    "internal/ui/gitgraph/whatruns_test.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/ad/bb29a979a2/0/metadata.json",
+      "transcript": "/ad/bb29a979a2/0/full.jsonl",
+      "compact_transcript": "/ad/bb29a979a2/0/transcript.jsonl",
+      "content_hash": "/ad/bb29a979a2/0/content_hash.txt",
+      "prompt": "/ad/bb29a979a2/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 211,
+    "cache_creation_tokens": 2184031,
+    "cache_read_tokens": 12086720,
+    "output_tokens": 79468,
+    "api_call_count": 75,
+    "subagent_tokens": {
+      "input_tokens": 845720,
+      "cache_creation_tokens": 4018934,
+      "cache_read_tokens": 69161788,
+      "output_tokens": 497310,
+      "api_call_count": 517
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 5,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 0,
+      "key_context": 5,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}

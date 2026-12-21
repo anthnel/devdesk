@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01Bhj8ceQoan7aNWABBPZ81M",
+  "agent_id": "a2cf00a76147af668",
+  "subagent_type": "product-team:pm",
+  "task_description": "Write Plane story: remediation diff reuse",
+  "token_usage": {
+    "input_tokens": 41,
+    "cache_creation_tokens": 138433,
+    "cache_read_tokens": 1774296,
+    "output_tokens": 20752,
+    "api_call_count": 21
+  },
+  "started_at": "2026-12-20T22:53:56.485589362+01:00",
+  "completed_at": "2026-12-20T22:56:11.433150094+01:00"
+}

@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01YXkNGoTLxSKRwMQfRMhc5s",
+  "agent_id": "abc59cdeacb08b722",
+  "subagent_type": "dev-team:reviewer",
+  "task_description": "Review GG-35 steps 3-7",
+  "token_usage": {
+    "input_tokens": 23,
+    "cache_creation_tokens": 170976,
+    "cache_read_tokens": 1207073,
+    "output_tokens": 13468,
+    "api_call_count": 11
+  },
+  "started_at": "2026-12-21T00:28:51.109733984+01:00",
+  "completed_at": "2026-12-21T00:31:00.791943301+01:00"
+}

@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01DeWc7aDbsciqi9HEUADDvg",
+  "agent_id": "ac0d83758af0769d4",
+  "subagent_type": "dev-team:security-reviewer",
+  "task_description": "Security review GG-35 executor change",
+  "token_usage": {
+    "input_tokens": 204141,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 1313024,
+    "output_tokens": 15260,
+    "api_call_count": 21
+  },
+  "started_at": "2026-12-20T22:55:25.537512021+01:00",
+  "completed_at": "2026-12-20T23:00:15.36539977+01:00"
+}
