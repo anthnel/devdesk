@@ -120,6 +120,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case pruneCancelledMsg:
 		return m.handlePruneCancelled(msg)
 
+	case stashYesMsg:
+		return m.handleStashYes(msg)
+
+	case stashNoMsg:
+		return m.handleStashNo(msg)
+
+	case stashStatusMsg:
+		return m.handleStashStatus(msg)
+
 	case stageAllPickedMsg:
 		return m.handleStageAllPicked(msg)
 
@@ -476,7 +485,7 @@ func (m Model) handleStashes(msg StashesReadMsg) (tea.Model, tea.Cmd) {
 // handlePaste hands pasted text to the filter while it has the keyboard; with no field focused
 // a paste is dropped, never read as keys (Rule 111).
 func (m Model) handlePaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
-	if m.push != nil || m.stageAll != nil || m.switchConfirm != nil || m.deleteConfirm != nil || m.pruneConfirm != nil {
+	if m.push != nil || m.stageAll != nil || m.switchConfirm != nil || m.deleteConfirm != nil || m.pruneConfirm != nil || m.stashConfirm != nil {
 		return m, nil
 	}
 	if m.commitAsk != nil {
@@ -505,6 +514,9 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.stageAll != nil {
 		return m.updateStageAllModal(msg)
+	}
+	if m.stashConfirm != nil {
+		return m.updateStashModal(msg)
 	}
 	if m.switchConfirm != nil {
 		return m.updateSwitchModal(msg)
@@ -552,7 +564,7 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if m.level == keymap.GitChanges {
 			return m.handleNewCommit()
 		}
-		return m.refuse(a.New)
+		return m.handleNewStash(a.New)
 	case keymap.Delete:
 		if m.opensDelete() {
 			return m.handleDeleteBranch(a.Delete)
@@ -711,6 +723,7 @@ func (m *Model) resize(width, height int) {
 	m.fitBranchForm()
 	m.fitCommitForm()
 	m.refitPruneModal()
+	m.refitStashConfirm()
 	h := max(height-1, 1)
 	if cells := graphBudget(width); cells != m.graphCells {
 		m.graphCells = cells

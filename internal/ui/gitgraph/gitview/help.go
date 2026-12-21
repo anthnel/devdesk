@@ -15,9 +15,9 @@ import (
 func (m Model) GetHelpContent() help.Content {
 	return help.Content{
 		Title: "Git",
-		Description: "The history, the changes, the branches and the stash of one repository, read-only apart from space, which stages and unstages files, F, Z, the switch of a branch, the tracking of a remote branch, N, which makes a branch or, at the Changes level, commits what is staged, and D and P, which delete merged ones: " +
+		Description: "The history, the changes, the branches and the stash of one repository, read-only apart from space, which stages and unstages files, F, Z, the switch of a branch, the tracking of a remote branch, N, which makes a branch or, at the Changes level, commits what is staged or, at the Stash level, stashes the changes, and D and P, which delete merged ones: " +
 			"the view reads the repository when it is opened and when you ask, never on a timer, and starts no program the repository names. " +
-			"space on a changed file stages it or, on a staged one, unstages it, and space on All changes stages every change listed; Enter on a commit lists the files it changed, and enter on a file or on a changed file shows its diff in the viewer; F fetches the remote of the upstream and fast-forwards the branch; Z pushes the branch to its upstream and nothing else; enter on a local branch of the Branches level switches to it and enter on a remote branch tracks it; N makes a branch at a commit; D on a local branch deletes it when it is merged; P on the Branches level deletes the merged local branches in one go; the keys of the other actions are in the header, greyed, until the actions are delivered.",
+			"space on a changed file stages it or, on a staged one, unstages it, and space on All changes stages every change listed; Enter on a commit lists the files it changed, and enter on a file or on a changed file shows its diff in the viewer; F fetches the remote of the upstream and fast-forwards the branch; Z pushes the branch to its upstream and nothing else; enter on a local branch of the Branches level switches to it and enter on a remote branch tracks it; N makes a branch at a commit; D on a local branch deletes it when it is merged; P on the Branches level deletes the merged local branches in one go; N at the Stash level stashes the staged, unstaged and untracked files in one entry after a confirmation; the keys of the other actions are in the header, greyed, until the actions are delivered.",
 		KeyBindings: gitgraph.HelpBindings(m.level),
 		Sections: []help.Section{
 			{
@@ -187,6 +187,16 @@ func (m Model) GetHelpContent() help.Content {
 					"HEAD says whether the commit was made, never the stop: 'Commit stopped — nothing was committed', or 'Committed 1a2b3c4 on main — post-commit hook was stopped' when the commit existed before the stop arrived. A stop rolls nothing back: the footer says when a hook changed the staged files or the working tree, and a lock git left behind is named and never removed. " +
 					"There is no time limit: a commit that runs past a minute turns its footer line to a warning ('Commit hooks still running — 1m04s · esc stops them') and goes on until you press esc. " +
 					"A hook gets no terminal and no input (git gives it /dev/null as its input): one that opens the terminal fails, and the footer says 'Hook needs interaction: commit from a terminal — nothing was committed', or 'a hook needed a terminal' after a commit that was made all the same. Commit from a terminal for those hooks.",
+			},
+			{
+				Title: "Stashing",
+				Body: "N on the Stash level stashes the staged, unstaged and untracked files in one entry, after a confirmation that lists them. An ignored file is never taken, and nothing is kept in the index. " +
+					"The message of the entry is 'devdesk', the date and time in UTC, and the branch (the short commit on a detached HEAD), and the footer says 'Stashed 3 files — 1a2b3c4' with the first seven digits of the SHA of the entry. " +
+					"DevDesk recognizes the entry by that SHA and by nothing else: it records the SHA, the branch and the work tree it was made in, only once it has checked that the entry git made is the one it asked for (its SHA is not the one the stack had before and its message is ours). " +
+					"When another process pushes its own entry at the same moment, or the entry cannot be read or recorded, the entry still exists and holds every file, and the footer says the files are stashed but the entry is not recorded as one DevDesk made: the view treats it as foreign. " +
+					"N is greyed with 'Nothing to stash' when the Changes level lists no staged, unstaged or untracked file, in a bare repository, with no commit and where Git writes are not available; " +
+					"a tree that became clean before git started says nothing was stashed. When the stash fails the footer says whether your files are unchanged; when it does not, look at the files and at the stash list, since no file is deleted without an entry that holds it. " +
+					"Once git has started, the stash cannot be stopped: esc says so. No hook of the repository runs.",
 			},
 			{
 				Title: "Creating a branch",

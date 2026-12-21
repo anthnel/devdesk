@@ -83,9 +83,12 @@ var actionRefusals = map[keymap.GitAction][]Code{
 	// the key that shows the output of the hooks of the last commit is a read of text the view holds: no platform, audit or
 	// lock reason applies, only that there is nothing to show yet (GG-33a)
 	keymap.ActHookOutput: {CodeNoHookOutput},
-	keymap.ActStash:      writes(CodeLFSNotInstalled),
-	keymap.ActPop:        writes(CodeLFSNotInstalled),
-	keymap.ActDrop:       writes(),
+	// the filters of Git LFS convert the files a stash takes; a stash needs a work tree and a commit to base an entry on, and
+	// says what it made or did not (GG-35)
+	keymap.ActStash: writes(CodeLFSNotInstalled, CodeBareRepository, CodeNoCommit, CodeNothingToStash, CodeStashNotRecorded,
+		CodeStashFailedUnchanged, CodeStashFailedChanged),
+	keymap.ActPop:  writes(CodeLFSNotInstalled),
+	keymap.ActDrop: writes(),
 }
 
 // ActionRefusals returns the reasons an action can meet, and whether the action is declared at

@@ -71,6 +71,11 @@ func (s Spec) validate() error {
 			return err
 		}
 	}
+	if s.Profile == WriteLocal && sub == "stash push" {
+		if err := checkStashPush(s); err != nil {
+			return err
+		}
+	}
 	if s.Profile == Commit && sub == "commit" {
 		if err := checkCommit(s); err != nil {
 			return err
@@ -184,8 +189,9 @@ func buildArgv(s Spec) []string {
 // refuses `log HEAD` as ambiguous ("both revision and filename") when the work tree holds a
 // file called HEAD, whatever --end-of-options came before, so a repository that carries such
 // a file would make every read fail. A "--" after the revisions says that none of them is a
-// path; it is added even when the caller gave no path.
-var closesRevs = set("log", "show", "diff", "diff-tree", "rev-list")
+// path; it is added even when the caller gave no path. `reflog` is one of them: a work tree that holds a file named
+// like the reference (`refs/stash`) would otherwise make `reflog refs/stash` ambiguous.
+var closesRevs = set("log", "show", "diff", "diff-tree", "rev-list", "reflog")
 
 // bareRevs are the commands that take their revisions as bare words: `git check-ref-format --branch <name>` is
 // accepted with exactly three words and git ends 129 on `--end-of-options` or `--` (measured on git 2.47.3). The

@@ -167,6 +167,12 @@ const (
 	CodeCommitHooksStopped       Code = "commit-hooks-stopped"
 	CodeCommittedHooksStopped    Code = "committed-hooks-stopped"
 	CodeCommitStoppedLockLeft    Code = "commit-stopped-lock-left"
+	// The refusal and the outcomes of a stash (GG-35, D246): nothing to stash (the key is greyed with it), an entry that exists
+	// and cannot be proven the view's, and a push that failed, said with whether the files are as they were.
+	CodeNothingToStash       Code = "nothing-to-stash"
+	CodeStashNotRecorded     Code = "stash-not-recorded"
+	CodeStashFailedUnchanged Code = "stash-failed-unchanged"
+	CodeStashFailedChanged   Code = "stash-failed-changed"
 	// CodeNoHookOutput: the key that shows the output of the hooks of a commit has nothing to show yet (GG-33a).
 	CodeNoHookOutput Code = "no-hook-output"
 	// CodeOnlyChangesHookOutput is the cell of that key on the levels that do not commit.
@@ -513,6 +519,14 @@ var registry = []Entry{
 		closed: func(s []string) bool { return signingReason(s[0]) }},
 	{Code: CodeCommitNotMade, Level: components.LevelError, Scope: ScopeRepository,
 		Format: "Commit did not complete — check logs"},
+	{Code: CodeNothingToStash, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "Nothing to stash"},
+	{Code: CodeStashNotRecorded, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "Stashed, but the entry is not recorded as DevDesk's"},
+	{Code: CodeStashFailedUnchanged, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "Stash did not complete — your files are unchanged"},
+	{Code: CodeStashFailedChanged, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "Stash did not complete — check your files and the stash list"},
 	{Code: CodeCommitHookFailed, Level: components.LevelError, Scope: ScopeRepository,
 		Format: "%s hook failed (exit %s) — nothing was committed", samples: []string{"pre-commit", "3"},
 		closed: func(s []string) bool { return hookNamed(s[0]) && integerText.MatchString(s[1]) }},

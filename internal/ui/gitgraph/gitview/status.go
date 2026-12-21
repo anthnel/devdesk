@@ -46,6 +46,9 @@ func (m Model) status() components.Status {
 	if m.commitPre != nil {
 		return components.Status{Text: noteCheckingIdentity, Activity: true}
 	}
+	if m.stashConfirm != nil && m.stashConfirm.checking {
+		return components.Status{Text: noteCheckingStash, Activity: true}
+	}
 	if m.branchForm != nil {
 		return m.branchFormStatus()
 	}

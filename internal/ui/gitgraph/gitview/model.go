@@ -98,6 +98,8 @@ type Model struct {
 	// the Changes level goes when the list is read again after a stage or an unstage (stage.go, stage_all.go).
 	stageAll    *stageAllConfirm
 	stageCursor *stageCursor
+	// stashConfirm is the confirmation of N at the Stash level while it is open, nil otherwise (stash.go, GG-35 step 5).
+	stashConfirm *stashConfirm
 	// lfs is what a check before a write learned of how the repository uses Git LFS (lfs.go).
 	lfs lfsKnowledge
 	// lfsRead is the read of how the repository uses LFS a press of Z waits for, nil when none runs (lfs.go).
@@ -296,7 +298,7 @@ func (m *Model) filterBar() *components.FilterBar {
 // InEditMode tells the router the filter has the keyboard: a letter is text, and ? and q are not
 // keys of the router.
 func (m Model) InEditMode() bool {
-	return m.push != nil || m.stageAll != nil || m.switchConfirm != nil || m.deleteConfirm != nil || m.pruneConfirm != nil || m.branchForm != nil || m.commitForm != nil || m.commitAsk != nil || m.filterBar().InEditMode()
+	return m.push != nil || m.stageAll != nil || m.switchConfirm != nil || m.deleteConfirm != nil || m.pruneConfirm != nil || m.stashConfirm != nil || m.branchForm != nil || m.commitForm != nil || m.commitAsk != nil || m.filterBar().InEditMode()
 }
 
 // gitVersion is the version the detection read, and whether it could be.

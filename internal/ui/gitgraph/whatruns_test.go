@@ -240,6 +240,11 @@ var delivered = map[keymap.GitAction]string{
 		"`TestTheCommitNeverBypassesTheHooksOrSkipsAnyCheck`, `TestOnlyTheCommitUsesTheCommitProfile`, `TestOnlyTheCommitProfileRunsTheHooksOfTheRepository`, `TestARepositoryThatNamesAProgramIsRefusedByTheAuditBeforeAnyCommit`, " +
 		"`TestProfilesNeutraliseTheVectorsTheyMean` (`commit/filter.clean/commit`, `commit/core.fsmonitor/commit`), " +
 		"`TestACommitUsesTheUsersOwnSigningProgram`, `TestACommitNeverRunsTheRepositorysSigningProgram`, `TestASignatureThatNeedsAPromptWritesNothingOnTheTerminal`, `TestALocalSigningProgramIsRefusedBeforeGitAndNeverRuns`",
+	keymap.ActStash: "`TestStashPushRunsNoHookOfTheRepository`, `TestNoVectorRunsDuringAStash`, `TestStashPushNeverForcesNorTakesTheIgnoredFiles`, `TestOnlyStashPushRunsWithoutLiteralPathspecs`, " +
+		"`TestAStashRunsNoHookOfTheRepository`, `TestNoVectorRunsDuringAStashThroughTheView`, `TestAStashStartsThreeGitCommandsInOrderAndNothingElse`, " +
+		"`TestAStashRecordsNothingWhenAForeignEntryTookTheNewestPlaceBeforeTheRead`, `TestAStashRecordsNothingWhenTheHeadOfTheStackDidNotMove`, " +
+		"`TestAStashRecordsNothingWhenTheSubjectDoesNotEndWithOurMessage`, `TestAStashFromALinkedWorktreeLandsInTheCommonStackAndTheCommonMemory`, " +
+		"`TestProfilesNeutraliseTheVectorsTheyMean` (`write-local/reference-transaction/stash-push`, `write-local/hook.<name>.command/stash-push`, `write-local/post-index-change/stash-push`, `write-local/core.fsmonitor/stash-push`)",
 	keymap.ActSwitchBranch: "`TestASwitchRunsNoHookOfTheRepository`, `TestNoVectorRunsDuringASwitch`, `TestTheSwitchNeverForces`, `TestASwitchThatWouldOverwriteAChangedFileIsRefusedAndChangesNothing`, `TestAnIgnoredFileTheOtherBranchTracksIsNeverReplaced`, `TestAnIgnoredFileTheTargetTracksIsRefusedBeforeGitAndStaysIntact`, `TestABranchThatRoutesAFileToLFSIsRefusedWithoutGitLFS`, `TestABranchThatRoutesAFileToAnotherDriverIsRefused`, `TestABranchNamedLikeAModifiedFileNeverRestoresIt`",
 }
 

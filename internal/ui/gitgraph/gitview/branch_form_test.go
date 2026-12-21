@@ -130,22 +130,22 @@ func TestTheLineOfTheStartDrawsTheSubjectAsPlainText(t *testing.T) {
 	}
 }
 
-// Stash is as before: N there is not this story's (a stash entry has its own). N at Changes is the commit of GG-32
-// (commit_form_test.go).
-func TestNOnChangesAndStashIsAsBefore(t *testing.T) {
+// N at Stash is the stash's since GG-35: lit on a tree with changes, a press opens the confirmation of the stash (not a
+// branch form) and starts nothing before its Yes. N at Changes is the commit of GG-32 (commit_form_test.go).
+func TestNAtTheStashLevelOpensTheStashConfirmationNotTheBranchForm(t *testing.T) {
 	r := newRepo(t)
 	r.WriteFile("new.txt", "x\n")
 	for _, l := range []keymap.GitLevel{keymap.GitStash} {
 		t.Run(string(l), func(t *testing.T) {
 			m := onLevel(t, openedWritable(t, r.Root), l)
-			if got := m.availability().New.Reason; got != reasonNotYet.Text {
-				t.Fatalf("N at %s is greyed with %q, want %q", l, got, reasonNotYet.Text)
+			if got := m.availability().New.Reason; got != "" {
+				t.Fatalf("N at %s is greyed with %q, want it lit: the tree has a file to stash", l, got)
 			}
 			f := newFlow(t, m)
 			f.key("N")
 			text, level := f.said()
-			if f.m.branchForm != nil || f.started() || text != reasonNotYet.Text || level != components.LevelWarning {
-				t.Errorf("N at %s: form %v, footer %q at %v", l, f.m.branchForm != nil, text, level)
+			if f.m.branchForm != nil || f.m.stashConfirm == nil || f.started() || text == reasonNotYet.Text {
+				t.Errorf("N at %s: form %v, confirmation %v, started %v, footer %q at %v", l, f.m.branchForm != nil, f.m.stashConfirm != nil, f.started(), text, level)
 			}
 		})
 	}

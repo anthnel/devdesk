@@ -32,7 +32,7 @@ import (
 //	                                     // identity/signing the last press of N read, and the hooks the probe could not
 //	                                     // list: since GG-33a a repository that HAS hooks is not refused, the field names them).
 //	                                     // Greyed or not, it starts nothing: the press says the reason at the registry's
-//	                                     // level. N at the Stash level stays reasonNotYet.
+//	                                     // level. N at the Stash level opens the stash confirmation (stash_confirm.go).
 //	Model.commitForm *commitForm          // the open form, nil otherwise; it holds the keyboard (InEditMode())
 //	commitForm.input components.WrappedInput   // one logical line, folded at display (Rule 133); .Value() is the text
 //	Model.commitDraft string              // the RAW text of a form that was closed with esc or whose commit did not

@@ -179,6 +179,10 @@ func rows() []row {
 		r.Git("add", "--", "staged.txt")
 	}
 
+	// GG-35: a dirty repository (a tracked file edited, an untracked file) and the one shape of a stash of the view
+	dirtyArmed := func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) { dirtyForStash(r) }
+	stashPush := func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec { return stashPushSpec(r) }
+
 	return []row{
 		// Read
 		{name: "read/core.fsmonitor/status", vector: gitrepo.FSMonitor, profile: Read, spec: status},
@@ -265,6 +269,12 @@ func rows() []row {
 			}},
 		{name: "write-local/core.hooksPath/switch", vector: gitrepo.HooksPath, profile: WriteLocal, spec: switchNew(WriteLocal)},
 		{name: "write-local/post-checkout/switch", vector: gitrepo.HookPostCheckout, profile: WriteLocal, spec: switchNew(WriteLocal)},
+		// GG-35: a stash push of the view (`--include-untracked`, the message ours) writes the reference of the stack and
+		// rewrites the index, so these are events of it; the control is the raw command on an identical dirty repository
+		{name: "write-local/reference-transaction/stash-push", vector: gitrepo.HookReferenceTransaction, profile: WriteLocal, setup: dirtyArmed, spec: stashPush},
+		{name: "write-local/hook.<name>.command/stash-push", vector: gitrepo.HookConfig, profile: WriteLocal, setup: dirtyArmed, spec: stashPush},
+		{name: "write-local/post-index-change/stash-push", vector: gitrepo.HookPostIndexChange, profile: WriteLocal, setup: dirtyArmed, spec: stashPush},
+		{name: "write-local/core.fsmonitor/stash-push", vector: gitrepo.FSMonitor, profile: WriteLocal, setup: dirtyArmed, spec: stashPush},
 		// GG-28: a branch created at a commit (the one shape of checkBranch) writes a reference, which is an event of
 		// the reference-transaction hook, whatever core.hooksPath says
 		{name: "write-local/reference-transaction/branch", vector: gitrepo.HookReferenceTransaction, profile: WriteLocal, spec: branchNew},
