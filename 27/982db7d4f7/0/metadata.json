@@ -1,0 +1,148 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "27982db7d4f7",
+  "session_id": "7a93a8ad-2a9c-48ca-b41c-4e8b8193237c",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-21T10:01:29.379191691Z",
+  "branch": "main",
+  "checkpoints_count": 2,
+  "files_touched": [],
+  "agent": "Claude Code",
+  "model": "claude-sonnet-5-5",
+  "turn_id": "01c68cfe481b",
+  "compact_transcript_start": 0,
+  "token_usage": {
+    "input_tokens": 20,
+    "cache_creation_tokens": 98229,
+    "cache_read_tokens": 610717,
+    "output_tokens": 5846,
+    "api_call_count": 8,
+    "subagent_tokens": {
+      "input_tokens": 22,
+      "cache_creation_tokens": 142917,
+      "cache_read_tokens": 581908,
+      "output_tokens": 4461,
+      "api_call_count": 12
+    },
+    "subagent_tokens_complete": true
+  },
+  "session_token_usage": {
+    "input_tokens": 20,
+    "cache_creation_tokens": 98229,
+    "cache_read_tokens": 610717,
+    "output_tokens": 5846,
+    "api_call_count": 8,
+    "subagent_tokens": {
+      "input_tokens": 22,
+      "cache_creation_tokens": 142917,
+      "cache_read_tokens": 581908,
+      "output_tokens": 4461,
+      "api_call_count": 12
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 1,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 0,
+      "key_context": 1,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "skill_events_version": 1,
+  "skill_events": [
+    {
+      "id": "prompt-skill-claude-code-team-core:feature-2026-12-21T09:59:25.255178089Z",
+      "event_type": "prompt_invocation",
+      "skill": {
+        "name": "team-core:feature"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "prompt_slash_command",
+        "confidence": "explicit"
+      },
+      "turn_id": "a61a79d4ba55",
+      "timestamp": "2026-12-21T09:59:25.255178089Z",
+      "native": {
+        "command": "/team-core:feature"
+      },
+      "collapse": {
+        "target": "user_message",
+        "label": "/team-core:feature",
+        "default_collapsed": true
+      }
+    },
+    {
+      "id": "claude-skill-toolu_01L4nTYQ3sVDJ9SvJazv6ccj",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "team-core:resume-work"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "01c68cfe481b",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 35,
+        "end": 36,
+        "entry_ids": [
+          "f9d3051f-632b-4ba6-8aa7-1a2d446fcf52"
+        ],
+        "tool_use_id": "toolu_01L4nTYQ3sVDJ9SvJazv6ccj"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_01L4nTYQ3sVDJ9SvJazv6ccj"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: team-core:resume-work",
+        "default_collapsed": true
+      }
+    },
+    {
+      "id": "claude-skill-toolu_01C4zWErNcnk1TiEguFTDW5j",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "plane-integration:plane-conventions"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "01c68cfe481b",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 57,
+        "end": 58,
+        "entry_ids": [
+          "20d96c15-e3a9-4b20-b3be-55a622619c1d"
+        ],
+        "tool_use_id": "toolu_01C4zWErNcnk1TiEguFTDW5j"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_01C4zWErNcnk1TiEguFTDW5j"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: plane-integration:plane-conventions",
+        "default_collapsed": true
+      }
+    }
+  ],
+  "session_metrics": {
+    "turn_count": 2
+  }
+}
