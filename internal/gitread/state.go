@@ -28,6 +28,10 @@ type RepoState struct {
 	// CommitHooks says which of the hooks a commit would start the repository holds, files and hooks of the
 	// configuration (GG-32), found by the same probe as Hooks. Never set for a bare repository.
 	CommitHooks CommitHooks
+	// CommonDir is the absolute git directory the work trees of the repository share: the one stack of stashes of a main
+	// work tree and of its linked ones lives under it, and the memory of the entries DevDesk made is keyed by it (GG-35).
+	// Empty when git did not say it (a git too old for the option).
+	CommonDir string
 	// Operation is the merge, rebase, cherry-pick, revert or am session the work tree is in the middle of
 	// (GG-26a), from the files git leaves in the git directory of the work tree: found with the facts the check
 	// of the repository already gave, so no process is added. Never set for a bare repository. A directory that
@@ -63,7 +67,7 @@ func doState(ctx context.Context, repo string) (RepoState, error) {
 	if err != nil {
 		return RepoState{}, err
 	}
-	s := RepoState{Bare: got.Bare, Shallow: got.Shallow}
+	s := RepoState{Bare: got.Bare, Shallow: got.Shallow, CommonDir: absoluteIn(repo, got.CommonDir)}
 	s.Linked = !sameDirectory(got.GitDir, got.CommonDir, repo)
 	if perr != nil {
 		return RepoState{}, perr
@@ -77,6 +81,18 @@ func doState(ctx context.Context, repo string) (RepoState, error) {
 		s.Operation, _ = gitlock.Detect(got.GitDir)
 	}
 	return s, nil
+}
+
+// absoluteIn makes dir, which git prints relative to the repository outside a linked work tree, an absolute clean path.
+// An empty dir stays empty.
+func absoluteIn(repo, dir string) string {
+	if dir == "" {
+		return ""
+	}
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(repo, dir)
+	}
+	return filepath.Clean(dir)
 }
 
 // sameDirectory reports whether the git directory and the common directory are one: in a

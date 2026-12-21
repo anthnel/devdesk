@@ -47,6 +47,7 @@ var noFilterCases = map[string]noFilterCase{
 	"rev-list":         {readSpec("rev-list", []string{"HEAD"}, "--count"), "walks commits; no diff, no file"},
 	"log":              {readSpec("log", []string{"HEAD"}, "-p", "-2"), "draws a diff between two TREES: blobs come from the object database as stored, clean and smudge convert between the work tree and the object database only"},
 	"stash list":       {readSpec("stash list", nil, "-p"), "a log of the stash reference, its diffs are between trees"},
+	"reflog":           {readSpec("reflog", []string{"refs/stash"}, "--format=%H %gs", "-1"), "displays the log of one reference: a commit, its subject and its reflog selector; no diff, no file"},
 	"worktree list":    {readSpec("worktree list", nil), "reads the list of work trees from the git directory"},
 	"ls-tree":          {readSpec("ls-tree", []string{"HEAD"}, "-r"), "lists a tree object"},
 	"diff-tree":        {readSpec("diff-tree", []string{"HEAD", "HEAD"}, "-r", "--raw", "-z", "--no-renames"), "compares two trees and has no mode that reads the work tree or the index (unlike diff): blobs come from the object database as stored"},

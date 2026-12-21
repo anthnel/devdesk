@@ -405,6 +405,8 @@ type operation struct {
 	// note is what esc says then (Write.UninterruptibleNote), the switch's sentence when empty.
 	uninterruptible bool
 	note            string
+	// noteWarns says the note is said at Warn (Write.UninterruptibleWarns).
+	noteWarns bool
 	// stopping says the user asked it to stop: the context is ended and the footer says so, and the
 	// operation stays until its result comes, which is what frees the place
 	stopping bool
@@ -478,6 +480,9 @@ func (m *Model) cancelOperation() tea.Cmd {
 		return nil
 	}
 	if m.op.uninterruptible {
+		if m.op.note != "" && m.op.noteWarns {
+			return m.footer.Warn(m.op.note)
+		}
 		if m.op.note != "" {
 			return m.footer.Info(m.op.note)
 		}

@@ -116,6 +116,9 @@ type Write struct {
 	// UninterruptibleNote is what esc says for an uninterruptible write, in place of the switch's sentence: a
 	// creation that does not switch says `Creating a branch can't be interrupted once started`.
 	UninterruptibleNote string
+	// UninterruptibleWarns says esc is refused at Warn and not told at Info: the stop it asked for cannot be honored (a
+	// stash that git started ends with its entry and its clean work tree or not at all).
+	UninterruptibleWarns bool
 	// Network is set by an action that talks to a remote (a fetch, a push): a failure of its command
 	// is then named (network.go) and not given the generic sentence.
 	Network *Network
@@ -184,6 +187,7 @@ func (m Model) startWrite(w Write) (tea.Model, tea.Cmd) {
 		return m, gitgraph.ReasonOperationRunning.Post(&m.footer)
 	}
 	m.op.label, m.op.uninterruptible, m.op.note = w.Running, w.Uninterruptible, w.UninterruptibleNote
+	m.op.noteWarns = w.UninterruptibleWarns
 	m.op.progress = w.Progress
 	repo, op, r, tool := m.repo, w.Op, m.reads, gitgraph.LFSToolOf(m.tools)
 	run := jobs.NewImmediateRun(jobs.KindGitWrite, command.ViewGit, "", m.name, repo)

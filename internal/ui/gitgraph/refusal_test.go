@@ -156,6 +156,11 @@ var expectedLevel = map[Code]components.Level{
 	CodeCommitStoppedLockLeft:    components.LevelWarning,
 	CodeNoHookOutput:             components.LevelWarning,
 	CodeOnlyChangesHookOutput:    components.LevelWarning,
+	// GG-35: a stash
+	CodeNothingToStash:       components.LevelWarning,
+	CodeStashNotRecorded:     components.LevelWarning,
+	CodeStashFailedUnchanged: components.LevelError,
+	CodeStashFailedChanged:   components.LevelError,
 }
 
 func TestEveryReasonHasALevelAndNoneIsMissingFromTheExpectation(t *testing.T) {

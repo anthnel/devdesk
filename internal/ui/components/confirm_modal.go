@@ -38,6 +38,10 @@ func (m *ConfirmModal) WithoutYesShortcut() *ConfirmModal {
 	return m
 }
 
+// SetMessage replaces the message, for a confirmation whose text changes while it is open (a list that scrolls). The
+// focus of the buttons is kept.
+func (m *ConfirmModal) SetMessage(message string) { m.message = message }
+
 // ConfirmModalYesMsg is sent when the user confirms
 type ConfirmModalYesMsg struct{}
 

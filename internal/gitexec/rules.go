@@ -192,6 +192,9 @@ var rules = map[Profile]map[string]subRule{
 		"check-ref-format": rule(o("--branch")).revs(1, 1).need("--branch"),
 		"remote":           rule(o("-v", "--verbose")).revs(0, 0),
 		"remote get-url":   rule(o("--all", "--push")).revs(1, 1),
+		// The display of one reflog (GG-35): the SHA and the subject of the newest entry of the stash reference. `expire`, `delete`
+		// and `exists` are no Sub, and a revision named like one is a revision, after `--end-of-options`.
+		"reflog": rule(o("--format", "-n<n>", "-<n>", "--max-count")).revs(0, 1),
 	},
 	WriteLocal: {
 		// A switch of the view is `--no-guess --no-overwrite-ignore <branch>` and nothing else (GG-26a, checkSwitch):
@@ -218,7 +221,9 @@ var rules = map[Profile]map[string]subRule{
 		"update-ref": rule(o("--no-deref", "-d", "--create-reflog", "--stdin", "-z")),
 		"tag": rule(o("--list", "-l", "--delete", "-d", "--annotate", "-a", "--message", "--no-sign", "--points-at",
 			"--contains", "--sort", "--format", "-n<n>", "--merged", "--no-merged")),
-		"stash push":   rule(o("--include-untracked", "-u", "--message", "--keep-index", "-k", "--no-keep-index", "--quiet", "-q")),
+		// A stash push of the view is `[--include-untracked] [--message=<msg>]` and nothing else (GG-35, checkStashPush): no path
+		// (it runs without GIT_LITERAL_PATHSPECS), no `--keep-index`, `--patch`, `--all`, `--staged` or `--pathspec-from-file`.
+		"stash push":   rule(o("--include-untracked", "-u", "--message", "--quiet", "-q")).revs(0, 0),
 		"stash apply":  rule(o("--index", "--quiet", "-q")),
 		"stash pop":    rule(o("--index", "--quiet", "-q")),
 		"stash drop":   rule(o("--quiet", "-q")),
@@ -266,7 +271,7 @@ func Allows(p Profile, sub string) bool { return allowedSubs[p][sub] }
 // form here cannot start a filter, wherever a driver is declared.
 var noFilterForms = set("rev-parse", "symbolic-ref", "for-each-ref", "show-ref", "rev-list", "log",
 	"stash list", "worktree list", "ls-tree", "diff-tree", "merge-base", "config", "remote", "remote get-url",
-	"check-ref-format")
+	"check-ref-format", "reflog")
 
 // allowedSubs is the list of subcommands of each profile.
 var allowedSubs = func() map[Profile]map[string]bool {

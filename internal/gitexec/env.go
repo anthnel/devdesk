@@ -120,6 +120,13 @@ func withoutFileProtocol(env []string) []string {
 	return out
 }
 
+// withoutLiteralPathspecs drops GIT_LITERAL_PATHSPECS from the environment of a stash push (stash.go): with it set, git 2.47
+// makes the entry of `stash push --include-untracked` and leaves the untracked files in the work tree. checkStashPush
+// refuses every path and revision for that form, so no name of a caller is read as a pathspec.
+func withoutLiteralPathspecs(env []string) []string {
+	return slices.DeleteFunc(slices.Clone(env), func(e string) bool { return strings.HasPrefix(e, "GIT_LITERAL_PATHSPECS=") })
+}
+
 // allowedProtocols is GIT_ALLOW_PROTOCOL of a profile. Only Network talks to a remote. Every
 // other profile allows no protocol at all, because a partial clone makes git fetch the object a
 // local command lacks, which GIT_NO_LAZY_FETCH stops only from git 2.44: with no protocol allowed

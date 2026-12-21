@@ -137,6 +137,9 @@ func run(ctx context.Context, s Spec, launched *launches) (Result, error) {
 	if s.Profile == Network && sub == "push" {
 		env = withoutFileProtocol(env)
 	}
+	if s.Profile == WriteLocal && sub == "stash push" {
+		env = withoutLiteralPathspecs(env)
+	}
 
 	args := buildArgv(s)
 	var trace string

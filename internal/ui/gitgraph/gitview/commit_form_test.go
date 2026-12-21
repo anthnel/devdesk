@@ -333,11 +333,12 @@ func TestNIsLitOnceAFileIsStaged(t *testing.T) {
 	}
 }
 
-// N at the Stash level is as before: not delivered. At the Graph and Branches levels it is the branch's.
-func TestNAtTheStashLevelIsAsBefore(t *testing.T) {
+// N at the Stash level is the stash's since GG-35: it is lit when the tree has something to stash and no longer says "Not
+// available yet" (stash_availability_test.go holds the rest). At the Graph and Branches levels it is the branch's.
+func TestNAtTheStashLevelIsLitWhenThereIsSomethingToStash(t *testing.T) {
 	m := onLevel(t, openedWritable(t, committable(t).Root), keymap.GitStash)
-	if got := m.availability().New.Reason; got != reasonNotYet.Text {
-		t.Fatalf("N at Stash is greyed with %q, want %q", got, reasonNotYet.Text)
+	if got := m.availability().New.Reason; got != "" {
+		t.Fatalf("N at Stash is greyed with %q, want it lit: the tree has changes to stash", got)
 	}
 }
 

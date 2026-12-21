@@ -15,7 +15,7 @@ import (
 // it and the handler refuses with it (Rule 130). The keys are the same at every level; what
 // changes is the action each means and the reason it is greyed.
 //
-// The diff of `enter`, the switch of `enter` on a branch, `F`, `Z`, `space` (stage.go) and `N` at Changes (commit.go) are delivered so far; the other actions end in reasonNotYet. A story
+// The diff of `enter`, the switch of `enter` on a branch, `F`, `Z`, `space` (stage.go), `N` at Changes (commit.go) and `N` at Stash (stash.go, the key waits for its confirmation) are delivered so far; the other actions end in reasonNotYet. A story
 // that delivers one makes its function return the zero Availability where the action applies and keeps
 // every reason before it: the state of the repository, the cell of the table, the platform.
 type actionSet struct {
@@ -180,23 +180,13 @@ func (m Model) diffAvailability() shortcut.Availability {
 
 // newAvailability is N: a branch at Graph and Branches, a commit at Changes, a stash at Stash.
 func (m Model) newAvailability() shortcut.Availability {
-	if m.level == keymap.GitGraph || m.level == keymap.GitBranches {
+	switch m.level {
+	case keymap.GitGraph, keymap.GitBranches:
 		return m.newBranchAvailability()
-	}
-	if m.level == keymap.GitChanges {
+	case keymap.GitChanges:
 		return m.commitAvailability()
 	}
-	switch m.level {
-	case keymap.GitStash:
-		if m.bare() {
-			return gitgraph.ReasonBareRepository.Availability()
-		}
-	default:
-		if m.unborn() {
-			return gitgraph.ReasonNoCommit.Availability()
-		}
-	}
-	return m.writeEnd()
+	return m.stashAvailability()
 }
 
 // deleteAvailability is D: a local branch at Branches (delete_branch.go), an entry of the view at Stash, nothing

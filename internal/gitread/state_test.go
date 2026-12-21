@@ -33,6 +33,11 @@ func TestReadState(t *testing.T) {
 			} else if err == nil {
 				t.Errorf("fingerprint = %x, bare = %v", got.CommitHooks.Print, tt.want.Bare)
 			}
+			// the common directory is tested on its own (state_commondir_test.go)
+			if got.CommonDir == "" {
+				t.Errorf("no common directory in %+v", got)
+			}
+			got.CommonDir = ""
 			if err != nil || got != tt.want {
 				t.Errorf("state = %+v (%v), want %+v", got, err, tt.want)
 			}
