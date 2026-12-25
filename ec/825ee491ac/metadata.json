@@ -1,0 +1,62 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "ec825ee491ac",
+  "strategy": "manual-commit",
+  "branch": "main",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "docs/backlog.md",
+    "internal/gitread/state_commondir_test.go",
+    "internal/stashmem/memory_test.go",
+    "internal/ui/gitgraph/gitview/stash.go",
+    "internal/ui/gitgraph/gitview/stash_availability_test.go",
+    "internal/ui/gitgraph/gitview/stash_confirm.go",
+    "internal/ui/gitgraph/gitview/stash_confirm_helpers_test.go",
+    "internal/ui/gitgraph/gitview/stash_confirm_test.go",
+    "internal/ui/gitgraph/gitview/stash_failure_test.go",
+    "internal/ui/gitgraph/gitview/stash_helpers_test.go",
+    "internal/ui/gitgraph/gitview/stash_sentinel_test.go",
+    "internal/ui/gitgraph/gitview/stash_write_test.go",
+    "internal/ui/gitgraph/stash.go",
+    "internal/ui/gitgraph/stash_test.go",
+    "internal/ui/gitgraph/whatruns_test.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/ec/825ee491ac/0/metadata.json",
+      "transcript": "/ec/825ee491ac/0/full.jsonl",
+      "compact_transcript": "/ec/825ee491ac/0/transcript.jsonl",
+      "content_hash": "/ec/825ee491ac/0/content_hash.txt",
+      "prompt": "/ec/825ee491ac/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 8,
+    "cache_creation_tokens": 7080,
+    "cache_read_tokens": 861238,
+    "output_tokens": 4227,
+    "api_call_count": 3,
+    "subagent_tokens": {
+      "input_tokens": 10,
+      "cache_creation_tokens": 5627,
+      "cache_read_tokens": 178774,
+      "output_tokens": 1491,
+      "api_call_count": 4
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 5,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 0,
+      "key_context": 5,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
