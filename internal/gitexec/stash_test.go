@@ -515,7 +515,8 @@ func TestOnlyStashPushRunsWithoutLiteralPathspecs(t *testing.T) {
 			return Spec{Repo: r.Root, Profile: WriteLocal, Sub: "stash apply"}, "stash"
 		},
 		"stash drop": func(r *gitrepo.Repo) (Spec, string) {
-			return Spec{Repo: r.Root, Profile: WriteLocal, Sub: "stash drop"}, "stash"
+			// GG-36a: a drop names exactly one entry, refs/stash@{n} (stash_drop_test.go)
+			return Spec{Repo: r.Root, Profile: WriteLocal, Sub: "stash drop", Revs: []string{"refs/stash@{0}"}}, "stash"
 		},
 		"stash list": func(r *gitrepo.Repo) (Spec, string) {
 			return Spec{Repo: r.Root, Profile: Read, Sub: "stash list"}, "stash"

@@ -688,7 +688,8 @@ func (m *Model) startReread(reads Reads) tea.Cmd {
 	}
 	if reads&RereadStashes != 0 {
 		m.pending |= partStashes
-		cmds = append(cmds, readStashesCmd(m.ctx, m.gen, m.repo, m.reads))
+		cmds = append(cmds, readStashesCmd(m.ctx, m.gen, m.repo, m.reads),
+			readStashOwnedCmd(m.gen, m.facts.State.CommonDir, m.reads))
 	}
 	if reads&RereadStatus != 0 && !m.facts.State.Bare {
 		cmds = append(cmds, m.startStatus())

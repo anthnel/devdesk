@@ -173,6 +173,14 @@ const (
 	CodeStashNotRecorded     Code = "stash-not-recorded"
 	CodeStashFailedUnchanged Code = "stash-failed-unchanged"
 	CodeStashFailedChanged   Code = "stash-failed-changed"
+	// The reasons of a drop of a stash entry (GG-36a, D247): the entry is not in the stack any more, another entry went in the
+	// window between the read of the stack and the drop, git failed, DevDesk's record of its entries cannot be read, and the
+	// drop worked while the record still names the entry.
+	CodeStashGone             Code = "stash-gone"
+	CodeStashDroppedOther     Code = "stash-dropped-other"
+	CodeStashDropFailed       Code = "stash-drop-failed"
+	CodeStashMemoryUnread     Code = "stash-memory-unread"
+	CodeStashRecordNotUpdated Code = "stash-record-not-updated"
 	// CodeNoHookOutput: the key that shows the output of the hooks of a commit has nothing to show yet (GG-33a).
 	CodeNoHookOutput Code = "no-hook-output"
 	// CodeOnlyChangesHookOutput is the cell of that key on the levels that do not commit.
@@ -321,6 +329,10 @@ func (r Refusal) Checked() (Refusal, bool) {
 		return Refusal{}, false
 	}
 	clean := subject
+	if r.Code == CodeStashRecordNotUpdated || r.Code == CodeStashDroppedOther {
+		// the closed check above holds a full object name: subject would cut a SHA-256 name at 60 cells
+		clean = func(s string) string { return s }
+	}
 	if r.Code == CodeAuditRefused || r.Code == CodeAuditUnread || r.Code == CodeAuthOrNetwork || r.Code == CodePushRemoteRefused {
 		clean = sentence
 	}
@@ -527,6 +539,18 @@ var registry = []Entry{
 		Format: "Stash did not complete — your files are unchanged"},
 	{Code: CodeStashFailedChanged, Level: components.LevelError, Scope: ScopeRepository,
 		Format: "Stash did not complete — check your files and the stash list"},
+	{Code: CodeStashGone, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "That stash entry no longer exists"},
+	{Code: CodeStashDroppedOther, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "Another stash entry was dropped (%s) — the stash list changed during the drop", samples: []string{strings.Repeat("a", 40)},
+		closed: func(s []string) bool { return namedSHA(s[0]) }},
+	{Code: CodeStashDropFailed, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "Drop did not complete — check the stash list"},
+	{Code: CodeStashMemoryUnread, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "DevDesk's stash record cannot be read — check logs"},
+	{Code: CodeStashRecordNotUpdated, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "Dropped stash entry %s — DevDesk's record was not updated", samples: []string{strings.Repeat("a", 40)},
+		closed: func(s []string) bool { return namedSHA(s[0]) }},
 	{Code: CodeCommitHookFailed, Level: components.LevelError, Scope: ScopeRepository,
 		Format: "%s hook failed (exit %s) — nothing was committed", samples: []string{"pre-commit", "3"},
 		closed: func(s []string) bool { return hookNamed(s[0]) && integerText.MatchString(s[1]) }},

@@ -245,6 +245,9 @@ var delivered = map[keymap.GitAction]string{
 		"`TestAStashRecordsNothingWhenAForeignEntryTookTheNewestPlaceBeforeTheRead`, `TestAStashRecordsNothingWhenTheHeadOfTheStackDidNotMove`, " +
 		"`TestAStashRecordsNothingWhenTheSubjectDoesNotEndWithOurMessage`, `TestAStashFromALinkedWorktreeLandsInTheCommonStackAndTheCommonMemory`, " +
 		"`TestProfilesNeutraliseTheVectorsTheyMean` (`write-local/reference-transaction/stash-push`, `write-local/hook.<name>.command/stash-push`, `write-local/post-index-change/stash-push`, `write-local/core.fsmonitor/stash-push`)",
+	keymap.ActDrop: "`TestStashDropRunsNoHookOfTheRepository`, `TestStashClearIsNoFormOfAnyProfile`, `TestADropRunsNoHookOfTheRepositoryThroughTheView`, " +
+		"`TestNoVectorRunsDuringADropThroughTheView`, `TestADropStartsOneWriteAndNamesTheRankReadJustBefore`, `TestTheViewNeverClearsTheStash`, `TestADropNeverTouchesAForeignEntry`, " +
+		"`TestProfilesNeutraliseTheVectorsTheyMean` (`write-local/reference-transaction/stash-drop`, `write-local/hook.<name>.command/stash-drop`)",
 	keymap.ActSwitchBranch: "`TestASwitchRunsNoHookOfTheRepository`, `TestNoVectorRunsDuringASwitch`, `TestTheSwitchNeverForces`, `TestASwitchThatWouldOverwriteAChangedFileIsRefusedAndChangesNothing`, `TestAnIgnoredFileTheOtherBranchTracksIsNeverReplaced`, `TestAnIgnoredFileTheTargetTracksIsRefusedBeforeGitAndStaysIntact`, `TestABranchThatRoutesAFileToLFSIsRefusedWithoutGitLFS`, `TestABranchThatRoutesAFileToAnotherDriverIsRefused`, `TestABranchNamedLikeAModifiedFileNeverRestoresIt`",
 }
 

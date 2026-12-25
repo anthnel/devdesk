@@ -95,7 +95,7 @@ func (m Model) visibleRows() int {
 // GetShortcuts returns the header's shortcut column (Rules 130, 137, 138). The keys are the same
 // at every level and in every state; only the greying and the name of the action change.
 func (m Model) GetShortcuts() shortcut.Shortcuts {
-	if m.push != nil || m.stageAll != nil || m.switchConfirm != nil || m.deleteConfirm != nil || m.pruneConfirm != nil || m.stashConfirm != nil || m.commitAsk != nil {
+	if m.push != nil || m.stageAll != nil || m.switchConfirm != nil || m.deleteConfirm != nil || m.pruneConfirm != nil || m.stashConfirm != nil || m.stashDrop != nil || m.commitAsk != nil {
 		return pushShortcuts()
 	}
 	if m.branchForm != nil {
@@ -205,6 +205,9 @@ func (m Model) Render() string {
 	}
 	if m.stashConfirm != nil {
 		return m.renderStashConfirm()
+	}
+	if m.stashDrop != nil {
+		return m.renderStashDrop()
 	}
 	if m.branchForm != nil {
 		return m.renderBranchForm()

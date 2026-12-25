@@ -14,6 +14,7 @@ import (
 	"github.com/anthnel/devdesk/internal/gitaudit"
 	"github.com/anthnel/devdesk/internal/gitlock"
 	"github.com/anthnel/devdesk/internal/gitread"
+	"github.com/anthnel/devdesk/internal/stashmem"
 	"github.com/anthnel/devdesk/internal/wslenv"
 )
 
@@ -28,6 +29,8 @@ type reader struct {
 	status    func(ctx context.Context, repo string, req gitread.StatusRequest) (gitread.Status, error)
 	refs      func(ctx context.Context, repo string, req gitread.RefsRequest) (gitread.RefList, error)
 	stashes   func(ctx context.Context, repo string) (gitread.StashList, error)
+	// owned is DevDesk's record of the stash entries it made, keyed by the common git directory (a file, no git).
+	owned func(commonDir string) ([]stashmem.Entry, error)
 	// files is the read of the files of a commit, started by `enter` on a commit.
 	files func(ctx context.Context, repo string, req gitread.CommitFilesRequest) (gitread.CommitFiles, error)
 	// diff is the read of a diff. The view does not call it: it hands it to the DiffSource, which
@@ -139,6 +142,7 @@ var gitReads = reader{
 	status:    gitread.ReadStatus,
 	refs:      gitread.ReadRefs,
 	stashes:   gitread.ReadStashes,
+	owned:     stashmem.ReadOwned,
 	files:     gitread.ReadCommitFiles,
 	diff:      gitread.ReadDiff,
 	audit:     gitaudit.Audit,
@@ -332,6 +336,17 @@ func readStashesCmd(ctx context.Context, gen int, repo string, r reader) tea.Cmd
 	return func() tea.Msg {
 		list, err := r.stashes(ctx, repo)
 		return StashesReadMsg{gen: gen, List: list, Err: err}
+	}
+}
+
+// readStashOwnedCmd reads the record of the stash entries of the view.
+func readStashOwnedCmd(gen int, common string, r reader) tea.Cmd {
+	return func() tea.Msg {
+		if r.owned == nil {
+			return StashMemoryReadMsg{gen: gen, Err: errNoReader}
+		}
+		owned, err := r.owned(common)
+		return StashMemoryReadMsg{gen: gen, Owned: owned, Err: err}
 	}
 }
 

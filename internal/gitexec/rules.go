@@ -223,10 +223,12 @@ var rules = map[Profile]map[string]subRule{
 			"--contains", "--sort", "--format", "-n<n>", "--merged", "--no-merged")),
 		// A stash push of the view is `[--include-untracked] [--message=<msg>]` and nothing else (GG-35, checkStashPush): no path
 		// (it runs without GIT_LITERAL_PATHSPECS), no `--keep-index`, `--patch`, `--all`, `--staged` or `--pathspec-from-file`.
-		"stash push":   rule(o("--include-untracked", "-u", "--message", "--quiet", "-q")).revs(0, 0),
-		"stash apply":  rule(o("--index", "--quiet", "-q")),
-		"stash pop":    rule(o("--index", "--quiet", "-q")),
-		"stash drop":   rule(o("--quiet", "-q")),
+		"stash push":  rule(o("--include-untracked", "-u", "--message", "--quiet", "-q")).revs(0, 0),
+		"stash apply": rule(o("--index", "--quiet", "-q")),
+		"stash pop":   rule(o("--index", "--quiet", "-q")),
+		// A stash drop of the view is `--end-of-options refs/stash@{<n>}` and nothing else (GG-36a, checkStashDrop): no option,
+		// because `-q` would remove the `Dropped refs/stash@{n} (<sha>)` line the view reads back. `stash clear` is no form.
+		"stash drop":   rule(o()).revs(1, 1),
 		"symbolic-ref": rule(o("--short", "--quiet", "-q")).revs(1, 2),
 	},
 	Network: {

@@ -87,8 +87,10 @@ var actionRefusals = map[keymap.GitAction][]Code{
 	// says what it made or did not (GG-35)
 	keymap.ActStash: writes(CodeLFSNotInstalled, CodeBareRepository, CodeNoCommit, CodeNothingToStash, CodeStashNotRecorded,
 		CodeStashFailedUnchanged, CodeStashFailedChanged),
-	keymap.ActPop:  writes(CodeLFSNotInstalled),
-	keymap.ActDrop: writes(),
+	keymap.ActPop: writes(CodeLFSNotInstalled),
+	// a drop finds its entry by SHA and gives git refs/stash@{n}, resolved from it; it reads no file of the work tree (GG-36a)
+	keymap.ActDrop: writes(CodeBareRepository, CodeStashGone, CodeStashDroppedOther, CodeStashDropFailed, CodeStashMemoryUnread,
+		CodeStashRecordNotUpdated),
 }
 
 // ActionRefusals returns the reasons an action can meet, and whether the action is declared at
