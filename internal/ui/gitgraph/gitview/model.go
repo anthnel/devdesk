@@ -27,6 +27,7 @@ import (
 	"github.com/anthnel/devdesk/internal/gitversion"
 	"github.com/anthnel/devdesk/internal/jobs"
 	"github.com/anthnel/devdesk/internal/scan"
+	"github.com/anthnel/devdesk/internal/stashmem"
 	"github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/datatable"
 	"github.com/anthnel/devdesk/internal/ui/gitgraph"
@@ -81,6 +82,11 @@ type Model struct {
 	refs           gitread.RefList
 	refsRead       bool
 	stashTruncated bool
+	// stashOwned is DevDesk's record of the stash entries it made, stashOwnedRead whether it has answered and
+	// stashOwnedErr why it could not be read (level_stash.go).
+	stashOwned     []stashmem.Entry
+	stashOwnedRead bool
+	stashOwnedErr  error
 
 	// op is the write that runs, if one does (operation.go), and opOutput what the last one
 	// printed, drawable.
@@ -100,6 +106,8 @@ type Model struct {
 	stageCursor *stageCursor
 	// stashConfirm is the confirmation of N at the Stash level while it is open, nil otherwise (stash.go, GG-35 step 5).
 	stashConfirm *stashConfirm
+	// stashDrop is the confirmation of D at the Stash level while it is open, nil otherwise (stash_drop_confirm.go).
+	stashDrop *stashDropConfirm
 	// lfs is what a check before a write learned of how the repository uses Git LFS (lfs.go).
 	lfs lfsKnowledge
 	// lfsRead is the read of how the repository uses LFS a press of Z waits for, nil when none runs (lfs.go).
@@ -298,7 +306,7 @@ func (m *Model) filterBar() *components.FilterBar {
 // InEditMode tells the router the filter has the keyboard: a letter is text, and ? and q are not
 // keys of the router.
 func (m Model) InEditMode() bool {
-	return m.push != nil || m.stageAll != nil || m.switchConfirm != nil || m.deleteConfirm != nil || m.pruneConfirm != nil || m.stashConfirm != nil || m.branchForm != nil || m.commitForm != nil || m.commitAsk != nil || m.filterBar().InEditMode()
+	return m.push != nil || m.stageAll != nil || m.switchConfirm != nil || m.deleteConfirm != nil || m.pruneConfirm != nil || m.stashConfirm != nil || m.stashDrop != nil || m.branchForm != nil || m.commitForm != nil || m.commitAsk != nil || m.filterBar().InEditMode()
 }
 
 // gitVersion is the version the detection read, and whether it could be.

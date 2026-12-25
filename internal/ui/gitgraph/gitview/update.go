@@ -62,6 +62,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case StashesReadMsg:
 		return m.handleStashes(msg)
 
+	case StashMemoryReadMsg:
+		return m.handleStashMemory(msg)
+
+	case stashDropPickedMsg:
+		return m.handleStashDropPicked(msg)
+
+	case stashDropCancelledMsg:
+		return m.handleStashDropCancelled(msg)
+
 	case GitOpResultMsg:
 		return m.handleOpResult(msg)
 
@@ -277,6 +286,7 @@ func (m Model) failGeneration(r gitgraph.Refusal) (tea.Model, tea.Cmd) {
 
 func (m *Model) clearTables() {
 	m.page, m.statusInfo, m.refs, m.refsRead, m.stashTruncated = pageInfo{}, statusInfo{}, gitread.RefList{}, false, false
+	m.stashOwned, m.stashOwnedRead, m.stashOwnedErr = nil, false, nil
 	m.paging.reset()
 	m.graph.SetItems(nil)
 	m.changes.SetItems(nil)
@@ -319,7 +329,7 @@ func (m Model) handleState(msg StateReadMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m.facts.State, m.haveState, m.facts.Main = msg.State, true, ""
-	var cmds []tea.Cmd
+	cmds := []tea.Cmd{readStashOwnedCmd(m.gen, msg.State.CommonDir, m.reads)}
 	if msg.State.Bare {
 		m.changes.SetItems(nil)
 		m.statusInfo = statusInfo{}
@@ -485,7 +495,7 @@ func (m Model) handleStashes(msg StashesReadMsg) (tea.Model, tea.Cmd) {
 // handlePaste hands pasted text to the filter while it has the keyboard; with no field focused
 // a paste is dropped, never read as keys (Rule 111).
 func (m Model) handlePaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
-	if m.push != nil || m.stageAll != nil || m.switchConfirm != nil || m.deleteConfirm != nil || m.pruneConfirm != nil || m.stashConfirm != nil {
+	if m.push != nil || m.stageAll != nil || m.switchConfirm != nil || m.deleteConfirm != nil || m.pruneConfirm != nil || m.stashConfirm != nil || m.stashDrop != nil {
 		return m, nil
 	}
 	if m.commitAsk != nil {
@@ -517,6 +527,9 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.stashConfirm != nil {
 		return m.updateStashModal(msg)
+	}
+	if m.stashDrop != nil {
+		return m.updateStashDropModal(msg)
 	}
 	if m.switchConfirm != nil {
 		return m.updateSwitchModal(msg)
@@ -568,6 +581,9 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case keymap.Delete:
 		if m.opensDelete() {
 			return m.handleDeleteBranch(a.Delete)
+		}
+		if m.level == keymap.GitStash {
+			return m.handleDropStash(a.Delete)
 		}
 		return m.refuse(a.Delete)
 	case keymap.Space:
@@ -724,6 +740,7 @@ func (m *Model) resize(width, height int) {
 	m.fitCommitForm()
 	m.refitPruneModal()
 	m.refitStashConfirm()
+	m.refitStashDrop()
 	h := max(height-1, 1)
 	if cells := graphBudget(width); cells != m.graphCells {
 		m.graphCells = cells

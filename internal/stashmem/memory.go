@@ -116,6 +116,39 @@ func AddOwned(commonDir string, e Entry) error {
 	return writeFile(path, data)
 }
 
+// RemoveOwned forgets sha for the common git directory: read, filter, write. An absent memory or an absent SHA
+// writes nothing and returns nil; a memory that cannot be read is an error and is never replaced. It only shrinks,
+// so the caps of a write do not apply: a readable file that is over them can still be forgotten from.
+// Like AddOwned it takes no lock: a RemoveOwned that races another writer can overwrite an entry just added, or bring
+// back one just removed.
+func RemoveOwned(commonDir, sha string) error {
+	path, err := fileFor(commonDir)
+	if err != nil {
+		return err
+	}
+	if !objectName.MatchString(sha) {
+		return errors.New("stashmem: the SHA is not a full lowercase hex object name")
+	}
+	old, err := readFile(path)
+	if err != nil {
+		return err
+	}
+	kept := make([]Entry, 0, len(old))
+	for _, e := range old {
+		if e.SHA != sha {
+			kept = append(kept, e)
+		}
+	}
+	if len(kept) == len(old) {
+		return nil
+	}
+	data, err := encode(kept)
+	if err != nil {
+		return err
+	}
+	return writeFile(path, data)
+}
+
 // WriteOwned replaces the recorded entries of the common git directory, atomically. A list over the cap of entries or
 // of bytes is refused: nothing is written and nothing is cut.
 func WriteOwned(commonDir string, entries []Entry) error {

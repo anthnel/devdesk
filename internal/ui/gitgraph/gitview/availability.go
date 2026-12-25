@@ -15,7 +15,7 @@ import (
 // it and the handler refuses with it (Rule 130). The keys are the same at every level; what
 // changes is the action each means and the reason it is greyed.
 //
-// The diff of `enter`, the switch of `enter` on a branch, `F`, `Z`, `space` (stage.go), `N` at Changes (commit.go) and `N` at Stash (stash.go, the key waits for its confirmation) are delivered so far; the other actions end in reasonNotYet. A story
+// The diff of `enter`, the switch of `enter` on a branch, `F`, `Z`, `space` (stage.go), `N` at Changes (commit.go), `N` at Stash (stash.go, the key waits for its confirmation) and `D` (delete_branch.go, stash_drop.go) are delivered so far; the other actions end in reasonNotYet. A story
 // that delivers one makes its function return the zero Availability where the action applies and keeps
 // every reason before it: the state of the repository, the cell of the table, the platform.
 type actionSet struct {
@@ -77,8 +77,10 @@ func (m Model) selection() selection {
 		}
 		return s
 	case keymap.GitStash:
-		// DevDesk has created no entry yet, so every entry is another's.
-		_, ok := m.stashes.Selected()
+		row, ok := m.stashes.Selected()
+		if ok && m.ownsStash(row.Entry.Commit) {
+			return selection{target: keymap.GitOwnStash, has: true}
+		}
 		return selection{target: keymap.GitForeignStash, has: ok}
 	}
 	if m.files != nil {
@@ -141,6 +143,12 @@ func (m Model) noRow() shortcut.Availability { return reasonNothingSelected.Avai
 // at Branches, the apply of an entry at Stash.
 func (m Model) enterAvailability() shortcut.Availability {
 	s := m.selection()
+	if m.level == keymap.GitStash && s.has {
+		// before the cell of the table: an entry whose record is not read is not known to be another's
+		if r, unread := m.stashRecordRefusal(); unread {
+			return r.Availability()
+		}
+	}
 	if a, ok := m.cell("enter", s); ok {
 		return a
 	}
@@ -193,10 +201,13 @@ func (m Model) newAvailability() shortcut.Availability {
 // elsewhere.
 func (m Model) deleteAvailability() shortcut.Availability {
 	s := m.selection()
+	if m.level == keymap.GitStash {
+		return m.dropAvailability(s)
+	}
 	if a, ok := m.cell(keymap.Delete, s); ok {
 		return a
 	}
-	if (m.level == keymap.GitBranches || m.level == keymap.GitStash) && !s.has {
+	if m.level == keymap.GitBranches && !s.has {
 		return m.noRow()
 	}
 	if m.opensDelete() {

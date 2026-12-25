@@ -183,6 +183,14 @@ func rows() []row {
 	dirtyArmed := func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) { dirtyForStash(r) }
 	stashPush := func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec { return stashPushSpec(r) }
 
+	// GG-36a: an entry of the stack to drop (made by the raw command: setup may fire what is armed, the row resets it)
+	// and the one shape of the drop of the view, `stash drop --end-of-options refs/stash@{0}`
+	oneEntry := func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) {
+		dirtyForStash(r)
+		r.Git("stash", "push", "--include-untracked", "--message="+stashMessage)
+	}
+	stashDrop := func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec { return stashDropSpec(r, 0) }
+
 	return []row{
 		// Read
 		{name: "read/core.fsmonitor/status", vector: gitrepo.FSMonitor, profile: Read, spec: status},
@@ -275,6 +283,10 @@ func rows() []row {
 		{name: "write-local/hook.<name>.command/stash-push", vector: gitrepo.HookConfig, profile: WriteLocal, setup: dirtyArmed, spec: stashPush},
 		{name: "write-local/post-index-change/stash-push", vector: gitrepo.HookPostIndexChange, profile: WriteLocal, setup: dirtyArmed, spec: stashPush},
 		{name: "write-local/core.fsmonitor/stash-push", vector: gitrepo.FSMonitor, profile: WriteLocal, setup: dirtyArmed, spec: stashPush},
+		// GG-36a: a drop of the view removes the entry's line of the reflog and, for the last entry, the reference: events of
+		// the reference-transaction hook, whatever core.hooksPath says; the control is the raw command
+		{name: "write-local/reference-transaction/stash-drop", vector: gitrepo.HookReferenceTransaction, profile: WriteLocal, setup: oneEntry, spec: stashDrop},
+		{name: "write-local/hook.<name>.command/stash-drop", vector: gitrepo.HookConfig, profile: WriteLocal, setup: oneEntry, spec: stashDrop},
 		// GG-28: a branch created at a commit (the one shape of checkBranch) writes a reference, which is an event of
 		// the reference-transaction hook, whatever core.hooksPath says
 		{name: "write-local/reference-transaction/branch", vector: gitrepo.HookReferenceTransaction, profile: WriteLocal, spec: branchNew},

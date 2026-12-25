@@ -4,6 +4,7 @@ import (
 	"sync/atomic"
 
 	"github.com/anthnel/devdesk/internal/gitread"
+	"github.com/anthnel/devdesk/internal/stashmem"
 )
 
 // Answer is implemented by every message the view's own Cmds return: the answer of a read now,
@@ -114,6 +115,13 @@ type StashesReadMsg struct {
 	Err  error
 }
 
+// StashMemoryReadMsg is the answer of the read of DevDesk's record of its stash entries.
+type StashMemoryReadMsg struct {
+	gen   int
+	Owned []stashmem.Entry
+	Err   error
+}
+
 // CommitFilesReadMsg is the answer of the read of the files of a commit. seq numbers the read, process
 // wide: an answer that is not the one of the list on screen is dropped.
 type CommitFilesReadMsg struct {
@@ -136,5 +144,6 @@ func (MoreCommitsReadMsg) gitviewAnswer() {}
 func (StatusReadMsg) gitviewAnswer()      {}
 func (RefsReadMsg) gitviewAnswer()        {}
 func (StashesReadMsg) gitviewAnswer()     {}
+func (StashMemoryReadMsg) gitviewAnswer() {}
 func (CommitFilesReadMsg) gitviewAnswer() {}
 func (enteredMsg) gitviewAnswer()         {}

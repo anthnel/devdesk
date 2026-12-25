@@ -11,8 +11,8 @@ For now the view **only reads**, with six exceptions: `F`, which fetches and fas
 [Switching a branch](#switching-a-branch)), `N`, which makes a branch (see [Creating a branch](#creating-a-branch)), `D`, which deletes a merged local branch (see
 [Deleting a branch](#deleting-a-branch)), and `P`, which deletes all the merged local branches that are safe to lose in one go (see
 [Pruning merged branches](#pruning-merged-branches)). `enter` on a commit lists the files it changed, `enter` on a file of that list or on a
-changed file shows its diff (see [The files of a commit](#the-files-of-a-commit) and [Diffs](#diffs)). `N` on the Changes level commits what is staged (see [Committing](#committing)), and `N` on the Stash level stashes your work in progress (see [Stashing](#stashing)). The keys of the other actions (applying and dropping a stash entry) are in the header, greyed, and the footer
-says why when you press one. They are delivered one by one.
+changed file shows its diff (see [The files of a commit](#the-files-of-a-commit) and [Diffs](#diffs)). `N` on the Changes level commits what is staged (see [Committing](#committing)), `N` on the Stash level stashes your work in progress (see [Stashing](#stashing)), and `D` there drops a stash entry DevDesk made (see [Dropping a stash entry](#dropping-a-stash-entry)). The key that applies a stash entry is in the header, greyed, and the footer
+says why when you press it. It is not delivered yet.
 
 ## Opening it
 
@@ -59,7 +59,7 @@ under the table.
 | Graph | the first 500 commits, newest first, with their short hash, references, subject, author and date. The `Graph` column draws the lanes that join the commits. See [The commits](#the-commits) |
 | Changes | the files of the working tree: staged, unstaged, untracked and in conflict, each with what changed. A file changed in the index and in the working tree is listed twice. See [The status](#the-status) |
 | Branches | the local branches, the remote branches and the tags, with the commit each points at. See [The branches](#the-branches) |
-| Stash | the stash entries. `N` stashes your work in progress. See [Stashing](#stashing) |
+| Stash | the stash entries, with their message, date, branch and short SHA. `N` stashes your work in progress, `D` drops an entry DevDesk made. See [Stashing](#stashing) and [Dropping a stash entry](#dropping-a-stash-entry) |
 
 `/` filters the rows of the level you are on, and `ctrl+r` reads the repository again.
 The view also reads it again when your terminal gets the focus back, so what another
@@ -832,7 +832,7 @@ The entry is made by `git stash push --include-untracked`. Its message is `devde
 Once git has started the stash cannot be stopped: `esc` says so, and the stash goes on.
 
 **DevDesk remembers the entries it made.** It checks that the entry git made is the one it asked for (its SHA is not the one the stack held before, and its message is ours), then writes the full SHA, the branch and the folder of the work tree to a small file in its data folder (`data/git-stash/` under the configuration folder, one file per repository, private to you).
-Dropping and applying an entry, in later stories, will act on the entries DevDesk made and on no other, found by that SHA and never by their position in the list, which moves when another program stashes. They are not delivered yet: `enter` and `D` at the Stash level stay greyed, and the level does not yet mark the entries DevDesk made.
+DevDesk acts on the entries it made and on no other, found by that SHA and never by their position in the list, which moves when another program stashes. `D` drops one (see [Dropping a stash entry](#dropping-a-stash-entry)). Applying one is not delivered yet: `enter` stays greyed.
 
 A linked work tree and its main work tree share one stack of stashes. DevDesk keeps one memory for both, and each entry carries the branch and the work tree it was made from, since git does not put the folder in the message.
 
@@ -857,6 +857,38 @@ Limits, said plainly:
 - Two DevDesk windows stashing in the same repository at the same moment can lose the memory of one entry. That entry is then another's for DevDesk: safe, and still in `git stash list`.
 - The file of memory is plain JSON that holds object names, branch names and folder paths, no secret. On Windows nothing writes it today, since the write keys are greyed there.
 - Git 2.32 beyond its minimum job, Windows and macOS were not run (a stash of a locked file or of a path over 260 characters on Windows is not verified): the write keys are greyed outside Linux and WSL2.
+
+## Dropping a stash entry
+
+`D` on the Stash level drops one entry that DevDesk made. The `Branch` column shows the branch those entries were made on (empty for a detached HEAD); it stays empty for the others.
+
+1. Put the cursor on the entry and press `D`.
+2. Check the confirmation, `Drop stash entry 1a2b3c4?`. It shows the message, the date, the branch, the folder of the work tree it was made from and the full SHA, and says `This entry cannot be restored by normal means.`
+3. `Cancel` is focused. Choose `Drop` to go on.
+
+DevDesk finds the entry again by its SHA right before git runs, so a stash pushed meanwhile does not change which one goes. Once git has started the drop cannot be stopped: `esc` says so.
+
+When it is done the footer keeps `Dropped stash entry <SHA>`. Copy the SHA if you may want the entry back. This puts it back in the stack, as long as git has not yet cleaned the commit up:
+
+```bash
+git stash store <SHA>
+```
+
+The log also records the full SHA of a successful drop, at INFO level.
+
+**Entries DevDesk did not make are read-only.** `D` and `enter` are greyed on them with `Not created by DevDesk`. This covers entries made with `git stash` or another program, and an entry that appears twice in the list.
+
+When `D` does not do what you expect:
+
+- `DevDesk's stash record cannot be read — check logs`: DevDesk cannot tell which entries are its own, so every entry is read-only.
+- `That stash entry no longer exists`: it was dropped or popped elsewhere. Nothing was run.
+- `Repository changed since it was displayed — refreshed, try again`: something moved since you looked. Check the list and try again.
+- `Another stash entry was dropped (<SHA>) — the stash list changed during the drop`: another program or work tree changed the stack at the very moment git ran, and git dropped a different entry. Put it back with `git stash store <SHA>`; the footer keeps that SHA. This window is very short, but DevDesk cannot close it.
+- `Drop did not complete — check the stash list`: run `git stash list`.
+- `Check the stash list for <SHA>`: the drop failed or git's answer could not be read, and DevDesk did not find the entry in the list it read again. It may or may not be gone. The footer keeps the SHA.
+- `Dropped stash entry <SHA> — DevDesk's record was not updated` (warning colour): the entry is gone. Nothing to do.
+
+The drop was verified with git 2.47; with the minimum version, 2.32, it is only checked by a weekly job. Like the other writes, it is greyed outside Linux and WSL2.
 
 ## Before the view changes anything
 

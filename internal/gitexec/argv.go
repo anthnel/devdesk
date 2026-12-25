@@ -76,6 +76,11 @@ func (s Spec) validate() error {
 			return err
 		}
 	}
+	if s.Profile == WriteLocal && sub == "stash drop" {
+		if err := checkStashDrop(s); err != nil {
+			return err
+		}
+	}
 	if s.Profile == Commit && sub == "commit" {
 		if err := checkCommit(s); err != nil {
 			return err
