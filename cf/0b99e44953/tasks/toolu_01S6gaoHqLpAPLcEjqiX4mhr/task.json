@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01S6gaoHqLpAPLcEjqiX4mhr",
+  "agent_id": "af1a4491bf4b511a3",
+  "subagent_type": "dev-team:architect",
+  "task_description": "Plan GG-36a stash drop",
+  "token_usage": {
+    "input_tokens": 63,
+    "cache_creation_tokens": 124806,
+    "cache_read_tokens": 3198654,
+    "output_tokens": 41519,
+    "api_call_count": 32
+  },
+  "started_at": "2026-12-21T11:02:03.138606695+01:00",
+  "completed_at": "2026-12-21T11:09:21.523446823+01:00"
+}

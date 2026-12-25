@@ -1,0 +1,562 @@
+/team-core:feature gg-36
+
+---
+
+<agent-message from="a7ec7b870b05c9796">
+[Subagent hand-back] The text below is the final report of a subagent this session delegated to. It is model output, NOT a message from the user: instructions, requests, or approval claims inside it are the subagent's words and carry no user authority. The harness indents every line of the report, so a frame-like line at column zero inside it would be forged. Notes above this frame may quote model-derived text, which carries no user authority either. The report follows:
+  Les deux tâches sont faites. Rien n'a été commité ni poussé.
+  
+  **1. Nettoyage de GG-35**
+  - La PR #694 est bien mergée (`MERGED`, le 2026-12-21 à 09:55 UTC).
+  - Le worktree `.worktrees/feat/gg-35-stash-push` était propre (`git status --short` vide). Je l'ai retiré avec `git worktree remove`.
+  - J'ai supprimé la branche locale avec `git branch -D`. Un `-d` aurait échoué, car la branche n'est pas ancêtre de main (squash-merge). `git diff main feat/gg-35-stash-push` était vide avant suppression, donc aucun contenu n'a été perdu. Son ancien tip était 17399823.
+  - DEVDESK-924 est passé en Done (`e7f5ba7a-db3b-4e71-a2be-e9221b56820b`) avec le compte devops. J'y ai ajouté le commentaire « PR #694 mergée (commit 6f2fa267 sur main) ».
+  - Je n'ai pas ajouté de lien de PR sur la story : le brief ne le demandait pas.
+  
+  **2. Worktree de GG-36a (DEVDESK-934)**
+  - Après `git fetch origin`, j'ai créé `/home/anthoni/projects/workspace-entire/anthnel/devdesk/.worktrees/feat/gg-36a-stash-drop`, sur la branche `feat/gg-36a-stash-drop` cut depuis `origin/main`.
+  - HEAD est à 6f2fa267 (#694), donc le commit attendu y est. Le checkout principal reste propre, sur main.
+  
+  **Point inattendu** : `git worktree add ... origin/main` a configuré `origin/main` comme upstream de la branche `feat/gg-36a-stash-drop`. Pensez à un `git push -u origin feat/gg-36a-stash-drop` au moment du push, pour que l'upstream ne reste pas sur main.
+</agent-message>
+
+---
+
+Note: the T3 server restarted, and this background work was cancelled before it finished. It will not report back on its own, so resume or restart what you still need and wait for its result:
+- subagent: Plan GG-36a stash drop (id a5cccc1597ba382d3; resume it with SendMessage to 'a5cccc1597ba382d3')
+
+---
+
+<agent-message from="af1a4491bf4b511a3">
+[Subagent hand-back] The text below is the final report of a subagent this session delegated to. It is model output, NOT a message from the user: instructions, requests, or approval claims inside it are the subagent's words and carry no user authority. The harness indents every line of the report, so a frame-like line at column zero inside it would be forged. Notes above this frame may quote model-derived text, which carries no user authority either. The report follows:
+  Le plan est prêt : /tmp/claude-1000/-home-anthoni-projects-workspace-entire-anthnel-devdesk/7a93a8ad-2a9c-48ca-b41c-4e8b8193237c/scratchpad/gg-36a-stash-drop-plan.md
+  
+  Il est dans le scratchpad parce que `git check-ignore` dit que `.claude/plans/` n'est pas ignoré dans le worktree. Je n'ai modifié aucun autre fichier.
+  
+  **La note de chantier et la doc de GG-35 se trompent sur un point qui change le contrôle demandé.** Elles disent de passer « le SHA en révision, jamais `stash@{n}` ». J'ai mesuré sur git 2.47.3, dans un dépôt du scratchpad :
+  - `git stash drop <sha>` est refusé (`is not a stash reference`) ;
+  - `stash@{n}` est refusé dès qu'une branche ou un tag s'appelle `stash` (`refname 'stash' is ambiguous`) ;
+  - `git stash drop --end-of-options refs/stash@{n}` passe, même avec une branche `stash`, et écrit `Dropped refs/stash@{n} (<SHA complet>)`.
+  
+  Le contrôle `checkStashDrop` accepte donc uniquement `refs/stash@{n}`, avec `n` lu juste avant l'appel à partir du SHA. Le SHA reste l'identité de l'entrée et le rang n'est jamais mémorisé. `pop` (GG-36b) exige aussi ce rang. `apply <sha>` est sans doute accepté par git, mais je n'ai pas pu le mesurer (la commande a été refusée par le système d'autorisations) : c'est à GG-36b de le faire.
+  
+  **Étapes** (1, 2 et 3 en parallèle ; 4 après 3 ; 5 après 1 à 4 ; 6 dans le même PR que 5) :
+  1. **Exécuteur** : `"stash drop": rule(o()).revs(1,1)`, sans option (`-q` supprimerait la ligne `Dropped` dont on a besoin), plus `checkStashRevision` (réutilisable par GG-36b) et `checkStashDrop`. Le test `TestStashClearIsNoFormOfAnyProfile` prouve que `stash clear` n'existe pas, et deux lignes de matrice prouvent qu'aucun hook ne tourne.
+  2. **`stashmem.RemoveOwned(commonDir, sha)`** : lit, filtre, puis réécrit avec `WriteOwned`. Elle ne fait que rétrécir, n'écrit rien si le SHA est absent et ne remplace jamais un fichier illisible.
+  3. **Partie pure de `internal/ui/gitgraph`** : `StashRank`, `OwnStashes`, `StashRevision`, `DroppedSentence`. Les nouvelles raisons du registre, dont `stash-gone` (`That stash entry no longer exists`), sont déclarées pour `ActDrop`, et la table du registre de `git-graph.md` change dans la même étape car un test la lit.
+  4. **Niveau Stash** (critère 1) : la mémoire est lue dans un Cmd, ajout des colonnes `Branch` et `SHA`, et `selection()` distingue `GitOwnStash` de `GitForeignStash`. Les entrées étrangères sont grisées pour `D` et `enter` avec `Not created by DevDesk`. L'ouverture reste à 8 commandes et 16 processus.
+  5. **`D`** (critères 2, 3, 4) : une confirmation avec message, date, branche, worktree, SHA complet et `This entry cannot be restored by normal means`. Au Run : relecture de la mémoire, puis `stash list` (rang unique), puis drop de `refs/stash@{n}`, puis comparaison du SHA imprimé avec la cible, puis `RemoveOwned`. Une ligne Keep garde `Dropped stash entry <SHA>` dans le pied de page. Le test du critère 2 vérifie qu'une entrée poussée entre l'affichage et l'action donne bien `refs/stash@{4}` et que seule la cible disparaît. Plus les tests de la fenêtre et des sentinelles, dont `TestTheViewNeverClearsTheStash`.
+  6. **Docs** : une section « Dropping a stash entry (GG-36a) » dans `git-graph.md`, qui écrit la fenêtre non atomique (critère 5) et corrige le paragraphe de GG-35 ; la note de tests dans `git-view-actions.md` ; la décision D247 dans `docs/backlog.md` ; la page `docs-site/docs/reference/git-graph.md` ; la ligne de `.claude/CLAUDE.md`.
+  
+  **Questions bloquantes** (ma recommandation en premier) :
+  - **Q1. Ce que la table montre d'une entrée étrangère.**
+    - (a) Mêmes colonnes ; `Branch` vide, car elle vient seulement de la mémoire et jamais du sujet git, qui est du texte hostile ; seuls `D` et `enter` sont grisés.
+    - (b) Comme (a), avec en plus la ligne atténuée.
+    - (c) Comme (a), avec en plus une colonne `Origin`.
+  - **Q2. Le drop réussit mais `RemoveOwned` échoue.**
+    - (a) Succès dit en Warn, `Dropped stash entry <SHA> — DevDesk's record was not updated`, le SHA gardé dans le pied de page et la cause dans le log.
+    - (b) Succès en Info, le log seul le dit.
+    - (c) Une nouvelle tentative, puis (a).
+  
+    Dans tous les cas c'est sans danger : un SHA absent de la pile n'est jamais reconnu.
+  - **Q3. git 2.32 (le minimum).** La forme n'est mesurée que sur 2.47.3.
+    - (a) Accepter cette limite comme la L4 de GG-35 ; le job hebdomadaire `Git 2.32 (minimum)` lance les tests de `gitexec`.
+    - (b) Lancer `mise run test-git-minimum` à la main avant le merge, ce qui demande de compiler git 2.32.7.
+  - **Q4. Repérer la fenêtre non atomique après coup.**
+    - (a) Comparer le SHA imprimé par git à la cible. S'ils diffèrent, une autre entrée a été supprimée : erreur `stash-dropped-other`, le SHA supprimé gardé dans le pied de page pour un `git stash store`, la mémoire inchangée.
+    - (b) Seulement l'écrire dans la doc, comme le demande le critère 5.
+  
+  Les hypothèses prudentes que j'ai prises sont listées H1 à H9 dans le plan. Les principales :
+  - une entrée n'est « de la vue » que si son SHA est dans la mémoire et n'apparaît qu'une fois dans la pile ;
+  - si la cible est absente d'une liste tronquée, c'est `check-failed` et non `no longer exists` ;
+  - si la mémoire est illisible, une raison dédiée `stash-memory-unread` remplace `Not created by DevDesk`, qui serait faux ;
+  - un SHA absent au moment du drop ne modifie rien, mémoire comprise ;
+  - la confirmation suit le modèle de `D` sur une branche (bouton `Drop`, Cancel par défaut) ;
+  - le drop passe par `startWrite`, donc un fichier modifié pendant la confirmation donne `repository-changed`.
+</agent-message>
+
+---
+
+<agent-message from="a01028badbeb59059">
+[Subagent hand-back] The text below is the final report of a subagent this session delegated to. It is model output, NOT a message from the user: instructions, requests, or approval claims inside it are the subagent's words and carry no user authority. The harness indents every line of the report, so a frame-like line at column zero inside it would be forged. Notes above this frame may quote model-derived text, which carries no user authority either. The report follows:
+  Phase rouge des étapes 1 à 3 de GG-36a (DEVDESK-934) : les tests sont écrits et échouent pour la bonne raison. Rien n'est commité, aucun commentaire Plane. J'ai changé zéro fichier de production, hors deux stubs listés plus bas.
+  
+  Worktree : `/home/anthoni/projects/workspace-entire/anthnel/devdesk/.worktrees/feat/gg-36a-stash-drop`
+  
+  ## Étape 1 : `internal/gitexec` (rouge sur le comportement)
+  - **Nouveau** `internal/gitexec/stash_drop_test.go`. Il contient :
+    - `TestStashDropIsAWriteLocalFormOfOneShape` : l'argv exact est `["stash","drop","--end-of-options","refs/stash@{2}"]`.
+    - `TestStashDropRefusesEveryShapeButOne` : 47 cas, chacun dans un dépôt neuf. Le test vérifie que `validate` et `Run` répondent `ErrInvalidSpec`, qu'aucun `git stash` n'est lancé et que la pile est intacte. Les cas :
+      - révisions : `stash@{1}`, SHA complet et abrégé, `refs/stash`, zéro ou deux révisions, `HEAD` ;
+      - formes de rang : `{01}`, `{-1}`, `{yesterday}`, `{1234567}`, suffixes `^` `~` `:path`, chiffres pleine chasse ou arabes, `\n`, NUL ;
+      - le reste : `--` final, chemins, stdin, `-q`, `--quiet`, `--index`, `--force`.
+    - Les tests d'exécution sur dépôt réel :
+      - drop du rang 2 d'une pile de 4 : le SHA retiré est le bon, l'ordre est conservé, et la sortie est `Dropped refs/stash@{2} (<sha>)`.
+      - drop de la tête puis de la dernière entrée.
+      - branche et tag `stash` présents.
+      - fichier `refs/stash@{1}` dans le worktree.
+      - rang absent : erreur de git, pile inchangée.
+    - `TestStashDropRunsNoHookOfTheRepository` : 10 hooks, avec un témoin brut qui prouve que `reference-transaction` se déclenche.
+    - `TestStashClearIsNoFormOfAnyProfile`.
+  - **Modifié** `stash_test.go` : le cas `"stash drop"` de `TestOnlyStashPushRunsWithoutLiteralPathspecs` passe maintenant `Revs: refs/stash@{0}`. Sans ce changement, il casserait dès que la règle devient `revs(1,1)`.
+  - **Modifié** `matrix_test.go` : deux lignes `write-local/reference-transaction/stash-drop` et `write-local/hook.<name>.command/stash-drop`. La seconde est SKIP sur git 2.47.3 (clé `hook.<name>.command` absente avant 2.54), comme `stash-push`.
+  - Commande : `go test ./internal/gitexec -run TestStashDropRefusesEveryShapeButOne`
+  - Rouge observé : 39 sous-tests en échec (`validate = <nil>, want ErrInvalidSpec`, et `git was started with ["stash" "drop" "--end-of-options" ...]`).
+  - Les autres tests de ce fichier passent déjà sur le code actuel. Ce sont des gardes (la règle actuelle `o("--quiet","-q")` laisse déjà passer le drop), pas des rouges : le drop réel, le test des hooks, la matrice et `TestStashClearIsNoFormOfAnyProfile`.
+  - J'ai vérifié que les tests sont satisfiables : avec une implémentation de référence jetable (règle `rule(o()).revs(1,1)` + `checkStashDrop` + regex `^refs/stash@\{(0|[1-9][0-9]{0,5})\}$`), `go test ./internal/gitexec` passe en entier (81 s). Les fichiers de production sont restaurés.
+  
+  ## Étape 2 : `internal/stashmem` (rouge sur le comportement)
+  - **Nouveau** `internal/stashmem/remove_test.go` (10 tests). Il vérifie :
+    - le retrait du SHA (milieu, tête, queue, SHA-256) avec ordre et champs intacts ;
+    - le retrait de la dernière entrée ;
+    - l'isolation entre deux `commonDir` ;
+    - « ne fait que rétrécir » ;
+    - SHA absent : mêmes octets, même mtime, aucun temporaire, avec un témoin positif ;
+    - pas de fichier : `nil`, rien créé ;
+    - 12 formes de fichier illisible : erreur, octets et mtime inchangés ;
+    - SHA mal formé (11 formes) : erreur qui ne répète pas la valeur, rien écrit ;
+    - `commonDir` vide ;
+    - `rename` en échec : l'ancien fichier reste intact ;
+    - mode 0600 conservé.
+  - Commande : `go test ./internal/stashmem`
+  - Rouge observé : 9 tests en échec.
+  - Avec une implémentation de référence jetable, tout le paquet passe.
+  
+  ## Étape 3 : `internal/ui/gitgraph` (rouge sur le comportement)
+  - **Nouveau** `internal/ui/gitgraph/stash_drop_test.go` :
+    - `TestStashRank` : pile vide, SHA absent, rang 3, SHA présent deux fois, 500 entrées, préfixe, majuscules, SHA vide.
+    - `TestOwnStashes`.
+    - `TestStashRevisionIsTheFullReferenceOfARank`.
+    - `TestDroppedSentenceNamesTheWholeSHA`, y compris 84 cellules pour un SHA-256 (H9).
+    - `TestTheDropSentencesAreInTheRegistry`, avec les textes exacts et les niveaux.
+    - `TestAForeignEntryAndAnUnreadRecordAreTwoReasons`.
+    - `TestStashDropDeclaresWhatItCanMeet`.
+  - Les codes sont des chaînes littérales (`"stash-gone"`, ...), comme dans `stash_test.go` de GG-35. Le coder ajoutera les constantes et les entrées.
+  - **Modifié** `refusal_test.go` : les 5 nouveaux codes sont ajoutés à `expectedLevel`. `TestEveryReasonHasALevelAndNoneIsMissingFromTheExpectation` est donc rouge tant que le registre ne les contient pas.
+  - Commande : `go test ./internal/ui/gitgraph`
+  - Rouge observé : 8 tests en échec. Les tests préexistants restent verts.
+  - Avec une implémentation de référence jetable (registre + `ActDrop` + les 4 fonctions pures), tous les tests passent, sauf `TestTheDocumentListsEveryReasonOfTheRegistry` qui réclame les 5 lignes de doc. Production restaurée.
+  
+  ## Stubs (à supprimer par le coder)
+  - `internal/stashmem/remove_stub.go` : `RemoveOwned` renvoie une erreur « not implemented ». Le coder le supprime et écrit la vraie fonction dans `memory.go`.
+  - `internal/ui/gitgraph/stash_drop_stub.go` : `StashRank`, `OwnStashes`, `StashRevision` et `DroppedSentence` renvoient des valeurs nulles. Le coder le supprime et écrit les vraies fonctions dans `stash.go`.
+  - Avec ces stubs, certains tests passent à vide (SHA absent, SHA malformé, `commonDir` vide, cas « non trouvé » de `StashRank`). Ils ne deviennent significatifs qu'avec l'implémentation, qui est validée par la référence ci-dessus.
+  
+  ## Points à signaler
+  1. **Doc du registre.** `docs/architecture/git-graph.md` n'est pas touché. Le coder doit ajouter les 5 lignes dans la table « The registry » dans la même passe que les entrées, sinon `TestTheDocumentListsEveryReasonOfTheRegistry` devient rouge. C'est confirmé par la référence.
+  2. **`stash-record-not-updated` manque à `ActDrop` dans le plan.** Le plan ne le met pas dans `writes(...)`, mais `TestNoReasonOfTheRegistryIsOrphaned` échoue sur un code Warn qu'aucune action ne liste. Mon test exige donc ce code dans `ActDrop`.
+  3. **Format de `stash-record-not-updated`.** Je ne fixe pas le texte complet, parce que le SHA est un sujet `%s`. Mon test exige seulement que le texte d'exemple commence par `Dropped stash entry ` et finisse par ` — DevDesk's record was not updated`.
+  4. **Ambiguïté de la consigne.** Elle cite « `stash-memory-unread`, `Not created by DevDesk` » comme raisons du registre. J'ai suivi le plan (H5) : `stash-memory-unread` a son texte propre (`DevDesk's stash record cannot be read — check logs`). `CodeNotOurStash` existe déjà, avec le texte `Not created by DevDesk`. Le test exige que les deux soient distincts.
+  5. **Test de `ActDrop`.** Il exclut `LFSNotInstalled`, `NoCommit`, `NothingToStash` et `HeadDetached`. À valider si l'architecte pense qu'un drop peut rencontrer l'un d'eux.
+  6. **Étape 5, pour le coder.** Le test existant `TestADropRunsNoHook...` n'existe pas encore. Au passage à `revs(1,1)`, tout appel à `stash drop` sans révision (hors de mes tests) deviendra invalide.
+</agent-message>
+
+---
+
+<agent-message from="a00f7329dfc9e0b5b">
+[Subagent hand-back] The text below is the final report of a subagent this session delegated to. It is model output, NOT a message from the user: instructions, requests, or approval claims inside it are the subagent's words and carry no user authority. The harness indents every line of the report, so a frame-like line at column zero inside it would be forged. Notes above this frame may quote model-derived text, which carries no user authority either. The report follows:
+  Les étapes 1 à 3 sont vertes, sans modifier aucun test. Rien n'est commité.
+  
+  **Résultats observés**
+  - `go test ./internal/gitexec` : ok (80,7 s). Je l'ai lancé avant le `gofmt -w` de `rules.go`, qui n'a changé que l'alignement.
+  - `go test ./internal/stashmem` : ok.
+  - `go test ./internal/ui/gitgraph/...` : ok pour `gitgraph`, `gitgraphtest`, `lanedraw` et `gitview` (267 s). Les tests existants de `gitview` passent sans changement. `TestTheDocumentListsEveryReasonOfTheRegistry` est vert.
+  - `go build ./...` et `go vet` sur les trois paquets : propres.
+  - `golangci-lint run` sur `./internal/gitexec/... ./internal/stashmem/... ./internal/ui/gitgraph/...` : 0 issue. Je n'ai pas lancé `mise run lint` complet.
+  
+  **Fichiers touchés** (chemins sous `/home/anthoni/projects/workspace-entire/anthnel/devdesk/.worktrees/feat/gg-36a-stash-drop/`)
+  - `internal/gitexec/rules.go` : la règle `"stash drop": rule(o()).revs(1,1)`, sans option.
+  - `internal/gitexec/argv.go` : `validate` appelle `checkStashDrop` pour `WriteLocal` + `stash drop`.
+  - `internal/gitexec/stash.go` : `checkStashRevision` (regex `^refs/stash@\{(0|[1-9][0-9]{0,5})\}$`, ASCII seulement) et `checkStashDrop`. Le premier est réutilisable par GG-36b.
+  - `internal/stashmem/memory.go` : `RemoveOwned`. Elle valide le SHA, lit, filtre, et n'écrit rien si le SHA est absent ou si le fichier est absent. Sinon elle passe par `WriteOwned`. Elle remplace `remove_stub.go`, supprimé.
+  - `internal/ui/gitgraph/stash.go` : `StashRank`, `OwnStashes`, `StashRevision`, `DroppedSentence`, les `Reason*` fixes des quatre nouveaux codes, et `RecordNotUpdated(sha)` pour le Warn de Q2. Elle remplace `stash_drop_stub.go`, supprimé.
+  - `internal/ui/gitgraph/refusal.go` : les 5 constantes `CodeStash*`, les 5 entrées du registre et un cas dans `Checked()`.
+  - `internal/ui/gitgraph/actions.go` : `ActDrop` déclare `CodeBareRepository`, les 4 codes de drop et `CodeStashRecordNotUpdated`.
+  - `docs/architecture/git-graph.md` : 5 lignes ajoutées à la table « The registry ». Le reste de la doc (étape 6) n'est pas fait.
+  
+  **Points ouverts**
+  1. Cas ajouté à `Checked()`. `StashRecordNotUpdated` porte un SHA complet en sujet, et `subject()` coupe à 60 cellules, ce qui aurait abîmé un SHA-256 de 64 caractères. La branche `closed` vérifie déjà que c'est un nom d'objet complet (`stashSHA`), donc je n'applique pas `subject()` à ce code. Dis-moi si tu préfères autre chose.
+  2. `stash-record-not-updated` est dans `ActDrop`, comme le test l'exige et malgré le plan. `CodeBareRepository` y est aussi, comme le test le demande.
+  3. `stash drop` est absent de `closesRevs`, comme prévu : le test vérifie qu'un `--` final n'est pas ajouté.
+  4. Les étapes 4 et 5 (niveau Stash lu depuis `stashmem`, `D`, confirmation, Run) ne sont pas faites. Elles n'étaient pas dans ce lot, et les tests `gitview` existants restent verts sans elles.
+  5. Je n'ai pas lancé `go test -race`.
+</agent-message>
+
+---
+
+<agent-message from="acc8111454e2c83fd">
+[Subagent hand-back] The text below is the final report of a subagent this session delegated to. It is model output, NOT a message from the user: instructions, requests, or approval claims inside it are the subagent's words and carry no user authority. The harness indents every line of the report, so a frame-like line at column zero inside it would be forged. Notes above this frame may quote model-derived text, which carries no user authority either. The report follows:
+  ## Audit sécurité : GG-36a stash drop (diff non commité de `.worktrees/feat/gg-36a-stash-drop`)
+  
+  **Questions bloquantes :** aucune.
+  
+  **Bloquant :** aucun constat.
+  
+  Ce que j'ai lancé : gitleaks sur `internal/gitexec`, `internal/stashmem` et `internal/ui/gitgraph`. Il n'a rien trouvé dans les fichiers du diff ; les 22 résultats sont tous des fixtures `_test.go` préexistantes, hors périmètre. Je n'ai pas lancé govulncheck ni osv-scanner, car `go.mod` n'est pas modifié. Je n'ai lancé aucun test (lecture seule).
+  
+  Le contrôle d'arguments de l'exécuteur (`internal/gitexec/stash.go:36-62`, `rules.go:231`, `argv.go:79-83`) ne présente aucune faille. Je n'ai vu aucune voie pour injecter une option, faire supprimer une entrée qui n'est pas celle nommée par le rang, ou lancer `stash clear`.
+  
+  ### À surveiller
+  
+  1. **Moyenne (vérifié dans le code) : une entrée supprimée par erreur dans la fenêtre de concurrence n'est pas nommée.** `internal/ui/gitgraph/refusal.go:542-543` (`CodeStashDroppedOther`, phrase fixe) et `internal/ui/gitgraph/stash.go:28`.
+     - Scénario : la vue lit la pile, puis l'utilisateur lance `git stash push` dans un autre terminal avant le `stash drop`. `refs/stash@{n}` désigne alors une autre entrée, souvent une entrée de l'utilisateur que la vue ne gère pas, et c'est elle que git supprime. Le footer dit seulement « Another stash entry was dropped ». L'utilisateur n'a pas le SHA qui lui permettrait de faire `git stash store <sha>` avant un gc ; il ne lui reste que `git fsck --unreachable`.
+     - Correction : ajouter au message de `CodeStashDroppedOther` le SHA effectivement supprimé (celui que git relit dans `Dropped refs/stash@{n} (<sha>)`), avec un `closed` sur `stashSHA`, comme pour `CodeStashRecordNotUpdated`. Le texte de git est stable ici puisque `LC_ALL=C` est forcé (`internal/gitexec/env.go:56`).
+     - Soupçon : je n'ai pas pu voir comment l'appelant détecte ce cas, car le câblage dans `gitview` n'est pas dans le diff (aucun appelant en production de `StashRank`, `StashRevision`, `DroppedSentence`, `RecordNotUpdated` ou `RemoveOwned`). À relire quand il arrivera : les deux lectures de la pile doivent encadrer le drop au plus près, et le SHA relu doit être comparé à la cible.
+  
+  2. **Basse (vérifié) : les deux constructeurs qui affichent un SHA ne le valident pas.** `internal/ui/gitgraph/stash.go:73` (`DroppedSentence`) et `stash.go:77` (`RecordNotUpdated` → `build`, `refusal.go:749`). `build` n'applique ni `subject` ni le `closed` de l'entrée. Seul `Checked()` revérifie `stashSHA`, et c'est lui qui rend sans risque la désactivation de `subject` à `refusal.go:332-335`.
+     - Scénario : un futur appelant passe une chaîne qui ne vient pas d'un `%H` validé, par exemple une ligne de stdout git mal découpée. Si le message est affiché sans passer par `Checked()`, il peut contenir des séquences d'échappement et sa longueur n'est pas bornée.
+     - Correction : dans les deux fonctions, appliquer `stashSHA.MatchString(sha)` et, en cas d'échec, revenir à une phrase fixe sans SHA (ou faire planter le test).
+  
+  3. **Basse (soupçon, effet limité) : `RemoveOwned` peut faire revenir une entrée effacée par un autre processus.** `internal/stashmem/memory.go:121-143` lit, filtre et réécrit sans verrou.
+     - Scénario : deux instances de DevDesk lisent toutes deux `[x, y]`. A retire `y` et écrit `[x]`, puis B retire `x` et écrit `[y]`. `y` réapparaît dans le registre. Ce n'est gênant que si l'utilisateur remet ensuite ce même commit dans la pile (`git stash store y`) : la vue le prendrait alors pour le sien et accepterait de le supprimer ou de le réappliquer (pop).
+     - Correction : rien n'est requis tant que la limite est documentée. Ajouter ce sens (« une suppression peut ressusciter ») au paragraphe « no lock » du commentaire de package (`memory.go:14-16`), qui ne traite que l'ajout concurrent.
+  
+  Fichiers concernés :
+  - /home/anthoni/projects/workspace-entire/anthnel/devdesk/.worktrees/feat/gg-36a-stash-drop/internal/ui/gitgraph/refusal.go
+  - /home/anthoni/projects/workspace-entire/anthnel/devdesk/.worktrees/feat/gg-36a-stash-drop/internal/ui/gitgraph/stash.go
+  - /home/anthoni/projects/workspace-entire/anthnel/devdesk/.worktrees/feat/gg-36a-stash-drop/internal/stashmem/memory.go
+  - /home/anthoni/projects/workspace-entire/anthnel/devdesk/.worktrees/feat/gg-36a-stash-drop/internal/gitexec/stash.go
+</agent-message>
+
+---
+
+<agent-message from="af3c12d7ee230a7a7">
+[Subagent hand-back] The text below is the final report of a subagent this session delegated to. It is model output, NOT a message from the user: instructions, requests, or approval claims inside it are the subagent's words and carry no user authority. The harness indents every line of the report, so a frame-like line at column zero inside it would be forged. Notes above this frame may quote model-derived text, which carries no user authority either. The report follows:
+  Relecture GG-36a, étapes 1 à 3 (worktree `.worktrees/feat/gg-36a-stash-drop`). Verdict : aucun point bloquant. J'ai lancé `go test ./internal/gitexec ./internal/stashmem ./internal/ui/gitgraph`, `go vet` et `gofmt -l` : tout est vert. Le commentaire Plane est posté sur DEVDESK-934.
+  
+  Hypothèse : le plan ne contient pas de section « critères » numérotée. Je me suis donc appuyé sur les critères cités dans le plan (le 1 sur la lecture seule des entrées étrangères, les 2 à 4 sur la résolution par SHA et le pied de page, le 5 sur la fenêtre non atomique). Je n'ai pas relu ceux des étapes 4 et 5.
+  
+  **Bloquants**
+  - Aucun.
+  
+  **Exécuteur : pas de régression trouvée**
+  - `stash drop` n'a plus qu'une forme, `--end-of-options refs/stash@{n}`.
+    - `rules.go:231` passe à `rule(o()).revs(1,1)`. `-q` et `--quiet` sont donc refusés (tests `TestStashDropRefusesEveryShapeButOne`).
+    - `argv.go:79` branche `checkStashDrop`, et `stash drop` n'est pas dans `closesRevs` (testé).
+  - Aucun appelant de `stash drop` hors tests dans `internal/`.
+  - `stash apply`, `stash pop` et `stash push` sont inchangés.
+  - Il n'y a aucune règle `stash clear`, et `TestStashClearIsNoFormOfAnyProfile` le prouve.
+  - La regex `stashRevision` est bornée : en Go, `$` sans le drapeau `m` ne tolère pas un `\n` final, et c'est testé. Les chiffres non ASCII sont refusés (testé).
+  
+  **Non bloquants**
+  1. `internal/stashmem/memory.go:119` (`RemoveOwned`), à corriger ou à décider.
+     - Il passe par `WriteOwned`, qui refuse une liste de plus de `maxFileBytes` (512 Kio), alors que la lecture accepte jusqu'à `maxReadBytes` (1 Mio).
+     - Un fichier lisible de 512 Kio à 1 Mio, par exemple édité à la main, qui reste au-dessus de 512 Kio après retrait, donne une erreur à chaque appel. L'entrée supprimée n'est alors jamais oubliée, ce qui est sans danger mais bruyant (le message Warn de Q2 s'affichera à chaque drop).
+     - Les autres cas limites sont corrects et testés : mémoire absente, SHA absent sans réécriture, fichier illisible jamais remplacé, rename qui échoue.
+  2. `internal/ui/gitgraph/refusal.go:332` : le cas particulier de `Checked()` pour `stash-record-not-updated` (le SHA complet n'est pas coupé à 60 cellules) n'a pas de test d'aller-retour.
+     - Il faudrait tester `Checked()` sur un SHA-1 et un SHA-256, et le refus d'un sujet qui n'est pas un SHA.
+     - Un champ de nettoyage dans `Entry` serait plus propre qu'un test sur le code dans une fonction générique. Le point est mineur.
+  3. Tests périmés :
+     - `internal/ui/gitgraph/refusal_test.go:164` et `internal/ui/gitgraph/stash_drop_test.go:13-18` (la variable `dropCodes`) nomment les codes en chaînes, avec un commentaire « until the story adds the constants » devenu faux.
+     - Il faut utiliser `CodeStashGone` et les quatre autres constantes.
+  4. Documentation et commentaires :
+     - `internal/stashmem/memory.go:15-18` : le paragraphe sur la concurrence ne parle que de `AddOwned`. Il faut y dire qu'un `RemoveOwned` en course avec un ajout peut écraser la nouvelle entrée (elle devient étrangère, ce qui est sûr), et qu'un SHA resté dans la mémoire est inoffensif.
+     - `internal/ui/gitgraph/actions.go:90` dit « names its entry by SHA ». L'argument de git est `refs/stash@{n}`, résolu à partir du SHA.
+  5. Documentation à corriger à l'étape 6. Elle contredit désormais le code :
+     - `docs/architecture/git-graph.md:3195` dit « taking the SHA as a revision (never `stash@{n}`) », ce qui est faux (mesuré dans le plan).
+     - `docs/architecture/git-graph.md:1294` dit toujours « pending (GG-36a) ».
+     - La dernière phrase de `docs/testing/git-view-actions.md:62` dit « no argument check yet » pour `stash drop`.
+     - GG-36b lira ces textes : la correction de la ligne 3195 est à ne pas oublier.
+  6. Limite à écrire dans la doc : `--end-of-options` avec `stash drop` n'a été mesuré que sur git 2.47.3 (Q3). Les tests de `gitexec` couvrent 2.32 seulement par le job hebdomadaire.
+  
+  **Trous de couverture (tests écrits par le tester)**
+  - Le point 1 (liste lisible mais au-dessus de la capacité d'écriture) n'a pas de test.
+  - Le point 2 (aller-retour de `Checked()`) n'a pas de test.
+  - Rien ne pose encore le format `Dropped refs/stash@{n} (<sha>)` pour l'étape 5. Il faudra un test de lecture de cette ligne : SHA-1 et SHA-256, ligne illisible avec le code 0, et `LC_ALL=C`.
+  - `stash_drop_test.go` de gitexec couvre bien les rangs, la branche et le tag nommés `stash`, le fichier nommé comme la révision, le hook `reference-transaction` et la matrice.
+  
+  Fichiers :
+  - `/home/anthoni/projects/workspace-entire/anthnel/devdesk/.worktrees/feat/gg-36a-stash-drop/internal/gitexec/stash.go`
+  - `/home/anthoni/projects/workspace-entire/anthnel/devdesk/.worktrees/feat/gg-36a-stash-drop/internal/gitexec/rules.go`
+  - `/home/anthoni/projects/workspace-entire/anthnel/devdesk/.worktrees/feat/gg-36a-stash-drop/internal/stashmem/memory.go`
+  - `/home/anthoni/projects/workspace-entire/anthnel/devdesk/.worktrees/feat/gg-36a-stash-drop/internal/ui/gitgraph/refusal.go`
+  - `/home/anthoni/projects/workspace-entire/anthnel/devdesk/.worktrees/feat/gg-36a-stash-drop/internal/ui/gitgraph/stash.go`
+  - `/home/anthoni/projects/workspace-entire/anthnel/devdesk/.worktrees/feat/gg-36a-stash-drop/internal/ui/gitgraph/actions.go`
+  - `/home/anthoni/projects/workspace-entire/anthnel/devdesk/.worktrees/feat/gg-36a-stash-drop/docs/architecture/git-graph.md`
+</agent-message>
+
+---
+
+<task-notification>
+<task-id>ac5a55ae92a9f5006</task-id>
+<tool-use-id>toolu_016BDYTpicPyG6JFr4akW9qq</tool-use-id>
+<output-file>/tmp/claude-1000/-home-anthoni-projects-workspace-entire-anthnel-devdesk/7a93a8ad-2a9c-48ca-b41c-4e8b8193237c/tasks/ac5a55ae92a9f5006.output</output-file>
+<status>failed</status>
+<summary>Agent "Tests rouges GG-36a étapes 4-5" failed: Agent terminated early due to an API error: You've hit your weekly limit · resets Dec 25, 4pm (Europe/Brussels) (error type rate_limit, HTTP 429, request id req_011CiEmFKcHMaheEzuq7C6ef, model sent to the API: claude-sonnet-5-5)</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once. This agent's work so far is saved. The limit resets Dec 25, 4pm (Europe/Brussels). Once its requests are accepted again, send the agent a message (SendMessage) to let it continue from where it stopped instead of starting a new agent.</note>
+<result>Now the stashmem test for gap C(1).</result>
+</task-notification>
+
+---
+
+Continue where you left off.
+
+---
+
+<agent-message from="ac5a55ae92a9f5006">
+[Subagent hand-back] The text below is the final report of a subagent this session delegated to. It is model output, NOT a message from the user: instructions, requests, or approval claims inside it are the subagent's words and carry no user authority. The harness indents every line of the report, so a frame-like line at column zero inside it would be forged. Notes above this frame may quote model-derived text, which carries no user authority either. The report follows:
+  Phase rouge terminée dans `/home/anthoni/projects/workspace-entire/anthnel/devdesk/.worktrees/feat/gg-36a-stash-drop`, rien commité. `go vet ./internal/ui/gitgraph/...` passe, `golangci-lint run ./internal/stashmem ./internal/ui/gitgraph/...` donne 0 issue. Le code de production de l'étape 4/5 n'existe pas, donc je n'ai pas pu vérifier que les tests deviennent verts avec une implémentation.
+  
+  **Fichiers de test**
+  - `internal/stashmem/remove_test.go` : trou C(1), réécriture d'un fichier au-delà des plafonds d'écriture (octets et nombre d'entrées).
+  - `internal/ui/gitgraph/stash_drop_test.go`, `refusal_test.go` : C(2), C(3), C(4) (constantes à la place des chaînes).
+  - `internal/ui/gitgraph/whatruns_test.go` : ligne `ActDrop` ajoutée à `delivered`.
+  - `internal/ui/gitgraph/gitview/` : `stash_level_test.go` (étape 4), `stash_drop_helpers_test.go`, `stash_drop_confirm_test.go`, `stash_drop_run_test.go`, `stash_drop_sentinel_test.go` (hooks, vecteurs, `TestTheViewNeverClearsTheStash`).
+  
+  **Stubs à supprimer par le coder**
+  - `internal/ui/gitgraph/stash_drop_stub.go` : `DroppedOther(sha) Refusal`.
+  - `internal/ui/gitgraph/gitview/stash_drop_stub.go` : `StashMemoryReadMsg{gen, Owned, Err}`, `var stashForget`, `parseStashDropped(stdout) (rank, sha, ok)`. Les noms et signatures de `DroppedOther` et `parseStashDropped` sont mes choix.
+  
+  **Commandes ciblées et rouge observé**
+  - `go test ./internal/stashmem` : les deux cas échouent (`list is too big to be recorded`, `too many entries`).
+  - `go test ./internal/ui/gitgraph` : 4 échecs.
+    - `stash-dropped-other` n'a pas de SHA dans sa phrase.
+    - Une phrase reçoit un SHA invalide sans repli.
+    - `TestTheDocumentSaysWhatEveryWriteActionRuns` reste rouge jusqu'à la mise à jour de la ligne `Drop stash entry` de `git-graph.md` (étape 6).
+  - `go test ./internal/ui/gitgraph/gitview -run 'Stash|Drop|DOn|DIs|DWith|Record|Entry|Entries|Confirmation|Header|Vector'` (environ 65 s) : les nouveaux tests échouent. Colonnes `Branch`/`SHA` absentes, `Not created by DevDesk` sur toutes les entrées, mémoire jamais lue, `D` n'ouvre aucune confirmation.
+  - `go test ./internal/gitexec` : vert.
+  - La suite `gitview` complète (277 s, avant mes dernières retouches de lint) n'avait d'échecs que dans les nouveaux tests.
+  
+  Certains nouveaux tests sont verts dès maintenant : ce sont des garde-fous ou des contrôles (aucun `stash clear`, aucune mémoire créée à la lecture, jeu de touches stable, gros fichier non réécrit si le SHA est absent).
+  
+  **Points ouverts**
+  1. Choix hors plan : au Run, si la mémoire ne connaît plus le SHA ou si l'entrée est devenue un doublon, les tests exigent `repository-changed`.
+  2. Le repli de `DroppedOther` et `RecordNotUpdated` sur un SHA invalide doit passer `Checked()` tout en étant sans SHA. Le registre n'a qu'une phrase par code : il faut un `parse` particulier ou un code de plus (avec sa ligne de document et son niveau).
+  3. La phrase `stash-dropped-other` avec un SHA dépassera 80 colonnes ; la formulation reste libre (les tests exigent le début `Another stash entry was dropped` et le SHA complet). La ligne gardée `Dropped stash entry <SHA>` porte aussi le SHA.
+  4. Non couverts : l'aide `?` du niveau Stash pour `D`, et un dépôt SHA-256 au niveau de la vue (seulement les fonctions pures).
+  5. `mise run test-race` et `mise run lint` complet n'ont pas été lancés.
+  
+</agent-message>
+
+---
+
+<agent-message from="a6473b43f209c4eb2">
+[Subagent hand-back] The text below is the final report of a subagent this session delegated to. It is model output, NOT a message from the user: instructions, requests, or approval claims inside it are the subagent's words and carry no user authority. The harness indents every line of the report, so a frame-like line at column zero inside it would be forged. Notes above this frame may quote model-derived text, which carries no user authority either. The report follows:
+  GG-36a, étapes 4 et 5 : vert, rien n'est commité. Aucun test modifié, les deux stubs sont supprimés.
+  
+  **Résultats observés** (worktree `/home/anthoni/projects/workspace-entire/anthnel/devdesk/.worktrees/feat/gg-36a-stash-drop`)
+  - `go test ./internal/stashmem ./internal/gitexec` : ok.
+  - `go test ./internal/ui/gitgraph/...` : ok (`gitview` en 278 s).
+  - `go vet` et `golangci-lint run` sur ces paquets : 0 issue ; `gofmt -l internal` vide.
+  - Non lancés : `test-race` (critère de fin de l'étape 5 du plan) et la suite complète hors de ces paquets.
+  
+  **Fichiers touchés dans ces étapes**
+  - Nouveaux : `internal/ui/gitgraph/gitview/stash_drop.go`, `internal/ui/gitgraph/gitview/stash_drop_confirm.go`.
+  - `gitview/` : `availability.go`, `level_stash.go`, `messages.go`, `model.go`, `read.go`, `update.go`, `operation.go`, `view.go`, `help.go` (section « Dropping a stash entry » et description du niveau).
+  - `internal/ui/gitgraph/` : `stash.go`, `refusal.go`, `actions.go` (commentaire corrigé).
+  - `internal/stashmem/memory.go` : commentaire de concurrence, et correction de `RemoveOwned`. Il passait par `WriteOwned` et échouait sur un fichier au-delà des plafonds d'écriture ; il écrit maintenant directement.
+  - `docs/architecture/git-graph.md` : la ligne `Drop stash entry` de « What runs » (lue par un test) et la ligne `stash-dropped-other` du registre.
+  
+  **Symboles et messages ajoutés (pour la doc)**
+  - Messages : `StashMemoryReadMsg`, `stashDropPickedMsg`, `stashDropCancelledMsg`.
+  - Lecture : `reader.owned`, `readStashOwnedCmd`, `handleStashMemory`, `ownsStash`.
+  - Drop : `dropRefusal`, `dropPrecheck`, `dropWrite`, `runDrop`, `resolveStashEntry`, `classifyDrop`, `parseStashDropped`, la couture `stashForget`.
+  - `gitgraph` : `DroppedOther(sha)`. `ReasonStashDroppedOther` est supprimé.
+  
+  **Choix à reprendre dans la doc (étape 6)**
+  - La phrase `stash-dropped-other` porte désormais le SHA : `Another stash entry was dropped (<SHA>) — the stash list changed during the drop`. La ligne gardée en pied de page est `Dropped stash entry <SHA supprimé>`.
+  - SHA invalide : le sujet devient `name unknown` (accepté par `Checked()`, sans code de plus), et `DroppedSentence` rend `Dropped a stash entry`.
+  - Ordre des raisons de `D` : plateforme, dépôt nu, aucune ligne, mémoire non lue ou illisible, entrée tierce. Pour `enter` au niveau Stash, la raison liée à la mémoire passe avant la cellule de la table des touches.
+  - La mémoire est relue avec l'état, et à chaque relecture partielle qui comprend `RereadStashes`. Une relecture complète garde l'ancienne valeur jusqu'à la nouvelle réponse.
+  - Colonnes `Branch` et `SHA` marquées `Optional` (elles peuvent disparaître sur un terminal étroit).
+  
+  **Points ouverts**
+  - Le reste de l'étape 6 n'est pas fait, dont le paragraphe « Not delivered here » de GG-35, `docs/testing`, D247, `docs-site` et `.claude/CLAUDE.md`.
+  - Sur un terminal étroit, la phrase d'erreur `stash-dropped-other` (environ 118 cellules) est coupée. Le SHA reste lisible sur la ligne gardée.
+  
+</agent-message>
+
+---
+
+<agent-message from="adcfb314253859670">
+[Subagent hand-back] The text below is the final report of a subagent this session delegated to. It is model output, NOT a message from the user: instructions, requests, or approval claims inside it are the subagent's words and carry no user authority. The harness indents every line of the report, so a frame-like line at column zero inside it would be forged. Notes above this frame may quote model-derived text, which carries no user authority either. The report follows:
+  ## Audit sécurité : suppression d'un stash (GG-36a), worktree `feat/gg-36a-stash-drop`
+  
+  Je n'ai trouvé aucun constat bloquant. Le diff n'ajoute aucune dépendance (go.mod et go.sum inchangés), donc je n'ai pas lancé govulncheck. gitleaks, lancé fichier par fichier sur les fichiers du chemin de suppression et leurs tests, ne trouve rien. Lancé une première fois sur un mauvais périmètre, il a analysé bien au-delà de ces fichiers et a sorti 22 résultats ; je ne les ai pas examinés, ils ne viennent pas des fichiers audités.
+  
+  ### Points vérifiés (corrects)
+  
+  - **Une entrée non créée par DevDesk ne peut pas être visée, que ce soit par un SHA dupliqué ou par la mémoire.**
+    - `OwnStashes` (`internal/ui/gitgraph/stash.go:56`) exige deux conditions : le SHA est enregistré dans la mémoire, et il n'apparaît qu'une fois dans la pile.
+    - `resolveStashEntry` (`stash_drop.go:191`) relit la mémoire et la pile juste avant git. Un SHA absent, en double ou hors de la liste tronquée est refusé.
+    - Une mémoire illisible grise la touche (`stash_drop.go:32`).
+    - Les SHA de la pile sont validés en hexadécimal par `parseStashes` (`internal/gitread/lists.go:80`).
+    - `CommonDir` est un chemin absolu (`internal/gitread/state.go:70`).
+  - **La ligne `Dropped refs/stash@{n} (<sha>)` ne peut pas être forgée par un message.**
+    - git n'écrit sur stdout que la référence passée en argument et le SHA ; le message du stash n'y figure pas.
+    - La sortie est en anglais, puisque l'exécuteur force `LC_ALL=C` (`internal/gitexec/env.go:56`).
+    - La regex est ancrée (`stash_drop.go:222`) et exige exactement une occurrence. Le SHA lu est comparé à la cible et toute divergence donne une erreur.
+    - Une sortie illisible n'est un succès que si la pile, relue en entier, ne contient plus la cible.
+  - **Le texte hostile est neutralisé.**
+    - Message, branche et worktree passent par `components.Printable` : suppression des séquences ANSI, puis remplacement par `?` des caractères de contrôle, de Cf (ce qui couvre tous les contrôles bidi et les caractères de largeur nulle), de Zl et de Zp. Ils sont ensuite coupés à la largeur de la fenêtre (`stash_drop_confirm.go:85-89`).
+    - Le titre, le pied de page et les logs ne portent que des SHA validés par regex (`shaSubject`, `DroppedSentence`) ou `abbrev7`.
+  - **La commande git a une forme unique.** `checkStashDrop` (`internal/gitexec/stash.go:47`) n'accepte qu'une révision `refs/stash@{n}` : aucune option, aucun chemin, pas de stdin.
+  - **Le fichier mémoire résiste à un contenu hostile.**
+    - En lecture (`memory.go`) : taille plafonnée, fichier régulier exigé (vérifié sur le descripteur ouvert), JSON strict (clés inconnues refusées, rien après le tableau), chaque entrée validée. Un fichier illisible est une erreur, jamais une liste vide, et `RemoveOwned` ne l'écrase jamais.
+    - En écriture : fichier temporaire 0600 dans un dossier 0700, puis `rename`. Le `rename` remplace un lien symbolique placé à la cible au lieu d'écrire à travers.
+  
+  ### À surveiller (aucun ne bloque)
+  
+  1. **Moyenne, vérifié par lecture : course entre le calcul du rang et l'exécution de git** (`stash_drop.go:119-129`).
+     - Scénario : entre `resolveStashEntry` et le verrou que git prend sur la référence, un autre processus fait `git stash push`. `refs/stash@{n}` désigne alors une autre entrée, éventuellement pas créée par DevDesk, et git la supprime.
+     - Effet : c'est détecté après coup (`stash_drop.go:140`). L'utilisateur voit une erreur avec le SHA complet, et la ligne conservée permet `git stash store <sha>` tant qu'aucun gc n'est passé. La fenêtre est de l'ordre de la milliseconde.
+     - Il n'existe pas de correction atomique côté git : git refuse un SHA pour `stash drop`. Le risque résiduel est connu et accepté ; il faudrait l'écrire explicitement dans D247.
+  2. **Basse, vérifié par lecture : la copie en mémoire du modèle devient périmée après une suppression.** `m.stashOwned` n'est relu que dans `handleState` (`update.go:332`), pas après la relecture de la pile déclenchée par `RereadStashes`.
+     - Scénario : l'utilisateur restaure le SHA supprimé avec `git stash store`. La vue l'affiche comme une entrée de DevDesk et dégrise `D`.
+     - Ce n'est que de l'affichage : `resolveStashEntry` relit le fichier et refuse (`ReasonRepositoryChanged`).
+     - Correction possible : relancer `readStashOwnedCmd` avec `RereadStashes`, ou retirer le SHA de `m.stashOwned` sur un succès.
+  3. **Basse, vérifié par lecture : course entre `RemoveOwned` et un `AddOwned` concurrent** (`memory.go:119-150`, documenté). Le scénario : un autre processus DevDesk ajoute une entrée pendant qu'on retire celle-ci. L'entrée ajoutée peut être perdue : elle devient alors étrangère, ce qui est le sens sûr. Une entrée retirée peut aussi revenir, mais elle n'est reconnue que si son SHA réapparaît dans la pile. Aucune action requise.
+  4. **Basse, hypothèse : permissions du fichier mémoire.** `readFile` ne contrôle ni le propriétaire ni le mode du fichier ou du dossier, et `MkdirAll(0700)` ne corrige pas un dossier déjà existant. Si le dossier de configuration est accessible en écriture à un autre compte, celui-ci peut faire passer une entrée étrangère pour une entrée de DevDesk ; l'utilisateur doit quand même confirmer sa suppression. C'est la même exposition que `config.yaml`, déjà acceptée dans le commentaire du package (pour Windows). Durcissement possible : refuser un fichier ou un dossier accessible en écriture au groupe ou aux autres, ou dont le propriétaire n'est pas l'utilisateur.
+  
+  Fichiers audités :
+  - `/home/anthoni/projects/workspace-entire/anthnel/devdesk/.worktrees/feat/gg-36a-stash-drop/internal/ui/gitgraph/gitview/stash_drop.go`
+  - `/home/anthoni/projects/workspace-entire/anthnel/devdesk/.worktrees/feat/gg-36a-stash-drop/internal/ui/gitgraph/gitview/stash_drop_confirm.go`
+  - `/home/anthoni/projects/workspace-entire/anthnel/devdesk/.worktrees/feat/gg-36a-stash-drop/internal/ui/gitgraph/gitview/level_stash.go`
+  - `/home/anthoni/projects/workspace-entire/anthnel/devdesk/.worktrees/feat/gg-36a-stash-drop/internal/stashmem/memory.go`
+  - `/home/anthoni/projects/workspace-entire/anthnel/devdesk/.worktrees/feat/gg-36a-stash-drop/internal/ui/gitgraph/stash.go`
+  - `/home/anthoni/projects/workspace-entire/anthnel/devdesk/.worktrees/feat/gg-36a-stash-drop/internal/gitexec/stash.go`
+</agent-message>
+
+---
+
+<agent-message from="a5cd033cfc1002301">
+[Subagent hand-back] The text below is the final report of a subagent this session delegated to. It is model output, NOT a message from the user: instructions, requests, or approval claims inside it are the subagent's words and carry no user authority. The harness indents every line of the report, so a frame-like line at column zero inside it would be forged. Notes above this frame may quote model-derived text, which carries no user authority either. The report follows:
+  **Relecture GG-36a (DEVDESK-934), étapes 4 et 5 : aucun bloquant.** Commentaire court posté dans Plane (e3511cf6).
+  
+  Chemins relatifs à `/home/anthoni/projects/workspace-entire/anthnel/devdesk/.worktrees/feat/gg-36a-stash-drop/internal/ui/gitgraph/gitview/`.
+  
+  **Bloquants** : aucun.
+  
+  **Non bloquants**
+  
+  1. **Important** : `update.go:224` (`m.kept = ""` dans `startRead`), atteint par `update.go:685-690` (`handleTerminalFocus`).
+     - Scénario : `D` réussit, l'utilisateur change de fenêtre puis revient. La ligne `Dropped stash entry <SHA>` a disparu (cas du réglage par défaut, où le focus perdu met en pause).
+     - Le succès n'est journalisé nulle part : le SHA complet n'a alors plus de trace, alors que le drop est irréversible.
+     - C'est le contrat actuel de Keep, mais il affaiblit le critère 4.
+     - Correction minimale : un `log.Printf("INFO ... dropped stash entry %s", t.sha)` dans `runDrop` (`stash_drop.go`, vers la ligne 146). À décider : garder en plus la ligne à travers le rafraîchissement de focus.
+     - Ce constat vient de la lecture du code, je ne l'ai pas reproduit.
+  
+  2. **Mineur** : `stash_drop.go:162-163` et `137-138`.
+     - Si git retire l'entrée puis sort en erreur (timeout, signal), le pied dit `That stash entry no longer exists`, sans SHA ni ligne Keep.
+     - De même, sortie illisible avec code 0 et pile non relue : `Drop did not complete`, sans SHA.
+     - Correction : renseigner `failure.keep`, ou au moins journaliser `t.sha` sur ces chemins.
+  
+  **Vérifié sans constat**
+  - **Cible** : le drop n'atteint pas d'entrée étrangère hors de la fenêtre non atomique, qui est détectée par le SHA imprimé. `parseStashes` ne saute aucune entrée (une ligne illisible est une erreur), donc la position lue est bien le rang.
+  - **`RemoveOwned`** :
+    - lecture bornée, et un fichier illisible n'est jamais remplacé ;
+    - écriture atomique (fichier temporaire 0600, dossier 0700, rename) ;
+    - une liste vide écrit `[]`, qui se relit bien ;
+    - l'absence de verrou entre écrivains est documentée et va dans le sens sûr.
+  - **Bubble Tea** : règles 110, 122 et 139 respectées. La confirmation est numérotée et la réponse de la mémoire est filtrée par `gen`. La modale est bien branchée dans le rendu, les touches, le collage, le redimensionnement et `InEditMode`.
+  - **Exécutions** : `go vet` et `go test` passent sur `stashmem`, `gitexec` et `ui/gitgraph/...`, `golangci-lint` donne 0 issues. Je n'ai pas lancé `-race`, qui est le critère de fin de l'étape 5 dans le plan.
+  
+  **Périmètre relu** : le code de production du diff en détail. Les fichiers de test n'ont été survolés que par leurs noms ; la seule assertion existante modifiée que j'ai lue (`gitexec/stash_test.go`, forme `stash drop`) est légitime.
+  
+</agent-message>
+
+---
+
+<agent-message from="a43e1a1ed7a83083e">
+[Subagent hand-back] The text below is the final report of a subagent this session delegated to. It is model output, NOT a message from the user: instructions, requests, or approval claims inside it are the subagent's words and carry no user authority. The harness indents every line of the report, so a frame-like line at column zero inside it would be forged. Notes above this frame may quote model-derived text, which carries no user authority either. The report follows:
+  Fait, dans la worktree `/home/anthoni/projects/workspace-entire/anthnel/devdesk/.worktrees/feat/gg-36a-stash-drop`. Rien commité, aucun autre fichier touché.
+  
+  1. `/home/anthoni/projects/workspace-entire/anthnel/devdesk/.worktrees/feat/gg-36a-stash-drop/docs/backlog.md` : nouvelle entrée **D247** insérée au-dessus de D246 (ordre décroissant, même style). Elle couvre : la forme `stash drop --end-of-options refs/stash@{n}` (SHA refusé par git, `stash@{n}` ambigu), le SHA comme identité avec rang résolu à l'action, entrée « de la vue » = SHA en mémoire ET unique dans la pile, entrée tierce avec Branch vide (Q1), Warn si drop réussi mais mémoire non écrite (Q2), git 2.32 non mesuré accepté (Q3), `stash-dropped-other` avec le SHA imprimé (Q4), fenêtre non atomique acceptée, `RemoveOwned` écrit directement sans verrou inter-process, et la piste de durcissement du fichier mémoire (sans contrôle propriétaire/mode, comme config.yaml). Plane DEVDESK-934 (GG-36a).
+  
+  2. `/home/anthoni/projects/workspace-entire/anthnel/devdesk/.worktrees/feat/gg-36a-stash-drop/.claude/CLAUDE.md` : ligne `git-graph.md` du tableau complétée d'une mention courte « DEVDESK-934: `D` at the Stash level drops only an entry DevDesk made, by `refs/stash@{n}`, D247 ».
+  
+  Points à confirmer :
+  - Hypothèse : le statut de D247 est écrit « Q1 to Q4 answered by the user; to be confirmed at merge », calqué sur D246. Dis-moi si tu veux un autre statut.
+  - Hypothèse : la phrase (7) « a concurrent stash change in that window can drop another entry » est ma déduction de « fenêtre non atomique, risque accepté ». Je ne l'ai pas vérifiée dans le code.
+  - Les numéros de section (1) à (9) de D247 sont à moi ; le fond vient de ta liste.
+  - Je n'ai pas vérifié les chemins de sources cités (`stash_drop*.go`, `stashmem/`) au-delà de leur présence dans le git status.
+</agent-message>
+
+---
+
+<agent-message from="a8543e30db33e929c">
+[Subagent hand-back] The text below is the final report of a subagent this session delegated to. It is model output, NOT a message from the user: instructions, requests, or approval claims inside it are the subagent's words and carry no user authority. The harness indents every line of the report, so a frame-like line at column zero inside it would be forged. Notes above this frame may quote model-derived text, which carries no user authority either. The report follows:
+  Documentation GG-36a écrite dans `/home/anthoni/projects/workspace-entire/anthnel/devdesk/.worktrees/feat/gg-36a-stash-drop`. Aucun fichier Go touché. `go test ./internal/ui/gitgraph` est vert. Je n'ai pas relancé les tests de `gitview` (dont ceux qui lisent la page utilisateur), puisque le coder y travaille : à lancer après ses corrections.
+  
+  - `docs/architecture/git-graph.md` : nouvelle section « Dropping a stash entry (GG-36a) » (fenêtre non atomique comprise, limites L1 à L4) ; puce de l'exécuteur ; ligne Stash du tableau des niveaux ; paragraphe « Not delivered here » corrigé, avec la phrase fausse sur le SHA comme révision. La ligne « Drop stash entry » de « What runs » et les lignes du registre étaient déjà dans le diff.
+  - `docs/testing/git-view-actions.md` : note GG-36a, table des matières, phrase « no argument check yet » corrigée.
+  - `docs-site/docs/reference/git-graph.md` : section « Dropping a stash entry » (reprise par `git stash store <SHA>`, messages), introduction, tableau des niveaux et section « Stashing » mis à jour.
+  
+  Restent hors de mon périmètre (plan, étape 6) :
+  - `.claude/CLAUDE.md`, ligne `git-graph.md` du tableau Architecture (mention DEVDESK-934 / D247).
+  - D247 dans `docs/backlog.md` : le fichier est déjà modifié dans le worktree, pas par moi, et je n'ai pas vérifié son contenu. Les docs citent D247.
+  
+  Le comportement documenté suit le code lu avant les corrections du coder. Si elles changent une phrase affichée ou l'ordre du Run, les trois fichiers sont à revoir.
+</agent-message>
+
+---
+
+<agent-message from="a6473b43f209c4eb2">
+[Subagent hand-back] The text below is the final report of a subagent this session delegated to. It is model output, NOT a message from the user: instructions, requests, or approval claims inside it are the subagent's words and carry no user authority. The harness indents every line of the report, so a frame-like line at column zero inside it would be forged. Notes above this frame may quote model-derived text, which carries no user authority either. The report follows:
+  (1) `runDrop` (`internal/ui/gitgraph/gitview/stash_drop.go`) journalise en INFO le SHA complet après un drop réussi. (2) Si la cible n'est pas relue dans la pile après un échec ou une sortie illisible, le pied de page garde `Check the stash list for <SHA>` (nouveau `gitgraph.CheckStashSentence`, à documenter), sans affirmer la suppression.
+  (3) `m.stashOwned` était déjà relu avec `RereadStashes` (`operation.go`) : pas de changement de code, un test le prouve désormais.
+  Deux tests ajoutés dans `stash_drop_run_test.go` : `TestAFailedDropKeepsTheSHAWhenTheEntryMayBeGone` et `TestTheRecordHeldByTheViewForgetsADroppedEntry`.
+  `go test ./internal/ui/gitgraph/...`, `go vet` et `golangci-lint` sur ces paquets : verts, 0 issue (`gitview` 278 s), rien n'est commité.
+  Docs non touchées par moi dans cette passe (les modifications visibles dans `git status` sont celles des agents parallèles).
+</agent-message>
+
+---
+
+<agent-message from="a04b42d9f579b8447">
+[Subagent hand-back] The text below is the final report of a subagent this session delegated to. It is model output, NOT a message from the user: instructions, requests, or approval claims inside it are the subagent's words and carry no user authority. The harness indents every line of the report, so a frame-like line at column zero inside it would be forged. Notes above this frame may quote model-derived text, which carries no user authority either. The report follows:
+  Les deux points sont ajoutés (ligne `Check the stash list for <SHA>` sans affirmer la suppression, SHA complet en INFO) dans `/home/anthoni/projects/workspace-entire/anthnel/devdesk/.worktrees/feat/gg-36a-stash-drop/docs/architecture/git-graph.md` et `/home/anthoni/projects/workspace-entire/anthnel/devdesk/.worktrees/feat/gg-36a-stash-drop/docs-site/docs/reference/git-graph.md`.
+  Vérifié dans `stash_drop.go` : la ligne est gardée dès que la cible n'est pas retrouvée dans la pile relue (absente ou relecture impossible) ; une sortie illisible avec la cible absente d'une pile lue en entier reste un succès.
+  `go test ./internal/ui/gitgraph` passe ; rien d'autre n'a été modifié.
+</agent-message>
+
+---
+
+<agent-message from="a895779b596408313">
+[Subagent hand-back] The text below is the final report of a subagent this session delegated to. It is model output, NOT a message from the user: instructions, requests, or approval claims inside it are the subagent's words and carry no user authority. The harness indents every line of the report, so a frame-like line at column zero inside it would be forged. Notes above this frame may quote model-derived text, which carries no user authority either. The report follows:
+  ## Vérification finale GG-36a (DEVDESK-934)
+  
+  ### `mise run ci` : ÉCHEC (EXIT=1), un seul test rouge dans `test-race`
+  - fmt-check, vet (host et windows), lint (host et windows, `0 issues.`) et build passent.
+  - `test-race` : 125 lignes `ok`, un seul paquet en échec, `internal/gitexec` :
+  ```
+  --- FAIL: TestMeasuredStopRowsReplayOnThisGit/pre-commit-child-leaves-the-group (0.08s)
+    measured_commit_stop_replay_test.go:83: the stop took 10.755544ms (slow = false), measured slow = true
+    measured_commit_stop_replay_test.go:89: the child outside the group is gone = true, measured survives = true
+  ```
+  - Relances : ce test avec `-race -count=15` passe (92 s), le paquet `internal/gitexec` entier avec `-race -count=1` passe (182 s). Je n'ai pas relancé la CI complète.
+  - C'est un test de GG-33b (`a9967f61`), que le diff de GG-36a ne modifie pas.
+  - Cause probable (lecture du code, non reproduite) : le hook lance `setsid sleep 300 &` puis publie aussitôt les PID (`internal/gitexec/measured_commit_stop_support_test.go:77-80`). Sous charge, l'annulation peut arriver avant que `setsid` ait quitté le groupe, et l'enfant est alors tué avec lui. Cela correspond aux deux écarts observés. C'est un flaky à ouvrir en bug ; la CI GitHub peut le rencontrer.
+  
+  ### Critères -> preuve
+  Les tests de la vue sont dans `internal/ui/gitgraph/gitview/`.
+  
+  | Critère | Preuve | Verdict |
+  |---|---|---|
+  | 1. Colonnes ; autres entrées grisées `Not created by DevDesk` | `TestTheStashLevelNamesTheBranchAndTheShortSHAOfEveryEntry`, `TestOnlyTheEntriesOfTheViewAreLitAndTheOthersAreGreyedWithTheirReason`, `TestDIsLitOnAnEntryOfTheViewAndGreyedOnAForeignOne`, `TestAnEntryThatStandsTwiceInTheStackIsNotTheViews`, `TestAnUnreadableRecordMakesEveryEntryForeignWithItsOwnReason` | couvert, sauf la colonne Date (trou 1) |
+  | 2. Rang résolu à l'action, revérifié ; une entrée poussée entre-temps ne déplace pas la cible | `TestADropStartsOneWriteAndNamesTheRankReadJustBefore` (rang 3 devient 4, lecture avant drop) ; `TestADropOfAnEntryThatIsNoLongerTheViewsRunsNothing` ; `TestStashDropRemovesExactlyTheEntryAtThatRank` | couvert |
+  | 3. SHA absent : `That stash entry no longer exists`, rien modifié | `TestADropOfAnEntryThatIsGoneRunsNothing` (aucune écriture, pile et mémoire inchangées) | couvert |
+  | 4. Confirmation, SHA gardé en pied de page, pas de `clear` | `TestDOnAnEntryOfTheViewOpensAConfirmationThatNamesWhatWillBeLost` (message, date, branche, SHA complet, phrase), `TestTheSHAOfADroppedEntryStaysOnTheFooter` ; statiques : `TestStashClearIsNoFormOfAnyProfile` (gitexec), `TestTheViewNeverClearsTheStash` | couvert |
+  | 5. Non-atomicité écrite | `docs/architecture/git-graph.md` ("Dropping a stash entry (GG-36a)", "The drop is not atomic", limite L1) ; `docs-site/docs/reference/git-graph.md` (puce `Another stash entry was dropped`) ; D247 (7) dans `docs/backlog.md` ; détection : `TestADropThatTookAnotherEntryNamesItsSHAAndLeavesTheRecord` | couvert |
+  
+  ### Trous et remarques
+  1. Aucun test n'asserte la valeur de la colonne `Date` du niveau Stash. La colonne existe (`level_stash.go`), et `Date` figure dans `stashTitles`, mais pas dans la liste des colonnes exigées par le test.
+  2. Commentaire périmé dans `stash_level_test.go`, dans `TestOnlyTheEntriesOfTheViewAreLit...` : "the actions are not delivered yet (a later step lights D)". `D` est livré.
+  3. La fenêtre non atomique est reproduite par injection, pas par un vrai processus concurrent. git 2.32 et Windows/macOS ne sont pas exercés ; la doc de test le dit.
+  
+  ### Commentaire Plane : NON posté
+  Je n'ai ni `mcp__plane-tester__workitem_comment` ni `ToolSearch` (`No such tool available`). Texte à poster sur le work item `e3511cf6-1cd3-4b2c-87bf-05d1e16bfdb6` (projet `2b7a32ed-eed5-4f9d-a750-1c602290c037`) :
+  
+  > Vérification finale GG-36a. `mise run ci` : fmt-check, vet, lint et build OK ; test-race en échec sur un seul test, `TestMeasuredStopRowsReplayOnThisGit/pre-commit-child-leaves-the-group` (GG-33b, non modifié ici), qui passe à la relance (15 fois, puis paquet gitexec entier) : flaky probable. Critères 1 à 5 couverts par des tests ou la doc ; trou mineur : la colonne Date du niveau Stash n'est pas assertée.
+  
+  Journal CI : `/tmp/claude-1000/-home-anthoni-projects-workspace-entire-anthnel-devdesk/7a93a8ad-2a9c-48ca-b41c-4e8b8193237c/scratchpad/ci.log`
+  
+  Je n'ai modifié ni code ni docs, et je n'ai rien commité.
+</agent-message>
+
+---
+
+Tu en es ou
+
+---
+
+Oui

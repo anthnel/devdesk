@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01X6ayPsezTFVDrkA2Zki6gN",
+  "agent_id": "af3c12d7ee230a7a7",
+  "subagent_type": "dev-team:reviewer",
+  "task_description": "Revue GG-36a étapes 1-3",
+  "token_usage": {
+    "input_tokens": 21,
+    "cache_creation_tokens": 100147,
+    "cache_read_tokens": 734643,
+    "output_tokens": 10939,
+    "api_call_count": 11
+  },
+  "started_at": "2026-12-21T11:51:02.202411576+01:00",
+  "completed_at": "2026-12-21T11:55:11.557406631+01:00"
+}

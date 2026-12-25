@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01NWiz77czHWsYRAi43k69y3",
+  "agent_id": "acc8111454e2c83fd",
+  "subagent_type": "dev-team:security-reviewer",
+  "task_description": "Sécurité GG-36a exécuteur git",
+  "token_usage": {
+    "input_tokens": 19,
+    "cache_creation_tokens": 61924,
+    "cache_read_tokens": 442385,
+    "output_tokens": 6424,
+    "api_call_count": 10
+  },
+  "started_at": "2026-12-21T11:51:02.204415413+01:00",
+  "completed_at": "2026-12-21T11:52:17.848280068+01:00"
+}

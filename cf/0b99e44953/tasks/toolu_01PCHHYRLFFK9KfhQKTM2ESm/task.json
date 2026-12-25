@@ -1,0 +1,18 @@
+{
+  "tool_use_id": "toolu_01PCHHYRLFFK9KfhQKTM2ESm",
+  "agent_id": "a43e1a1ed7a83083e",
+  "subagent_type": "team-core:archivist",
+  "task_description": "ADR D247 stash drop",
+  "files": [
+    "docs/backlog.md"
+  ],
+  "token_usage": {
+    "input_tokens": 12,
+    "cache_creation_tokens": 53142,
+    "cache_read_tokens": 216428,
+    "output_tokens": 4646,
+    "api_call_count": 6
+  },
+  "started_at": "2026-12-25T19:21:05.535925375+01:00",
+  "completed_at": "2026-12-25T19:21:31.761919686+01:00"
+}

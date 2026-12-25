@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01X7ghjZPQC5hNE2Dp7bBTw1",
+  "agent_id": "a895779b596408313",
+  "subagent_type": "project-tester",
+  "task_description": "Vérification finale GG-36a",
+  "token_usage": {
+    "input_tokens": 30,
+    "cache_creation_tokens": 293500,
+    "cache_read_tokens": 1404703,
+    "output_tokens": 7940,
+    "api_call_count": 14
+  },
+  "started_at": "2026-12-25T19:28:55.279412275+01:00",
+  "completed_at": "2026-12-25T19:45:25.612830538+01:00"
+}

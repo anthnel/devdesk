@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01Nk3RzikEEbzcxFbX7VLq3W",
+  "agent_id": "adcfb314253859670",
+  "subagent_type": "dev-team:security-reviewer",
+  "task_description": "Sécurité GG-36a drop UI",
+  "token_usage": {
+    "input_tokens": 29,
+    "cache_creation_tokens": 139666,
+    "cache_read_tokens": 1386646,
+    "output_tokens": 9449,
+    "api_call_count": 14
+  },
+  "started_at": "2026-12-25T19:08:47.190702922+01:00",
+  "completed_at": "2026-12-25T19:10:42.261929012+01:00"
+}

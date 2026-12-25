@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01LP3zdEeixEa5YUt9TTvCAs",
+  "agent_id": "a8543e30db33e929c",
+  "subagent_type": "team-core:tech-writer",
+  "task_description": "Docs GG-36a",
+  "token_usage": {
+    "input_tokens": 14,
+    "cache_creation_tokens": 117320,
+    "cache_read_tokens": 462925,
+    "output_tokens": 11230,
+    "api_call_count": 7
+  },
+  "started_at": "2026-12-25T19:21:05.516775533+01:00",
+  "completed_at": "2026-12-25T19:22:17.381423935+01:00"
+}
