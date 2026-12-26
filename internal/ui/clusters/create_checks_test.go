@@ -56,11 +56,11 @@ func TestTheChecksRunInACmd(t *testing.T) {
 	if len(msg.Warnings) != 3 {
 		t.Fatalf("Warnings has %d entries, want one per choice (default, src, plain)", len(msg.Warnings))
 	}
-	if len(msg.Warnings[0]) != 0 || len(msg.Warnings[2]) != 0 {
+	if len(msg.Warnings[0][0]) != 0 || len(msg.Warnings[2][0]) != 0 {
 		t.Errorf("Warnings = %+v: the default profile and the plain one warn of nothing", msg.Warnings)
 	}
-	if len(msg.Warnings[1]) != 1 || msg.Warnings[1][0].Text != sensitiveReason {
-		t.Errorf("Warnings[1] = %+v, want the reason of the sensitive mount", msg.Warnings[1])
+	if len(msg.Warnings[1][0]) != 1 || msg.Warnings[1][0][0].Text != sensitiveReason {
+		t.Errorf("Warnings[1] = %+v, want the reason of the sensitive mount", msg.Warnings[1][0])
 	}
 	m = feed(t, m, msg)
 	m, _ = press(t, m, "right") // src
@@ -75,7 +75,7 @@ func TestTheChecksRunInACmd(t *testing.T) {
 
 func TestAStaleChecksAnswerIsDropped(t *testing.T) {
 	m, _ := ready(t, config.Default())
-	stale := ProfileChecksMsg{Warnings: [][]cluster.Warning{{{Text: "A stale warning that must never be shown"}}}}
+	stale := ProfileChecksMsg{Warnings: [][][]cluster.Warning{{{{Text: "A stale warning that must never be shown"}}}}}
 
 	m, cmd := formOpened(t, m)
 	first := checksOf(t, cmd)
@@ -96,7 +96,7 @@ func TestAStaleChecksAnswerIsDropped(t *testing.T) {
 		t.Fatalf("two openings of the form share the number %d: an answer of the first would be taken for the second", first.Seq)
 	}
 	late := first
-	late.Warnings = [][]cluster.Warning{{{Text: "A stale warning that must never be shown"}}}
+	late = withWarnings(late, []cluster.Warning{{Text: "A stale warning that must never be shown"}})
 	m = feed(t, m, late)
 	if strings.Contains(flat(m), "stale warning") || !strings.Contains(buttonLine(m), "Checking the profile...") {
 		t.Errorf("the answer of the first opening was taken by the second:\n%s", bodyText(m))
@@ -129,7 +129,7 @@ func TestProxyCredentialsAreAnnouncedAndNeverShown(t *testing.T) {
 		useProxy(t, proxyWithCredentials(secret))
 		m, cmd := formOpened(t, m)
 		msg := checksOf(t, cmd)
-		if len(msg.Warnings) == 0 || len(msg.Warnings[0]) != 1 || msg.Warnings[0][0].Text != cluster.WarnProxyCredentials {
+		if len(msg.Warnings) == 0 || len(msg.Warnings[0][0]) != 1 || msg.Warnings[0][0][0].Text != cluster.WarnProxyCredentials {
 			t.Fatalf("Warnings[0] = %+v, want the proxy-credentials warning for the default profile", msg.Warnings)
 		}
 		m = feed(t, m, msg)
@@ -148,8 +148,8 @@ func TestProxyCredentialsAreAnnouncedAndNeverShown(t *testing.T) {
 			return "http://proxy.invalid:3128", name == "HTTPS_PROXY"
 		}))
 		_, cmd := formOpened(t, m)
-		if msg := checksOf(t, cmd); len(msg.Warnings[0]) != 0 {
-			t.Errorf("Warnings[0] = %+v: a remote proxy with no credentials warns of nothing here (a proxy on the loopback has its own Warn, create_loopback_proxy_test.go)", msg.Warnings[0])
+		if msg := checksOf(t, cmd); len(msg.Warnings[0][0]) != 0 {
+			t.Errorf("Warnings[0] = %+v: a remote proxy with no credentials warns of nothing here (a proxy on the loopback has its own Warn, create_loopback_proxy_test.go)", msg.Warnings[0][0])
 		}
 	})
 }
@@ -161,16 +161,16 @@ func TestTheChecksUseWhatTheBackendDeclares(t *testing.T) {
 	m, _ := ready(t, configWith(p))
 	_, cmd := formOpened(t, m)
 	msg := checksOf(t, cmd)
-	if len(msg.Warnings) != 2 || len(msg.Warnings[0]) != 0 {
+	if len(msg.Warnings) != 2 || len(msg.Warnings[0][0]) != 0 {
 		t.Fatalf("Warnings = %+v, want none for the default profile (its image is pinned) and some for loose", msg.Warnings)
 	}
 	var found bool
-	for _, w := range msg.Warnings[1] {
+	for _, w := range msg.Warnings[1][0] {
 		if strings.Contains(w.Text, "not pinned by a digest") {
 			found = true
 		}
 	}
 	if !found {
-		t.Errorf("Warnings[1] = %+v, want the warning of an image that is not pinned", msg.Warnings[1])
+		t.Errorf("Warnings[1] = %+v, want the warning of an image that is not pinned", msg.Warnings[1][0])
 	}
 }

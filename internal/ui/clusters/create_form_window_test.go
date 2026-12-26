@@ -44,11 +44,11 @@ func windowed(t *testing.T, width, height, warnings int, checking bool) Model {
 		return m
 	}
 	msg := checksOf(t, cmd)
-	msg.Warnings = [][]cluster.Warning{nil, nil}
+	var mine []cluster.Warning
 	for i := range warnings {
-		msg.Warnings[0] = append(msg.Warnings[0], longWarning(i))
+		mine = append(mine, longWarning(i))
 	}
-	return feed(t, m, msg)
+	return feed(t, m, withWarnings(msg, mine, nil))
 }
 
 func resized(t *testing.T, m Model, width, height int) Model {
@@ -70,7 +70,7 @@ func TestTheBodyScrollsToShowTheWarningsAndTheButton(t *testing.T) {
 	if !strings.Contains(lines[10], "Create anyway") {
 		t.Errorf("last line = %q, want the button: with the focus on it the window is at the bottom", lines[10])
 	}
-	if want := theme.IconArrowUp + " Profile and Name above"; strings.TrimSpace(lines[0]) != want || !strings.HasPrefix(lines[0], "  ") {
+	if want := theme.IconArrowUp + " Profile, Workers and Name above"; strings.TrimSpace(lines[0]) != want || !strings.HasPrefix(lines[0], "  ") {
 		t.Errorf("first line = %q, want %q indented by 2", lines[0], want)
 	}
 
@@ -105,7 +105,7 @@ func TestTheBodyScrollsToShowTheWarningsAndTheButton(t *testing.T) {
 	if _, ok := lineHolding(m, theme.IconCircleSmall+" Name"); !ok {
 		t.Errorf("the Name line is not in the window when Name has the focus:\n%s", bodyText(m))
 	}
-	m = pressEach(t, m, "up")
+	m = pressEach(t, m, "up", "up")
 	if _, ok := lineHolding(m, theme.IconCircleSmall+" Profile"); !ok {
 		t.Errorf("the Profile line is not in the window when Profile has the focus:\n%s", bodyText(m))
 	}
@@ -195,11 +195,9 @@ func TestTheWindowShowsTheFocusAndItsHints(t *testing.T) {
 		for _, warnings := range []int{0, 1, 4} {
 			for _, checking := range []bool{false, true} {
 				base := windowed(t, width, 500, warnings, checking)
-				for _, stop := range []string{"profile", "name", "button"} {
-					at := pressEach(t, base, "up", "up", "up")
-					for focusIs(t, at) != stop {
-						at, _ = press(t, at, "down")
-					}
+				for _, stop := range []string{"profile", "workers", "name", "button"} {
+					at := pressEach(t, base, "up", "up", "up", "up")
+					at = downTo(t, at, stop)
 					full := bodyOf(resizedKeepingFocus(t, at, width, 500, stop))
 					nameAt := slices.IndexFunc(full, func(l string) bool { return strings.Contains(l, "Name "+theme.IconChevronRight) })
 					headerAt := slices.IndexFunc(full, func(l string) bool {
@@ -226,7 +224,7 @@ func resizedKeepingFocus(t *testing.T, m Model, width, height int, stop string) 
 	switch stop {
 	case "profile":
 		m, _ = press(t, m, "up")
-	case "name":
+	case "workers", "name":
 		m = pressEach(t, m, "down", "up")
 	default:
 		m, _ = press(t, m, "down")
@@ -259,6 +257,8 @@ func checkWindow(t *testing.T, label string, m Model, full []string, nameAt, hea
 	switch stop {
 	case "profile":
 		focusLine = theme.IconCircleSmall + " Profile"
+	case "workers":
+		focusLine = theme.IconCircleSmall + " Workers"
 	case "name":
 		focusLine = theme.IconCircleSmall + " Name"
 	}
@@ -318,7 +318,7 @@ func checkWindow(t *testing.T, label string, m Model, full []string, nameAt, hea
 		if !slices.ContainsFunc(starts, func(s int) bool {
 			want := theme.IconArrowUp + " More above"
 			if nameAt < s {
-				want = theme.IconArrowUp + " Profile and Name above"
+				want = theme.IconArrowUp + " Profile, Workers and Name above"
 			}
 			return got0 == want
 		}) {

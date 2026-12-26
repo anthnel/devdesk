@@ -54,8 +54,8 @@ func parseStepLine(line string) (stepLine, bool) {
 }
 
 // stepTable maps the text of a step to the step DevDesk reports. Only measured texts are here
-// (measurement section 1, probe sections 5 and 10); the step of the workers was never measured and
-// is ignored like any text the table does not know.
+// (measurement section 1, probe sections 5 and 10); the step of the workers is not mapped and is
+// ignored like any text the table does not know.
 var stepTable = map[string]cluster.Step{
 	"Ensuring node image":                    cluster.StepPreparingImage,
 	"Preparing nodes":                        cluster.StepPreparingImage,

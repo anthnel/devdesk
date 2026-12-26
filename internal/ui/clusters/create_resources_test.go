@@ -65,7 +65,7 @@ func hostChecks(t *testing.T, host cluster.HostFacts, rows ...ClusterRow) []clus
 	t.Helper()
 	m := resourceModel(t, config.Default(), host, 120, 100, rows...)
 	_, cmd := formOpened(t, m)
-	return checksOf(t, cmd).Warnings[0]
+	return checksOf(t, cmd).Warnings[0][0]
 }
 
 func texts(ws []cluster.Warning) []string {
@@ -150,10 +150,10 @@ func TestTheChecksReadTheFactsTheFormGaveThem(t *testing.T) {
 	profiles := []cluster.Profile{cluster.DefaultProfile(formCaps(), cluster.Tool{Path: toolPath, Version: toolVersion})}
 	facts := formFacts{running: 2, pending: 1, memTotal: 3 * gibibyte}
 
-	msg := checksOf(t, profileChecksCmd(7, profiles, m.prereq.Caps, facts))
+	msg := checksOf(t, profileChecksCmd(7, oneVariantEach(profiles), m.prereq.Caps, facts))
 
-	want := []string{twoRunning, cluster.LowMemoryWarning(3*gibibyte, 3)}
-	if got := texts(msg.Warnings[0]); strings.Join(got, "|") != strings.Join(want, "|") {
+	want := []string{twoRunning, cluster.LowMemoryWarning(3*gibibyte, 3, 1, 0)}
+	if got := texts(msg.Warnings[0][0]); strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("warnings = %q, want the clusters running then the memory for three others", got)
 	}
 }
@@ -181,8 +181,8 @@ func TestTheMemoryWarnComesFromTheEnginesMemory(t *testing.T) {
 					memory = append(memory, text)
 				}
 			}
-			if tc.want && (len(memory) != 1 || memory[0] != cluster.LowMemoryWarning(tc.total, tc.running)) {
-				t.Errorf("memory warnings = %q, want %q", memory, cluster.LowMemoryWarning(tc.total, tc.running))
+			if tc.want && (len(memory) != 1 || memory[0] != cluster.LowMemoryWarning(tc.total, tc.running, 1, 0)) {
+				t.Errorf("memory warnings = %q, want %q", memory, cluster.LowMemoryWarning(tc.total, tc.running, 1, 0))
 			}
 			if !tc.want && len(memory) != 0 {
 				t.Errorf("memory warnings = %q, want none", memory)
@@ -198,7 +198,7 @@ func TestUnknownMemoryShowsNoMemoryWarn(t *testing.T) {
 	m := feed(t, readyOn(t, config.Default(), fake, runningRows(5)...), testutil.Resize(120, 100)) // formPrereq: no facts
 	_, cmd := formOpened(t, m)
 
-	got := texts(checksOf(t, cmd).Warnings[0])
+	got := texts(checksOf(t, cmd).Warnings[0][0])
 
 	if want := []string{"5 clusters are already running — memory and CPU may run short"}; strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("warnings = %q, want only the number of clusters", got)
@@ -225,7 +225,7 @@ func TestACreationInFlightCountsTowardMemory(t *testing.T) {
 			t.Fatalf("pending = %d, want 1", got)
 		}
 		_, cmd := formOpened(t, m)
-		got := texts(checksOf(t, cmd).Warnings[0])
+		got := texts(checksOf(t, cmd).Warnings[0][0])
 		// Two others are there (one running, one coming): room on 3500 MiB, so nothing yet; the memory is
 		// counted, not the sentence.
 		if len(got) != 0 {
@@ -237,8 +237,8 @@ func TestACreationInFlightCountsTowardMemory(t *testing.T) {
 		m, _ = startOf(t, m, confirmedFor(t, fake, "other", profileFor("other")))
 		m, _ = startOf(t, m, confirmedFor(t, fake, "third", profileFor("third")))
 		_, cmd := formOpened(t, m)
-		got := texts(checksOf(t, cmd).Warnings[0])
-		if want := []string{cluster.LowMemoryWarning(total, 3)}; strings.Join(got, "|") != strings.Join(want, "|") {
+		got := texts(checksOf(t, cmd).Warnings[0][0])
+		if want := []string{cluster.LowMemoryWarning(total, 3, 1, 0)}; strings.Join(got, "|") != strings.Join(want, "|") {
 			t.Errorf("warnings = %q, want the memory warning for three others and no sentence about clusters running (one runs)", got)
 		}
 	})
@@ -252,7 +252,7 @@ func TestACreationInFlightCountsTowardMemory(t *testing.T) {
 			t.Errorf("pending = %d, want 1: the same name, in flight and in the registry, is counted once", got)
 		}
 		_, cmd := formOpened(t, m)
-		if got := texts(checksOf(t, cmd).Warnings[0]); len(got) != 0 {
+		if got := texts(checksOf(t, cmd).Warnings[0][0]); len(got) != 0 {
 			t.Errorf("warnings = %q, want none: counted twice it would say three others and warn", got)
 		}
 	})
@@ -273,8 +273,8 @@ func TestACreationOfTheRegistryCountsWhateverTheContext(t *testing.T) {
 		t.Errorf("pending = %d, want 2: both creations, queued or running, whatever the context", facts.pending)
 	}
 	_, cmd := formOpened(t, m)
-	got := texts(checksOf(t, cmd).Warnings[0])
-	if want := []string{cluster.LowMemoryWarning(3*gibibyte, 3)}; strings.Join(got, "|") != strings.Join(want, "|") {
+	got := texts(checksOf(t, cmd).Warnings[0][0])
+	if want := []string{cluster.LowMemoryWarning(3*gibibyte, 3, 1, 0)}; strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("warnings = %q, want the memory warning for three others", got)
 	}
 }
@@ -302,8 +302,9 @@ func TestTheResourceWarningsAreOnScreenForEveryProfileAndNeverRefuse(t *testing.
 	if len(msg.Warnings) != 2 {
 		t.Fatalf("Warnings has %d entries, want one per choice (default, ci)", len(msg.Warnings))
 	}
-	wantTexts := []string{"50 clusters are already running — memory and CPU may run short", cluster.LowMemoryWarning(256*mebibyte, 50)}
-	for i, ws := range msg.Warnings {
+	wantTexts := []string{"50 clusters are already running — memory and CPU may run short", cluster.LowMemoryWarning(256*mebibyte, 50, 1, 0)}
+	for i, variants := range msg.Warnings {
+		ws := variants[0]
 		if strings.Join(texts(ws), "|") != strings.Join(wantTexts, "|") {
 			t.Errorf("Warnings[%d] = %q, want the two resource warnings", i, texts(ws))
 		}
@@ -395,7 +396,7 @@ func TestResourceWarningsComeAfterTheProxyOnesAndBeforeThoseOfTheProfile(t *test
 		cluster.WarnProxyCredentials,
 		"points at this machine",
 		twoRunning,
-		cluster.LowMemoryWarning(3*gibibyte, 2),
+		cluster.LowMemoryWarning(3*gibibyte, 2, 1, 0),
 		"Port 18443 is already in use on this machine",
 	}
 	last := -1
@@ -420,7 +421,7 @@ func TestTheResourceWarningsWrapAt80Columns(t *testing.T) {
 	m := resourceModel(t, config.Default(), cluster.HostFacts{CPUs: 2, MemTotal: 5 * gibibyte / 2}, 80, 60, runningRows(2)...)
 	m = openedChecked(t, m)
 
-	for _, want := range []string{twoRunning, cluster.LowMemoryWarning(5*gibibyte/2, 2)} {
+	for _, want := range []string{twoRunning, cluster.LowMemoryWarning(5*gibibyte/2, 2, 1, 0)} {
 		if !strings.Contains(flat(m), want) {
 			t.Errorf("the sentence is cut or missing at 80 columns: %q\n%s", want, bodyText(m))
 		}
@@ -431,7 +432,7 @@ func TestTheResourceWarningsWrapAt80Columns(t *testing.T) {
 		}
 	}
 	// The long one really wrapped: it does not fit one row, so it needs more than one line.
-	long := cluster.LowMemoryWarning(5*gibibyte/2, 2)
+	long := cluster.LowMemoryWarning(5*gibibyte/2, 2, 1, 0)
 	if lineWidth(long) <= 78 {
 		t.Fatalf("setup: the sentence (%d cells) fits one row at 80 columns", lineWidth(long))
 	}

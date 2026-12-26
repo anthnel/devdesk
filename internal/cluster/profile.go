@@ -204,6 +204,9 @@ type Checks struct {
 	// by the caller and never by ProfileChecks (OC-61b3).
 	Running, Pending int
 	MemTotal         int64
+	// RunningNodes is the number of nodes of the clusters listed as running; below Running it is read as
+	// Running.
+	RunningNodes int
 }
 
 // LoopbackProxy says which proxy variable points at this machine's loopback, which a node (a
@@ -237,7 +240,8 @@ type Warning struct {
 
 // Warnings lists what a creation should say next to the path and the version of the tool,
 // in document order: node images (not pinned by digest, a registry or repository other than
-// the default's, no image while the tool does not pin its own), a listen address that is not
+// the default's, no image while the tool does not pin its own), an even number of
+// control-planes (OC-91), a listen address that is not
 // loopback (the network can reach the port) and then who already holds the port (OC-61b2: a
 // Warn and never a refusal, a held port is a snapshot), sensitive mounts; last, with no field (it is a
 // warning of the host, not of a field of the profile), the credentials of the proxy, a proxy
@@ -264,6 +268,10 @@ func (p Profile) Warnings(c Checks) []Warning {
 		if registry, repo, ok := ImageRepository(n.Image); ok && haveDefault && (registry != defRegistry || repo != defRepo) {
 			warn(field, "Node image comes from the registry '%s', outside the default node image repository", printable(registry))
 		}
+	}
+	controlPlanes, workers := p.Topology()
+	if controlPlanes >= 2 && controlPlanes%2 == 0 {
+		warn("nodes", "%s", EvenControlPlanesWarning(controlPlanes))
 	}
 	held := map[string]bool{} // a sentence of a holder is said once per profile, at the first port
 	for i, port := range p.Ports {
@@ -300,8 +308,10 @@ func (p Profile) Warnings(c Checks) []Warning {
 	if c.Running >= RunningClustersWarnAt {
 		warn("", "%s", RunningClustersWarning(c.Running))
 	}
-	if others := c.Running + c.Pending; memoryShort(c.MemTotal, others) {
-		warn("", "%s", LowMemoryWarning(c.MemTotal, others))
+	others, newNodes := c.Running+c.Pending, controlPlanes+workers
+	otherNodes := max(c.RunningNodes, c.Running) + c.Pending
+	if memoryShort(c.MemTotal, others, otherNodes, newNodes) {
+		warn("", "%s", LowMemoryWarning(c.MemTotal, others, newNodes, otherNodes-others))
 	}
 	return out
 }

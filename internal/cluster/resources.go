@@ -14,6 +14,10 @@ const (
 	// NewClusterMemory is the cluster being created: one cluster plus a margin. The 700 MiB is the
 	// measurement's suggestion, not a measure.
 	NewClusterMemory = 700 << 20
+	// NodeMemory is what each node beyond the first of a cluster is counted for: the measured footprint
+	// of an idle one-node cluster (IdleClusterMemory) reused as an estimate for a worker or an extra
+	// control-plane, not measured.
+	NodeMemory = 512 << 20
 	// MemoryFloor is what must stay free once the new cluster is there: the measurement's suggestion.
 	MemoryFloor = 1 << 30
 	// RunningClustersWarnAt is the number of running clusters from which the creation says so. It is a
@@ -60,14 +64,22 @@ const (
 )
 
 // memoryShort reports whether the engine's memory, less its own baseline, the clusters already
-// there (running or about to be) and the new one, leaves less than MemoryFloor. A memory that is not
-// known (0 or less) is never short.
-func memoryShort(total int64, others int) bool {
+// there (running or about to be) and the new one, leaves less than MemoryFloor. Each node beyond the
+// first of a cluster counts for NodeMemory. otherNodes below otherClusters is read as otherClusters,
+// newNodes below 1 as 1. A memory that is not known (0 or less) is never short.
+func memoryShort(total int64, otherClusters, otherNodes, newNodes int) bool {
 	if total <= 0 {
 		return false
 	}
-	need := int64(EngineBaselineMemory) + int64(others)*IdleClusterMemory + NewClusterMemory
+	extraNodes := max(otherNodes-otherClusters, 0) + max(newNodes-1, 0)
+	need := int64(EngineBaselineMemory) + int64(otherClusters)*IdleClusterMemory + NewClusterMemory +
+		int64(extraNodes)*NodeMemory
 	return total-need < MemoryFloor
+}
+
+// EvenControlPlanesWarning is the sentence of an even number n (at least 2) of control-planes.
+func EvenControlPlanesWarning(n int) string {
+	return fmt.Sprintf("%d control-planes give etcd no more fault tolerance than %d — use an odd number", n, n-1)
 }
 
 // RunningClustersWarning is the sentence of n clusters already running (n is at least RunningClustersWarnAt).
@@ -78,8 +90,10 @@ func RunningClustersWarning(n int) string {
 // LowMemoryWarning is the sentence of an engine whose memory a new cluster would use up: total is the
 // memory the engine reports, others the clusters running or being created (Running + Pending), while
 // RunningClustersWarning counts the running ones only. It names no engine and no
-// tool. With none or one other cluster it says so in the singular, never "0 clusters".
-func LowMemoryWarning(total int64, others int) string {
+// tool. With none or one other cluster it says so in the singular, never "0 clusters". A new cluster of
+// several nodes says how many. The figure per node is said to be an estimate whenever it counts: that new
+// cluster, or otherExtraNodes (the nodes of the other clusters beyond the first of each) above 0.
+func LowMemoryWarning(total int64, others, newNodes, otherExtraNodes int) string {
 	var already string
 	switch others {
 	case 0:
@@ -89,6 +103,13 @@ func LowMemoryWarning(total int64, others int) string {
 	default:
 		already = fmt.Sprintf("%d clusters already run", others)
 	}
-	return fmt.Sprintf("The engine has %.1f GiB of memory and %s: a new one may leave less than 1 GiB — the creation may fail or slow this machine down",
-		float64(total)/(1<<30), already)
+	cluster, estimate := "a new one", ""
+	if newNodes > 1 {
+		cluster = fmt.Sprintf("a new cluster of %d nodes", newNodes)
+	}
+	if newNodes > 1 || otherExtraNodes > 0 {
+		estimate = " (about 0.5 GiB per node, an estimate)"
+	}
+	return fmt.Sprintf("The engine has %.1f GiB of memory and %s: %s may leave less than 1 GiB%s — the creation may fail or slow this machine down",
+		float64(total)/(1<<30), already, cluster, estimate)
 }

@@ -107,7 +107,7 @@ func TestStepOf(t *testing.T) {
 		// Not in the table: ignored, never guessed (plan section 5.2).
 		{"WARNING: Timed out waiting for Ready", 0, false},
 		{"Something new", 0, false},
-		{"Joining worker nodes", 0, false}, // the worker step was never measured
+		{"Joining worker nodes", 0, false}, // the worker step is not mapped
 		{"", 0, false},
 		{"ensuring node image", 0, false}, // the table is exact
 		{"Waiting for the cluster", 0, false},

@@ -1,6 +1,7 @@
 package clusters
 
 import (
+	"slices"
 	"sync/atomic"
 
 	tea "charm.land/bubbletea/v2"
@@ -27,13 +28,14 @@ var checksSeq atomic.Int64
 // nextChecksSeq returns the number of a new opening of the form. Update only (Rule 110).
 func nextChecksSeq() int { return int(checksSeq.Add(1)) }
 
-// ProfileChecksMsg is the answer of the checks of every profile the form offers (G12). Warnings has one
-// entry per choice of the form, in the form's order, the default profile first. Seq numbers the opening
+// ProfileChecksMsg is the answer of the checks of every profile the form offers (G12). Warnings is
+// [choice][variant]: the choices in the form's order, the default profile first, and for each one an entry
+// per profile of variantsOf (the worker count when it is editable). Seq numbers the opening
 // of the form it was asked for: an answer of another number is dropped. It is exported because the router
 // carries it to the view like any other message.
 type ProfileChecksMsg struct {
 	Seq      int
-	Warnings [][]cluster.Warning
+	Warnings [][][]cluster.Warning
 }
 
 // hostProxy is what the checks need to know of the proxy of the host: a boolean and the name and the
@@ -52,29 +54,67 @@ func readHostProxy(f netproxy.Forward) hostProxy {
 	return h
 }
 
-// profileChecksCmd checks every profile in ONE Cmd: Profile.Warnings reads the file system through the
+// variantsOf lists the profiles the form can show for p: one per worker count from 0 to MaxFormWorkers when
+// the workers are editable, else p alone. They share no memory with p.
+func variantsOf(p cluster.Profile) []cluster.Profile {
+	if !p.WorkersEditable() {
+		return []cluster.Profile{p.Clone()}
+	}
+	out := make([]cluster.Profile, 0, cluster.MaxFormWorkers+1)
+	for n := range cluster.MaxFormWorkers + 1 {
+		out = append(out, p.WithWorkers(n))
+	}
+	return out
+}
+
+// readOnce remembers the answer of the mount reader by path: the variants of a profile have the same
+// mounts, and each read touches the file system. It is for one goroutine.
+func readOnce(read func(string) (string, bool)) func(string) (string, bool) {
+	type answer struct {
+		reason    string
+		sensitive bool
+	}
+	seen := map[string]answer{}
+	return func(path string) (string, bool) {
+		a, ok := seen[path]
+		if !ok {
+			a.reason, a.sensitive = read(path)
+			seen[path] = a
+		}
+		return a.reason, a.sensitive
+	}
+}
+
+// profileChecksCmd checks every variant of every choice in ONE Cmd: Profile.Warnings reads the file system through the
 // mount reader, which Update must not do. It reads copies, never the model. host is what the caller read
 // from the environment in Update; the Cmd never reads the proxy seam and no value of a proxy is passed here.
 // The facts of the form (formFacts) are copied in Update too and cloned here; the one thing the Cmd reads
-// of this machine besides the mounts is the table of sockets, once for every profile and only when one of
-// them publishes a port (readSocketTable, OC-61b2).
-func profileChecksCmd(seq int, profiles []cluster.Profile, caps cluster.Capabilities, facts formFacts) tea.Cmd {
-	own := make([]cluster.Profile, len(profiles))
-	for i, p := range profiles {
-		own[i] = p.Clone()
+// of this machine besides the mounts (each path once) is the table of sockets, once for every profile and
+// only when one of them publishes a port (readSocketTable, OC-61b2).
+func profileChecksCmd(seq int, variants [][]cluster.Profile, caps cluster.Capabilities, facts formFacts) tea.Cmd {
+	own := make([][]cluster.Profile, len(variants))
+	for i, choice := range variants {
+		own[i] = make([]cluster.Profile, len(choice))
+		for j, p := range choice {
+			own[i][j] = p.Clone()
+		}
 	}
 	facts = facts.clone()
 	read := hostPathSensitivity
 	return func() tea.Msg {
-		checks := caps.ProfileChecks(read)
+		checks := caps.ProfileChecks(readOnce(read))
 		checks.ProxyCredentials = facts.proxy.credentials
 		checks.ProxyLoopback = facts.proxy.loopback
 		checks.Running, checks.Pending, checks.MemTotal = facts.running, facts.pending, facts.memTotal
-		table, tableRead := readSocketTable(own)
+		checks.RunningNodes = facts.runningNodes
+		table, tableRead := readSocketTable(slices.Concat(own...))
 		checks.PortHolder = portHolderOf(caps.DefaultListenAddress, facts, table, tableRead)
-		out := make([][]cluster.Warning, len(own))
-		for i, p := range own {
-			out[i] = p.Warnings(checks)
+		out := make([][][]cluster.Warning, len(own))
+		for i, choice := range own {
+			out[i] = make([][]cluster.Warning, len(choice))
+			for j, p := range choice {
+				out[i][j] = p.Warnings(checks)
+			}
 		}
 		return ProfileChecksMsg{Seq: seq, Warnings: out}
 	}

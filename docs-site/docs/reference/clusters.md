@@ -210,12 +210,13 @@ It also says `The cluster tool is still being detected` until the detection has 
 | Line | Meaning |
 |---|---|
 | Profile | What the cluster is made of. Cycle with `←` and `→` when there are several, `(2 of 3)` says where you are |
+| Workers | How many worker nodes the cluster gets, 0 to 3. Cycle with `←` and `→` ([Workers](#workers)) |
 | Name | The name of the cluster. It is text: every letter, `?` and `D` included, goes into it |
-| What will be created | Nodes, node image, API server, ports and mounts, kubeconfig, cluster tool and time |
+| What will be created | Nodes, node image, API server, ports and mounts, kubeconfig, cluster tool and time. With several nodes, also `Stop and start` |
 | Warnings | What to know before you accept. `No warnings` when there is none |
 | Button | `Create`, or `Create anyway` when there is at least one warning. It reads `Checking the profile...` and does nothing until the checks are back |
 
-Move between the three stops (Profile, Name, button) with `↑` and `↓`. `enter` moves to the next stop and, on the button, creates.
+Move between the four stops (Profile, Workers, Name, button) with `↑` and `↓`. `enter` moves to the next stop and, on the button, creates.
 `esc` closes the form from any stop and creates nothing. `pgup` and `pgdown` scroll a form taller than the terminal; a line at the top or the bottom
 says what is hidden, for example `2 warnings and Create below`. The form works with the keyboard only: it has no mouse support, by choice.
 
@@ -224,13 +225,106 @@ The content is at most 100 cells wide. A long value, a path for example, wraps o
 ### The default profile
 
 The first profile is always `Default profile`: one control-plane node, an API server on a free port of the loopback address, no port, no mount.
-Its node image is the one DevDesk is tested with, pinned by digest. DevDesk generates it when the form opens and never saves it.
+Its `Workers` field starts at 0. Its node image is the one DevDesk is tested with, pinned by digest. DevDesk generates it when the form opens and never saves it.
 
 Your own profiles live in the configuration, under `kubernetes.profiles`, and come after it. A profile that is not valid is not offered, and the form says how
 many were left out; the configuration view tells why. With a single profile, a line reminds you where to write your own.
 
-The number of nodes comes from the profile, never from the form, which has no field for it: a profile lists its nodes under
-`kubernetes.profiles[].nodes[]`, each with a role, `control-plane` or `worker`, and needs at least one control plane.
+A profile lists its nodes under `kubernetes.profiles[].nodes[]`, each with a role, `control-plane` or `worker`. A profile that
+lists nodes needs at least one control plane. The control planes always come from the profile; the form changes only the workers.
+
+### Workers
+
+The `Workers` field starts at the number of workers of the profile. Change it with `←` and `→`: it goes from 0 to 3 and wraps around.
+
+- The change applies to the cluster you create only. DevDesk never writes it to the configuration, and changing the profile resets the field.
+- With 0 workers on a profile of one control plane, the single node also runs the workloads. This is what the default profile does.
+- A worker you add takes the node image of the control plane. A worker the profile already lists keeps its own.
+- A profile with several control planes, or more than 3 workers, is created as written. The field is greyed and reads
+  `(set by the profile)`, and `←` or `→` says `The profile has several control-planes: its nodes are set in the configuration` or
+  `The profile has more than 3 workers: its nodes are set in the configuration`.
+
+With more than one node, the `Time` line reads `longer with several nodes (not measured); waits up to 5 min for it to be ready`,
+and `Stop and start` reads `not available for 2 nodes yet; K offers Delete cluster` (with the number of nodes).
+Only a cluster of one control plane and one worker was timed, on a small test machine: how long a creation with more nodes takes,
+and how much memory several nodes use, is not measured.
+
+### Profiles of several nodes
+
+One control plane and two workers:
+
+```yaml
+kubernetes:
+  profiles:
+    - name: team
+      nodes:
+        - role: control-plane
+        - role: worker
+        - role: worker
+      ports:
+        - host_port: 8080
+          node_port: 30080
+```
+
+Three control planes:
+
+```yaml
+kubernetes:
+  profiles:
+    - name: ha
+      nodes:
+        - role: control-plane
+        - role: control-plane
+        - role: control-plane
+```
+
+A node image from an internal registry. Replace the reference and the digest with yours:
+
+```yaml
+kubernetes:
+  profiles:
+    - name: internal
+      nodes:
+        - role: control-plane
+          image: registry.example.com/platform/node:v1.0.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+        - role: worker
+          image: registry.example.com/platform/node:v1.0.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+```
+
+The form warns `Node image comes from the registry 'registry.example.com', outside the default node image repository`. It is a
+warning, not a refusal. The nodes of the examples that name no image get the default of the cluster tool, which it does not pin by
+digest, and the form warns about that too.
+
+Limits of a profile of several nodes:
+
+- From two control planes, a cluster name has at most 40 characters.
+- Ports and mounts go to the first control plane only.
+- `K` offers only `Delete cluster` for a cluster of more than one node: stop and start do not handle several nodes yet.
+- The memory warning counts about 0.5 GiB for each node beyond the first. This figure is an estimate, not a measurement.
+- An even number of control planes gets a warning: `2 control-planes give etcd no more fault tolerance than 1 — use an odd number`.
+
+### Preparing the node image offline
+
+A node image can be loaded from a file on a machine that cannot reach the registry. **Not tested by DevDesk.**
+
+1. On a machine that can reach the registry, save the image:
+
+    ```sh
+    docker pull registry.example.com/platform/node:v1.0.0
+    docker save -o node.tar registry.example.com/platform/node:v1.0.0
+    ```
+
+2. On the machine of the engine, load it, with the same engine and the same user as DevDesk:
+
+    ```sh
+    docker load -i node.tar      # or: podman load -i node.tar
+    ```
+
+3. Write the reference in the profile, under `nodes[].image`, for each node.
+
+Risk: a loaded image may have no registry digest. A profile that names it by digest may then make the cluster tool try to pull it,
+and fail offline. In that case, name it by the tag it was loaded under. The form then warns
+`Node image 'registry.example.com/platform/node:v1.0.0' is not pinned by a digest`.
 
 ### The name
 
@@ -264,7 +358,12 @@ less what the engine itself uses and what the clusters already running, those be
 (`The engine has 2.5 GiB of memory and 2 clusters already run: a new one may leave less than 1 GiB — the creation may fail or slow this machine down`). Both are
 warnings, not refusals: there is no limit on the number of clusters, and you can still create one with `Create anyway`. The figures come from a small test machine with
 idle one-node clusters (about 0.5 GiB each on top of the engine, 0.5 GiB for the engine, 0.7 GiB for the one being created), so a cluster that runs workloads needs
-more. The memory is the total the container engine reports, which is the remote machine's when the engine is remote; it is read when the page opens and again with `ctrl+r`.
+more.
+
+Each node beyond the first of a cluster, the new one or one already there, adds about 0.5 GiB. This is an estimate: the memory of a cluster of several nodes was not measured.
+For a new cluster of several nodes, the sentence is for example
+`The engine has 2.0 GiB of memory and no cluster runs yet: a new cluster of 3 nodes may leave less than 1 GiB (about 0.5 GiB per node, an estimate) — the creation may fail or slow this machine down`.
+The warnings follow the `Workers` field. A sentence that applies to several nodes is shown once. The memory is the total the container engine reports, which is the remote machine's when the engine is remote; it is read when the page opens and again with `ctrl+r`.
 If the engine does not say, there is no memory warning.
 
 ### The cluster tool line
@@ -274,7 +373,7 @@ of the tool. It is not a label of DevDesk.
 
 ### While it runs
 
-`Create` closes the form and the creation goes to the background: you can leave the Clusters view. It usually takes 1 to 2 minutes. The time
+`Create` closes the form and the creation goes to the background: you can leave the Clusters view. With one node, it usually takes 1 to 2 minutes. The time
 covers the node image when it has to be pulled, up to 15 minutes in all; the tool waits up to 5 minutes for the cluster to be ready.
 
 - Only one cluster operation runs at a time. A second creation waits, and the footer says `Waiting to create cluster 'dev' — another cluster operation runs first`.
@@ -421,7 +520,7 @@ Select a cluster and press `K` (the `?` help of the view lists the keys). A choi
 
 A stop keeps the cluster, its data and its kubeconfig and stops its workloads; it frees the CPU and memory its nodes use. A start brings its node back and waits until the API server answers: the row says `stopping` or `starting` while it runs, and the pods can take a minute or two more to be ready. A node stopped or started from `:containers` shows here on the next `ctrl+r`, and a cluster whose nodes do not all run reads `partial`.
 
-Only a cluster of **one node** can be stopped or started for now: that is the only restart that was measured. For a cluster of several nodes the choice says `Stopping and starting a cluster of several nodes is not supported yet.` and offers `Delete cluster` alone; a cluster with a paused node does the same, and says to resume the node from `:containers`. A partial cluster with several nodes is in the same case; a cluster the tool lists with no node says `This cluster has no node.` and offers `Delete cluster` alone. How long the API server takes to answer after a start, as DevDesk asks it, is not measured either: the wait has a ceiling of 3 minutes.
+Only a cluster of **one node** can be stopped or started for now: that is the only restart that was measured. A cluster created with workers is a cluster of several nodes. For such a cluster the choice says `Stopping and starting a cluster of several nodes is not supported yet.` and offers `Delete cluster` alone; a cluster with a paused node does the same, and says to resume the node from `:containers`. A partial cluster with several nodes is in the same case; a cluster the tool lists with no node says `This cluster has no node.` and offers `Delete cluster` alone. How long the API server takes to answer after a start, as DevDesk asks it, is not measured either: the wait has a ceiling of 3 minutes.
 
 A stop or a start waits in the queue for any other cluster operation, then cannot be stopped: follow it in `:jobs`. When it ends the footer says `Stopped cluster 'dev'` or `Started cluster 'dev'`. DevDesk never opens, reads or changes the kubeconfig to stop or start a cluster.
 

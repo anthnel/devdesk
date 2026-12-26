@@ -31,6 +31,9 @@ const (
 	msgCheckingLabel = "Checking the profile..."
 	msgNoWarnings    = "No warnings"
 	msgTime          = "usually 1 to 2 min; waits up to %d min for it to be ready"
+	msgTimeSeveral   = "longer with several nodes (not measured); waits up to %d min for it to be ready"
+	msgNoStopStart   = "not available for %d nodes yet; K offers Delete cluster"
+	msgSetByProfile  = " (set by the profile)"
 	namePlaceholder  = "name"
 )
 
@@ -44,6 +47,7 @@ func textStyle() lipgloss.Style {
 type formBody struct {
 	lines   []string
 	profile int // the line of the Profile field
+	workers int // the line of the Workers field
 	name    int // the line of the Name field
 	header  int // the line of the header of the warnings
 }
@@ -74,6 +78,8 @@ func (f *createForm) body() formBody {
 	for _, line := range f.noteLines() {
 		add(line)
 	}
+	b.workers = len(b.lines)
+	add(f.workersLine())
 	b.name = len(b.lines)
 	add(f.nameLine())
 	b.lines = append(b.lines, f.blank())
@@ -89,7 +95,7 @@ func (f *createForm) body() formBody {
 		add(line)
 	}
 	b.lines = append(b.lines, f.blank())
-	add("  " + f.button())
+	add(theme.Bg("  ") + f.button())
 	return b
 }
 
@@ -111,6 +117,17 @@ func (f *createForm) profileLine() string {
 		line += theme.DimStyle.Render("  (" + strconv.Itoa(f.idx+1) + " of " + strconv.Itoa(n) + ")")
 	}
 	return line
+}
+
+// workersLine is the cycle field of the workers (Rule 132), dim with its origin when the profile alone sets
+// them.
+func (f *createForm) workersLine() string {
+	line := fieldPrefix("Workers "+theme.IconSelect+" "+theme.IconChevronRight+" ", f.focus == fieldWorkers)
+	value := strconv.Itoa(f.workers)
+	if !f.workersStep().Enabled() {
+		return line + theme.DimStyle.Render(value+msgSetByProfile)
+	}
+	return line + textStyle().Render(value)
 }
 
 // noteLines is the dim note under the Profile field: the profiles of the context that are not offered, or
@@ -183,7 +200,7 @@ func splitValue(value string, room int, datum bool) []string {
 
 // summary is what the creation will do, read from the profile on screen and the name typed.
 func (f *createForm) summary() []summaryEntry {
-	p := f.choices[f.idx].profile
+	p := f.effective()
 	entries := []summaryEntry{{label: "Nodes", value: describeNodes(p.Nodes)}}
 	entries = append(entries, describeImages(p.Nodes)...)
 	api := cluster.DefaultAPIAddress
@@ -209,6 +226,13 @@ func (f *createForm) summary() []summaryEntry {
 		summaryEntry{label: "Kubeconfig", value: f.kubeconfigText(), datum: true},
 		summaryEntry{label: "Cluster tool", value: tool, datum: true},
 		summaryEntry{label: "Time", value: fmt.Sprintf(msgTime, int(cluster.DefaultWait.Minutes()))})
+	controlPlanes, workers := p.Topology()
+	if nodes := controlPlanes + workers; nodes > 1 {
+		entries[len(entries)-1].value = fmt.Sprintf(msgTimeSeveral, int(cluster.DefaultWait.Minutes()))
+		if !f.caps.CanStopStart(nodes) {
+			entries = append(entries, summaryEntry{label: "Stop and start", value: fmt.Sprintf(msgNoStopStart, nodes)})
+		}
+	}
 	return entries
 }
 
@@ -347,13 +371,23 @@ func (f *createForm) warningLines() []string {
 
 // currentWarnings are the warnings of the profile on screen: the facts of the host (no field: the proxy
 // credentials, then a proxy on the loopback) first, then those of the profile, each in the order
-// Profile.Warnings gave them. No warning of a profile has an empty field.
+// Profile.Warnings gave them. No warning of a profile has an empty field. A sentence several nodes share is
+// said once.
 func (f *createForm) currentWarnings() []cluster.Warning {
 	if f.idx >= len(f.warnings) {
 		return nil
 	}
+	variant := 0
+	if f.profile().WorkersEditable() {
+		variant = f.workers
+	}
 	var first, rest []cluster.Warning
-	for _, w := range f.warnings[f.idx] {
+	said := map[string]bool{}
+	for _, w := range f.warnings[f.idx][variant] {
+		if said[w.Text] {
+			continue
+		}
+		said[w.Text] = true
 		if w.Field == "" {
 			first = append(first, w)
 		} else {
@@ -444,7 +478,7 @@ func (f *createForm) hint(text string) string {
 // upHint says what is above the window: the Name line when it is hidden, else only that there is more.
 func (f *createForm) upHint(b formBody, w window) string {
 	if b.name < w.top {
-		return "Profile and Name above"
+		return "Profile, Workers and Name above"
 	}
 	return "More above"
 }
@@ -470,6 +504,8 @@ func (f *createForm) focusLine(b formBody) int {
 	switch f.focus {
 	case fieldProfile:
 		return b.profile
+	case fieldWorkers:
+		return b.workers
 	case fieldName:
 		return b.name
 	}

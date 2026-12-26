@@ -71,7 +71,7 @@ func hostWarnings(t *testing.T, env map[string]string) []cluster.Warning {
 	m, _ := ready(t, config.Default())
 	useProxy(t, proxyOf(env))
 	_, cmd := formOpened(t, m)
-	return checksOf(t, cmd).Warnings[0]
+	return checksOf(t, cmd).Warnings[0][0]
 }
 
 // ── The fact is read from the proxy ──────────────────────────────────────────
@@ -167,7 +167,8 @@ func TestALoopbackProxyIsAnnouncedForEveryProfile(t *testing.T) {
 	if len(msg.Warnings) != 2 {
 		t.Fatalf("Warnings has %d entries, want one per choice (default, ci)", len(msg.Warnings))
 	}
-	for i, ws := range msg.Warnings {
+	for i, variants := range msg.Warnings {
+		ws := variants[0]
 		if len(ws) != 1 || ws[0].Field != "" || ws[0].Text != want {
 			t.Errorf("Warnings[%d] = %+v, want the loopback warning alone, with no field", i, ws)
 		}
@@ -218,7 +219,7 @@ func TestALoopbackProxyWithCredentialsGivesTwoWarningsCredentialsFirst(t *testin
 	msg := checksOf(t, cmd)
 
 	var hostFacts []string
-	for _, w := range msg.Warnings[0] {
+	for _, w := range msg.Warnings[0][0] {
 		hostFacts = append(hostFacts, w.Text)
 	}
 	if want := []string{cluster.WarnProxyCredentials, loopbackSentence("HTTPS_PROXY", loopbackHTTPS)}; fmt.Sprint(hostFacts) != fmt.Sprint(want) {
@@ -255,12 +256,12 @@ func TestTheHostFactsComeFirstWhateverTheirText(t *testing.T) {
 	m = feed(t, m, testutil.Resize(120, 100))
 	m, cmd := formOpened(t, m)
 	msg := checksOf(t, cmd)
-	msg.Warnings = [][]cluster.Warning{{
+	msg = withWarnings(msg, []cluster.Warning{
 		{Field: "nodes[0].image", Text: "A warning of the profile"},
 		{Field: "", Text: "First fact of the host"},
 		{Field: "ports[0].listen_address", Text: "Another warning of the profile"},
 		{Field: "", Text: "Second fact of the host"},
-	}}
+	})
 	m = feed(t, m, msg)
 	wantLine(t, m, theme.IconWarning+" Warnings (4)")
 	text := flat(m)
@@ -283,15 +284,16 @@ func TestNoProxyNoProxyWarning(t *testing.T) {
 	m = feed(t, m, testutil.Resize(120, 100))
 	m, cmd := formOpened(t, m)
 	msg := checksOf(t, cmd)
-	for i, ws := range msg.Warnings {
+	for i, variants := range msg.Warnings {
+		ws := variants[0]
 		for _, w := range ws {
 			if strings.Contains(w.Text, loopbackMark) {
 				t.Errorf("Warnings[%d] holds %q with no proxy", i, w.Text)
 			}
 		}
 	}
-	if len(msg.Warnings[0]) != 0 {
-		t.Fatalf("Warnings[0] = %+v, want none for the default profile and no proxy", msg.Warnings[0])
+	if len(msg.Warnings[0][0]) != 0 {
+		t.Fatalf("Warnings[0] = %+v, want none for the default profile and no proxy", msg.Warnings[0][0])
 	}
 	m = feed(t, m, msg)
 	wantLine(t, m, "  No warnings")
@@ -387,7 +389,7 @@ func TestTheProxyIsReadWhenTheFormOpens(t *testing.T) {
 		useProxy(t, proxyOf(map[string]string{"HTTPS_PROXY": loopbackHTTPS}))
 		_, cmd := formOpened(t, m)
 		useProxy(t, netproxy.Forward{}) // the Cmd runs after the proxy changed
-		got := checksOf(t, cmd).Warnings[0]
+		got := checksOf(t, cmd).Warnings[0][0]
 		if len(got) != 1 || got[0].Text != want {
 			t.Errorf("Warnings[0] = %+v, want the warning read at the opening: the Cmd must not read the proxy again", got)
 		}
@@ -396,7 +398,7 @@ func TestTheProxyIsReadWhenTheFormOpens(t *testing.T) {
 		m, _ := ready(t, config.Default())
 		_, cmd := formOpened(t, m)
 		useProxy(t, proxyOf(map[string]string{"HTTPS_PROXY": loopbackHTTPS}))
-		if got := checksOf(t, cmd).Warnings[0]; len(got) != 0 {
+		if got := checksOf(t, cmd).Warnings[0][0]; len(got) != 0 {
 			t.Errorf("Warnings[0] = %+v, want none: nothing was read at the opening", got)
 		}
 	})
@@ -404,13 +406,13 @@ func TestTheProxyIsReadWhenTheFormOpens(t *testing.T) {
 		m, _ := ready(t, config.Default())
 		useProxy(t, proxyOf(map[string]string{"HTTPS_PROXY": loopbackHTTPS}))
 		m, cmd := formOpened(t, m)
-		if got := checksOf(t, cmd).Warnings[0]; len(got) != 1 {
+		if got := checksOf(t, cmd).Warnings[0][0]; len(got) != 1 {
 			t.Fatalf("first opening: Warnings[0] = %+v, want the warning", got)
 		}
 		m, _ = press(t, m, "esc")
 		useProxy(t, netproxy.Forward{})
 		_, cmd = formOpened(t, m)
-		if got := checksOf(t, cmd).Warnings[0]; len(got) != 0 {
+		if got := checksOf(t, cmd).Warnings[0][0]; len(got) != 0 {
 			t.Errorf("second opening: Warnings[0] = %+v, want none: the proxy is gone", got)
 		}
 	})
@@ -424,19 +426,19 @@ func TestProfileChecksCmdTakesTheFactsAsAValue(t *testing.T) {
 	useSensitivity(t, nothingIsSensitive)
 
 	useProxy(t, proxyOf(map[string]string{"HTTPS_PROXY": "http://user:x@127.0.0.1:3128"}))
-	quiet := profileChecksCmd(1, profiles, caps, formFacts{})().(ProfileChecksMsg)
-	if len(quiet.Warnings) != 1 || len(quiet.Warnings[0]) != 0 {
+	quiet := profileChecksCmd(1, oneVariantEach(profiles), caps, formFacts{})().(ProfileChecksMsg)
+	if len(quiet.Warnings) != 1 || len(quiet.Warnings[0][0]) != 0 {
 		t.Errorf("with no fact given the Cmd warns %+v: it must not read the proxy itself", quiet.Warnings)
 	}
 
 	useProxy(t, netproxy.Forward{})
 	fact := cluster.LoopbackProxy{Variable: "HTTPS_PROXY", Display: loopbackHTTPS}
-	loud := profileChecksCmd(7, profiles, caps, formFacts{proxy: hostProxy{credentials: true, loopback: fact}})().(ProfileChecksMsg)
+	loud := profileChecksCmd(7, oneVariantEach(profiles), caps, formFacts{proxy: hostProxy{credentials: true, loopback: fact}})().(ProfileChecksMsg)
 	if loud.Seq != 7 || len(loud.Warnings) != 1 {
 		t.Fatalf("answer = %+v, want Seq 7 and one entry", loud)
 	}
 	var texts []string
-	for _, w := range loud.Warnings[0] {
+	for _, w := range loud.Warnings[0][0] {
 		texts = append(texts, w.Text)
 	}
 	if want := []string{cluster.WarnProxyCredentials, loopbackSentence("HTTPS_PROXY", loopbackHTTPS)}; fmt.Sprint(texts) != fmt.Sprint(want) {

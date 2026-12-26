@@ -56,7 +56,7 @@ func TestNOpensTheFormWithTheDefaultProfileAndAFreeName(t *testing.T) {
 	}
 
 	// Alone, the default profile leaves nothing to change: ←→ stays greyed on the Profile field too.
-	if on := pressEach(t, m, "up"); !on.GetShortcuts()[0].Disabled {
+	if on := pressEach(t, m, "up", "up"); !on.GetShortcuts()[0].Disabled {
 		t.Error("←→ Change profile is lit on Profile although there is only one profile")
 	}
 
@@ -96,14 +96,14 @@ func TestTheProfilesAreTheDefaultThenTheContextsInFileOrder(t *testing.T) {
 	}
 
 	// A name the user typed is kept when the profile changes (G4).
-	m = pressEach(t, m, "down")
+	m = pressEach(t, m, "down", "down")
 	m = typeText(t, m, "x")
-	m = pressEach(t, m, "up", "right")
+	m = pressEach(t, m, "up", "up", "right")
 	if got := nameValue(t, m); got != "devx" {
 		t.Errorf("Name = %q after a profile step, want the typed devx kept", got)
 	}
 	// ←→ is greyed on Name: the keys move the cursor there.
-	m = pressEach(t, m, "down")
+	m = pressEach(t, m, "down", "down")
 	if !m.GetShortcuts()[0].Disabled {
 		t.Error("←→ Change profile is lit while the focus is on Name")
 	}

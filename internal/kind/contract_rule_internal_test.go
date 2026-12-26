@@ -26,7 +26,7 @@ import (
 //	create cluster --name N --kubeconfig K --config - --wait 5m0s      stdin = stdinOf(role)
 //	delete cluster --name N --kubeconfig K                              no stdin
 //
-// with N = ddc-<runID>-<role>, the role one of {a, port} for a creation and {a, ghost, port} for a deletion,
+// with N = ddc-<runID>-<role>, the role one of {a, port, w} for a creation and {a, ghost, port, w} for a deletion,
 // and K the dedicated kubeconfig of N under the home of the contract (cluster.KubeconfigPath(home, N)),
 // never ~/.kube/config and never the file of another name. The words come in that order, each one word
 // (--name=N is refused), once; the wait is the one DevDesk passes (the default wait, "5m0s"); the
@@ -44,12 +44,15 @@ const (
 )
 
 // roleProfile is the profile the contract builds for a role: the default profile, and for "port" the
-// same with one published port.
+// same with one published port; for "w" the default profile with one worker.
 func roleProfile(role string) cluster.Profile {
 	p := cluster.Profile{
 		Name:       "dev",
 		Nodes:      []cluster.NodeSpec{{Role: cluster.RoleControlPlane, Image: nodeImage}},
 		APIAddress: cluster.DefaultAPIAddress,
+	}
+	if role == "w" {
+		p = p.WithWorkers(contractWorkers)
 	}
 	if role == "port" {
 		p.Ports = []cluster.PortMapping{{HostPort: 18081, NodePort: 30081, ListenAddress: netip.MustParseAddr("127.0.0.1"), Protocol: "tcp"}}
@@ -90,6 +93,7 @@ func TestClusterArgvRuleAcceptsTheRunsOfTheContract(t *testing.T) {
 	rule := clusterArgvRule(ruleRun, ruleHome, roleStdin)
 	aStdin, _ := roleStdin("a")
 	portStdin, _ := roleStdin("port")
+	workersStdin, _ := roleStdin("w")
 	tests := []struct {
 		name  string
 		argv  []string
@@ -100,7 +104,9 @@ func TestClusterArgvRuleAcceptsTheRunsOfTheContract(t *testing.T) {
 		{"create the cluster of the run", ruleCreate(ruleRun, "a"), aStdin},
 		{"create the cluster with a published port", ruleCreate(ruleRun, "port"), portStdin},
 		{"the same, as the backend builds it", createArgv(mustName(t, ruleName(ruleRun, "a")), ruleKubeconfig(ruleHome, ruleName(ruleRun, "a")), waitArg(0)), aStdin},
+		{"create the cluster with workers", ruleCreate(ruleRun, "w"), workersStdin},
 		{"delete the cluster of the run", ruleDelete(ruleRun, "a"), nil},
+		{"delete the cluster with workers", ruleDelete(ruleRun, "w"), nil},
 		{"delete the cluster that does not exist", ruleDelete(ruleRun, "ghost"), nil},
 		{"delete the cluster with a port", ruleDelete(ruleRun, "port"), nil},
 		{"the same, as the backend builds it", deleteArgv(mustName(t, ruleName(ruleRun, "a")), ruleKubeconfig(ruleHome, ruleName(ruleRun, "a"))), nil},
@@ -127,6 +133,7 @@ func TestClusterArgvRuleAcceptsOnlyTheClustersOfTheRun(t *testing.T) {
 	skip.OnWindows(t, "the cluster contract runs in the Linux test VMs; its paths are POSIX paths and its home rule reads them with filepath.IsAbs")
 	aStdin, _ := roleStdin("a")
 	portStdin, _ := roleStdin("port")
+	workersStdin, _ := roleStdin("w")
 	a := ruleName(ruleRun, "a")
 	kubeconfig := ruleKubeconfig(ruleHome, a)
 	tests := []struct {
@@ -141,6 +148,9 @@ func TestClusterArgvRuleAcceptsOnlyTheClustersOfTheRun(t *testing.T) {
 		{"delete a cluster of another run", ruleDelete(otherRun, "a"), nil, ruleName(otherRun, "a")},
 		{"delete the node sentinel, which is a cluster to the tool", replaced(ruleDelete(ruleRun, "a"), a, "ddc-sentinel-"+ruleRun), nil, "ddc-sentinel-"},
 		{"a role the contract does not use", ruleCreate(ruleRun, "b"), aStdin, ruleName(ruleRun, "b")},
+		{"an unknown role", ruleCreate(ruleRun, "x"), aStdin, ruleName(ruleRun, "x")},
+		{"the cluster with workers, asked with one node", ruleCreate(ruleRun, "w"), aStdin, "stdin"},
+		{"the cluster of one node, asked with workers", ruleCreate(ruleRun, "a"), workersStdin, "stdin"},
 		{"create the ghost: it must not exist", ruleCreate(ruleRun, "ghost"), aStdin, "ghost"},
 		{"a role with a dash: the name of another run that starts with ours", replaced(ruleDelete(ruleRun, "a"), a, a+"-a"), nil, a + "-a"},
 		{"the run in capitals", replaced(ruleDelete(ruleRun, "a"), a, strings.ToUpper(a)), nil, strings.ToUpper(a)},

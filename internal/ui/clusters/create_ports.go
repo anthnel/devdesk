@@ -54,6 +54,8 @@ type formFacts struct {
 	// reported when the prerequisites were read (0: unknown). OC-61b3.
 	running, pending int
 	memTotal         int64
+	// runningNodes is the number of nodes of the clusters counted in running.
+	runningNodes int
 }
 
 // clone returns facts that share no memory with f: the model may change its copy while the Cmd runs.
@@ -77,6 +79,7 @@ func (m Model) formFacts() formFacts {
 	for _, row := range m.table.Items() {
 		if row.Cluster.State() == cluster.StateRunning {
 			f.running++
+			f.runningNodes += len(row.Cluster.Nodes)
 			running[row.Cluster.Name] = true
 		}
 		var published []cluster.HostPort

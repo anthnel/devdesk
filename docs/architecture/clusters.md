@@ -138,7 +138,7 @@ only `clustertest.Install` and this package's tests call it. Global state: **no 
   reference), an image whose registry or repository differs from `Checks.DefaultImage` (docker.io rules: the first
   component is a registry when it holds `.` or `:` or is `localhost`; a bare name is `docker.io/library/...`;
   the text names the registry; nothing is compared when `DefaultImage` is empty), a node with no image unless
-  `DefaultImagePinned`, a listen address that is valid and not loopback ("... other machines on the network can
+  `DefaultImagePinned`, an even number of control planes (field `nodes`, `EvenControlPlanesWarning(n)` for `n >= 2` and even, OC-91), a listen address that is valid and not loopback ("... other machines on the network can
   reach it"), and a mount for which `Checks.SensitiveMount` says why (the reason is the checker's fixed sentence).
   `Capabilities.DefaultImage` and `DefaultImagePinned` are data a backend declares (`internal/kind` declares them since OC-59b1:
   `docker.io/kindest/node`, not pinned, by hypothesis); `Capabilities.ProfileChecks(sensitive)` builds the `Checks`. The package imports no
@@ -148,6 +148,12 @@ only `clustertest.Install` and this package's tests call it. Global state: **no 
 - **The loopback proxy Warn (OC-63b, DEVDESK-881, D195).** `Checks.ProxyLoopback` (`LoopbackProxy{Variable, Display}`) is the second fact of the host, set by the caller from `netproxy.Forward.Loopback()` (`Display` is `scheme://host:port`, never a credential) and never by `ProfileChecks`; it counts only when both fields are filled. `Warnings` adds `Warning{Field: "", Text: ProxyLoopbackWarning(variable, display)}` right after the credentials Warn, so the order is the profile, the credentials, the loopback. The sentence is `<VAR> points at this machine (<display>), which the cluster nodes cannot reach — images pulled inside the cluster may fail`: the node is a container with its own network namespace, so the loopback is its own, and the creation succeeds because the node image carries the images of the control plane; the failure of a later pull inside the cluster is not measured, hence "may fail". The proxy is still handed over as it is (as for the scanners, D164). **`NO_PROXY` is never read** and there is no coverage check of it: when the tool receives a proxy it completes the node's `NO_PROXY` itself (the node network subnets, the service and pod ranges, the control-plane node name and the `.svc` suffixes, with or without a user value; OC-58 section 4 and probe section 12, case 9), so a check of the user's value would warn falsely and a check of the final list would never fire (D195). Not measured: the names of workers and of the balancer in the node's `NO_PROXY`, a proxy set at the engine level (which DevDesk does not read), pod DNS names.
 
 - **The held-port Warn (OC-61b2, DEVDESK-878, D196).** `Checks.PortHolder func(PortMapping) (PortHolder, bool)` (`ports.go`) says who already holds a host port of the profile; nil checks no port, and it is a fact of this machine set by the caller, **never** by `ProfileChecks`. `Warnings` asks it once per port, in order, with the mapping **as written** (an unset listen address stays unset: the default is the backend's, `Capabilities.DefaultListenAddress`, declared by `internal/kind` as `127.0.0.1` and the very value `nativeConfig` writes: one source) and, for a held port, adds `Warning{Field: "ports[i].host_port", Text}` right after the listen-address Warn of that same port, so the order is port by port, then the mounts, then the facts of the host with no field. `PortHolder{Kind, Cluster}`: `HolderProxy` (`PortIsProxyPortWarning`: `Port 8080 is DevDesk's proxy port (network.proxy_port)`), `HolderCluster` (`PortUsedByClusterWarning`: `Port 8080 is already used by cluster 'dev'`, the listed name through `printable`) and `HolderMachine` (`PortInUseWarning`: `Port 8080 is already in use on this machine`, no process, user or address is ever named); the zero kind, or one this code does not know, has no sentence and says nothing. A holder sentence already said for the profile (the same port held the same way on TCP and UDP) is said once, at the first port. It is a Warn and never a refusal: the table of sockets is a snapshot, the list of clusters dates from its last read, and the tool fails fast and leaves nothing when a bind is refused, so a refusal on stale data would be a false no (D196). `Validate` is unchanged.
+
+- **Topology and workers (OC-91, D250, `topology.go`).** `Profile.Topology()` counts control planes and workers (no node is one control
+  plane). `WorkersEditable()` is true for one control plane and at most `MaxFormWorkers` (3) workers. `WithWorkers(n)` returns a copy and
+  never modifies the profile: control plane first, then the profile's own workers, then added ones with the control plane's image. It
+  returns the profile as written when it is not editable, `n` is outside 0..3, or `n` is its own count, so the native configuration of an
+  unchanged profile does not move. Ports and mounts stay on the first control plane (`nativeConfig`).
 
 ### Name limit per profile (OC-59b3a)
 
@@ -340,8 +346,9 @@ tab is an empty first field. `FetchCapacity` is unchanged.
 
 **The two Warn** (`resources.go`, added by `Profile.Warnings` with no field, after the proxy ones, from `Checks.Running`, `Pending` and
 `MemTotal`, which are facts of this machine set by the caller and never by `ProfileChecks`): `RunningClustersWarning(n)` when
-`Running >= RunningClustersWarnAt` (2), then `LowMemoryWarning(total, others)` when `total > 0` and
-`total - EngineBaselineMemory - IdleClusterMemory x others - NewClusterMemory < MemoryFloor`, strictly, with `others = Running + Pending`
+`Running >= RunningClustersWarnAt` (2), then `LowMemoryWarning(total, others, newNodes, otherExtraNodes)` when `total > 0` and
+`total - EngineBaselineMemory - IdleClusterMemory x others - NewClusterMemory - NodeMemory x extraNodes < MemoryFloor`, strictly, with `others = Running + Pending`,
+`extraNodes = (max(RunningNodes, Running) + Pending - others) + (newNodes - 1)` (`newNodes` is the topology of the profile; a pending creation counts as one node, and the load balancer the tool adds to a new cluster of several control planes is not counted, while the one of a listed cluster is)
 (512 MiB, 512 MiB, 700 MiB, 1 GiB). The constants come from OC-58 section 8 (`docs/measurements/2026-11-30-cluster-kind.md`). **Measured:** the engine alone 379 to 460 MiB, an idle one-node
 cluster +474 to +513 MiB, two clusters in a 3 GiB VM. **Extrapolated or proposed by the measurement:** a third cluster would leave about 0.9 GiB, the 700 MiB margin
 and the 1 GiB floor (it says "would leave", the third cluster was not created in full). The formula coded is `MemTotal - 512 - 512 x others - 700 < 1 GiB`, whereas the
@@ -349,7 +356,10 @@ measurement suggested `available - 700 MiB < 1 GiB` (settled, not measured; D197
 the CPU count (D197). A Warn and never a refusal: `CreateAvailability` is unchanged, `Validate` does not read the facts. No sentence names the
 tool or an engine (guard G10, `TestNoResourceSentenceNamesTheTool`); with none or one other cluster the memory sentence says `no cluster runs
 yet` / `1 cluster already runs`. Its `N clusters already run` counts the running clusters AND the creations queued or under way
-(`Running + Pending`), while `N clusters are already running` counts the running ones only.
+(`Running + Pending`), while `N clusters are already running` counts the running ones only. Each node beyond the first of a cluster, new or
+already there, adds `NodeMemory` (512 MiB, an estimate, the idle one-node footprint reused; no cluster of several nodes was measured); the
+sentence says it is an estimate as soon as such a node counts, and says `a new cluster of N nodes` when the new one has several. With one node
+everywhere, the arithmetic and the sentence are those of OC-61b3.
 
 ### Creating as a regular user on Podman (OC-61b1, DEVDESK-878, D198)
 
@@ -669,14 +679,14 @@ one profile the focus starts on `Name`, else on `Profile`. Opening acknowledges 
 checks (`nextChecksSeq`, below) and returns the checks and the cursor blink in one `tea.Batch`.
 
 **The checks run in a `Cmd` (Rule 110; G12).** `Profile.Warnings` reads the file system through the mount reader, so Update never calls it.
-`profileChecksCmd(seq, profiles, caps, facts)` copies every profile (`Clone`) and the facts (`formFacts.clone`), builds `caps.ProfileChecks(hostPathSensitivity)`, sets
-`Checks.ProxyCredentials` and `Checks.ProxyLoopback` from `facts.proxy`, `Checks.PortHolder` from `portHolderOf` (below) and answers ONE `ProfileChecksMsg{Seq, Warnings}`, one entry per choice, in the form's order. `facts` is
+`profileChecksCmd(seq, variants, caps, facts)` copies every variant of every choice (`variantsOf`: one per worker count 0..3 for an editable profile, else the profile alone; `Clone`) and the facts (`formFacts.clone`), builds `caps.ProfileChecks(hostPathSensitivity)`, sets
+`Checks.ProxyCredentials` and `Checks.ProxyLoopback` from `facts.proxy`, `Checks.PortHolder` from `portHolderOf` (below) and answers ONE `ProfileChecksMsg{Seq, Warnings}`, `Warnings[choice][variant]`, in the form's order, so moving `Workers` reads nothing again. The mount reader is asked once per path (`readOnce`). `facts` is
 `Model.formFacts()`, copied in Update, which reads no file and asks no engine: `proxy` is `readHostProxy(proxyForward())` (the seam on `netproxy.ContainerForward`; a pure reading of the snapshot in memory: `HasCredentials()` and `Loopback()`), `proxyPort` is `network.proxy_port` kept by `New(cfg)` (range-checked as an `int` before it becomes a `uint16`, 0 outside 1..65535: a value never wraps onto another port), and `clusters` are the host ports of the nodes of every listed cluster, taken from `m.table.Items()` (the list in memory: opening the form reads no list). The Cmd never reads the proxy seam, and the value of a proxy is never passed, only a boolean and the name and display form of a loopback proxy.
 
-**The resources (OC-61b3, `create_ports.go`).** `formFacts` also carries `running` (the listed clusters whose state is `running`, every node running: a partial or stopped one does not count), `pending` and `memTotal` (`m.prereq.Host.MemTotal`, 0 when the prerequisites are not known), copied in Update by `Model.formFacts()` from the list in memory, `inFlight` and the registry copy: no engine is asked when the form opens, the memory is the one the last detection read. `pending` is the number of creations of other names queued or under way, `inFlight` united by name with the `provision` items of the registry copy, **whatever the context** (the cluster lives on the engine; a deletion is not a creation), a name once, and a name already listed as running is not counted twice. `profileChecksCmd` hands the three to `Checks`; `clone()` keeps them. The warnings are the same for every profile of the form. The help ("Creating a cluster") says they are not a refusal. See D197 in `docs/backlog.md`.
+**The resources (OC-61b3, `create_ports.go`).** `formFacts` also carries `running` (the listed clusters whose state is `running`, every node running: a partial or stopped one does not count), `pending` and `memTotal` (`m.prereq.Host.MemTotal`, 0 when the prerequisites are not known), copied in Update by `Model.formFacts()` from the list in memory, `inFlight` and the registry copy: no engine is asked when the form opens, the memory is the one the last detection read. `pending` is the number of creations of other names queued or under way, `inFlight` united by name with the `provision` items of the registry copy, **whatever the context** (the cluster lives on the engine; a deletion is not a creation), a name once, and a name already listed as running is not counted twice. `profileChecksCmd` hands the three to `Checks`; `clone()` keeps them. `runningNodes` is the number of nodes of the clusters counted in `running`. The memory warning depends on the variant; the running-clusters one does not. The help ("Creating a cluster") says they are not a refusal. See D197 in `docs/backlog.md`.
 
 **The ports of a profile (OC-61b2, `create_ports.go`).** The Cmd reads the table of this machine's sockets (`ports.Listeners`, the seam `listenersRead`) **once for every profile**, and only when at least one profile publishes a host port **and** `enginePortsLocal()` (`docker.EnginePortsAreLocal`, which reads `~/.docker/config.json`, hence a seam and the Cmd only) says the engine binds on this machine; under `portsReadTimeout` (5 s, the bound of the launch check) and given up at the deadline even by a reader that ignores its context. A read that fails or times out leaves `tableRead` false: the machine warns nothing, the proxy and the clusters still do, and the log says `checks: socket table` with the errno alone or the bound, never the error (it may hold a path). A remote engine skips the table but not the clusters. `portHolderOf(listen, facts, table, tableRead)` answers, in this order: **the proxy** (TCP on `127.0.0.1` at `proxyPort`), **a node of a listed cluster** (the first cluster of the list wins when two hold the port), **the machine** (the table); the address judged is the port's, else `caps.DefaultListenAddress`, else the loopback when the backend declared none or an invalid one; the protocol is lower-cased, TCP when unset; the overlap of addresses is `ports.InUse`'s, the rule of the launch form (a wildcard socket holds the port for every address it covers). Settled cases: a UDP or SCTP port is never the proxy's (it is TCP), SCTP is not in the table, and the ports of a node are those the last list read for it, whatever its state: a stopped node keeps its published ports (`nodeOf` reads `HostConfig`, OC-58 sections 2 and 4), so a stopped cluster still holds them and a restart would conflict. Limits: two creations started together (neither is listed yet) that publish the same host port are not told apart, since the Warn reads a snapshot; `proxyPort` is read once by `New(cfg)`, and the router builds the view again from the current configuration after a saved configuration (`rebuildViews`) and a context switch (`reinitializeViews`), which also closes an open form, so a changed `network.proxy_port` is read on the next opening and never in an open form. The seams are neutralised for the whole package by `init` in the tests, replaced by `useListeners` and `usePortsLocal`, and `SwapPortsSeamsForTest(read, local)` (it panics outside a test binary, as `SwapSettleWaitForTest` does) is for the router's `TestMain`: `ports.Listeners` panics in a test binary that reaches it unreplaced (DEVDESK-824). Held ports come after the facts of the host, port by port, a port's listen-address Warn before its holder's; the count on the button counts what is said. `handleChecks` drops an answer whose `Seq`
-is not the open form's and one whose `Warnings` do not hold exactly one entry per choice (an empty answer would show `No warnings` for profiles nobody
+is not the open form's and one whose `Warnings` do not hold exactly one entry per variant of every choice (`covers`; an empty answer would show `No warnings` for profiles nobody
 checked). `Seq` comes from a **package** counter (`checksSeq`, `nextChecksSeq`, atomic, moved only in Update), not from the model: the router builds the
 view again at a context switch, a saved configuration or a theme, and a counter that restarts at 0 in every `Model` would hand a late answer of the old
 view the number of the new form's opening. **The router** carries `clusters.ProfileChecksMsg` with `routeAnswer(command.ViewClusters, msg)` (`internal/app/app.go`), on screen or
@@ -684,9 +694,16 @@ not, so an answer that arrives while the user is on another view reaches the vie
 Until the answer is in, the button is `disabled` and reads `Checking the profile...`, the body says so where the warnings go, and `enter` on it says
 `reasonChecking` (`The profile is still being checked`) at level Warn.
 
-**Three stops.** `fieldProfile`, `fieldName`, `fieldCreate`; `↑` and `↓` move with no wrap, `enter` moves on and creates from the button, `esc` closes
+**Four stops.** `fieldProfile`, `fieldWorkers`, `fieldName`, `fieldCreate`; `↑` and `↓` move with no wrap, `enter` moves on and creates from the button, `esc` closes
 from any stop and creates nothing, `←` and `→` cycle the profile (Rule 132, `profileStep()` is the one availability read by the header and the handler:
-greyed with one profile, and outside `Profile`, where the keys belong to the input). `InEditMode()` is true while the form is open, so a letter, `?`,
+greyed with one profile, and outside `Profile`; on `Name` the keys belong to the input).
+
+**Workers (OC-91, D250).** `createForm.workers` is the profile's own count at opening and after every profile change. On `Workers`, `←` and `→`
+cycle 0..`MaxFormWorkers` with no Cmd; `workersStep()` is the one availability read by the header (`←→ Change workers`) and the handler, greyed
+with `reasonWorkersControlPlanes` or `reasonWorkersMany`, the value then dim with `(set by the profile)`. `effective()` =
+`profile().WithWorkers(workers)` feeds the summary, the name limit and `confirm`; `currentWarnings` reads the variant of the count and says an
+identical sentence once. With several nodes the `Time` line reads `longer with several nodes (not measured); ...`, and a `Stop and start` line is
+added when `!caps.CanStopStart(nodes)`. The help of `K` derives its sentence from `PowerMaxNodes` (`powerLimitHelp`). `InEditMode()` is true while the form is open, so a letter, `?`,
 `D`, `q` or `:` typed in `Name` is text and the router does not take it (Rule 135); the help is opened from the list, and says so. A paste goes to
 `Name` only (Rule 111; newlines become spaces).
 
@@ -807,7 +824,7 @@ go-github. Its limits are in `network.md` ("Guard G12a"). No MCP tool deletes a 
 **Not cancellable once started.** `deleteContext()` is independent of the context of the queue, so a `K` of `:jobs` on a `running` deletion cuts nothing
 (`:jobs` greys it: `A delete cannot be stopped once it has started`, `jobs.KindDelete.Cancellable()` is false). It is bounded by `deleteTimeout`,
 2 minutes: the deletions measured on the test VMs (2 vCPU, one node) took 3.0 to 4.0 s on Docker and 12.0 to 13.3 s on Podman, 18.8 s while a creation ran, so the limit is about 9 times the slowest
-standalone one (`docs/measurements/2026-12-04-cluster-contract-durations.md`; a cluster of several nodes was not measured). At the deadline the tool is
+standalone one (`docs/measurements/2026-12-04-cluster-contract-durations.md`; a cluster with one worker took 1.7 to 13.5 s, `2026-12-26-cluster-workers.md`; more nodes were not measured). At the deadline the tool is
 killed by its context (guard G6) and the error is a `ClassTimeout` whose operation is `OpDelete`: `(*Error).UserMessage` says `MsgDeleteTimeout`
 (`Not fully deleted in time; delete it again`, which names no key because `:jobs` and the log read it too) instead of the sentence of a creation. The tool is idempotent, so deleting
 the cluster again finishes the job.
@@ -1372,7 +1389,7 @@ Podman `docker.io/kindest/node`.
 emoji, which changes between the two versions, and the `≤` of the wait: the emoji is never read); `stepOf` is an exact table
 (`Ensuring node image`, `Preparing nodes`, `Configuring the external load balancer` and `Writing configuration` are `StepPreparingImage`,
 `Starting control-plane` `StepStartingControlPlane`, `Installing CNI` and `Installing StorageClass` `StepInstallingNetwork`, `Waiting`
-`StepWaiting`); a text the table does not know is ignored, the step of the workers (never measured) and the warning of the wait included;
+`StepWaiting`); a text the table does not know is ignored, the step of the workers (`Joining worker nodes`, recorded 2026-12-26, not mapped) and the warning of the wait included;
 `stepsIn` folds a step that repeats at once.
 
 **`List` with a third node.** A cluster of two control planes has a third container, `<name>-external-load-balancer`, with the cluster label and
@@ -1626,5 +1643,5 @@ file spells no argument of the tool.
 ## Still to come
 
 OC-76a (streamed reading of stderr: the `progress` callback of `Create` is never called until then, `stepsIn` is ready) (OC-64b, the verification of the compensation, is done),
-OC-60c (native file), a measurement of the rootless states on a machine that has them (OC-61b1 shipped without them: the ports are OC-61b2 and the memory OC-61b3, done), OC-63
+OC-95 (stop and start of a cluster of several nodes: raises `PowerMaxNodes`), a measurement of a creation of several nodes, OC-60c (native file), a measurement of the rootless states on a machine that has them (OC-61b1 shipped without them: the ports are OC-61b2 and the memory OC-61b3, done), OC-63
 to OC-66 (create, cancel, delete), OC-70 (done: the backend, the machinery and the gesture, see "Stopping and starting a cluster"), OC-86c (the contract and fixtures of the node label; OC-86a, the reading, and OC-86b, the protection, are done: see "The node recognizer").

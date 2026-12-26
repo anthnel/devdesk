@@ -1,6 +1,7 @@
 package clusters
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/anthnel/devdesk/internal/cluster"
@@ -28,6 +29,7 @@ func (m Model) GetHelpContent() help.Content {
 	if m.level == levelNodes {
 		legend = nodesLegend
 	}
+	maxWorkers := strconv.Itoa(cluster.MaxFormWorkers)
 	return help.Content{
 		Title: "Clusters",
 		Description: "The local Kubernetes clusters the cluster tool knows on the container engine in use, whether DevDesk created them or not, with the state of their nodes. " +
@@ -69,10 +71,13 @@ func (m Model) GetHelpContent() help.Content {
 			},
 			{
 				Title: "Creating a cluster",
-				Body: "N opens a form that is also the confirmation: the profile, the name, what will be created (nodes, image, API server, ports, mounts, kubeconfig, cluster tool, time) and the warnings. " +
+				Body: "N opens a form that is also the confirmation: the profile, the workers, the name, what will be created (nodes, image, API server, ports, mounts, kubeconfig, cluster tool, time) and the warnings. " +
 					"Only its Create button starts a creation, and it says Create anyway when there are warnings to accept.\n" +
 					"The default profile is one control-plane node on a free port, with the node image the cluster tool is tested with; it is generated when you open the form and never saved. " +
 					"Your own profiles go under kubernetes.profiles in the configuration and are offered after it, with ← and →; a profile that is not valid is not offered, and the form says how many were left out.\n" +
+					"Workers, changed with ← and →, goes from 0 to " + maxWorkers + ". It starts at the count of the profile, changes nothing in the configuration, and goes back to that count when you change the profile. With 0 the one node runs the workloads too. " +
+					"A profile with several control-planes or more than " + maxWorkers + " workers is created as written: the field is greyed, since those nodes are set in the configuration. " +
+					"A creation with workers takes longer (how much is not measured), and the memory warning counts each node with an estimate.\n" +
 					"The name starts as the first free one for the profile (dev, dev-2, and so on). A name is refused when a cluster of that name is listed or being created, or when a kubeconfig of that name is still in ~/.kube.\n" +
 					"The warnings are read before Create. A port a profile publishes that is already taken (by another cluster, by DevDesk's proxy or by a program on this machine) is a warning, not a refusal: if it is still taken when you create, the creation fails quickly and leaves nothing behind. If a proxy variable carries credentials, they are copied into the cluster node and the first warning says so. To avoid it, create the cluster from a shell where the proxy variables carry no credentials. " +
 					"If a proxy variable points at this machine (localhost or a loopback address), the cluster nodes cannot reach it and images pulled inside the cluster may fail; a warning says so. Use a proxy address the nodes can reach. " +
@@ -96,7 +101,7 @@ func (m Model) GetHelpContent() help.Content {
 				Title: "Stopping and starting a cluster",
 				Body: "K offers Stop cluster on a running cluster and Start cluster on a stopped one, then Delete cluster. Cancel has the focus when the choice opens, and picking Stop or Start is the confirmation; esc cancels.\n" +
 					"Stopping keeps the cluster, its data and its kubeconfig and stops its workloads; it frees the CPU and memory its nodes use, and takes about ten seconds per node. Starting brings its nodes back and waits until the API server answers: the row says starting until then, and the pods can need a minute or two more. If the API server does not answer in time the nodes are left running and the footer says so; press ctrl+r to read the state again.\n" +
-					"Only a cluster of one node can be stopped or started for now. For a cluster of several nodes, or one with a paused node, K offers Delete cluster and says why. A node stopped or started from :containers shows here on the next ctrl+r, and a cluster whose nodes do not all run reads partial.\n" +
+					m.powerLimitHelp() + " A node stopped or started from :containers shows here on the next ctrl+r, and a cluster whose nodes do not all run reads partial.\n" +
 					"A stop or a start waits for any other cluster operation, then cannot be stopped: follow it in :jobs. DevDesk never opens or changes the kubeconfig.",
 			},
 			{
@@ -137,6 +142,26 @@ func (m Model) GetHelpContent() help.Content {
 					"A version that is not among the tested ones is said once per detection; nothing is refused for it.",
 			},
 		},
+	}
+}
+
+// powerLimitHelp says which clusters K cannot stop or start, from the limit the backend declares (zero is
+// no limit, or nothing known yet).
+func (m Model) powerLimitHelp() string {
+	const workers = "A cluster created with workers has several nodes."
+	switch limit := m.caps().PowerMaxNodes; limit {
+	case 0:
+		if m.caps().CanStopStart(2) { // stop and start are declared, with no limit
+			return workers + " When K cannot stop or start a cluster, it offers Delete cluster and says why."
+		}
+		fallthrough // nothing is declared yet
+	case 1:
+		return "Only a cluster of one node can be stopped or started for now. " + workers +
+			" For a cluster of several nodes, or one with a paused node, K offers Delete cluster and says why."
+	default:
+		n := strconv.Itoa(limit)
+		return "Only a cluster of up to " + n + " nodes can be stopped or started for now. " + workers +
+			" For a cluster of more than " + n + " nodes, or one with a paused node, K offers Delete cluster and says why."
 	}
 }
 

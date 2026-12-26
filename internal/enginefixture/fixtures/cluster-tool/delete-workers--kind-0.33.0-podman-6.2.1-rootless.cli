@@ -1,0 +1,21 @@
+# tool: kind
+# version: 0.33.0
+# mode: rootless
+# provider: podman 6.2.1
+# recorded: 2026-12-26
+# scenario: the deletion of a cluster with workers
+# redacted: home, run
+# recorded-by: cluster-contract:record
+# argv: ["delete","cluster","--name","ddc-fixture-run-w","--kubeconfig","/home/fixture-user/.kube/devdesk-ddc-fixture-run-w.yaml"]
+# exit: 0
+# stdout: 0 bytes, text
+# stderr: 204 bytes, text
+
+--- stdout
+
+--- stderr
+using podman due to KIND_EXPERIMENTAL_PROVIDER
+enabling experimental podman provider
+Deleting cluster "ddc-fixture-run-w" ...
+Deleted nodes: ["ddc-fixture-run-w-worker" "ddc-fixture-run-w-control-plane"]
+

@@ -63,6 +63,7 @@ var recordedScenarios = []string{
 	"tool-version", "list-empty", "list-foreign", "list-one",
 	"create-one-node", "create-name-taken", "create-port-taken",
 	"delete-one-node", "delete-unknown",
+	"create-workers", "list-workers", "delete-workers",
 }
 
 // recordedSet is the fixtures of one configuration by scenario.
@@ -164,7 +165,7 @@ func toolExchanges(t testing.TB, fixtures ...enginefixture.Fixture) []fakecli.Ex
 
 // ── The campaign is whole ────────────────────────────────────────────────────
 
-// Each configuration holds its nine scenarios, the four configurations are the whole campaign, and each one is a
+// Each configuration holds its twelve scenarios, the four configurations are the whole campaign, and each one is a
 // supported pair: a bump of versions.env or a new configuration edits the table above.
 func TestTheRecordedCampaignIsWhole(t *testing.T) {
 	all := loadRecorded(t)
@@ -201,12 +202,12 @@ func TestTheRecordedCampaignIsWhole(t *testing.T) {
 
 // ── What the code sends is what was recorded ─────────────────────────────────
 
-// The three creations of the campaign were run with the default profile (and one port): the argv and the
+// The creations of the campaign were run with the default profile (and one port, or one worker): the argv and the
 // configuration on the standard input that the code builds for that request are the recorded ones, up to the home.
 // fakecli does not see a standard input; this is where it is compared.
 func TestARecordedCreationSendsTheRecordedConfiguration(t *testing.T) {
 	eachRecorded(t, func(t *testing.T, _ engine.Shape, c recordedConfig, set recordedSet) {
-		for _, scenario := range []string{"create-one-node", "create-name-taken", "create-port-taken"} {
+		for _, scenario := range []string{"create-one-node", "create-name-taken", "create-port-taken", "create-workers"} {
 			t.Run(scenario, func(t *testing.T) {
 				f := set.need(t, scenario)
 				w := recordedWorld(t, f)
@@ -215,6 +216,9 @@ func TestARecordedCreationSendsTheRecordedConfiguration(t *testing.T) {
 					ports = append(ports, recordedPort())
 				}
 				req := recordedRequest(t, c, w, ports...)
+				if scenario == "create-workers" {
+					req.Profile = req.Profile.WithWorkers(contractWorkers)
+				}
 
 				stdin, err := nativeConfig(req)
 
@@ -250,7 +254,7 @@ func TestRecordedToolVersionIsRead(t *testing.T) {
 	})
 }
 
-// The three lists the campaign recorded, through List: the names are those the tool printed (the provider lines it
+// The lists the campaign recorded, through List: the names are those the tool printed (the provider lines it
 // writes to stderr are no name), the nodes are the engine half, written here.
 func TestRecordedListsAreRead(t *testing.T) {
 	eachRecorded(t, func(t *testing.T, shape engine.Shape, _ recordedConfig, set recordedSet) {
@@ -260,6 +264,11 @@ func TestRecordedListsAreRead(t *testing.T) {
 		)
 		sentinelNode := nodeCtr{nodeID(2), sentinel + "-control-plane", "running", sentinel, "control-plane", api("127.0.0.1", "36421")}
 		runNode := nodeCtr{nodeID(1), run + "-control-plane", "running", run, "control-plane", api("127.0.0.1", "36331")}
+		const workers = "ddc-fixture-run-w" // the cluster of the scenarios with a worker
+		workersNodes := []nodeCtr{
+			{nodeID(3), workers + "-control-plane", "running", workers, "control-plane", api("127.0.0.1", "36551")},
+			{nodeID(4), workers + "-worker", "running", workers, "worker", nil},
+		}
 		for _, tt := range []struct {
 			scenario string
 			nodes    []nodeCtr
@@ -267,6 +276,7 @@ func TestRecordedListsAreRead(t *testing.T) {
 			{"list-empty", nil},
 			{"list-foreign", []nodeCtr{sentinelNode}},
 			{"list-one", []nodeCtr{runNode, sentinelNode}},
+			{"list-workers", append([]nodeCtr{sentinelNode}, workersNodes...)},
 		} {
 			t.Run(tt.scenario, func(t *testing.T) {
 				f := set.need(t, tt.scenario)
@@ -287,8 +297,21 @@ func TestRecordedListsAreRead(t *testing.T) {
 					t.Fatalf("List() = %v, want the names of the recorded stdout %v", names, want)
 				}
 				for _, cl := range got {
-					if len(cl.Nodes) != 1 || cl.Nodes[0].Role != cluster.RoleControlPlane || !cl.Nodes[0].Running {
-						t.Errorf("%s: nodes = %+v, want the one running control plane the engine half gave it", cl.Name, cl.Nodes)
+					var want, got []string
+					for _, n := range tt.nodes {
+						if n.cluster == cl.Name {
+							want = append(want, n.role)
+						}
+					}
+					for _, n := range cl.Nodes {
+						if n.Running {
+							got = append(got, string(n.Role))
+						}
+					}
+					slices.Sort(want)
+					slices.Sort(got)
+					if !slices.Equal(got, want) {
+						t.Errorf("%s: nodes = %+v, want the running %v the engine half gave it", cl.Name, cl.Nodes, want)
 					}
 				}
 			})
@@ -438,13 +461,14 @@ func TestRecordedCreationOfOneNode(t *testing.T) {
 
 // ── The deletions ────────────────────────────────────────────────────────────
 
-// The two deletions of the campaign, through Delete: the tool is the recorded exchange for the recorded command, the
+// The deletions of the campaign, through Delete: the tool is the recorded exchange for the recorded command, the
 // file the creation left goes after the exit 0, an absent file is a success, nothing else is run.
 func TestRecordedDeletions(t *testing.T) {
 	eachRecorded(t, func(t *testing.T, shape engine.Shape, _ recordedConfig, set recordedSet) {
 		for _, tt := range []struct{ scenario, file string }{
 			{"delete-one-node", strings.Repeat("c", 4096)}, // what the creation left
 			{"delete-unknown", ""},                         // a cluster the tool does not know has no file either
+			{"delete-workers", strings.Repeat("c", 4096)},
 		} {
 			t.Run(tt.scenario, func(t *testing.T) {
 				f := set.need(t, tt.scenario)

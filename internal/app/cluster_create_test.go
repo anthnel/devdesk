@@ -388,13 +388,13 @@ func TestTheCreateFormPaintsItsWholeFrame(t *testing.T) {
 			assertFilled(t, b.a.Render(), width, height, bg)
 
 			// The focus on the button: the window is at the bottom, the hint of the top is drawn.
-			b.p.keys("up", "right") // Profile: the risky one has warnings
-			b.p.keys("down", "down")
+			b.p.keys("up", "up", "up", "right") // Profile: the risky one has warnings
+			b.p.keys("down", "down", "down")
 			frame := b.a.Render()
 			assertFilled(t, frame, width, height, bg)
 			if width == 80 {
 				plain := ansi.Strip(frame)
-				if !strings.Contains(plain, theme.IconArrowUp+" Profile and Name above") && !strings.Contains(plain, theme.IconArrowUp+" More above") {
+				if !strings.Contains(plain, theme.IconArrowUp+" Profile, Workers and Name above") && !strings.Contains(plain, theme.IconArrowUp+" More above") {
 					t.Errorf("at 80x24 with the focus on the button the frame shows no hint above:\n%s", plain)
 				}
 				if !strings.Contains(plain, "Create anyway") {
