@@ -111,8 +111,8 @@ func TestOnlyTheEntriesOfTheViewAreLitAndTheOthersAreGreyedWithTheirReason(t *te
 	for name, sha := range map[string]string{"own three": w.three, "own two": w.two} {
 		del, enter := rowReasons(f, sha)
 		for key, got := range map[string]string{"D": del, "enter": enter} {
-			// what is pinned is that an entry of the view is not blamed and the record is not said to be unread (enter,
-			// apply, is not delivered yet)
+			// what is pinned is that an entry of the view is not blamed and the record is not said to be unread (enter
+			// has its own reasons, stash_pop_confirm_test.go)
 			if got == notCreatedByDevDesk || got == gitgraph.ReasonStashMemoryUnread.Text || got == reasonStateUnread.Text {
 				t.Errorf("%s: %s is greyed with %q, which is false for an entry of the view", name, key, got)
 			}

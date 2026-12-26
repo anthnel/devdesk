@@ -62,8 +62,8 @@ func TestStashPushIsAWriteLocalFormAndNothingElse(t *testing.T) {
 }
 
 // The forms of `stash` that no story gives a rule stay out of the executor: no profile lists them, and Run refuses them
-// before it starts anything, so a stash entry survives the attempt. `pop`, `apply` and `drop` are listed by WriteLocal
-// for GG-36a and GG-36b, which own their rules and their tests.
+// before it starts anything, so a stash entry survives the attempt. `apply` and `drop` are listed by WriteLocal for
+// GG-36b and GG-36a, which own their rules and their tests (`pop` is refused: stash_apply_test.go).
 func TestStashFormsNoStoryOwnsAreRefused(t *testing.T) {
 	useGlobalConfig(t, committer)
 	for _, sub := range []string{"stash clear", "stash create", "stash store", "stash branch", "stash show"} {
@@ -508,11 +508,9 @@ func TestOnlyStashPushRunsWithoutLiteralPathspecs(t *testing.T) {
 	})
 
 	forms := map[string]func(r *gitrepo.Repo) (Spec, string){
-		"stash pop": func(r *gitrepo.Repo) (Spec, string) {
-			return Spec{Repo: r.Root, Profile: WriteLocal, Sub: "stash pop"}, "stash"
-		},
 		"stash apply": func(r *gitrepo.Repo) (Spec, string) {
-			return Spec{Repo: r.Root, Profile: WriteLocal, Sub: "stash apply"}, "stash"
+			// GG-36b: an apply names exactly one entry by its full SHA (stash_apply_test.go)
+			return applySpec(r, r.Git("rev-parse", "refs/stash")), "stash"
 		},
 		"stash drop": func(r *gitrepo.Repo) (Spec, string) {
 			// GG-36a: a drop names exactly one entry, refs/stash@{n} (stash_drop_test.go)

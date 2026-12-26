@@ -28,6 +28,27 @@ func checkStashPush(s Spec) error {
 	return nil
 }
 
+// What a stash apply may be (GG-36b, D248): git takes a SHA here, so the entry is named by its identity and a stack that
+// moves between the read and the call cannot change what is applied.
+
+// stashObject is a full object name, SHA-1 or SHA-256, in lowercase.
+var stashObject = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
+
+// checkStashApply refuses a `stash apply` Spec that is not the one shape: no option but the quiet one (the rule's), one
+// full object name, no path and no standard input.
+func checkStashApply(s Spec) error {
+	if len(s.Revs) != 1 || !stashObject.MatchString(s.Revs[0]) {
+		return invalid("stash apply of the view takes exactly one full object name")
+	}
+	if len(s.Paths) != 0 {
+		return invalid("stash apply of the view takes no path")
+	}
+	if s.Stdin != nil {
+		return invalid("stash apply of the view takes no standard input")
+	}
+	return nil
+}
+
 // What a stash drop may be (GG-36a, D247). git refuses a SHA ("is not a stash reference") and reads a bare `stash@{n}` as
 // a branch or a tag when one is named `stash` (measured, git 2.47.3), so the one form that names an entry without
 // ambiguity is the full reference, with the rank resolved by the caller right before the call.
@@ -35,7 +56,7 @@ func checkStashPush(s Spec) error {
 // stashRevision is `refs/stash@{<n>}`, n being 0 or one to six digits without a leading zero. ASCII only: `\d` is not used.
 var stashRevision = regexp.MustCompile(`^refs/stash@\{(0|[1-9][0-9]{0,5})\}$`)
 
-// checkStashRevision accepts exactly refs/stash@{<n>}. GG-36b reuses it for pop and apply.
+// checkStashRevision accepts exactly refs/stash@{<n>}, the form of a drop.
 func checkStashRevision(rev string) error {
 	if !stashRevision.MatchString(rev) {
 		return invalid("a stash entry is named refs/stash@{<n>}, n being 0 or up to six digits without a leading zero")

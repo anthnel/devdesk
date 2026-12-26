@@ -134,6 +134,9 @@ var classes = []class{
 	{gOther, "merge.<name>.driver",
 		[4]letter{unreachable, refused, unreachable, unreachable},
 		"`TestClassify`, `TestEveryVectorOfTheHarnessIsRefusedAndNothingRuns`"},
+	{gOther, "merge.<name>.driver of the user's files (a stash apply merges content)",
+		[4]letter{unreachable, trusted, unreachable, unreachable},
+		"`TestTheUsersOwnMergeDriverRunsDuringAPop`"},
 	{gOther, "submodule recursion (submodule.recurse, --no-recurse-submodules)",
 		[4]letter{neutralized, neutralized, neutralized, neutralized},
 		"`TestTheRecursionOptionIsForcedWhereGitAcceptsIt`, `TestACallerCannotSpellTheRecursionOption`, `TestGitSeesTheWriteSettingsOfEveryWriteProfile`, `TestEveryProfileSwitchesOffTheCommonVectors`"},
@@ -248,6 +251,10 @@ var delivered = map[keymap.GitAction]string{
 	keymap.ActDrop: "`TestStashDropRunsNoHookOfTheRepository`, `TestStashClearIsNoFormOfAnyProfile`, `TestADropRunsNoHookOfTheRepositoryThroughTheView`, " +
 		"`TestNoVectorRunsDuringADropThroughTheView`, `TestADropStartsOneWriteAndNamesTheRankReadJustBefore`, `TestTheViewNeverClearsTheStash`, `TestADropNeverTouchesAForeignEntry`, " +
 		"`TestProfilesNeutraliseTheVectorsTheyMean` (`write-local/reference-transaction/stash-drop`, `write-local/hook.<name>.command/stash-drop`)",
+	keymap.ActPop: "`TestStashApplyRunsNoHookOfTheRepository`, `TestStashPopIsNoFormOfAnyProfile`, `TestAPopRunsNoHookOfTheRepositoryThroughTheView`, " +
+		"`TestNoVectorRunsDuringAPopThroughTheView`, `TestALocalMergeDriverRefusesThePopAndNeverRuns`, `TestALocalSmudgeFilterRefusesThePopAndNeverRuns`, " +
+		"`TestTheUsersOwnMergeDriverRunsDuringAPop`, `TestAPopRoutedToLFSWithoutGitLFSIsRefused`, " +
+		"`TestProfilesNeutraliseTheVectorsTheyMean` (`write-local/post-index-change/stash-apply`, `write-local/core.fsmonitor/stash-apply`, `write-local/hook.<name>.command/stash-apply`)",
 	keymap.ActSwitchBranch: "`TestASwitchRunsNoHookOfTheRepository`, `TestNoVectorRunsDuringASwitch`, `TestTheSwitchNeverForces`, `TestASwitchThatWouldOverwriteAChangedFileIsRefusedAndChangesNothing`, `TestAnIgnoredFileTheOtherBranchTracksIsNeverReplaced`, `TestAnIgnoredFileTheTargetTracksIsRefusedBeforeGitAndStaysIntact`, `TestABranchThatRoutesAFileToLFSIsRefusedWithoutGitLFS`, `TestABranchThatRoutesAFileToAnotherDriverIsRefused`, `TestABranchNamedLikeAModifiedFileNeverRestoresIt`",
 }
 

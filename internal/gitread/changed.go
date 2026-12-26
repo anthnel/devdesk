@@ -36,6 +36,8 @@ type ChangedSet struct {
 	// Truncated says git was stopped at the cap on its output: Paths is what was read before it, and a path that
 	// differs may not be in it.
 	Truncated bool
+	// was is, for each path of Removed, its mode and object in the first commit: "<mode> <object>".
+	was map[string]string
 }
 
 const (
@@ -120,6 +122,10 @@ func parseRawPaths(out string, truncated bool) (ChangedSet, error) {
 		}
 		if fields[1] == absentMode && fields[0] != absentMode {
 			set.Removed = append(set.Removed, parts[i+1])
+			if set.was == nil {
+				set.was = map[string]string{}
+			}
+			set.was[parts[i+1]] = fields[0] + " " + fields[2]
 		}
 	}
 	return set, nil

@@ -87,7 +87,11 @@ var actionRefusals = map[keymap.GitAction][]Code{
 	// says what it made or did not (GG-35)
 	keymap.ActStash: writes(CodeLFSNotInstalled, CodeBareRepository, CodeNoCommit, CodeNothingToStash, CodeStashNotRecorded,
 		CodeStashFailedUnchanged, CodeStashFailedChanged),
-	keymap.ActPop: writes(CodeLFSNotInstalled),
+	// an apply writes the work tree and needs it clean; the drop that follows finds the entry by SHA (GG-36b)
+	keymap.ActPop: writes(CodeLFSNotInstalled, CodeBareRepository, CodeNoCommit, CodeOperationInProgress, CodeStashLocalChanges,
+		CodeStashIgnoredInWay, CodeStashGone, CodeStashMemoryUnread, CodeStashApplyConflict, CodeStashApplyFailedUnchanged,
+		CodeStashApplyFailedChanged, CodeStashAppliedNotDropped, CodeStashAppliedDroppedOther, CodeStashAppliedEntryGone,
+		CodeStashRecordNotUpdated),
 	// a drop finds its entry by SHA and gives git refs/stash@{n}, resolved from it; it reads no file of the work tree (GG-36a)
 	keymap.ActDrop: writes(CodeBareRepository, CodeStashGone, CodeStashDroppedOther, CodeStashDropFailed, CodeStashMemoryUnread,
 		CodeStashRecordNotUpdated),
@@ -151,7 +155,7 @@ var actionRuns = map[keymap.GitAction][]Run{
 	keymap.ActStageAll: {{gitexec.WriteLocal, "add"}},
 	keymap.ActCommit:   {{gitexec.Commit, "commit"}},
 	keymap.ActStash:    {{gitexec.WriteLocal, "stash push"}},
-	keymap.ActPop:      {{gitexec.WriteLocal, "stash pop"}},
+	keymap.ActPop:      {{gitexec.WriteLocal, "stash apply"}, {gitexec.WriteLocal, "stash drop"}},
 	keymap.ActDrop:     {{gitexec.WriteLocal, "stash drop"}},
 }
 

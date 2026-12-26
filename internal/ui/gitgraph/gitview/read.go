@@ -31,6 +31,9 @@ type reader struct {
 	stashes   func(ctx context.Context, repo string) (gitread.StashList, error)
 	// owned is DevDesk's record of the stash entries it made, keyed by the common git directory (a file, no git).
 	owned func(commonDir string) ([]stashmem.Entry, error)
+	// stashPaths is what an apply of a stash entry would create, read right before it (stash_pop.go). A nil one is a
+	// check that failed, never a yes.
+	stashPaths func(ctx context.Context, repo, sha string) (gitread.StashPaths, error)
 	// files is the read of the files of a commit, started by `enter` on a commit.
 	files func(ctx context.Context, repo string, req gitread.CommitFilesRequest) (gitread.CommitFiles, error)
 	// diff is the read of a diff. The view does not call it: it hands it to the DiffSource, which
@@ -143,6 +146,9 @@ var gitReads = reader{
 	refs:      gitread.ReadRefs,
 	stashes:   gitread.ReadStashes,
 	owned:     stashmem.ReadOwned,
+
+	stashPaths: gitread.ReadStashPaths,
+
 	files:     gitread.ReadCommitFiles,
 	diff:      gitread.ReadDiff,
 	audit:     gitaudit.Audit,

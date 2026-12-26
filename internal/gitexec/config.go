@@ -189,6 +189,18 @@ func profileConfig(p Profile, hooksDir string, entries []configEntry) (cfg []kv,
 	return cfg, sshCmd
 }
 
+// subcommandConfig is the settings one command needs on top of its profile's.
+//
+// `stash apply` merges, and merge-ort moves a new file of one side into the folder the other side renamed that folder to
+// (merge.directoryRenames): a path the caller never saw, where git overwrites an ignored file. "false" keeps every file
+// where its side put it.
+func subcommandConfig(sub string) []kv {
+	if sub == "stash apply" {
+		return []kv{{"merge.directoryRenames", "false"}}
+	}
+	return nil
+}
+
 // signingProgramKeys are the settings that name a program git starts to sign: one per format, and the command that finds the
 // default key of an SSH signature (git 2.34). Lower case, as the listing prints them.
 var signingProgramKeys = [...]string{"gpg.program", "gpg.openpgp.program", "gpg.x509.program", "gpg.ssh.program", "gpg.ssh.defaultkeycommand"}

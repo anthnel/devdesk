@@ -15,9 +15,9 @@ import (
 func (m Model) GetHelpContent() help.Content {
 	return help.Content{
 		Title: "Git",
-		Description: "The history, the changes, the branches and the stash of one repository, read-only apart from space, which stages and unstages files, F, Z, the switch of a branch, the tracking of a remote branch, N, which makes a branch or, at the Changes level, commits what is staged or, at the Stash level, stashes the changes, and D and P, which delete merged ones: " +
+		Description: "The history, the changes, the branches and the stash of one repository, read-only apart from space, which stages and unstages files, F, Z, the switch of a branch, the tracking of a remote branch, N, which makes a branch or, at the Changes level, commits what is staged or, at the Stash level, stashes the changes, enter at the Stash level, which applies and drops an entry, and D and P, which delete merged ones: " +
 			"the view reads the repository when it is opened and when you ask, never on a timer, and starts no program the repository names. " +
-			"space on a changed file stages it or, on a staged one, unstages it, and space on All changes stages every change listed; Enter on a commit lists the files it changed, and enter on a file or on a changed file shows its diff in the viewer; F fetches the remote of the upstream and fast-forwards the branch; Z pushes the branch to its upstream and nothing else; enter on a local branch of the Branches level switches to it and enter on a remote branch tracks it; N makes a branch at a commit; D on a local branch deletes it when it is merged; D on a stash entry DevDesk made drops it after a confirmation; P on the Branches level deletes the merged local branches in one go; N at the Stash level stashes the staged, unstaged and untracked files in one entry after a confirmation; the keys of the other actions are in the header, greyed, until the actions are delivered.",
+			"space on a changed file stages it or, on a staged one, unstages it, and space on All changes stages every change listed; Enter on a commit lists the files it changed, and enter on a file or on a changed file shows its diff in the viewer; F fetches the remote of the upstream and fast-forwards the branch; Z pushes the branch to its upstream and nothing else; enter on a local branch of the Branches level switches to it and enter on a remote branch tracks it; N makes a branch at a commit; D on a local branch deletes it when it is merged; enter on a stash entry DevDesk made applies it and then drops it, after a confirmation; D on a stash entry DevDesk made drops it after a confirmation; P on the Branches level deletes the merged local branches in one go; N at the Stash level stashes the staged, unstaged and untracked files in one entry after a confirmation; the keys of the other actions are in the header, greyed, until the actions are delivered.",
 		KeyBindings: gitgraph.HelpBindings(m.level),
 		Sections: []help.Section{
 			{
@@ -197,6 +197,15 @@ func (m Model) GetHelpContent() help.Content {
 					"N is greyed with 'Nothing to stash' when the Changes level lists no staged, unstaged or untracked file, in a bare repository, with no commit and where Git writes are not available; " +
 					"a tree that became clean before git started says nothing was stashed. When the stash fails the footer says whether your files are unchanged; when it does not, look at the files and at the stash list, since no file is deleted without an entry that holds it. " +
 					"Once git has started, the stash cannot be stopped: esc says so. No hook of the repository runs.",
+			},
+			{
+				Title: "Applying a stash entry",
+				Body: "Enter on an entry of the Stash level that DevDesk made applies it, then drops it only when the apply succeeded, after a confirmation that names its message, date, branch, work tree and full SHA, with Cancel focused. " +
+					"It says when the entry will be applied in another work tree or on another branch than the one it was made on. Staged changes come back unstaged and new files stay staged. " +
+					"Enter is greyed when the working tree has local changes (untracked files included, ignored files not), during a merge or a rebase, on an entry DevDesk did not make, in a bare repository, with no commit and where Git writes are not available. " +
+					"An ignored file standing where the entry would write refuses it before git runs, and the file is left as it is. " +
+					"Conflicts are not predicted: when the apply stops on them the footer names the files, the changes that did apply stay, and the entry is kept. No other failure drops the entry either. " +
+					"The footer then keeps 'Dropped stash entry <SHA>'. Once git has started, it cannot be stopped: esc says so.",
 			},
 			{
 				Title: "Dropping a stash entry",

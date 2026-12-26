@@ -190,6 +190,10 @@ func rows() []row {
 		r.Git("stash", "push", "--include-untracked", "--message="+stashMessage)
 	}
 	stashDrop := func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec { return stashDropSpec(r, 0) }
+	// GG-36b: an apply of that entry by its full SHA
+	stashApply := func(_ *testing.T, r *gitrepo.Repo, _ *gitrepo.Trap) Spec {
+		return applySpec(r, r.Git("rev-parse", "refs/stash"))
+	}
 
 	return []row{
 		// Read
@@ -287,6 +291,10 @@ func rows() []row {
 		// the reference-transaction hook, whatever core.hooksPath says; the control is the raw command
 		{name: "write-local/reference-transaction/stash-drop", vector: gitrepo.HookReferenceTransaction, profile: WriteLocal, setup: oneEntry, spec: stashDrop},
 		{name: "write-local/hook.<name>.command/stash-drop", vector: gitrepo.HookConfig, profile: WriteLocal, setup: oneEntry, spec: stashDrop},
+		// GG-36b: an apply of the view writes the work tree and the index; the control is the raw command
+		{name: "write-local/post-index-change/stash-apply", vector: gitrepo.HookPostIndexChange, profile: WriteLocal, setup: oneEntry, spec: stashApply},
+		{name: "write-local/core.fsmonitor/stash-apply", vector: gitrepo.FSMonitor, profile: WriteLocal, setup: oneEntry, spec: stashApply},
+		{name: "write-local/hook.<name>.command/stash-apply", vector: gitrepo.HookConfig, profile: WriteLocal, setup: oneEntry, spec: stashApply},
 		// GG-28: a branch created at a commit (the one shape of checkBranch) writes a reference, which is an event of
 		// the reference-transaction hook, whatever core.hooksPath says
 		{name: "write-local/reference-transaction/branch", vector: gitrepo.HookReferenceTransaction, profile: WriteLocal, spec: branchNew},
