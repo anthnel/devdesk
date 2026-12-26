@@ -380,7 +380,7 @@ func TestTheIdentityIsReadByThePressAndNeverByTheOpeningNorByUpdate(t *testing.T
 	writable(t)
 	isolate(t)
 	calls := 0
-	m := sized(New(r.Root))
+	m := linux(sized(New(r.Root)))
 	m = countingConfig(m, &calls, nil)
 	m = onLevel(t, drive(t, m, m.Init()), keymap.GitChanges)
 	if calls != 0 {
@@ -437,7 +437,7 @@ func TestTheReadOfNIsNumberedAndEndedByEsc(t *testing.T) {
 	calls := 0
 	writable(t)
 	isolate(t)
-	m := countingConfig(sized(New(r.Root)), &calls, nil)
+	m := countingConfig(linux(sized(New(r.Root))), &calls, nil)
 	m = onLevel(t, drive(t, m, m.Init()), keymap.GitChanges)
 	f := newFlow(t, m)
 

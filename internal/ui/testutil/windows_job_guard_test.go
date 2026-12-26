@@ -13,9 +13,10 @@ import (
 )
 
 // DEVDESK-981 (D206): a Windows job runs the tests natively on a hosted runner,
-// and it is INFORMATIVE. It lives in its own workflow so ci.yml keeps exactly the
+// and it is NOT REQUIRED. It lives in its own workflow so ci.yml keeps exactly the
 // two jobs main-protection requires (TestCIJobNamesAndOrderAreUnchanged), and it
-// must stay out of that ruleset and green whatever the tests say. These tests read
+// must stay out of that ruleset. Since D249 (DEVDESK-1057) a failing test turns it
+// red, which a pull request shows without being blocked by it. These tests read
 // windows.yml as YAML and mise.toml as text, like the guards of ci.yml.
 
 const windowsJobName = "Test (Windows)"
@@ -101,12 +102,14 @@ func TestTheWindowsJobIsNotARequiredCheck(t *testing.T) {
 	}
 }
 
-// Informative means it cannot turn anything red: the job and the step that runs
-// the tests both carry continue-on-error, and the summary step runs whatever happened.
-func TestTheWindowsJobCannotTurnACheckRed(t *testing.T) {
+// Not required, but red on a failing test (D249): neither the job nor the step that
+// runs the tests carries continue-on-error, so the failure is the job's and the
+// run's; a green check that hid its failures is what kept Windows untested for a
+// week (DEVDESK-1057).
+func TestTheWindowsJobTurnsRedOnATestFailure(t *testing.T) {
 	job, _ := windowsJobOf(t)
-	if !isTrue(job.ContinueOnError) {
-		t.Errorf("job continue-on-error = %v, want true", job.ContinueOnError)
+	if isTrue(job.ContinueOnError) {
+		t.Errorf("job continue-on-error = %v, want none: a failing test must turn the job red (D249)", job.ContinueOnError)
 	}
 	var runs *windowsStep
 	for i, s := range job.Steps {
@@ -117,15 +120,14 @@ func TestTheWindowsJobCannotTurnACheckRed(t *testing.T) {
 	if runs == nil {
 		t.Fatal("no step runs `mise run test-windows`")
 	}
-	if !isTrue(runs.ContinueOnError) {
-		t.Errorf("the step that runs the tests has continue-on-error = %v, want true: a job-level setting alone may leave its check red", runs.ContinueOnError)
+	if isTrue(runs.ContinueOnError) {
+		t.Errorf("the step that runs the tests has continue-on-error = %v, want none: its failure is the job's (D249)", runs.ContinueOnError)
 	}
 	if strings.Contains(runs.Run, "|| true") || strings.Contains(runs.Run, "exit 0") {
-		t.Errorf("the test step masks its status in the script (%q): use continue-on-error so the outcome stays readable", runs.Run)
+		t.Errorf("the test step masks its status in the script (%q): a failing test must fail the step", runs.Run)
 	}
 }
 
-// Nothing writes and nothing is secret.
 func TestTheWindowsWorkflowHasReadOnlyPermissionsAndNoSecret(t *testing.T) {
 	wf, raw := readWindowsWorkflow(t)
 	if len(wf.Permissions) != 1 || wf.Permissions["contents"] != "read" {
@@ -176,7 +178,7 @@ func TestTheWindowsTaskIsNativeAndWithoutRace(t *testing.T) {
 }
 
 // ci.yml stays the two required jobs, and `mise run ci` (which mirrors it) does
-// not grow a Windows step: the Windows run is a separate, informative thing.
+// not grow a Windows step: the Windows run is a separate thing, not required.
 func TestTheWindowsJobIsNotPartOfCIOrMiseCI(t *testing.T) {
 	for _, j := range loadWorkflowJobs(t) {
 		if strings.Contains(strings.ToLower(j.Name), "windows") {
@@ -186,7 +188,7 @@ func TestTheWindowsJobIsNotPartOfCIOrMiseCI(t *testing.T) {
 	body, _ := ciTaskBody(t)
 	for _, s := range ciRunSteps(t, body) {
 		if strings.Contains(s, "windows") && s != "vet-windows" && s != "lint-windows" {
-			t.Errorf("[tasks.ci] runs %q: the Windows tests are informative, not a step of the required CI", s)
+			t.Errorf("[tasks.ci] runs %q: the Windows tests are not required, not a step of the required CI", s)
 		}
 	}
 }
@@ -276,17 +278,17 @@ func TestTheWindowsWorkflowCancelsOlderRuns(t *testing.T) {
 	}
 }
 
-// The summary runs whatever the tests did, the steps run under bash with pipefail
-// (the test step pipes to tee, and a pipe without it would report tee's status), and
-// no step of the job can turn the check red: each one carries continue-on-error, the
-// setup and the cache ones included, so a failed checkout or toolchain is a missing
-// summary line and not a red check.
+// The summary runs whatever the tests did, a failure included, and raises a warning
+// on it; the steps run under bash with pipefail (the test step pipes to tee, and a
+// pipe without it would report tee's status); and every step but the tests carries
+// continue-on-error, the setup and the cache ones included, so a failed checkout or
+// toolchain shows through the tests step (which then fails) and the summary still runs.
 func TestTheWindowsJobSummarizesWhateverHappensAndRunsUnderBash(t *testing.T) {
 	job, _ := windowsJobOf(t)
 	summary, tests := -1, -1
 	for i, s := range job.Steps {
-		if !isTrue(s.ContinueOnError) {
-			t.Errorf("step %d (%s%s) has continue-on-error = %v, want true on every step", i, s.Uses, strings.TrimSpace(s.Run), s.ContinueOnError)
+		if s.ID != "tests" && !isTrue(s.ContinueOnError) {
+			t.Errorf("step %d (%s%s) has continue-on-error = %v, want true on every step but the tests", i, s.Uses, strings.TrimSpace(s.Run), s.ContinueOnError)
 		}
 		if strings.Contains(s.Run, "go-test-summary.sh") {
 			summary = i
@@ -303,6 +305,9 @@ func TestTheWindowsJobSummarizesWhateverHappensAndRunsUnderBash(t *testing.T) {
 	}
 	if got := strings.TrimSpace(job.Steps[summary].If); got != "always()" {
 		t.Errorf("the summary step has `if: %s`, want `always()`", got)
+	}
+	if run := job.Steps[summary].Run; !strings.Contains(run, "::warning") || !strings.Contains(run, "TEST_OUTCOME") {
+		t.Error("the summary step raises no warning on the outcome of the tests")
 	}
 	for _, i := range []int{tests, summary} {
 		shell := job.Steps[i].Shell

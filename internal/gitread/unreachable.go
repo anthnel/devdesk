@@ -108,9 +108,12 @@ type symref struct{ name, target string }
 // asked for.
 var symrefNamespaces = []string{"refs/heads/", "refs/tags/", "refs/remotes/"}
 
-// symrefFormat prints, for a symbolic reference only, its name and its target, each ended by a NUL; every
-// reference ends its record with a line feed, so a plain one is an empty line.
-const symrefFormat = "--format=%(if)%(symref)%(then)%(refname)%00%(symref)%00%(end)"
+// symrefFormat prints, for a symbolic reference only, its name, one space and its target; every reference ends
+// its record with a line feed, so a plain one is an empty line. The separator is a space and not a NUL: git 2.32.7
+// cuts the text of a `%(then)` at a `%00` (it printed `refs/remotes/origin/HEAD` and a line feed, no target;
+// git 2.56 keeps it), so every clone with an origin/HEAD failed the read on the minimum git (DEVDESK-1057). A reference name holds no space (git refuses one, and for-each-ref
+// skips a broken name), and a target that holds one is no reference name either: a record has exactly one space.
+const symrefFormat = "--format=%(if)%(symref)%(then)%(refname) %(symref)%(end)"
 
 // checkSymrefs is an error when a symbolic reference of the three namespaces leads out of them, or when the
 // list cannot be read in full (a cut list proves nothing).
@@ -134,23 +137,22 @@ func checkSymrefs(ctx context.Context, repo string) error {
 	return nil
 }
 
-// parseSymrefs reads the output of for-each-ref with symrefFormat: records of a name and a target, each
-// field ended by a NUL, with line feeds between them. A name or a target cannot hold a line feed, so one
-// inside a field, a field left empty, an odd number of fields or text after the last record is
-// ErrUnexpectedOutput with nothing returned.
+// parseSymrefs reads the output of for-each-ref with symrefFormat: one line a reference, empty for a plain one
+// and `<name> <target>` for a symbolic one, each ended by a line feed. A line that has not exactly one space (a target
+// holding one is no reference name, and git would not resolve it as the walk does), an empty name or target, a NUL,
+// or text after the last line feed is ErrUnexpectedOutput with nothing returned.
 func parseSymrefs(out string) ([]symref, error) {
-	tokens := strings.Split(out, "\x00")
-	if strings.Trim(tokens[len(tokens)-1], "\n") != "" {
-		return nil, ErrUnexpectedOutput
-	}
-	tokens = tokens[:len(tokens)-1]
-	if len(tokens)%2 != 0 {
+	lines := strings.Split(out, "\n")
+	if lines[len(lines)-1] != "" || strings.ContainsRune(out, 0) {
 		return nil, ErrUnexpectedOutput
 	}
 	var links []symref
-	for i := 0; i < len(tokens); i += 2 {
-		name, target := strings.TrimLeft(tokens[i], "\n"), tokens[i+1]
-		if name == "" || target == "" || strings.Contains(name, "\n") || strings.Contains(target, "\n") {
+	for _, line := range lines[:len(lines)-1] {
+		if line == "" {
+			continue
+		}
+		name, target, _ := strings.Cut(line, " ")
+		if strings.Count(line, " ") != 1 || name == "" || target == "" {
 			return nil, ErrUnexpectedOutput
 		}
 		links = append(links, symref{name: name, target: target})

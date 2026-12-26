@@ -82,13 +82,7 @@ func signerTry(env []string, input string, name string, args ...string) (string,
 func GPGHome(t testing.TB, passphrase string) (home, fingerprint string) {
 	t.Helper()
 	requireProgram(t, "gpg", "gpgconf", "gpg-connect-agent")
-	home = filepath.Join(t.TempDir(), "g")
-	if err := os.Mkdir(home, 0o700); err != nil {
-		t.Fatalf("gitrepo: %v", err)
-	}
-	if real, err := filepath.EvalSymlinks(home); err == nil {
-		home = real
-	}
+	home = gpgHomeDir(t)
 	env := signerEnv(home, "GNUPGHOME="+home)
 	// the agent socket lives in the home (a path that must stay under 108 bytes) or under /run/user when it exists:
 	// ask gpgconf, which knows
@@ -140,15 +134,39 @@ func GPGHome(t testing.TB, passphrase string) (home, fingerprint string) {
 // the agent it started running, and a mode other than 0700, which gpg complains about.
 func GPGEmptyHome(t testing.TB) string {
 	t.Helper()
+	home := gpgHomeDir(t)
+	t.Setenv("GNUPGHOME", home)
+	t.Cleanup(func() { endGPGAgent(home) })
+	return home
+}
+
+// gpgHomeDir makes the directory (0700, symbolic links resolved) of a gpg home. gpg puts the agent's socket in the home
+// when there is no /run/user, and a unix socket path holds about 100 bytes: on macOS the temporary directory of a test
+// (/private/var/folders/xx/.../T/<TestName><n>/001) is too deep for it, and every signing test failed there with
+// "File name too long" (DEVDESK-1057). When the socket would not fit under t.TempDir(), the home is made under /tmp, a
+// short directory every unix has, and removed with the test.
+func gpgHomeDir(t testing.TB) string {
+	t.Helper()
 	home := filepath.Join(t.TempDir(), "g")
+	if real, err := filepath.EvalSymlinks(filepath.Dir(home)); err == nil {
+		home = filepath.Join(real, "g")
+	}
+	if len(filepath.Join(home, "S.gpg-agent.browser")) >= 100 {
+		if info, err := os.Stat("/tmp"); err == nil && info.IsDir() {
+			dir, err := os.MkdirTemp("/tmp", "ddgpg")
+			if err != nil {
+				t.Fatalf("gitrepo: %v", err)
+			}
+			t.Cleanup(func() { _ = os.RemoveAll(dir) })
+			if real, err := filepath.EvalSymlinks(dir); err == nil {
+				dir = real
+			}
+			home = filepath.Join(dir, "g")
+		}
+	}
 	if err := os.Mkdir(home, 0o700); err != nil {
 		t.Fatalf("gitrepo: %v", err)
 	}
-	if real, err := filepath.EvalSymlinks(home); err == nil {
-		home = real
-	}
-	t.Setenv("GNUPGHOME", home)
-	t.Cleanup(func() { endGPGAgent(home) })
 	return home
 }
 

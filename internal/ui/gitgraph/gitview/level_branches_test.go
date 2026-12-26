@@ -165,7 +165,7 @@ func TestNothingCreatesDeletesOrMovesATag(t *testing.T) {
 // local branch does not, and neither does the symbolic reference of the remote.
 func TestARemoteBranchWithNoLocalEquivalentSaysSo(t *testing.T) {
 	r, _ := branchesRepo(t)
-	m := onLevel(t, opened(t, r.Root), keymap.GitBranches)
+	m := onLevel(t, openedOnLinux(t, r.Root), keymap.GitBranches)
 
 	for name, want := range map[string]string{
 		"origin/feature-x": noLocalEquivalent,

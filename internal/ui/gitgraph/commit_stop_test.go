@@ -92,7 +92,7 @@ const (
 	tailLockReference   = "writes to that reference fail until removed"
 )
 
-// The six texts a hook prints when it tries /dev/tty from a session that has no controlling terminal, measured on git 2.47.3
+// The texts a hook prints when it tries /dev/tty from a session that has no controlling terminal, measured on git 2.47.3
 // with `LC_ALL=C` (docs/measurements/2026-12-18-commit-hooks-stop.md will hold them in a dated table; the plan's section 0).
 var terminalTexts = map[string]string{
 	"dash":    ".git/hooks/prepare-commit-msg: 2: cannot open /dev/tty: No such device or address",
@@ -101,6 +101,8 @@ var terminalTexts = map[string]string{
 	"busybox": ".git/hooks/prepare-commit-msg: line 2: can't open /dev/tty: No such device or address",
 	"python":  "OSError: [Errno 6] No such device or address: '/dev/tty'",
 	"node":    "Error: ENXIO: no such device or address, open '/dev/tty'",
+	// macOS names ENXIO "Device not configured": bash on the macos-26 runner (DEVDESK-1057)
+	"bash on macOS": ".git/hooks/prepare-commit-msg: line 2: /dev/tty: Device not configured",
 }
 
 const dashLine = ".git/hooks/pre-commit: 2: cannot open /dev/tty: No such device or address\n"
@@ -133,7 +135,7 @@ func codesOf(rs []Refusal) []Code {
 // ---------------------------------------------------------------------------------------------------------------------
 // NeedsTerminal
 
-func TestNeedsTerminalReadsTheSixMeasuredTexts(t *testing.T) {
+func TestNeedsTerminalReadsTheMeasuredTexts(t *testing.T) {
 	for name, line := range terminalTexts {
 		t.Run(name, func(t *testing.T) {
 			for _, stderr := range []string{
@@ -196,10 +198,10 @@ func FuzzNeedsTerminal(f *testing.F) {
 		if !NeedsTerminal(stderr) {
 			return
 		}
-		// the one invariant: a true answer has a whole line with both tokens
+		// the one invariant: a true answer has a whole line with /dev/tty and one of the two ENXIO phrases
 		for line := range strings.SplitSeq(strings.ReplaceAll(stderr, "\r\n", "\n"), "\n") {
 			l := strings.ToLower(line)
-			if strings.Contains(l, "/dev/tty") && strings.Contains(l, "no such device or address") {
+			if strings.Contains(l, "/dev/tty") && (strings.Contains(l, "no such device or address") || strings.Contains(l, "device not configured")) {
 				return
 			}
 		}

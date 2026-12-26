@@ -58,8 +58,18 @@ func (s Spec) validate() error {
 			return invalid("Paths[%d] is empty or holds a NUL", i)
 		}
 	}
-	if sub == "check-ref-format" && len(s.Paths) > 0 {
+	if bareRevs[sub] && len(s.Paths) > 0 {
 		return invalid("%q takes no path", sub)
+	}
+	if sub == "check-attr" && len(s.Revs) > 0 {
+		// names go bare (bareRevs): only with --stdin, where every bare word is an attribute and the paths come on the
+		// input, and never with -a/--all, after which git reads a bare word as a path
+		if !slices.Contains(s.Opts, "--stdin") || slices.Contains(s.Opts, "-a") || slices.Contains(s.Opts, "--all") {
+			return invalid("%q with attribute names takes --stdin and neither -a nor --all", sub)
+		}
+		if err := checkAttrNames(s.Revs); err != nil {
+			return err
+		}
 	}
 	if s.Profile == WriteLocal && sub == "switch" {
 		if err := checkSwitch(s); err != nil {
@@ -207,7 +217,33 @@ var closesRevs = set("log", "show", "diff", "diff-tree", "rev-list", "reflog")
 // accepted with exactly three words and git ends 129 on `--end-of-options` or `--` (measured on git 2.47.3). The
 // name is read literally all the same: with three words git reads `-foo` as a name and refuses it. What git does
 // with `@{-1}`, which it expands, is the caller's to check (the output is not the name).
-var bareRevs = set("check-ref-format")
+//
+// `check-attr` is one of them (DEVDESK-1057): its revisions are attribute names, and git before 2.43 does not take
+// `--end-of-options` in a command that keeps `--` (check-attr is one): `git check-attr -z --stdin --end-of-options
+// filter` ends 255 on git 2.32.7 ("--end-of-options: not a valid attribute name"), so every read of the filters
+// failed on the minimum git. An attribute name cannot be an option: checkAttrNames holds each to git's own rule (no
+// leading `-`), so a bare word is read as a name on every git.
+var bareRevs = set("check-ref-format", "check-attr")
+
+// attrNameRune is a character an attribute name may hold.
+func attrNameRune(c rune) bool {
+	return c == '-' || c == '.' || c == '_' || ('0' <= c && c <= '9') || ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z')
+}
+
+// checkAttrNames holds the attribute names of a check-attr to the rule git applies (attr.c, attr_name_valid): one or
+// more of `-`, `.`, `_`, a digit or an ASCII letter, never starting with `-`. They go bare on the command line
+// (bareRevs), so a name that could read as an option is refused here.
+func checkAttrNames(names []string) error {
+	for i, n := range names {
+		if n == "" || n[0] == '-' {
+			return invalid("Revs[%d] of \"check-attr\" is not an attribute name", i)
+		}
+		if strings.TrimFunc(n, attrNameRune) != "" {
+			return invalid("Revs[%d] of \"check-attr\" is not an attribute name", i)
+		}
+	}
+	return nil
+}
 
 // checkStageForm hands an add, a restore or an rm to the judgement of its one shape (stage.go).
 func checkStageForm(sub string, s Spec) error {

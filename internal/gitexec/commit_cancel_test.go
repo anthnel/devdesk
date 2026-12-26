@@ -263,7 +263,8 @@ func TestAHookThatOpensTheTerminalSaysSoOnStandardError(t *testing.T) {
 	hasTerminalLine := func(stderr string) bool {
 		for line := range strings.SplitSeq(strings.ReplaceAll(stderr, "\r\n", "\n"), "\n") {
 			l := strings.ToLower(line)
-			if strings.Contains(l, "/dev/tty") && strings.Contains(l, "no such device or address") {
+			// ENXIO as glibc and musl name it, and as macOS does (DEVDESK-1057)
+			if strings.Contains(l, "/dev/tty") && (strings.Contains(l, "no such device or address") || strings.Contains(l, "device not configured")) {
 				return true
 			}
 		}
@@ -278,7 +279,7 @@ func TestAHookThatOpensTheTerminalSaysSoOnStandardError(t *testing.T) {
 			t.Fatalf("err = %v, want an *ExitError: the redirection failed the hook (/bin/sh may be a shell that goes on: then the next case proves it)", err)
 		}
 		if !hasTerminalLine(res.Stderr) {
-			t.Errorf("Stderr = %q: no whole line says /dev/tty and `no such device or address`", res.Stderr)
+			t.Errorf("Stderr = %q: no whole line says /dev/tty and the ENXIO phrase", res.Stderr)
 		}
 		if r.Head() != before {
 			t.Error("HEAD moved")
@@ -295,7 +296,7 @@ func TestAHookThatOpensTheTerminalSaysSoOnStandardError(t *testing.T) {
 			t.Fatalf("err = %v: bash goes on after the failed redirection (measured)", err)
 		}
 		if !hasTerminalLine(res.Stderr) {
-			t.Errorf("Stderr = %q: no whole line says /dev/tty and `no such device or address`", res.Stderr)
+			t.Errorf("Stderr = %q: no whole line says /dev/tty and the ENXIO phrase", res.Stderr)
 		}
 		if r.Head() == before {
 			t.Error("HEAD did not move: the commit was made")

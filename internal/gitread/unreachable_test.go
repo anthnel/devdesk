@@ -586,15 +586,18 @@ func TestParseSymrefs(t *testing.T) {
 	}{
 		"nothing":       {"", nil, true},
 		"only newlines": {"\n\n\n", nil, true},
-		"one":           {"refs/remotes/origin/HEAD\x00refs/remotes/origin/main\x00\n", []symref{{"refs/remotes/origin/HEAD", "refs/remotes/origin/main"}}, true},
-		"between plain refs": {"\n\nrefs/heads/y\x00HEAD\x00\n\nrefs/tags/s\x00refs/heads/x\x00\n\n",
+		"one":           {"refs/remotes/origin/HEAD refs/remotes/origin/main\n", []symref{{"refs/remotes/origin/HEAD", "refs/remotes/origin/main"}}, true},
+		"between plain refs": {"\n\nrefs/heads/y HEAD\n\nrefs/tags/s refs/heads/x\n\n",
 			[]symref{{"refs/heads/y", "HEAD"}, {"refs/tags/s", "refs/heads/x"}}, true},
-		"a name only":        {"refs/heads/y\x00", nil, false},
-		"an empty target":    {"refs/heads/y\x00\x00\n", nil, false},
-		"an empty name":      {"\x00HEAD\x00\n", nil, false},
-		"a line feed inside": {"refs/heads/y\nz\x00HEAD\x00\n", nil, false},
-		"text at the end":    {"refs/heads/y\x00HEAD\x00\nrest", nil, false},
-		"three fields":       {"a\x00b\x00c\x00\n", nil, false},
+		// a record has exactly one space: a target that holds one is no reference name
+		"a space in the target": {"refs/heads/y refs/heads/a b\n", nil, false},
+		"two spaces":            {"refs/heads/y  HEAD\n", nil, false},
+		// what git 2.32.7 printed for the NUL format: a name and no target
+		"a name only":     {"refs/heads/y\n", nil, false},
+		"an empty target": {"refs/heads/y \n", nil, false},
+		"an empty name":   {" HEAD\n", nil, false},
+		"a NUL":           {"refs/heads/y\x00HEAD\x00\n", nil, false},
+		"text at the end": {"refs/heads/y HEAD\nrest", nil, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, err := parseSymrefs(tc.out)

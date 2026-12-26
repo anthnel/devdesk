@@ -564,8 +564,12 @@ var hostileNames = []string{
 // line feed stays on its line, and nothing a terminal would act on survives.
 func TestHostileFileNamesAreDrawnAsPlainTextInTheConfirmation(t *testing.T) {
 	r := stashBase(t)
+	var hostile []string
 	for _, n := range hostileNames {
-		r.WriteFile(n, "hostile\n")
+		// a name the file system refuses (not UTF-8 on APFS) is dropped; the others are still checked (DEVDESK-1057)
+		if r.TryWriteFile(n, "hostile\n") {
+			hostile = append(hostile, n)
+		}
 	}
 	f := askStash(t, r)
 	for _, size := range [][2]int{{100, 30}, {60, 20}} {
@@ -573,11 +577,11 @@ func TestHostileFileNamesAreDrawnAsPlainTextInTheConfirmation(t *testing.T) {
 		raw := f.m.Render()
 		plain := stripANSI(raw)
 		lines := confirmLines(raw)
-		if want := stashSentence(len(hostileNames), len(hostileNames)); lines[0] != want {
+		if want := stashSentence(len(hostile), len(hostile)); lines[0] != want {
 			t.Errorf("%dx%d: first line %q, want %q", size[0], size[1], lines[0], want)
 		}
 		files := fileLinesOf(t, raw)
-		for _, n := range hostileNames {
+		for _, n := range hostile {
 			drawn := components.Printable(n)
 			if strings.HasPrefix(n, "long_") {
 				drawn = drawn[:12]

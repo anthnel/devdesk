@@ -38,6 +38,10 @@ func TestReadState(t *testing.T) {
 				t.Errorf("no common directory in %+v", got)
 			}
 			got.CommonDir = ""
+			// the hooks of a commit are probed only where a push exists (hooksGOOS, D211): elsewhere a commit says it
+			// cannot tell, which is the answer of the platform and not a fault (DEVDESK-1057: this test read Linux's
+			// answer on macOS and Windows)
+			tt.want.CommitHooks.Unknown = !tt.want.Bare && hooksGOOS != "linux"
 			if err != nil || got != tt.want {
 				t.Errorf("state = %+v (%v), want %+v", got, err, tt.want)
 			}

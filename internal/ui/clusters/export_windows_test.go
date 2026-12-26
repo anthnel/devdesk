@@ -18,7 +18,7 @@ import (
 
 // OC-87e: the lines `Y` copies for PowerShell and cmd, run in the real shells of the machine. NOT RUN YET on a
 // Windows machine: this file is cross-compiled (GOOS=windows go vet) and runs for the first time in the job
-// `Test (Windows)`, which is informative. Each shell starts the test binary itself as a helper (the usual
+// `Test (Windows)`, which is not required (D249). Each shell starts the test binary itself as a helper (the usual
 // pattern of os/exec's own tests, no copy of the binary and no change of PATH), and the helper writes what
 // the variable holds when it starts to a file, which the test reads back: the value the shell set is the one a
 // program started from it sees. The shells are resolved by absolute path under %SystemRoot%\System32, except

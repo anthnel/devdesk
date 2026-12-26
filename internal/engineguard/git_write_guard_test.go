@@ -102,6 +102,8 @@ var guardedNames = map[string]string{
 	"doWrite":             "the body of a write is run",
 	"StartWriteForTest":   "the test door StartWriteForTest is used by production code",
 	"SwapPlatformForTest": "the test door SwapPlatformForTest is used by production code",
+	// the other half of SwapPlatformForTest (DEVDESK-1057): the probe of the hooks would run where D211 greys the writes
+	"SwapHooksPlatformForTest": "the test door SwapHooksPlatformForTest is used by production code",
 }
 
 // isNilNode reports a nil *ast.FieldList (a function with no receiver), which the interface hides.
@@ -358,6 +360,9 @@ func f() { _, _ = gitview.StartWriteForTest(m, w) }
 		{"the other test door", "internal/x/a.go", `package x
 func f() { _ = gitview.SwapPlatformForTest() }
 `, []string{"the test door SwapPlatformForTest is used by production code"}},
+		{"the door of the probe of the hooks", "internal/x/a.go", `package x
+func f() { _ = gitread.SwapHooksPlatformForTest() }
+`, []string{"the test door SwapHooksPlatformForTest is used by production code"}},
 		{"a run of another kind is not seen", "internal/x/a.go", `package x
 func f() { _ = jobs.NewImmediateRun(jobs.KindSync, view, "", "l", "/r"); _ = jobs.Run{Kind: jobs.KindScan} }
 `, nil},

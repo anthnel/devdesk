@@ -195,14 +195,18 @@ func TestASwitchNeverOverwritesAnIgnoredFile(t *testing.T) {
 	}
 }
 
-// The machine's own git lists --[no-]guess and --[no-]overwrite-ignore for a switch (it exists since 2.23).
+// The machine's own git takes --no-guess and --no-overwrite-ignore for a switch (they exist since 2.23). It is
+// proved by running them, not by reading `switch -h`: git 2.32.7 lists them as `--guess` and `--overwrite-ignore`
+// (the `--[no-]` form of the help came later), and the test failed on the minimum git for that alone (DEVDESK-1057).
+// The control is a misspelled option, which the same git refuses.
 func TestGitSwitchKnowsTheTwoOptionsTheViewPasses(t *testing.T) {
 	r := gitrepo.New(t)
-	help := r.Try("switch", "-h")
-	for _, opt := range []string{"[no-]guess", "[no-]overwrite-ignore"} {
-		if !strings.Contains(help.Stdout+help.Stderr, opt) {
-			t.Errorf("`git switch -h` does not mention %s", opt)
-		}
+	r.Git("branch", "feat")
+	if out := r.Try("switch", "--no-guess", "--no-overwrite-ignore", "feat"); out.Err != nil {
+		t.Errorf("`git switch --no-guess --no-overwrite-ignore` is refused: %v\n%s", out.Err, out.Stderr)
+	}
+	if out := r.Try("switch", "--no-guss", "main"); out.Err == nil {
+		t.Error("control: git took a misspelled option, so the run above proves nothing")
 	}
 }
 

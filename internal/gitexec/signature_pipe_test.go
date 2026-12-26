@@ -58,6 +58,9 @@ func sshSignedCommit(t *testing.T, r *gitrepo.Repo, size int) string {
 // written to: the signature has no verdict and the read answers.
 func TestAReadOfAnSSHSignedCommitIsNeverEndedByBrokenPipe(t *testing.T) {
 	skip.OnWindows(t, "the signal is a POSIX one")
+	// the repository verifies SSH signatures (`gpg.format=ssh`): git 2.32 refuses the setting and every read with it
+	// ("unsupported value for gpg.format: ssh"), so the read cannot meet the signature (DEVDESK-1057)
+	skipBefore(t, sshSigningSince, "gpg.format=ssh")
 	for _, size := range []int{1 << 20, 16} {
 		for i := 0; i < 20; i++ {
 			r := gitrepo.New(t)
