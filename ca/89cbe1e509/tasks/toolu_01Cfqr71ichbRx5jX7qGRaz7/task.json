@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01Cfqr71ichbRx5jX7qGRaz7",
+  "agent_id": "acc047741e85a7ee2",
+  "subagent_type": "dev-team:debugger",
+  "task_description": "Debug DEVDESK-1057 CI platform failures",
+  "token_usage": {
+    "input_tokens": 467,
+    "cache_creation_tokens": 865114,
+    "cache_read_tokens": 59092157,
+    "output_tokens": 141292,
+    "api_call_count": 229
+  },
+  "started_at": "2026-12-26T11:27:28.198873962+01:00",
+  "completed_at": "2026-12-26T12:02:31.322490093+01:00"
+}
