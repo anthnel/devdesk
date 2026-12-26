@@ -1,0 +1,87 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "bd87da329a96",
+  "strategy": "manual-commit",
+  "branch": "feat/oc-91-workers",
+  "checkpoints_count": 5,
+  "files_touched": [
+    "docs-site/docs/reference/clusters.md",
+    "docs/architecture/clusters.md",
+    "docs/architecture/configuration.md",
+    "docs/backlog.md",
+    "docs/testing/clusters.md",
+    "internal/app/cluster_create_test.go",
+    "internal/app/cluster_create_width_test.go",
+    "internal/cluster/docs_page_workers_test.go",
+    "internal/cluster/profile.go",
+    "internal/cluster/profile_even_planes_test.go",
+    "internal/cluster/resources.go",
+    "internal/cluster/resources_nodes_test.go",
+    "internal/cluster/resources_test.go",
+    "internal/cluster/topology_test.go",
+    "internal/enginefixture/cluster_versions_test.go",
+    "internal/kind/config_test.go",
+    "internal/kind/contract_policy_internal_test.go",
+    "internal/kind/contract_rule_internal_test.go",
+    "internal/kind/contract_support_test.go",
+    "internal/kind/recorded_replay_test.go",
+    "internal/kind/steps.go",
+    "internal/kind/steps_test.go",
+    "internal/ui/clusters/create_checks.go",
+    "internal/ui/clusters/create_checks_seq_test.go",
+    "internal/ui/clusters/create_checks_test.go",
+    "internal/ui/clusters/create_form.go",
+    "internal/ui/clusters/create_form_footer_test.go",
+    "internal/ui/clusters/create_form_help_test.go",
+    "internal/ui/clusters/create_form_helpers_test.go",
+    "internal/ui/clusters/create_form_open_test.go",
+    "internal/ui/clusters/create_form_render.go",
+    "internal/ui/clusters/create_form_render_test.go",
+    "internal/ui/clusters/create_form_submit_test.go",
+    "internal/ui/clusters/create_form_window_test.go",
+    "internal/ui/clusters/create_form_workers_test.go",
+    "internal/ui/clusters/create_loopback_proxy_test.go",
+    "internal/ui/clusters/create_ports.go",
+    "internal/ui/clusters/create_ports_test.go",
+    "internal/ui/clusters/create_resources_test.go",
+    "internal/ui/clusters/help.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/bd/87da329a96/0/metadata.json",
+      "transcript": "/bd/87da329a96/0/full.jsonl",
+      "compact_transcript": "/bd/87da329a96/0/transcript.jsonl",
+      "content_hash": "/bd/87da329a96/0/content_hash.txt",
+      "prompt": "/bd/87da329a96/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 145,
+    "cache_creation_tokens": 173107,
+    "cache_read_tokens": 8934662,
+    "output_tokens": 35835,
+    "api_call_count": 54,
+    "subagent_tokens": {
+      "input_tokens": 399,
+      "cache_creation_tokens": 2487327,
+      "cache_read_tokens": 21449692,
+      "output_tokens": 211897,
+      "api_call_count": 186
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 1,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 0,
+      "key_context": 1,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}

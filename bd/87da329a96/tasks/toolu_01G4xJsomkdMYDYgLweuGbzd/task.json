@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01G4xJsomkdMYDYgLweuGbzd",
+  "agent_id": "aa46c7cc0ba2ac41f",
+  "subagent_type": "dev-team:architect",
+  "task_description": "Plan OC-91 + OC-88",
+  "token_usage": {
+    "input_tokens": 79,
+    "cache_creation_tokens": 256410,
+    "cache_read_tokens": 6819595,
+    "output_tokens": 42786,
+    "api_call_count": 39
+  },
+  "started_at": "2026-12-26T14:38:55.145927446+01:00",
+  "completed_at": "2026-12-26T14:42:51.915324476+01:00"
+}
