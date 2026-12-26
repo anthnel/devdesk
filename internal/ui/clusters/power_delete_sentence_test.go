@@ -75,6 +75,8 @@ func TestTheDeleteModalSaysWhatIsTrueAboutStopping(t *testing.T) {
 		{"a stop that cannot, a paused node", 1, pausedRow("dev", 1, 0), sentenceCannotStop},
 		{"a stop that cannot, stopped", 1, rowOf(clusterOf("dev", 0, 3), cluster.OriginDevDesk), ""},
 		{"the limit lifted, three nodes running", 5, run3, sentenceKeepIt},
+		{"one control plane and three workers", 4, rowOf(clusterOf("dev", 4, 0), cluster.OriginDevDesk), sentenceKeepIt},
+		{"several control planes within the node limit", 4, haRow("dev", 3), sentenceCannotStop},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := sayings(deleteFor(t, tc.max, tc.row))

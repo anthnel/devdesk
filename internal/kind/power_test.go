@@ -27,12 +27,12 @@ import (
 //	func stopOrder(nodes []docker.LabeledContainer) []docker.LabeledContainer  // the exact reverse
 //	var readyPoll = time.Second                                                // seam: the wait between two probes
 //	var probeAPI = docker.ProbeAPIReady                                        // seam
-//	capabilities.go: Operations gain OpStop and OpStart, PowerMaxNodes is 1; list.go: nodeOf reads Paused.
+//	capabilities.go: Operations gain OpStop and OpStart, PowerMaxNodes is 4 (OC-95); list.go: nodeOf reads Paused.
 //
 // Order of both methods: the ended context (nothing else is done), the zero name (cluster.ErrInvalidName),
 // preflight, the nodes of the cluster (the label value equal to the name, exactly), no node (ClassUnknown),
-// more nodes than PowerMaxNodes (ClassUnsupportedCluster: the restart of a cluster is measured on one node
-// only), a paused node (ClassUnknown), and only then the engine. Neither runs findTool, the tool or a file
+// a shape the capabilities refuse (ClassUnsupportedCluster: beyond one control plane and three workers,
+// OC-95), a paused node (ClassUnknown), and only then the engine. Neither runs findTool, the tool or a file
 // call: the cluster tool may be absent from PATH. Start refuses, before it starts anything, a cluster with no
 // control-plane node (nothing could prove the API server answers).
 
@@ -203,22 +203,23 @@ func TestStartOfARunningClusterStartsNothingButStillWaitsForTheAPI(t *testing.T)
 	})
 }
 
-// A cluster the backend does not stop or start. The restart is measured on a cluster of ONE node (the nodes take
-// an address again when they start, a control plane with several peers depends on theirs): the backend refuses
-// the others before it touches anything, with an error of its own that a view can tell from a failure.
-func TestAClusterOfSeveralNodesIsNeitherStoppedNorStarted(t *testing.T) {
+// A cluster the backend does not stop or start by its number of nodes: beyond one control plane and three
+// workers (OC-95). The backend refuses before it touches anything, with an error of its own that a view can
+// tell from a failure. The refusals by shape are in power_multinode_test.go.
+func TestAClusterBeyondTheNodeLimitIsNeitherStoppedNorStarted(t *testing.T) {
 	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
+		fourWorkers := func(state string) []nodeCtr {
+			return []nodeCtr{
+				node(1, "dev", "control-plane", state), node(2, "dev", "worker", state), node(3, "dev", "worker", state),
+				node(4, "dev", "worker", state), node(5, "dev", "worker", state),
+			}
+		}
 		for _, tc := range []struct {
 			name  string
 			nodes []nodeCtr
 		}{
-			{"a control plane and a worker", []nodeCtr{node(1, "dev", "control-plane", "running"), node(2, "dev", "worker", "running")}},
-			{"two nodes, none running", []nodeCtr{node(1, "dev", "control-plane", "exited"), node(2, "dev", "worker", "exited")}},
-			{"a high-availability cluster and its balancer", []nodeCtr{
-				node(1, "dev", "control-plane", "running"), node(2, "dev", "control-plane", "running"),
-				node(3, "dev", "external-load-balancer", "running"),
-			}},
-			{"one node running and one stopped", []nodeCtr{node(1, "dev", "control-plane", "running"), node(2, "dev", "worker", "exited")}},
+			{"four workers, running", fourWorkers("running")},
+			{"four workers, stopped", fourWorkers("exited")},
 		} {
 			for _, o := range powerOps {
 				t.Run(tc.name+", "+o.name, func(t *testing.T) {
@@ -234,8 +235,8 @@ func TestAClusterOfSeveralNodesIsNeitherStoppedNorStarted(t *testing.T) {
 					if !errors.Is(err, cluster.ErrClusterNotSupported) {
 						t.Errorf("errors.Is(ErrClusterNotSupported) = false for %v", err)
 					}
-					if got := classified.UserMessage(); got != cluster.MsgPowerSeveralNodes {
-						t.Errorf("UserMessage = %q, want %q", got, cluster.MsgPowerSeveralNodes)
+					if got := classified.UserMessage(); got != cluster.MsgPowerUnsupported {
+						t.Errorf("UserMessage = %q, want %q", got, cluster.MsgPowerUnsupported)
 					}
 					if classified.Name != mustNewName(t, "dev") {
 						t.Errorf("Name = %q, want dev", classified.Name)
@@ -252,8 +253,8 @@ func TestAClusterOfSeveralNodesIsNeitherStoppedNorStarted(t *testing.T) {
 
 // The limit is the one the backend declares, and it counts the nodes of THIS cluster.
 func TestTheNodeLimitIsTheDeclaredOneAndCountsThatClusterOnly(t *testing.T) {
-	if got := openDocker(t).Capabilities().PowerMaxNodes; got != 1 {
-		t.Errorf("PowerMaxNodes = %d, want 1: the restart is measured on one node only", got)
+	if got := openDocker(t).Capabilities().PowerMaxNodes; got != 4 {
+		t.Errorf("PowerMaxNodes = %d, want 4: one control plane and three workers", got)
 	}
 	// A cluster of three nodes next to the one of one node does not refuse the latter (TestStopStops...).
 	forEachEngine(t, func(t *testing.T, shape engine.Shape) {

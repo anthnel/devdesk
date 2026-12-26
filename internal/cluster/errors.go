@@ -137,8 +137,8 @@ const (
 	MsgStopTimeout  = "Not fully stopped in time; stop it again"
 	MsgStartTimeout = "The API server did not answer in time"
 
-	// MsgPowerSeveralNodes is the sentence of ClassUnsupportedCluster for a stop or a start (OC-70).
-	MsgPowerSeveralNodes = "Stopping and starting a cluster of several nodes is not supported yet"
+	// MsgPowerUnsupported is the sentence of ClassUnsupportedCluster for a stop or a start (OC-70, OC-95).
+	MsgPowerUnsupported = "Stopping and starting a cluster of this size or layout is not supported"
 
 	// MsgCancelLeftover is the detail of a cancelled creation whose compensating delete failed
 	// (OC-64): what the creation made may still be there, and the user finishes the deletion. Like
@@ -325,7 +325,7 @@ func (e *Error) UserMessage() string {
 	case ClassKubeconfigLeft:
 		return KubeconfigLeftMessage(e.Name)
 	case ClassUnsupportedCluster:
-		return MsgPowerSeveralNodes
+		return MsgPowerUnsupported
 	case ClassKubeconfigInUse:
 		switch e.Op {
 		case OpDelete:

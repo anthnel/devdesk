@@ -109,10 +109,18 @@ func stoppingSection(t *testing.T, m Model) string {
 
 // The reason K gives only Delete cluster for a cluster created with workers, and the limit is the backend's.
 func TestTheHelpSaysWhyKOffersOnlyDeleteForACreationWithWorkers(t *testing.T) {
+	const (
+		one     = "Only a cluster of one node can be stopped or started for now."
+		several = "Only a cluster of one control plane and up to 3 workers can be stopped or started. " +
+			"For any other cluster, or one with a paused node, K offers Delete cluster and says why."
+	)
 	for _, tc := range []struct {
 		limit int
-		want  string
-	}{{1, "one node"}, {4, "4 nodes"}} {
+		want  []string
+	}{
+		{1, []string{one, "created with workers", "several nodes", "Delete cluster"}},
+		{4, []string{several}},
+	} {
 		fake := formBackend()
 		fake.Caps = powerCaps(tc.limit)
 		prereq := cluster.Assess(cluster.Facts{
@@ -120,12 +128,12 @@ func TestTheHelpSaysWhyKOffersOnlyDeleteForACreationWithWorkers(t *testing.T) {
 			Tool: cluster.Tool{Path: toolPath, Version: toolVersion},
 		})
 		body := stoppingSection(t, readyWith(t, config.Default(), fake, prereq))
-		for _, want := range []string{tc.want, "created with workers", "several nodes", "Delete cluster"} {
+		for _, want := range tc.want {
 			if !strings.Contains(body, want) {
 				t.Errorf("limit %d: the section does not say %q:\n%s", tc.limit, want, body)
 			}
 		}
-		if tc.limit != 1 && strings.Contains(body, "of one node") {
+		if tc.limit != 1 && (strings.Contains(body, "of one node") || strings.Contains(body, "up to 4 nodes")) {
 			t.Errorf("limit %d: the section still says one node:\n%s", tc.limit, body)
 		}
 	}

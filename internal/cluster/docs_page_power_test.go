@@ -43,12 +43,13 @@ func TestTheClustersPageDescribesStoppingAndStartingACluster(t *testing.T) {
 			t.Errorf("the section \"Stopping and starting a cluster\" does not cover %s: it never says %q", topic.why, topic.text)
 		}
 	}
-	// One node only, and the sentence of the refusal as the user reads it.
-	if !regexp.MustCompile(`(?i)one node`).MatchString(flat) {
-		t.Error("the section does not say that only a cluster of one node can be stopped or started")
+	// The shape that is stopped and started, and the sentences of the refusals as the user reads them.
+	if !regexp.MustCompile(`(?i)one control plane and up to 3 workers`).MatchString(flat) {
+		t.Error("the section does not say that stop and start are for one control plane and up to 3 workers")
 	}
 	for _, sentence := range []string{
-		"Stopping and starting a cluster of several nodes is not supported yet.",
+		"Stop and start do not handle a cluster of several control planes.",
+		"Stop and start handle up to 4 nodes; this cluster has 5.",
 		cluster.MsgStopTimeout, cluster.MsgStartTimeout,
 		"Stopped cluster 'dev'", "Started cluster 'dev'",
 	} {
@@ -107,7 +108,7 @@ func TestTheClustersPageSaysWhatTheDeletionSaysAboutStopping(t *testing.T) {
 
 func TestTheClustersPageDoesNotNameTheToolInTheStopAndStartSentences(t *testing.T) {
 	for _, s := range []string{
-		cluster.MsgStopTimeout, cluster.MsgStartTimeout, cluster.MsgPowerSeveralNodes, cluster.ReasonStopNotOffered,
+		cluster.MsgStopTimeout, cluster.MsgStartTimeout, cluster.MsgPowerUnsupported, cluster.ReasonStopNotOffered,
 		"To keep it and free its resources, cancel and stop it with K instead.",
 		"DevDesk cannot stop it: deleting it is the only way to free its resources.",
 	} {

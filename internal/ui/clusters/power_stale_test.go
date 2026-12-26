@@ -122,3 +122,20 @@ func TestAPickIsRefusedWhenTheBackendOrItsLimitChanged(t *testing.T) {
 		})
 	}
 }
+
+// OC-95 (DEVDESK-998): the frozen cluster of one control plane and three workers is now one of four workers.
+func TestAPickOnAClusterThatGainedAWorkerIsRefused(t *testing.T) {
+	m, fake := gestureBase(t, 4, rowOf(clusterOf("dev", 4, 0), cluster.OriginDevDesk))
+	m = kOpens(t, m, "dev")
+	m = feed(t, m, ClustersListedMsg{Seq: m.listSeq, Rows: []ClusterRow{rowOf(clusterOf("dev", 5, 0), cluster.OriginDevDesk)}})
+
+	m, seen := pick(t, m, btnStop)
+
+	if _, ok := registrationIn(seen); ok {
+		t.Error("a run was registered for a cluster that is not the one described")
+	}
+	if got := m.footer.Text(); got != wantChoiceChangedDev || m.footer.Level() != components.LevelWarning {
+		t.Errorf("the footer says %q at %v, want %q at Warn", got, m.footer.Level(), wantChoiceChangedDev)
+	}
+	nothingRan(t, fake, "a cluster that changed")
+}

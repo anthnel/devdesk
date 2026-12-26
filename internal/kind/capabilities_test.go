@@ -74,8 +74,14 @@ func TestCapabilities(t *testing.T) {
 		if got := slices.Sorted(slices.Values(caps.Operations)); !slices.Equal(got, slices.Sorted(slices.Values(wantOps))) {
 			t.Errorf("Operations = %q, want %q: reads, creates, deletes, and (OC-70) stops and starts", caps.Operations, wantOps)
 		}
-		if caps.PowerMaxNodes != 1 {
-			t.Errorf("PowerMaxNodes = %d, want 1: the restart of a cluster is measured on a cluster of one node only", caps.PowerMaxNodes)
+		if caps.PowerMaxNodes != 4 {
+			t.Errorf("PowerMaxNodes = %d, want 4: the restart is measured on one control plane and three workers", caps.PowerMaxNodes)
+		}
+		if caps.PowerMaxControlPlanes != 1 {
+			t.Errorf("PowerMaxControlPlanes = %d, want 1", caps.PowerMaxControlPlanes)
+		}
+		if want := []cluster.Role{cluster.RoleControlPlane, cluster.RoleWorker}; !slices.Equal(caps.PowerRoles, want) {
+			t.Errorf("PowerRoles = %v, want %v", caps.PowerRoles, want)
 		}
 		for _, op := range []cluster.Operation{cluster.OpDelete, cluster.OpCreate, cluster.OpStop, cluster.OpStart} {
 			if !caps.Supports(op) {
@@ -168,8 +174,14 @@ func TestTheDeclarationOfTheStopIsACopy(t *testing.T) {
 	b := openDocker(t)
 	first := b.Capabilities()
 	first.Operations[0] = cluster.OpStop
+	if len(first.PowerRoles) > 0 {
+		first.PowerRoles[0] = cluster.RoleOther
+	}
+	if got := b.Capabilities().PowerRoles; !slices.Equal(got, []cluster.Role{cluster.RoleControlPlane, cluster.RoleWorker}) {
+		t.Errorf("PowerRoles = %v after a caller changed its copy", got)
+	}
 	first.PowerMaxNodes = 99
-	if got := b.Capabilities(); got.Operations[0] != cluster.OpDetect || got.PowerMaxNodes != 1 {
+	if got := b.Capabilities(); got.Operations[0] != cluster.OpDetect || got.PowerMaxNodes != 4 {
 		t.Errorf("Capabilities = %+v after a caller edited its copy", got)
 	}
 }

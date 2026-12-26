@@ -2,6 +2,7 @@ package kind
 
 import (
 	"bytes"
+	"fmt"
 	"net/netip"
 	"strings"
 	"testing"
@@ -433,23 +434,32 @@ func TestNativeConfigIsOneDocument(t *testing.T) {
 // The nodes the form asks for are written in order with the image of the control plane, and nothing is published
 // on a worker.
 func TestNativeConfigOfTheDefaultProfileWithWorkers(t *testing.T) {
-	p := cluster.DefaultProfile(capabilities, cluster.Tool{Version: "0.33.0"})
-	p.Ports = []cluster.PortMapping{{HostPort: 18081, NodePort: 30081, Protocol: "tcp"}}
+	for _, workers := range []int{2, 3} {
+		t.Run(fmt.Sprintf("%d workers", workers), func(t *testing.T) {
+			p := cluster.DefaultProfile(capabilities, cluster.Tool{Version: "0.33.0"})
+			p.Ports = []cluster.PortMapping{{HostPort: 18081, NodePort: 30081, Protocol: "tcp"}}
 
-	d, text := configOf(t, p.WithWorkers(2))
+			d, text := configOf(t, p.WithWorkers(workers))
 
-	nodes := nodesOf(t, d)
-	if len(nodes) != 3 {
-		t.Fatalf("%d nodes, want 3:\n%s", len(nodes), text)
+			nodes := nodesOf(t, d)
+			if len(nodes) != 1+workers {
+				t.Fatalf("%d nodes, want %d:\n%s", len(nodes), 1+workers, text)
+			}
+			for i, n := range nodes {
+				role := "worker"
+				if i == 0 {
+					role = "control-plane"
+				}
+				if n["role"] != role || n["image"] != p.Nodes[0].Image {
+					t.Errorf("nodes[%d] = %v, want a %s with the image %s", i, n, role, p.Nodes[0].Image)
+				}
+			}
+			wantKeys(t, "the control plane", nodes[0], "role", "image", "extraPortMappings")
+			for _, n := range nodes[1:] {
+				wantKeys(t, "a worker", n, "role", "image")
+			}
+		})
 	}
-	for i, role := range []string{"control-plane", "worker", "worker"} {
-		if nodes[i]["role"] != role || nodes[i]["image"] != p.Nodes[0].Image {
-			t.Errorf("nodes[%d] = %v, want a %s with the image %s", i, nodes[i], role, p.Nodes[0].Image)
-		}
-	}
-	wantKeys(t, "the control plane", nodes[0], "role", "image", "extraPortMappings")
-	wantKeys(t, "a worker", nodes[1], "role", "image")
-	wantKeys(t, "a worker", nodes[2], "role", "image")
 }
 
 // No worker is the default profile as it is: the recorded configurations of one node cannot move.

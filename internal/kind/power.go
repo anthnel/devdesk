@@ -36,14 +36,14 @@ var _ cluster.Stopper = (*Backend)(nil)
 // Stop stops the running nodes of the cluster, and the ones that are restarting (Start starts them too: a node that
 // keeps restarting is no more stopped than one that runs), in the reverse of the start order. A cluster none of whose
 // nodes runs is a success that calls nothing. In this order and nothing else: the context that ended, the zero
-// name, preflight, the nodes of the cluster (none: ClassUnknown; more than PowerMaxNodes: ClassUnsupportedCluster;
+// name, preflight, the nodes of the cluster (none: ClassUnknown; a shape the capabilities refuse: ClassUnsupportedCluster;
 // a paused one: ClassUnknown), then the engine.
 func (b *Backend) Stop(ctx context.Context, name cluster.Name) error {
 	nodes, err := b.powerNodes(ctx, cluster.OpStop, name)
 	if err != nil {
 		return err
 	}
-	return applyToNodes(ctx, cluster.OpStop, name, docker.BatchStop, stopOrder(nodes), func(n docker.LabeledContainer) bool { return n.State == "running" || n.State == "restarting" })
+	return applyToNodes(ctx, cluster.OpStop, name, docker.BatchStop, docker.ApplyToContainers, stopOrder(nodes), func(n docker.LabeledContainer) bool { return n.State == "running" || n.State == "restarting" })
 }
 
 // Start starts the nodes of the cluster that do not run, in the start order, then returns once the API server
@@ -60,7 +60,7 @@ func (b *Backend) Start(ctx context.Context, name cluster.Name) error {
 	if first < 0 {
 		return cluster.NewError(cluster.ClassUnknown, cluster.OpStart, name, "no control-plane node", nil)
 	}
-	if err := applyToNodes(ctx, cluster.OpStart, name, docker.BatchStart, ordered, func(n docker.LabeledContainer) bool { return n.State != "running" }); err != nil {
+	if err := applyToNodes(ctx, cluster.OpStart, name, docker.BatchStart, applyUntilRefused, ordered, func(n docker.LabeledContainer) bool { return n.State != "running" }); err != nil {
 		return err
 	}
 	return waitReady(ctx, name, ordered[first].ID)
@@ -88,11 +88,11 @@ func (b *Backend) powerNodes(ctx context.Context, op cluster.Operation, name clu
 			nodes = append(nodes, c)
 		}
 	}
-	switch {
-	case len(nodes) == 0:
+	if len(nodes) == 0 {
 		return nil, cluster.NewError(cluster.ClassUnknown, op, name, "no node of the cluster", nil)
-	case !capabilities.CanStopStart(len(nodes)):
-		return nil, cluster.NewError(cluster.ClassUnsupportedCluster, op, name, "more nodes than the limit", nil)
+	}
+	if refusal := capabilities.PowerRefusalFor(shapeOf(nodes)); refusal != cluster.PowerFits {
+		return nil, cluster.NewError(cluster.ClassUnsupportedCluster, op, name, powerRefusalCauses[refusal], nil)
 	}
 	// Docker refuses to start a paused container and Podman refuses to stop one.
 	if slices.ContainsFunc(nodes, func(n docker.LabeledContainer) bool { return n.State == "paused" }) {
@@ -101,10 +101,49 @@ func (b *Backend) powerNodes(ctx context.Context, op cluster.Operation, name clu
 	return nodes, nil
 }
 
+// powerRefusalCauses is what the log says of a shape that is neither stopped nor started.
+var powerRefusalCauses = map[cluster.PowerRefusal]string{
+	cluster.PowerNotDeclared:          "stop and start are not declared",
+	cluster.PowerSeveralControlPlanes: "several control-plane nodes",
+	cluster.PowerOtherRoles:           "a node of a role stop and start do not handle",
+	cluster.PowerTooManyNodes:         "more nodes than the limit",
+}
+
+// shapeOf is the shape of the nodes read, their roles read as List reads them.
+func shapeOf(containers []docker.LabeledContainer) cluster.PowerShape {
+	nodes := make([]cluster.Node, len(containers))
+	for i, c := range containers {
+		nodes[i] = nodeOf(c)
+	}
+	return cluster.ShapeOfNodes(nodes)
+}
+
+// batch applies a verb to containers, one result for each one it asked the engine about.
+type batch func(context.Context, docker.BatchVerb, []string) docker.RemovalReport
+
+// applyUntilRefused is the batch of a start: ANY refusal ends it, a worker's as well as the control plane's,
+// and nothing is asked behind the container that did not start.
+func applyUntilRefused(ctx context.Context, verb docker.BatchVerb, ids []string) docker.RemovalReport {
+	var report docker.RemovalReport
+	for _, id := range ids {
+		result := docker.ApplyToContainer(ctx, verb, id)
+		report = append(report, result)
+		if !done(result) {
+			break
+		}
+	}
+	return report
+}
+
+// done reports whether the engine did what was asked; a node it no longer knows counts as done.
+func done(r docker.RemovalResult) bool {
+	return r.Status == docker.RemovalRemoved || r.Status == docker.RemovalGone
+}
+
 // applyToNodes runs verb on the nodes of ordered that want selects, through internal/docker, which validates
-// each identifier and builds the bare argv. A node the engine no longer knows counts as done. The first
-// refusal is the failure; the nodes behind it were still tried, and the list read again says what is left.
-func applyToNodes(ctx context.Context, op cluster.Operation, name cluster.Name, verb docker.BatchVerb, ordered []docker.LabeledContainer, want func(docker.LabeledContainer) bool) error {
+// each identifier and builds the bare argv. The first refusal is the failure; apply says whether the nodes
+// behind it are still tried, and the list read again says what is left.
+func applyToNodes(ctx context.Context, op cluster.Operation, name cluster.Name, verb docker.BatchVerb, apply batch, ordered []docker.LabeledContainer, want func(docker.LabeledContainer) bool) error {
 	var ids []string
 	for _, n := range ordered {
 		if want(n) {
@@ -114,8 +153,8 @@ func applyToNodes(ctx context.Context, op cluster.Operation, name cluster.Name, 
 	if len(ids) == 0 {
 		return nil
 	}
-	for _, result := range docker.ApplyToContainers(ctx, verb, ids) {
-		if result.Status == docker.RemovalRemoved || result.Status == docker.RemovalGone {
+	for _, result := range apply(ctx, verb, ids) {
+		if done(result) {
 			continue
 		}
 		if ended := endedError(ctx, op, name); ended != nil {

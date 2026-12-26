@@ -359,10 +359,17 @@ func powerCaps(limit int) cluster.Capabilities {
 	c := formCaps()
 	c.Operations = append(slices.Clone(c.Operations), cluster.OpStop, cluster.OpStart)
 	c.PowerMaxNodes = limit
+	c.PowerMaxControlPlanes = 1
+	c.PowerRoles = []cluster.Role{cluster.RoleControlPlane, cluster.RoleWorker}
 	return c
 }
 
 func powerForm(t *testing.T, limit int) Model {
+	t.Helper()
+	return powerFormOn(t, config.Default(), limit)
+}
+
+func powerFormOn(t *testing.T, cfg *config.Config, limit int) Model {
 	t.Helper()
 	fake := formBackend()
 	fake.Caps = powerCaps(limit)
@@ -370,7 +377,7 @@ func powerForm(t *testing.T, limit int) Model {
 		Platform: cluster.PlatformLinux, Caps: powerCaps(limit), Detected: true,
 		Tool: cluster.Tool{Path: toolPath, Version: toolVersion},
 	})
-	m := readyWith(t, config.Default(), fake, prereq)
+	m := readyWith(t, cfg, fake, prereq)
 	m = feed(t, m, testutil.Resize(120, 100))
 	return atWorkers(t, openedChecked(t, m))
 }
@@ -452,4 +459,36 @@ func TestTheFormWithItsWorkersLineIsPaintedEverywhere(t *testing.T) {
 	}
 	painted(m)
 	painted(onProfile(t, m, 1))
+}
+
+// OC-95 (DEVDESK-998): the form judges the shape of the profile, not its number of nodes (a profile of three
+// control planes has no balancer node, and two or three nodes are within a limit of four).
+func TestTheSummaryRefusesStopAndStartByTheShapeOfTheProfile(t *testing.T) {
+	const several = "not available for several control planes; K offers Delete cluster"
+	for _, tc := range []struct {
+		name  string
+		roles []string
+		want  string // "" is no line
+	}{
+		{"three control planes", []string{"control-plane", "control-plane", "control-plane"}, several},
+		{"two control planes", []string{"control-plane", "control-plane"}, several},
+		{"four workers", []string{"control-plane", "worker", "worker", "worker", "worker"}, "not available for 5 nodes yet; K offers Delete cluster"},
+		{"three workers", []string{"control-plane", "worker", "worker", "worker"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := powerFormOn(t, configWith(profileNamed("ha", tc.roles...)), 4)
+			m = onProfile(t, m, 1)
+			if got := entryNamed(t, summaryOf(t, m), "Nodes").full(" "); got == "1 control-plane" {
+				t.Fatalf("setup: the profile was not chosen (Nodes = %q)", got)
+			}
+			entries := summaryOf(t, m)
+			got := ""
+			if hasEntry(entries, "Stop and start") {
+				got = strings.Join(strings.Fields(entryNamed(t, entries, "Stop and start").full(" ")), " ")
+			}
+			if got != tc.want {
+				t.Errorf("Stop and start = %q, want %q", got, tc.want)
+			}
+		})
+	}
 }

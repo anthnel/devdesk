@@ -177,8 +177,8 @@ func TestTheStoppingFakeHonoursTheNodeLimitOfItsCapabilities(t *testing.T) {
 		if !errors.As(err, &classified) || classified.Class != cluster.ClassUnsupportedCluster || !errors.Is(err, cluster.ErrClusterNotSupported) {
 			t.Errorf("a cluster of 3 nodes over a limit of 1 = %v, want ClassUnsupportedCluster", err)
 		}
-		if got := cluster.UserMessage(err); got != cluster.MsgPowerSeveralNodes {
-			t.Errorf("UserMessage = %q, want %q", got, cluster.MsgPowerSeveralNodes)
+		if got := cluster.UserMessage(err); got != cluster.MsgPowerUnsupported {
+			t.Errorf("UserMessage = %q, want %q", got, cluster.MsgPowerUnsupported)
 		}
 	}
 	if got := listed(t, s, "big").State(); got != cluster.StateRunning {

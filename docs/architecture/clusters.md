@@ -65,7 +65,7 @@ go. The classes and their sentences (`UserMessage()`, US English, fixed):
 | `ClassEngineNotSupported` (OC-59b1, after `ClassTimeout`: class values are stable) | `Clusters can only use the docker or podman found on PATH — set app.container_engine to docker or podman` (OC-59b3a: names the engines on purpose, it tells the user what to write, never the tool) |
 | `ClassKubeconfigUnsafe` (OC-59b2, value 9, log words `kubeconfig unsafe`, sentinel `ErrKubeconfigUnsafe`) | `KubeconfigUnsafeMessage(name)`: `The kubeconfig of cluster 'dev' is not private to you — DevDesk left it as it was` (the name, never a path; with no name: `The kubeconfig of the cluster is not private to you — DevDesk left it as it was`; OC-59b3a: the class covers the file, its directory and every parent of it, so the sentence no longer says "file"). It is not `ErrKubeconfigPath` (the wrong path): here the path was right and the file or its surroundings were not |
 | `ClassKubeconfigLeft` (OC-63a2, after `ClassKubeconfigUnsafe`, log words `kubeconfig left`, sentinel `ErrKubeconfigLeft`) | `KubeconfigLeftMessage(name)`: `Cluster 'dev' is not listed, but a kubeconfig of that name is still on this machine — DevDesk left it as it was; choose another name` (with no name: `A kubeconfig of this cluster name is still on this machine — ...`). A name taken that says what is really there: a dedicated kubeconfig larger than `cluster.ResidueMaxBytes` (64) with no listed cluster. `errors.Is(err, ErrNameTaken)` is true too. `Create` returns it with the tool not started and the file intact |
-| `ClassUnsupportedCluster` (OC-70, after `ClassKubeconfigLeft`, log words `cluster not supported`, sentinel `ErrClusterNotSupported`) | `Stopping and starting a cluster of several nodes is not supported yet` (`MsgPowerSeveralNodes`): the cluster has more nodes than `Capabilities.PowerMaxNodes`; nothing was done |
+| `ClassUnsupportedCluster` (OC-70, after `ClassKubeconfigLeft`, log words `cluster not supported`, sentinel `ErrClusterNotSupported`) | `Stopping and starting a cluster of this size or layout is not supported` (`MsgPowerUnsupported`): `Capabilities.PowerRefusalFor` refuses the shape of the cluster; nothing was done |
 | `ClassKubeconfigInUse` (OC-87c, DEVDESK-983, the last class, log words `kubeconfig in use`, sentinel `ErrKubeconfigInUse`) | One sentence per operation, chosen by `Error.Op`: a deletion `MsgKubeconfigInUseDelete` (`The cluster is deleted, but its kubeconfig is in use by another program — delete it again later to remove it`: the tool ran first), a creation `MsgKubeconfigInUseCreate` (`The kubeconfig of this cluster name is in use by another program — nothing was created; try again later`: the residue is removed before the tool starts, so it refuses there), any other `MsgKubeconfigInUse`. Windows only (ERROR_SHARING_VIOLATION); no path, no code in the sentence |
 | `ClassUnknown` | `The cluster operation failed — check logs` |
 
@@ -204,7 +204,7 @@ stopped node and returns `cluster.NewInterrupted`; cut before, or by a deadline,
 - **`ListCalls()`** (OC-62a) is the same for `List`: it counts the calls, cancelled ones included, under the lock and outside `Calls()`. A view test
   proves the list is read in a `Cmd` and never in `Update` (Rule 110) by reading it before and after the `Cmd` runs.
 - **`Install(t, b)`** registers `b` (any `cluster.Backend`, so a `*Stopping` stays a `cluster.Stopper` for the router to find) under `cluster.DefaultBackend` and restores the registry in `t.Cleanup`.
-- **`Stopping`** (OC-70, `stopping.go`): a `Fake` that is also a `cluster.Stopper`; `NewStopping(clusters...)` has the operations of `New` plus `OpStop` and `OpStart`. `Stop` and `Start` check the context, the name, the cluster (`ClassUnknown` when it is not listed) and `Caps.PowerMaxNodes` (`ClassUnsupportedCluster`), journal the call (`PowerCalls() []PowerCall{Op, Name}`, outside `Calls()`; a refused call is not journaled), wait on `HoldStop` / `HoldStart` for a receive or for their context, return `StopErr` / `StartErr` (the nodes then do not change) and otherwise set every node of the named cluster, and only it, to not running / running. A valid call that changes nothing is journaled and succeeds. The plain `Fake` stays no `Stopper`.
+- **`Stopping`** (OC-70, `stopping.go`): a `Fake` that is also a `cluster.Stopper`; `NewStopping(clusters...)` has the operations of `New` plus `OpStop` and `OpStart`. `Stop` and `Start` check the context, the name, the cluster (`ClassUnknown` when it is not listed) and the shape of the cluster (`Caps.CanStopStart(cluster.ShapeOfNodes(...))`, `ClassUnsupportedCluster`), journal the call (`PowerCalls() []PowerCall{Op, Name}`, outside `Calls()`; a refused call is not journaled), wait on `HoldStop` / `HoldStart` for a receive or for their context, return `StopErr` / `StartErr` (the nodes then do not change) and otherwise set every node of the named cluster, and only it, to not running / running. A valid call that changes nothing is journaled and succeeds. The plain `Fake` stays no `Stopper`.
 - **`CheckBackend(t testing.TB, open func(t testing.TB) cluster.Backend)`** is the conformance suite every backend runs in its own
   tests (the fake here, `internal/kind` on fixtures in OC-59b): a `Stopper` exactly when `OpStop` and `OpStart` are supported;
   for a `Stopper`, `Stop` and `Start` called with a cancelled context, an expired deadline and the zero `Name` answer as the other methods do (a bare cancellation, a `ClassTimeout` that wraps the deadline, an error that `Is` `ErrInvalidName`; `checkStopperContract`); `OwnsContainer` false for nil and empty labels; `Create` with a cancelled context returns an error that `Is` `context.Canceled` and is
@@ -703,7 +703,7 @@ cycle 0..`MaxFormWorkers` with no Cmd; `workersStep()` is the one availability r
 with `reasonWorkersControlPlanes` or `reasonWorkersMany`, the value then dim with `(set by the profile)`. `effective()` =
 `profile().WithWorkers(workers)` feeds the summary, the name limit and `confirm`; `currentWarnings` reads the variant of the count and says an
 identical sentence once. With several nodes the `Time` line reads `longer with several nodes (not measured); ...`, and a `Stop and start` line is
-added when `!caps.CanStopStart(nodes)`. The help of `K` derives its sentence from `PowerMaxNodes` (`powerLimitHelp`). `InEditMode()` is true while the form is open, so a letter, `?`,
+added when `caps.PowerRefusalFor(p.PowerShape())` is not `PowerFits` (`not available for several control planes; K offers Delete cluster`, else `not available for N nodes yet; K offers Delete cluster`). The help of `K` derives its sentence from `PowerMaxNodes` and `PowerMaxControlPlanes` (`powerLimitHelp`). `InEditMode()` is true while the form is open, so a letter, `?`,
 `D`, `q` or `:` typed in `Name` is text and the router does not take it (Rule 135); the help is opened from the list, and says so. A paste goes to
 `Name` only (Rule 111; newlines become spaces).
 
@@ -1186,7 +1186,7 @@ PRs along the operations `Capabilities().Operations` declares: **59b1** `detect`
   of a failure is **never** read from a text nobody measured; the classification of `create` (port taken, kubeadm timeout) arrives
   with 59b3, on measured texts only.
 - **Labels and capabilities.** `NodeLabelKeys()` is the two labels; `OwnsContainer` answers the value of the cluster label when it is
-  not empty. `Capabilities`: Linux, WSL2 and (OC-87h) Windows with Docker only (`PlatformEngines`); `Operations` `[detect list create delete stop start]` (OC-70 added the last two; `PowerMaxNodes` is 1); `TestedVersions` `0.33.0` and `0.32.0` (a test holds them
+  not empty. `Capabilities`: Linux, WSL2 and (OC-87h) Windows with Docker only (`PlatformEngines`); `Operations` `[detect list create delete stop start]` (OC-70 added the last two; OC-95: `PowerMaxNodes` 4, `PowerMaxControlPlanes` 1, `PowerRoles` control plane and worker); `TestedVersions` `0.33.0` and `0.32.0` (a test holds them
   equal to `KIND_N_VERSION` and `KIND_N1_VERSION` of `tools/engine-vms/versions.env`); `DefaultImage` `docker.io/kindest/node`,
   `DefaultImagePinned` false (that the tool pins it by digest is not measured: a Warn too many, never one too few); `NodeImages` the two
   digests of `versions.env` (OC-60b, see "The default profile"); a `Stopper` since OC-70 (see "Stopping and starting a cluster").
@@ -1446,11 +1446,14 @@ so `List` needed no change (`TestListShowsTheLoadBalancerAndItsAPIPort`), and `O
 ## Stopping and starting a cluster (OC-70, DEVDESK-888, D202)
 
 The backend half. A stop and a start keep the cluster, its data, its kubeconfig and its API port: only the node containers stop and start
-(measured on a cluster of one node, both engines, N and N-1: `docs/measurements/2026-11-30-cluster-kind.md`, section 2).
+(one node, both engines, N and N-1: `docs/measurements/2026-11-30-cluster-kind.md`, section 2; one control plane and three workers, both engines, line N:
+`docs/measurements/2026-12-26-cluster-power-workers.md`, OC-95, D251).
 
-- **Neutral pieces (`internal/cluster`).** `Node.Paused` (the engine holds the node paused, which is not `Running`); `Capabilities.PowerMaxNodes`
-  (the largest number of nodes a cluster may have for the backend to stop and start it, zero for no limit) and `Capabilities.CanStopStart(nodes)`
-  (both operations declared, at least one node, within the limit); `ClassUnsupportedCluster`; the sentences of "Error classes";
+- **Neutral pieces (`internal/cluster`).** `Node.Paused` (the engine holds the node paused, which is not `Running`); the shape of a cluster,
+  `PowerShape{ControlPlanes, Workers, Others}` (`power_shape.go`; `ShapeOfNodes` for a listed cluster, `Profile.PowerShape()` for a profile,
+  which has no load balancer node; `Others` is the balancer and any unknown role); `Capabilities.PowerMaxNodes`, `PowerMaxControlPlanes`
+  (zero is no limit) and `PowerRoles` (nil is any); `PowerRefusalFor(shape)` and `CanStopStart(shape)`;
+  `ClassUnsupportedCluster`; the sentences of "Error classes";
   `ReasonStopNotOffered` (`Stopping a cluster is not available yet`) and `PowerAvailability(p, engineDown)`, the part of the stop and start
   key that does not depend on the row, with the order and the contract of `DeleteAvailability` (what blocks, the engine, then a backend that does
   not declare BOTH `OpStop` and `OpStart`; `nil` is available). `powerAvailabilityFor` reads it ("The gesture", below), and `startPower` reads `ReasonStopNotOffered`.
@@ -1460,19 +1463,27 @@ The backend half. A stop and a start keep the cluster, its data, its kubeconfig 
   `inspect`, `docker.ListLabeledContainers`), kept when the value of the cluster label equals the name exactly (`dev` is not `devx`), and acted on by
   `docker.ApplyToContainers(BatchStop | BatchStart, ids)`: a bare `stop <full id>` or `start <full id>` per node, the identifier validated, never
   forced. The order of both calls: the context that ended (nothing else is done), the zero name (`ErrInvalidName`), `preflight`, the nodes (none:
-  `ClassUnknown`, cause `no node of the cluster`; more than `PowerMaxNodes`: `ClassUnsupportedCluster`; one paused: `ClassUnknown`, cause `a node is
-  paused`, because Docker refuses to start a paused container and Podman to stop one), then the engine. `Start` also refuses, before it starts
+  `ClassUnknown`, cause `no node of the cluster`; a shape the capabilities refuse: `ClassUnsupportedCluster`, with a cause per refusal in the log;
+  one paused: `ClassUnknown`, cause `a node is paused`, because Docker refuses to start a paused container and Podman to stop one), then the engine. `Start` also refuses, before it starts
   anything, a cluster with no control-plane node (`no control-plane node`: nothing could prove its API server answers).
-- **Only a cluster of one node, for now.** The restart is measured on one node: the nodes take an address again when they start and a control plane
-  with peers depends on theirs. `capabilities.PowerMaxNodes` is 1 and a larger cluster is `ClassUnsupportedCluster`, with nothing done. The order
-  for several nodes is written and tested as pure functions, for the day the limit is lifted by a measurement: `startOrder` (control planes, then the
-  load balancer, then the workers, then any other role, by name in each role, independent of the order of the read, a copy) and `stopOrder`, its exact
-  reverse.
+- **The shape, and the order of the refusals.** The backend declares one control plane (`PowerMaxControlPlanes` 1), workers
+  (`PowerRoles` `control-plane` and `worker`) and 4 nodes (`PowerMaxNodes`). `PowerRefusalFor` checks, and names the first that applies:
+  `PowerNotDeclared` (`OpStop` or `OpStart` missing), `PowerNoNode`, `PowerSeveralControlPlanes`, `PowerOtherRoles` (the load balancer or an
+  unknown role), `PowerTooManyNodes`; the paused node is judged after the shape. Several control planes are not offered: they come with a load
+  balancer and depend on each other's address, and nothing was measured. Counting containers would not do: 2 control planes and the balancer are 3.
+- **The order of the nodes.** `startOrder` (control planes, then the load balancer, then the workers, then any other role, by name in each role,
+  independent of the order of the read, a copy) and `stopOrder`, its exact reverse. One node at a time.
+- **Measured on one control plane and three workers** (D251): a stop takes 13 to 15 s (the control plane 11 s of it) against the 2 minutes of
+  `stopTimeout`; `/readyz` answers 15 to 25 s after the start and every node is `Ready` 19 to 26 s after it. The nodes can take another address
+  at start (Podman gave all four a new one at every start) and the cluster recovers, also when the previous addresses of the control plane and
+  of a worker are taken by other containers. About 1.2 to 1.3 GiB used on the VM with the four nodes at rest, 0.4 to 0.5 GiB stopped.
 - **Idempotent.** `Stop` of a cluster none of whose nodes runs and `Start` of one that runs call no lifecycle verb; `Start` still waits for the API.
   `Stop` stops the nodes that run and the ones that are `restarting` (`Start` starts every node that does not run, restarting ones included).
-  A node the engine no longer knows counts as done. The first refusal of the engine ends the call with that failure (`ClassUnknown`, the engine's
-  line redacted in `LogText()` only; `ClassEngineUnavailable` carrying the sentence of the engine layer when it cannot be asked); the nodes behind it
-  were still tried, and the list read again says what is left (`partial` is the truth).
+  A node the engine no longer knows counts as done. A refusal of the engine is the failure of the call (`ClassUnknown`, the engine's line redacted
+  in `LogText()` only; `ClassEngineUnavailable` carrying the sentence of the engine layer when it cannot be asked), and the two calls differ on
+  what follows: **`Start` stops at the first refusal**, a worker's as well as the control plane's, asks nothing behind it and does not probe
+  (`applyUntilRefused`); **`Stop` keeps going**, tries every node and returns the first failure (an unreachable engine or an ended context stops the call). The list read again says what is left
+  (`partial` is the truth).
 - **`Start` returns `nil` only once the API server answers.** A container that runs proves nothing: it runs 0.6 s after `start`, the API server
   answers 6 to 8 s later and is Ready 11 to 13 s later. `waitReady` probes the first control plane with `docker.ProbeAPIReady(id,
   "/etc/kubernetes/admin.conf")` at once and then every `readyPoll` (1 s, a seam with `probeAPI`) until it says ready, fails or the context ends. A
@@ -1489,7 +1500,7 @@ The backend half. A stop and a start keep the cluster, its data, its kubeconfig 
   value of the name, whatever its name, image or network: a container whose image sets that label is acted on too (accepted, as for the protection of
   a node in `:containers`, `docs/backlog.md` D200).
 - **Not measured.** The delay of `/readyz` through `exec` (expected between the 6 to 8 s of the API answer and the 11 to 13 s of `Ready`; the wait
-  is bounded by the caller, so it does not need the figure); a cluster of several nodes (workers, high availability); a port of the API taken by
+  is bounded by the caller, so it does not need the figure; with 1 control plane and 3 workers it answered within 25 s); several control planes; rootless Docker and line N-1 with workers; a loaded cluster (volumes, workloads after a start); a port of the API taken by
   another program during the stop (a `start` that fails then is `ClassUnknown`, its text in the log: no class until it is measured); `exec` of
   `kubectl` in a node image that is not the tool's own.
 
@@ -1567,15 +1578,14 @@ stop. Picking `Stop cluster` or `Start cluster` IS the confirmation (a stop and 
   context: the cluster lives on the engine). A cluster that cannot be stopped (several nodes, a paused node) does **not** grey `K`: the choice opens with `Delete cluster` alone and says why.
   Another cluster's operation greys nothing (the lane makes this one wait). `D` gained `reasonBeingStopped` and `reasonBeingStarted` in the machinery; both keys say the same words for the same name.
 - **The buttons, by state** (`newPowerTarget`, a pure function of the row and `Capabilities`): `running` and stoppable: `Stop cluster`; `stopped` and stoppable: `Start cluster`; `partial` and
-  stoppable: `Start cluster` then `Stop cluster`; each followed by `Delete cluster`, offered wherever `D` is lit (`deleteAvailabilityFor`). Stoppable is `Model.canPower` = `Capabilities.CanStopStart(nodes)` and no
-  node paused: the limit is read from `PowerMaxNodes`, never a 1 written in the view. With the limit at 1 a `partial` cluster has either several nodes or none (a cluster listed with no node reads `partial`), so today it offers `Delete cluster` alone; the
-  three-button case runs against a fake that declares a higher limit.
+  stoppable: `Start cluster` then `Stop cluster`; each followed by `Delete cluster`, offered wherever `D` is lit (`deleteAvailabilityFor`). Stoppable is `Model.canPower` = `Capabilities.CanStopStart(cluster.ShapeOfNodes(nodes))` and no
+  node paused: the limits are read from the capabilities, never written in the view. A cluster listed with no node reads `partial` and offers `Delete cluster` alone.
 - **The text** (a title of one line, then a message of lines in order of priority; no text names the cluster tool, G10). Title: `Cluster 'dev' — running`, `— stopped`, `— partial, 2 of 3 nodes running` (name through
   `components.Printable`, cut at `copiedNameCells`). Lines: running, `Stop keeps the cluster and its data; its workloads stop until started.` then `It frees the CPU and memory its nodes use.`; stopped,
-  `Start brings its node back and waits until its API server answers.` then `Its pods can take a minute or two to be ready.`; stoppable `partial`, `Start brings the stopped nodes back; Stop stops the running ones.`;
-  no node, `This cluster has no node.` (`reasonNoNodes`; the title then says `partial` with no count); several nodes, `cluster.MsgPowerSeveralNodes` and a full stop; a paused node, `A paused node blocks stop and start — resume it from :containers.`. An origin `other` or unknown adds a line in second place
+  `Start brings its node back and waits until its API server answers.` then `Its pods can take a minute or two to be ready.` (several nodes: `its nodes` and `Its nodes and pods`); stoppable `partial`, `Start brings the stopped nodes back; Stop stops the running ones.`;
+  no node, `This cluster has no node.` (`reasonNoNodes`; the title then says `partial` with no count); a shape the backend refuses (`powerReason`), `Stop and start do not handle a cluster of several control planes.`, `A node of this cluster has a role stop and start do not handle.` or `Stop and start handle up to 4 nodes; this cluster has 5.`; a paused node, `A paused node blocks stop and start — resume it from :containers.`. An origin `other` or unknown adds a line in second place
   (`This cluster was not created by DevDesk — check that it is yours.`, `DevDesk cannot tell who created this cluster — check it is yours.`); a cluster of DevDesk's says nothing of its origin. Nothing promises
-  what was not measured (no line tells to start the nodes of a cluster of several nodes by hand).
+  what was not measured (no line tells to start the nodes of a cluster by hand).
 - **Fits 80x24.** The router gives the view 78 x 12 and a `ChoiceModal` is `N + 10` lines high, so the message keeps as many lines as `lipgloss.Height` allows: `newPowerChoice` drops the last line while the frame is
   too high, down to one, so the effect or the reason is always whole; the focus survives a resize (`resizePowerChoice`, `ChoiceModal.SetFocus`).
 - **The header while it is open** is a mode: `enter` says what the focus does (`Stop cluster`, `Start cluster`, `Continue` on `Delete cluster`, `Cancel`), `esc Cancel`, `←→ Choose`; `InEditMode()` is
@@ -1594,10 +1604,10 @@ stop. Picking `Stop cluster` or `Start cluster` IS the confirmation (a stop and 
   (`ctrl+r` reads it again). The pick posts no message: the footer line is `operationLine` (`Stopping cluster 'dev' — 4s`), then the bilan of the machinery.
 - **What the confirmation of `D` says about stopping** (`stopParagraph`, a function of what `deleteTarget` froze: `state`, `stopsHere` (the backend declares `OpStop`), `stoppable`): a stopped cluster, nothing;
   a backend that cannot stop, `Stopping a cluster is not available yet: deleting it is the only way to free its resources.` (word for word, as before); one that can and can stop this cluster,
-  `To keep it and free its resources, cancel and stop it with K instead.` (K is not a key of the confirmation, where every letter is text, hence "cancel and"); one that can but cannot stop this one (several
-  nodes, a paused node), `DevDesk cannot stop it: deleting it is the only way to free its resources.`. Each has a short form for the height of 80x24. `stillListedAs` does not compare the state: a cluster
+  `To keep it and free its resources, cancel and stop it with K instead.` (K is not a key of the confirmation, where every letter is text, hence "cancel and"); one that can but cannot stop this one (a shape
+  it refuses, a paused node), `DevDesk cannot stop it: deleting it is the only way to free its resources.`. Each has a short form for the height of 80x24. `stillListedAs` does not compare the state: a cluster
   stopped meanwhile is still the cluster to delete, and the sentence that is then out of date has no effect.
-- **Help (Rule 114).** The binding of `K`, the section `Stopping and starting a cluster` (what is kept, the one-node limit, `partial`, `:containers`, `:jobs`) and a sentence in `Deleting a cluster`;
+- **Help (Rule 114).** The binding of `K`, the section `Stopping and starting a cluster` (what is kept, the limit of the shape, `partial`, `:containers`, `:jobs`) and a sentence in `Deleting a cluster`;
   `help_keys_test.go` tries the keys of the section inside the open choice. The user page is `docs-site/docs/reference/clusters.md` ("Stopping and starting a cluster").
 - **Tests.** `gestureBase(t, max, rows...)` builds a model on a `clustertest.Stopping` that declares the limit; `kOpens`, `pick`, `buttonsOf` and `actionsOf` read the screen, `registrationIn` finds the run;
   `nothingRan` asserts the backend was asked nothing (the pick registers a run and no more: Update does no I/O, Rule 110). The canary test `canary_power_test.go` walks the whole gesture with a kubeconfig that holds a
@@ -1643,5 +1653,5 @@ file spells no argument of the tool.
 ## Still to come
 
 OC-76a (streamed reading of stderr: the `progress` callback of `Create` is never called until then, `stepsIn` is ready) (OC-64b, the verification of the compensation, is done),
-OC-95 (stop and start of a cluster of several nodes: raises `PowerMaxNodes`), a measurement of a creation of several nodes, OC-60c (native file), a measurement of the rootless states on a machine that has them (OC-61b1 shipped without them: the ports are OC-61b2 and the memory OC-61b3, done), OC-63
+OC-95 is done (stop and start of one control plane and up to 3 workers, D251); still to come: stop and start of several control planes (not planned), a measurement of the duration of a creation of several nodes, OC-60c (native file), a measurement of the rootless states on a machine that has them (OC-61b1 shipped without them: the ports are OC-61b2 and the memory OC-61b3, done), OC-63
 to OC-66 (create, cancel, delete), OC-70 (done: the backend, the machinery and the gesture, see "Stopping and starting a cluster"), OC-86c (the contract and fixtures of the node label; OC-86a, the reading, and OC-86b, the protection, are done: see "The node recognizer").
