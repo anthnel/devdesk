@@ -130,7 +130,9 @@ func TestEveryReadUsesAStableFormat(t *testing.T) {
 					t.Errorf("the changed paths lack %s: %v", want, s.Opts)
 				}
 			}
-			if len(s.Revs) != 2 || !isHash(s.Revs[0]) || !isHash(s.Revs[1]) || len(s.Paths) != 0 {
+			// in the paths of a stash entry (GG-36b) the first tree is HEAD or the first parent of the entry
+			if len(s.Revs) != 2 || (s.Revs[0] != "HEAD" && !isHash(strings.TrimSuffix(s.Revs[0], "^1"))) || !isHash(s.Revs[1]) ||
+				len(s.Paths) != 0 {
 				t.Errorf("the changed paths: %v %v", s.Revs, s.Paths)
 			}
 		case "diff", "show":

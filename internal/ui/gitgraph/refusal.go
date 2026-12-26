@@ -181,6 +181,17 @@ const (
 	CodeStashDropFailed       Code = "stash-drop-failed"
 	CodeStashMemoryUnread     Code = "stash-memory-unread"
 	CodeStashRecordNotUpdated Code = "stash-record-not-updated"
+	// The refusals and the outcomes of a pop of a stash entry (GG-36b, D248): local changes, ignored files where the entry
+	// would write, a conflict, an apply that failed (with or without a change of the files), and an apply that worked with
+	// the drop not done, done on another entry, or with the entry gone already.
+	CodeStashLocalChanges         Code = "stash-local-changes"
+	CodeStashIgnoredInWay         Code = "stash-ignored-in-way"
+	CodeStashApplyConflict        Code = "stash-apply-conflict"
+	CodeStashApplyFailedUnchanged Code = "stash-apply-failed-unchanged"
+	CodeStashApplyFailedChanged   Code = "stash-apply-failed-changed"
+	CodeStashAppliedNotDropped    Code = "stash-applied-not-dropped"
+	CodeStashAppliedDroppedOther  Code = "stash-applied-dropped-other"
+	CodeStashAppliedEntryGone     Code = "stash-applied-entry-gone"
 	// CodeNoHookOutput: the key that shows the output of the hooks of a commit has nothing to show yet (GG-33a).
 	CodeNoHookOutput Code = "no-hook-output"
 	// CodeOnlyChangesHookOutput is the cell of that key on the levels that do not commit.
@@ -329,7 +340,7 @@ func (r Refusal) Checked() (Refusal, bool) {
 		return Refusal{}, false
 	}
 	clean := subject
-	if r.Code == CodeStashRecordNotUpdated || r.Code == CodeStashDroppedOther {
+	if r.Code == CodeStashRecordNotUpdated || r.Code == CodeStashDroppedOther || r.Code == CodeStashAppliedDroppedOther {
 		// the closed check above holds a full object name: subject would cut a SHA-256 name at 60 cells
 		clean = func(s string) string { return s }
 	}
@@ -551,6 +562,23 @@ var registry = []Entry{
 	{Code: CodeStashRecordNotUpdated, Level: components.LevelWarning, Scope: ScopeRepository,
 		Format: "Dropped stash entry %s — DevDesk's record was not updated", samples: []string{strings.Repeat("a", 40)},
 		closed: func(s []string) bool { return namedSHA(s[0]) }},
+	{Code: CodeStashLocalChanges, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "Working tree has local changes: commit or stash them first"},
+	{Code: CodeStashIgnoredInWay, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "Ignored files are in the way of this entry: %s — move them first", samples: []string{".env, d/x and 3 more"}},
+	{Code: CodeStashApplyConflict, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "Stash applied with conflicts: %s; the entry was kept", samples: []string{"a.go, b/c.go and 3 more"}},
+	{Code: CodeStashApplyFailedUnchanged, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "Stash was not applied — your files are unchanged; the entry was kept"},
+	{Code: CodeStashApplyFailedChanged, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "Stash did not apply completely — check your files; the entry was kept"},
+	{Code: CodeStashAppliedNotDropped, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "Stash applied, but its entry was not dropped — check the stash list"},
+	{Code: CodeStashAppliedDroppedOther, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "Stash applied, but another stash entry was dropped (%s) — the entry was kept", samples: []string{strings.Repeat("a", 40)},
+		closed: func(s []string) bool { return namedSHA(s[0]) }},
+	{Code: CodeStashAppliedEntryGone, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format: "Stash applied; its entry had already left the stash list"},
 	{Code: CodeCommitHookFailed, Level: components.LevelError, Scope: ScopeRepository,
 		Format: "%s hook failed (exit %s) — nothing was committed", samples: []string{"pre-commit", "3"},
 		closed: func(s []string) bool { return hookNamed(s[0]) && integerText.MatchString(s[1]) }},

@@ -9,6 +9,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/anthnel/devdesk/internal/ui/components"
+	"github.com/anthnel/devdesk/internal/ui/gitgraph"
 	"github.com/anthnel/devdesk/internal/ui/shortcut"
 	"github.com/anthnel/devdesk/internal/ui/theme"
 )
@@ -58,39 +59,54 @@ func (m Model) handleDropStash(a shortcut.Availability) (tea.Model, tea.Cmd) {
 	if !a.Enabled() {
 		return m.refuse(a)
 	}
-	row, ok := m.stashes.Selected()
-	if _, based := m.basis(); !ok || !based || m.reading() || m.repoFail != nil {
-		return m, reasonStateUnread.Post(&m.footer)
-	}
-	if r, held := m.heldElsewhere(); held {
+	t, r, ok := m.stashTargetUnderCursor(int(stashDropGeneration.Add(1)))
+	if !ok {
 		return m, r.Post(&m.footer)
-	}
-	record := m.stashRecord(row.Entry.Commit)
-	t := stashTarget{
-		gen: int(stashDropGeneration.Add(1)), sha: row.Entry.Commit, message: row.message, at: row.Entry.Time,
-		branch: record.Branch, worktree: record.Worktree, common: m.facts.State.CommonDir,
 	}
 	m.stashDrop = &stashDropConfirm{target: t, modal: newStashDropModal(t, m.width, m.height)}
 	return m, nil
 }
 
-// newStashDropModal is the confirmation for a window. Every text of the repository or of the record is made drawable and
-// cut to the window; the full SHA is never cut.
-func newStashDropModal(t stashTarget, width, height int) *components.ChoiceModal {
-	cells := min(deleteModalCells, max(width-10, 20))
-	branch := "detached HEAD"
-	if t.branch != "" {
-		branch = components.Printable(t.branch)
+// stashTargetUnderCursor freezes the entry under the cursor, or says why a confirmation cannot open on it now.
+func (m Model) stashTargetUnderCursor(gen int) (stashTarget, gitgraph.Refusal, bool) {
+	row, ok := m.stashes.Selected()
+	if _, based := m.basis(); !ok || !based || m.reading() || m.repoFail != nil {
+		return stashTarget{}, reasonStateUnread, false
 	}
-	lines := []string{
+	if r, held := m.heldElsewhere(); held {
+		return stashTarget{}, r, false
+	}
+	record := m.stashRecord(row.Entry.Commit)
+	return stashTarget{
+		gen: gen, sha: row.Entry.Commit, message: row.message, at: row.Entry.Time,
+		branch: record.Branch, worktree: record.Worktree, common: m.facts.State.CommonDir,
+	}, gitgraph.Refusal{}, true
+}
+
+// stashEntryLines names an entry in a confirmation. Every text of the repository or of the record is made drawable and cut
+// to the window; the full SHA is never cut.
+func stashEntryLines(t stashTarget, cells int) []string {
+	return []string{
 		cut("Message: "+t.message, cells),
 		cut("Date: "+t.at.UTC().Format(stashDateLayout)+" ("+theme.TimeAgo(t.at)+")", cells),
-		cut("Branch: "+branch, cells),
+		cut("Branch: "+stashBranchName(t.branch), cells),
 		cut("Worktree: "+components.Printable(t.worktree), cells),
 		"SHA: " + t.sha,
-		"",
-		"This entry cannot be restored by normal means.",
 	}
+}
+
+// stashBranchName is a branch as a confirmation says it: the empty name is a detached HEAD.
+func stashBranchName(branch string) string {
+	if branch == "" {
+		return "detached HEAD"
+	}
+	return components.Printable(branch)
+}
+
+// newStashDropModal is the confirmation for a window.
+func newStashDropModal(t stashTarget, width, height int) *components.ChoiceModal {
+	cells := min(deleteModalCells, max(width-10, 20))
+	lines := append(stashEntryLines(t, cells), "", "This entry cannot be restored by normal means.")
 	title := "Drop stash entry " + abbrev7(t.sha) + "?"
 	modal := components.NewChoiceModal(title, strings.Join(lines, "\n"), stashDropLabel)
 	if height > 0 && lipgloss.Height(modal.View()) > height {

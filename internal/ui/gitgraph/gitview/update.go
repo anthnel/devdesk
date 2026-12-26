@@ -71,6 +71,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case stashDropCancelledMsg:
 		return m.handleStashDropCancelled(msg)
 
+	case stashPopPickedMsg:
+		return m.handleStashPopPicked(msg)
+
+	case stashPopCancelledMsg:
+		return m.handleStashPopCancelled(msg)
+
 	case GitOpResultMsg:
 		return m.handleOpResult(msg)
 
@@ -495,7 +501,7 @@ func (m Model) handleStashes(msg StashesReadMsg) (tea.Model, tea.Cmd) {
 // handlePaste hands pasted text to the filter while it has the keyboard; with no field focused
 // a paste is dropped, never read as keys (Rule 111).
 func (m Model) handlePaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
-	if m.push != nil || m.stageAll != nil || m.switchConfirm != nil || m.deleteConfirm != nil || m.pruneConfirm != nil || m.stashConfirm != nil || m.stashDrop != nil {
+	if m.push != nil || m.stageAll != nil || m.switchConfirm != nil || m.deleteConfirm != nil || m.pruneConfirm != nil || m.stashConfirm != nil || m.stashDrop != nil || m.stashPop != nil {
 		return m, nil
 	}
 	if m.commitAsk != nil {
@@ -530,6 +536,9 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.stashDrop != nil {
 		return m.updateStashDropModal(msg)
+	}
+	if m.stashPop != nil {
+		return m.updateStashPopModal(msg)
 	}
 	if m.switchConfirm != nil {
 		return m.updateSwitchModal(msg)
@@ -649,6 +658,8 @@ func (m Model) handleEnter(a shortcut.Availability) (tea.Model, tea.Cmd) {
 	switch {
 	case !a.Enabled():
 		return m.refuse(a)
+	case m.level == keymap.GitStash:
+		return m.handlePopStash(a)
 	case m.opensFiles():
 		return m.openFiles()
 	case m.opensDiff():
@@ -741,6 +752,7 @@ func (m *Model) resize(width, height int) {
 	m.refitPruneModal()
 	m.refitStashConfirm()
 	m.refitStashDrop()
+	m.refitStashPop()
 	h := max(height-1, 1)
 	if cells := graphBudget(width); cells != m.graphCells {
 		m.graphCells = cells

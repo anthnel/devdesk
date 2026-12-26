@@ -230,7 +230,7 @@ func TestDIsRefusedWhileAnotherOperationHoldsTheRepository(t *testing.T) {
 }
 
 // The availability of the key is one computation: what the header greys, the key refuses with the same words (the shortcut
-// carries the reason), and `enter` (the apply of GG-36b, not delivered) keeps its own.
+// carries the reason), and `enter` (the apply of GG-36b) keeps its own.
 func TestTheHeaderAndTheKeyAgreeOnWhyDIsGreyed(t *testing.T) {
 	w := newDropWorld(t, 2)
 	f := openStash(t, w.r).cursorOn(w.shas[0])

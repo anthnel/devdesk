@@ -52,6 +52,13 @@ func readEverything(t *testing.T, r *gitrepo.Repo) {
 	if _, err := ReadStashes(ctx, r.Root); err != nil {
 		t.Fatalf("ReadStashes: %v", err)
 	}
+	// GG-36b: the paths of an entry (HEAD stands for one with no untracked part; stashpaths_test.go has a real entry).
+	// An entry has a first parent: a HEAD with none (a shallow clone, a first commit) cannot stand for one
+	if r.Try("rev-parse", "--verify", "--quiet", head.Commit+"^1").Err == nil {
+		if _, err := ReadStashPaths(ctx, r.Root, head.Commit); err != nil {
+			t.Fatalf("ReadStashPaths: %v", err)
+		}
+	}
 	// GG-27: the commits of a commit that no reference carries, for the commit HEAD is on and for one that
 	// is not on any branch
 	if _, err := ReadUnreachable(ctx, r.Root, head.Commit); err != nil {

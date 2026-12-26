@@ -167,6 +167,15 @@ var expectedLevel = map[Code]components.Level{
 	CodeStashDropFailed:       components.LevelError,
 	CodeStashMemoryUnread:     components.LevelWarning,
 	CodeStashRecordNotUpdated: components.LevelWarning,
+	// GG-36b: a pop of a stash entry
+	CodeStashLocalChanges:         components.LevelWarning,
+	CodeStashIgnoredInWay:         components.LevelWarning,
+	CodeStashApplyConflict:        components.LevelError,
+	CodeStashApplyFailedUnchanged: components.LevelError,
+	CodeStashApplyFailedChanged:   components.LevelError,
+	CodeStashAppliedNotDropped:    components.LevelError,
+	CodeStashAppliedDroppedOther:  components.LevelError,
+	CodeStashAppliedEntryGone:     components.LevelWarning,
 }
 
 func TestEveryReasonHasALevelAndNoneIsMissingFromTheExpectation(t *testing.T) {

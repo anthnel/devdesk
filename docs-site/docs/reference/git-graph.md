@@ -11,8 +11,7 @@ For now the view **only reads**, with six exceptions: `F`, which fetches and fas
 [Switching a branch](#switching-a-branch)), `N`, which makes a branch (see [Creating a branch](#creating-a-branch)), `D`, which deletes a merged local branch (see
 [Deleting a branch](#deleting-a-branch)), and `P`, which deletes all the merged local branches that are safe to lose in one go (see
 [Pruning merged branches](#pruning-merged-branches)). `enter` on a commit lists the files it changed, `enter` on a file of that list or on a
-changed file shows its diff (see [The files of a commit](#the-files-of-a-commit) and [Diffs](#diffs)). `N` on the Changes level commits what is staged (see [Committing](#committing)), `N` on the Stash level stashes your work in progress (see [Stashing](#stashing)), and `D` there drops a stash entry DevDesk made (see [Dropping a stash entry](#dropping-a-stash-entry)). The key that applies a stash entry is in the header, greyed, and the footer
-says why when you press it. It is not delivered yet.
+changed file shows its diff (see [The files of a commit](#the-files-of-a-commit) and [Diffs](#diffs)). `N` on the Changes level commits what is staged (see [Committing](#committing)), `N` on the Stash level stashes your work in progress (see [Stashing](#stashing)), `enter` there applies a stash entry DevDesk made and drops it (see [Applying a stash entry](#applying-a-stash-entry)), and `D` drops one (see [Dropping a stash entry](#dropping-a-stash-entry)).
 
 ## Opening it
 
@@ -59,7 +58,7 @@ under the table.
 | Graph | the first 500 commits, newest first, with their short hash, references, subject, author and date. The `Graph` column draws the lanes that join the commits. See [The commits](#the-commits) |
 | Changes | the files of the working tree: staged, unstaged, untracked and in conflict, each with what changed. A file changed in the index and in the working tree is listed twice. See [The status](#the-status) |
 | Branches | the local branches, the remote branches and the tags, with the commit each points at. See [The branches](#the-branches) |
-| Stash | the stash entries, with their message, date, branch and short SHA. `N` stashes your work in progress, `D` drops an entry DevDesk made. See [Stashing](#stashing) and [Dropping a stash entry](#dropping-a-stash-entry) |
+| Stash | the stash entries, with their message, date, branch and short SHA. `N` stashes your work in progress, `enter` applies and drops an entry DevDesk made, `D` drops one. See [Stashing](#stashing), [Applying a stash entry](#applying-a-stash-entry) and [Dropping a stash entry](#dropping-a-stash-entry) |
 
 `/` filters the rows of the level you are on, and `ctrl+r` reads the repository again.
 The view also reads it again when your terminal gets the focus back, so what another
@@ -832,7 +831,7 @@ The entry is made by `git stash push --include-untracked`. Its message is `devde
 Once git has started the stash cannot be stopped: `esc` says so, and the stash goes on.
 
 **DevDesk remembers the entries it made.** It checks that the entry git made is the one it asked for (its SHA is not the one the stack held before, and its message is ours), then writes the full SHA, the branch and the folder of the work tree to a small file in its data folder (`data/git-stash/` under the configuration folder, one file per repository, private to you).
-DevDesk acts on the entries it made and on no other, found by that SHA and never by their position in the list, which moves when another program stashes. `D` drops one (see [Dropping a stash entry](#dropping-a-stash-entry)). Applying one is not delivered yet: `enter` stays greyed.
+DevDesk acts on the entries it made and on no other, found by that SHA and never by their position in the list, which moves when another program stashes. `enter` applies one and drops it (see [Applying a stash entry](#applying-a-stash-entry)), and `D` drops one (see [Dropping a stash entry](#dropping-a-stash-entry)).
 
 A linked work tree and its main work tree share one stack of stashes. DevDesk keeps one memory for both, and each entry carries the branch and the work tree it was made from, since git does not put the folder in the message.
 
@@ -857,6 +856,38 @@ Limits, said plainly:
 - Two DevDesk windows stashing in the same repository at the same moment can lose the memory of one entry. That entry is then another's for DevDesk: safe, and still in `git stash list`.
 - The file of memory is plain JSON that holds object names, branch names and folder paths, no secret. On Windows nothing writes it today, since the write keys are greyed there.
 - Git 2.32 beyond its minimum job, Windows and macOS were not run (a stash of a locked file or of a path over 260 characters on Windows is not verified): the write keys are greyed outside Linux and WSL2.
+
+## Applying a stash entry
+
+`enter` on the Stash level applies one entry that DevDesk made, then removes it from the stack. The entry is removed only when it applied without error.
+
+You need a working tree with no local change: no staged, unstaged or untracked file. Ignored files do not count.
+
+1. Put the cursor on the entry and press `enter`.
+2. Check the confirmation, `Apply and drop stash entry 1a2b3c4?`. It shows the message, the date, the branch, the folder of the work tree it was made from and the full SHA. It tells you when the entry will be applied in another work tree or on another branch.
+3. `Cancel` is focused. Choose `Apply` to go on.
+
+The footer then says `Applied and dropped stash entry 1a2b3c4` and keeps `Dropped stash entry <SHA>`. `git stash store <SHA>` puts the entry back, as long as git has not yet cleaned the commit up.
+
+Staged changes come back **unstaged**; new files that were staged stay staged. Once git has started, `esc` cannot stop it.
+
+No hook of the repository runs, and a repository that declares its own merge driver or filter is refused. A merge driver or filter from your own configuration (Git LFS, for example) does run.
+
+When `enter` does not do what you expect:
+
+- `Working tree has local changes: commit or stash them first` (`enter` is greyed): commit them, or stash them with `N`.
+- `Ignored files are in the way of this entry: .env — move them first`: the entry would write where an ignored file is. This includes `<file>~Updated upstream` and `<file>~Stashed changes` next to a file the entry changes: git writes those copies when one side turned the file into a symbolic link and the other changed it. Nothing was run. Move the file and try again.
+- `Stash applied with conflicts: <files>; the entry was kept`: resolve the conflicts yourself. The changes that applied without conflict are left staged. The entry is still in the stack; `D` drops it when you no longer need it.
+- `Stash was not applied — your files are unchanged; the entry was kept`: git failed and your files are as they were.
+- `Stash did not apply completely — check your files; the entry was kept`: look at `git status` before you go on.
+- `Stash applied, but its entry was not dropped — check the stash list`: your files have the changes. Run `git stash list`; do not apply the entry a second time.
+- `Stash applied, but another stash entry was dropped (<SHA>) — the entry was kept`: another program changed the stack while git ran. Put the other entry back with `git stash store <SHA>`.
+- `Stash applied; its entry had already left the stash list` (warning colour): nothing to do.
+- `Stash applied. Dropped stash entry <SHA> — DevDesk's record was not updated` (warning colour): nothing to do.
+
+A file the entry turns into a folder, or a folder into a file, applies, as long as the folder holds nothing else. Files stay where the entry and your branch put them: git's guess that a new file follows a renamed folder is turned off.
+
+Limits: conflicts are not predicted, and DevDesk has no tool to resolve them. It was verified with git 2.47. Like the other writes, it is greyed outside Linux and WSL2.
 
 ## Dropping a stash entry
 
@@ -892,7 +923,7 @@ The drop was verified with git 2.47; with the minimum version, 2.32, it is only 
 
 ## Before the view changes anything
 
-`space` (staging), `F`, `Z`, a switch, `N`, `D` and `P` change a repository so far. The checks every change goes through are in place, and say these
+`space` (staging), `F`, `Z`, a switch, `N`, `D`, `P` and `enter` on a stash entry change a repository so far. The checks every change goes through are in place, and say these
 sentences:
 
 - `Repository changed since it was displayed — refreshed, try again`: right before a change the view reads the

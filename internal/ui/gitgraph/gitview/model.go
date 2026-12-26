@@ -108,6 +108,8 @@ type Model struct {
 	stashConfirm *stashConfirm
 	// stashDrop is the confirmation of D at the Stash level while it is open, nil otherwise (stash_drop_confirm.go).
 	stashDrop *stashDropConfirm
+	// stashPop is the confirmation of enter at the Stash level while it is open, nil otherwise (stash_pop_confirm.go).
+	stashPop *stashPopConfirm
 	// lfs is what a check before a write learned of how the repository uses Git LFS (lfs.go).
 	lfs lfsKnowledge
 	// lfsRead is the read of how the repository uses LFS a press of Z waits for, nil when none runs (lfs.go).
@@ -306,7 +308,7 @@ func (m *Model) filterBar() *components.FilterBar {
 // InEditMode tells the router the filter has the keyboard: a letter is text, and ? and q are not
 // keys of the router.
 func (m Model) InEditMode() bool {
-	return m.push != nil || m.stageAll != nil || m.switchConfirm != nil || m.deleteConfirm != nil || m.pruneConfirm != nil || m.stashConfirm != nil || m.stashDrop != nil || m.branchForm != nil || m.commitForm != nil || m.commitAsk != nil || m.filterBar().InEditMode()
+	return m.push != nil || m.stageAll != nil || m.switchConfirm != nil || m.deleteConfirm != nil || m.pruneConfirm != nil || m.stashConfirm != nil || m.stashDrop != nil || m.stashPop != nil || m.branchForm != nil || m.commitForm != nil || m.commitAsk != nil || m.filterBar().InEditMode()
 }
 
 // gitVersion is the version the detection read, and whether it could be.

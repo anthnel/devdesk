@@ -2,6 +2,7 @@ package gitview
 
 import (
 	"context"
+	"errors"
 	"log"
 	"regexp"
 	"slices"
@@ -116,19 +117,44 @@ func (m Model) dropWrite(t stashTarget) Write {
 
 // runDrop finds the rank of the entry, drops it and reads what git says it dropped. Once git has started nothing stops it.
 func runDrop(ctx context.Context, repo string, reads reader, t stashTarget, out *dropOutcome) (gitexec.Result, error) {
+	d := dropResolved(ctx, repo, reads, t)
+	out.notRecorded = d.notRecorded
+	return d.res, d.err
+}
+
+// dropResult is what a drop did, for D and for the drop that ends a pop.
+type dropResult struct {
+	res gitexec.Result
+	err error
+	// gone says the stack, read whole before git was asked, no longer held the entry.
+	gone bool
+	// other is the SHA of the entry git dropped in place of the one asked for.
+	other string
+	// notRecorded says the entry was dropped and DevDesk's record could not be updated.
+	notRecorded bool
+}
+
+// dropResolved resolves the entry, drops it by its rank, reads git's line and forgets the entry.
+func dropResolved(ctx context.Context, repo string, reads reader, t stashTarget) dropResult {
 	rank, err := resolveStashEntry(ctx, repo, reads, t.common, t.sha)
 	if err != nil {
-		return gitexec.Result{}, err
+		var refusal *refusalError
+		gone := errors.As(err, &refusal) && refusal.refusal.Code == gitgraph.CodeStashGone
+		if refusal != nil && refusal.refusal.Code == gitgraph.CodeRepositoryChanged {
+			// another instance may have removed the entry and its record: the stack says which
+			_, gone = lookForStash(ctx, repo, reads, t.sha)
+		}
+		return dropResult{err: err, gone: gone}
 	}
 	if err := ctx.Err(); err != nil {
-		return gitexec.Result{}, &localStepError{err: err}
+		return dropResult{err: &localStepError{err: err}}
 	}
 	ctx = context.WithoutCancel(ctx)
 	res, err := stashRun(ctx, gitexec.Spec{
 		Repo: repo, Profile: gitexec.WriteLocal, Sub: "stash drop", Revs: []string{gitgraph.StashRevision(rank)},
 	})
 	if err != nil {
-		return res, classifyDrop(ctx, repo, reads, t.sha, res, err)
+		return dropResult{res: res, err: classifyDrop(ctx, repo, reads, t.sha, res, err)}
 	}
 	_, dropped, ok := parseStashDropped(res.Stdout)
 	switch {
@@ -139,21 +165,22 @@ func runDrop(ctx context.Context, repo string, reads reader, t stashTarget, out 
 			if !present {
 				failure.keep = gitgraph.CheckStashSentence(t.sha)
 			}
-			return res, failure
+			return dropResult{res: res, err: failure}
 		}
 	case dropped != t.sha:
 		log.Printf("ERROR [ui/gitgraph] drop: git dropped %s, the entry asked for is %s", dropped, t.sha)
 		failure := dropFailure(gitgraph.DroppedOther(dropped), nil)
 		failure.keep = gitgraph.DroppedSentence(dropped)
-		return res, failure
+		return dropResult{res: res, err: failure, other: dropped}
 	}
+	d := dropResult{res: res}
 	if err := stashForget(t.common, t.sha); err != nil {
 		log.Printf("WARN [ui/gitgraph] drop: the record of %s could not be updated: %s", abbrev7(t.sha), gitgraph.Drawable(logText(err)))
-		out.notRecorded = true
+		d.notRecorded = true
 	}
 	// the footer's line goes at the next full read and a drop cannot be undone: the log keeps the name
 	log.Printf("INFO [ui/gitgraph] drop: dropped stash entry %s", t.sha)
-	return res, nil
+	return d
 }
 
 func dropFailure(r gitgraph.Refusal, cause error) *refusalError {

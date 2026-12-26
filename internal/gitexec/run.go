@@ -120,6 +120,7 @@ func run(ctx context.Context, s Spec, launched *launches) (Result, error) {
 	}
 	cfg, ssh := profileConfig(s.Profile, hooks, entries)
 	cfg = withTwohead(cfg, have)
+	cfg = append(cfg, subcommandConfig(sub)...)
 	withheld := false
 	if s.Token != "" {
 		// the remote is asked about under the switches of the profile, without the token
