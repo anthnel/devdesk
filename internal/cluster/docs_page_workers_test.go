@@ -1,6 +1,7 @@
 package cluster_test
 
 import (
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -31,8 +32,8 @@ func documentedTopologies(t *testing.T, page string) []string {
 		if !strings.Contains(block[1], "profiles:") {
 			continue
 		}
-		source := strings.ReplaceAll(block[1], "<64 hex>", strings.Repeat("0", 64)) // the placeholder of a digest
-		source = strings.ReplaceAll(source, "~/", "/home/you/")                     // loading a context expands it
+		source := strings.ReplaceAll(block[1], "<64 hex>", strings.Repeat("0", 64))             // the placeholder of a digest
+		source = strings.ReplaceAll(source, "~/", filepath.ToSlash(absPath("home", "you"))+"/") // loading a context expands it
 		if err := yaml.Unmarshal([]byte(source), &doc); err != nil {
 			t.Fatalf("a documented profile does not parse: %v", err)
 		}

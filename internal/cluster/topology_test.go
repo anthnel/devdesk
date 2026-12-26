@@ -115,7 +115,7 @@ func TestProfileWithWorkers(t *testing.T) {
 				Name:       "dev",
 				Nodes:      slices.Clone(tc.nodes),
 				Ports:      []cluster.PortMapping{mapping(8080)},
-				Mounts:     []cluster.Mount{{HostPath: "/srv/a", NodePath: "/a", ReadOnly: true}},
+				Mounts:     []cluster.Mount{{HostPath: absPath("srv", "a"), NodePath: "/a", ReadOnly: true}},
 				APIAddress: cluster.DefaultAPIAddress,
 			}
 			got := p.WithWorkers(tc.n)
@@ -140,7 +140,7 @@ func TestProfileWithWorkersSharesNoSlice(t *testing.T) {
 	base := cluster.Profile{
 		Nodes:  []cluster.NodeSpec{cpNode("a"), workerNode("b")},
 		Ports:  []cluster.PortMapping{mapping(8080)},
-		Mounts: []cluster.Mount{{HostPath: "/srv/a", NodePath: "/a"}},
+		Mounts: []cluster.Mount{{HostPath: absPath("srv", "a"), NodePath: "/a"}},
 	}
 	for _, n := range []int{0, 1, 2, 9} {
 		p := base.Clone()
