@@ -15,7 +15,11 @@ func envMap(t *testing.T, env []string) map[string]string {
 	t.Helper()
 	m := make(map[string]string, len(env))
 	for _, kv := range env {
-		k, v, ok := strings.Cut(kv, "=")
+		// Windows keeps the current directory of each drive as `=C:=C:\dir` (and `=ExitCode=...`): the name starts
+		// with its `=`, so the separator is the next one. Read from the first byte, every such entry had the empty
+		// name and the test said "environment names  twice" (DEVDESK-1057).
+		k, v, ok := strings.Cut(kv[min(1, len(kv)):], "=")
+		k = kv[:min(1, len(kv))] + k
 		if !ok {
 			t.Fatalf("environment entry %q has no '='", kv)
 		}

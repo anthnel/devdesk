@@ -551,6 +551,9 @@ func TestAFullHashNameIsMaskedByTheObjectAndRefused(t *testing.T) {
 		if err := createSpec(r.Root, name, tip).validate(); !errors.Is(err, ErrInvalidSpec) {
 			t.Errorf("%s: a creation Spec is accepted (%v)", name, err)
 		}
+		// on a file system that ignores case (APFS, NTFS) the loose reference of one spelling is the file of the next,
+		// and git refused the second branch as existing (DEVDESK-1057): each spelling is made on its own
+		r.Git("update-ref", "-d", "refs/heads/"+name)
 	}
 	for name, why := range map[string]string{
 		"a/" + object:     "a part of a path is not a whole name",

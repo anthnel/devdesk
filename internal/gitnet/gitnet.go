@@ -168,6 +168,11 @@ var patterns = []pattern{
 	{line(`ssh: connect to host ` + tok + ` port ` + port + `: Network is unreachable`), ClassCannotReach, ReasonUnreachable},
 	{line(`ssh: connect to host ` + tok + ` port ` + port + `: Connection timed out`), ClassCannotReach, ReasonTimedOut},
 	{line(`fatal: unable to access '[^']*': Failed to connect to ` + tok + ` port ` + port + ` after \d+ ms: Could not connect to server`), ClassCannotReach, ReasonConnect},
+	// the same failure as the curl of Git for Windows names the address (`host:port`, no ` port `), measured on the
+	// windows-2025 runner (DEVDESK-1057)
+	{line(`fatal: unable to access '[^']*': Failed to connect to ` + tok + ` after \d+ ms: Could not connect to server`), ClassCannotReach, ReasonConnect},
+	// the same failure in the words of the libcurl of macOS (`Couldn't`), measured on the macos-26 runner (DEVDESK-1057)
+	{line(`fatal: unable to access '[^']*': Failed to connect to ` + tok + ` port ` + port + ` after \d+ ms: Couldn't connect to server`), ClassCannotReach, ReasonConnect},
 	{line(`fatal: unable to access '[^']*': Operation too slow\. Less than \d+ bytes/sec transferred the last \d+ seconds`), ClassCannotReach, ReasonTooSlow},
 	{line(`fatal: repository '[^']*' not found`), ClassCannotReach, ReasonNotFound},
 	{line(`fatal: '[^']*' does not appear to be a git repository`), ClassCannotReach, ReasonNotFound},

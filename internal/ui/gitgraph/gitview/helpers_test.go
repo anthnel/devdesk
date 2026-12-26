@@ -98,6 +98,16 @@ func opened(t *testing.T, repo string) Model {
 	return drive(t, m, m.Init())
 }
 
+// openedOnLinux is opened on the platform of the writes (linux), for a test that says a write key is lit: on macOS and
+// Windows D211 greys it, which is the platform's answer and not what the test is about (DEVDESK-1057). Unlike
+// openedWritable it skips on no platform: the test reads, it starts no write.
+func openedOnLinux(t *testing.T, repo string) Model {
+	t.Helper()
+	isolate(t)
+	m := linux(sized(New(repo)))
+	return drive(t, m, m.Init())
+}
+
 // openedWith is opened with a detection of git handed over first.
 func openedWith(t *testing.T, repo string, report *scan.Report) Model {
 	t.Helper()

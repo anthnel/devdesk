@@ -70,7 +70,8 @@ func TestAReadOfAPartialCloneDownloadsNothingOnAnyGit(t *testing.T) {
 // a blob a partial clone does not hold would download it, and GIT_NO_LAZY_FETCH stops that only
 // from git 2.44. Every profile but Network allows no protocol (`GIT_ALLOW_PROTOCOL=none`), so the
 // fetch of the missing object fails on any git, the 2.32 of the minimum included, and nothing is
-// downloaded. The raw command is the control: on the same repository it downloads.
+// downloaded. The raw command is the control: on the same repository it downloads. The switch must also fail from the git
+// it was measured on (measuredGit); below it (2.32.7 switches and leaves the file deleted) that is logged.
 func TestAWriteOfAPartialCloneDownloadsNothingOnAnyGit(t *testing.T) {
 	// a clone whose upstream has a commit with a blob the clone was never given
 	ahead := func(t *testing.T) (*gitrepo.Repo, string) {
@@ -107,7 +108,14 @@ func TestAWriteOfAPartialCloneDownloadsNothingOnAnyGit(t *testing.T) {
 			s := f.spec(commit)
 			s.Repo = r.Root
 			if res, err := Run(t.Context(), s); err == nil {
-				t.Errorf("%s of a missing object succeeded: something downloaded it\n%s", name, res.Stdout)
+				if !beforeMeasured(t) {
+					t.Errorf("%s of a missing object succeeded: something downloaded it\n%s", name, res.Stdout)
+				} else {
+					// git 2.32.7 does not fail: it cannot read the blob, switches anyway and leaves the file deleted in the
+					// work tree (` D README.md`, DEVDESK-1057), with nothing downloaded (checked below). That state is why the
+					// view never switches a partial clone (CodeSwitchPartialClone).
+					t.Logf("on git %s the %s succeeded without the missing object:\n%s", gitrepo.GitVersion(t), name, res.Stdout)
+				}
 			}
 			if after := missingObjects(t, r); after != before {
 				t.Fatalf("%s downloaded objects: %d missing before, %d after", name, before, after)

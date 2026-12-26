@@ -3,6 +3,7 @@ package gitgraph
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -17,18 +18,23 @@ import (
 // A commit has no time limit: the one minute of gitexec.WarnAfter(gitexec.Commit) only turns the derived line to Warn.
 
 // NeedsTerminal says git's standard error holds a whole line in which a hook tried the terminal it does not have: the token
-// /dev/tty and the ENXIO phrase "no such device or address", case aside (dash, bash, zsh, busybox, python and node write it
-// that way under a session with no controlling terminal, measured on git 2.47.3 with LC_ALL=C). CRLF is read as LF. A hook
-// can print the line on purpose, so it decides a sentence and never whether a commit was made.
+// /dev/tty and the ENXIO phrase, case aside. The phrase is the C library's: "no such device or address" on Linux (dash,
+// bash, zsh, busybox, python and node write it that way under a session with no controlling terminal, measured on git
+// 2.47.3 with LC_ALL=C) and "device not configured" on macOS, whose libc names ENXIO so (bash on macos-26, the CI run of
+// 2026-12-26, DEVDESK-1057). CRLF is read as LF. A hook can print the line on purpose, so it decides a sentence and never
+// whether a commit was made.
 func NeedsTerminal(stderr string) bool {
 	for line := range strings.SplitSeq(strings.ReplaceAll(stderr, "\r\n", "\n"), "\n") {
 		l := strings.ToLower(line)
-		if strings.Contains(l, "/dev/tty") && strings.Contains(l, "no such device or address") {
+		if strings.Contains(l, "/dev/tty") && slices.ContainsFunc(enxioPhrases, func(p string) bool { return strings.Contains(l, p) }) {
 			return true
 		}
 	}
 	return false
 }
+
+// enxioPhrases are the texts of ENXIO, in lower case, of the C libraries a hook runs under: glibc and musl, then macOS.
+var enxioPhrases = []string{"no such device or address", "device not configured"}
 
 // CommitProgressFacts are the facts CommitProgress reads, all copied by the view.
 type CommitProgressFacts struct {

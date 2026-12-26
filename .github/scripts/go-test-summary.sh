@@ -17,6 +17,11 @@
 # becomes `:_`), at most 120 characters. The summary never holds a line of the
 # log as it is.
 set -euo pipefail
+# The log is bytes, not text: a test may print a name that is not UTF-8 (a file name the file system
+# refused). In a UTF-8 locale the awk of macOS stops on it ("towc: multibyte conversion failure") and
+# the step wrote no summary and no warning (DEVDESK-1057); in the C locale every awk reads bytes, and
+# clean() turns every byte outside printable ASCII into `_`.
+export LC_ALL=C
 
 log=${1:?usage: go-test-summary.sh <log file> [outcome]}
 outcome=${2:-unknown}

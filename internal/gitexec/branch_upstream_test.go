@@ -487,10 +487,15 @@ func TestNoFormOfTheTrackingCreatesABranchBySwitching(t *testing.T) {
 		t.Fatal("control: git did not fail on the ambiguous tracking, so the premise of D239 is gone")
 	}
 	if r.Git("status", "--porcelain") == before {
-		t.Fatal("control: git left the index as it was: the measurement D239 rests on does not hold on this git")
+		if !beforeMeasured(t) {
+			t.Fatal("control: git left the index as it was: the measurement D239 rests on does not hold on this git")
+		}
+		// git 2.32.7 refuses the tracking before it touches the index (DEVDESK-1057): the state D239 avoids is the one
+		// of a later git (measured on 2.47.3). The refusals below are the executor's and hold on every git.
+		t.Logf("on git %s the refused switch left the index as it was: the danger D239 measured is a later git's", gitrepo.GitVersion(t))
 	}
 	r.Git("reset", "--hard", "-q", "HEAD")
-	r.Git("branch", "-D", "feature-x")
+	_ = r.Try("branch", "-D", "feature-x")
 
 	for _, opts := range [][]string{
 		{"--create=feature-x", "--track=direct", "--no-guess", "--no-overwrite-ignore"},

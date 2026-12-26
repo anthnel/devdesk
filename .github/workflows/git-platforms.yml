@@ -1,13 +1,13 @@
 # Runs the git packages on the platforms the main CI does not cover, and on the
 # oldest git the git view accepts (GG-4, DEVDESK-903, D211).
 #
-# INFORMATIVE, like windows.yml (D206): never a required check, and it cannot be
-# one, since it is filtered by paths and a required check that a pull request does
-# not trigger stays "pending" forever. `main-protection` requires `Lint and build`
-# and `Test` from ci.yml and nothing else; a job named here must not take either
-# name, and this workflow must not be merged into ci.yml (a guard reads both).
-# What a red run means is D211: it does not block a merge, it blocks ungreying
-# the git view's writes on that platform.
+# NOT REQUIRED, BUT RED WHEN IT FAILS, like windows.yml (D249, amending D206, D211
+# and D214): never a required check, and it cannot be one, since it is filtered by
+# paths and a required check that a pull request does not trigger stays "pending"
+# forever. `main-protection` requires `Lint and build` and `Test` from ci.yml and
+# nothing else; a job named here must not take either name, and this workflow must
+# not be merged into ci.yml (a guard reads both). What a red job means is D211: it
+# does not block a merge, it blocks ungreying the git view's writes on that platform.
 #
 # Two jobs:
 #
@@ -19,19 +19,19 @@
 #     Monday, by hand, and for the paths below (the build is cached after a run on
 #     main; a pull request builds it again and never saves it).
 #
-# Informative the way windows.yml is: `continue-on-error` on each job AND on every
-# step, the test step has its own timeout shorter than the job's, and the summary
-# step always runs and says what ran and what failed. Nothing here writes or
+# Red the way windows.yml is: no `continue-on-error` on the jobs nor on their test
+# step, so a failing test is a red job and a red run; every other step keeps it, the
+# test step has its own timeout shorter than the job's, and the summary step always
+# runs and says what ran and what failed. Nothing here writes or
 # reads a secret: `contents: read` is the whole permission set, the triggers are
 # pull_request and push (never pull_request_target or workflow_run), the actions
 # are the ones ci.yml already uses, and no cache key holds anything a fork
 # controls (runner OS, Go version, go.sum hash, the pinned git version and sum).
 # A cache is saved only from main, after a passing run.
 #
-# Not verified until the first runs are read: the exact conclusion GitHub gives a
-# cancelled or expired job (see windows.yml), and that the git build needs nothing
-# more than the runner image has (the build step installs zlib's header when it is
-# missing).
+# A cancelled job, one no runner picked up and one that expires: see windows.yml
+# (D249). The git build needed nothing more than the runner image had on the runs
+# read so far (the build step installs zlib's header when it is missing).
 name: CI (git platforms)
 
 on:
@@ -43,6 +43,7 @@ on:
       - "internal/testutil/gitrepo/**"
       - "internal/ui/gitgraph/**"
       - ".github/scripts/go-test-summary.sh"
+      - ".github/scripts/windows-unzip-path.sh"
       - ".github/workflows/git-platforms.yml"
       - "mise.toml"
   pull_request:
@@ -52,6 +53,7 @@ on:
       - "internal/testutil/gitrepo/**"
       - "internal/ui/gitgraph/**"
       - ".github/scripts/go-test-summary.sh"
+      - ".github/scripts/windows-unzip-path.sh"
       - ".github/workflows/git-platforms.yml"
       - "mise.toml"
   schedule:
@@ -75,7 +77,6 @@ jobs:
     # The weekly schedule runs the minimum-git job only.
     if: github.event_name != 'schedule' || github.event.schedule == '0 3 * * *'
     runs-on: ${{ matrix.os }}
-    continue-on-error: true
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -89,6 +90,13 @@ jobs:
         continue-on-error: true
         with:
           persist-credentials: false
+      # jdx/mise-action extracts mise on Windows with `unzip`, found on PATH. The windows-2025-vs2026 image of
+      # 2026-12-13 no longer has one there (the job died at "Unable to locate executable file: unzip" and no
+      # test ran, DEVDESK-1057): a folder of the job with an unzip.cmd that hands the zip to the tar of Windows.
+      - name: Put unzip on PATH (Windows)
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        run: bash .github/scripts/windows-unzip-path.sh
       - uses: jdx/mise-action@v4
         continue-on-error: true
         with:
@@ -117,7 +125,6 @@ jobs:
           echo "TEST_STARTED=$(date +%s)" >> "$GITHUB_ENV"
           git --version
       - id: tests
-        continue-on-error: true
         timeout-minutes: 25
         run: mise run test-git 2>&1 | tee "$RUNNER_TEMP/test-git.log"
       - name: Summary
@@ -135,7 +142,7 @@ jobs:
             echo "$(git --version). The step started $((seconds / 60)) min $((seconds % 60)) s ago."
           } >> "$GITHUB_STEP_SUMMARY"
           if [ "$TEST_OUTCOME" != "success" ]; then
-            echo "::warning title=Git tests did not pass on ${{ matrix.os }}::This job is informative and not required; see the job summary for the failing packages and tests"
+            echo "::warning title=Git tests did not pass on ${{ matrix.os }}::This job is not required; see the job summary for the failing packages and tests"
           fi
       - if: github.ref == 'refs/heads/main' && steps.gocache.outputs.cache-hit != 'true' && steps.tests.outcome == 'success'
         uses: actions/cache/save@v5
@@ -151,7 +158,6 @@ jobs:
     # The nightly schedule runs the platform matrix only.
     if: github.event_name != 'schedule' || github.event.schedule == '0 4 * * 1'
     runs-on: ubuntu-latest
-    continue-on-error: true
     timeout-minutes: 45
     defaults:
       run:
@@ -223,7 +229,6 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-go-${{ steps.goenv.outputs.goversion }}-
       - id: tests
-        continue-on-error: true
         timeout-minutes: 25
         run: |
           export PATH="$GIT_PREFIX/bin:$PATH"
@@ -258,7 +263,7 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
           if [ "$TEST_OUTCOME" != "success" ]; then
-            echo "::warning title=Git 2.32 tests did not pass::This job is informative and not required; see the job summary"
+            echo "::warning title=Git 2.32 tests did not pass::This job is not required; see the job summary"
           fi
       - if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && steps.gitbuild.outputs.cache-hit != 'true' && steps.build.outcome == 'success' && steps.tests.outcome == 'success'
         uses: actions/cache/save@v5

@@ -1,33 +1,35 @@
 # Runs the tests natively on a GitHub-hosted Windows runner (DEVDESK-981, D206).
 #
-# INFORMATIVE: this workflow is not a required check and never will be without a
-# decision recorded in docs/backlog.md. The `main-protection` ruleset requires
-# `Lint and build` and `Test` from ci.yml and nothing else; a job named here must
-# not take either name. Its failures are logged and summarized, never red:
+# NOT REQUIRED, BUT RED WHEN IT FAILS (D249, amending D206): this workflow is not a
+# required check and never will be without a decision recorded in docs/backlog.md.
+# The `main-protection` ruleset requires `Lint and build` and `Test` from ci.yml and
+# nothing else; a job named here must not take either name. A failing test turns
+# the job and the run red, which a pull request shows without being blocked by it:
 #
-#   - `continue-on-error` on the job keeps the workflow run green;
-#   - `continue-on-error` on EVERY step, the setup and cache ones included, keeps
-#     the job's own check green, since a job-level setting alone is not guaranteed
-#     to turn its check run green and a failed checkout or toolchain would
-#     otherwise be a red step;
+#   - the job and the test step have NO `continue-on-error`: a failing test, or a
+#     toolchain that never installed (the test step then fails on `mise`), is a red
+#     step, a red job and a red run;
+#   - every OTHER step keeps `continue-on-error` (setup, cache, summary), so what
+#     fails there shows through the test step, and the summary is still written;
 #   - the test step has its own `timeout-minutes` (25), shorter than the job's
 #     (30) and longer than the go test timeout (20 min, in mise.toml), so a hang
 #     fails that step and not the job, and the summary step still has time to run;
-#   - the summary step always runs, writes what failed to the job summary and
-#     raises a warning annotation, which is how a red Windows run is told apart
-#     from a green one.
+#   - the summary step always runs (`if: always()`, after a failure and after a
+#     cancellation too), writes what failed to the job summary and raises a warning
+#     annotation.
 #
-# Not verified yet, to check on the first runs: the exact conclusion GitHub gives a
-# job that is cancelled (a newer push) or that expires at its 30 minute limit. A
-# cancelled or expired job may not honor continue-on-error, since the steps after
-# the cut never run; if its check shows as cancelled or failed, record that in
-# docs/backlog.md (D206) rather than relaxing this file.
+# What GitHub does with a job that does not end by itself, read on this repository
+# (D249): a job cancelled by a newer push is `cancelled` (grey) and its summary step
+# ran (run 50678113230); a job no runner picked up is `cancelled` with no step and
+# turns the run red (run 51839667968, git-platforms). A job that reaches its own
+# 30 minute limit was never observed: not verified.
 #
 # It is a separate file so ci.yml keeps exactly the two jobs the ruleset names
 # (a guard reads ci.yml for that). It receives no secret, installs only Go
 # through mise and writes nothing: `contents: read` is the whole permission set.
 # Every step runs a mise task, like ci.yml, so `mise run test-windows` reproduces
-# it on a Windows machine. The tests run without -race (it needs cgo and a C
+# it on a Windows machine; the one exception is the step that puts an `unzip` on
+# PATH for mise-action (DEVDESK-1057), which a machine with mise needs not. The tests run without -race (it needs cgo and a C
 # compiler there; ci.yml keeps -race on Linux). The Go caches follow ci.yml:
 # restored on every run, saved only on a push to main after a passing run, under a key of their own.
 name: CI (Windows)
@@ -48,7 +50,6 @@ jobs:
   test-windows:
     name: Test (Windows)
     runs-on: windows-latest
-    continue-on-error: true
     timeout-minutes: 30
     defaults:
       run:
@@ -59,6 +60,12 @@ jobs:
         continue-on-error: true
         with:
           persist-credentials: false
+      # jdx/mise-action extracts mise with `unzip`, found on PATH, which the windows-2025-vs2026 image of
+      # 2026-12-13 no longer has (the job died at "Unable to locate executable file: unzip" and no test ran
+      # from 2026-12-20, DEVDESK-1057): a folder of the job with an unzip.cmd that hands the zip to the tar of Windows.
+      - name: Put unzip on PATH
+        continue-on-error: true
+        run: bash .github/scripts/windows-unzip-path.sh
       - uses: jdx/mise-action@v4
         continue-on-error: true
         with:
@@ -85,7 +92,6 @@ jobs:
         continue-on-error: true
         run: echo "TEST_STARTED=$(date +%s)" >> "$GITHUB_ENV"
       - id: tests
-        continue-on-error: true
         timeout-minutes: 25
         run: mise run test-windows 2>&1 | tee "$RUNNER_TEMP/test-windows.log"
       - name: Summary
@@ -102,7 +108,7 @@ jobs:
             echo "The test step took $((seconds / 60)) min $((seconds % 60)) s."
           } >> "$GITHUB_STEP_SUMMARY"
           if [ "$TEST_OUTCOME" != "success" ]; then
-            echo "::warning title=Windows tests did not pass::This job is informative and not required; see the job summary for the failing packages and tests"
+            echo "::warning title=Windows tests did not pass::This job is not required; see the job summary for the failing packages and tests"
           fi
       # Saved only when the tests passed, as ci.yml does: a failed run never writes a cache.
       - if: github.ref == 'refs/heads/main' && steps.gocache.outputs.cache-hit != 'true' && steps.tests.outcome == 'success'

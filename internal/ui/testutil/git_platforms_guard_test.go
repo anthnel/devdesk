@@ -12,9 +12,11 @@ import (
 )
 
 // GG-4 (DEVDESK-903, D211): git-platforms.yml runs the git packages on three
-// hosted runners and on git 2.32. Like windows.yml it is INFORMATIVE: filtered by
-// paths, so it can never be a required check, and every job and step carries
-// continue-on-error. These tests read it as YAML, like the guards of windows.yml.
+// hosted runners and on git 2.32. Like windows.yml it is NOT REQUIRED: filtered by
+// paths, so it can never be a required check. Since D249 (DEVDESK-1057) a failing
+// test turns its job red: no continue-on-error on a job nor on its test step, and
+// every other step keeps it, so the summary and the warning are still written.
+// These tests read it as YAML, like the guards of windows.yml.
 
 type gitPlatformsStep struct {
 	ID              string         `yaml:"id"`
@@ -90,30 +92,33 @@ func TestGitPlatformsJobsAreNotRequiredChecks(t *testing.T) {
 	body, _ := ciTaskBody(t)
 	for _, s := range ciRunSteps(t, body) {
 		if strings.HasPrefix(s, "test-git") {
-			t.Errorf("[tasks.ci] runs %q: the git platform tests are informative, not a step of the required CI", s)
+			t.Errorf("[tasks.ci] runs %q: the git platform tests are not required, not a step of the required CI", s)
 		}
 	}
 }
 
-func TestGitPlatformsJobsCannotTurnACheckRed(t *testing.T) {
+func TestGitPlatformsJobsTurnRedOnATestFailureOnly(t *testing.T) {
 	wf, _ := readGitPlatforms(t)
 	for key, j := range wf.Jobs {
-		if !isTrue(j.ContinueOnError) {
-			t.Errorf("job %s: continue-on-error = %v, want true", key, j.ContinueOnError)
+		// D249: a job that turned a failure into a green check hid three platforms for a week (DEVDESK-1057)
+		if isTrue(j.ContinueOnError) {
+			t.Errorf("job %s: continue-on-error = %v, want none: a failing test must turn the job red (D249)", key, j.ContinueOnError)
 		}
 		if j.TimeoutMinutes <= 0 {
 			t.Errorf("job %s has no timeout-minutes", key)
 		}
 		tests := -1
 		for i, s := range j.Steps {
-			if !isTrue(s.ContinueOnError) {
-				t.Errorf("job %s step %d (%s%s): continue-on-error = %v, want true on every step", key, i, s.Uses, strings.TrimSpace(s.Run), s.ContinueOnError)
-			}
 			if s.ID == "tests" {
 				tests = i
+				if isTrue(s.ContinueOnError) {
+					t.Errorf("job %s: the tests step has continue-on-error = %v, want none: its failure is the job's (D249)", key, s.ContinueOnError)
+				}
+			} else if !isTrue(s.ContinueOnError) {
+				t.Errorf("job %s step %d (%s%s): continue-on-error = %v, want true on every step but the tests: a setup step shows through the tests step, and the summary must still run", key, i, s.Uses, strings.TrimSpace(s.Run), s.ContinueOnError)
 			}
 			if strings.Contains(s.Run, "|| true") || strings.Contains(s.Run, "exit 0") {
-				t.Errorf("job %s step %d masks its status in the script: use continue-on-error", key, i)
+				t.Errorf("job %s step %d masks its status in the script", key, i)
 			}
 		}
 		if tests < 0 {
@@ -131,7 +136,10 @@ func TestGitPlatformsJobsCannotTurnACheckRed(t *testing.T) {
 			if strings.Contains(s.Run, "go-test-summary.sh") {
 				summary = i
 				if strings.TrimSpace(s.If) != "always()" {
-					t.Errorf("job %s: the summary step has `if: %s`, want always()", key, s.If)
+					t.Errorf("job %s: the summary step has `if: %s`, want always(): it runs after a failed test", key, s.If)
+				}
+				if !strings.Contains(s.Run, "::warning") || !strings.Contains(s.Run, "TEST_OUTCOME") {
+					t.Errorf("job %s: the summary step raises no warning on the outcome of the tests", key)
 				}
 			}
 		}
@@ -227,7 +235,7 @@ func TestGitPlatformsTriggersAreSafeAndFiltered(t *testing.T) {
 // its jobs: ci.yml keeps exactly the two required jobs.
 func TestGitPlatformsStayOutOfCIYML(t *testing.T) {
 	if strings.Contains(string(readWorkflow(t)), "test-git") {
-		t.Error("ci.yml mentions test-git: the git platform jobs are informative and live in git-platforms.yml")
+		t.Error("ci.yml mentions test-git: the git platform jobs are not required and live in git-platforms.yml")
 	}
 }
 

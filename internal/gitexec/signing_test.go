@@ -25,6 +25,18 @@ const literalSSHKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqK
 // ssh signing, and gpg.ssh.defaultKeyCommand with it, came with git 2.34.
 var sshSigningSince = gitversion.Version{Major: 2, Minor: 34}
 
+// measuredGit is the oldest git on which the behaviours the tests below measured were seen (git 2.47.3, the notes of
+// docs/measurements). Below it a control of such a behaviour logs instead of failing, and above it it is asserted
+// (DEVDESK-1057: git 2.32.7 behaves otherwise for three of them).
+var measuredGit = gitversion.Version{Major: 2, Minor: 47}
+
+// beforeMeasured says the git on PATH is older than measuredGit.
+func beforeMeasured(t *testing.T) bool {
+	t.Helper()
+	have := gitrepo.GitVersion(t)
+	return !have.IsZero() && have.Less(measuredGit)
+}
+
 // isolateSigners keeps a test that reaches the default signer (gpg, ssh-keygen) off the machine's own keys: an empty
 // GNUPGHOME of its own, no ssh agent, and the agent gpg may have started for it ended with the test. Global (t.Setenv):
 // no t.Parallel.

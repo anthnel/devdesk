@@ -30,7 +30,7 @@ func TestAFileInBothAreasIsTwoRows(t *testing.T) {
 	r.WriteFile("both.txt", "v2\n")
 	r.Git("add", "both.txt")
 	r.WriteFile("both.txt", "v3\n")
-	m := opened(t, r.Root)
+	m := openedOnLinux(t, r.Root)
 
 	var areas []area
 	for _, row := range changeFiles(m) {

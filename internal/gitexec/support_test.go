@@ -56,8 +56,9 @@ func callerArgs(s Spec) []string {
 		// option, so that git does not stop at an editor before it takes the reference (GG-32)
 		args = append(args, "--message="+s.Message)
 	}
-	if s.Sub == "check-ref-format" {
-		// git takes the form of a branch name only as exactly three words: no delimiter (GG-28)
+	if bareRevs[s.Sub] {
+		// git takes the form of a branch name only as exactly three words (GG-28), and git before 2.43 takes no
+		// `--end-of-options` in check-attr (DEVDESK-1057): no delimiter
 		return append(args, s.Revs...)
 	}
 	if len(s.Revs) > 0 {

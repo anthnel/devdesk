@@ -99,6 +99,30 @@ func TestTheSummaryHoldsNoActiveMarkdownNorWorkflowCommand(t *testing.T) {
 	}
 }
 
+// DEVDESK-1057: on macOS a test printed a path that is not UTF-8, the awk of the runner stopped on it in
+// the UTF-8 locale of the job ("towc: multibyte conversion failure") and the summary step wrote neither
+// the summary nor the warning. The script reads the log as bytes whatever locale it is started in.
+func TestTheSummaryReadsALogThatIsNotUTF8InAUTF8Locale(t *testing.T) {
+	t.Setenv("LC_ALL", "en_US.UTF-8")
+	t.Setenv("LANG", "en_US.UTF-8")
+	log := "--- FAIL: TestBad/name_\xff\xfe_x (0.00s)\n" +
+		"    status_test.go:141: gitrepo: open /tmp/repo/bad\xff\xfeutf8: illegal byte sequence\n" +
+		"FAIL\tgithub.com/anthnel/devdesk/internal/gitread\t1.0s\n"
+	out := summarize(t, log, "failure")
+	if !strings.Contains(out, "- `internal/gitread` (1 failing)") || !strings.Contains(out, "  - `TestBad/name____x`") {
+		t.Errorf("the summary of a log that is not UTF-8 is wrong:\n%s", out)
+	}
+	src, err := os.ReadFile(filepath.Join(moduleRoot(t), ".github", "scripts", "go-test-summary.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// the awk of this machine may read any byte in any locale; the one of macOS does not, so the
+	// script must say so itself
+	if !regexp.MustCompile(`(?m)^export LC_ALL=C$`).Match(src) {
+		t.Error("go-test-summary.sh does not set LC_ALL=C: the awk of macOS stops on a byte that is not UTF-8")
+	}
+}
+
 func TestTheSummaryOfAnEmptyLogSaysSo(t *testing.T) {
 	out := summarize(t, "", "failure")
 	if !strings.Contains(out, "wrote no output") {

@@ -136,9 +136,12 @@ func TestReadStatusOfDetachedAndUnbornHeads(t *testing.T) {
 func TestReadStatusKeepsEveryNameExact(t *testing.T) {
 	skip.OnWindows(t, "a file name cannot hold these characters")
 	r := gitrepo.New(t)
-	names := []string{"new\nline.txt", "tab\there", " leading space", "-dash", "--output=x", "unié\u202e.txt", "esc\x1b[31m.txt", "bad\xff\xfeutf8", ":(top)x", "*", "a b  c"}
-	for _, n := range names {
-		r.WriteFile(n, "x\n")
+	var names []string
+	for _, n := range []string{"new\nline.txt", "tab\there", " leading space", "-dash", "--output=x", "unié\u202e.txt", "esc\x1b[31m.txt", "bad\xff\xfeutf8", ":(top)x", "*", "a b  c"} {
+		// a name the file system refuses (not UTF-8 on APFS) is dropped; the others are still checked (DEVDESK-1057)
+		if r.TryWriteFile(n, "x\n") {
+			names = append(names, n)
+		}
 	}
 	st := readStatus(t, r, StatusRequest{})
 	m := byPath(st)

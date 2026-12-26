@@ -926,7 +926,7 @@ directory, the tool in `t.TempDir()`), which the copy then covers; a failed meth
 path, and the error of the whole is the copy's. The choice and the fallback are pure (`installOrder`,
 `installWith`, `install_test.go`) and run on every platform; the real file system is checked by
 `TestLinkMakesAFileHoldingTheTestBinary` and by the whole suite, which now runs natively in the
-informative Windows job. `t.Setenv("PATH", dir)` works on Windows, where the variable is case-insensitive
+Windows job (not required). `t.Setenv("PATH", dir)` works on Windows, where the variable is case-insensitive
 and `PATHEXT` is inherited. The Go caches and the first numbers of that job are not measured yet.
 
 **A test that cannot run on a platform says so by name (DEVDESK-981).** `skip.OnWindows(t, reason)`
@@ -944,18 +944,19 @@ stays red in that job, since mapping what is missing is its purpose. Only `_test
 keeps it on Linux), on `internal/cluster`, `internal/kind`, `internal/ui/clusters` (the cluster stack),
 `internal/docker`, `internal/engine`, `internal/netproxy` (what it reads from the engine and inherits) and
 `internal/testutil`, `internal/engineguard`, `internal/enginefixture` (the test machinery and the guards
-that walk the module) and `internal/gitexec` (the git executor: its job object and `CREATE_NO_WINDOW`, GX-3). The job is **informative and not required**: it has its own workflow so `ci.yml`
-keeps the two jobs `main-protection` names, `continue-on-error` is set on the job, and the
-test step has its own 25 minute `timeout-minutes` (the job's is 30, `go test`'s 20), every step carries
-`continue-on-error` (setup and cache included), the cache is saved only on main after a passing run, the
+that walk the module) and `internal/gitexec` (the git executor: its job object and `CREATE_NO_WINDOW`, GX-3). The job is **not required, but red when a test fails** (D249, DEVDESK-1057): it has its own workflow so `ci.yml`
+keeps the two jobs `main-protection` names, neither the job nor its test step carries `continue-on-error`, the
+test step has its own 25 minute `timeout-minutes` (the job's is 30, `go test`'s 20), every other step carries
+`continue-on-error` (setup, cache, summary; a toolchain that never installed shows through the test step), the cache is saved only on main after a passing run, the
 summary step (`.github/scripts/go-test-summary.sh`) always runs, writes the failing packages and the failing
 leaf tests (not a parent and its subtests) to the job summary and raises a warning annotation, and `contents: read`
 is the whole permission set. The log is written by the code under test, so the script makes every name harmless
 before it writes it (printable ASCII, no backtick, `|`, `<`, `>`, `[`, `]`, `&`, `*`, no `::`, 120 characters at
-most; `TestTheSummaryHoldsNoActiveMarkdownNorWorkflowCommand`). Not verified: the exact conclusion of a job that is
-cancelled or that expires at its limit, to be read on the first runs. A runner
+most; `TestTheSummaryHoldsNoActiveMarkdownNorWorkflowCommand`). Read on the runs (D249): a job cancelled by a newer
+push ends `cancelled` and its summary ran; a job no runner picked up ends `cancelled` and the run red. Not verified:
+a job that expires at its own limit. A runner
 is hosted: no engine runs there (Docker is in Windows-containers mode), so nothing reaches a real cluster.
-`TestTheWindowsJobIsNotARequiredCheck`, `TestTheWindowsJobCannotTurnACheckRed`,
+`TestTheWindowsJobIsNotARequiredCheck`, `TestTheWindowsJobTurnsRedOnATestFailure`,
 `TestTheWindowsWorkflowHasReadOnlyPermissionsAndNoSecret`, `TestTheWindowsTaskIsNativeAndWithoutRace`,
 `TestTheWindowsJobIsNotPartOfCIOrMiseCI`, `TestTheWindowsWorkflowRunsOnPullRequestAndPushToMainOnly` (the `on:` is read from the decoded YAML, flow style included: no `pull_request_target`, no `workflow_run`), `TestTheWindowsWorkflowCancelsOlderRuns`, `TestTheWindowsJobSummarizesWhateverHappensAndRunsUnderBash` and `TestTheWindowsJobUsesOnlyTheActionsCIAdmits` (`internal/ui/testutil/windows_job_guard_test.go`) hold that.
 Limits: the job covers no standard account, no redirected profile, no real antivirus and no Hyper-V; the

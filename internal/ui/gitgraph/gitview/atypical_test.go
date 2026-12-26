@@ -116,7 +116,9 @@ func TestABareRepositoryIsReadOnlyAndSaysItHasNoWorkingTree(t *testing.T) {
 	r := gitrepo.Bare(t)
 	isolate(t)
 	c := counting()
-	m := sized(withReader(New(r.Root), c.reader))
+	// on the platform of the writes: elsewhere N is greyed by D211 before the bare repository is named (DEVDESK-1057:
+	// on macOS it read "Git writes are available on Linux and WSL2 only for now")
+	m := linux(sized(withReader(New(r.Root), c.reader)))
 	m, cmd := feed(t, m, enteredMsg{})
 	m = drive(t, m, cmd)
 

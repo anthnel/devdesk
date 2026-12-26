@@ -247,13 +247,29 @@ func (r *Repo) Path(elem ...string) string {
 // directories. It does not stage it.
 func (r *Repo) WriteFile(rel, content string) {
 	r.w.t.Helper()
+	if !r.TryWriteFile(rel, content) {
+		r.w.t.Skipf("gitrepo: this file system refuses the file name %q, so the repository the test asked for cannot exist", rel)
+	}
+}
+
+// TryWriteFile is WriteFile for a test that writes several hostile names: it returns false, with nothing written, when
+// the file system refuses the name itself (APFS on macOS refuses a name that is not valid UTF-8, NTFS one with a line
+// feed, `*` or `:`), so the test drops that name and still checks the others (DEVDESK-1057). Any other error fails
+// the test.
+func (r *Repo) TryWriteFile(rel, content string) bool {
+	r.w.t.Helper()
 	path := r.Path(filepath.FromSlash(rel))
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		r.w.t.Fatalf("gitrepo: %v", err)
 	}
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		if nameRefused(err) {
+			r.w.t.Logf("gitrepo: this file system refuses the file name %q: %v", rel, err)
+			return false
+		}
 		r.w.t.Fatalf("gitrepo: %v", err)
 	}
+	return true
 }
 
 // CommitFile writes a file, records it in a new commit with the fixed identity at
