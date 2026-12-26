@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -236,6 +237,33 @@ func TestGitPlatformsTriggersAreSafeAndFiltered(t *testing.T) {
 func TestGitPlatformsStayOutOfCIYML(t *testing.T) {
 	if strings.Contains(string(readWorkflow(t)), "test-git") {
 		t.Error("ci.yml mentions test-git: the git platform jobs are not required and live in git-platforms.yml")
+	}
+}
+
+// The three clocks are nested (DEVDESK-1057): go test's own -timeout (mise.toml) ends before the step that runs it,
+// and the step before its job, so a hang is a failing test with its goroutines dumped, then a failed step, and the
+// summary still runs. macOS ran gitview past the old 20 minutes; the limits were raised together.
+func TestGitPlatformsTimeoutsAreNested(t *testing.T) {
+	wf, _ := readGitPlatforms(t)
+	for key, j := range wf.Jobs {
+		for _, st := range j.Steps {
+			if st.ID != "tests" {
+				continue
+			}
+			task := regexp.MustCompile(`mise run (test-git[a-z-]*)`).FindStringSubmatch(st.Run)
+			if task == nil {
+				t.Fatalf("job %s: the tests step runs no test-git task", key)
+			}
+			body, _ := miseSection(t, task[1])
+			m := regexp.MustCompile(`-timeout (\d+)m`).FindStringSubmatch(body)
+			if m == nil {
+				t.Fatalf("[tasks.%s] has no `-timeout <n>m`", task[1])
+			}
+			goMin, _ := strconv.Atoi(m[1])
+			if goMin >= st.TimeoutMinutes || st.TimeoutMinutes >= j.TimeoutMinutes {
+				t.Errorf("job %s: go test %d min, step %d min, job %d min: want go test < step < job", key, goMin, st.TimeoutMinutes, j.TimeoutMinutes)
+			}
+		}
 	}
 }
 

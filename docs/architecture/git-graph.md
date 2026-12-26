@@ -1791,8 +1791,11 @@ still not required). What they showed, and what was done:
   line feed or `*` on NTFS) skips the test that needs it (`Repo.WriteFile`); the full-hash branch test made two
   spellings of one name on a file system that ignores case.
 
-Not verified until the next runs: the gitview package took the whole 20 minutes on macOS (it is about four times
-slower there than on Linux), and the Windows failures of 2026-12-18 that are not listed above (the include of a
+The gitview package took the whole 20 minutes on macOS (PR #697, job 160600068700: gitexec 522 s and gitread
+460 s there against about 93 s and 71 s on Linux, five to six times slower; gitview 235 to 310 s on Linux, so 20
+to 30 minutes on macOS): `mise run test-git` now gives go test 45 minutes, inside a 50 minute step and a 60 minute
+job (`TestGitPlatformsTimeoutsAreNested` holds go test < step < job). Not verified until the next runs: that 45
+minutes is enough, and the Windows failures of 2026-12-18 that are not listed above (the include of a
 `gitdir:` condition, a `logs/refs` touched by a read, a reference named after a Windows path).
 
 The question of a switch from a detached HEAD (GG-27, `ReadUnreachable`) is in the same case: it appears only where the writes are not greyed (Linux and WSL2, D211), and git 2.32, Windows and macOS were not run for that read.

@@ -77,7 +77,7 @@ jobs:
     # The weekly schedule runs the minimum-git job only.
     if: github.event_name != 'schedule' || github.event.schedule == '0 3 * * *'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -125,7 +125,9 @@ jobs:
           echo "TEST_STARTED=$(date +%s)" >> "$GITHUB_ENV"
           git --version
       - id: tests
-        timeout-minutes: 25
+        # go test -timeout 45m (mise.toml, test-git) < 50 < the job's 60: a hang fails go test, then this step,
+        # and the summary still runs. macOS ran gitview past the old 20 min (PR #697, DEVDESK-1057).
+        timeout-minutes: 50
         run: mise run test-git 2>&1 | tee "$RUNNER_TEMP/test-git.log"
       - name: Summary
         if: always()
