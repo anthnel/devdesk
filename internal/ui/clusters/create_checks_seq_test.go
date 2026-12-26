@@ -60,12 +60,12 @@ func TestAnAnswerWithoutOneEntryPerProfileIsNotAnAnswer(t *testing.T) {
 	cfg := configWith(profileNamed("ci", "control-plane")) // the default profile and this one: two entries
 	for _, tc := range []struct {
 		name     string
-		warnings func(real [][]cluster.Warning) [][]cluster.Warning
+		warnings func(real [][][]cluster.Warning) [][][]cluster.Warning
 	}{
-		{"no entry at all", func([][]cluster.Warning) [][]cluster.Warning { return nil }},
-		{"an empty list", func([][]cluster.Warning) [][]cluster.Warning { return [][]cluster.Warning{} }},
-		{"one entry short", func(real [][]cluster.Warning) [][]cluster.Warning { return real[:len(real)-1] }},
-		{"one entry too many", func(real [][]cluster.Warning) [][]cluster.Warning { return append(real[:len(real):len(real)], nil) }},
+		{"no entry at all", func([][][]cluster.Warning) [][][]cluster.Warning { return nil }},
+		{"an empty list", func([][][]cluster.Warning) [][][]cluster.Warning { return [][][]cluster.Warning{} }},
+		{"one entry short", func(real [][][]cluster.Warning) [][][]cluster.Warning { return real[:len(real)-1] }},
+		{"one entry too many", func(real [][][]cluster.Warning) [][][]cluster.Warning { return append(real[:len(real):len(real)], nil) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := readyOn(t, cfg, formBackend())

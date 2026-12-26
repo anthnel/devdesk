@@ -74,7 +74,7 @@ func TestTheFooterGivesTheWarningCountWhenTheButtonHasTheFocus(t *testing.T) {
 		{"no warning", func(t *testing.T) Model { return atButton(t, withChecks(t, 0, false)) },
 			components.Status{Text: "Create — no warnings", Level: components.LevelInfo}, false},
 		{"the focus is on Name", func(t *testing.T) Model { return atName(t, withChecks(t, 2, false)) }, components.Status{}, false},
-		{"the focus is on Profile", func(t *testing.T) Model { return pressEach(t, withChecks(t, 2, false), "up", "up", "up") }, components.Status{}, false},
+		{"the focus is on Profile", func(t *testing.T) Model { return pressEach(t, withChecks(t, 2, false), "up", "up", "up", "up") }, components.Status{}, false},
 		{"a name that was refused, the button still focused", refused,
 			components.Status{Text: cluster.ReasonNameStart, Level: components.LevelError}, false},
 	} {
@@ -119,7 +119,7 @@ func TestTheFormSaysEverythingWithoutColour(t *testing.T) {
 	}
 
 	msg := checksOf(t, cmd)
-	msg.Warnings = [][]cluster.Warning{{longWarning(0), longWarning(1)}, nil, nil}
+	msg = withWarnings(msg, []cluster.Warning{longWarning(0), longWarning(1)}, nil, nil)
 	m = feed(t, m, msg)
 	m = atButton(t, m)
 	text := stripped(m.Render()) + "\n" + stripped(m.RenderFooter(120))
@@ -153,6 +153,9 @@ func TestTheLinesComeInFocusOrder(t *testing.T) {
 		return -1
 	}
 	profile, name := indexOf("Profile "+theme.IconSelect), indexOf("Name "+theme.IconChevronRight)
+	if workers := indexOf("Workers " + theme.IconSelect); workers <= profile || workers >= name {
+		t.Errorf("Workers is at line %d, want it between Profile (%d) and Name (%d)", workers, profile, name)
+	}
 	block, warnings, button := indexOf("What will be created"), indexOf("Warnings (2)"), len(lines)-1
 	if profile >= name || name >= block || block >= warnings || warnings >= button {
 		t.Errorf("lines are in the order Profile %d, Name %d, What will be created %d, Warnings %d, button %d: the count of the warnings comes before them, the button after", profile, name, block, warnings, button)

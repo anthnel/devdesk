@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/anthnel/devdesk/internal/cluster"
 	"github.com/anthnel/devdesk/internal/config"
 	"github.com/anthnel/devdesk/internal/ui/keymap"
 )
@@ -74,6 +75,58 @@ func TestTheCreatingSectionSaysWhatAUserMustKnow(t *testing.T) {
 	} {
 		if !strings.Contains(body, keyword) {
 			t.Errorf("the section \"Creating a cluster\" does not mention %q:\n%s", keyword, body)
+		}
+	}
+}
+
+// OC-91 (DEVDESK-994), step 5: the help of the Workers field, of the memory and duration of several nodes.
+func TestTheHelpSaysWhatTheWorkersFieldDoes(t *testing.T) {
+	body := strings.Join(strings.Fields(creatingSection(t)), " ")
+	for _, want := range []string{
+		"Workers",
+		"0 to 3",
+		"set in the configuration", // greyed for several control-planes or more than 3 workers
+		"workloads",                // with 0 the one node runs them too
+		"estimate",                 // the memory counted per node
+		"longer",                   // a creation with workers
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the section \"Creating a cluster\" does not say %q:\n%s", want, body)
+		}
+	}
+}
+
+func stoppingSection(t *testing.T, m Model) string {
+	t.Helper()
+	for _, s := range m.GetHelpContent().Sections {
+		if s.Title == "Stopping and starting a cluster" {
+			return strings.Join(strings.Fields(s.Body), " ")
+		}
+	}
+	t.Fatal("the help has no \"Stopping and starting a cluster\" section")
+	return ""
+}
+
+// The reason K gives only Delete cluster for a cluster created with workers, and the limit is the backend's.
+func TestTheHelpSaysWhyKOffersOnlyDeleteForACreationWithWorkers(t *testing.T) {
+	for _, tc := range []struct {
+		limit int
+		want  string
+	}{{1, "one node"}, {4, "4 nodes"}} {
+		fake := formBackend()
+		fake.Caps = powerCaps(tc.limit)
+		prereq := cluster.Assess(cluster.Facts{
+			Platform: cluster.PlatformLinux, Caps: powerCaps(tc.limit), Detected: true,
+			Tool: cluster.Tool{Path: toolPath, Version: toolVersion},
+		})
+		body := stoppingSection(t, readyWith(t, config.Default(), fake, prereq))
+		for _, want := range []string{tc.want, "created with workers", "several nodes", "Delete cluster"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("limit %d: the section does not say %q:\n%s", tc.limit, want, body)
+			}
+		}
+		if tc.limit != 1 && strings.Contains(body, "of one node") {
+			t.Errorf("limit %d: the section still says one node:\n%s", tc.limit, body)
 		}
 	}
 }

@@ -64,3 +64,20 @@ func TestClusterArgvRuleWithAnInvalidRunIDRefusesEverything(t *testing.T) {
 		}
 	}
 }
+
+// A deletion of several nodes is compared without the order of their names, and nothing else is forgiven.
+func TestSameDeletedNodesForgivesTheOrderOnly(t *testing.T) {
+	of := func(stderr string) enginefixture.Exchange { return enginefixture.Exchange{Stderr: []byte(stderr)} }
+	recorded := of("Deleting cluster \"c\" ...\nDeleted nodes: [\"c-worker\" \"c-control-plane\"]\n")
+	if err := sameDeletedNodes(recorded, of("Deleting cluster \"c\" ...\nDeleted nodes: [\"c-control-plane\" \"c-worker\"]\n")); err != nil {
+		t.Errorf("another order = %v, want the same deletion", err)
+	}
+	for _, other := range []string{
+		"Deleting cluster \"c\" ...\nDeleted nodes: [\"c-control-plane\"]\n",
+		"Deleting cluster \"d\" ...\nDeleted nodes: [\"c-worker\" \"c-control-plane\"]\n",
+	} {
+		if sameDeletedNodes(recorded, of(other)) == nil {
+			t.Errorf("%q was taken for the recorded deletion", other)
+		}
+	}
+}

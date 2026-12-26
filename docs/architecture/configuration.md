@@ -534,6 +534,29 @@ kubernetes:
           read_only: true
 ```
 
+Profiles of several nodes need nothing more: one `nodes` entry per node. One control plane and two workers, then three control
+planes with a node image from an internal registry:
+
+```yaml
+kubernetes:
+  profiles:
+    - name: team
+      nodes:
+        - role: control-plane
+        - role: worker
+        - role: worker
+    - name: ha
+      nodes:
+        - role: control-plane
+          image: registry.example.com/platform/node:v1.0.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+        - role: control-plane
+        - role: control-plane
+```
+
+A name has at most 40 characters from two control planes, ports and mounts go to the first control plane only, and stop and start
+do not handle several nodes yet. The creation form may override the workers of a profile of one control plane (0 to 3, never saved,
+D250). The user page is `docs-site/docs/reference/clusters.md`, "Profiles of several nodes".
+
 - **No default value, no migration.** `applyDefaults` and `Default()` do not touch the section, `omitempty`
   keeps an absent one out of the file, an unset `backend` is not rewritten as the default
   (`KubernetesConfig.EffectiveBackend()` answers `cluster.ResolveBackend`), and no `kind:` section was ever
@@ -562,7 +585,7 @@ kubernetes:
 - **Warned, never refused** (`cluster.Profile.Warnings(cluster.Checks)`, shown by the creation
   confirmation, OC-63a): a node image not pinned by digest (the text carries the whole reference), an image outside
   the registry or the repository of the backend's default (the text names its registry), a node with no image when the
-  tool does not pin its own default, a listen address that parses and is not loopback (the text says the network can
+  tool does not pin its own default, an even number of control planes (field `nodes`), a listen address that parses and is not loopback (the text says the network can
   reach the port), a sensitive host mount. `Capabilities.DefaultImage` and `DefaultImagePinned` are data
   the backend declares; `Capabilities.ProfileChecks(sensitive)` builds the `Checks`. `internal/cluster` cannot import
   `internal/docker`, so the caller passes `docker.HostPathSensitivity` (the S4 classification of `SensitiveMounts`,

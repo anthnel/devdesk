@@ -329,7 +329,7 @@ func TestAWarningWrapsUnderItsText(t *testing.T) {
 	m = feed(t, m, testutil.Resize(80, 100))
 	m, cmd := formOpened(t, m)
 	msg := checksOf(t, cmd)
-	msg.Warnings = [][]cluster.Warning{{{Text: long}}}
+	msg = withWarnings(msg, []cluster.Warning{{Text: long}})
 	m = feed(t, m, msg)
 
 	lines := bodyOf(m)

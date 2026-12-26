@@ -30,7 +30,7 @@ import (
 //	    RunningClustersWarnAt = 2         // criterion 4: a Warn, never a cap
 //	)
 //	func RunningClustersWarning(n int) string          // "2 clusters are already running — memory and CPU may run short"
-//	func LowMemoryWarning(total int64, others int) string
+//	func LowMemoryWarning(total int64, others, newNodes, otherExtraNodes int) string // the last two: OC-91, resources_nodes_test.go
 //	type Checks struct { ...; Running, Pending int; MemTotal int64 } // facts of the host, set by the caller
 //
 // Profile.Warnings adds, after the Warn of the proxy and with no field: the running-clusters sentence (when
@@ -83,12 +83,12 @@ func TestTheResourceSentencesAreTheAgreedOnes(t *testing.T) {
 	}
 	// The memory sentence says what the engine has, how many clusters already run, the floor and the effect.
 	const want = "The engine has 2.5 GiB of memory and 2 clusters already run: a new one may leave less than 1 GiB — the creation may fail or slow this machine down"
-	if got := cluster.LowMemoryWarning(5*gib/2, 2); got != want {
-		t.Errorf("LowMemoryWarning(2.5 GiB, 2) = %q, want %q", got, want)
+	if got := cluster.LowMemoryWarning(5*gib/2, 2, 1, 0); got != want {
+		t.Errorf("LowMemoryWarning(2.5 GiB, 2, 0) = %q, want %q", got, want)
 	}
 	const wantMore = "The engine has 4.0 GiB of memory and 5 clusters already run: a new one may leave less than 1 GiB — the creation may fail or slow this machine down"
-	if got := cluster.LowMemoryWarning(4*gib, 5); got != wantMore {
-		t.Errorf("LowMemoryWarning(4 GiB, 5) = %q, want %q: the values are the ones given, not constants", got, wantMore)
+	if got := cluster.LowMemoryWarning(4*gib, 5, 1, 0); got != wantMore {
+		t.Errorf("LowMemoryWarning(4 GiB, 5, 0) = %q, want %q: the values are the ones given, not constants", got, wantMore)
 	}
 }
 
@@ -96,13 +96,13 @@ func TestTheResourceSentencesAreTheAgreedOnes(t *testing.T) {
 // English. A small engine (2 GiB) is short for the new cluster alone.
 func TestTheMemorySentenceReadsRightForZeroAndOneCluster(t *testing.T) {
 	for _, n := range []int{0, 1} {
-		got := cluster.LowMemoryWarning(2*gib, n)
+		got := cluster.LowMemoryWarning(2*gib, n, 1, 0)
 		if !strings.Contains(got, "2.0 GiB") || !strings.Contains(got, "1 GiB") {
-			t.Errorf("LowMemoryWarning(2 GiB, %d) = %q, want the memory and the floor in it", n, got)
+			t.Errorf("LowMemoryWarning(2 GiB, %d, 0) = %q, want the memory and the floor in it", n, got)
 		}
 		for _, wrong := range []string{"0 clusters", "1 clusters"} {
 			if strings.Contains(got, wrong) {
-				t.Errorf("LowMemoryWarning(2 GiB, %d) = %q: %q is not English", n, got, wrong)
+				t.Errorf("LowMemoryWarning(2 GiB, %d, 0) = %q: %q is not English", n, got, wrong)
 			}
 		}
 	}
@@ -213,8 +213,8 @@ func TestTheMemoryWarnFollowsTheMeasuredThreshold(t *testing.T) {
 			switch {
 			case tt.short && len(memory) != 1:
 				t.Fatalf("no memory warning, want one: %q", memory)
-			case tt.short && memory[0] != cluster.LowMemoryWarning(tt.total, tt.running):
-				t.Errorf("warning = %q, want %q", memory[0], cluster.LowMemoryWarning(tt.total, tt.running))
+			case tt.short && memory[0] != cluster.LowMemoryWarning(tt.total, tt.running, 1, 0):
+				t.Errorf("warning = %q, want %q", memory[0], cluster.LowMemoryWarning(tt.total, tt.running, 1, 0))
 			case !tt.short && len(memory) != 0:
 				t.Errorf("a memory warning where there is room: %q", memory)
 			}
@@ -227,13 +227,13 @@ func TestTheMemoryWarnFollowsTheMeasuredThreshold(t *testing.T) {
 func TestPendingCreationsCountTowardMemoryNotTowardTheSentence(t *testing.T) {
 	t.Run("one running and one pending", func(t *testing.T) {
 		got := hostWarn(1, 1, 3*gib)
-		if want := []string{cluster.LowMemoryWarning(3*gib, 2)}; strings.Join(got, "|") != strings.Join(want, "|") {
+		if want := []string{cluster.LowMemoryWarning(3*gib, 2, 1, 0)}; strings.Join(got, "|") != strings.Join(want, "|") {
 			t.Errorf("warnings = %q, want only the memory one for two others", got)
 		}
 	})
 	t.Run("two pending, none running", func(t *testing.T) {
 		got := hostWarn(0, 2, 3*gib)
-		if want := []string{cluster.LowMemoryWarning(3*gib, 2)}; strings.Join(got, "|") != strings.Join(want, "|") {
+		if want := []string{cluster.LowMemoryWarning(3*gib, 2, 1, 0)}; strings.Join(got, "|") != strings.Join(want, "|") {
 			t.Errorf("warnings = %q, want only the memory one: two creations ahead are not two running clusters", got)
 		}
 	})
@@ -250,7 +250,7 @@ func TestPendingCreationsCountTowardMemoryNotTowardTheSentence(t *testing.T) {
 	})
 	t.Run("both", func(t *testing.T) {
 		got := hostWarn(2, 1, 3*gib)
-		want := []string{cluster.RunningClustersWarning(2), cluster.LowMemoryWarning(3*gib, 3)}
+		want := []string{cluster.RunningClustersWarning(2), cluster.LowMemoryWarning(3*gib, 3, 1, 0)}
 		if strings.Join(got, "|") != strings.Join(want, "|") {
 			t.Errorf("warnings = %q, want the sentence of the running ones, then the memory for three others", got)
 		}
@@ -298,7 +298,7 @@ func TestResourceWarningsComeAfterTheProxyOnes(t *testing.T) {
 		cluster.WarnProxyCredentials,
 		wantLoopbackWarning,
 		cluster.RunningClustersWarning(2),
-		cluster.LowMemoryWarning(3*gib, 3),
+		cluster.LowMemoryWarning(3*gib, 3, 1, 0),
 	}
 	for i, w := range tail {
 		if w.Field != "" || w.Text != want[i] {
@@ -342,7 +342,9 @@ func TestProfileChecksNeverSetsTheResourceFacts(t *testing.T) {
 func TestNoResourceSentenceNamesTheTool(t *testing.T) {
 	texts := []string{
 		cluster.RunningClustersWarning(2), cluster.RunningClustersWarning(9),
-		cluster.LowMemoryWarning(3*gib, 2), cluster.LowMemoryWarning(2*gib, 0), cluster.LowMemoryWarning(2*gib, 1),
+		cluster.LowMemoryWarning(3*gib, 2, 1, 0), cluster.LowMemoryWarning(2*gib, 0, 1, 0), cluster.LowMemoryWarning(2*gib, 1, 1, 0),
+		cluster.LowMemoryWarning(2*gib, 0, 2, 0), cluster.LowMemoryWarning(3*gib, 2, 4, 0),
+		cluster.EvenControlPlanesWarning(2), cluster.EvenControlPlanesWarning(4),
 	}
 	for _, text := range texts {
 		if toolWord.MatchString(text) {

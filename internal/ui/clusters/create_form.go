@@ -1,6 +1,7 @@
 package clusters
 
 import (
+	"slices"
 	"strconv"
 
 	"charm.land/bubbles/v2/textinput"
@@ -16,14 +17,15 @@ import (
 // The creation form (OC-63a2, DEVDESK-880). `N` opens it in the viewport and it IS the confirmation: it
 // shows the profile, the name, the image, the ports, the mounts, the kubeconfig, the tool and the warnings,
 // and only its Create button starts a creation (guard G11b: (*createForm).confirm is the one place that
-// builds a confirmedCreation). Three stops, ↑ and ↓ between them with no wrap, enter moves on and creates
-// from the button, esc cancels; ←→ cycles the profile (Rule 132) and a letter is text in Name (Rule 135).
+// builds a confirmedCreation). Four stops, ↑ and ↓ between them with no wrap, enter moves on and creates
+// from the button, esc cancels; ←→ cycles the profile or the workers (Rule 132) and a letter is text in Name (Rule 135).
 
 // formField is a stop of the form.
 type formField int
 
 const (
 	fieldProfile formField = iota
+	fieldWorkers
 	fieldName
 	fieldCreate
 )
@@ -36,6 +38,12 @@ const reasonChecking = "The profile is still being checked"
 const (
 	reasonOneProfile   = "There is only one profile"
 	reasonProfileField = "Move to the Profile field to change the profile"
+)
+
+// The reasons ←→ gives for not changing the workers: the profile is then shown and created as written.
+const (
+	reasonWorkersControlPlanes = "The profile has several control-planes: its nodes are set in the configuration"
+	reasonWorkersMany          = "The profile has more than 3 workers: its nodes are set in the configuration"
 )
 
 // nameKey is the key of the Name field in the form's validation.
@@ -53,6 +61,9 @@ type createForm struct {
 	idx      int
 	dropped  int // profiles of the context left out by validation
 	toolLine string
+	caps     cluster.Capabilities
+
+	workers int // the workers asked for, the profile's own until ←→ moves them; never saved
 
 	name     textinput.Model
 	pristine bool // the name is still the proposal, so it follows the profile and the list
@@ -62,7 +73,7 @@ type createForm struct {
 	marks      components.InvalidMarks
 
 	checkSeq int
-	warnings [][]cluster.Warning // per choice; nil until the checks are back
+	warnings [][][]cluster.Warning // [choice][variant]; nil until the checks are back
 
 	top           int // first body line of the window
 	width, height int
@@ -80,6 +91,7 @@ func newCreateForm(profiles []cluster.Profile, dropped int, caps cluster.Capabil
 		choices:  []profileChoice{{label: cluster.DefaultProfileLabel, profile: cluster.DefaultProfile(caps, tool)}},
 		dropped:  dropped,
 		toolLine: toolLine,
+		caps:     caps,
 		name:     in,
 		pristine: true,
 		focus:    fieldName,
@@ -92,6 +104,7 @@ func newCreateForm(profiles []cluster.Profile, dropped int, caps cluster.Capabil
 	if len(f.choices) > 1 {
 		f.focus = fieldProfile
 	}
+	f.resetWorkers()
 	f.sizeInput()
 	return f
 }
@@ -111,13 +124,37 @@ func (f *createForm) resize(width, height int) {
 // profile is the profile on screen.
 func (f *createForm) profile() cluster.Profile { return f.choices[f.idx].profile }
 
-// profiles is a copy of every profile of the form, for the Cmd that checks them.
-func (f *createForm) profiles() []cluster.Profile {
-	out := make([]cluster.Profile, len(f.choices))
+// effective is the profile that Create would create: the one on screen with the workers asked for.
+func (f *createForm) effective() cluster.Profile { return f.profile().WithWorkers(f.workers) }
+
+// resetWorkers takes the workers of the profile on screen: an override never survives a profile change.
+func (f *createForm) resetWorkers() { _, f.workers = f.profile().Topology() }
+
+// workersStep is the one availability of ←→ on the Workers field: read by the header and by the handler.
+func (f *createForm) workersStep() shortcut.Availability {
+	switch controlPlanes, workers := f.profile().Topology(); {
+	case controlPlanes > 1:
+		return shortcut.Unavailable(reasonWorkersControlPlanes)
+	case workers > cluster.MaxFormWorkers:
+		return shortcut.Unavailable(reasonWorkersMany)
+	}
+	return shortcut.Availability{}
+}
+
+// variants is what the Cmd of the checks judges: the variants of every choice of the form.
+func (f *createForm) variants() [][]cluster.Profile {
+	out := make([][]cluster.Profile, len(f.choices))
 	for i, c := range f.choices {
-		out[i] = c.profile.Clone()
+		out[i] = variantsOf(c.profile)
 	}
 	return out
+}
+
+// covers reports whether an answer holds exactly one entry per variant of every choice.
+func (f *createForm) covers(warnings [][][]cluster.Warning) bool {
+	return slices.EqualFunc(warnings, f.variants(), func(w [][]cluster.Warning, v []cluster.Profile) bool {
+		return len(w) == len(v)
+	})
 }
 
 // checked reports whether the answer of the checks is in.
@@ -162,7 +199,7 @@ func (f *createForm) confirm(b cluster.Backend) (c confirmedCreation, ok bool) {
 	if err != nil || b == nil {
 		return c, false
 	}
-	c = confirmedCreation{backend: b, name: name, profile: f.profile().Clone()}
+	c = confirmedCreation{backend: b, name: name, profile: f.effective()}
 	return c, true
 }
 
@@ -178,21 +215,21 @@ func (m Model) openCreateForm() (tea.Model, tea.Cmd) {
 	f.checkSeq = nextChecksSeq()
 	m.form = f
 	m.proposeName()
-	checks := profileChecksCmd(f.checkSeq, f.profiles(), m.prereq.Caps, m.formFacts())
+	checks := profileChecksCmd(f.checkSeq, f.variants(), m.prereq.Caps, m.formFacts())
 	return m, tea.Batch(checks, f.focusInput())
 }
 
 // handleChecks takes the answer of the checks. One that is not the open form's, or that does not hold
-// exactly one entry per choice, is dropped.
+// exactly one entry per variant of every choice, is dropped.
 func (m Model) handleChecks(msg ProfileChecksMsg) (tea.Model, tea.Cmd) {
 	f := m.form
 	if f == nil || msg.Seq != f.checkSeq {
 		return m, nil
 	}
-	if len(msg.Warnings) != len(f.choices) {
-		return m, nil // an answer that does not cover every profile would show "No warnings" for one nobody checked
+	if !f.covers(msg.Warnings) {
+		return m, nil // an answer that does not cover every variant would show "No warnings" for one nobody checked
 	}
-	f.warnings = append([][]cluster.Warning{}, msg.Warnings...)
+	f.warnings = append([][][]cluster.Warning{}, msg.Warnings...)
 	f.followFocus()
 	return m, nil
 }
@@ -227,7 +264,11 @@ func (m Model) handleFormKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		f.scroll(direction)
 		return m, nil
 	case "left", "right":
-		if f.focus != fieldName {
+		switch f.focus {
+		case fieldName:
+		case fieldWorkers:
+			return m.stepWorkers(msg.String())
+		default:
 			return m.stepProfile(msg.String())
 		}
 	}
@@ -245,7 +286,26 @@ func (m Model) stepProfile(key string) (tea.Model, tea.Cmd) {
 		delta = -1
 	}
 	f.idx = (f.idx + delta + len(f.choices)) % len(f.choices)
+	f.resetWorkers()
 	m.proposeName()
+	m.revalidate()
+	f.followFocus()
+	return m, nil
+}
+
+// stepWorkers cycles the workers from 0 to MaxFormWorkers with ←→ (Rule 132), or says why it cannot. The
+// checks of every count are already in, so it runs no Cmd.
+func (m Model) stepWorkers(key string) (tea.Model, tea.Cmd) {
+	f := m.form
+	if a := f.workersStep(); !a.Enabled() {
+		return m.refuse(a)
+	}
+	delta := 1
+	if key == "left" {
+		delta = -1
+	}
+	const choices = cluster.MaxFormWorkers + 1
+	f.workers = (f.workers + delta + choices) % choices
 	m.revalidate()
 	f.followFocus()
 	return m, nil
@@ -367,7 +427,7 @@ func (m Model) nameErrors(value string) []components.FieldError {
 	if err != nil {
 		return refuse(cluster.UserMessage(err))
 	}
-	if err := cluster.CheckNameLimit(m.backend, name, m.form.profile()); err != nil {
+	if err := cluster.CheckNameLimit(m.backend, name, m.form.effective()); err != nil {
 		return refuse(cluster.UserMessage(err))
 	}
 	switch {
@@ -419,8 +479,12 @@ func formTitle() string {
 // formShortcuts are the three keys of the form (Rules 130, 138); ←→ is greyed by the same reading the
 // handler refuses with.
 func (m Model) formShortcuts() shortcut.Shortcuts {
+	arrows := shortcut.Shortcut{Key: "←→", Description: "Change profile", Disabled: !m.form.profileStep().Enabled()}
+	if m.form.focus == fieldWorkers {
+		arrows.Description, arrows.Disabled = "Change workers", !m.form.workersStep().Enabled()
+	}
 	return []shortcut.Shortcut{
-		{Key: "←→", Description: "Change profile", Disabled: !m.form.profileStep().Enabled()},
+		arrows,
 		{Key: "enter", Description: "Confirm"},
 		{Key: "esc", Description: "Cancel"},
 	}

@@ -28,8 +28,8 @@ import (
 //	create_checks.go
 //	  var hostPathSensitivity = docker.HostPathSensitivity                  // seam: reads the file system
 //	  var proxyForward = netproxy.ContainerForward                          // seam: func() netproxy.Forward
-//	  type ProfileChecksMsg struct { Seq int; Warnings [][]cluster.Warning } // one slice per choice, [0] the default profile
-//	  func profileChecksCmd(seq int, profiles []cluster.Profile, caps cluster.Capabilities, facts formFacts) tea.Cmd   // OC-63b, OC-61b2: facts.proxy is readHostProxy(proxyForward()), read in Update; the other facts are the ports (create_ports_test.go)
+//	  type ProfileChecksMsg struct { Seq int; Warnings [][][]cluster.Warning } // [choice][variant], choice 0 the default profile, variant = worker count (create_variants_test.go)
+//	  func profileChecksCmd(seq int, variants [][]cluster.Profile, caps cluster.Capabilities, facts formFacts) tea.Cmd   // OC-63b, OC-61b2: facts.proxy is readHostProxy(proxyForward()), read in Update; the other facts are the ports (create_ports_test.go)
 //	create_form.go
 //	  Model.form *createForm        // nil while the form is closed; N opens it, esc and a started creation close it
 //	  const reasonChecking = "The profile is still being checked"
@@ -444,10 +444,12 @@ func pressEach(t *testing.T, m Model, keys ...string) Model {
 }
 
 // atButton moves the focus to the Create button from wherever it is.
-func atButton(t *testing.T, m Model) Model { return pressEach(t, m, "down", "down", "down") }
+func atButton(t *testing.T, m Model) Model { return pressEach(t, m, "down", "down", "down", "down") }
 
-// atName moves the focus to the Name field: down from Profile, up from the button.
-func atName(t *testing.T, m Model) Model { return pressEach(t, m, "up", "up", "up", "down") }
+// atName moves the focus to the Name field: down to the button, then one up.
+func atName(t *testing.T, m Model) Model {
+	return pressEach(t, m, "down", "down", "down", "down", "up")
+}
 
 // submitted presses enter and returns the registration the router would receive, if there is one.
 func submitted(t *testing.T, m Model) (Model, jobs.StartMsg, bool) {

@@ -256,7 +256,7 @@ func TestAFailedOrSlowSocketTableWarnsNothing(t *testing.T) {
 			// A partial answer with the error: the table is not trusted at all.
 			return []ports.Listener{listener("tcp", "127.0.0.1", 18080)}, context.DeadlineExceeded
 		})
-		got := holderWarnings(portChecksOf(t, cfg, rows...).Warnings[1])
+		got := holderWarnings(portChecksOf(t, cfg, rows...).Warnings[1][0])
 		if want := []string{wantCluster}; !slices.Equal(got, want) {
 			t.Errorf("warnings = %q, want only the one of the cluster %q: nothing of the machine when the table failed", got, want)
 		}
@@ -291,7 +291,7 @@ func TestARemoteEngineSkipsTheSocketTableButNotTheClusters(t *testing.T) {
 	reads := useTable(t, listener("tcp", "127.0.0.1", 18080), listener("tcp", "127.0.0.1", 18081))
 	usePortsLocal(t, false)
 
-	got := holderWarnings(portChecksOf(t, cfg, holding("dev", 18081)).Warnings[1])
+	got := holderWarnings(portChecksOf(t, cfg, holding("dev", 18081)).Warnings[1][0])
 	want := []string{cluster.PortUsedByClusterWarning(18081, "dev"), cluster.PortIsProxyPortWarning(18082)}
 	if !slices.Equal(got, want) {
 		t.Errorf("warnings = %q, want %q: the table of this machine says nothing of the ports a remote engine binds", got, want)
@@ -313,7 +313,7 @@ func TestThePortsOfOtherClustersComeFromTheListInMemory(t *testing.T) {
 	if got := fake.ListCalls(); got != before {
 		t.Errorf("opening the form read the list %d more times: the clusters are the ones in memory", got-before)
 	}
-	if got, want := holderWarnings(msg.Warnings[1]), []string{cluster.PortUsedByClusterWarning(18080, "dev")}; !slices.Equal(got, want) {
+	if got, want := holderWarnings(msg.Warnings[1][0]), []string{cluster.PortUsedByClusterWarning(18080, "dev")}; !slices.Equal(got, want) {
 		t.Errorf("warnings = %q, want %q", got, want)
 	}
 }
@@ -327,7 +327,7 @@ func TestEveryHolderIsNamedInPortOrderAndTheClusterBeatsTheMachine(t *testing.T)
 		listener("tcp", "127.0.0.1", 18080), listener("tcp", "127.0.0.1", 18081), listener("tcp", "127.0.0.1", 18082))
 
 	msg := portChecksOf(t, cfg, holding("dev", 18081))
-	if got := holderWarnings(msg.Warnings[0]); len(got) != 0 {
+	if got := holderWarnings(msg.Warnings[0][0]); len(got) != 0 {
 		t.Errorf("the default profile publishes nothing and warns %q", got)
 	}
 	want := []cluster.Warning{
@@ -335,7 +335,7 @@ func TestEveryHolderIsNamedInPortOrderAndTheClusterBeatsTheMachine(t *testing.T)
 		{Field: "ports[1].host_port", Text: cluster.PortUsedByClusterWarning(18081, "dev")},
 		{Field: "ports[2].host_port", Text: cluster.PortInUseWarning(18082)},
 	}
-	if got := msg.Warnings[1]; !slices.Equal(got, want) {
+	if got := msg.Warnings[1][0]; !slices.Equal(got, want) {
 		t.Errorf("warnings = %+v, want %+v (a free port, 18083, says nothing)", got, want)
 	}
 }
@@ -463,7 +463,7 @@ func TestTheProxyPortComesFromTheContext(t *testing.T) {
 			cfg := configWith(portsProfile("ci", published(9000), published(8080)))
 			cfg.Network.ProxyPort = tc.proxyPort
 			useTable(t)
-			got := holderWarnings(portChecksOf(t, cfg).Warnings[1])
+			got := holderWarnings(portChecksOf(t, cfg).Warnings[1][0])
 			if !slices.Equal(got, tc.want) {
 				t.Errorf("warnings = %q, want %q", got, tc.want)
 			}
@@ -471,7 +471,7 @@ func TestTheProxyPortComesFromTheContext(t *testing.T) {
 	}
 	// The default profile has no port: the proxy port alone warns nothing there.
 	useTable(t)
-	if got := holderWarnings(portChecksOf(t, config.Default()).Warnings[0]); len(got) != 0 {
+	if got := holderWarnings(portChecksOf(t, config.Default()).Warnings[0][0]); len(got) != 0 {
 		t.Errorf("the default profile warns %q", got)
 	}
 }
@@ -484,7 +484,8 @@ func TestTheChecksCoverEveryProfileWhenThePortsAreRead(t *testing.T) {
 		t.Fatalf("Warnings has %d entries, want one per choice (default, a, b, c)", len(msg.Warnings))
 	}
 	want := [][]string{nil, {cluster.PortInUseWarning(18080)}, nil, {cluster.PortInUseWarning(18081)}}
-	for i, ws := range msg.Warnings {
+	for i, variants := range msg.Warnings {
+		ws := variants[0]
 		if got := holderWarnings(ws); !slices.Equal(got, want[i]) {
 			t.Errorf("Warnings[%d] = %q, want %q", i, got, want[i])
 		}
@@ -502,11 +503,11 @@ func TestProfileChecksCmdReadsTheTableOnlyThroughItsSeam(t *testing.T) {
 	useSensitivity(t, nothingIsSensitive)
 	reads := useTable(t, listener("tcp", "127.0.0.1", 18080))
 
-	msg := profileChecksCmd(3, []cluster.Profile{profile}, caps, formFacts{})().(ProfileChecksMsg)
+	msg := profileChecksCmd(3, [][]cluster.Profile{{profile}}, caps, formFacts{})().(ProfileChecksMsg)
 	if msg.Seq != 3 || len(msg.Warnings) != 1 {
 		t.Fatalf("answer = %+v, want Seq 3 and one entry", msg)
 	}
-	if got, want := holderWarnings(msg.Warnings[0]), []string{cluster.PortInUseWarning(18080)}; !slices.Equal(got, want) {
+	if got, want := holderWarnings(msg.Warnings[0][0]), []string{cluster.PortInUseWarning(18080)}; !slices.Equal(got, want) {
 		t.Errorf("warnings = %q, want %q", got, want)
 	}
 	if reads.Load() != 1 {
@@ -514,11 +515,11 @@ func TestProfileChecksCmdReadsTheTableOnlyThroughItsSeam(t *testing.T) {
 	}
 
 	// The Cmd works on copies: a profile changed after it was built is not the one it checks.
-	cmd := profileChecksCmd(4, []cluster.Profile{profile}, caps, formFacts{})
+	cmd := profileChecksCmd(4, [][]cluster.Profile{{profile}}, caps, formFacts{})
 	profile.Ports[0].HostPort = 18099
 	got := cmd().(ProfileChecksMsg)
-	if want := []string{cluster.PortInUseWarning(18080)}; !slices.Equal(holderWarnings(got.Warnings[0]), want) {
-		t.Errorf("warnings = %q, want %q: the Cmd read the profile of the model, not its copy", holderWarnings(got.Warnings[0]), want)
+	if want := []string{cluster.PortInUseWarning(18080)}; !slices.Equal(holderWarnings(got.Warnings[0][0]), want) {
+		t.Errorf("warnings = %q, want %q: the Cmd read the profile of the model, not its copy", holderWarnings(got.Warnings[0][0]), want)
 	}
 }
 
@@ -558,8 +559,8 @@ func TestTheCmdJudgesAnUnsetPortOnTheDefaultAddressOfTheBackend(t *testing.T) {
 		held   bool
 	}{{"::1", true}, {"127.0.0.1", false}} {
 		useTable(t, listener("tcp", tc.socket, 18080))
-		msg := profileChecksCmd(1, []cluster.Profile{profile}, caps, formFacts{})().(ProfileChecksMsg)
-		if got := len(holderWarnings(msg.Warnings[0])) == 1; got != tc.held {
+		msg := profileChecksCmd(1, [][]cluster.Profile{{profile}}, caps, formFacts{})().(ProfileChecksMsg)
+		if got := len(holderWarnings(msg.Warnings[0][0])) == 1; got != tc.held {
 			t.Errorf("a socket on %s: held = %v, want %v (default address ::1)", tc.socket, got, tc.held)
 		}
 	}
@@ -575,12 +576,12 @@ func TestProfileChecksCmdCopiesTheClusterFacts(t *testing.T) {
 	useSensitivity(t, nothingIsSensitive)
 	useTable(t)
 	facts := formFacts{clusters: []clusterPorts{{name: "dev", ports: []cluster.HostPort{{Address: addr("127.0.0.1"), Port: 18080, Protocol: "tcp"}}}}}
-	cmd := profileChecksCmd(1, []cluster.Profile{profile}, caps, facts)
+	cmd := profileChecksCmd(1, [][]cluster.Profile{{profile}}, caps, facts)
 
 	facts.clusters[0].name = "other"
 	facts.clusters[0].ports[0].Port = 1
 	msg := cmd().(ProfileChecksMsg)
-	if got, want := holderWarnings(msg.Warnings[0]), []string{cluster.PortUsedByClusterWarning(18080, "dev")}; !slices.Equal(got, want) {
+	if got, want := holderWarnings(msg.Warnings[0][0]), []string{cluster.PortUsedByClusterWarning(18080, "dev")}; !slices.Equal(got, want) {
 		t.Errorf("warnings = %q, want %q: the Cmd must work on a copy of the facts it was given", got, want)
 	}
 }
