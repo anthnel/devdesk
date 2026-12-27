@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_011261QFj749ezXQBcWyCjVn",
+  "agent_id": "a0d9e60a439e41544",
+  "subagent_type": "dev-team:reviewer",
+  "task_description": "Review CI split and 1067 fix",
+  "token_usage": {
+    "input_tokens": 32,
+    "cache_creation_tokens": 160816,
+    "cache_read_tokens": 1772136,
+    "output_tokens": 24048,
+    "api_call_count": 16
+  },
+  "started_at": "2026-12-27T12:19:54.197507839+01:00",
+  "completed_at": "2026-12-27T12:25:19.846208785+01:00"
+}
