@@ -34,10 +34,15 @@ var capabilities = cluster.Capabilities{
 	// the list.
 	RootlessCgroup:      2,
 	RootlessControllers: rootlessControllers,
-	// The restart of a cluster is measured on a cluster of ONE node (OC-58 section 2): the nodes take an
-	// address again when they start, and a control plane with peers depends on theirs. A cluster of more
-	// nodes is neither stopped nor started until it is measured (OC-70).
-	PowerMaxNodes: 1,
+	// The restart is measured on one control plane and three workers, on Docker rootful and rootless Podman,
+	// the nodes taking another address when they start
+	// (docs/measurements/2026-12-26-cluster-power-workers.md, OC-95). A larger cluster is neither stopped nor
+	// started.
+	PowerMaxNodes: 4,
+	// Stop and start are for one control plane and its workers, judged on the roles and not only on the count:
+	// several control planes come with a load balancer and depend on each other's address (OC-95).
+	PowerMaxControlPlanes: 1,
+	PowerRoles:            []cluster.Role{cluster.RoleControlPlane, cluster.RoleWorker},
 }
 
 // platformEngines limits the engines of a platform (OC-87h). Windows runs the backend with Docker only: the

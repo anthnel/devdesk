@@ -623,7 +623,7 @@ func TestTheFailedTransitionOfAPowerCarriesTheFixedSentence(t *testing.T) {
 	}{
 		{cluster.OpStop, jobs.KindStop, cluster.NewError(cluster.ClassTimeout, cluster.OpStop, dev, "", context.DeadlineExceeded), cluster.MsgStopTimeout},
 		{cluster.OpStart, jobs.KindStart, startedWaiting, cluster.MsgStartTimeout},
-		{cluster.OpStart, jobs.KindStart, cluster.NewError(cluster.ClassUnsupportedCluster, cluster.OpStart, dev, "", nil), cluster.MsgPowerSeveralNodes},
+		{cluster.OpStart, jobs.KindStart, cluster.NewError(cluster.ClassUnsupportedCluster, cluster.OpStart, dev, "", nil), cluster.MsgPowerUnsupported},
 		{cluster.OpStop, jobs.KindStop, cluster.NewError(cluster.ClassUnknown, cluster.OpStop, dev, "secret cause", nil), cluster.MsgFailed},
 	} {
 		t.Run(string(tc.kind)+" "+tc.want, func(t *testing.T) {
@@ -859,7 +859,7 @@ func TestAPowerThatFailedSaysTheFixedSentenceLogsTheCauseAndReadsTheList(t *test
 		{"a start that timed out waiting for the API", cluster.OpStart, startWaiting, "The API server did not answer in time"},
 		{"a stop that timed out", cluster.OpStop, cluster.NewError(cluster.ClassTimeout, cluster.OpStop, dev, "", context.DeadlineExceeded), "Not fully stopped in time; stop it again"},
 		{"a refusal of the engine", cluster.OpStop, cluster.NewError(cluster.ClassUnknown, cluster.OpStop, dev, "stop of dev-control-plane refused", nil), cluster.MsgFailed},
-		{"a start of a cluster with several nodes", cluster.OpStart, cluster.NewError(cluster.ClassUnsupportedCluster, cluster.OpStart, dev, "", nil), cluster.MsgPowerSeveralNodes},
+		{"a start of a cluster with several nodes", cluster.OpStart, cluster.NewError(cluster.ClassUnsupportedCluster, cluster.OpStart, dev, "", nil), cluster.MsgPowerUnsupported},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			useLane(t)

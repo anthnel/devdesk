@@ -100,7 +100,7 @@ func (m Model) GetHelpContent() help.Content {
 			{
 				Title: "Stopping and starting a cluster",
 				Body: "K offers Stop cluster on a running cluster and Start cluster on a stopped one, then Delete cluster. Cancel has the focus when the choice opens, and picking Stop or Start is the confirmation; esc cancels.\n" +
-					"Stopping keeps the cluster, its data and its kubeconfig and stops its workloads; it frees the CPU and memory its nodes use, and takes about ten seconds per node. Starting brings its nodes back and waits until the API server answers: the row says starting until then, and the pods can need a minute or two more. If the API server does not answer in time the nodes are left running and the footer says so; press ctrl+r to read the state again.\n" +
+					"Stopping keeps the cluster, its data and its kubeconfig and stops its workloads; it frees the CPU and memory its nodes use, and usually takes about 15 seconds. Starting brings its nodes back and waits until the API server answers: the row says starting until then, and the pods can need a minute or two more. If the API server does not answer in time the nodes are left running and the footer says so; press ctrl+r to read the state again.\n" +
 					m.powerLimitHelp() + " A node stopped or started from :containers shows here on the next ctrl+r, and a cluster whose nodes do not all run reads partial.\n" +
 					"A stop or a start waits for any other cluster operation, then cannot be stopped: follow it in :jobs. DevDesk never opens or changes the kubeconfig.",
 			},
@@ -145,13 +145,13 @@ func (m Model) GetHelpContent() help.Content {
 	}
 }
 
-// powerLimitHelp says which clusters K cannot stop or start, from the limit the backend declares (zero is
-// no limit, or nothing known yet).
+// powerLimitHelp says which clusters K cannot stop or start, from the limits the backend declares (a limit of
+// zero nodes is no limit, or nothing known yet).
 func (m Model) powerLimitHelp() string {
 	const workers = "A cluster created with workers has several nodes."
 	switch limit := m.caps().PowerMaxNodes; limit {
 	case 0:
-		if m.caps().CanStopStart(2) { // stop and start are declared, with no limit
+		if m.caps().CanStopStart(cluster.PowerShape{ControlPlanes: 1, Workers: 1}) { // stop and start are declared, with no limit
 			return workers + " When K cannot stop or start a cluster, it offers Delete cluster and says why."
 		}
 		fallthrough // nothing is declared yet
@@ -159,6 +159,11 @@ func (m Model) powerLimitHelp() string {
 		return "Only a cluster of one node can be stopped or started for now. " + workers +
 			" For a cluster of several nodes, or one with a paused node, K offers Delete cluster and says why."
 	default:
+		if m.caps().PowerMaxControlPlanes == 1 {
+			n := limit - 1
+			return "Only a cluster of one control plane and up to " + strconv.Itoa(n) + " " + countNoun(n, "worker") +
+				" can be stopped or started. For any other cluster, or one with a paused node, K offers Delete cluster and says why."
+		}
 		n := strconv.Itoa(limit)
 		return "Only a cluster of up to " + n + " nodes can be stopped or started for now. " + workers +
 			" For a cluster of more than " + n + " nodes, or one with a paused node, K offers Delete cluster and says why."

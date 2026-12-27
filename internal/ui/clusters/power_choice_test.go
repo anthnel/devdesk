@@ -33,12 +33,27 @@ func powerChoiceCases() []powerChoiceCase {
 			[]string{btnStop, btnDelete}, []string{wantStopEffect, wantStopFrees}},
 		{"stopped, one node", 1, soloRow("dev", false), "Cluster 'dev' — stopped",
 			[]string{btnStart, btnDelete}, []string{wantStartEffect, wantStartPods}},
-		{"running, three nodes", 1, rowOf(clusterOf("dev", 3, 0), cluster.OriginDevDesk), "Cluster 'dev' — running",
-			[]string{btnDelete}, []string{wantSeveralNodes}},
-		{"stopped, two nodes", 1, rowOf(clusterOf("dev", 0, 2), cluster.OriginDevDesk), "Cluster 'dev' — stopped",
-			[]string{btnDelete}, []string{wantSeveralNodes}},
-		{"partial, three nodes (the real case today)", 1, rowOf(clusterOf("dev", 2, 1), cluster.OriginDevDesk), "Cluster 'dev' — partial, 2 of 3 nodes running",
-			[]string{btnDelete}, []string{wantSeveralNodes}},
+		{"running, beyond the limit", 2, rowOf(clusterOf("dev", 3, 0), cluster.OriginDevDesk), "Cluster 'dev' — running",
+			[]string{btnDelete}, []string{wantTooManyNodes}},
+		{"stopped, beyond the limit", 2, rowOf(clusterOf("dev", 0, 3), cluster.OriginDevDesk), "Cluster 'dev' — stopped",
+			[]string{btnDelete}, []string{wantTooManyNodes}},
+		{"partial, beyond the limit", 2, rowOf(clusterOf("dev", 2, 1), cluster.OriginDevDesk), "Cluster 'dev' — partial, 2 of 3 nodes running",
+			[]string{btnDelete}, []string{wantTooManyNodes}},
+		// OC-95 (DEVDESK-998): one control plane and three workers, then the shapes that stay refused.
+		{"running, three workers", 4, rowOf(clusterOf("dev", 4, 0), cluster.OriginDevDesk), "Cluster 'dev' — running",
+			[]string{btnStop, btnDelete}, []string{wantStopEffect, wantStopFrees}},
+		{"stopped, three workers", 4, rowOf(clusterOf("dev", 0, 4), cluster.OriginDevDesk), "Cluster 'dev' — stopped",
+			[]string{btnStart, btnDelete}, []string{wantStartEffectSeveral, wantStartPodsOfSeveral}},
+		{"partial, 2 of 4", 4, rowOf(clusterOf("dev", 2, 2), cluster.OriginDevDesk), "Cluster 'dev' — partial, 2 of 4 nodes running",
+			[]string{btnStart, btnStop, btnDelete}, nil},
+		{"several control planes, four containers", 4, haRow("dev", 3), "Cluster 'dev' — running",
+			[]string{btnDelete}, []string{wantSeveralPlanes}},
+		{"a role stop and start do not handle", 4, shapedRow("dev", cluster.RoleControlPlane, cluster.RoleLoadBalancer), "Cluster 'dev' — running",
+			[]string{btnDelete}, []string{wantOtherRoles}},
+		{"four workers", 4, rowOf(clusterOf("dev", 5, 0), cluster.OriginDevDesk), "Cluster 'dev' — running",
+			[]string{btnDelete}, []string{"Stop and start handle up to 4 nodes; this cluster has 5."}},
+		{"beyond a limit of one node", 1, rowOf(clusterOf("dev", 2, 0), cluster.OriginDevDesk), "Cluster 'dev' — running",
+			[]string{btnDelete}, []string{"Stop and start handle up to 1 node; this cluster has 2."}},
 		{"a paused node", 1, pausedRow("dev", 0, 0), "Cluster 'dev' — stopped",
 			[]string{btnDelete}, []string{wantPausedNode}},
 		// The limit of the backend is read from its capabilities, never a 1 written in the view.
@@ -91,7 +106,7 @@ func TestTheChoiceSaysOnlyWhatIsTrueOfTheCluster(t *testing.T) {
 			m = kOpens(t, m, "dev")
 			text := joined(m.Render())
 			canAct := slices.Contains(tc.buttons, btnStop) || slices.Contains(tc.buttons, btnStart)
-			if canAct && (strings.Contains(text, "several nodes") || strings.Contains(text, "paused node")) {
+			if canAct && (strings.Contains(text, "Stop and start") || strings.Contains(text, "do not handle") || strings.Contains(text, "paused node")) {
 				t.Errorf("a cluster that can be stopped or started is told it cannot:\n%s", stripped(m.Render()))
 			}
 			// A stop is never offered next to the sentence that says it is not.
@@ -407,8 +422,8 @@ func TestNoTextOfThePowerChoiceNamesTheTool(t *testing.T) {
 			}
 		}
 	}
-	texts = append(texts, reasonKUnsafeName, cluster.ReasonStopNotOffered, wantOriginNone, wantOriginOther, wantPausedNode, wantSeveralNodes,
-		wantStopEffect, wantStopFrees, wantStartEffect, wantStartPods)
+	texts = append(texts, reasonKUnsafeName, cluster.ReasonStopNotOffered, wantOriginNone, wantOriginOther, wantPausedNode, wantTooManyNodes, wantSeveralPlanes,
+		wantOtherRoles, wantStopEffect, wantStopFrees, wantStartEffect, wantStartPods, wantStartEffectSeveral, wantStartPodsOfSeveral)
 	for _, text := range texts {
 		if toolWord.MatchString(text) {
 			t.Errorf("the text %q names the cluster tool: say \"cluster tool\", never its name (guard G10)", text)

@@ -15,7 +15,7 @@ import (
 // Needs, in internal/cluster/errors.go: (*Error).UserMessage reads Op for a ClassTimeout (OpStop says
 // MsgStopTimeout, OpStart says MsgStartTimeout, the others keep theirs), and ClassUnsupportedCluster has
 // its words ("cluster not supported"), its sentinel (ErrClusterNotSupported) and its sentence
-// (MsgPowerSeveralNodes). The constants are declared; their behaviour is not wired yet.
+// (MsgPowerUnsupported). The constants are declared; their behaviour is not wired yet.
 
 // A stop that ran out of time may have left nodes running; stopping again finishes it.
 func TestATimeoutOfAStopSaysStopItAgain(t *testing.T) {
@@ -110,7 +110,7 @@ func TestThePowerSentencesAreTheDocumentedOnes(t *testing.T) {
 	for _, c := range []struct{ got, want string }{
 		{cluster.MsgStopTimeout, "Not fully stopped in time; stop it again"},
 		{cluster.MsgStartTimeout, "The API server did not answer in time"},
-		{cluster.MsgPowerSeveralNodes, "Stopping and starting a cluster of several nodes is not supported yet"},
+		{cluster.MsgPowerUnsupported, "Stopping and starting a cluster of this size or layout is not supported"},
 	} {
 		if c.got != c.want {
 			t.Errorf("sentence %q, want %q", c.got, c.want)
@@ -130,11 +130,11 @@ func TestTheUnsupportedClusterClassIsComplete(t *testing.T) {
 		if !errors.Is(fmt.Errorf("x: %w", err), cluster.ErrClusterNotSupported) {
 			t.Errorf("%s: errors.Is(ErrClusterNotSupported) = false", op)
 		}
-		if got := err.UserMessage(); got != cluster.MsgPowerSeveralNodes {
-			t.Errorf("%s: UserMessage() = %q, want %q", op, got, cluster.MsgPowerSeveralNodes)
+		if got := err.UserMessage(); got != cluster.MsgPowerUnsupported {
+			t.Errorf("%s: UserMessage() = %q, want %q", op, got, cluster.MsgPowerUnsupported)
 		}
-		if got := cluster.UserMessage(err); got != cluster.MsgPowerSeveralNodes {
-			t.Errorf("%s: cluster.UserMessage() = %q, want %q", op, got, cluster.MsgPowerSeveralNodes)
+		if got := cluster.UserMessage(err); got != cluster.MsgPowerUnsupported {
+			t.Errorf("%s: cluster.UserMessage() = %q, want %q", op, got, cluster.MsgPowerUnsupported)
 		}
 		if got := cluster.ClassOf(err); got != cluster.ClassUnsupportedCluster {
 			t.Errorf("%s: ClassOf = %v, want ClassUnsupportedCluster", op, got)
@@ -157,7 +157,7 @@ func TestTheUnsupportedClusterClassIsComplete(t *testing.T) {
 // G10 at run time: no sentence of OC-70 names the cluster tool, in any letter case.
 func TestNoPowerSentenceNamesTheTool(t *testing.T) {
 	dev := mustName(t, "dev")
-	texts := []string{cluster.MsgStopTimeout, cluster.MsgStartTimeout, cluster.MsgPowerSeveralNodes}
+	texts := []string{cluster.MsgStopTimeout, cluster.MsgStartTimeout, cluster.MsgPowerUnsupported}
 	for _, op := range []cluster.Operation{cluster.OpStop, cluster.OpStart} {
 		for _, class := range allClasses {
 			e := cluster.NewError(class, op, dev, "", nil)

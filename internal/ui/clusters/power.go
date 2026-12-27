@@ -1,6 +1,7 @@
 package clusters
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -36,6 +37,11 @@ const (
 	msgStopFrees          = "It frees the CPU and memory its nodes use."
 	msgStartEffect        = "Start brings its node back and waits until its API server answers."
 	msgStartPods          = "Its pods can take a minute or two to be ready."
+	msgStartEffectSeveral = "Start brings its nodes back and waits until its API server answers."
+	msgStartPodsSeveral   = "Its nodes and pods can take a minute or two to be ready."
+	msgSeveralPlanes      = "Stop and start do not handle a cluster of several control planes."
+	msgOtherRoles         = "A node of this cluster has a role stop and start do not handle."
+	msgTooManyNodes       = "Stop and start handle up to %d %s; this cluster has %d."
 	msgBothDirections     = "Start brings the stopped nodes back; Stop stops the running ones."
 )
 
@@ -86,7 +92,36 @@ func hasPaused(c cluster.Cluster) bool {
 // canPower reports whether the backend can stop and start this cluster: it declares both operations, the
 // cluster is within the number of nodes it handles (read from its capabilities) and no node is paused.
 func (m Model) canPower(c cluster.Cluster) bool {
-	return m.caps().CanStopStart(len(c.Nodes)) && !hasPaused(c)
+	return m.caps().CanStopStart(cluster.ShapeOfNodes(c.Nodes)) && !hasPaused(c)
+}
+
+// countNoun is noun as it follows the number n: "1 node", "3 nodes".
+func countNoun(n int, noun string) string {
+	if n == 1 {
+		return noun
+	}
+	return noun + "s"
+}
+
+// powerReason is the line that says why canPower refused this cluster.
+func (m Model) powerReason(c cluster.Cluster) string {
+	switch m.caps().PowerRefusalFor(cluster.ShapeOfNodes(c.Nodes)) {
+	case cluster.PowerNoNode:
+		return reasonNoNodes + "."
+	case cluster.PowerSeveralControlPlanes:
+		return msgSeveralPlanes
+	case cluster.PowerOtherRoles:
+		return msgOtherRoles
+	case cluster.PowerTooManyNodes:
+		limit := m.caps().PowerMaxNodes
+		return fmt.Sprintf(msgTooManyNodes, limit, countNoun(limit, "node"), len(c.Nodes))
+	case cluster.PowerFits:
+		if hasPaused(c) {
+			return msgPausedNode
+		}
+	}
+	// The backend declares no stop and start: `K` is greyed before a choice can open.
+	return cluster.ReasonStopNotOffered + "."
 }
 
 // newPowerTarget freezes a row and draws the choice for it. The actions follow the state; a cluster that cannot
@@ -120,18 +155,16 @@ func (m Model) newPowerTarget(row ClusterRow) powerTarget {
 		case cluster.StateRunning:
 			buttons, lines = []string{buttonStopCluster}, withOrigin(msgStopEffect, msgStopFrees)
 		case cluster.StateStopped:
-			buttons, lines = []string{buttonStartCluster}, withOrigin(msgStartEffect, msgStartPods)
+			effect, pods := msgStartEffect, msgStartPods
+			if len(c.Nodes) > 1 {
+				effect, pods = msgStartEffectSeveral, msgStartPodsSeveral
+			}
+			buttons, lines = []string{buttonStartCluster}, withOrigin(effect, pods)
 		default:
 			buttons, lines = []string{buttonStartCluster, buttonStopCluster}, withOrigin(msgBothDirections)
 		}
-	case len(c.Nodes) == 0:
-		lines = withOrigin(reasonNoNodes + ".")
-	case m.caps().PowerMaxNodes > 0 && len(c.Nodes) > m.caps().PowerMaxNodes:
-		lines = withOrigin(cluster.MsgPowerSeveralNodes + ".")
-	case hasPaused(c):
-		lines = withOrigin(msgPausedNode)
-	default: // the backend declares no stop and start: `K` is greyed before a choice can open
-		lines = withOrigin(cluster.ReasonStopNotOffered + ".")
+	default:
+		lines = withOrigin(m.powerReason(c))
 	}
 	if m.deleteAvailabilityFor(c.Ref).Enabled() {
 		buttons = append(buttons, buttonDeleteCluster)

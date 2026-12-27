@@ -30,22 +30,29 @@ const (
 	reasonKUnsafeName = "DevDesk cannot act on a cluster with this name"
 	wantChoiceChanged = "open the choice again"
 
-	wantSeveralNodes = "Stopping and starting a cluster of several nodes is not supported yet."
-	wantPausedNode   = "A paused node blocks stop and start — resume it from :containers."
-	wantStopEffect   = "Stop keeps the cluster and its data; its workloads stop until started."
-	wantStopFrees    = "It frees the CPU and memory its nodes use."
-	wantStartEffect  = "Start brings its node back and waits until its API server answers."
-	wantStartPods    = "Its pods can take a minute or two to be ready."
-	wantOriginOther  = "This cluster was not created by DevDesk — check that it is yours."
-	wantOriginNone   = "DevDesk cannot tell who created this cluster — check it is yours."
+	// OC-95 (DEVDESK-998): why a cluster has no stop and no start, by its shape.
+	wantTooManyNodes       = "Stop and start handle up to 2 nodes; this cluster has 3."
+	wantSeveralPlanes      = "Stop and start do not handle a cluster of several control planes."
+	wantOtherRoles         = "A node of this cluster has a role stop and start do not handle."
+	wantStartEffectSeveral = "Start brings its nodes back and waits until its API server answers."
+	wantStartPodsOfSeveral = "Its nodes and pods can take a minute or two to be ready."
+	wantPausedNode         = "A paused node blocks stop and start — resume it from :containers."
+	wantStopEffect         = "Stop keeps the cluster and its data; its workloads stop until started."
+	wantStopFrees          = "It frees the CPU and memory its nodes use."
+	wantStartEffect        = "Start brings its node back and waits until its API server answers."
+	wantStartPods          = "Its pods can take a minute or two to be ready."
+	wantOriginOther        = "This cluster was not created by DevDesk — check that it is yours."
+	wantOriginNone         = "DevDesk cannot tell who created this cluster — check it is yours."
 )
 
 // gestureCaps is a backend of tested version that creates, lists, deletes, stops and starts clusters of at most
-// max nodes (0 is no limit): the real backend declares one.
+// max nodes (0 is no limit) and one control plane, control-plane and worker roles, as the real backend does.
 func gestureCaps(max int) cluster.Capabilities {
 	c := testCaps()
 	c.Operations = append(append([]cluster.Operation(nil), c.Operations...), cluster.OpStop, cluster.OpStart)
 	c.PowerMaxNodes = max
+	c.PowerMaxControlPlanes = 1
+	c.PowerRoles = []cluster.Role{cluster.RoleControlPlane, cluster.RoleWorker}
 	return c
 }
 
@@ -85,6 +92,24 @@ func soloRow(name string, running bool) ClusterRow {
 func withOrigin(r ClusterRow, o cluster.Origin) ClusterRow {
 	r.Origin = o
 	return r
+}
+
+// shapedRow is a running cluster of DevDesk whose nodes have the roles given.
+func shapedRow(name string, roles ...cluster.Role) ClusterRow {
+	r := rowOf(clusterOf(name, len(roles), 0), cluster.OriginDevDesk)
+	for i, role := range roles {
+		r.Cluster.Nodes[i].Role = role
+	}
+	return r
+}
+
+// haRow is what a profile of several control planes makes: the control planes and the load balancer.
+func haRow(name string, controlPlanes int) ClusterRow {
+	var roles []cluster.Role
+	for range controlPlanes {
+		roles = append(roles, cluster.RoleControlPlane)
+	}
+	return shapedRow(name, append(roles, cluster.RoleLoadBalancer)...)
 }
 
 // pausedRow is a cluster whose first node the engine holds paused (it does not run).

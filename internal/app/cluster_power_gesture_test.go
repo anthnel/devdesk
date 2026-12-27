@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -184,4 +185,49 @@ func TestCancellingTheChoiceOfKChangesNothingThroughTheRouter(t *testing.T) {
 	if strings.Contains(joinedFrame(clustersFrame(b.a)), "Cluster 'dev' — running") {
 		t.Error("the choice is still open")
 	}
+}
+
+// shapedCluster is a running cluster whose nodes have the roles given.
+func shapedCluster(name string, roles ...cluster.Role) cluster.Cluster {
+	c := cluster.Cluster{Name: name}
+	c.Ref, _ = cluster.ParseName(name)
+	for i, r := range roles {
+		c.Nodes = append(c.Nodes, cluster.Node{Name: name + "-" + strconv.Itoa(i), Role: r, Running: true})
+	}
+	return c
+}
+
+// OC-95 (DEVDESK-998), through the router: a backend of four nodes and one control plane stops a cluster of
+// three workers, and offers only the deletion of one with several control planes, four containers too.
+func TestStopAndStartOfSeveralNodesThroughTheRouter(t *testing.T) {
+	const cp, wk, lb = cluster.RoleControlPlane, cluster.RoleWorker, cluster.RoleLoadBalancer
+	bench := func(t *testing.T) *powerBench {
+		b := newPowerBench(t)
+		b.fake.Caps.PowerMaxNodes = 4
+		b.fake.Caps.PowerMaxControlPlanes = 1
+		b.fake.Caps.PowerRoles = []cluster.Role{cp, wk}
+		b.fake.SetClusters(shapedCluster("multi", cp, wk, wk, wk), shapedCluster("ha", cp, cp, cp, lb))
+		return b
+	}
+	t.Run("three workers are stopped", func(t *testing.T) {
+		b := bench(t)
+		b.open("multi")
+		b.choose("Cluster 'multi' — running", 2) // Cancel, Delete cluster, Stop cluster
+		calls := b.fake.PowerCalls()
+		if len(calls) != 1 || calls[0] != (clustertest.PowerCall{Op: cluster.OpStop, Name: "multi"}) {
+			t.Fatalf("the backend saw %v, want one stop of multi", calls)
+		}
+	})
+	t.Run("several control planes offer the deletion only", func(t *testing.T) {
+		b := bench(t)
+		b.open("ha")
+		b.p.key("K")
+		frame := joinedFrame(clustersFrame(b.a))
+		if !strings.Contains(frame, "Delete cluster") || strings.Contains(frame, "Stop cluster") {
+			t.Fatalf("the choice of ha:\n%s", clustersFrame(b.a))
+		}
+		if !strings.Contains(frame, "several control planes") {
+			t.Errorf("the choice does not say why:\n%s", clustersFrame(b.a))
+		}
+	})
 }

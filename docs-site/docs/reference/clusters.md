@@ -212,7 +212,7 @@ It also says `The cluster tool is still being detected` until the detection has 
 | Profile | What the cluster is made of. Cycle with `←` and `→` when there are several, `(2 of 3)` says where you are |
 | Workers | How many worker nodes the cluster gets, 0 to 3. Cycle with `←` and `→` ([Workers](#workers)) |
 | Name | The name of the cluster. It is text: every letter, `?` and `D` included, goes into it |
-| What will be created | Nodes, node image, API server, ports and mounts, kubeconfig, cluster tool and time. With several nodes, also `Stop and start` |
+| What will be created | Nodes, node image, API server, ports and mounts, kubeconfig, cluster tool and time. For a layout `K` cannot stop, also `Stop and start` |
 | Warnings | What to know before you accept. `No warnings` when there is none |
 | Button | `Create`, or `Create anyway` when there is at least one warning. It reads `Checking the profile...` and does nothing until the checks are back |
 
@@ -244,10 +244,9 @@ The `Workers` field starts at the number of workers of the profile. Change it wi
   `(set by the profile)`, and `←` or `→` says `The profile has several control-planes: its nodes are set in the configuration` or
   `The profile has more than 3 workers: its nodes are set in the configuration`.
 
-With more than one node, the `Time` line reads `longer with several nodes (not measured); waits up to 5 min for it to be ready`,
-and `Stop and start` reads `not available for 2 nodes yet; K offers Delete cluster` (with the number of nodes).
-Only a cluster of one control plane and one worker was timed, on a small test machine: how long a creation with more nodes takes,
-and how much memory several nodes use, is not measured.
+With more than one node, the `Time` line reads `longer with several nodes (not measured); waits up to 5 min for it to be ready`.
+For a cluster that cannot be stopped, a `Stop and start` line reads `not available for several control planes; K offers Delete cluster` or `not available for 5 nodes yet; K offers Delete cluster` (with the number of nodes).
+Creations were timed on a small test machine only: how long one takes with more nodes on yours is not known.
 
 ### Profiles of several nodes
 
@@ -299,7 +298,7 @@ Limits of a profile of several nodes:
 
 - From two control planes, a cluster name has at most 40 characters.
 - Ports and mounts go to the first control plane only.
-- `K` offers only `Delete cluster` for a cluster of more than one node: stop and start do not handle several nodes yet.
+- `K` stops and starts the cluster only with one control plane and up to 3 workers ([Stopping and starting a cluster](#stopping-and-starting-a-cluster)).
 - The memory warning counts about 0.5 GiB for each node beyond the first. This figure is an estimate, not a measurement.
 - An even number of control planes gets a warning: `2 control-planes give etcd no more fault tolerance than 1 — use an odd number`.
 
@@ -360,7 +359,7 @@ warnings, not refusals: there is no limit on the number of clusters, and you can
 idle one-node clusters (about 0.5 GiB each on top of the engine, 0.5 GiB for the engine, 0.7 GiB for the one being created), so a cluster that runs workloads needs
 more.
 
-Each node beyond the first of a cluster, the new one or one already there, adds about 0.5 GiB. This is an estimate: the memory of a cluster of several nodes was not measured.
+Each node beyond the first of a cluster, the new one or one already there, adds about 0.5 GiB. This is an estimate, not a measurement of your machine.
 For a new cluster of several nodes, the sentence is for example
 `The engine has 2.0 GiB of memory and no cluster runs yet: a new cluster of 3 nodes may leave less than 1 GiB (about 0.5 GiB per node, an estimate) — the creation may fail or slow this machine down`.
 The warnings follow the `Workers` field. A sentence that applies to several nodes is shown once. The memory is the total the container engine reports, which is the remote machine's when the engine is remote; it is read when the page opens and again with `ctrl+r`.
@@ -518,9 +517,23 @@ Select a cluster and press `K` (the `?` help of the view lists the keys). A choi
 `Cancel` has the focus when it opens, so a second `enter` or `esc` does nothing. Picking `Stop cluster` or `Start cluster` is the confirmation: no second question follows, because a stop and a start can be undone.
 `Delete cluster` deletes nothing by itself: it opens the confirmation of `D`, which asks for the name again ([Deleting a cluster](#deleting-a-cluster)).
 
-A stop keeps the cluster, its data and its kubeconfig and stops its workloads; it frees the CPU and memory its nodes use. A start brings its node back and waits until the API server answers: the row says `stopping` or `starting` while it runs, and the pods can take a minute or two more to be ready. A node stopped or started from `:containers` shows here on the next `ctrl+r`, and a cluster whose nodes do not all run reads `partial`.
+A stop keeps the cluster, its data and its kubeconfig and stops its workloads; it frees the CPU and memory its nodes use. A start brings its nodes back and waits until the API server answers: the row says `stopping` or `starting` while it runs, and the nodes and pods can take a minute or two more to be ready. A node stopped or started from `:containers` shows here on the next `ctrl+r`, and a cluster whose nodes do not all run reads `partial`.
 
-Only a cluster of **one node** can be stopped or started for now: that is the only restart that was measured. A cluster created with workers is a cluster of several nodes. For such a cluster the choice says `Stopping and starting a cluster of several nodes is not supported yet.` and offers `Delete cluster` alone; a cluster with a paused node does the same, and says to resume the node from `:containers`. A partial cluster with several nodes is in the same case; a cluster the tool lists with no node says `This cluster has no node.` and offers `Delete cluster` alone. How long the API server takes to answer after a start, as DevDesk asks it, is not measured either: the wait has a ceiling of 3 minutes.
+DevDesk stops and starts a cluster of **one control plane and up to 3 workers** (a single node included). Nodes are stopped one at a time, workers first, at about ten seconds for the control plane; four nodes took under 15 seconds. A start begins with the control plane. `Stopped` and `Started` speak of the nodes and the API server: the workers are not waited for.
+
+If the container engine refuses a node, a start ends there and starts no other node; a stop goes on with the other nodes. Either way the footer reports the failure and the cluster reads `partial` if its nodes differ.
+
+For any other cluster the choice offers `Delete cluster` alone and says why:
+
+| The first line of the choice | The cluster |
+|---|---|
+| `Stop and start do not handle a cluster of several control planes.` | It has several control planes |
+| `Stop and start handle up to 4 nodes; this cluster has 5.` (with its number) | It has more than 3 workers |
+| `A node of this cluster has a role stop and start do not handle.` | A node is neither a control plane nor a worker |
+| `A paused node blocks stop and start — resume it from :containers.` | A node is paused |
+| `This cluster has no node.` | The cluster tool lists it with no node |
+
+The restart was measured with one control plane and three workers, on Docker and on rootless Podman, on an empty cluster. The nodes can get another address at start, and the cluster still came back. It was not measured on rootless Docker, nor with persistent volumes or your own workloads.
 
 A stop or a start waits in the queue for any other cluster operation, then cannot be stopped: follow it in `:jobs`. When it ends the footer says `Stopped cluster 'dev'` or `Started cluster 'dev'`. DevDesk never opens, reads or changes the kubeconfig to stop or start a cluster.
 
@@ -531,7 +544,8 @@ A stop or a start waits in the queue for any other cluster operation, then canno
 | `Failed to stop cluster 'dev' — Not fully stopped in time; stop it again` | The stop took more than 2 minutes and some nodes may still run: press `ctrl+r`, then stop it again with `K` |
 | `Failed to start cluster 'dev' — The API server did not answer in time` | The nodes run but the API server did not answer in 3 minutes: wait a little, then press `ctrl+r` to read the state again |
 | `K` is greyed: `This cluster is being stopped — wait for it to end` (or `started`, `created`, `deleted`) | Another operation holds this cluster: follow it in `:jobs`, `K` is lit again when it ends |
-| The choice offers only `Delete cluster` | The cluster has several nodes, no node or a paused node, which stop and start do not handle: the first line of the choice says which |
+| The choice offers only `Delete cluster` | Stop and start do not handle this cluster: the first line of the choice says why (table above) |
+| A system pod, such as `local-path-provisioner`, shows `Error` just after a start | System pods restart a few times. Wait a couple of minutes, then check again |
 
 ## Deleting a cluster
 
@@ -542,7 +556,7 @@ name of the cluster again. Nothing is deleted until you have typed the name exac
 Delete cluster 'dev'?
 
 Its 3 nodes, the workloads they run and their data are destroyed.
-DevDesk cannot stop it: deleting it is the only way to free its resources.
+To keep it and free its resources, cancel and stop it with K instead.
 ~/.kube/devdesk-dev.yaml is deleted too. ~/.kube/config is not changed.
 
 ● Cluster name › dev
@@ -570,7 +584,7 @@ Delete  Cancel
 - A shell whose `KUBECONFIG` names the deleted file keeps working: kubectl ignores a file that is absent from the list. If it was the only file in the list (the `Use this cluster only` line), kubectl has no configuration and says so: run `unset KUBECONFIG`.
   A cluster created again under the same name is reached again by the same line.
 - The network the cluster tool shares between its clusters and the node image stay on the container engine.
-- What the confirmation says about stopping depends on the cluster. For a running cluster that can be stopped it says `To keep it and free its resources, cancel and stop it with K instead.` (`K` is not a key of the confirmation: every letter is text there). For one that cannot be stopped, several nodes or a paused node, it says `DevDesk cannot stop it: deleting it is the only way to free its resources.` With a cluster tool that does not stop clusters it says `Stopping a cluster is not available yet: deleting it is the only way to free its resources.` For a stopped cluster it says nothing about stopping. `Delete cluster` in the choice of `K` opens this same confirmation.
+- What the confirmation says about stopping depends on the cluster. For a running cluster that can be stopped it says `To keep it and free its resources, cancel and stop it with K instead.` (`K` is not a key of the confirmation: every letter is text there). For one that cannot be stopped, a layout stop and start do not handle or a paused node, it says `DevDesk cannot stop it: deleting it is the only way to free its resources.` With a cluster tool that does not stop clusters it says `Stopping a cluster is not available yet: deleting it is the only way to free its resources.` For a stopped cluster it says nothing about stopping. `Delete cluster` in the choice of `K` opens this same confirmation.
 
 A cluster that DevDesk did not create, whose Origin column says `other`, can be deleted too: the confirmation says `This cluster was not created by DevDesk — check that it is yours.` Check the name before you type it.
 On a container engine several people share, the tool lists the clusters of all of them, and DevDesk cannot tell whose it is.

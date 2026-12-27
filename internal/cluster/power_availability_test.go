@@ -11,7 +11,7 @@ import (
 // and by the handler). Order: what blocks, the engine, then a backend that does not declare OpStop and OpStart.
 //
 // Needs, in internal/cluster/prerequisites.go: PowerAvailability(p *Prerequisites, engineDown string)
-// Availability and ReasonStopNotOffered; in capabilities.go: (Capabilities).CanStopStart(nodes int) bool.
+// Availability and ReasonStopNotOffered; in capabilities.go: (Capabilities).CanStopStart(s PowerShape) bool.
 
 const sentenceStop = "Stopping a cluster is not available yet"
 
@@ -148,11 +148,19 @@ func TestCanStopStartReadsThePowerNodeLimit(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			caps := testedCaps(tt.ops...)
 			caps.PowerMaxNodes = tt.limit
-			if got := caps.CanStopStart(tt.nodes); got != tt.want {
+			if got := caps.CanStopStart(shapeOfSize(tt.nodes)); got != tt.want {
 				t.Errorf("CanStopStart(%d) with limit %d = %v, want %v", tt.nodes, tt.limit, got, tt.want)
 			}
 		})
 	}
+}
+
+// shapeOfSize is a cluster of one control plane and nodes-1 workers, or of no node.
+func shapeOfSize(nodes int) cluster.PowerShape {
+	if nodes == 0 {
+		return cluster.PowerShape{}
+	}
+	return cluster.PowerShape{ControlPlanes: 1, Workers: nodes - 1}
 }
 
 func withPower(f *cluster.Facts) {

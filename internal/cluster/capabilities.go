@@ -83,6 +83,10 @@ type Capabilities struct {
 	// (OC-70): the restart of a cluster is measured on one node only. Zero is no limit; a backend that
 	// does not declare OpStop and OpStart ignores it.
 	PowerMaxNodes int
+	// PowerMaxControlPlanes is the largest number of control-plane nodes stop and start handle; zero is no limit.
+	PowerMaxControlPlanes int
+	// PowerRoles are the roles stop and start handle; nil is any.
+	PowerRoles []Role
 }
 
 // RunsOn reports whether the backend runs on p.
@@ -98,11 +102,5 @@ func (c Capabilities) EngineAllowedOn(p Platform, engine string) bool {
 // Supports reports whether the backend does op.
 func (c Capabilities) Supports(op Operation) bool { return slices.Contains(c.Operations, op) }
 
-// CanStopStart reports whether the backend declares OpStop and OpStart and a cluster of nodes nodes is within
-// PowerMaxNodes (zero is no limit; a cluster with no node cannot be stopped or started).
-func (c Capabilities) CanStopStart(nodes int) bool {
-	if !c.Supports(OpStop) || !c.Supports(OpStart) || nodes < 1 {
-		return false
-	}
-	return c.PowerMaxNodes == 0 || nodes <= c.PowerMaxNodes
-}
+// CanStopStart reports whether the backend stops and starts a cluster of this shape (PowerRefusalFor).
+func (c Capabilities) CanStopStart(s PowerShape) bool { return c.PowerRefusalFor(s) == PowerFits }

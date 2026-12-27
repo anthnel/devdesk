@@ -29,7 +29,8 @@ import (
 // cluster named ddc-<run>-<role>, and only those are deleted by the cleanup.
 
 // contractWorkers is the number of workers of the scenario of the lab (OC-91: one control plane and one worker,
-// on the four configurations).
+// on the four configurations). Three workers do not get created reliably on the lab VMs: stop and start of that
+// shape are proven by docs/measurements/2026-12-26-cluster-power-workers.md (OC-95).
 const contractWorkers = 1
 
 // reporter is what the recorder reports to: a testing.TB, or a spy.
@@ -774,4 +775,52 @@ func sameDeletedNodes(recorded, got enginefixture.Exchange) error {
 		return errors.New("the output of the deletion differs from the recorded one beyond the order of the nodes")
 	}
 	return nil
+}
+
+// stopper is the backend as the one that stops and starts a cluster.
+func (c *clusterContract) stopper() cluster.Stopper {
+	c.t.Helper()
+	s, ok := c.b.(cluster.Stopper)
+	if !ok {
+		c.t.Fatal("the backend is not a cluster.Stopper")
+	}
+	return s
+}
+
+// nodesOfRun is the nodes of the cluster name as the list answers them now.
+func (c *clusterContract) nodesOfRun(ctx context.Context, name cluster.Name) []cluster.Node {
+	c.t.Helper()
+	list, err := c.b.List(ctx)
+	if err != nil {
+		c.t.Fatalf("List() = %v", err)
+	}
+	i := slices.IndexFunc(list, func(l cluster.Cluster) bool { return l.Name == name.String() })
+	if i < 0 {
+		c.t.Fatalf("List() = %d cluster(s), none is %s", len(list), name)
+	}
+	return list[i].Nodes
+}
+
+// controlPlanePorts is what the control plane publishes on the host: the API server, which a start must give back.
+func (c *clusterContract) controlPlanePorts(nodes []cluster.Node) []cluster.HostPort {
+	c.t.Helper()
+	i := slices.IndexFunc(nodes, func(n cluster.Node) bool { return n.Role == cluster.RoleControlPlane })
+	if i < 0 || len(nodes[i].HostPorts) == 0 {
+		c.t.Fatalf("no control plane that publishes a port in %+v", nodes)
+	}
+	return slices.Clone(nodes[i].HostPorts)
+}
+
+// requireSameFile fails when the file at path is not the one before, unchanged; it is never read (D194).
+func (c *clusterContract) requireSameFile(before os.FileInfo, path string) {
+	c.t.Helper()
+	after, err := os.Lstat(path)
+	if err != nil {
+		c.t.Errorf("the dedicated kubeconfig: %v", err)
+		return
+	}
+	if !os.SameFile(before, after) || before.Size() != after.Size() || before.Mode() != after.Mode() || !before.ModTime().Equal(after.ModTime()) {
+		c.t.Errorf("the dedicated kubeconfig changed: %v %d %v, was %v %d %v",
+			after.Mode(), after.Size(), after.ModTime(), before.Mode(), before.Size(), before.ModTime())
+	}
 }

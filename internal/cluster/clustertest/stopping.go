@@ -36,7 +36,7 @@ func NewStopping(clusters ...cluster.Cluster) *Stopping {
 }
 
 // PowerCalls returns a copy of the journal of the calls that were valid, in order. A call cut by its context,
-// refused for its name, its cluster or its node limit is not in it, like a refused Create or Delete.
+// refused for its name, its cluster or its shape is not in it, like a refused Create or Delete.
 func (s *Stopping) PowerCalls() []PowerCall {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -67,9 +67,9 @@ func (s *Stopping) apply(ctx context.Context, op cluster.Operation, name cluster
 	case idx < 0:
 		s.mu.Unlock()
 		return cluster.NewError(cluster.ClassUnknown, op, name, "no node of the cluster", nil)
-	case s.Caps.PowerMaxNodes > 0 && len(s.clusters[idx].Nodes) > s.Caps.PowerMaxNodes:
+	case !s.Caps.CanStopStart(cluster.ShapeOfNodes(s.clusters[idx].Nodes)):
 		s.mu.Unlock()
-		return cluster.NewError(cluster.ClassUnsupportedCluster, op, name, "node limit", nil)
+		return cluster.NewError(cluster.ClassUnsupportedCluster, op, name, "shape not supported", nil)
 	}
 	s.power = append(s.power, PowerCall{Op: op, Name: name.String()})
 	s.mu.Unlock()

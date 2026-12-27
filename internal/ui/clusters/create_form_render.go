@@ -33,6 +33,7 @@ const (
 	msgTime          = "usually 1 to 2 min; waits up to %d min for it to be ready"
 	msgTimeSeveral   = "longer with several nodes (not measured); waits up to %d min for it to be ready"
 	msgNoStopStart   = "not available for %d nodes yet; K offers Delete cluster"
+	msgNoStopPlanes  = "not available for several control planes; K offers Delete cluster"
 	msgSetByProfile  = " (set by the profile)"
 	namePlaceholder  = "name"
 )
@@ -229,7 +230,11 @@ func (f *createForm) summary() []summaryEntry {
 	controlPlanes, workers := p.Topology()
 	if nodes := controlPlanes + workers; nodes > 1 {
 		entries[len(entries)-1].value = fmt.Sprintf(msgTimeSeveral, int(cluster.DefaultWait.Minutes()))
-		if !f.caps.CanStopStart(nodes) {
+		switch f.caps.PowerRefusalFor(p.PowerShape()) {
+		case cluster.PowerFits:
+		case cluster.PowerSeveralControlPlanes:
+			entries = append(entries, summaryEntry{label: "Stop and start", value: msgNoStopPlanes})
+		default:
 			entries = append(entries, summaryEntry{label: "Stop and start", value: fmt.Sprintf(msgNoStopStart, nodes)})
 		}
 	}
