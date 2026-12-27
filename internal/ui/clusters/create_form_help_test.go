@@ -96,6 +96,26 @@ func TestTheHelpSaysWhatTheWorkersFieldDoes(t *testing.T) {
 	}
 }
 
+// OC-97 (DEVDESK-1058), step 5: the help of the Kubernetes field.
+func TestTheHelpSaysWhatTheKubernetesFieldDoes(t *testing.T) {
+	body := strings.Join(strings.Fields(creatingSection(t)), " ")
+	for _, want := range []string{
+		"Kubernetes",
+		"versions published",
+		"newest first",
+		"pinned by digest",
+		"From profile",
+		"tested version",
+		"Greyed", // or "greyed": outside a tested version
+		"downloaded",
+		"with the newest Kubernetes version offered",
+	} {
+		if !strings.Contains(strings.ToLower(body), strings.ToLower(want)) {
+			t.Errorf("the section \"Creating a cluster\" does not say %q:\n%s", want, body)
+		}
+	}
+}
+
 func stoppingSection(t *testing.T, m Model) string {
 	t.Helper()
 	for _, s := range m.GetHelpContent().Sections {

@@ -32,7 +32,8 @@ DevDesk is tested against two versions of the tool, the current one and the one 
 
 Any other version still works as far as DevDesk can tell: nothing is greyed, and the
 view only says the version was not tested. A patch version such as `0.33.1` falls in
-that case.
+that case. One thing does depend on a tested version: the choice of the
+[Kubernetes version](#kubernetes-version) in the creation form.
 
 ### The container engine
 
@@ -211,12 +212,13 @@ It also says `The cluster tool is still being detected` until the detection has 
 |---|---|
 | Profile | What the cluster is made of. Cycle with `←` and `→` when there are several, `(2 of 3)` says where you are |
 | Workers | How many worker nodes the cluster gets, 0 to 3. Cycle with `←` and `→` ([Workers](#workers)) |
+| Kubernetes | The Kubernetes version of the cluster. Cycle with `←` and `→`, `(1 of 4)` says where you are ([Kubernetes version](#kubernetes-version)) |
 | Name | The name of the cluster. It is text: every letter, `?` and `D` included, goes into it |
-| What will be created | Nodes, node image, API server, ports and mounts, kubeconfig, cluster tool and time. For a layout `K` cannot stop, also `Stop and start` |
+| What will be created | Nodes, Kubernetes version, node image, API server, ports and mounts, kubeconfig, cluster tool and time. For a layout `K` cannot stop, also `Stop and start` |
 | Warnings | What to know before you accept. `No warnings` when there is none |
 | Button | `Create`, or `Create anyway` when there is at least one warning. It reads `Checking the profile...` and does nothing until the checks are back |
 
-Move between the four stops (Profile, Workers, Name, button) with `↑` and `↓`. `enter` moves to the next stop and, on the button, creates.
+Move between the five stops (Profile, Workers, Kubernetes, Name, button) with `↑` and `↓`. `enter` moves to the next stop and, on the button, creates.
 `esc` closes the form from any stop and creates nothing. `pgup` and `pgdown` scroll a form taller than the terminal; a line at the top or the bottom
 says what is hidden, for example `2 warnings and Create below`. The form works with the keyboard only: it has no mouse support, by choice.
 
@@ -225,7 +227,8 @@ The content is at most 100 cells wide. A long value, a path for example, wraps o
 ### The default profile
 
 The first profile is always `Default profile`: one control-plane node, an API server on a free port of the loopback address, no port, no mount.
-Its `Workers` field starts at 0. Its node image is the one DevDesk is tested with, pinned by digest. DevDesk generates it when the form opens and never saves it.
+Its `Workers` field starts at 0. On a tested version of the tool, its node image is the newest Kubernetes version offered, pinned by digest.
+On any other version it names no image, and the tool picks one. DevDesk generates it when the form opens and never saves it.
 
 Your own profiles live in the configuration, under `kubernetes.profiles`, and come after it. A profile that is not valid is not offered, and the form says how
 many were left out; the configuration view tells why. With a single profile, a line reminds you where to write your own.
@@ -240,6 +243,7 @@ The `Workers` field starts at the number of workers of the profile. Change it wi
 - The change applies to the cluster you create only. DevDesk never writes it to the configuration, and changing the profile resets the field.
 - With 0 workers on a profile of one control plane, the single node also runs the workloads. This is what the default profile does.
 - A worker you add takes the node image of the control plane. A worker the profile already lists keeps its own.
+  A version chosen in `Kubernetes` applies to every node, these included.
 - A profile with several control planes, or more than 3 workers, is created as written. The field is greyed and reads
   `(set by the profile)`, and `←` or `→` says `The profile has several control-planes: its nodes are set in the configuration` or
   `The profile has more than 3 workers: its nodes are set in the configuration`.
@@ -247,6 +251,49 @@ The `Workers` field starts at the number of workers of the profile. Change it wi
 With more than one node, the `Time` line reads `longer with several nodes (not measured); waits up to 5 min for it to be ready`.
 For a cluster that cannot be stopped, a `Stop and start` line reads `not available for several control planes; K offers Delete cluster` or `not available for 5 nodes yet; K offers Delete cluster` (with the number of nodes).
 Creations were timed on a small test machine only: how long one takes with more nodes on yours is not known.
+
+### Kubernetes version
+
+The `Kubernetes` field offers the versions published for the version of the cluster tool on this machine, newest
+first. Change it with `←` and `→`; it wraps around. Each version is a node image pinned by digest, as published in
+the release notes of that tool version. DevDesk does not offer the images of another tool version.
+
+| Cluster tool version | Kubernetes versions, newest first |
+|---|---|
+| 0.33.0 | 1.37.0, 1.36.4, 1.35.8, 1.34.11 |
+| 0.32.0 | 1.36.1, 1.35.5, 1.34.8, 1.33.12 |
+
+DevDesk's lab tests created a cluster of each of these versions, on Docker and on Podman.
+
+- **Where the field starts.** On a profile that names its own node image, `From profile`, which keeps the images of
+  the profile. On any other profile, the default one included, the newest version. A profile that names no image is
+  therefore pinned to the newest version; it is the version the tool would pick by default.
+- **What a choice does.** It sets the image of every node of the cluster you create, even nodes for which the profile
+  names another. DevDesk never writes it to the configuration, and changing the profile resets the field.
+- **The summary.** The `Kubernetes` line reads the version, for example `1.36.4`. With `From profile` it reads
+  `1.36.4, from the profile` when every node names that very image of the table, and `from the profile` otherwise.
+  The `Node image` lines show the full reference.
+
+To create a cluster at Kubernetes 1.35.8 with the tool at 0.33.0: press `N`, press `↓` until the cursor is on
+`Kubernetes`, press `→` twice, then go down to `Create` and press `enter`.
+
+An image that is not on this machine yet is downloaded at creation, about 1 GB. To do without the network, see
+[Preparing the node image offline](#preparing-the-node-image-offline).
+
+Your `kubectl` supports one minor version of difference with the cluster. An older cluster may need an older
+`kubectl`: for example, a 1.37 `kubectl` is outside that range for a 1.34 cluster.
+
+#### When the field is greyed
+
+The field is dim, the reason is written under it, and `←` or `→` says it in the footer. You can still create the
+cluster: the profile decides (`From profile`), or else the tool (`Cluster tool default`, and the summary reads
+`chosen by the cluster tool`).
+
+| Reason | Why |
+|---|---|
+| `Kubernetes versions are offered only when the version of the cluster tool can be read` | The tool did not say its version. Press `ctrl+r` in the Clusters view to ask again |
+| `Kubernetes versions are offered only for a tested version of the cluster tool` | The version found is not one of the table above. Install one of them to choose |
+| `There is only one Kubernetes version for this cluster tool` | There is nothing to cycle through |
 
 ### Profiles of several nodes
 
@@ -291,8 +338,9 @@ kubernetes:
 ```
 
 The form warns `Node image comes from the registry 'registry.example.com', outside the default node image repository`. It is a
-warning, not a refusal. The nodes of the examples that name no image get the default of the cluster tool, which it does not pin by
-digest, and the form warns about that too.
+warning, not a refusal. The examples that name no image start on the newest [Kubernetes version](#kubernetes-version), pinned by
+digest. On a tool version that was not tested, their nodes get the default of the cluster tool, which DevDesk does not treat as
+pinned, and the form warns about that.
 
 Limits of a profile of several nodes:
 

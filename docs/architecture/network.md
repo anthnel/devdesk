@@ -1505,7 +1505,7 @@ versioned fixtures (an OC-09 scenario for the filter is still to add).
 
 `docker.ProbeAPIReady(ctx, id, kubeconfig) (ready bool, err error)` (`internal/docker/apiserver_probe.go`) says whether the API server of a local
 cluster answers. It runs ONE command INSIDE the control-plane node: `<engine> exec <64 hex> kubectl --kubeconfig <path> get --raw /readyz`. The
-argv is constant: no `-t`, `-i` or `-u`, no environment, the two words `--kubeconfig` and the path apart. `kubectl` and the administrator's
+argv is constant (built by `getFromNode`, shared with the version read below): no `-t`, `-i` or `-u`, no environment, the two words `--kubeconfig` and the path apart. `kubectl` and the administrator's
 kubeconfig are the node's own, so no credential leaves the node, DevDesk opens no connection and reads no kubeconfig, and no port of the host is
 involved (a connection to the published port is accepted by the engine's proxy before the API server listens, and a handshake from the host needs
 the CA of a kubeconfig DevDesk never reads, D194). `/readyz` is on the API server's always-allowed paths and answers 500 until its bootstrap
@@ -1531,12 +1531,19 @@ the CA of a kubeconfig DevDesk never reads, D194). `/readyz` is on the API serve
   of `kubectl` in a node image other than the tool's own are hypotheses: the tests replay hand-written answers (`fakecli`, both engines), no
   versioned fixture holds this exchange.
 
+**The second read inside a node, `docker.ReadAPIServerVersion` (OC-97, DEVDESK-1058).**
+`ReadAPIServerVersion(ctx, id, kubeconfig) (string, error)` runs `get --raw /version` through the same `getFromNode`, with the same
+validation, argv shape, 10 s deadline and engine errors as the probe. It returns `gitVersion` only when it is a release
+(`^v\d+\.\d+\.\d+$`). Unlike the probe, a command that fails is an error; an answer over 16 KiB or without such a version is
+`ErrNoAPIServerVersion`, which never holds the answer. Its one caller today is the versions check of the cluster tool contract
+(below).
+
 **Guard N1, a command is run inside a node from one place (OC-70, DEVDESK-888).** The administrator's kubeconfig of a cluster is in the node, so a
 second place that spells `exec ... kubectl` could run something else there with the same reach.
 `TestACommandIsRunInANodeFromOneCallSite` (`internal/engineguard/node_exec_guard_test.go`, with the parsing helpers of G2, G3 and G9) reads every
 non-test `.go` file of the module and fails, with file, line and function, on a `[]string` composite literal in which the constants `exec` and
 `kubectl` (folded: a literal, a concatenation or a constant of the file) both appear, at any position. One permanent exception in
-`nodeExecExceptions`: `internal/docker/apiserver_probe.go` `ProbeAPIReady` (1 site). To add one: key = file + function, `Sites` exact, a reason; an
+`nodeExecExceptions`: `internal/docker/apiserver_probe.go` `getFromNode` (1 site, the two reads go through it). To add one: key = file + function, `Sites` exact, a reason; an
 entry whose code is gone, whose count differs or without a reason fails (`TestTheNodeExecExceptionsAreHeldToTheirRules`), and
 `TestTheNodeExecDetectorStillSeesTheProbe` fails when the detector goes blind. Limits: an argv built word by word, a word read from a variable, a
 field or a constant of another file, `exec.Command("docker", "exec", id, "kubectl")` with separate arguments, a shell line and a function value are
@@ -2401,7 +2408,7 @@ own** (D205): the engine suite never builds or runs them and the cluster suite b
   package that must not spell an engine argv (G2, G3) can ask them. The tool's own version is `Backend.Detect`.
 - **The argv rule.** `clusterArgvRule(run, home, stdinOf)` is the allow list every run of the tool goes through before it starts
   (`recordingRunner`, installed in place of the runner): `version` and `get clusters` with no stdin, and `create cluster` or `delete cluster` on
-  `ddc-<run>-<role>` for a role the contract declares (`a` and `port`; a deletion also `ghost`) with exactly the words of `createArgv` and
+  `ddc-<run>-<role>` for a role the contract declares (`a`, `port`, `w`, and `k0` to `k3` for the versions check; a deletion also `ghost`) with exactly the words of `createArgv` and
   `deleteArgv` for the dedicated kubeconfig under the home of the contract, in order, nothing after them; a creation takes, on its stdin, the
   configuration the contract built for its role, byte for byte. Anything else is refused with the argv in the message and the tool does not start.
   The recorder also checks the environment the child would get (`checkChildEnv`: explicit, no `KUBECONFIG`, no `KIND_*`, the provider set once to
@@ -2426,6 +2433,16 @@ own** (D205): the engine suite never builds or runs them and the cluster suite b
   `kindest/node:v<version>@sha256:<64 hex>`, checked by the script; the value stays the short one the table of the backend pins and only the pull
   qualifies it, `docker.io/<image>`, as `CONTRACT_IMAGE` is), by digest and at every pass: the contracts never pull (G8) and a creation
   without the image fails every time.
+- **Every Kubernetes version (OC-97, opt-in).** `contract.sh --suite cluster verify ... --all-node-images` also checks and pulls
+  `KIND_<line>_NODE_2` to `_4`, by digest and qualified, after the default image; sets `DEVDESK_CLUSTER_CONTRACT_IMAGES=all` for the
+  test binary in the VM; and gives it `-test.timeout 200m`. `record` and the engine suite refuse the flag, and no file but
+  `contract.sh` names the variable (`TestOnlyTheContractScriptSetsTheEveryNodeImageOptIn`). `TestContractClusterVersions`
+  (`versions_contract_test.go`, skipped otherwise) creates one cluster per entry of the line, one at a time, through
+  `DefaultProfile(...).WithNodeImage`, reads `ReadAPIServerVersion` in the control-plane node with the node's kubeconfig, expects
+  `v<Version>`, deletes it and checks that the kubeconfig is gone and the node sentinel runs. A failed creation stops it (a wrong
+  server version does not) and it records no fixture. **Run on 2026-12-27:** all 8 versions passed on Docker and on Podman
+  (`docs/measurements/2026-12-27-cluster-kubernetes-versions.md`); the peak disk use is not measured.
+
 - **Recording and verifying.** `Session.RecordCluster` and `VerifyCluster` (and `VerifyClusterAgainst` over fixtures it is given) are `Record` and
   `Verify` for the cluster tool run on `s.Engine`: the fixture is `<campaign>/<scenario>--kind-<version>-<provider>-<provider version>-<mode>.cli`
   of the campaign `cluster-tool`, stamped `cluster-contract:record`, with the standard input redacted like the argv and compared like the streams;

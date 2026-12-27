@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -35,7 +36,11 @@ import (
 //     alone; an empty value is no node and no other key names one;
 //   - NodeImages (OC-60b) holds an entry for each tested version, or the tool pins its own
 //     default image, and nothing else; each entry is a valid image pinned by digest, in the
-//     repository of DefaultImage; the default profile of a tested version warns of nothing.
+//     repository of DefaultImage; the default profile of a tested version warns of nothing;
+//   - KubernetesImages (OC-97) has a list for each tested version (or the tool pins its own
+//     default image) and for no other; a list starts with the image of NodeImages, its versions
+//     are three numbers in strictly descending order, and each image is tagged v<Version>, pinned
+//     by digest in the repository of DefaultImage.
 func CheckBackend(t testing.TB, open func(t testing.TB) cluster.Backend) {
 	t.Helper()
 	checkStopper(t, open(t))
@@ -46,6 +51,7 @@ func CheckBackend(t testing.TB, open func(t testing.TB) cluster.Backend) {
 	checkZeroNameDelete(t, open(t))
 	checkNotDedicatedKubeconfig(t, open(t))
 	checkNodeImages(t, open(t))
+	checkKubernetesImages(t, open(t))
 }
 
 func checkStopper(t testing.TB, b cluster.Backend) {
@@ -279,4 +285,72 @@ func checkNodeImages(t testing.TB, b cluster.Backend) {
 			t.Errorf("the default profile of version %q warns: %s: %s (NodeImages must pin the image by digest in the default repository)", version, w.Field, w.Text)
 		}
 	}
+}
+
+// checkKubernetesImages judges the Kubernetes versions a backend offers per tested version of its
+// tool (OC-97).
+func checkKubernetesImages(t testing.TB, b cluster.Backend) {
+	t.Helper()
+	caps := b.Capabilities()
+	for _, version := range caps.TestedVersions {
+		if len(caps.KubernetesImages[version]) == 0 && !caps.DefaultImagePinned {
+			t.Errorf("KubernetesImages has no entry for tested version %q and the tool does not pin its own default image", version)
+		}
+	}
+	for version, images := range caps.KubernetesImages {
+		if !slices.Contains(caps.TestedVersions, version) {
+			t.Errorf("KubernetesImages has an entry for version %q, which is not in TestedVersions", version)
+		}
+		if len(images) > 0 && images[0].Image != caps.NodeImages[version] {
+			t.Errorf("KubernetesImages[%q] starts with %q, want the default node image of that version, %q", version, images[0].Image, caps.NodeImages[version])
+		}
+		checkKubernetesList(t, caps, version, images)
+	}
+}
+
+// checkKubernetesList judges the entries of one list: their versions, their order and their images.
+func checkKubernetesList(t testing.TB, caps cluster.Capabilities, tool string, images []cluster.KubernetesImage) {
+	t.Helper()
+	var previous []int
+	for _, entry := range images {
+		numbers, ok := versionNumbers(entry.Version)
+		if !ok {
+			t.Errorf("KubernetesImages[%q] has version %q, want three numbers", tool, entry.Version)
+			continue
+		}
+		if previous != nil && slices.Compare(numbers, previous) >= 0 {
+			t.Errorf("KubernetesImages[%q]: version %q is not older than the one before it", tool, entry.Version)
+		}
+		previous = numbers
+
+		name, _, _ := strings.Cut(entry.Image, "@")
+		if !strings.HasSuffix(name, ":v"+entry.Version) {
+			t.Errorf("KubernetesImages[%q]: image %q is not tagged v%s", tool, entry.Image, entry.Version)
+		}
+		// The warnings of a profile judge the digest and the repository.
+		profile := cluster.DefaultProfile(caps, cluster.Tool{Version: tool}).WithNodeImage(entry.Image)
+		if err := profile.Validate(); err != nil {
+			t.Errorf("KubernetesImages[%q]: the default profile with %q is invalid: %v", tool, entry.Image, err)
+		}
+		for _, w := range profile.Warnings(caps.ProfileChecks(nil)) {
+			t.Errorf("KubernetesImages[%q]: the default profile with %q warns: %s: %s", tool, entry.Image, w.Field, w.Text)
+		}
+	}
+}
+
+// versionNumbers reads "1.37.0"; false for anything that is not three numbers.
+func versionNumbers(version string) ([]int, bool) {
+	parts := strings.Split(version, ".")
+	if len(parts) != 3 {
+		return nil, false
+	}
+	numbers := make([]int, len(parts))
+	for i, part := range parts {
+		n, err := strconv.ParseUint(part, 10, 31)
+		if err != nil {
+			return nil, false
+		}
+		numbers[i] = int(n)
+	}
+	return numbers, true
 }

@@ -36,7 +36,7 @@ func (m Model) GetHelpContent() help.Content {
 			":k8s is an alias of this view. It is not an analysis of Kubernetes manifests: that is in :sec. " +
 			"A cluster is created from this view with a form (N). Deleting a cluster asks for its name to be typed again first.",
 		KeyBindings: []help.KeyBinding{
-			{Key: keymap.New, Description: "Create a cluster: a form to pick a profile and a name, with what will be created and the warnings; Create starts it in the background. Greyed with the reason when this machine cannot create one"},
+			{Key: keymap.New, Description: "Create a cluster: a form to pick a profile, the workers, the Kubernetes version and a name, with what will be created and the warnings; Create starts it in the background. Greyed with the reason when this machine cannot create one"},
 			{Key: keymap.Delete, Description: "Delete the selected cluster. A confirmation names it, says what is destroyed and asks you to type its name: Delete stays off until the name matches, and esc cancels from anywhere. Its nodes, workloads and data are destroyed and its DevDesk kubeconfig is removed; ~/.kube/config is not changed. A deletion waits for any other cluster operation, then cannot be stopped. Greyed with the reason when no cluster is selected, inside a cluster, or while the cluster is being created or deleted"},
 			{Key: keymap.Kill, Description: "Stop, start or delete the selected cluster. K opens a choice of what its state allows; picking Stop cluster or Start cluster is the confirmation, and Delete cluster opens the confirmation of D. Greyed with the reason when no cluster is selected, inside a cluster, or while another operation runs on it"},
 			{Key: keymap.Copy, Description: "Copy a line for KUBECONFIG for the selected cluster. Y opens a choice: add the cluster to your current list, or use it alone. Paste the line in your terminal (bash, zsh, dash, ksh; on native Windows PowerShell or cmd, for the shell that started DevDesk, and DevDesk asks first when it cannot tell). Only the path of the kubeconfig is copied, never its content, and no file is opened or changed. Greyed when no cluster is selected or DevDesk has no kubeconfig for it, and inside a cluster"},
@@ -71,13 +71,17 @@ func (m Model) GetHelpContent() help.Content {
 			},
 			{
 				Title: "Creating a cluster",
-				Body: "N opens a form that is also the confirmation: the profile, the workers, the name, what will be created (nodes, image, API server, ports, mounts, kubeconfig, cluster tool, time) and the warnings. " +
+				Body: "N opens a form that is also the confirmation: the profile, the workers, the Kubernetes version, the name, what will be created (nodes, image, API server, ports, mounts, kubeconfig, cluster tool, time) and the warnings. " +
 					"Only its Create button starts a creation, and it says Create anyway when there are warnings to accept.\n" +
-					"The default profile is one control-plane node on a free port, with the node image the cluster tool is tested with; it is generated when you open the form and never saved. " +
+					"The default profile is one control-plane node on a free port, with the newest Kubernetes version offered for the tested cluster tool; it is generated when you open the form and never saved. " +
 					"Your own profiles go under kubernetes.profiles in the configuration and are offered after it, with ← and →; a profile that is not valid is not offered, and the form says how many were left out.\n" +
 					"Workers, changed with ← and →, goes from 0 to " + maxWorkers + ". It starts at the count of the profile, changes nothing in the configuration, and goes back to that count when you change the profile. With 0 the one node runs the workloads too. " +
 					"A profile with several control-planes or more than " + maxWorkers + " workers is created as written: the field is greyed, since those nodes are set in the configuration. " +
 					"A creation with workers takes longer (how much is not measured), and the memory warning counts each node with an estimate.\n" +
+					"Kubernetes, changed with ← and →, offers the versions published for the tested version of the cluster tool, newest first, each pinned by digest. " +
+					"A profile that names its own image starts on From profile, which keeps it; a version applies to every node and saves nothing. " +
+					"Outside a tested version of the cluster tool the field is greyed, the cluster tool or the profile decides, and you can still create. " +
+					"An image that is not on this machine yet is downloaded at creation.\n" +
 					"The name starts as the first free one for the profile (dev, dev-2, and so on). A name is refused when a cluster of that name is listed or being created, or when a kubeconfig of that name is still in ~/.kube.\n" +
 					"The warnings are read before Create. A port a profile publishes that is already taken (by another cluster, by DevDesk's proxy or by a program on this machine) is a warning, not a refusal: if it is still taken when you create, the creation fails quickly and leaves nothing behind. If a proxy variable carries credentials, they are copied into the cluster node and the first warning says so. To avoid it, create the cluster from a shell where the proxy variables carry no credentials. " +
 					"If a proxy variable points at this machine (localhost or a loopback address), the cluster nodes cannot reach it and images pulled inside the cluster may fail; a warning says so. Use a proxy address the nodes can reach. " +

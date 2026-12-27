@@ -1,6 +1,7 @@
 package enginecontract_test
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -19,6 +20,9 @@ import (
 //     description that the gate is opened by the user for the one command, and are not a dependency or a
 //     step of ci, check, test or test-race;
 //   - no workflow runs them.
+//
+// The opt-in of the versions check (DEVDESK_CLUSTER_CONTRACT_IMAGES, OC-97) is stricter: contract.sh
+// is the one file that may set it.
 //
 // Limits: same as gate_files_test.go (a name assembled at run time, a script a task calls).
 
@@ -79,6 +83,58 @@ func TestNamesVariableOnSources(t *testing.T) {
 				t.Errorf("namesVariable() = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+const (
+	clusterImagesVariable = "DEVDESK_CLUSTER_CONTRACT_IMAGES"
+	contractScript        = "tools/engine-vms/contract.sh"
+)
+
+// holdersOf lists the files under root, by slash path, that name variable outside a comment. Go tests
+// (they read it), documentation and the plans are not read.
+func holdersOf(t *testing.T, root, variable string) []string {
+	t.Helper()
+	var holders []string
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		if d.IsDir() {
+			switch rel {
+			case ".git", ".worktrees", ".claude", ".entire", "bin", "docs", "docs-site":
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !d.Type().IsRegular() || strings.HasSuffix(rel, "_test.go") || strings.HasSuffix(rel, ".md") {
+			return nil
+		}
+		for _, line := range strings.Split(readFile(t, path), "\n") {
+			trimmed := strings.TrimSpace(line)
+			if strings.Contains(line, variable) && !strings.HasPrefix(trimmed, "#") && !strings.HasPrefix(trimmed, "//") {
+				holders = append(holders, rel)
+				break
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return holders
+}
+
+func TestOnlyTheContractScriptSetsTheEveryNodeImageOptIn(t *testing.T) {
+	got := holdersOf(t, repoRoot(t), clusterImagesVariable)
+
+	if want := []string{contractScript}; !slices.Equal(got, want) {
+		t.Errorf("files that name %s = %v, want %v: it is set by contract.sh --all-node-images and nowhere else", clusterImagesVariable, got, want)
 	}
 }
 

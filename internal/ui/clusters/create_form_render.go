@@ -49,6 +49,7 @@ type formBody struct {
 	lines   []string
 	profile int // the line of the Profile field
 	workers int // the line of the Workers field
+	kube    int // the line of the Kubernetes field
 	name    int // the line of the Name field
 	header  int // the line of the header of the warnings
 }
@@ -81,6 +82,13 @@ func (f *createForm) body() formBody {
 	}
 	b.workers = len(b.lines)
 	add(f.workersLine())
+	b.kube = len(b.lines)
+	add(f.kubernetesLine())
+	if a := f.kubernetesStep(); !a.Enabled() {
+		for _, line := range f.dimNote(a.Reason) {
+			add(line)
+		}
+	}
 	b.name = len(b.lines)
 	add(f.nameLine())
 	b.lines = append(b.lines, f.blank())
@@ -131,6 +139,18 @@ func (f *createForm) workersLine() string {
 	return line + textStyle().Render(value)
 }
 
+// kubernetesLine is the cycle field of the Kubernetes version (Rule 132), dim when ←→ cannot change it.
+func (f *createForm) kubernetesLine() string {
+	line := fieldPrefix("Kubernetes "+theme.IconSelect+" "+theme.IconChevronRight+" ", f.focus == fieldKubernetes)
+	images := f.choice().images
+	value := components.Printable(images[f.image].label)
+	if !f.kubernetesStep().Enabled() {
+		return line + theme.DimStyle.Render(value)
+	}
+	return line + textStyle().Render(value) +
+		theme.DimStyle.Render("  ("+strconv.Itoa(f.image+1)+" of "+strconv.Itoa(len(images))+")")
+}
+
 // noteLines is the dim note under the Profile field: the profiles of the context that are not offered, or
 // where one writes one's own. At most one.
 func (f *createForm) noteLines() []string {
@@ -145,6 +165,11 @@ func (f *createForm) noteLines() []string {
 	default:
 		return nil
 	}
+	return f.dimNote(note)
+}
+
+// dimNote wraps a sentence in the dim tone, indented under a field.
+func (f *createForm) dimNote(note string) []string {
 	room := max(f.contentWidth()-4, 8)
 	var out []string
 	for _, piece := range strings.Split(ansi.Wrap(note, room, ""), "\n") {
@@ -202,7 +227,10 @@ func splitValue(value string, room int, datum bool) []string {
 // summary is what the creation will do, read from the profile on screen and the name typed.
 func (f *createForm) summary() []summaryEntry {
 	p := f.effective()
-	entries := []summaryEntry{{label: "Nodes", value: describeNodes(p.Nodes)}}
+	entries := []summaryEntry{
+		{label: "Nodes", value: describeNodes(p.Nodes)},
+		{label: "Kubernetes", value: f.kubernetesText(p)},
+	}
 	entries = append(entries, describeImages(p.Nodes)...)
 	api := cluster.DefaultAPIAddress
 	if p.APIAddress.IsValid() {
@@ -239,6 +267,20 @@ func (f *createForm) summary() []summaryEntry {
 		}
 	}
 	return entries
+}
+
+// kubernetesText is the version of the summary: the one chosen, else what the images of p say about it.
+func (f *createForm) kubernetesText(p cluster.Profile) string {
+	if v := f.choice().images[f.image].kubernetes; v != "" {
+		return v
+	}
+	if v, ok := p.KubernetesOf(f.caps.KubernetesImagesFor(f.tool)); ok {
+		return v + ", from the profile"
+	}
+	if p.GivesNodeImage() {
+		return "from the profile"
+	}
+	return msgToolChooses
 }
 
 // kubeconfigText is the dedicated path as ~ form: the name typed when the rule of new names accepts it, a
@@ -382,10 +424,7 @@ func (f *createForm) currentWarnings() []cluster.Warning {
 	if f.idx >= len(f.warnings) {
 		return nil
 	}
-	variant := 0
-	if f.profile().WorkersEditable() {
-		variant = f.workers
-	}
+	variant := f.choice().variantIndex(f.workers, f.image)
 	var first, rest []cluster.Warning
 	said := map[string]bool{}
 	for _, w := range f.warnings[f.idx][variant] {
@@ -483,7 +522,7 @@ func (f *createForm) hint(text string) string {
 // upHint says what is above the window: the Name line when it is hidden, else only that there is more.
 func (f *createForm) upHint(b formBody, w window) string {
 	if b.name < w.top {
-		return "Profile, Workers and Name above"
+		return "Profile, Workers, Kubernetes and Name above"
 	}
 	return "More above"
 }
@@ -511,6 +550,8 @@ func (f *createForm) focusLine(b formBody) int {
 		return b.profile
 	case fieldWorkers:
 		return b.workers
+	case fieldKubernetes:
+		return b.kube
 	case fieldName:
 		return b.name
 	}

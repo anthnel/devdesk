@@ -30,7 +30,7 @@ func nextChecksSeq() int { return int(checksSeq.Add(1)) }
 
 // ProfileChecksMsg is the answer of the checks of every profile the form offers (G12). Warnings is
 // [choice][variant]: the choices in the form's order, the default profile first, and for each one an entry
-// per profile of variantsOf (the worker count when it is editable). Seq numbers the opening
+// per profile of variantsOf (worker count and Kubernetes value). Seq numbers the opening
 // of the form it was asked for: an answer of another number is dropped. It is exported because the router
 // carries it to the view like any other message.
 type ProfileChecksMsg struct {
@@ -54,17 +54,32 @@ func readHostProxy(f netproxy.Forward) hostProxy {
 	return h
 }
 
-// variantsOf lists the profiles the form can show for p: one per worker count from 0 to MaxFormWorkers when
-// the workers are editable, else p alone. They share no memory with p.
-func variantsOf(p cluster.Profile) []cluster.Profile {
-	if !p.WorkersEditable() {
-		return []cluster.Profile{p.Clone()}
+// variantsOf lists the profiles the form can show for c: per worker count from 0 to MaxFormWorkers when the
+// workers are editable (else the profile's own), one per value of the Kubernetes field. They share no memory
+// with the profile of c. variantIndex is the reader of this order.
+func variantsOf(c profileChoice) []cluster.Profile {
+	bases := []cluster.Profile{c.profile}
+	if c.profile.WorkersEditable() {
+		bases = bases[:0]
+		for n := range cluster.MaxFormWorkers + 1 {
+			bases = append(bases, c.profile.WithWorkers(n))
+		}
 	}
-	out := make([]cluster.Profile, 0, cluster.MaxFormWorkers+1)
-	for n := range cluster.MaxFormWorkers + 1 {
-		out = append(out, p.WithWorkers(n))
+	out := make([]cluster.Profile, 0, len(bases)*len(c.images))
+	for _, base := range bases {
+		for _, value := range c.images {
+			out = append(out, base.WithNodeImage(value.image))
+		}
 	}
 	return out
+}
+
+// variantIndex is the place in variantsOf(c) of that worker count and value of the Kubernetes field.
+func (c profileChoice) variantIndex(workers, image int) int {
+	if !c.profile.WorkersEditable() {
+		workers = 0
+	}
+	return workers*len(c.images) + image
 }
 
 // readOnce remembers the answer of the mount reader by path: the variants of a profile have the same

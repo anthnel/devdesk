@@ -110,6 +110,8 @@ var (
 	// sentinel (script_cluster_test.go): both are named by their own variable, and the rules below name them.
 	reNodeImageVar    = regexp.MustCompile(`\$\{?node_image\}?`)
 	reNodeSentinelVar = regexp.MustCompile(`\$\{?node_sentinel\}?`)
+	// The other node images of the line, under --all-node-images (script_cluster_images_test.go).
+	reExtraImageVar = regexp.MustCompile(`\$\{?extra_image\}?`)
 )
 
 func TestTheScriptCreatesTheSentinelWithoutALabelInTheStoreOfTheMode(t *testing.T) {
@@ -182,10 +184,10 @@ func TestTheScriptPinsThePullAndTheSentinelBeforeTheContracts(t *testing.T) {
 		t.Errorf("order of the steps: reset at line %d, pull at %d, sentinel at %d, contracts at %d; want reset, pull, sentinel, contracts",
 			lines[reset].n, lines[pull].n, lines[create].n, lines[run].n)
 	}
-	// The one image the script pulls is the contract image; nothing else is pulled.
+	// The script pulls the contract image and the node images of the cluster suite; nothing else is pulled.
 	for i, l := range lines {
 		stmt := statementOf(lines, i)
-		if reWordPull.MatchString(l.text) && !reImageVar.MatchString(stmt) && !reNodeImageVar.MatchString(stmt) {
+		if reWordPull.MatchString(l.text) && !reImageVar.MatchString(stmt) && !reNodeImageVar.MatchString(stmt) && !reExtraImageVar.MatchString(stmt) {
 			t.Errorf("contract.sh:%d pulls something other than $CONTRACT_IMAGE or the $node_image of the cluster suite: %s", l.n, strings.TrimSpace(l.text))
 		}
 	}

@@ -166,7 +166,7 @@ func TestTheCreateFormKeepsItsButtonInTheFrameAt80And100Columns(t *testing.T) {
 			b.let()
 			longValuesProfile(b.a.config)
 			b.openForm()
-			b.p.keys("right", "down", "down", "down") // the long profile, then Workers, Name and the button
+			b.p.keys("right", "down", "down", "down", "down") // the long profile, then Workers, Kubernetes, Name and the button
 
 			frame := clustersFrame(b.a)
 			if got := len(strings.Split(frame, "\n")); got != height {

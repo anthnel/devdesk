@@ -3,7 +3,7 @@
 # cleanup, OC-09a2, DEVDESK-943; recording, OC-09a3, DEVDESK-944).
 # Usage: contract.sh [--suite engine] verify <docker|podman> <n|n1> [--mode rootful|rootless] [--no-reset]
 #        contract.sh [--suite engine] record <docker|podman> <n|n1> [--mode rootful|rootless] [--keep-out <dir>]
-#        contract.sh --suite cluster verify kind <n|n1> [--engine docker|podman] [--mode rootful|rootless] [--no-reset]
+#        contract.sh --suite cluster verify kind <n|n1> [--engine docker|podman] [--mode rootful|rootless] [--no-reset] [--all-node-images]
 #        contract.sh --suite cluster record kind <n|n1> [--engine docker|podman] [--mode rootful|rootless] [--keep-out <dir>]
 #   verify     run the contracts and compare what they see to the recorded fixtures
 #   record     run the contracts in recording mode: they write their exchanges, redacted, to a directory of the
@@ -19,6 +19,9 @@
 #              fixtures describe what a clean VM answers, so a recording always starts from the clean snapshot.
 #   --keep-out import into <dir> (absolute) instead of internal/enginefixture/fixtures: a dry run, the
 #              repository is not touched (record only)
+#   --all-node-images  also create a cluster from each other node image of the line (KIND_<line>_NODE_2 to _4) and
+#              read the version of its API server (OC-97): cluster suite, verify only. Four clusters more, one at
+#              a time, and three images more to pull
 # The gate comes first and applies on this machine: without DEVDESK_ENGINE_CONTRACT=1 in the
 # environment nothing happens (exit 0); with CI, GITHUB_ACTIONS, GITLAB_CI, BUILDKITE or TF_BUILD set
 # nothing happens either (exit 1), even with the variable. Set the variable for the one command, as
@@ -67,7 +70,7 @@ set -euo pipefail
 usage() {
   echo "usage: contract.sh [--suite engine] verify <docker|podman> <n|n1> [--mode rootful|rootless] [--no-reset]" >&2
   echo "       contract.sh [--suite engine] record <docker|podman> <n|n1> [--mode rootful|rootless] [--keep-out <dir>]" >&2
-  echo "       contract.sh --suite cluster verify kind <n|n1> [--engine docker|podman] [--mode rootful|rootless] [--no-reset]" >&2
+  echo "       contract.sh --suite cluster verify kind <n|n1> [--engine docker|podman] [--mode rootful|rootless] [--no-reset] [--all-node-images]" >&2
   echo "       contract.sh --suite cluster record kind <n|n1> [--engine docker|podman] [--mode rootful|rootless] [--keep-out <dir>]" >&2
   exit 2
 }
@@ -106,18 +109,23 @@ else
 fi
 case $line in n | n1) ;; *) usage ;; esac
 shift 3
-mode="" reset=1 keep="" into_args=() engine_opt=""
+mode="" reset=1 keep="" into_args=() engine_opt="" all_images=0
 while (($#)); do
   case $1 in
     --engine) [[ $suite == cluster ]] || usage; (($# >= 2)) || usage; engine_opt=$2; shift 2 ;;
     --mode) (($# >= 2)) || usage; mode=$2; shift 2 ;;
     --no-reset) reset=0; shift ;;
+    --all-node-images) [[ $suite == cluster ]] || usage; all_images=1; shift ;;
     --keep-out) (($# >= 2)) || usage; keep=$2; shift 2 ;;
     *) usage ;;
   esac
 done
 if [[ $action == record && $reset == 0 ]]; then
   echo "contract.sh: --no-reset is refused with record: the fixtures describe what a clean VM answers, so a recording always restores the clean snapshot first" >&2
+  exit 2
+fi
+if [[ $action == record && $all_images == 1 ]]; then
+  echo "contract.sh: --all-node-images is refused with record: it only verifies, it records no fixture" >&2
   exit 2
 fi
 if [[ -n $keep ]]; then
@@ -161,6 +169,7 @@ if [[ $suite == cluster && -z $engine ]]; then
   for e in docker podman; do
     extra=()
     [[ $reset == 0 ]] && extra+=(--no-reset)
+    ((all_images)) && extra+=(--all-node-images)
     [[ -n $keep ]] && extra+=(--keep-out "$keep")
     bash "$self" --suite cluster "$action" kind "$line" --engine "$e" ${extra[@]+"${extra[@]}"} || status=$?
   done
@@ -182,6 +191,18 @@ if [[ $suite == cluster ]]; then
   case $line in n) node_image=${KIND_N_NODE:-} ;; n1) node_image=${KIND_N1_NODE:-} ;; esac
   [[ $node_image =~ ^kindest/node:v[0-9]+(\.[0-9]+)*@sha256:[0-9a-f]{64}$ ]] ||
     die "KIND_N_NODE and KIND_N1_NODE in versions.env must be kindest/node:v<version>@sha256:<64 hex>, it is '$node_image'"
+fi
+
+# Under --all-node-images, the three other node images of the line, checked like the default one.
+extra_images=()
+if ((all_images)); then
+  for i in 2 3 4; do
+    key=KIND_${line^^}_NODE_$i
+    extra_image=${!key:-}
+    [[ $extra_image =~ ^kindest/node:v[0-9]+(\.[0-9]+)*@sha256:[0-9a-f]{64}$ ]] ||
+      die "$key in versions.env must be kindest/node:v<version>@sha256:<64 hex>, it is '$extra_image'"
+    extra_images+=("$extra_image")
+  done
 fi
 
 # Same shape as NewRunID in enginecontract: the day in UTC, then four random bytes.
@@ -212,7 +233,9 @@ log "engine-contract: $suite suite, $engine line $line, $mode, run $run, mode $a
 
 # One test binary per package that holds a contract.
 # The engine suite never builds the package of the cluster tool, and the cluster suite builds nothing else.
-mapfile -t packages < <(git -C "$root" ls-files '*_contract_test.go' | xargs -n1 dirname | sort -u | if [[ $suite == cluster ]]; then grep -x 'internal/kind'; else grep -vx 'internal/kind'; fi)
+# No mapfile: the tests of this script also run it with the bash 3.2 of macOS.
+packages=()
+while IFS= read -r pkg; do packages+=("$pkg"); done < <(git -C "$root" ls-files '*_contract_test.go' | xargs -n1 dirname | sort -u | if [[ $suite == cluster ]]; then grep -x 'internal/kind'; else grep -vx 'internal/kind'; fi)
 ((${#packages[@]})) || die "no *_contract_test.go file in the repository"
 binaries=()
 for pkg in "${packages[@]}"; do
@@ -252,6 +275,9 @@ vm_as_mode "$engine" pull "$CONTRACT_IMAGE" >/dev/null
 # It is pulled by its qualified name (docker.io/...), like CONTRACT_IMAGE, so no short-name resolution is involved.
 if [[ $suite == cluster ]]; then
   vm_as_mode "$engine" pull "docker.io/$node_image" >/dev/null
+  for extra_image in ${extra_images[@]+"${extra_images[@]}"}; do
+    vm_as_mode "$engine" pull "docker.io/$extra_image" >/dev/null
+  done
 fi
 
 # The sentinel: a container created without the label, the negative control of the cleanup. It is
@@ -285,6 +311,10 @@ vars=(
 if [[ $suite == cluster ]]; then
   vars+=("DEVDESK_CLUSTER_CONTRACT_TOOL=kind")
 fi
+# The check of every node image is asked for here, and nowhere else.
+if ((all_images)); then
+  vars+=("DEVDESK_CLUSTER_CONTRACT_IMAGES=all")
+fi
 # Only a recording sets these, and only here, in the environment of the test binary in the VM.
 if [[ $action == record ]]; then
   vars+=("DEVDESK_FIXTURE_RECORDING=1" "DEVDESK_FIXTURE_OUT=$vmdir/out")
@@ -293,6 +323,8 @@ fi
 # have contexts of their own, so a slow case must end by its own deadlines and run the cleanup before the binary panics.
 test_timeout=30m
 if [[ $suite == cluster ]]; then test_timeout=60m; fi
+# Four more clusters: deadlines of 4x30m, plus 30m+30m+10m+2x1m of the other contracts, are 192m.
+if ((all_images)); then test_timeout=200m; fi
 status=0 passed=0 skipped=0 failed=0 compared=0 phase=0
 # Runs every test binary with the given test arguments; the counts and the status are the script's.
 run_binaries() {

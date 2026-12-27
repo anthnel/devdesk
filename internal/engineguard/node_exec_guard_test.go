@@ -7,13 +7,16 @@ import (
 	"go/token"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 )
 
 // OC-70 (DEVDESK-888), guard N1, the guard that goes with docker.ProbeAPIReady: a command is run INSIDE a node of a
-// cluster from ONE place. The probe of the API server runs `<engine> exec <id> kubectl --kubeconfig <path> get
+// cluster from ONE place, docker.getFromNode. Since OC-97 (DEVDESK-1058) it serves a second read,
+// docker.ReadAPIServerVersion (`get --raw /version`, the lab proof of a node image), under the same validation.
+// The probe of the API server runs `<engine> exec <id> kubectl --kubeconfig <path> get
 // --raw /readyz` in the control-plane node: the credentials stay in the node, no port of the host is involved,
 // and nothing DevDesk reads leaves it. A second place that spells `exec ... kubectl` could run something else
 // there with the same reach (the administrator's kubeconfig is in that container), so the argv is built once,
@@ -49,8 +52,8 @@ type nodeExecException struct {
 
 var nodeExecExceptions = []nodeExecException{
 	{
-		File: "internal/docker/apiserver_probe.go", Func: "ProbeAPIReady", Sites: 1,
-		Reason: "permanent: the one place that runs a command in a node of a cluster. It builds the constant argv of the readiness probe (/readyz, with the kubeconfig of the node itself), after it validated the identifier and the path, with a deadline and the caller's context.",
+		File: "internal/docker/apiserver_probe.go", Func: "getFromNode", Sites: 1,
+		Reason: "permanent: the one place that runs a command in a node of a cluster. It builds the constant argv of a read of the API server (/readyz or /version, constants of its two callers, with the kubeconfig of the node itself), after it validated the identifier and the path, with a deadline and the caller's context.",
 	},
 }
 
@@ -125,7 +128,7 @@ func judgeNodeExec(found []nodeExecSite, exceptions []nodeExecException) []strin
 	for _, k := range keys {
 		for _, s := range byFunc[k] {
 			problems = append(problems, fmt.Sprintf("%s: a []string literal spells `exec` and `kubectl`: a command is run in a node of a cluster "+
-				"from docker.ProbeAPIReady (internal/docker/apiserver_probe.go), which validates its parameters, and nowhere else (OC-70, DEVDESK-888)", s))
+				"from docker.ProbeAPIReady or docker.ReadAPIServerVersion (internal/docker/apiserver_probe.go), which validate their parameters, and nowhere else (OC-70, DEVDESK-888)", s))
 		}
 	}
 	return problems
@@ -157,6 +160,61 @@ func scanNodeExecRepo(t *testing.T) []nodeExecSite {
 	return nodeExecSites
 }
 
+// nodeReadCall is a use of docker.getFromNode: its function, and the path it asks for ("" when the use is not a
+// call with a literal path).
+type nodeReadCall struct{ Func, Path string }
+
+// getFromNode takes the path, so the guard holds its uses too: a third one (/api/v1/secrets, with the
+// administrator's kubeconfig) would spell neither `exec` nor `kubectl`. It is unexported, so only the files of
+// internal/docker can name it.
+func scanNodeReads(name string, src []byte) ([]nodeReadCall, error) {
+	if !strings.HasPrefix(name, "internal/docker/") || strings.HasSuffix(name, "_test.go") {
+		return nil, nil
+	}
+	f, err := parser.ParseFile(token.NewFileSet(), name, src, parser.SkipObjectResolution)
+	if err != nil {
+		return nil, err
+	}
+	var out []nodeReadCall
+	for _, decl := range f.Decls {
+		called := map[*ast.Ident]string{}
+		ast.Inspect(decl, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.CallExpr:
+				id, ok := n.Fun.(*ast.Ident)
+				if !ok || len(n.Args) == 0 {
+					return true
+				}
+				if lit, ok := n.Args[len(n.Args)-1].(*ast.BasicLit); ok && lit.Kind == token.STRING {
+					called[id], _ = strconv.Unquote(lit.Value)
+				}
+			case *ast.Ident:
+				if fn, ok := decl.(*ast.FuncDecl); n.Name == "getFromNode" && (!ok || fn.Name != n) {
+					out = append(out, nodeReadCall{Func: funcLabel(decl), Path: called[n]})
+				}
+			}
+			return true
+		})
+	}
+	return out, nil
+}
+
+func TestANodeIsAskedForTwoPathsOnly(t *testing.T) {
+	root, err := launchModuleRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := scanDestructiveTree(root, scanNodeReads)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.SortFunc(got, func(a, b nodeReadCall) int { return strings.Compare(a.Path, b.Path) })
+	want := []nodeReadCall{{"ProbeAPIReady", "/readyz"}, {"ReadAPIServerVersion", "/version"}}
+	if !slices.Equal(got, want) {
+		t.Errorf("uses of docker.getFromNode = %q, want exactly %q, each with a literal path", got, want)
+	}
+}
+
 // The real module: the probe is the one site.
 func TestACommandIsRunInANodeFromOneCallSite(t *testing.T) {
 	for _, p := range judgeNodeExec(scanNodeExecRepo(t), nodeExecExceptions) {
@@ -169,12 +227,12 @@ func TestTheNodeExecDetectorStillSeesTheProbe(t *testing.T) {
 	sites := scanNodeExecRepo(t)
 	n := 0
 	for _, s := range sites {
-		if s.File == "internal/docker/apiserver_probe.go" && s.Func == "ProbeAPIReady" {
+		if s.File == "internal/docker/apiserver_probe.go" && s.Func == "getFromNode" {
 			n++
 		}
 	}
 	if n != 1 {
-		t.Errorf("the detector found %d site(s) in internal/docker/apiserver_probe.go ProbeAPIReady, want 1: it is blind, or the probe moved", n)
+		t.Errorf("the detector found %d site(s) in internal/docker/apiserver_probe.go getFromNode, want 1: it is blind, or the probe moved", n)
 	}
 	if len(sites) != len(nodeExecExceptions) {
 		t.Errorf("the module holds %d site(s), want the %d of the exceptions: %v", len(sites), len(nodeExecExceptions), sites)

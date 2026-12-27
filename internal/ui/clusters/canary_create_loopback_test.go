@@ -109,7 +109,7 @@ func TestALoopbackProxyAndItsNoProxyNeverReachASurface(t *testing.T) {
 				t.Errorf("the form cites NO_PROXY:\n%s", bodyText(m))
 			}
 
-			for _, key := range []string{"right", "down", "down", "down"} {
+			for _, key := range []string{"right", "down", "down", "down", "down"} {
 				m, _ = press(t, m, key)
 				cur = m
 				check(key)

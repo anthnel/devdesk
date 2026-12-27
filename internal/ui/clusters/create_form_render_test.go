@@ -54,8 +54,8 @@ func TestTheSummaryDescribesTheDefaultProfile(t *testing.T) {
 			t.Errorf("%s = %q, want %q", want.label, v, want.value)
 		}
 	}
-	if len(entries) != 7 {
-		t.Errorf("%d entries, want 7 (one line for ports and mounts when both are empty)", len(entries))
+	if len(entries) != 8 {
+		t.Errorf("%d entries, want 8 (one line for ports and mounts when both are empty)", len(entries))
 	}
 	if hasEntry(entries, "Ports") || hasEntry(entries, "Mounts") {
 		t.Error("Ports or Mounts has its own line while both are empty")
@@ -65,7 +65,7 @@ func TestTheSummaryDescribesTheDefaultProfile(t *testing.T) {
 	for _, e := range entries {
 		labels = append(labels, e.Label)
 	}
-	if got, want := strings.Join(labels, ","), "Nodes,Node image,API server,Ports and mounts,Kubeconfig,Cluster tool,Time"; got != want {
+	if got, want := strings.Join(labels, ","), "Nodes,Kubernetes,Node image,API server,Ports and mounts,Kubeconfig,Cluster tool,Time"; got != want {
 		t.Errorf("entries = %s, want %s", got, want)
 	}
 	wantLine(t, m, "  What will be created")

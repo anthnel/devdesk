@@ -42,6 +42,10 @@ func (b *Backend) Capabilities() cluster.Capabilities {
 	caps.Operations = slices.Clone(caps.Operations)
 	caps.TestedVersions = slices.Clone(caps.TestedVersions)
 	caps.NodeImages = maps.Clone(caps.NodeImages)
+	caps.KubernetesImages = make(map[string][]cluster.KubernetesImage, len(capabilities.KubernetesImages))
+	for version, images := range capabilities.KubernetesImages {
+		caps.KubernetesImages[version] = slices.Clone(images)
+	}
 	caps.RootlessControllers = slices.Clone(caps.RootlessControllers)
 	caps.PowerRoles = slices.Clone(caps.PowerRoles)
 	return caps
