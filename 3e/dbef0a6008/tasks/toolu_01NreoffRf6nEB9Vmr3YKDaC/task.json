@@ -1,0 +1,36 @@
+{
+  "tool_use_id": "toolu_01NreoffRf6nEB9Vmr3YKDaC",
+  "agent_id": "a4564ec0bdea2fb18",
+  "subagent_type": "project-coder",
+  "task_description": "OC-90 step 6 record fixtures",
+  "files": [
+    "internal/cluster/profile.go",
+    "internal/cluster/types.go",
+    "internal/config/config.go",
+    "internal/config/kubernetes.go",
+    "internal/enginefixture/cluster_versions_test.go",
+    "internal/enginefixture/fixtures/cluster-tool/create-mirror--kind-0.32.0-docker-28.5.2-rootful.cli",
+    "internal/enginefixture/fixtures/cluster-tool/create-mirror--kind-0.32.0-podman-5.8.11-rootless.cli",
+    "internal/enginefixture/fixtures/cluster-tool/create-mirror--kind-0.33.0-docker-29.10.1-rootful.cli",
+    "internal/enginefixture/fixtures/cluster-tool/create-mirror--kind-0.33.0-podman-6.2.1-rootless.cli",
+    "internal/kind/config.go",
+    "internal/kind/contract_rule_internal_test.go",
+    "internal/kind/contract_support_test.go",
+    "internal/kind/create.go",
+    "internal/kind/recorded_replay_test.go",
+    "internal/ui/clusters/create_checks.go",
+    "internal/ui/clusters/create_form.go",
+    "internal/ui/clusters/create_form_render.go",
+    "internal/ui/clusters/help.go",
+    "tools/engine-vms/README.md"
+  ],
+  "token_usage": {
+    "input_tokens": 26,
+    "cache_creation_tokens": 502142,
+    "cache_read_tokens": 569478,
+    "output_tokens": 6190,
+    "api_call_count": 12
+  },
+  "started_at": "2026-12-27T20:31:52.612124439+01:00",
+  "completed_at": "2026-12-27T20:31:52.612442634+01:00"
+}

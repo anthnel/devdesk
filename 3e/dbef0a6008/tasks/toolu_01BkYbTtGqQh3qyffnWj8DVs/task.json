@@ -1,0 +1,37 @@
+{
+  "tool_use_id": "toolu_01BkYbTtGqQh3qyffnWj8DVs",
+  "agent_id": "a532230443e296b17",
+  "subagent_type": "team-core:archivist",
+  "task_description": "Add OC-90 clause to CLAUDE.md",
+  "files": [
+    "docs-site/docs/reference/clusters.md",
+    "docs/architecture/clusters.md",
+    "docs/architecture/configuration.md",
+    "docs/backlog.md",
+    "docs/testing/clusters.md",
+    "internal/cluster/profile.go",
+    "internal/cluster/types.go",
+    "internal/config/config.go",
+    "internal/config/kubernetes.go",
+    "internal/enginefixture/cluster_versions_test.go",
+    "internal/kind/config.go",
+    "internal/kind/contract_rule_internal_test.go",
+    "internal/kind/contract_support_test.go",
+    "internal/kind/create.go",
+    "internal/kind/recorded_replay_test.go",
+    "internal/ui/clusters/create_checks.go",
+    "internal/ui/clusters/create_form.go",
+    "internal/ui/clusters/create_form_render.go",
+    "internal/ui/clusters/help.go",
+    "tools/engine-vms/README.md"
+  ],
+  "token_usage": {
+    "input_tokens": 12,
+    "cache_creation_tokens": 51084,
+    "cache_read_tokens": 217647,
+    "output_tokens": 3438,
+    "api_call_count": 6
+  },
+  "started_at": "2026-12-27T20:38:54.230367754+01:00",
+  "completed_at": "2026-12-27T20:38:54.230871237+01:00"
+}

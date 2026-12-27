@@ -1,0 +1,73 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "3edbef0a6008",
+  "strategy": "manual-commit",
+  "branch": "feat/oc-90-registry-mirror",
+  "checkpoints_count": 3,
+  "files_touched": [
+    "docs-site/docs/reference/clusters.md",
+    "docs/architecture/clusters.md",
+    "docs/architecture/configuration.md",
+    "docs/backlog.md",
+    "docs/testing/clusters.md",
+    "internal/cluster/docs_page_registries_test.go",
+    "internal/cluster/profile.go",
+    "internal/cluster/types.go",
+    "internal/config/config.go",
+    "internal/config/kubernetes.go",
+    "internal/enginefixture/cluster_versions_test.go",
+    "internal/enginefixture/fixtures/cluster-tool/create-mirror--kind-0.32.0-docker-28.5.2-rootful.cli",
+    "internal/enginefixture/fixtures/cluster-tool/create-mirror--kind-0.32.0-podman-5.8.11-rootless.cli",
+    "internal/enginefixture/fixtures/cluster-tool/create-mirror--kind-0.33.0-docker-29.10.1-rootful.cli",
+    "internal/enginefixture/fixtures/cluster-tool/create-mirror--kind-0.33.0-podman-6.2.1-rootless.cli",
+    "internal/kind/config.go",
+    "internal/kind/contract_rule_internal_test.go",
+    "internal/kind/contract_support_test.go",
+    "internal/kind/create.go",
+    "internal/kind/mirror_contract_test.go",
+    "internal/kind/recorded_replay_test.go",
+    "internal/ui/clusters/create_checks.go",
+    "internal/ui/clusters/create_form.go",
+    "internal/ui/clusters/create_form_render.go",
+    "internal/ui/clusters/help.go",
+    "tools/engine-vms/README.md"
+  ],
+  "sessions": [
+    {
+      "metadata": "/3e/dbef0a6008/0/metadata.json",
+      "transcript": "/3e/dbef0a6008/0/full.jsonl",
+      "compact_transcript": "/3e/dbef0a6008/0/transcript.jsonl",
+      "content_hash": "/3e/dbef0a6008/0/content_hash.txt",
+      "prompt": "/3e/dbef0a6008/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 88,
+    "cache_creation_tokens": 111619,
+    "cache_read_tokens": 10059294,
+    "output_tokens": 24053,
+    "api_call_count": 33,
+    "subagent_tokens": {
+      "input_tokens": 416,
+      "cache_creation_tokens": 3167609,
+      "cache_read_tokens": 18437002,
+      "output_tokens": 239035,
+      "api_call_count": 195
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 6,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 0,
+      "key_context": 6,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
