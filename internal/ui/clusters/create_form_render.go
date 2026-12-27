@@ -247,6 +247,10 @@ func (f *createForm) summary() []summaryEntry {
 			summaryEntry{label: "Mounts", value: mounts, datum: len(p.Mounts) > 0})
 	}
 
+	if len(p.Registries) > 0 {
+		entries = append(entries, summaryEntry{label: "Registries", value: describeRegistries(p.Registries), datum: true})
+	}
+
 	tool := f.toolLine
 	if tool == "" {
 		tool = "-"
@@ -390,6 +394,16 @@ func describeMounts(mounts []cluster.Mount) string {
 	return strings.Join(parts, ", ")
 }
 
+// describeRegistries is "host → ~/dir (read-only, every node)". The path is the user's text and is drawn
+// printable.
+func describeRegistries(registries []cluster.Registry) string {
+	parts := make([]string, len(registries))
+	for i, r := range registries {
+		parts[i] = components.Printable(r.Host) + " → " + components.Printable(theme.FoldHome(r.ConfigDir))
+	}
+	return strings.Join(parts, ", ") + " (read-only, every node)"
+}
+
 // warningLines is the header of the warnings and one entry per warning, the one about the credentials of
 // the proxy first (R12). A sentence that wraps hangs under its own text, not under the icon.
 func (f *createForm) warningLines() []string {
@@ -442,12 +456,14 @@ func (f *createForm) currentWarnings() []cluster.Warning {
 }
 
 // button is the one button: disabled while the checks are out, Create anyway when there are warnings to
-// accept. It is the only way to start a creation.
+// accept, greyed when the creation would be refused. It is the only way to start a creation.
 func (f *createForm) button() string {
 	focused := f.focus == fieldCreate
 	switch {
 	case !f.checked():
 		return theme.RenderButton(msgCheckingLabel, focused, "disabled")
+	case !f.createStep().Enabled():
+		return theme.RenderButton("Create", focused, "disabled")
 	case len(f.currentWarnings()) > 0:
 		return theme.RenderButton("Create anyway", focused, "primary")
 	}

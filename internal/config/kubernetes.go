@@ -27,11 +27,13 @@ type KubernetesConfig struct {
 // API address). Text fields stay strings so that a value that does not parse is reported with
 // its field instead of failing the whole load.
 type ClusterProfile struct {
-	Name       string         `yaml:"name"`
-	Nodes      []ProfileNode  `yaml:"nodes,omitempty"`
-	Ports      []ProfilePort  `yaml:"ports,omitempty"`
-	Mounts     []ProfileMount `yaml:"mounts,omitempty"`
-	APIAddress string         `yaml:"api_address,omitempty"`
+	Name   string         `yaml:"name"`
+	Nodes  []ProfileNode  `yaml:"nodes,omitempty"`
+	Ports  []ProfilePort  `yaml:"ports,omitempty"`
+	Mounts []ProfileMount `yaml:"mounts,omitempty"`
+	// Registries are the private registries or mirrors of the nodes (OC-90).
+	Registries []ProfileRegistry `yaml:"registries,omitempty"`
+	APIAddress string            `yaml:"api_address,omitempty"`
 }
 
 // ProfileNode is a node of a profile: its role and, optionally, its image reference.
@@ -54,6 +56,12 @@ type ProfileMount struct {
 	HostPath string `yaml:"host_path"`
 	NodePath string `yaml:"node_path"`
 	ReadOnly bool   `yaml:"read_only,omitempty"`
+}
+
+// ProfileRegistry is a registry host and the directory of this machine that configures it.
+type ProfileRegistry struct {
+	Host      string `yaml:"host"`
+	ConfigDir string `yaml:"config_dir"`
 }
 
 // PortNumber is a port as written. A value that is not an integer that fits (a word, a fraction, a
@@ -169,6 +177,9 @@ func (c ClusterProfile) neutral(prefix string) (cluster.Profile, error) {
 	}
 	for _, m := range c.Mounts {
 		p.Mounts = append(p.Mounts, cluster.Mount{HostPath: m.HostPath, NodePath: m.NodePath, ReadOnly: m.ReadOnly})
+	}
+	for _, r := range c.Registries {
+		p.Registries = append(p.Registries, cluster.Registry{Host: r.Host, ConfigDir: r.ConfigDir})
 	}
 	api, ok := parseAddress(c.APIAddress)
 	if !ok {

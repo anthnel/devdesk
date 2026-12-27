@@ -3,6 +3,7 @@ package kind
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 
 	"github.com/anthnel/devdesk/internal/cluster"
@@ -12,7 +13,8 @@ import (
 //
 //  1. checkCreatable: a context that ended is answered first; the request is validated and its
 //     name is judged against the limit of its profile, so the reason of the input comes back as it
-//     is and nothing is classified; the kubeconfig must be the dedicated path of THIS user's home;
+//     is and nothing is classified; a registry directory that is missing or is not a directory is
+//     refused (checkRegistryDirs); the kubeconfig must be the dedicated path of THIS user's home;
 //     the engine is the one in use and the tool is on PATH; the clusters are read (the engine,
 //     then `get clusters`) and a name that is listed, by the tool or by the labels of the engine,
 //     is ClassNameTaken: the tool is not started and the file is not touched, ~/.kube not even
@@ -103,6 +105,9 @@ func (b *Backend) checkCreatable(ctx context.Context, req cluster.Request) error
 	if err := cluster.CheckNameLimit(b, name, req.Profile); err != nil {
 		return err
 	}
+	if err := checkRegistryDirs(req.Profile); err != nil {
+		return err
+	}
 	if !privateCreationDelivered() {
 		// Fail closed before anything is started or written: the file the tool would write cannot be
 		// made private on this platform yet, so a creation would leave a real cluster behind an error.
@@ -124,6 +129,18 @@ func (b *Backend) checkCreatable(ctx context.Context, req cluster.Request) error
 	for _, c := range clusters {
 		if c.Name == name.String() {
 			return cluster.NewError(cluster.ClassNameTaken, op, name, "a cluster of this name is listed", nil)
+		}
+	}
+	return nil
+}
+
+// checkRegistryDirs refuses a registry directory the engine would not mount as written: rootful
+// Docker creates a missing one on the host, owned by root, and rootless Podman fails late (OC-90).
+// A link, or a path that cannot be judged, goes on: the form warns.
+func checkRegistryDirs(p cluster.Profile) error {
+	for i, r := range p.Registries {
+		if reason := cluster.RegistryDirRefusal(cluster.ReadRegistryDir(r.ConfigDir)); reason != "" {
+			return &cluster.ProfileError{Field: "registries[" + strconv.Itoa(i) + "].config_dir", Reason: reason}
 		}
 	}
 	return nil

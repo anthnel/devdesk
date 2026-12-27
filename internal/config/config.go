@@ -1006,6 +1006,10 @@ func (c *Config) ExpandPaths(homeDir string) {
 		for j := range mounts {
 			mounts[j].HostPath = expand(mounts[j].HostPath)
 		}
+		registries := c.Kubernetes.Profiles[i].Registries
+		for j := range registries {
+			registries[j].ConfigDir = expand(registries[j].ConfigDir)
+		}
 	}
 }
 

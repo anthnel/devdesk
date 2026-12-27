@@ -532,7 +532,12 @@ kubernetes:
         - host_path: ~/work           # `~/` is expanded at load (ExpandPaths); the result is absolute
           node_path: /work
           read_only: true
+      registries:                   # private registries or mirrors (OC-90, D254), at most 16
+        - host: registry.corp:5000    # lowercase host or IPv4, optional port
+          config_dir: ~/certs/corp    # absolute after `~/` expansion, no ':' (Windows drive aside); never opened
 ```
+
+Each `config_dir` is mounted read-only on every node (`docs/architecture/clusters.md`, "Profiles" and "`Create`").
 
 Profiles of several nodes need nothing more: one `nodes` entry per node. One control plane and two workers, then three control
 planes with a node image from an internal registry:
@@ -572,7 +577,7 @@ D250). The user page is `docs-site/docs/reference/clusters.md`, "Profiles of sev
   space, a quote or another character outside `A-Za-z0-9._/:@-` or exceeds 512 bytes, a port outside 1 to
   65535, a protocol that is not TCP, UDP or SCTP, a listen address that is not an IP address (a host name,
   `localhost` included, or a zoned address), a host or node path that is not absolute or holds a control,
-  line-separator or bidi character, and an API address that is not a loopback address (`127.0.0.0/8` or `::1`; a zone is refused too, and `Neutral()` turns the
+  line-separator or bidi character, a registry host outside the rule or listed twice, more than 16 registries, a `config_dir` with a `:`, and an API address that is not a loopback address (`127.0.0.0/8` or `::1`; a zone is refused too, and `Neutral()` turns the
   IPv4-mapped form `::ffff:127.0.0.1` into `127.0.0.1`).
   `cluster.Request.Validate` applies the content rules too (`Profile.ValidateContent`), at the one choke point every backend calls.
 - **A port that is not a number does not fail the load (R1).** `host_port` and `node_port` are `config.PortNumber`, an

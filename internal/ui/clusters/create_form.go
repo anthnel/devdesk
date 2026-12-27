@@ -115,6 +115,8 @@ type createForm struct {
 	checkSeq int
 	warnings [][][]cluster.Warning // [choice][variant]; nil until the checks are back
 
+	refusals []string // per choice, why Create is greyed; set with warnings
+
 	top           int // first body line of the window
 	width, height int
 }
@@ -227,6 +229,15 @@ func (f *createForm) covers(warnings [][][]cluster.Warning) bool {
 // checked reports whether the answer of the checks is in.
 func (f *createForm) checked() bool { return f.warnings != nil }
 
+// createStep is the one availability of the Create button for the profile on screen: read by the button,
+// the header, the footer and the handler.
+func (f *createForm) createStep() shortcut.Availability {
+	if f.idx >= len(f.refusals) {
+		return shortcut.Availability{}
+	}
+	return shortcut.Availability{Reason: f.refusals[f.idx]}
+}
+
 // profileStep is the one availability of ←→: read by the header (greyed) and by the handler (refused).
 // On the Name field the keys move the cursor and are not the form's, so they are never refused there.
 func (f *createForm) profileStep() shortcut.Availability {
@@ -297,6 +308,7 @@ func (m Model) handleChecks(msg ProfileChecksMsg) (tea.Model, tea.Cmd) {
 		return m, nil // an answer that does not cover every variant would show "No warnings" for one nobody checked
 	}
 	f.warnings = append([][][]cluster.Warning{}, msg.Warnings...)
+	f.refusals = msg.Refusals
 	f.followFocus()
 	return m, nil
 }
@@ -443,6 +455,9 @@ func (m Model) submitCreate() (tea.Model, tea.Cmd) {
 	if !f.checked() {
 		return m, m.footer.Warn(reasonChecking)
 	}
+	if a := f.createStep(); !a.Enabled() {
+		return m.refuse(a)
+	}
 	if !f.validation.Submit(m.nameErrors(f.name.Value())) {
 		f.syncMarks()
 		f.followFocus()
@@ -571,7 +586,7 @@ func (m Model) formShortcuts() shortcut.Shortcuts {
 	}
 	return []shortcut.Shortcut{
 		arrows,
-		{Key: "enter", Description: "Confirm"},
+		{Key: "enter", Description: "Confirm", Disabled: m.form.focus == fieldCreate && !m.form.createStep().Enabled()},
 		{Key: "esc", Description: "Cancel"},
 	}
 }
@@ -589,6 +604,9 @@ func (m Model) formStatus() components.Status {
 	}
 	if f.focus != fieldCreate {
 		return components.Status{}
+	}
+	if a := f.createStep(); !a.Enabled() {
+		return components.Status{Text: a.Reason}
 	}
 	switch n := len(f.currentWarnings()); n {
 	case 0:

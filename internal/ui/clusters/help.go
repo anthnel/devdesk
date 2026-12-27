@@ -71,8 +71,8 @@ func (m Model) GetHelpContent() help.Content {
 			},
 			{
 				Title: "Creating a cluster",
-				Body: "N opens a form that is also the confirmation: the profile, the workers, the Kubernetes version, the name, what will be created (nodes, image, API server, ports, mounts, kubeconfig, cluster tool, time) and the warnings. " +
-					"Only its Create button starts a creation, and it says Create anyway when there are warnings to accept.\n" +
+				Body: "N opens a form that is also the confirmation: the profile, the workers, the Kubernetes version, the name, what will be created (nodes, image, API server, ports, mounts, registries, kubeconfig, cluster tool, time) and the warnings. " +
+					"Only its Create button starts a creation, and it says Create anyway when there are warnings to accept. It is greyed, and the footer says why, when the configuration directory of a registry does not exist or is not a directory.\n" +
 					"The default profile is one control-plane node on a free port, with the newest Kubernetes version offered for the tested cluster tool; it is generated when you open the form and never saved. " +
 					"Your own profiles go under kubernetes.profiles in the configuration and are offered after it, with ← and →; a profile that is not valid is not offered, and the form says how many were left out.\n" +
 					"Workers, changed with ← and →, goes from 0 to " + maxWorkers + ". It starts at the count of the profile, changes nothing in the configuration, and goes back to that count when you change the profile. With 0 the one node runs the workloads too. " +
