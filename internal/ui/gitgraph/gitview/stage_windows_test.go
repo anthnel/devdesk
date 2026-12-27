@@ -3,7 +3,6 @@
 package gitview
 
 import (
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -11,6 +10,8 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/anthnel/devdesk/internal/gitread"
+	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
 	"github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/gitgraph"
 	"github.com/anthnel/devdesk/internal/ui/keymap"
@@ -83,8 +84,12 @@ func TestTheCRLFWarningIsSaidOnWindows(t *testing.T) {
 	}
 }
 
-// A path over 260 characters with core.longpaths=false: the lot is not staged in part, silently. Either git manages it
-// (then everything is staged and said) or it fails as a whole and the footer names the cause readably.
+// A path over 260 characters with core.longpaths=false: the lot is not staged in part, silently. Three outcomes are
+// right, and which one this git gives is logged: git manages the path (then everything is staged and said); the status
+// lists it and `add` fails as a whole (the footer names the cause readably); or, what the first run of the job showed
+// (DEVDESK-1067), the status cannot open the folder and leaves it out with an exit of 0, and then the view says that not
+// every change is listed and "stage all" is refused. git's standard error of the status is logged as it is, so the
+// job measures the line gitread reads (`warning: could not open directory '<path>': <reason>`, assumed, not measured).
 func TestAPathOverTheLimitIsSaidTooLongAndNothingIsStagedInPart(t *testing.T) {
 	r := repoWith(t, "keep.txt")
 	r.SetConfig("core.longpaths", "false")
@@ -97,8 +102,16 @@ func TestAPathOverTheLimitIsSaidTooLongAndNothingIsStagedInPart(t *testing.T) {
 	before := indexOf(t, r)
 	lg := newE5(t, "stage-long-path", r)
 	lg.add("relative path length: %d", len(rel))
+	raw := r.Try("status", "--porcelain=v2", "-z", "--untracked-files=normal")
+	lg.add("raw status: err=%v stdout=%q stderr=%q", raw.Err, raw.Stdout, raw.Stderr)
+	st, err := gitread.ReadStatus(t.Context(), r.Root, gitread.StatusRequest{})
+	lg.add("read status: err=%v files=%d unreadable=%q (total %d) whole=%t", err, len(st.Files), st.Unreadable, st.UnreadableTotal, st.Whole())
 
 	m := allRowAt(t, openedWritableHere(t, r.Root))
+	if st.UnreadableTotal > 0 {
+		unreadableLongPath(t, lg, r, m, before)
+		return
+	}
 	f := newFlow(t, m)
 	f.key(keymap.Space)
 	if f.m.stageAll == nil {
@@ -116,8 +129,8 @@ func TestAPathOverTheLimitIsSaidTooLongAndNothingIsStagedInPart(t *testing.T) {
 
 	if res.Outcome == OutcomeDone {
 		// git for Windows managed the path: then nothing is partial, both are staged
-		if _, err := os.Stat(r.Path(rel)); err == nil && !strings.Contains(indexOf(t, r), "deep/") {
-			t.Errorf("a long path was said staged and is not in the index:\n%s", indexOf(t, r))
+		if !strings.Contains(indexOf(t, r), "deep/") {
+			t.Errorf("a long path was said staged and is not in the index (git's status stderr %q):\n%s", raw.Stderr, indexOf(t, r))
 		}
 		return
 	}
@@ -133,5 +146,32 @@ func TestAPathOverTheLimitIsSaidTooLongAndNothingIsStagedInPart(t *testing.T) {
 	}
 	if now := indexOf(t, r); now != before {
 		t.Errorf("a failed lot changed the index (all or nothing):\n%s\n---\n%s", before, now)
+	}
+}
+
+// unreadableLongPath is the outcome where the status could not open the folder of the long path (DEVDESK-1067): the
+// Changes level says not every change is listed, at Warn, and "stage all" is refused with nothing staged.
+func unreadableLongPath(t *testing.T, lg *e5Log, r *gitrepo.Repo, m Model, before string) {
+	t.Helper()
+	text, level := said(m)
+	lg.add("derived footer=%q level=%v", text, level)
+	if !strings.HasPrefix(text, "Not every change is listed: git could not read ") || level != components.LevelWarning {
+		t.Errorf("the Changes level says %q at %v, want `Not every change is listed: git could not read ...` at Warn", text, level)
+	}
+	if w := ansi.StringWidth(text); w > 80 || strings.Contains(text, r.Root) || strings.Contains(text, "Filename too long") {
+		t.Errorf("the note is %d cells wide or carries git's words or the absolute path: %q", w, text)
+	}
+	f := newFlow(t, m)
+	f.key(keymap.Space)
+	text, level = f.said()
+	lg.add("stage all: confirmation=%t started=%t footer=%q level=%v", f.m.stageAll != nil, f.started(), text, level)
+	if f.m.stageAll != nil || f.started() {
+		t.Errorf("stage all opened a confirmation or started on a status that misses a folder (footer %q)", text)
+	}
+	if text != gitgraph.ReasonStageStatusIncomplete.Text || level != components.LevelWarning {
+		t.Errorf("footer %q at %v, want %q at Warn", text, level, gitgraph.ReasonStageStatusIncomplete.Text)
+	}
+	if now := indexOf(t, r); now != before {
+		t.Errorf("the index changed:\n%s\n---\n%s", before, now)
 	}
 }

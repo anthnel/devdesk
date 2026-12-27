@@ -24,7 +24,7 @@ import (
 // The pattern is the one of internal/kind/runner_windows.go (OC-87f), without the exit code
 // that file uses to tell a cut from a failure: Run reads the context for that. Like that file
 // this one was written without a Windows machine and is checked by cross-compilation only; the
-// job `Test (Windows)` is the first that runs process_windows_test.go.
+// job `Git (windows-latest, packages)` of git-platforms.yml (D252) is the one that runs process_windows_test.go.
 //
 // Guard G6 names the two functions of this file that may spell the job object, startInJob and
 // closeJob, and accepts nothing else; a failure before the resume leaves the command suspended,

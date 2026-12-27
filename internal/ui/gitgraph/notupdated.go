@@ -19,10 +19,10 @@ import (
 // Gitlinks, which the status cannot judge: its files are no part of it), and so is an ignored file.
 //
 // The answer is unknown (false, no path) when either input is not whole: a status cut at its cap, with records left
-// out or shown in part, or a set cut at its cap. A count is never guessed. A file git could not create (a name too
+// out or shown in part, a folder git could not open (DEVDESK-1067), or a set cut at its cap. A count is never guessed. A file git could not create (a name too
 // long to exist) is not in the status at all: it is named by the line git said it on, which this does not see.
 func NotUpdated(status gitread.Status, set gitread.ChangedSet) ([]string, bool) {
-	if status.Truncated || status.Skipped > 0 || status.Hidden() != 0 || set.Truncated {
+	if !status.Whole() || set.Truncated {
 		return nil, false
 	}
 	reported := map[string]bool{}

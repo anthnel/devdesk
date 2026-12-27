@@ -1416,6 +1416,7 @@ func TestTheGitViewPageQuotesTheSentencesOfASwitch(t *testing.T) {
 		gitgraph.ReasonSwitchPartialClone.Text,
 		gitgraph.SwitchOverwrite("feat", []string{"a.go", "b/c.go"}, 5).Text[:len("Local changes would be overwritten by switching to feat: ")],
 		gitgraph.SwitchUnchecked("feat").Text,
+		gitgraph.SwitchUnreadable("feat").Text,
 		gitgraph.SwitchIncomplete("main").Text,
 		gitgraph.ReasonBranchNotFound.Text,
 		gitgraph.SwitchSubmodule("feat", []string{"libs/sub"}, 1).Text, gitgraph.SwitchLFSConfig("feat").Text, noteUninterruptible,

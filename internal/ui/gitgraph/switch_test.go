@@ -105,6 +105,7 @@ func TestTheSwitchSentencesTheStoryFixes(t *testing.T) {
 		"overwritten 5": {SwitchOverwrite("feat", []string{"a.go", "b/c.go", "d", "e", "f"}, 5).Text, "Local changes would be overwritten by switching to feat: a.go, b/c.go, d and 2 more"},
 		"elsewhere":     {BranchElsewhere("feat", "/srv/wt/feat").Text, "feat is checked out at /srv/wt/feat"},
 		"unchecked":     {SwitchUnchecked("feat").Text, "Too many files to check before switching to feat: switch in a terminal"},
+		"unreadable":    {SwitchUnreadable("feat").Text, "Git could not read some folders: switch to feat in a terminal"},
 		"incomplete":    {SwitchIncomplete("main").Text, "Switch did not complete: HEAD is on main — check logs"},
 		"conflicts":     {ConflictsUnresolved([]string{"a.go"}, 1).Text, "Resolve the conflicts before switching: a.go"},
 		"operation":     {OperationInProgress(gitlock.OpRebase).Text, "A rebase is in progress: finish or abort it in a terminal"},
@@ -133,7 +134,7 @@ func TestEveryOperationGitlockDetectsHasASentence(t *testing.T) {
 func TestTheSwitchSentencesAreDrawableBoundedAndChecked(t *testing.T) {
 	hostile := "evil\x1b[31m\x1b]0;t\x07 \u202e\nname" + strings.Repeat("x", 400)
 	for _, r := range []Refusal{
-		AlreadyOn(hostile), SwitchOverwrite(hostile, []string{hostile, hostile}, 400), SwitchUnchecked(hostile),
+		AlreadyOn(hostile), SwitchOverwrite(hostile, []string{hostile, hostile}, 400), SwitchUnchecked(hostile), SwitchUnreadable(hostile),
 		SwitchIncomplete(hostile), BranchElsewhere(hostile, hostile), ConflictsUnresolved([]string{hostile}, 9),
 	} {
 		for _, c := range r.Text {

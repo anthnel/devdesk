@@ -183,8 +183,12 @@ func (m Model) switchStateRefusal(name string) (gitgraph.Refusal, bool) {
 		return gitgraph.ReasonSwitchPartialClone, true
 	}
 	if m.statusInfo.Read && m.dirty() && m.statusUnchecked() {
-		// known from what is displayed: the changed files are not all listed, so none can be compared with the branch
-		return gitgraph.SwitchUnchecked(name), true
+		// known from what is displayed: the changed files are not all listed, so none can be compared with the branch;
+		// a cap says too many files, a folder git could not open says it (DEVDESK-1067)
+		if m.statusCut() {
+			return gitgraph.SwitchUnchecked(name), true
+		}
+		return gitgraph.SwitchUnreadable(name), true
 	}
 	if a, ok := m.writesRefusal(); ok {
 		return gitgraph.Refusal{Level: components.LevelWarning, Text: a.Reason}, true
@@ -229,10 +233,19 @@ func (m Model) conflictedPaths() (paths []string, total int) {
 	return paths, len(paths)
 }
 
-// statusUnchecked says the status the view holds is not the whole of it: a cut, files past the cap or records
-// of a kind unknown, so which files are changed is not known and no overlap can be told.
-func (m Model) statusUnchecked() bool {
+// statusUnchecked says the status the view holds is not the whole of it: a cut, files past the cap, records
+// of a kind unknown or a folder git could not open (DEVDESK-1067), so which files are changed is not known and no overlap can be told.
+func (m Model) statusUnchecked() bool { return m.statusCut() || m.statusUnreadable() }
+
+// statusCut says the status was cut at a cap or left records out: too many files, or files of a kind unknown.
+func (m Model) statusCut() bool {
 	return m.statusInfo.Hidden > 0 || m.statusInfo.Truncated || m.statusInfo.Digest.Skipped > 0
+}
+
+// statusUnreadable says git could not open folders while it read the status, or its warnings were cut short
+// (DEVDESK-1067): what is under them is not listed.
+func (m Model) statusUnreadable() bool {
+	return m.statusInfo.Digest.Unreadable > 0 || m.statusInfo.Digest.StderrCut
 }
 
 // opensSwitch says enter on the Branches level is the switch: a local branch.

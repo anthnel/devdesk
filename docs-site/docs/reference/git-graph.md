@@ -173,7 +173,9 @@ are and says `Submodules are not updated by DevDesk`.
 
 The list stops at 5000 files and says `and N more files not shown`. A directory of untracked
 files counts as one entry. The status is read without taking git's index lock, so it works
-while another git command runs.
+while another git command runs. When git cannot open a folder (no read right, or on Windows a path
+longer than the system allows with `core.longpaths=false`), its files are missing from the list and
+the footer says `Not every change is listed: git could not read <folder>`.
 
 ## The files of a commit
 
@@ -452,7 +454,8 @@ and an ignored file the other branch tracks is never replaced (below).
   on (`Checking what differs from feat...`; `esc` ends it). If one of your files is among them the switch is refused, with nothing changed and git not started:
   `Local changes would be overwritten by switching to feat: a.go, b/c.go and 3 more`. Commit or stash them in a terminal first. The check is stricter than git: a staged file
   equal on both branches is refused too. When the changes cannot all be compared (a status or a list of differences too large) the
-  footer says `Too many files to check before switching to feat: switch in a terminal`.
+  footer says `Too many files to check before switching to feat: switch in a terminal`; when git could not open a folder of the
+  working tree, it says `Git could not read some folders: switch to feat in a terminal`.
 - **Changes that go along** are named in a confirmation: `Your local changes go with you: a.go, scratch.txt`, `None of them differs between the two branches.`
   `Cancel` has the focus, `←` `→` choose and `enter` answers.
 - **A detached HEAD** asks only when commits would be left on no branch, even with a clean tree (after reading what the branch writes, like a tree with changes). DevDesk counts the commits of the commit HEAD is on that no branch, tag, remote branch or stash carries, and says so:
@@ -647,7 +650,7 @@ What the key does on each kind of row:
 - `Staging a submodule whose folder is missing would remove it from the index`.
 - `Unstaging this file on a branch with no commit would lose the version you staged`: a staged file changed again, on a branch with no commit.
 - `Nothing to stage` (information): `All changes (0)`.
-- `Not every change is listed: stage them from a terminal`: `All changes` when the status lists fewer files than there are (the list stops at 5000), or when the paths are too many for one command line.
+- `Not every change is listed: stage them from a terminal`: `All changes` when the status lists fewer files than there are (the list stops at 5000, or git could not open a folder), or when the paths are too many for one command line.
 
 **A repository that declares a clean filter refuses every write.** The check that guards every change (see below) refuses a repository whose own configuration declares a filter, because staging would run its program.
 When a file you asked to stage goes through such a filter, the footer says so: `This file has a clean filter defined by the repository: staging would run it` (or `3 files have a clean filter ...`), and nothing is staged, even the files that the filter does not touch.

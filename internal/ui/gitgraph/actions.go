@@ -24,7 +24,7 @@ var networkRefusals = []Code{CodeCannotReach, CodeSSHKey, CodeAuthInteraction, C
 // switchRefusals are the reasons a switch can meet: "create and switch" can meet every one of them, since it
 // ends with a switch (GG-28).
 var switchRefusals = []Code{CodeAlreadyOn, CodeBranchElsewhere, CodeBranchNotFound, CodeBranchNameUnsafe, CodeOperationInProgress,
-	CodeConflictsUnresolved, CodeSwitchPartialClone, CodeSwitchOverwrite, CodeSwitchUnchecked, CodeSwitchIncomplete, CodeSwitchFileInUse,
+	CodeConflictsUnresolved, CodeSwitchPartialClone, CodeSwitchOverwrite, CodeSwitchUnchecked, CodeSwitchUnreadable, CodeSwitchIncomplete, CodeSwitchFileInUse,
 	CodeSwitchPathTooLong, CodeSwitchFileFailed, CodeSwitchPartial, CodeSwitchUnchanged, CodeSwitchSubmodule, CodeSwitchLFSConfig,
 	CodeSwitchIgnored, CodeSwitchFilter, CodeSwitchAttributes, CodeBareRepository, CodeLFSNotInstalled}
 

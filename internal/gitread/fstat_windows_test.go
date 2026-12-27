@@ -13,7 +13,7 @@ import (
 )
 
 // DEVDESK-1059: the stamp of Windows carries the file identifier and the change time, read through a handle opened for
-// the attributes alone. These run in the jobs `Test (Windows)` and `Git (windows-latest)` only.
+// the attributes alone. These run in the job `Git (windows-latest, packages)` only (git-platforms.yml, D252).
 
 func stampOfPath(t *testing.T, path string) stamp {
 	t.Helper()

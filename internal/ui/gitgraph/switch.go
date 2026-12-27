@@ -102,6 +102,10 @@ func SwitchOverwrite(branch string, paths []string, total int) Refusal {
 // branch: a status or a list of differences cut at its cap. Nothing is said of any file.
 func SwitchUnchecked(branch string) Refusal { return build(CodeSwitchUnchecked, subject(branch)) }
 
+// SwitchUnreadable is the refusal of a switch whose status misses folders git could not open, or whose warnings were
+// cut short (DEVDESK-1067): a changed file in them cannot be compared with the other branch. No folder is named.
+func SwitchUnreadable(branch string) Refusal { return build(CodeSwitchUnreadable, subject(branch)) }
+
 // SwitchSubmodule is the refusal of a switch that would replace a submodule whose work tree holds files: the
 // files of a submodule are no part of the status of the repository that holds it, so they cannot be told from
 // nothing, and the switch deletes them. The paths are the submodule's, in the order git listed them.

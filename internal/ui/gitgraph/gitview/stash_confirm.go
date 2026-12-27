@@ -97,7 +97,7 @@ func sameStashList(a, b []stashEntry) bool {
 
 // statusIsPartial says the status leaves files out of its list: a part of the tree was not read.
 func statusIsPartial(st gitread.Status) bool {
-	return st.Hidden() > 0 || st.Truncated || DigestOf(st).Skipped > 0
+	return !st.Whole()
 }
 
 // stashConfirm is the open confirmation of N at the Stash level, nil when none is open.

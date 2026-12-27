@@ -944,7 +944,7 @@ stays red in that job, since mapping what is missing is its purpose. Only `_test
 keeps it on Linux), on `internal/cluster`, `internal/kind`, `internal/ui/clusters` (the cluster stack),
 `internal/docker`, `internal/engine`, `internal/netproxy` (what it reads from the engine and inherits) and
 `internal/testutil`, `internal/engineguard`, `internal/enginefixture` (the test machinery and the guards
-that walk the module) and `internal/gitexec` (the git executor: its job object and `CREATE_NO_WINDOW`, GX-3). The job is **not required, but red when a test fails** (D249, DEVDESK-1057): it has its own workflow so `ci.yml`
+that walk the module). The git packages run on Windows in `git-platforms.yml`, not here (D252). The job is **not required, but red when a test fails** (D249, DEVDESK-1057): it has its own workflow so `ci.yml`
 keeps the two jobs `main-protection` names, neither the job nor its test step carries `continue-on-error`, the
 test step has its own 25 minute `timeout-minutes` (the job's is 30, `go test`'s 20), every other step carries
 `continue-on-error` (setup, cache, summary; a toolchain that never installed shows through the test step), the cache is saved only on main after a passing run, the

@@ -59,7 +59,10 @@ const (
 	CodeSwitchPartialClone  Code = "switch-partial-clone"
 	CodeSwitchOverwrite     Code = "switch-overwrite"
 	CodeSwitchUnchecked     Code = "switch-unchecked"
-	CodeSwitchIncomplete    Code = "switch-incomplete"
+	// CodeSwitchUnreadable is a status that misses folders git could not open (DEVDESK-1067): a changed file under
+	// them cannot be compared with the branch, and it is not a matter of too many files.
+	CodeSwitchUnreadable Code = "switch-unreadable"
+	CodeSwitchIncomplete Code = "switch-incomplete"
 	// The sentences of a switch cut short (GG-26c): git could not write a file (named when it is one the switch
 	// writes), a path no file system of this machine can hold, the state a checkout that moved HEAD left, and a
 	// switch that failed before it changed a file.
@@ -443,6 +446,9 @@ var registry = []Entry{
 		Format: "Local changes would be overwritten by switching to %s: %s", samples: []string{"feature/x", "a.go, b/c.go and 3 more"}},
 	{Code: CodeSwitchUnchecked, Level: components.LevelWarning, Scope: ScopeRepository,
 		Format:  "Too many files to check before switching to %s: switch in a terminal",
+		samples: []string{"feature/x"}},
+	{Code: CodeSwitchUnreadable, Level: components.LevelWarning, Scope: ScopeRepository,
+		Format:  "Git could not read some folders: switch to %s in a terminal",
 		samples: []string{"feature/x"}},
 	{Code: CodeSwitchSubmodule, Level: components.LevelWarning, Scope: ScopeRepository,
 		Format: "Switching to %s would delete the files of a submodule: %s — switch in a terminal", samples: []string{"feature/x", "libs/sub"}},

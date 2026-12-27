@@ -434,6 +434,7 @@ imports neither lipgloss nor the theme (`TestTheRegistryDrawsNothing`).
 | `switch-partial-clone` | Warn | `Partial clone: switching may need files that are never downloaded from here — switch in a terminal` |
 | `switch-overwrite` | Warn | `Local changes would be overwritten by switching to <branch>: <up to three files and the count of the rest>` (a switch; a changed file is one the two branches differ on, `gitgraph.SwitchOverlap`; each name by its end, 14 cells, the whole cut at 60) |
 | `switch-unchecked` | Warn | `Too many files to check before switching to <branch>: switch in a terminal` (the status or the list of differences was cut at its cap, so the overlap cannot be told) |
+| `switch-unreadable` | Warn | `Git could not read some folders: switch to <branch> in a terminal` (DEVDESK-1067: the status misses folders git could not open, or its warnings were cut short, so a changed file in them cannot be compared with the branch) |
 | `switch-submodule` | Warn | `Switching to <branch> would delete the files of a submodule: <paths> — switch in a terminal` (the branch turns a submodule whose folder holds files into a file, a link, a directory or nothing: the files of a submodule are no part of the status, "Switching a branch") |
 | `switch-lfs-config` | Warn | `Switching to <branch> changes .gitattributes or .lfsconfig and Git LFS is set up: switch in a terminal` (the branch changes the `.lfsconfig` that says which server Git LFS talks to and routes files to the `lfs` filter, or, when the attributes of the branch could not be read in full (git before 2.40, an output cut at its cap), changes a `.gitattributes` or an `.lfsconfig` while the configuration declares the `lfs` filter) |
 | `switch-ignored` | Warn | `Ignored files would be overwritten by switching to <branch>: <up to three files and the count of the rest>` (an ignored file of the work tree is at a path the branch tracks and the current commit does not, `gitgraph.IgnoredOverwrite`; checked before git is asked, which it refuses too; each name by its end, 14 cells, the whole cut at 60) |
@@ -469,7 +470,7 @@ imports neither lipgloss nor the theme (`TestTheRegistryDrawsNothing`).
 | `stage-submodule-missing` | Warn | `Staging a submodule whose folder is missing would remove it from the index` (GG-31) |
 | `unstage-unborn-changed` | Warn | `Unstaging this file on a branch with no commit would lose the version you staged` (GG-31; `rm --cached` refuses a staged file changed since and the executor has no force) |
 | `nothing-to-stage` | Info | `Nothing to stage` (GG-31; the `All changes` row with nothing the status can stage) |
-| `stage-status-incomplete` | Warn | `Not every change is listed: stage them from a terminal` (GG-31; "stage all" of a status that was cut, or of paths too long for a command line) |
+| `stage-status-incomplete` | Warn | `Not every change is listed: stage them from a terminal` (GG-31; "stage all" of a status that was cut, that misses a folder git could not open (DEVDESK-1067), or of paths too long for a command line) |
 | `stage-ignored` | Warn | `<file> is ignored: DevDesk never forces it in` (GG-31; git refused an ignored file) |
 | `stage-line-endings` | Error | `Not staged: core.safecrlf refuses to convert the line endings of <file>` (GG-31) |
 | `stage-path-too-long` | Error | `Cannot stage <file>: its path is too long for this system` (GG-31) |
@@ -1527,8 +1528,8 @@ keeps its cause for `errors.Is` (`gitexec.ErrWrongRepository`, `ErrTimeout`, a c
   (`TestAConfigurationGitCannotParseIsRefused`). A backslash starts an escape in a configuration value, so
   a test that writes a Windows path into a file by hand spells it with forward slashes (`configPath`, which
   git accepts on Windows); `git config` (`AddConfig`, `SetConfig`) escapes its own value.
-- **Windows and git 2.32.** The package runs on Windows in the job `Test (Windows)` (`mise run
-  test-windows`); the sentinel traps are skipped there. Git 2.32: below.
+- **Windows and git 2.32.** The package runs on Windows in the job `Git (windows-latest, packages)` (`mise run
+  test-git:rest`, D252); the sentinel traps are skipped there. Git 2.32: below.
 
 ### The filter drivers (the spike of the story)
 
@@ -1696,7 +1697,7 @@ Limits, written down:
 - Windows: `TerminateJobObject` gives git no chance to clean up, and the whole of `process_windows.go` and its
   test were cross-compiled (`GOOS=windows go vet`) and never executed on a Windows machine. The first run is the
   job `Test (Windows)` of the git graph work; `process_windows_test.go` checks `CREATE_NO_WINDOW` and that
-  terminating the job ends the command. `internal/gitexec` is in the packages of `mise run test-windows`, so the job runs it.
+  terminating the job ends the command. Since D252 `internal/gitexec` runs on Windows in `Git (windows-latest, packages)` instead.
 - macOS: `Setsid` and the group signal are the same calls, but nothing was run there; the pseudo-terminal test
   (`process_tty_linux_test.go`) is Linux only.
 - The pseudo-terminal test needs a process with a controlling terminal, which the test binary gets as a supervisor
@@ -1722,12 +1723,14 @@ not use, keys a cache on something a fork controls, or reaches `ci.yml` or `mise
 | What | Where | When | Command |
 |---|---|---|---|
 | the git packages, `-race` | `ubuntu`, the `Test shard (...)` jobs of `ci.yml`, gathered by the required `Test` check | every pull request | `mise run test-race:<shard>` (`gitview` has its own, the other git packages are in `rest`) |
-| the git packages, no `-race` | `Git (ubuntu-latest)`, `Git (macos-latest)`, `Git (windows-latest)` | pull request or push to main touching `internal/git*`, `internal/testutil/gitrepo`, `internal/ui/gitgraph`, the workflow, `mise.toml` or the summary script; every night at 03:00 UTC on main; by hand | `mise run test-git` |
+| the git packages, no `-race` | `Git (ubuntu-latest)`; on macOS and Windows `Git (<os>, packages)`, `Git (<os>, gitview 1/2)` and `2/2` (D252) | pull request or push to main touching `internal/git*`, `internal/testutil/gitrepo`, `internal/ui/gitgraph`, the workflow, `mise.toml`, the summary script, `go.mod`, `go.sum` or what the tests of `gitexec`, `gitaudit`, `gitread` import directly; every night at 03:00 UTC on main; by hand | `mise run test-git` (ubuntu), `test-git:rest`, `test-git:gitview-1`, `test-git:gitview-2` |
 | the traps, the audit and the reads on git 2.32.7 | `Git 2.32 (minimum)` (ubuntu) | every Monday at 04:00 UTC; by hand; the same paths as above | `mise run test-git-minimum` |
 
 `mise run test-git` is the one list of packages (`gitexec`, `gitaudit`, `gitread`, `gitlock`, `gitgraph`, `gitversion`,
-`testutil/gitrepo`, `ui/gitgraph`). The Windows job `Test (Windows)` also runs `gitexec`, `gitaudit` and `gitread`
-through `test-windows`. The git 2.32 job builds git 2.32.7 from the official tarball
+`testutil/gitrepo`, `ui/gitgraph`). On macOS and Windows the list is split in three jobs (D252): `test-git:rest` is every
+package but `ui/gitgraph/gitview`, and gitview runs in two shards, `-run Test[A-E]` and `-skip` of the same pattern.
+`TestGitShards*` (`internal/ui/testutil/git_shards_guard_test.go`) fails when a package of `test-git` is in no task or
+two, or when the two shards are not complements. `Test (Windows)` runs none of the git packages any more. The git 2.32 job builds git 2.32.7 from the official tarball
 on kernel.org, checks it against a SHA-256 pinned in the workflow (the sum kernel.org publishes), caches the
 installation (saved only from main after a passing run, key: runner OS, version, sum), puts it first on `PATH`,
 fails if `git --version` is not `git version 2.32.7`, and runs `internal/gitexec`, `internal/gitaudit`, `internal/gitlock` (the lock text, on a real lock) and
@@ -1796,7 +1799,8 @@ still not required). What they showed, and what was done:
 The gitview package took the whole 20 minutes on macOS (PR #697, job 160600068700: gitexec 522 s and gitread
 460 s there against about 93 s and 71 s on Linux, five to six times slower; gitview 235 to 310 s on Linux, so 20
 to 30 minutes on macOS): `mise run test-git` now gives go test 45 minutes, inside a 50 minute step and a 60 minute
-job (`TestGitPlatformsTimeoutsAreNested` holds go test < step < job). Not verified until the next runs: that 45
+job (`TestGitPlatformsTimeoutsAreNested` holds go test < step < job; since D252 the split jobs of macOS and Windows
+have shorter clocks, 25/30/40 minutes for a gitview shard and 30/35/45 for the rest, and Ubuntu keeps 45/50/60). Not verified until the next runs: that 45
 minutes is enough, and the Windows failures of 2026-12-18 that are not listed above (the include of a
 `gitdir:` condition, a `logs/refs` touched by a read, a reference named after a Windows path).
 
@@ -1858,7 +1862,7 @@ not asserted.
 
 ### The switch on Windows, macOS and git 2.32 (GG-26c)
 
-The Windows half of the switch, in `internal/fileinuse` and the Windows rows of `measured_switch_test.go` (`fatal: cannot create directory at`, `Invalid argument`), runs only in the informative job `Git (windows-latest)`, so the first run of that job is its first run on any machine: nobody has looked at it on a user's Windows machine. The writes of the view stay GREYED outside Linux and WSL2 (D211), so in production the Windows machinery is dormant: it is proved by tests that drive it through the platform seam, not by a switch a user started on Windows. The case-sensitivity test of the switch has not been confirmed on macOS at the time of writing: to be confirmed by the first macOS run of `Git (macos-latest)`. Git 2.32 has not run the switch tests either (the minimum job runs the executor, the audit and the reads only).
+The Windows half of the switch, in `internal/fileinuse` and the Windows rows of `measured_switch_test.go` (`fatal: cannot create directory at`, `Invalid argument`), runs only in the informative `Git (windows-latest, ...)` jobs, so the first run of that job is its first run on any machine: nobody has looked at it on a user's Windows machine. The writes of the view stay GREYED outside Linux and WSL2 (D211), so in production the Windows machinery is dormant: it is proved by tests that drive it through the platform seam, not by a switch a user started on Windows. The case-sensitivity test of the switch has not been confirmed on macOS at the time of writing: to be confirmed by the first macOS run of the `Git (macos-latest, ...)` jobs. Git 2.32 has not run the switch tests either (the minimum job runs the executor, the audit and the reads only).
 
 ### Ungreying rule (D211)
 
@@ -2216,7 +2220,7 @@ and a version that could not be read counts as the old one.
 
 ### Limits, and what is left for GG-4
 
-- **Run on git 2.32.7** by the weekly job of GG-4 (D216, "Platforms") **and not on macOS by hand**. Windows: the package is in `mise run test-windows`, so the job `Test (Windows)` runs it and it passes there,
+- **Run on git 2.32.7** by the weekly job of GG-4 (D216, "Platforms") **and not on macOS by hand**. Windows: the package ran in `Test (Windows)` and passed there; since D252 `Git (windows-latest, packages)` runs it,
   where the tests that need a file name with a line feed, a control character or a `*` are skipped (`skip.OnWindows`)
   and the sentinels are skipped by the harness: what each vector does under the shell of Git for Windows is not
   measured. On 2.32.7 the reads pass but `ReadWorktrees` (`worktree list --porcelain -z` is a form of git 2.36, so
@@ -2390,6 +2394,25 @@ incomplete: too many files` when git was stopped at the cap on its output (8 MiB
 whose index was locked: the whole read, with the creation of the files, is under 0.2 s, and drawing 5 000 rows (`setStatus` and one render of the table,
 `BenchmarkTheChangesLevelWithTheCapOfRows`) takes about 10 ms and 4.5 MB on the development machine; the starting hypothesis of 5 000 stays. An
 untracked directory is one entry (`--untracked-files=normal`): the cap counts entries, not files.
+
+**A folder git cannot open (DEVDESK-1067).** git leaves out of its status a folder it cannot list and still exits 0: it only prints
+`warning: could not open directory '<path>': <reason>` on its standard error (a folder with no read right on Linux; a path over the limit with
+`core.longpaths=false` on Windows, where the reason is assumed to be `Filename too long`: the first run of `Git (windows-latest)` after this fix logs
+git's exact text in `TestAPathOverTheLimitIsSaidTooLongAndNothingIsStagedInPart`). `ReadStatus` reads those lines (LC_ALL=C, so git's English
+text; the reason is not read) into `Status.Unreadable` (the first `MaxUnreadable`, 16, paths, raw) and `UnreadableTotal`, and `Status.Whole()` is
+false. The view keeps them in `statusInfo` and `StatusDigest.Unreadable` (the paths are in the hash, so a write's basis sees a change): the Changes
+level says `Not every change is listed: git could not read sub/deep/` (`gitgraph.StatusUnreadableNote`, the path drawable and cut at its head;
+`... could not read 3 folders` for more) at Warn and first in the line (so that the notes of the repository cannot push it past 80 cells),
+`statusUnchecked` is true, so "stage all" is refused with `stage-status-incomplete` instead of staging what was listed and saying it staged all,
+a switch with a listed change is refused with its own reason (`switch-unreadable`, `Git could not read some folders: switch to <branch> in a
+terminal`, not the `switch-unchecked` of a cut status), and the stash's partial status, `NotUpdated`, the pop's "unchanged" and the hooks'
+comparison treat the status as not whole. Staging one listed file is unchanged. Two holes are closed with it: the Read profile sets
+`core.untrackedCache=false` (a user's `git status` run while the folder was unreadable records it in the index's untracked cache as empty, and a
+status that trusts the cache neither opens it nor warns: reproduced on 2.47.3; the read writes no index, so the user's cache stays as it was), and a
+standard error longer than the executor keeps (`Result.StderrDropped`) sets `Status.StderrCut`, which makes the status not whole too
+(`Not every change may be listed: git's warnings were cut short`). `dirty()` (the check behind `F` and the confirmations of a switch) does not
+count an unreadable folder: nothing is known to be changed in it, a "local changes" refusal would name no file, and the git command that follows
+cannot read or write that folder either, so it fails there rather than losing a file.
 
 **When it is read.** On entry (`Init`), on `ctrl+r` (refused with the registry's reason while a read is under way), and when the terminal gets the focus
 back after a blur (`shared.TerminalFocusMsg{Focused, Resume}`, DEVDESK-210: `Resume` is true only on that edge, and the router sends it to the view

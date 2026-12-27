@@ -159,6 +159,12 @@ func profileConfig(p Profile, hooksDir string, entries []configEntry) (cfg []kv,
 		// `git add` fail with "index.lock exists". The status needs no such setting: its
 		// refresh is the optional write that GIT_OPTIONAL_LOCKS=0 already stops.
 		cfg = append(cfg, kv{"diff.autoRefreshIndex", "false"})
+		// the untracked cache of the index (core.untrackedCache) remembers what a folder held when the user's own
+		// `git status` last listed it: a folder it could not open then is remembered as empty, and a status that
+		// trusts the cache neither opens it again nor prints the warning that says it could not (DEVDESK-1067), so the
+		// files under it are left out silently. Off, the status lists the work tree itself. A read writes no index
+		// (GIT_OPTIONAL_LOCKS=0), so the user's cache is neither dropped nor rewritten; git 2.8 and later know the key
+		cfg = append(cfg, kv{"core.untrackedCache", "false"})
 		// the readers of the view parse the log by its fields: a repository that sets the output
 		// encoding to UTF-16 would make every record a different shape (the encoding header of a
 		// commit is converted to this one)

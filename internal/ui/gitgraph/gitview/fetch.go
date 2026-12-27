@@ -129,6 +129,10 @@ func fetchRefusal(m Model) (gitgraph.Refusal, bool) {
 
 // dirty says the status the view holds lists something: what git printed (Total, which counts the
 // files past the cap of the Changes level) or an output it had to cut or could not read in full.
+// A folder git could not open (DEVDESK-1067) is not counted: nothing is known to be changed in it, a
+// "local changes" refusal would name no file, and the git command that follows (a fast-forward, a
+// switch) cannot read or write that folder either, so it fails there rather than losing a file. A
+// status that misses one and lists a change refuses the switch with its own reason (switchStateRefusal).
 func (m Model) dirty() bool {
 	d := m.statusInfo.Digest
 	return d.Total > 0 || d.Entries > 0 || d.Truncated || d.Skipped > 0

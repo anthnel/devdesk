@@ -122,7 +122,8 @@ func (m Model) Stale() bool {
 }
 
 // notes says what the repository is when it is not an ordinary one, and what the level does not
-// show, joined in one line. The line is a Warn when HEAD is detached and an Info otherwise.
+// show, joined in one line. The line is a Warn when HEAD is detached or when the Changes level misses
+// a folder git could not read, and an Info otherwise.
 func (m Model) notes() (string, components.Level) {
 	var out []string
 	level := components.LevelInfo
@@ -132,6 +133,13 @@ func (m Model) notes() (string, components.Level) {
 		}
 	}
 	f := m.facts
+	// a folder git could not read is a change the table may be missing (DEVDESK-1067): a Warn, and first, so that
+	// the notes of the repository after it cannot push it past the 80 cells of the footer
+	unreadable := m.level == keymap.GitChanges && m.statusUnreadable()
+	if unreadable {
+		level = components.LevelWarning
+		add(m.levelNote())
+	}
 	if m.haveState && f.State.Bare {
 		add(noteBare)
 	}
@@ -155,7 +163,9 @@ func (m Model) notes() (string, components.Level) {
 	if m.haveState && f.State.Linked {
 		add(m.linkedNote())
 	}
-	add(m.levelNote())
+	if !unreadable {
+		add(m.levelNote())
+	}
 	return strings.Join(out, " · "), level
 }
 

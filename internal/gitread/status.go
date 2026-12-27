@@ -118,6 +118,26 @@ type Status struct {
 	Truncated bool
 	// Skipped is the number of records of a kind this package does not know, left out.
 	Skipped int
+	// Unreadable are the first MaxUnreadable folders git said it could not open while it looked for
+	// changes (`warning: could not open directory '<path>': <reason>` on its standard error, an exit
+	// of 0): a folder it cannot list, for want of the right or because its path is too long for the
+	// system (core.longpaths=false on Windows), is left out of Files with nothing in the output, so
+	// the status is not the whole of the work tree. The paths are git's own text, kept raw, relative
+	// to the work tree; UnreadableTotal counts every such line, past the cap too.
+	Unreadable      []string
+	UnreadableTotal int
+	// StderrCut says git wrote more on its standard error than the executor keeps (gitexec.Result.StderrDropped): a
+	// warning of a folder it could not open may be in the part that was dropped, so the status is not known to be whole.
+	StderrCut bool
+}
+
+// MaxUnreadable is how many unreadable folders a Status names; the others are only counted.
+const MaxUnreadable = 16
+
+// Whole says the status lists every change of the work tree: nothing cut at a cap, no record left
+// out, no folder git could not read and no standard error cut short.
+func (s Status) Whole() bool {
+	return !s.Truncated && s.Skipped == 0 && s.Hidden() == 0 && s.UnreadableTotal == 0 && !s.StderrCut
 }
 
 // Hidden is the number of entries that were read and are not in Files ("and n more").
@@ -154,13 +174,45 @@ func doStatus(ctx context.Context, repo string, req StatusRequest) (Status, erro
 		Opts:   []string{"--porcelain=v2", "-z", "--branch", "--renames", "--untracked-files=" + req.Untracked.option()},
 		MaxOut: maxStatusOutput,
 	})
+	var st Status
 	switch {
 	case err == nil:
-		return parseStatus(res.Stdout, capOr(req.MaxFiles, MaxFiles), false), nil
+		st = parseStatus(res.Stdout, capOr(req.MaxFiles, MaxFiles), false)
 	case errors.Is(err, gitexec.ErrOutputTooLarge):
-		return parseStatus(res.Stdout, capOr(req.MaxFiles, MaxFiles), true), nil
+		st = parseStatus(res.Stdout, capOr(req.MaxFiles, MaxFiles), true)
+	default:
+		return Status{}, err
 	}
-	return Status{}, err
+	st.Unreadable, st.UnreadableTotal = unreadableFolders(res.Stderr)
+	st.StderrCut = res.StderrDropped > 0
+	return st, nil
+}
+
+// The line git prints (dir.c, warning_errno) for a folder it cannot open while it reads the work tree. Every command
+// runs with LC_ALL=C, so the text is git's English one. The reason after the path is the C library's (`Permission
+// denied`, `Filename too long` on Windows) and is not read: the folder was not listed, whatever the cause.
+const (
+	unreadablePrefix = "warning: could not open directory '"
+	unreadableSep    = "': "
+)
+
+// unreadableFolders reads the folders git could not open from its standard error: the first MaxUnreadable paths and
+// how many lines there were. A path is cut at the last `': ` of its line, so a name that holds the separator keeps
+// it; a line with no separator, or an empty path, is counted and not named.
+func unreadableFolders(stderr string) (paths []string, total int) {
+	for line := range strings.Lines(stderr) {
+		rest, ok := strings.CutPrefix(strings.TrimRight(line, "\r\n"), unreadablePrefix)
+		if !ok {
+			continue
+		}
+		total++
+		i := strings.LastIndex(rest, unreadableSep)
+		if i <= 0 || len(paths) >= MaxUnreadable {
+			continue
+		}
+		paths = append(paths, rest[:i])
+	}
+	return paths, total
 }
 
 func (m UntrackedMode) option() string {

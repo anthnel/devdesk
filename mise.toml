@@ -102,19 +102,41 @@ env = { CGO_ENABLED = "1" }
 run = "bash .github/scripts/test-shard.sh run rest"
 
 [tasks.test-windows]
-description = "Run, natively and without -race, the tests of the packages the native Windows support of local clusters touches (DEVDESK-981); the CI job `Test (Windows)` runs it, not required but red when a test fails (D249); a single go command so it runs under the cmd of mise on Windows"
+description = "Run, natively and without -race, the tests of the packages the native Windows support of local clusters touches (DEVDESK-981), the git packages excepted (they run in git-platforms.yml, DEVDESK-1061); the CI job `Test (Windows)` runs it, not required but red when a test fails (D249); a single go command so it runs under the cmd of mise on Windows"
 # Why these packages: the cluster stack (cluster, kind, ui/clusters), what it reads from the
 # engine and inherits (docker, engine, netproxy), and the test machinery and the guards that
-# walk the module (testutil, engineguard, enginefixture), and the git executor (gitexec, whose
-# process control, a job object and CREATE_NO_WINDOW, runs there for the first time), and the audit of the local configuration (gitaudit, which runs git through it on real repositories) and the reads of the view (gitread). CGO is off: there is no C compiler to
-# count on, and -race (which needs one) stays on Linux with `test-race`.
+# walk the module (testutil, engineguard, enginefixture). The git packages (gitexec, gitaudit, gitread,
+# testutil/gitrepo) are NOT here: `Git (windows-latest, packages)` of git-platforms.yml runs them on Windows
+# (test-git:rest), and running them twice doubled the time of this job (DEVDESK-1061, D252). The testutil
+# packages are therefore listed one by one; a guard fails when one is in neither task. CGO is off: there is no
+# C compiler to count on, and -race (which needs one) stays on Linux with `test-race`.
 env = { CGO_ENABLED = "0" }
-run = "go test -count=1 -timeout 20m ./internal/cluster/... ./internal/kind/... ./internal/ui/clusters/... ./internal/docker/... ./internal/engine/... ./internal/netproxy/... ./internal/testutil/... ./internal/engineguard/... ./internal/enginefixture/... ./internal/gitexec/... ./internal/gitaudit/... ./internal/gitread/..."
+run = "go test -count=1 -timeout 20m ./internal/cluster/... ./internal/kind/... ./internal/ui/clusters/... ./internal/docker/... ./internal/engine/... ./internal/netproxy/... ./internal/testutil/canary/... ./internal/testutil/connectproxy/... ./internal/testutil/contextfiles/... ./internal/testutil/enginecontract/... ./internal/testutil/fakecli/... ./internal/testutil/fakekeyring/... ./internal/testutil/loopback/... ./internal/testutil/skip/... ./internal/testutil/stepshell/... ./internal/engineguard/... ./internal/enginefixture/..."
 
 [tasks.test-git]
-description = "Run, without -race, the tests of the git packages; the CI jobs `Git (ubuntu-latest)`, `Git (macos-latest)` and `Git (windows-latest)` of git-platforms.yml run it, not required but red when a test fails (GG-4, DEVDESK-903, D211, D249); the one list of those packages; a single go command so it runs under the cmd of mise on Windows"
+description = "Run, without -race, the tests of the git packages; the whole list, run locally and by the CI job `Git (ubuntu-latest)` of git-platforms.yml (macOS and Windows run it split, test-git:*), not required but red when a test fails (GG-4, DEVDESK-903, D211, D249); the one list of those packages; a single go command so it runs under the cmd of mise on Windows"
 env = { CGO_ENABLED = "0" }
 run = "go test -count=1 -timeout 45m ./internal/gitexec/... ./internal/gitaudit/... ./internal/gitread/... ./internal/gitlock/... ./internal/gitnet/... ./internal/gitgraph/... ./internal/gitversion/... ./internal/fileinuse/... ./internal/testutil/gitrepo/... ./internal/ui/gitgraph/..."
+
+# test-git split for the macOS and Windows jobs (DEVDESK-1061): one job for every package but gitview, two for
+# gitview, the slowest (26 min of 29.5 on macOS). Shard 2 is `-skip` of exactly what shard 1 `-run`s, so a new
+# test (Fuzz, Example, one of a single platform) lands in one of the two and never in both. The pattern holds no
+# character cmd reads and no `/`; `[A-E]` IS a glob for sh, which passes it on as written only because no file of the
+# working directory (the root of the repository) matches `Test[A-E]` (a shell with failglob or nullglob would not). TestGitShards* (internal/ui/testutil) checks all of it.
+[tasks."test-git:rest"]
+description = "test-git without internal/ui/gitgraph/gitview, for the macOS and Windows jobs of git-platforms.yml"
+env = { CGO_ENABLED = "0" }
+run = "go test -count=1 -timeout 30m ./internal/gitexec/... ./internal/gitaudit/... ./internal/gitread/... ./internal/gitlock/... ./internal/gitnet/... ./internal/gitgraph/... ./internal/gitversion/... ./internal/fileinuse/... ./internal/testutil/gitrepo/... ./internal/ui/gitgraph ./internal/ui/gitgraph/gitgraphtest/... ./internal/ui/gitgraph/lanedraw/..."
+
+[tasks."test-git:gitview-1"]
+description = "test-git, internal/ui/gitgraph/gitview, shard 1 of 2 (the tests TestA* to TestE*)"
+env = { CGO_ENABLED = "0" }
+run = "go test -count=1 -timeout 25m -run Test[A-E] ./internal/ui/gitgraph/gitview"
+
+[tasks."test-git:gitview-2"]
+description = "test-git, internal/ui/gitgraph/gitview, shard 2 of 2 (every other test)"
+env = { CGO_ENABLED = "0" }
+run = "go test -count=1 -timeout 25m -skip Test[A-E] ./internal/ui/gitgraph/gitview"
 
 [tasks.test-git-minimum]
 description = "Run the sentinel traps, the audit and the reads on the git first on PATH, verbose so a skip shows; the weekly CI job `Git 2.32 (minimum)` puts a build of git 2.32.7 there (GG-4, DEVDESK-903, D216); does nothing else"
