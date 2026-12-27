@@ -1,6 +1,7 @@
 package gitview
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -215,7 +216,8 @@ func newChangesTable() datatable.Model[changeRow] {
 // setStatus puts a status in the table, the cursor staying on the row it was on (area and path)
 // when it is still there.
 func (m *Model) setStatus(st gitread.Status) {
-	m.statusInfo = statusInfo{Hidden: st.Hidden(), Truncated: st.Truncated, Branch: st.Branch, Digest: DigestOf(st), Read: true}
+	m.statusInfo = statusInfo{Hidden: st.Hidden(), Truncated: st.Truncated, Branch: st.Branch, Digest: DigestOf(st), Read: true,
+		Unreadable: slices.Clone(st.Unreadable)}
 	keep := ""
 	if row, ok := m.changes.Selected(); ok {
 		keep = rowKey(row)
@@ -251,10 +253,22 @@ type statusInfo struct {
 	// says a status answered: both are the zero value until one does.
 	Digest StatusDigest
 	Read   bool
+	// Unreadable are the first folders git could not open (gitread.Status.Unreadable); their number is
+	// Digest.Unreadable.
+	Unreadable []string
 }
 
+// noteStderrCut says git's warnings were too long to keep, so a folder it could not read may be unnamed.
+const noteStderrCut = "Not every change may be listed: git's warnings were cut short"
+
+// note says what the table does not list. A folder git could not read comes first: it is a change the
+// table may be missing with nothing else to show it, where the other two say how many are past the cap.
 func (s statusInfo) note() string {
 	switch {
+	case s.Digest.Unreadable > 0:
+		return gitgraph.StatusUnreadableNote(s.Unreadable, s.Digest.Unreadable)
+	case s.Digest.StderrCut:
+		return noteStderrCut
 	case s.Hidden > 0:
 		return "and " + strconv.Itoa(s.Hidden) + " more files not shown"
 	case s.Truncated:

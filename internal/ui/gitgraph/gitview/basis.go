@@ -40,6 +40,12 @@ type StatusDigest struct {
 	Truncated bool
 	// Skipped is the number of records of a kind the read does not know.
 	Skipped int
+	// Unreadable is the number of folders git said it could not open (DEVDESK-1067): the status
+	// left them out, so it was incomplete. Their paths are in Sum.
+	Unreadable int
+	// StderrCut says git's standard error was longer than the executor keeps: a warning of a folder it
+	// could not open may have been dropped, so the status is not known to be whole.
+	StderrCut bool
 }
 
 // DigestOf summarizes a status. The files are sorted on a copy (path, old path, kind, letters), so
@@ -70,7 +76,11 @@ func DigestOf(st gitread.Status) StatusDigest {
 		text(f.IndexID)
 		text(f.WorktreeMode)
 	}
-	d := StatusDigest{Entries: len(files), Total: st.Total, Truncated: st.Truncated, Skipped: st.Skipped}
+	for _, p := range st.Unreadable {
+		text(p)
+	}
+	d := StatusDigest{Entries: len(files), Total: st.Total, Truncated: st.Truncated, Skipped: st.Skipped, Unreadable: st.UnreadableTotal,
+		StderrCut: st.StderrCut}
 	copy(d.Sum[:], h.Sum(nil))
 	return d
 }

@@ -434,6 +434,7 @@ imports neither lipgloss nor the theme (`TestTheRegistryDrawsNothing`).
 | `switch-partial-clone` | Warn | `Partial clone: switching may need files that are never downloaded from here — switch in a terminal` |
 | `switch-overwrite` | Warn | `Local changes would be overwritten by switching to <branch>: <up to three files and the count of the rest>` (a switch; a changed file is one the two branches differ on, `gitgraph.SwitchOverlap`; each name by its end, 14 cells, the whole cut at 60) |
 | `switch-unchecked` | Warn | `Too many files to check before switching to <branch>: switch in a terminal` (the status or the list of differences was cut at its cap, so the overlap cannot be told) |
+| `switch-unreadable` | Warn | `Git could not read some folders: switch to <branch> in a terminal` (DEVDESK-1067: the status misses folders git could not open, or its warnings were cut short, so a changed file in them cannot be compared with the branch) |
 | `switch-submodule` | Warn | `Switching to <branch> would delete the files of a submodule: <paths> — switch in a terminal` (the branch turns a submodule whose folder holds files into a file, a link, a directory or nothing: the files of a submodule are no part of the status, "Switching a branch") |
 | `switch-lfs-config` | Warn | `Switching to <branch> changes .gitattributes or .lfsconfig and Git LFS is set up: switch in a terminal` (the branch changes the `.lfsconfig` that says which server Git LFS talks to and routes files to the `lfs` filter, or, when the attributes of the branch could not be read in full (git before 2.40, an output cut at its cap), changes a `.gitattributes` or an `.lfsconfig` while the configuration declares the `lfs` filter) |
 | `switch-ignored` | Warn | `Ignored files would be overwritten by switching to <branch>: <up to three files and the count of the rest>` (an ignored file of the work tree is at a path the branch tracks and the current commit does not, `gitgraph.IgnoredOverwrite`; checked before git is asked, which it refuses too; each name by its end, 14 cells, the whole cut at 60) |
@@ -469,7 +470,7 @@ imports neither lipgloss nor the theme (`TestTheRegistryDrawsNothing`).
 | `stage-submodule-missing` | Warn | `Staging a submodule whose folder is missing would remove it from the index` (GG-31) |
 | `unstage-unborn-changed` | Warn | `Unstaging this file on a branch with no commit would lose the version you staged` (GG-31; `rm --cached` refuses a staged file changed since and the executor has no force) |
 | `nothing-to-stage` | Info | `Nothing to stage` (GG-31; the `All changes` row with nothing the status can stage) |
-| `stage-status-incomplete` | Warn | `Not every change is listed: stage them from a terminal` (GG-31; "stage all" of a status that was cut, or of paths too long for a command line) |
+| `stage-status-incomplete` | Warn | `Not every change is listed: stage them from a terminal` (GG-31; "stage all" of a status that was cut, that misses a folder git could not open (DEVDESK-1067), or of paths too long for a command line) |
 | `stage-ignored` | Warn | `<file> is ignored: DevDesk never forces it in` (GG-31; git refused an ignored file) |
 | `stage-line-endings` | Error | `Not staged: core.safecrlf refuses to convert the line endings of <file>` (GG-31) |
 | `stage-path-too-long` | Error | `Cannot stage <file>: its path is too long for this system` (GG-31) |
@@ -2390,6 +2391,25 @@ incomplete: too many files` when git was stopped at the cap on its output (8 MiB
 whose index was locked: the whole read, with the creation of the files, is under 0.2 s, and drawing 5 000 rows (`setStatus` and one render of the table,
 `BenchmarkTheChangesLevelWithTheCapOfRows`) takes about 10 ms and 4.5 MB on the development machine; the starting hypothesis of 5 000 stays. An
 untracked directory is one entry (`--untracked-files=normal`): the cap counts entries, not files.
+
+**A folder git cannot open (DEVDESK-1067).** git leaves out of its status a folder it cannot list and still exits 0: it only prints
+`warning: could not open directory '<path>': <reason>` on its standard error (a folder with no read right on Linux; a path over the limit with
+`core.longpaths=false` on Windows, where the reason is assumed to be `Filename too long`: the first run of `Git (windows-latest)` after this fix logs
+git's exact text in `TestAPathOverTheLimitIsSaidTooLongAndNothingIsStagedInPart`). `ReadStatus` reads those lines (LC_ALL=C, so git's English
+text; the reason is not read) into `Status.Unreadable` (the first `MaxUnreadable`, 16, paths, raw) and `UnreadableTotal`, and `Status.Whole()` is
+false. The view keeps them in `statusInfo` and `StatusDigest.Unreadable` (the paths are in the hash, so a write's basis sees a change): the Changes
+level says `Not every change is listed: git could not read sub/deep/` (`gitgraph.StatusUnreadableNote`, the path drawable and cut at its head;
+`... could not read 3 folders` for more) at Warn and first in the line (so that the notes of the repository cannot push it past 80 cells),
+`statusUnchecked` is true, so "stage all" is refused with `stage-status-incomplete` instead of staging what was listed and saying it staged all,
+a switch with a listed change is refused with its own reason (`switch-unreadable`, `Git could not read some folders: switch to <branch> in a
+terminal`, not the `switch-unchecked` of a cut status), and the stash's partial status, `NotUpdated`, the pop's "unchanged" and the hooks'
+comparison treat the status as not whole. Staging one listed file is unchanged. Two holes are closed with it: the Read profile sets
+`core.untrackedCache=false` (a user's `git status` run while the folder was unreadable records it in the index's untracked cache as empty, and a
+status that trusts the cache neither opens it nor warns: reproduced on 2.47.3; the read writes no index, so the user's cache stays as it was), and a
+standard error longer than the executor keeps (`Result.StderrDropped`) sets `Status.StderrCut`, which makes the status not whole too
+(`Not every change may be listed: git's warnings were cut short`). `dirty()` (the check behind `F` and the confirmations of a switch) does not
+count an unreadable folder: nothing is known to be changed in it, a "local changes" refusal would name no file, and the git command that follows
+cannot read or write that folder either, so it fails there rather than losing a file.
 
 **When it is read.** On entry (`Init`), on `ctrl+r` (refused with the registry's reason while a read is under way), and when the terminal gets the focus
 back after a blur (`shared.TerminalFocusMsg{Focused, Resume}`, DEVDESK-210: `Resume` is true only on that edge, and the router sends it to the view

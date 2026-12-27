@@ -56,7 +56,7 @@ func (r reader) watch(ctx context.Context, repo string, index bool) commitWatch 
 	if err != nil {
 		return w
 	}
-	w.status, w.hasState = st, !st.Truncated && st.Skipped == 0
+	w.status, w.hasState = st, !st.Truncated && st.Skipped == 0 && st.UnreadableTotal == 0
 	if r.stampPaths != nil {
 		paths := make([]string, len(st.Files))
 		for i, f := range st.Files {
@@ -347,7 +347,7 @@ func afterReads(ctx context.Context, repo string, r reader, before commitWatch, 
 	if err != nil {
 		return w
 	}
-	w.status, w.hasState = st, !st.Truncated && st.Skipped == 0
+	w.status, w.hasState = st, !st.Truncated && st.Skipped == 0 && st.UnreadableTotal == 0
 	if r.stampPaths != nil && before.stampsOK {
 		paths := make([]string, 0, len(before.stamps))
 		for p := range before.stamps {

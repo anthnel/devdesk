@@ -176,7 +176,7 @@ func classifyApply(ctx context.Context, repo string, reads reader, res gitexec.R
 	switch {
 	case len(unmerged) > 0:
 		return popFailure(gitgraph.StashApplyConflict(unmerged, len(unmerged)), err)
-	case status.Total == 0 && status.Skipped == 0 && !status.Truncated:
+	case status.Total == 0 && status.Whole():
 		return popFailure(gitgraph.ReasonStashApplyFailedUnchanged, err)
 	}
 	return popFailure(gitgraph.ReasonStashApplyFailedChanged, err)

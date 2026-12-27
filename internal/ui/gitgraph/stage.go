@@ -229,6 +229,21 @@ func UnstagedSentence(r StageRow) string {
 	return fitNames("Unstaged %s", r.File.Path)
 }
 
+// StatusUnreadableNote says the status leaves out folders git could not open (DEVDESK-1067): `Not every change is
+// listed: git could not read sub/deep/` for one, `... could not read 3 folders` for more. The path is the repository's
+// own text, made drawable and shown by its end so that the line fits the footer. Empty when total is zero.
+func StatusUnreadableNote(paths []string, total int) string {
+	switch {
+	case total <= 0:
+		return ""
+	case total == 1 && len(paths) == 1:
+		return fitNames("Not every change is listed: git could not read %s", paths[0])
+	case total == 1:
+		return "Not every change is listed: git could not read a folder"
+	}
+	return "Not every change is listed: git could not read " + strconv.Itoa(total) + " folders"
+}
+
 // StagedAllSentence says what a "stage all" did: `Staged 12 files`.
 func StagedAllSentence(n int) string { return "Staged " + filesCount(n) }
 

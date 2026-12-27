@@ -52,6 +52,7 @@ var expectedLevel = map[Code]components.Level{
 	CodeSwitchPartialClone:    components.LevelWarning,
 	CodeSwitchOverwrite:       components.LevelWarning,
 	CodeSwitchUnchecked:       components.LevelWarning,
+	CodeSwitchUnreadable:      components.LevelWarning,
 	CodeSwitchIncomplete:      components.LevelError,
 	CodeSwitchFileInUse:       components.LevelError,
 	CodeSwitchPathTooLong:     components.LevelError,
