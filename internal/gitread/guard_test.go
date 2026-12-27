@@ -30,6 +30,13 @@ var allowedImports = map[string]bool{
 	"github.com/anthnel/devdesk/internal/gitversion": true,
 }
 
+// fileImports are the imports one file of the package may add to allowedImports, and no other file: fstat_windows.go
+// opens a path for its attributes (guard N-W1 of engineguard holds the one open) and reads FILE_BASIC_INFO into an aligned
+// struct through unsafe.Pointer (DEVDESK-1059).
+var fileImports = map[string]map[string]bool{
+	"fstat_windows.go": {"golang.org/x/sys/windows": true, "unsafe": true},
+}
+
 // problems reads one file of the package and lists what the rules above refuse in it.
 func problems(name string, src []byte) []string {
 	fset := token.NewFileSet()
@@ -41,7 +48,7 @@ func problems(name string, src []byte) []string {
 	add := func(p token.Pos, msg string) { out = append(out, fset.Position(p).String()+": "+msg) }
 	for _, imp := range f.Imports {
 		path, _ := strconv.Unquote(imp.Path.Value)
-		if !allowedImports[path] {
+		if !allowedImports[path] && !fileImports[filepath.Base(name)][path] {
 			add(imp.Pos(), "imports "+path)
 		}
 	}
@@ -180,5 +187,16 @@ func TestAReadStopsWithItsContext(t *testing.T) {
 		if err := read(); !errors.Is(err, context.Canceled) {
 			t.Errorf("%s: %v, want context.Canceled", name, err)
 		}
+	}
+}
+
+// The imports of fstat_windows.go are its own: the same import in another file of the package is refused.
+func TestTheImportsOfTheWindowsStampAreThatFilesOnly(t *testing.T) {
+	src := []byte("package gitread\n\nimport (\n\t\"unsafe\"\n\n\t\"golang.org/x/sys/windows\"\n)\n\nvar _ = unsafe.Sizeof(windows.Handle(0))\n")
+	if got := problems("other_windows.go", src); len(got) != 2 {
+		t.Errorf("problems of another file = %q, want the two imports refused", got)
+	}
+	if got := problems("fstat_windows.go", src); len(got) != 0 {
+		t.Errorf("problems of fstat_windows.go = %q, want none", got)
 	}
 }

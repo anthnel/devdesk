@@ -73,7 +73,7 @@ func TestACallerCannotSpellTheRecursionOption(t *testing.T) {
 		sub string
 	}{{WriteLocal, "switch"}, {WriteLocal, "restore"}, {Network, "fetch"}, {Network, "push"}} {
 		for _, opt := range []string{"--no-recurse-submodules", "--recurse-submodules", "--recurse-submodules=on-demand"} {
-			s := Spec{Repo: "/x", Profile: c.p, Sub: c.sub, Opts: []string{opt}, Revs: []string{"a", "b"}}
+			s := Spec{Repo: absentRepo, Profile: c.p, Sub: c.sub, Opts: []string{opt}, Revs: []string{"a", "b"}}
 			if err := s.validate(); err == nil {
 				t.Errorf("%s %s %s was accepted", c.p, c.sub, opt)
 			}

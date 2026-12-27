@@ -249,6 +249,8 @@ matches releases). A paste is a `tea.PasteMsg`, not a key (Rule 111). Guards in
 
 **A green run proves little here.** The git-platform and Windows jobs are `continue-on-error`-free only since D249: before, a green run could hide tests that never ran. Check the log shows the tests ran, not only skipped.
 
+**Windows traps (DEVDESK-1066).** `DirEntry.Info()` is stale for a folder on NTFS: snapshot it with `os.Lstat`. `"/x"` is not an absolute path on Windows: use a name that is absolute on each platform. A test whose commands read the system git config gets `core.autocrlf=true` on Git for Windows: set it to `false` first. `os.ErrNotExist` also matches a bad network path on Windows, so do not read it as "absent" alone. Details: `docs/testing/git-view-foundations.md` ("Since DEVDESK-1066") and `docs/architecture/git-graph.md` ("Platforms").
+
 
 ### Where the other test rules are
 

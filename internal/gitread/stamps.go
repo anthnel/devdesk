@@ -1,37 +1,46 @@
 package gitread
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 )
 
 // PathStamp is what an `lstat` says of one path of the work tree (GG-33a): its absence, or its device, inode, mode,
-// size and dates (mtime and ctime). A link is stamped as itself, never followed; nothing is opened or read, so a FIFO
-// costs nothing and a file nobody can read is stamped all the same.
+// size and dates (mtime and ctime). A link is stamped as itself, never followed; nothing is read, so a FIFO costs nothing
+// and a file nobody can read is stamped all the same. On Linux and macOS nothing is opened either; on Windows, where
+// `lstat` has no file identifier and no change time, the path is opened for its attributes alone, sharing everything,
+// and closed at once (fstat_windows.go, DEVDESK-1059).
 type PathStamp struct {
 	Missing                bool
 	Dev, Ino, Mode         uint64
 	Size, MtimeNs, CtimeNs int64
 }
 
-// stampPath is the `lstat` of one absolute path: a seam, so a test counts the calls. It is the one call StampPaths makes
-// on a path of the status. A path that is not there is a stamp with Missing, not an error.
+// stampPath is the stamp of one absolute path: a seam, so a test counts the calls. It is the one call StampPaths makes on a
+// path of the status: its `lstat`, and on Windows the attribute-only open of statPath. A path that is not there is a stamp
+// with Missing, not an error; "not there" is what missingErr proves (on Windows a share that went away is an error).
 var stampPath = func(path string) (PathStamp, error) {
-	fi, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
+	fi, err := os.Lstat(fsPath(path))
+	if missingErr(err) {
 		return PathStamp{Missing: true}, nil
 	}
 	if err != nil {
 		return PathStamp{}, err
 	}
-	s := statOf(fi)
+	s, err := statPath(path, fi)
+	if missingErr(err) {
+		return PathStamp{Missing: true}, nil
+	}
+	if err != nil {
+		return PathStamp{}, err
+	}
 	return PathStamp{Dev: s.Dev, Ino: s.Ino, Mode: s.Mode, Size: s.Size, MtimeNs: s.MtimeNs, CtimeNs: s.CtimeNs}, nil
 }
 
 // StampPaths stamps the paths of a status, relative to the top of the work tree (an absolute path), to compare the files a
-// hook may have touched before and after a commit. The map is keyed by the path as given. It is made of `lstat` only.
+// hook may have touched before and after a commit. The map is keyed by the path as given. It is made of `lstat` only on
+// Linux and macOS; on Windows each path is also opened for its attributes alone (fstat_windows.go).
 // The paths are the repository's own text, so a path that could leave the work tree has no entry and makes the second
 // result false: an empty one, an absolute one, one with a NUL or a `..` component, and one reached through a link (a
 // component that is a symbolic link). A path below something that is not a folder, or in a folder that is not there, is
@@ -119,9 +128,9 @@ func checkParents(top string, parts []string, seen map[string]parentState) paren
 }
 
 func lstatParent(dir string) parentState {
-	fi, err := os.Lstat(dir)
+	fi, err := os.Lstat(fsPath(dir))
 	switch {
-	case errors.Is(err, os.ErrNotExist):
+	case missingErr(err):
 		return parentGone
 	case err != nil:
 		return parentRefused

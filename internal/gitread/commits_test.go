@@ -314,9 +314,12 @@ func TestReadCommitsOfAnOctopusMerge(t *testing.T) {
 // that looks like an option with a value, and files called HEAD and main
 func TestReadCommitsIsNotMisledByNamesOfTheRepository(t *testing.T) {
 	r := gitrepo.New(t)
-	out := filepath.Join(t.TempDir(), "x")
+	// a relative file, which git would write in the folder it runs in (the repository): an absolute path cannot be part
+	// of a reference name on Windows, where it holds a `:` and a `\` (DEVDESK-1066)
+	const outName = "devdesk-log-output"
+	out := r.Path(outName)
 	setRef(t, r, "refs/heads/-p", r.Head())
-	setRef(t, r, "refs/heads/--output="+out, r.Head())
+	setRef(t, r, "refs/heads/--output="+outName, r.Head())
 	setRef(t, r, "refs/tags/--stat", r.Head())
 	r.CommitFile("HEAD", "a file\n", "a file called HEAD")
 	r.CommitFile("main", "a file\n", "a file called main")

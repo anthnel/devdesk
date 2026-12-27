@@ -48,7 +48,7 @@ func TestStashApplyIsAWriteLocalFormOfOneShape(t *testing.T) {
 		}
 	}
 	for name, sha := range map[string]string{"SHA-1": strings.Repeat("a1", 20), "SHA-256": strings.Repeat("e0", 32)} {
-		s := Spec{Repo: "/x", Profile: WriteLocal, Sub: "stash apply", Opts: []string{"-q"}, Revs: []string{sha}}
+		s := Spec{Repo: absentRepo, Profile: WriteLocal, Sub: "stash apply", Opts: []string{"-q"}, Revs: []string{sha}}
 		if err := s.validate(); err != nil {
 			t.Fatalf("%s: the one shape is refused: %v", name, err)
 		}
@@ -213,6 +213,7 @@ func TestStashApplyConflictIsAnExitErrorAndKeepsTheEntry(t *testing.T) {
 
 // An apply runs none of the hooks of the repository. The control is the raw command on an identical repository.
 func TestStashApplyRunsNoHookOfTheRepository(t *testing.T) {
+	skipNoSentinel(t)
 	useGlobalConfig(t, committer)
 	hooks := []string{"pre-commit", "prepare-commit-msg", "commit-msg", "post-commit", "pre-push", "post-checkout",
 		"post-merge", "reference-transaction", "post-index-change", "pre-auto-gc"}

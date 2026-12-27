@@ -22,8 +22,9 @@ import (
 //	func StampPaths(top string, paths []string) (map[string]PathStamp, bool)
 //
 // paths are relative to top (an absolute path), as the status prints them. The map is keyed by the path as given; a path
-// that does not exist is an entry with Missing (a deletion is a change). Only `lstat` is used: a link is stamped as
-// itself and never followed, a FIFO is never opened, nothing is read. A path that is refused (empty, absolute, holding a
+// that does not exist is an entry with Missing (a deletion is a change). Only `lstat` is used on Linux and macOS (on
+// Windows the path is also opened for its attributes alone, fstat_windows.go): a link is stamped as itself and never
+// followed, a FIFO is never opened, nothing is read. A path that is refused (empty, absolute, holding a
 // NUL or a `..` component, or reached through a link: a component that is a symbolic link) has no entry and makes the
 // second result false, as does a list of more than MaxFiles paths (at most MaxFiles are stamped); the other paths are
 // still stamped. A top that is not an absolute path stamps nothing and answers false.
@@ -94,6 +95,10 @@ func TestAStampMovesWhenAFileIsTouched(t *testing.T) {
 			}
 		},
 		"a chmod": func(t *testing.T, r *gitrepo.Repo) {
+			// NTFS has no mode bit: os.Chmod only sets or clears the read-only attribute, and 0o755 leaves the file writable,
+			// so there is no change to see. The rewrite under the same size and mtime above is the case Windows holds
+			// (DEVDESK-1059).
+			skip.OnWindows(t, "os.Chmod only sets or clears the read-only attribute on Windows, and 0o755 leaves the file writable: nothing changes")
 			if err := os.Chmod(r.Path("README.md"), 0o755); err != nil {
 				t.Fatal(err)
 			}

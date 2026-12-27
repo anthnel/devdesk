@@ -71,7 +71,7 @@ func TestReadRepositoryFilterDriversKeepsTheRepositorysScopesOnly(t *testing.T) 
 	r.WriteFile(".git/included", "[filter \"inc\"]\n\tprocess = serve\n")
 	r.SetConfig("include.path", filepath.Join(r.GitDir, "included"))
 	r.WriteFile(".git/conditional", "[filter \"cond\"]\n\tclean = condprog\n")
-	r.SetConfig("includeIf.gitdir:"+r.GitDir+".path", filepath.Join(r.GitDir, "conditional"))
+	r.SetConfig("includeIf.gitdir:"+gitDirCondition(t, r)+".path", filepath.Join(r.GitDir, "conditional"))
 	r.SetConfig("extensions.worktreeConfig", "true")
 	r.Git("config", "--worktree", "filter.wt.clean", "wtprog")
 

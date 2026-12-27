@@ -259,10 +259,12 @@ func (r *Repo) WriteFile(rel, content string) {
 func (r *Repo) TryWriteFile(rel, content string) bool {
 	r.w.t.Helper()
 	path := r.Path(filepath.FromSlash(rel))
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		r.w.t.Fatalf("gitrepo: %v", err)
+	// the refused name may be a folder's: `:/x` is a folder called `:` on NTFS too, refused at the MkdirAll (DEVDESK-1066)
+	err := os.MkdirAll(filepath.Dir(path), 0o755)
+	if err == nil {
+		err = os.WriteFile(path, []byte(content), 0o644)
 	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+	if err != nil {
 		if nameRefused(err) {
 			r.w.t.Logf("gitrepo: this file system refuses the file name %q: %v", rel, err)
 			return false

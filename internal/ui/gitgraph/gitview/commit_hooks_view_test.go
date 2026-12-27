@@ -157,6 +157,9 @@ func TestTheFieldSaysNothingOfHooksARepositoryDoesNotHave(t *testing.T) {
 
 // A full list is cut by the registry's own rule (72 cells, `and N more`), whatever the number of hooks.
 func TestTheFieldCutsALongListOfHooksAsTheRegistryDoes(t *testing.T) {
+	// the skip of formOpen, before the registry is read: on Windows no file has an execute bit, so every hook below would
+	// be "not executable" and the case would not cut (DEVDESK-1066)
+	writable(t)
 	r := stagedOnly(t)
 	for _, h := range []string{"post-index-change", "pre-commit", "prepare-commit-msg", "commit-msg", "reference-transaction", "post-commit"} {
 		r.WriteHook(h, shHook("exit 0"))
