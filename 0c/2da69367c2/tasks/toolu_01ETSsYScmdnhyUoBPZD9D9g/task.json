@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01ETSsYScmdnhyUoBPZD9D9g",
+  "agent_id": "aed86dd66a263f231",
+  "subagent_type": "dev-team:reviewer",
+  "task_description": "Review DEVDESK-1066 and 1059 diff",
+  "token_usage": {
+    "input_tokens": 22,
+    "cache_creation_tokens": 224569,
+    "cache_read_tokens": 856628,
+    "output_tokens": 25865,
+    "api_call_count": 11
+  },
+  "started_at": "2026-12-27T10:53:21.937684457+01:00",
+  "completed_at": "2026-12-27T11:03:06.128455616+01:00"
+}
