@@ -20,7 +20,7 @@ import (
 const (
 	niDigest    = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	niRepo      = "docker.io/acme/node"
-	niGoodImage = niRepo + ":v1@" + niDigest
+	niGoodImage = niRepo + ":v1.2.3@" + niDigest
 )
 
 // niBackend is the fake with the capabilities of a backend that tests one version, 1.0.0.
@@ -33,6 +33,9 @@ func niBackend(mutate func(c *cluster.Capabilities)) func(testing.TB) cluster.Ba
 			TestedVersions: []string{"1.0.0"},
 			DefaultImage:   niRepo,
 			NodeImages:     map[string]string{"1.0.0": niGoodImage},
+			KubernetesImages: map[string][]cluster.KubernetesImage{
+				"1.0.0": {{Version: "1.2.3", Image: niGoodImage}},
+			},
 		}
 		if mutate != nil {
 			mutate(&f.Caps)
@@ -59,18 +62,20 @@ func TestCheckBackendAcceptsAConformingTableOfNodeImages(t *testing.T) {
 	}{
 		{"a table that covers the tested version", nil},
 		{"no tested version and no table (the fake's default)", func(c *cluster.Capabilities) {
-			c.TestedVersions, c.NodeImages = nil, nil
+			c.TestedVersions, c.NodeImages, c.KubernetesImages = nil, nil, nil
 		}},
 		{"an image of the default repository written without its registry", func(c *cluster.Capabilities) {
-			c.NodeImages = map[string]string{"1.0.0": "acme/node:v1@" + niDigest}
+			c.NodeImages = map[string]string{"1.0.0": "acme/node:v1.2.3@" + niDigest}
+			c.KubernetesImages["1.0.0"][0].Image = "acme/node:v1.2.3@" + niDigest
 		}},
 		{"a tested version without an entry when the tool pins its own image", func(c *cluster.Capabilities) {
 			c.DefaultImagePinned = true
-			c.NodeImages = nil
+			c.NodeImages, c.KubernetesImages = nil, nil
 		}},
 		{"two tested versions, two entries", func(c *cluster.Capabilities) {
 			c.TestedVersions = []string{"1.0.0", "0.9.0"}
-			c.NodeImages = map[string]string{"1.0.0": niGoodImage, "0.9.0": niRepo + ":v0@" + niDigest}
+			c.NodeImages = map[string]string{"1.0.0": niGoodImage, "0.9.0": niRepo + ":v0.9.0@" + niDigest}
+			c.KubernetesImages["0.9.0"] = []cluster.KubernetesImage{{Version: "0.9.0", Image: niRepo + ":v0.9.0@" + niDigest}}
 		}},
 	}
 	for _, tt := range tests {
@@ -142,7 +147,7 @@ func TestCheckBackendFailsOnABadTableOfNodeImages(t *testing.T) {
 func TestCheckBackendJudgesTheCapabilitiesItIsGiven(t *testing.T) {
 	good := problemsOf(t, niBackend(nil))
 	bad := problemsOf(t, niBackend(func(c *cluster.Capabilities) { c.NodeImages["1.0.0"] = niRepo + ":v1" }))
-	if len(good) != 0 || len(bad) == 0 {
+	if len(good) != 0 || !mentionsTheTable(bad) {
 		t.Errorf("good = %q, bad = %q: the suite must tell a pinned image from an unpinned one", good, bad)
 	}
 }

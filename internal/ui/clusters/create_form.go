@@ -17,8 +17,8 @@ import (
 // The creation form (OC-63a2, DEVDESK-880). `N` opens it in the viewport and it IS the confirmation: it
 // shows the profile, the name, the image, the ports, the mounts, the kubeconfig, the tool and the warnings,
 // and only its Create button starts a creation (guard G11b: (*createForm).confirm is the one place that
-// builds a confirmedCreation). Four stops, ↑ and ↓ between them with no wrap, enter moves on and creates
-// from the button, esc cancels; ←→ cycles the profile or the workers (Rule 132) and a letter is text in Name (Rule 135).
+// builds a confirmedCreation). Five stops, ↑ and ↓ between them with no wrap, enter moves on and creates
+// from the button, esc cancels; ←→ cycles the profile, the workers or the Kubernetes version (Rule 132) and a letter is text in Name (Rule 135).
 
 // formField is a stop of the form.
 type formField int
@@ -26,6 +26,7 @@ type formField int
 const (
 	fieldProfile formField = iota
 	fieldWorkers
+	fieldKubernetes
 	fieldName
 	fieldCreate
 )
@@ -46,6 +47,19 @@ const (
 	reasonWorkersMany          = "The profile has more than 3 workers: its nodes are set in the configuration"
 )
 
+// The reasons ←→ gives for not changing the Kubernetes version (OC-97): creation stays possible.
+const (
+	reasonKubernetesUnknownTool = "Kubernetes versions are offered only when the version of the cluster tool can be read"
+	reasonKubernetesUntested    = "Kubernetes versions are offered only for a tested version of the cluster tool"
+	reasonKubernetesOne         = "There is only one Kubernetes version for this cluster tool"
+)
+
+// The values of the Kubernetes field that are no version.
+const (
+	labelFromProfile = "From profile"
+	labelToolDefault = "Cluster tool default"
+)
+
 // nameKey is the key of the Name field in the form's validation.
 const nameKey = "name"
 
@@ -53,6 +67,30 @@ const nameKey = "name"
 type profileChoice struct {
 	label   string
 	profile cluster.Profile
+	images  []imageChoice // the values of the Kubernetes field for this profile, never empty
+}
+
+// imageChoice is one value of the Kubernetes field.
+type imageChoice struct {
+	label      string // "1.37.0", "From profile", "Cluster tool default"
+	image      string // "" keeps the images of the profile
+	kubernetes string // the version, "" for From profile and the tool default
+}
+
+// imageChoicesOf lists the values of the field: From profile when the profile gives its own image, then
+// the table, newest first. With no table there is one fixed value.
+func imageChoicesOf(own bool, table []cluster.KubernetesImage) []imageChoice {
+	var out []imageChoice
+	if own {
+		out = append(out, imageChoice{label: labelFromProfile})
+	}
+	for _, entry := range table {
+		out = append(out, imageChoice{label: entry.Version, image: entry.Image, kubernetes: entry.Version})
+	}
+	if len(out) == 0 {
+		out = append(out, imageChoice{label: labelToolDefault})
+	}
+	return out
 }
 
 // createForm is the creation form. The model holds it by pointer: nil while the form is closed.
@@ -62,8 +100,10 @@ type createForm struct {
 	dropped  int // profiles of the context left out by validation
 	toolLine string
 	caps     cluster.Capabilities
+	tool     cluster.Tool
 
 	workers int // the workers asked for, the profile's own until ←→ moves them; never saved
+	image   int // the value of the Kubernetes field, an index into the images of the profile; never saved
 
 	name     textinput.Model
 	pristine bool // the name is still the proposal, so it follows the profile and the list
@@ -87,11 +127,15 @@ func newCreateForm(profiles []cluster.Profile, dropped int, caps cluster.Capabil
 	in.CharLimit = 100
 	theme.StyleTextInput(&in)
 
+	table := caps.KubernetesImagesFor(tool)
+	// The image of the default profile is generated, not the user's: it never offers From profile.
+	def := profileChoice{label: cluster.DefaultProfileLabel, profile: cluster.DefaultProfile(caps, tool), images: imageChoicesOf(false, table)}
 	f := &createForm{
-		choices:  []profileChoice{{label: cluster.DefaultProfileLabel, profile: cluster.DefaultProfile(caps, tool)}},
+		choices:  []profileChoice{def},
 		dropped:  dropped,
 		toolLine: toolLine,
 		caps:     caps,
+		tool:     tool,
 		name:     in,
 		pristine: true,
 		focus:    fieldName,
@@ -99,12 +143,12 @@ func newCreateForm(profiles []cluster.Profile, dropped int, caps cluster.Capabil
 		height:   height,
 	}
 	for _, p := range profiles {
-		f.choices = append(f.choices, profileChoice{label: p.Name, profile: p.Clone()})
+		f.choices = append(f.choices, profileChoice{label: p.Name, profile: p.Clone(), images: imageChoicesOf(p.GivesNodeImage(), table)})
 	}
 	if len(f.choices) > 1 {
 		f.focus = fieldProfile
 	}
-	f.resetWorkers()
+	f.resetFields()
 	f.sizeInput()
 	return f
 }
@@ -121,14 +165,37 @@ func (f *createForm) resize(width, height int) {
 	f.followFocus()
 }
 
+// choice is the entry of the Profile cycle on screen.
+func (f *createForm) choice() profileChoice { return f.choices[f.idx] }
+
 // profile is the profile on screen.
-func (f *createForm) profile() cluster.Profile { return f.choices[f.idx].profile }
+func (f *createForm) profile() cluster.Profile { return f.choice().profile }
 
-// effective is the profile that Create would create: the one on screen with the workers asked for.
-func (f *createForm) effective() cluster.Profile { return f.profile().WithWorkers(f.workers) }
+// effective is the profile that Create would create: the one on screen with the workers and the
+// Kubernetes version asked for.
+func (f *createForm) effective() cluster.Profile {
+	return f.profile().WithWorkers(f.workers).WithNodeImage(f.choice().images[f.image].image)
+}
 
-// resetWorkers takes the workers of the profile on screen: an override never survives a profile change.
-func (f *createForm) resetWorkers() { _, f.workers = f.profile().Topology() }
+// resetFields takes the values of the profile on screen: an override never survives a profile change.
+func (f *createForm) resetFields() {
+	_, f.workers = f.profile().Topology()
+	f.image = 0
+}
+
+// kubernetesStep is the one availability of ←→ on the Kubernetes field: read by the header, the handler and
+// the note under the field.
+func (f *createForm) kubernetesStep() shortcut.Availability {
+	switch {
+	case f.tool.Version == "":
+		return shortcut.Unavailable(reasonKubernetesUnknownTool)
+	case !f.tool.Tested(f.caps):
+		return shortcut.Unavailable(reasonKubernetesUntested)
+	case len(f.choice().images) < 2:
+		return shortcut.Unavailable(reasonKubernetesOne)
+	}
+	return shortcut.Availability{}
+}
 
 // workersStep is the one availability of ←→ on the Workers field: read by the header and by the handler.
 func (f *createForm) workersStep() shortcut.Availability {
@@ -145,7 +212,7 @@ func (f *createForm) workersStep() shortcut.Availability {
 func (f *createForm) variants() [][]cluster.Profile {
 	out := make([][]cluster.Profile, len(f.choices))
 	for i, c := range f.choices {
-		out[i] = variantsOf(c.profile)
+		out[i] = variantsOf(c)
 	}
 	return out
 }
@@ -268,6 +335,8 @@ func (m Model) handleFormKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		case fieldName:
 		case fieldWorkers:
 			return m.stepWorkers(msg.String())
+		case fieldKubernetes:
+			return m.stepKubernetes(msg.String())
 		default:
 			return m.stepProfile(msg.String())
 		}
@@ -281,12 +350,8 @@ func (m Model) stepProfile(key string) (tea.Model, tea.Cmd) {
 	if a := f.profileStep(); !a.Enabled() {
 		return m.refuse(a)
 	}
-	delta := 1
-	if key == "left" {
-		delta = -1
-	}
-	f.idx = (f.idx + delta + len(f.choices)) % len(f.choices)
-	f.resetWorkers()
+	f.idx = (f.idx + arrowDelta(key) + len(f.choices)) % len(f.choices)
+	f.resetFields()
 	m.proposeName()
 	m.revalidate()
 	f.followFocus()
@@ -300,15 +365,33 @@ func (m Model) stepWorkers(key string) (tea.Model, tea.Cmd) {
 	if a := f.workersStep(); !a.Enabled() {
 		return m.refuse(a)
 	}
-	delta := 1
-	if key == "left" {
-		delta = -1
-	}
 	const choices = cluster.MaxFormWorkers + 1
-	f.workers = (f.workers + delta + choices) % choices
+	f.workers = (f.workers + arrowDelta(key) + choices) % choices
 	m.revalidate()
 	f.followFocus()
 	return m, nil
+}
+
+// stepKubernetes cycles the Kubernetes version with ←→ (Rule 132), or says why it cannot. The checks of
+// every version are already in, so it runs no Cmd.
+func (m Model) stepKubernetes(key string) (tea.Model, tea.Cmd) {
+	f := m.form
+	if a := f.kubernetesStep(); !a.Enabled() {
+		return m.refuse(a)
+	}
+	n := len(f.choice().images)
+	f.image = (f.image + arrowDelta(key) + n) % n
+	m.revalidate()
+	f.followFocus()
+	return m, nil
+}
+
+// arrowDelta is the step of a cycle field for "left" or "right".
+func arrowDelta(key string) int {
+	if key == "left" {
+		return -1
+	}
+	return 1
 }
 
 // typeInName hands a key to the Name input when it has the focus; anywhere else a key does nothing.
@@ -480,8 +563,11 @@ func formTitle() string {
 // handler refuses with.
 func (m Model) formShortcuts() shortcut.Shortcuts {
 	arrows := shortcut.Shortcut{Key: "←→", Description: "Change profile", Disabled: !m.form.profileStep().Enabled()}
-	if m.form.focus == fieldWorkers {
+	switch m.form.focus {
+	case fieldWorkers:
 		arrows.Description, arrows.Disabled = "Change workers", !m.form.workersStep().Enabled()
+	case fieldKubernetes:
+		arrows.Description, arrows.Disabled = "Change version", !m.form.kubernetesStep().Enabled()
 	}
 	return []shortcut.Shortcut{
 		arrows,

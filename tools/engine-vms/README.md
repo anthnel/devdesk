@@ -182,9 +182,10 @@ and they create real clusters.
 DEVDESK_ENGINE_CONTRACT=1 mise run cluster-contract -- kind n                      # line N, on Docker then on rootless Podman
 DEVDESK_ENGINE_CONTRACT=1 mise run cluster-contract -- kind n1 --engine podman    # line N-1, rootless Podman only
 DEVDESK_ENGINE_CONTRACT=1 mise run cluster-contract:record -- kind n --engine docker --keep-out /tmp/oc68-dry
+DEVDESK_ENGINE_CONTRACT=1 mise run cluster-contract -- kind n --engine docker --all-node-images
 ```
 
-Usage: `contract.sh --suite cluster verify kind <n|n1> [--engine docker|podman] [--mode rootful|rootless] [--no-reset]` and
+Usage: `contract.sh --suite cluster verify kind <n|n1> [--engine docker|podman] [--mode rootful|rootless] [--no-reset] [--all-node-images]` and
 `contract.sh --suite cluster record kind <n|n1> [--engine docker|podman] [--mode rootful|rootless] [--keep-out <dir>]`. The same rules as above
 hold: do not export `DEVDESK_ENGINE_CONTRACT`, the gate applies first on your machine (CI markers refuse), `record` needs
 `DEVDESK_FIXTURE_DENYLIST` and refuses `--no-reset`.
@@ -198,6 +199,14 @@ hold: do not export `DEVDESK_ENGINE_CONTRACT`, the gate applies first on your ma
 - **The node image is downloaded at every pass.** After the reset the script pulls, by digest and by its qualified name (`docker.io/<image>`), the node image of the line (`KIND_N_NODE` or
   `KIND_N1_NODE` of `versions.env`, about 1 GB) as well as `CONTRACT_IMAGE`: the snapshot is clean, so nothing is cached, and the contracts never
   pull. Expect that download on every run and every engine.
+- **Every Kubernetes version (`--all-node-images`, OC-97).** Off by default: run it for a change of the node image table and at each bump of the
+  tool. It is for `verify` only (`record` refuses it). The script also pulls `KIND_<line>_NODE_2` to `_4` by digest, and
+  `TestContractClusterVersions` (skipped otherwise) creates one cluster per version of the line, the default included, reads
+  `gitVersion` from `/version` inside the control-plane node and deletes it: four clusters more, one at a time. **Disk:** four node images of
+  about 1 GB each per line, next to the engine store; check the free space of the VM first (the peak use is not measured).
+  **Duration:** the four creations took 6 to 14 minutes per engine on 2026-12-27
+  (`docs/measurements/2026-12-27-cluster-kubernetes-versions.md`). The binary gets 200 minutes. In the log,
+  each `kubernetes-<version>` subtest must say PASS, not SKIP.
 - **The node sentinel.** Next to the label-less sentinel of the engine suite, the script starts `ddc-nodesentinel-<run>`, a container that carries the
   labels the tool puts on a node of a cluster named `ddc-sentinel-<run>`, after running the empty-list contract alone and first. The contracts must
   list it and never touch it; the script checks it is still running afterwards and removes it by id.

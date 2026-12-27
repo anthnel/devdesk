@@ -1,6 +1,8 @@
 package enginecontract_test
 
 import (
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -354,6 +356,24 @@ func TestScriptClusterSuiteDeletesNoClusterItself(t *testing.T) {
 	for _, l := range scriptCode(t) {
 		if regexp.MustCompile(`delete\s+cluster|get\s+clusters|kind\s+delete`).MatchString(l.text) {
 			t.Errorf("contract.sh:%d talks to the cluster tool itself: %s: only the contracts do, by exact name, through the backend", l.n, strings.TrimSpace(l.text))
+		}
+	}
+}
+
+// OC-97 (DEVDESK-1058): versions.env holds four node images per line of the cluster tool, the
+// default first, each of the shape contract.sh accepts.
+func TestVersionsEnvPinsFourNodeImagesPerLine(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join(repoRoot(t), "tools", "engine-vms", "versions.env"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{"KIND_N", "KIND_N1"} {
+		for _, suffix := range []string{"_NODE", "_NODE_2", "_NODE_3", "_NODE_4"} {
+			key := line + suffix
+			shape := regexp.MustCompile(`(?m)^` + key + `=kindest/node:v[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}[ \t]*(#.*)?$`)
+			if !shape.Match(data) {
+				t.Errorf("tools/engine-vms/versions.env has no line %s=kindest/node:v<version>@sha256:<64 hex>", key)
+			}
 		}
 	}
 }

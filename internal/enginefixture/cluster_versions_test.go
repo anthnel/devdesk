@@ -50,7 +50,8 @@ func TestParseVersionsOfTheClusterToolErrorsNameTheKey(t *testing.T) {
 	}
 	// The other keys of the tool (its checksum, its node image) are not versions.
 	text := goodVersions + "KIND_N_SHA256=aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d\n" +
-		"KIND_N_NODE=kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5\n"
+		"KIND_N_NODE=kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5\n" +
+		"KIND_N_NODE_2=kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed\n"
 	got, err := enginefixture.ParseVersions([]byte(text))
 	if err != nil || !slices.Equal(got[enginefixture.Kind], []string{"0.33.0", "0.32.0"}) {
 		t.Errorf("ParseVersions = %v, %v, want the versions and not the node image", got[enginefixture.Kind], err)

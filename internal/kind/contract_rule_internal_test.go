@@ -26,7 +26,7 @@ import (
 //	create cluster --name N --kubeconfig K --config - --wait 5m0s      stdin = stdinOf(role)
 //	delete cluster --name N --kubeconfig K                              no stdin
 //
-// with N = ddc-<runID>-<role>, the role one of {a, port, w} for a creation and {a, ghost, port, w} for a deletion,
+// with N = ddc-<runID>-<role>, the role one of {a, port, w, k0..k3} for a creation and those plus ghost for a deletion,
 // and K the dedicated kubeconfig of N under the home of the contract (cluster.KubeconfigPath(home, N)),
 // never ~/.kube/config and never the file of another name. The words come in that order, each one word
 // (--name=N is refused), once; the wait is the one DevDesk passes (the default wait, "5m0s"); the
@@ -57,7 +57,18 @@ func roleProfile(role string) cluster.Profile {
 	if role == "port" {
 		p.Ports = []cluster.PortMapping{{HostPort: 18081, NodePort: 30081, ListenAddress: netip.MustParseAddr("127.0.0.1"), Protocol: "tcp"}}
 	}
+	if image, ok := ruleImages[role]; ok {
+		p = p.WithNodeImage(image)
+	}
 	return p
+}
+
+// ruleImages gives the version roles (OC-97) a configuration of their own, so a mixed up stdin shows.
+var ruleImages = map[string]string{
+	"k0": "kindest/node:v1.0.0@sha256:" + strings.Repeat("0", 64),
+	"k1": "kindest/node:v1.1.0@sha256:" + strings.Repeat("1", 64),
+	"k2": "kindest/node:v1.2.0@sha256:" + strings.Repeat("2", 64),
+	"k3": "kindest/node:v1.3.0@sha256:" + strings.Repeat("3", 64),
 }
 
 func roleStdin(role string) ([]byte, error) {
@@ -94,6 +105,7 @@ func TestClusterArgvRuleAcceptsTheRunsOfTheContract(t *testing.T) {
 	aStdin, _ := roleStdin("a")
 	portStdin, _ := roleStdin("port")
 	workersStdin, _ := roleStdin("w")
+	imageStdin, _ := roleStdin("k1")
 	tests := []struct {
 		name  string
 		argv  []string
@@ -105,6 +117,8 @@ func TestClusterArgvRuleAcceptsTheRunsOfTheContract(t *testing.T) {
 		{"create the cluster with a published port", ruleCreate(ruleRun, "port"), portStdin},
 		{"the same, as the backend builds it", createArgv(mustName(t, ruleName(ruleRun, "a")), ruleKubeconfig(ruleHome, ruleName(ruleRun, "a")), waitArg(0)), aStdin},
 		{"create the cluster with workers", ruleCreate(ruleRun, "w"), workersStdin},
+		{"create the cluster of a Kubernetes version", ruleCreate(ruleRun, "k1"), imageStdin},
+		{"delete the cluster of the last Kubernetes version", ruleDelete(ruleRun, "k3"), nil},
 		{"delete the cluster of the run", ruleDelete(ruleRun, "a"), nil},
 		{"delete the cluster with workers", ruleDelete(ruleRun, "w"), nil},
 		{"delete the cluster that does not exist", ruleDelete(ruleRun, "ghost"), nil},
@@ -142,6 +156,8 @@ func TestClusterArgvRuleAcceptsOnlyTheClustersOfTheRun(t *testing.T) {
 		stdin []byte
 		want  string // what the refusal must name
 	}{
+		// a role of the versions check past the table
+		{"delete a version role past the table", ruleDelete(ruleRun, "k4"), nil, ruleName(ruleRun, "k4")},
 		// the name
 		{"create a cluster that exists on the machine", replaced(ruleCreate(ruleRun, "a"), a, "dev"), aStdin, "dev"},
 		{"create a cluster of another run", ruleCreate(otherRun, "a"), aStdin, ruleName(otherRun, "a")},
@@ -151,6 +167,8 @@ func TestClusterArgvRuleAcceptsOnlyTheClustersOfTheRun(t *testing.T) {
 		{"an unknown role", ruleCreate(ruleRun, "x"), aStdin, ruleName(ruleRun, "x")},
 		{"the cluster with workers, asked with one node", ruleCreate(ruleRun, "w"), aStdin, "stdin"},
 		{"the cluster of one node, asked with workers", ruleCreate(ruleRun, "a"), workersStdin, "stdin"},
+		{"a Kubernetes version asked with the image of another", ruleCreate(ruleRun, "k1"), aStdin, "stdin"},
+		{"a fifth Kubernetes version", ruleCreate(ruleRun, "k9"), aStdin, ruleName(ruleRun, "k9")},
 		{"create the ghost: it must not exist", ruleCreate(ruleRun, "ghost"), aStdin, "ghost"},
 		{"a role with a dash: the name of another run that starts with ours", replaced(ruleDelete(ruleRun, "a"), a, a+"-a"), nil, a + "-a"},
 		{"the run in capitals", replaced(ruleDelete(ruleRun, "a"), a, strings.ToUpper(a)), nil, strings.ToUpper(a)},

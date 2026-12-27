@@ -64,7 +64,7 @@ var rolePattern = regexp.MustCompile(`^[a-z0-9]{1,16}$`)
 
 // clusterArgvRule is the allow list of what a contract may ask the tool, read word by word: `version` and
 // `get clusters` (no stdin), and `create cluster` and `delete cluster` on a cluster named ddc-<run>-<role> of a
-// role the contract declares (a, port, w; a deletion also ghost; the run id itself must be a valid one), whose words are exactly those of createArgv and
+// role the contract declares (a, port, w, and k0 to k3 for the Kubernetes versions; a deletion also ghost; the run id itself must be a valid one), whose words are exactly those of createArgv and
 // deleteArgv for the dedicated kubeconfig under home, in that order, with nothing after them. A creation takes
 // the configuration stdinOf returns for its role, byte for byte; a deletion takes no stdin. Anything else, an
 // option where the verb belongs included, is refused with the argv in the message.
@@ -103,9 +103,9 @@ func clusterArgvRule(runID, home string, stdinOf func(role string) ([]byte, erro
 		if !ok || !rolePattern.MatchString(role) {
 			return refuse("the cluster %q is not ddc-%s-<role>", name, runID)
 		}
-		allowed := []string{"a", "port", "w"}
+		allowed := []string{"a", "port", "w", "k0", "k1", "k2", "k3"}
 		if argv[0] == "delete" {
-			allowed = []string{"a", "ghost", "port", "w"}
+			allowed = append(allowed, "ghost")
 		}
 		if !slices.Contains(allowed, role) {
 			return refuse("the role %q of the cluster %q is not one of %v for %s", role, name, allowed, argv[0])
@@ -561,6 +561,15 @@ func (c *clusterContract) requestWorkers(role string, n int) cluster.Request {
 	return req
 }
 
+// requestImage is request with the node image of a Kubernetes version, through the path of the creation form
+// (Profile.WithNodeImage).
+func (c *clusterContract) requestImage(role, image string) cluster.Request {
+	req := c.request(role)
+	req.Profile = req.Profile.WithNodeImage(image)
+	c.requests[role] = req
+	return req
+}
+
 // context is a context bounded by d.
 func (c *clusterContract) context(d time.Duration) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), d)
@@ -823,4 +832,60 @@ func (c *clusterContract) requireSameFile(before os.FileInfo, path string) {
 		c.t.Errorf("the dedicated kubeconfig changed: %v %d %v, was %v %d %v",
 			after.Mode(), after.Size(), after.ModTime(), before.Mode(), before.Size(), before.ModTime())
 	}
+}
+
+// everyNodeImageVariable opts a run of the cluster suite into one creation per Kubernetes version
+// offered for the tool (OC-97). contract.sh --all-node-images sets it in the VM, nothing else does.
+const everyNodeImageVariable = "DEVDESK_CLUSTER_CONTRACT_IMAGES"
+
+// everyNodeImageSkip is why the versions check does not run, "" when it was asked for.
+func everyNodeImageSkip(getenv func(string) string) string {
+	if getenv(everyNodeImageVariable) == "all" {
+		return ""
+	}
+	return everyNodeImageVariable + "=all is not set: the check of every node image runs with contract.sh --all-node-images"
+}
+
+// checkKubernetesImage creates a cluster with the image of entry, through the path of the creation
+// form, reads the version its API server answers and deletes it.
+func (c *clusterContract) checkKubernetesImage(role string, entry cluster.KubernetesImage) (deleted bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	defer cancel()
+	req := c.requestImage(role, entry.Image)
+
+	start := time.Now()
+	attempts, err := createRetrying(ctx,
+		func(ctx context.Context) error { return c.b.Create(ctx, req, nil) },
+		func(ctx context.Context) error { return c.b.Delete(ctx, req.Name, req.Kubeconfig) },
+		func(attempt int, e error) {
+			c.t.Logf("attempt %d of the creation of %s failed (%s): deleting it and trying again", attempt, req.Name, cluster.LogText(e))
+		})
+	if err != nil {
+		c.t.Fatalf("Create() = %v after %d attempt(s)", err, attempts)
+	}
+	c.t.Logf("creation took %s in %d attempt(s)", time.Since(start), attempts)
+
+	nodes := c.nodesOfRun(ctx, req.Name)
+	i := slices.IndexFunc(nodes, func(n cluster.Node) bool { return n.Role == cluster.RoleControlPlane && n.Running })
+	if i < 0 {
+		c.t.Fatalf("no running control plane in %+v", nodes)
+	}
+	got, err := docker.ReadAPIServerVersion(ctx, nodes[i].ContainerID, nodeKubeconfig)
+	if err != nil || got != "v"+entry.Version {
+		c.t.Errorf("ReadAPIServerVersion() = (%q, %v), want v%s", got, err, entry.Version)
+	}
+	c.t.Logf("the API server says %s for %s", got, entry.Image)
+
+	start = time.Now()
+	if err := c.b.Delete(ctx, req.Name, req.Kubeconfig); err != nil {
+		c.t.Fatalf("Delete() = %v", err)
+	}
+	c.t.Logf("deletion took %s", time.Since(start))
+	if _, err := os.Lstat(req.Kubeconfig); !os.IsNotExist(err) {
+		c.t.Errorf("the dedicated kubeconfig is still there after the deletion: %v", err)
+	}
+	if !c.sentinelRuns() {
+		c.t.Error("the node sentinel is not running after the deletion of the cluster of the run")
+	}
+	return true
 }

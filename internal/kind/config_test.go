@@ -479,3 +479,33 @@ func TestNativeConfigOfNoWorkerIsThatOfTheDefaultProfile(t *testing.T) {
 		t.Errorf("configuration with no worker:\n%s\nwant that of the default profile:\n%s", got, want)
 	}
 }
+
+// OC-97: a chosen image is written on the node, and the newest one gives the bytes of the default profile,
+// so the recorded fixtures do not move.
+func TestNativeConfigWritesTheChosenNodeImage(t *testing.T) {
+	caps := (&Backend{}).Capabilities()
+	for _, version := range caps.TestedVersions {
+		tool := cluster.Tool{Version: version}
+		images := caps.KubernetesImagesFor(tool)
+		if len(images) != 4 {
+			t.Fatalf("KubernetesImagesFor(%s) = %d entries, want 4", version, len(images))
+		}
+		base := cluster.DefaultProfile(caps, tool)
+		want, err := nativeConfig(cluster.Request{Profile: base})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, entry := range images {
+			got, err := nativeConfig(cluster.Request{Profile: base.WithNodeImage(entry.Image)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n := strings.Count(string(got), entry.Image); n != 1 {
+				t.Errorf("%s %s: the configuration names the image %d times, want 1:\n%s", version, entry.Version, n, got)
+			}
+			if same := bytes.Equal(got, want); same != (i == 0) {
+				t.Errorf("%s %s: same bytes as the default profile = %v, want %v", version, entry.Version, same, i == 0)
+			}
+		}
+	}
+}

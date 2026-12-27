@@ -16,9 +16,14 @@ import (
 // form can show, and the form reads the variant of the count it has.
 //
 //	type ProfileChecksMsg struct { Seq int; Warnings [][][]cluster.Warning } // [choice][variant]
-//	func variantsOf(p cluster.Profile) []cluster.Profile   // editable: WithWorkers(0..MaxFormWorkers), else [p]
+//	func variantsOf(c profileChoice) []cluster.Profile     // per worker count (editable), per Kubernetes value (OC-97)
 //	func profileChecksCmd(seq int, variants [][]cluster.Profile, caps cluster.Capabilities, facts formFacts) tea.Cmd
 //	type formFacts struct { ...; runningNodes int }        // nodes of the clusters counted in running
+
+// plainChoice is a choice of the form on a tool with no Kubernetes table: one value, the profile's images.
+func plainChoice(p cluster.Profile) profileChoice {
+	return profileChoice{profile: p, images: imageChoicesOf(p.GivesNodeImage(), nil)}
+}
 
 // oneVariantEach wraps profiles for profileChecksCmd when a test needs no other worker count. It shares the
 // memory of the profiles on purpose: the Cmd must clone them itself.
@@ -71,7 +76,7 @@ func TestAnEditableProfileHasOneVariantPerWorkerCount(t *testing.T) {
 		{"five workers", rolesProfile(1, 5), 1, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := variantsOf(tc.profile)
+			got := variantsOf(plainChoice(tc.profile))
 			if len(got) != tc.want {
 				t.Fatalf("%d variants, want %d", len(got), tc.want)
 			}
@@ -140,7 +145,7 @@ func TestTheSocketTableIsReadOnceForEveryVariant(t *testing.T) {
 		p.Ports = []cluster.PortMapping{{HostPort: 18080, NodePort: 80}}
 	}
 
-	msg := checksOf(t, profileChecksCmd(1, [][]cluster.Profile{variantsOf(a), variantsOf(b)}, formCaps(), formFacts{}))
+	msg := checksOf(t, profileChecksCmd(1, [][]cluster.Profile{variantsOf(plainChoice(a)), variantsOf(plainChoice(b))}, formCaps(), formFacts{}))
 
 	if got := calls.Load(); got != 1 {
 		t.Errorf("the socket table was read %d times, want once", got)
@@ -153,7 +158,7 @@ func TestTheSocketTableIsReadOnceForEveryVariant(t *testing.T) {
 // Memory that holds a cluster of one node and not of two: the figures are those of cluster.NodeMemory.
 func TestOnlyTheVariantsThatNeedMoreMemoryWarn(t *testing.T) {
 	const total = 2500 * mebibyte // one node needs 2236 MiB with the floor, two need 2748
-	msg := checksOf(t, profileChecksCmd(1, [][]cluster.Profile{variantsOf(rolesProfile(1, 0))}, formCaps(), formFacts{memTotal: total}))
+	msg := checksOf(t, profileChecksCmd(1, [][]cluster.Profile{variantsOf(plainChoice(rolesProfile(1, 0)))}, formCaps(), formFacts{memTotal: total}))
 
 	if len(msg.Warnings) != 1 || len(msg.Warnings[0]) != cluster.MaxFormWorkers+1 {
 		t.Fatalf("answer = %+v, want the four variants", msg.Warnings)

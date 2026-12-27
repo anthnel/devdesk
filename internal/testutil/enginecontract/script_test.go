@@ -57,13 +57,18 @@ func scriptEnv(kv ...string) []string {
 // exit code.
 func runScript(t *testing.T, env []string, args ...string) (string, int) {
 	t.Helper()
+	root := repoRoot(t)
+	return runScriptAt(t, root, filepath.Join(root, "tools", "engine-vms", "contract.sh"), env, args...)
+}
+
+// runScriptAt runs the script at path with root as its working directory.
+func runScriptAt(t *testing.T, root, script string, env []string, args ...string) (string, int) {
+	t.Helper()
 	skip.OnWindows(t, "the VM scripts are bash")
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Skip("no bash on this machine")
 	}
-	root := repoRoot(t)
-	script := filepath.Join(root, "tools", "engine-vms", "contract.sh")
 	if _, err := os.Stat(script); err != nil {
 		t.Fatalf("tools/engine-vms/contract.sh does not exist: %v", err)
 	}

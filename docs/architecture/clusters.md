@@ -181,10 +181,21 @@ image..."), because a digest belongs to one version of the tool and an image nob
 `TestTheDefaultProfileIsBuiltOnlyWhereACreationIsAsked` (`internal/engineguard`) fails on a use of `cluster.DefaultProfile` outside
 `internal/cluster` and `internal/ui/clusters`, so neither the router, `Init` nor `internal/config` produces it.
 
-`Capabilities.NodeImages map[string]string` is the table, declared by the backend like the rest: key a `Tool.Version`, value a full
-reference pinned by digest (`repo:tag@sha256:<64 hex>`). `internal/kind` declares `0.33.0` and `0.32.0` (`nodeImages`,
-`internal/kind/capabilities.go`), the values of `KIND_N_NODE` and `KIND_N1_NODE` of `tools/engine-vms/versions.env` byte for byte, and
-`(*Backend).Capabilities` returns a `maps.Clone`. A test compares the table to that file, so a bump of the tool edits both together.
+`Capabilities.NodeImages map[string]string` is the image of the default profile, declared by the backend like the rest: key a
+`Tool.Version`, value a full reference pinned by digest (`repo:tag@sha256:<64 hex>`).
+
+**The Kubernetes versions (OC-97, D253, `kubernetes_images.go`).** `Capabilities.KubernetesImages map[string][]KubernetesImage` is
+the table: key a `Tool.Version`, value the `{Version, Image}` entries published for it, newest first. `internal/kind` declares four
+for `0.33.0` and four for `0.32.0` (`kubernetesImages`, `internal/kind/capabilities.go`), and derives `nodeImages` from the first
+entry of each list, so there is one literal. The values are those of `KIND_N_NODE`, `KIND_N_NODE_2` to `_4` and the `KIND_N1_`
+ones of `tools/engine-vms/versions.env`, byte for byte. Tests compare the table to that file and to the user page, so a bump of the
+tool edits the three together. `(*Backend).Capabilities` returns a deep copy (each slice is cloned).
+
+- `Capabilities.KubernetesImagesFor(tool)`: the list of the **exact** version, as a copy; nil for an empty, untested or unknown one.
+- `Profile.WithNodeImage(image)`: a copy whose every node has `image`; `""` is a plain copy; a profile with no node becomes one
+  control plane.
+- `Profile.GivesNodeImage()`: at least one node names an image.
+- `Profile.KubernetesOf(images)`: the version whose image every node names exactly, else false.
 `DefaultImage` and `DefaultImagePinned` are unchanged (they describe the image the tool picks when a profile gives none).
 
 ## `internal/cluster/clustertest`
@@ -213,7 +224,10 @@ stopped node and returns `cluster.NewInterrupted`; cut before, or by a deadline,
   and `context.DeadlineExceeded`; any `*cluster.Error` returned has a fixed `Error()`; `checkNodeImages` (OC-60b): every tested version has an entry in `NodeImages` or
   `DefaultImagePinned` is true, no key is empty or outside `TestedVersions`, no value is empty, and `DefaultProfile` of each version
   is valid and has **no Warn** (so each image is valid, pinned by digest and of the repository of `DefaultImage`); a failure says
-  `NodeImages` or `default profile`. It takes a `testing.TB` and runs no `t.Run`, so a test proves it fails on a lying backend with a recording `TB`.
+  `NodeImages` or `default profile`. `checkKubernetesImages` (OC-97): every key is a tested version and every tested version has a
+  list (unless `DefaultImagePinned`); `[0].Image` equals `NodeImages`; versions are three numbers, unique and strictly descending;
+  each image is pinned, of the `DefaultImage` repository, with the tag `v<Version>`; and the default profile with it is valid with no
+  Warn; a failure says `KubernetesImages`. It takes a `testing.TB` and runs no `t.Run`, so a test proves it fails on a lying backend with a recording `TB`.
 
 ## Guard G10 — no text names the tool
 
@@ -679,8 +693,8 @@ one profile the focus starts on `Name`, else on `Profile`. Opening acknowledges 
 checks (`nextChecksSeq`, below) and returns the checks and the cursor blink in one `tea.Batch`.
 
 **The checks run in a `Cmd` (Rule 110; G12).** `Profile.Warnings` reads the file system through the mount reader, so Update never calls it.
-`profileChecksCmd(seq, variants, caps, facts)` copies every variant of every choice (`variantsOf`: one per worker count 0..3 for an editable profile, else the profile alone; `Clone`) and the facts (`formFacts.clone`), builds `caps.ProfileChecks(hostPathSensitivity)`, sets
-`Checks.ProxyCredentials` and `Checks.ProxyLoopback` from `facts.proxy`, `Checks.PortHolder` from `portHolderOf` (below) and answers ONE `ProfileChecksMsg{Seq, Warnings}`, `Warnings[choice][variant]`, in the form's order, so moving `Workers` reads nothing again. The mount reader is asked once per path (`readOnce`). `facts` is
+`profileChecksCmd(seq, variants, caps, facts)` copies every variant of every choice (`variantsOf`: per worker count 0..3 for an editable profile, else the profile's own, one per value of the Kubernetes field, flattened; `variantIndex` is the one reader of that order) and the facts (`formFacts.clone`), builds `caps.ProfileChecks(hostPathSensitivity)`, sets
+`Checks.ProxyCredentials` and `Checks.ProxyLoopback` from `facts.proxy`, `Checks.PortHolder` from `portHolderOf` (below) and answers ONE `ProfileChecksMsg{Seq, Warnings}`, `Warnings[choice][variant]`, in the form's order, so moving `Workers` or `Kubernetes` reads nothing again. The mount reader is asked once per path (`readOnce`). `facts` is
 `Model.formFacts()`, copied in Update, which reads no file and asks no engine: `proxy` is `readHostProxy(proxyForward())` (the seam on `netproxy.ContainerForward`; a pure reading of the snapshot in memory: `HasCredentials()` and `Loopback()`), `proxyPort` is `network.proxy_port` kept by `New(cfg)` (range-checked as an `int` before it becomes a `uint16`, 0 outside 1..65535: a value never wraps onto another port), and `clusters` are the host ports of the nodes of every listed cluster, taken from `m.table.Items()` (the list in memory: opening the form reads no list). The Cmd never reads the proxy seam, and the value of a proxy is never passed, only a boolean and the name and display form of a loopback proxy.
 
 **The resources (OC-61b3, `create_ports.go`).** `formFacts` also carries `running` (the listed clusters whose state is `running`, every node running: a partial or stopped one does not count), `pending` and `memTotal` (`m.prereq.Host.MemTotal`, 0 when the prerequisites are not known), copied in Update by `Model.formFacts()` from the list in memory, `inFlight` and the registry copy: no engine is asked when the form opens, the memory is the one the last detection read. `pending` is the number of creations of other names queued or under way, `inFlight` united by name with the `provision` items of the registry copy, **whatever the context** (the cluster lives on the engine; a deletion is not a creation), a name once, and a name already listed as running is not counted twice. `profileChecksCmd` hands the three to `Checks`; `clone()` keeps them. `runningNodes` is the number of nodes of the clusters counted in `running`. The memory warning depends on the variant; the running-clusters one does not. The help ("Creating a cluster") says they are not a refusal. See D197 in `docs/backlog.md`.
@@ -694,7 +708,7 @@ not, so an answer that arrives while the user is on another view reaches the vie
 Until the answer is in, the button is `disabled` and reads `Checking the profile...`, the body says so where the warnings go, and `enter` on it says
 `reasonChecking` (`The profile is still being checked`) at level Warn.
 
-**Four stops.** `fieldProfile`, `fieldWorkers`, `fieldName`, `fieldCreate`; `↑` and `↓` move with no wrap, `enter` moves on and creates from the button, `esc` closes
+**Five stops.** `fieldProfile`, `fieldWorkers`, `fieldKubernetes`, `fieldName`, `fieldCreate`; `↑` and `↓` move with no wrap, `enter` moves on and creates from the button, `esc` closes
 from any stop and creates nothing, `←` and `→` cycle the profile (Rule 132, `profileStep()` is the one availability read by the header and the handler:
 greyed with one profile, and outside `Profile`; on `Name` the keys belong to the input).
 
@@ -706,6 +720,18 @@ identical sentence once. With several nodes the `Time` line reads `longer with s
 added when `caps.PowerRefusalFor(p.PowerShape())` is not `PowerFits` (`not available for several control planes; K offers Delete cluster`, else `not available for N nodes yet; K offers Delete cluster`). The help of `K` derives its sentence from `PowerMaxNodes` and `PowerMaxControlPlanes` (`powerLimitHelp`). `InEditMode()` is true while the form is open, so a letter, `?`,
 `D`, `q` or `:` typed in `Name` is text and the router does not take it (Rule 135); the help is opened from the list, and says so. A paste goes to
 `Name` only (Rule 111; newlines become spaces).
+
+**Kubernetes (OC-97, D253).** Each `profileChoice` carries its `images []imageChoice{label, image, kubernetes}`, built by
+`newCreateForm` with `imageChoicesOf(own, caps.KubernetesImagesFor(tool))`: `From profile` first when the profile names an image on
+some node (never for the default profile, whose image is generated), then the versions, newest first; with neither, the one value
+`Cluster tool default`. `createForm.image` indexes them, starts at 0 and is reset with the workers at a profile change
+(`resetFields`). `effective()` = `profile().WithWorkers(workers).WithNodeImage(images[image].image)`, so at the start value of the
+default profile it equals `DefaultProfile`, and a profile with no image on a tested tool is pinned to the newest version.
+`←` and `→` run no Cmd. `kubernetesStep()` is the one availability read by the header (`←→ Change version`), the handler and the dim
+note under the field; it greys in this order with `reasonKubernetesUnknownTool` (no version read), `reasonKubernetesUntested`,
+`reasonKubernetesOne` (fewer than two values). Creation stays possible. The summary has a `Kubernetes` entry after `Nodes`
+(`kubernetesText`): the chosen version, else `<version>, from the profile` (`KubernetesOf`), else `from the profile`, else
+`msgToolChooses`.
 
 **The name.** `proposeName` takes the first free name of the profile on screen (`cluster.FirstFreeName(profile.Name, m.nameTaken)`) while the user has not
 edited it (`pristine`); it follows the profile, a list that arrives and a registry change. `nameTaken` is a listed cluster, a creation in flight in any
@@ -1188,7 +1214,7 @@ PRs along the operations `Capabilities().Operations` declares: **59b1** `detect`
 - **Labels and capabilities.** `NodeLabelKeys()` is the two labels; `OwnsContainer` answers the value of the cluster label when it is
   not empty. `Capabilities`: Linux, WSL2 and (OC-87h) Windows with Docker only (`PlatformEngines`); `Operations` `[detect list create delete stop start]` (OC-70 added the last two; OC-95: `PowerMaxNodes` 4, `PowerMaxControlPlanes` 1, `PowerRoles` control plane and worker); `TestedVersions` `0.33.0` and `0.32.0` (a test holds them
   equal to `KIND_N_VERSION` and `KIND_N1_VERSION` of `tools/engine-vms/versions.env`); `DefaultImage` `docker.io/kindest/node`,
-  `DefaultImagePinned` false (that the tool pins it by digest is not measured: a Warn too many, never one too few); `NodeImages` the two
+  `DefaultImagePinned` false (that the tool pins it by digest is not measured: a Warn too many, never one too few); `NodeImages` (the first entry of `KubernetesImages`, OC-97) the two
   digests of `versions.env` (OC-60b, see "The default profile"); a `Stopper` since OC-70 (see "Stopping and starting a cluster").
 - **The measured texts** are a dated Go table, `internal/kind/measured_test.go`, not `.cli` fixtures: the format of a recorded fixture
   names a tool `docker` or `podman` and a recorder `synthetic` or `contract`, so a hand-written one for the cluster tool would break

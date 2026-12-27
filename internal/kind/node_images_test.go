@@ -62,7 +62,7 @@ func versionsValues(t *testing.T, names ...string) map[string]string {
 
 var pinnedNodeImage = regexp.MustCompile(`@sha256:[0-9a-f]{64}$`)
 
-const keepInSync = "a bump of the tool edits tools/engine-vms/versions.env AND nodeImages in internal/kind/capabilities.go together (OC-60b, criterion 4)"
+const keepInSync = "a bump of the tool edits tools/engine-vms/versions.env, kubernetesImages in internal/kind/capabilities.go and the user page together (OC-60b criterion 4, OC-97)"
 
 // Criterion 4: the table holds exactly the two lines of versions.env, byte for byte, and each
 // image is pinned by a digest.
@@ -181,4 +181,95 @@ func TestTheDefaultImageIsStillTheToolsOwn(t *testing.T) {
 			t.Errorf("NodeImages[%q] = %q, want an image of the default repository", version, image)
 		}
 	}
+}
+
+// OC-97 (DEVDESK-1058), step 2: the Kubernetes versions offered for each tested version of the tool.
+//
+// Expected production API (plan, step 2):
+//
+//	// internal/kind/capabilities.go
+//	var kubernetesImages = map[string][]cluster.KubernetesImage{"0.33.0": {...4}, "0.32.0": {...4}}
+//	var nodeImages = defaultImagesOf(kubernetesImages) // each list's [0].Image
+//	// capabilities.KubernetesImages = kubernetesImages; (*Backend).Capabilities returns a deep copy
+//
+//	// tools/engine-vms/versions.env: KIND_N_NODE_2..4 and KIND_N1_NODE_2..4, newest first
+
+// The keys of versions.env that hold the node images of a line, the default first.
+func nodeImageKeys(line string) []string {
+	return []string{line + "_NODE", line + "_NODE_2", line + "_NODE_3", line + "_NODE_4"}
+}
+
+var nodeImageLines = []string{"KIND_N", "KIND_N1"}
+
+// The table and versions.env hold the same images in the same order, and each version is the tag
+// of its image without the v.
+func TestEveryTestedVersionOffersTheKubernetesImagesOfVersionsEnv(t *testing.T) {
+	for _, line := range nodeImageLines {
+		t.Run(line, func(t *testing.T) {
+			keys := nodeImageKeys(line)
+			v := versionsValues(t, append([]string{line + "_VERSION"}, keys...)...)
+			want := make([]string, 0, len(keys))
+			for _, k := range keys {
+				want = append(want, v[k])
+			}
+			forEachEngine(t, func(t *testing.T, shape engine.Shape) {
+				images := open(t, shape).Capabilities().KubernetesImagesFor(cluster.Tool{Version: v[line+"_VERSION"]})
+				var got []string
+				for _, i := range images {
+					got = append(got, i.Image)
+					name, _, _ := strings.Cut(i.Image, "@")
+					if _, tag, _ := strings.Cut(name, ":"); tag != "v"+i.Version {
+						t.Errorf("Version %q for image %q, want the tag without v", i.Version, i.Image)
+					}
+				}
+				if !slices.Equal(got, want) {
+					t.Errorf("images of %s = %q, want %q (%v of %s): %s", v[line+"_VERSION"], got, want, keys, versionsEnv, keepInSync)
+				}
+			})
+		})
+	}
+}
+
+// Criterion 1: exactly four versions per tested version of the tool, those of its release notes.
+func TestTheKubernetesVersionsAreThoseOfTheReleaseNotes(t *testing.T) {
+	want := map[string][]string{
+		"0.33.0": {"1.37.0", "1.36.4", "1.35.8", "1.34.11"},
+		"0.32.0": {"1.36.1", "1.35.5", "1.34.8", "1.33.12"},
+	}
+	caps := openDocker(t).Capabilities()
+	if len(caps.KubernetesImages) != len(want) {
+		t.Errorf("KubernetesImages has %d tool versions, want %d", len(caps.KubernetesImages), len(want))
+	}
+	for tool, versions := range want {
+		var got []string
+		for _, i := range caps.KubernetesImagesFor(cluster.Tool{Version: tool}) {
+			got = append(got, i.Version)
+		}
+		if !slices.Equal(got, versions) {
+			t.Errorf("tool %s offers %q, want %q", tool, got, versions)
+		}
+	}
+}
+
+func TestKubernetesImagesAreACopy(t *testing.T) {
+	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
+		b := open(t, shape)
+		first := b.Capabilities().KubernetesImages
+		if len(first) != 2 || len(first["0.33.0"]) == 0 {
+			t.Fatalf("KubernetesImages = %+v, want a list for each tested version", first)
+		}
+		kept := map[string][]cluster.KubernetesImage{}
+		for k, l := range first {
+			kept[k] = slices.Clone(l)
+		}
+
+		// Edit a slice entry, then the map: the next call must see neither.
+		first["0.33.0"][0] = cluster.KubernetesImage{Version: "9.9.9", Image: "docker.io/evil/node:v9.9.9"}
+		delete(first, "0.32.0")
+
+		again := b.Capabilities().KubernetesImages
+		if !maps.EqualFunc(again, kept, slices.Equal[[]cluster.KubernetesImage]) {
+			t.Errorf("KubernetesImages after an edit of a previous result = %+v, want %+v: Capabilities hands out the table of the package", again, kept)
+		}
+	})
 }
