@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_018aVzYofA3VDPvEW8KAMkDc",
+  "agent_id": "a04835f0c721a583c",
+  "subagent_type": "dev-team:tester",
+  "task_description": "Verify no regression",
+  "token_usage": {
+    "input_tokens": 4,
+    "cache_creation_tokens": 41824,
+    "cache_read_tokens": 49479,
+    "output_tokens": 831,
+    "api_call_count": 2
+  },
+  "started_at": "2026-12-27T12:19:54.196544115+01:00",
+  "completed_at": "2026-12-27T13:07:38.440753354+01:00"
+}
