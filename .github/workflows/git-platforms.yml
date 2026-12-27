@@ -11,8 +11,12 @@
 #
 # Two jobs:
 #
-#   - `Git (<os>)`: `mise run test-git` on ubuntu, macos and windows hosted runners,
-#     without -race. Runs for the paths below, every night on main and by hand.
+#   - `Git (<label>)`: the git packages on ubuntu, macos and windows hosted runners,
+#     without -race. Ubuntu runs `mise run test-git`; macos and windows run it split
+#     in three jobs (`test-git:rest`, `test-git:gitview-1` and `-2`, DEVDESK-1061).
+#     Runs for the paths below, every night on main and by hand. The paths hold the
+#     git packages and what the tests of gitexec, gitaudit, gitread and gitrepo import
+#     directly (Test (Windows) no longer runs them); the nightly run covers the rest.
 #   - `Git 2.32 (minimum)`: builds git 2.32.7 from the official tarball (checked
 #     against a pinned SHA-256, which is the one kernel.org publishes), caches the
 #     build, puts it first on PATH and runs `mise run test-git-minimum`. Runs every
@@ -40,6 +44,13 @@ on:
     paths:
       - "internal/git*/**"
       - "internal/fileinuse/**"
+      - "internal/logredact/**"
+      - "internal/testutil/canary/**"
+      - "internal/testutil/fakecli/**"
+      - "internal/testutil/loopback/**"
+      - "internal/testutil/skip/**"
+      - "go.mod"
+      - "go.sum"
       - "internal/testutil/gitrepo/**"
       - "internal/ui/gitgraph/**"
       - ".github/scripts/go-test-summary.sh"
@@ -50,6 +61,13 @@ on:
     paths:
       - "internal/git*/**"
       - "internal/fileinuse/**"
+      - "internal/logredact/**"
+      - "internal/testutil/canary/**"
+      - "internal/testutil/fakecli/**"
+      - "internal/testutil/loopback/**"
+      - "internal/testutil/skip/**"
+      - "go.mod"
+      - "go.sum"
       - "internal/testutil/gitrepo/**"
       - "internal/ui/gitgraph/**"
       - ".github/scripts/go-test-summary.sh"
@@ -73,15 +91,59 @@ concurrency:
 
 jobs:
   git-platforms:
-    name: Git (${{ matrix.os }})
+    name: Git (${{ matrix.label }})
     # The weekly schedule runs the minimum-git job only.
     if: github.event_name != 'schedule' || github.event.schedule == '0 3 * * *'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: ${{ matrix.job_minutes }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # One saver of the Go cache per OS (save_cache): the three jobs of macOS and of Windows restore the same
+        # key, and the `packages` job, which compiles the most, is the one that writes it.
+        include:
+          - label: "ubuntu-latest"
+            os: ubuntu-latest
+            task: "test-git"
+            save_cache: true
+            step_minutes: 50
+            job_minutes: 60
+          - label: "macos-latest, packages"
+            os: macos-latest
+            task: "test-git:rest"
+            save_cache: true
+            step_minutes: 35
+            job_minutes: 45
+          - label: "macos-latest, gitview 1/2"
+            os: macos-latest
+            task: "test-git:gitview-1"
+            save_cache: false
+            step_minutes: 30
+            job_minutes: 40
+          - label: "macos-latest, gitview 2/2"
+            os: macos-latest
+            task: "test-git:gitview-2"
+            save_cache: false
+            step_minutes: 30
+            job_minutes: 40
+          - label: "windows-latest, packages"
+            os: windows-latest
+            task: "test-git:rest"
+            save_cache: true
+            step_minutes: 35
+            job_minutes: 45
+          - label: "windows-latest, gitview 1/2"
+            os: windows-latest
+            task: "test-git:gitview-1"
+            save_cache: false
+            step_minutes: 30
+            job_minutes: 40
+          - label: "windows-latest, gitview 2/2"
+            os: windows-latest
+            task: "test-git:gitview-2"
+            save_cache: false
+            step_minutes: 30
+            job_minutes: 40
     defaults:
       run:
         shell: bash
@@ -125,16 +187,16 @@ jobs:
           echo "TEST_STARTED=$(date +%s)" >> "$GITHUB_ENV"
           git --version
       - id: tests
-        # go test -timeout 45m (mise.toml, test-git) < 50 < the job's 60: a hang fails go test, then this step,
-        # and the summary still runs. macOS ran gitview past the old 20 min (PR #697, DEVDESK-1057).
-        timeout-minutes: 50
-        run: mise run test-git 2>&1 | tee "$RUNNER_TEMP/test-git.log"
+        # go test -timeout (mise.toml) < this step < the job: a hang fails go test, then this step, and the
+        # summary still runs (ubuntu 45 < 50 < 60, packages 30 < 35 < 45, gitview 25 < 30 < 40).
+        timeout-minutes: ${{ matrix.step_minutes }}
+        run: mise run ${{ matrix.task }} 2>&1 | tee "$RUNNER_TEMP/test-git.log"
       - name: Summary
         if: always()
         continue-on-error: true
         env:
           TEST_OUTCOME: ${{ steps.tests.outcome }}
-          GO_TEST_SUMMARY_TITLE: Git tests on ${{ matrix.os }}
+          GO_TEST_SUMMARY_TITLE: Git tests on ${{ matrix.label }}
         run: |
           seconds=0
           [ -z "${TEST_STARTED:-}" ] || seconds=$(( $(date +%s) - TEST_STARTED ))
@@ -144,9 +206,9 @@ jobs:
             echo "$(git --version). The step started $((seconds / 60)) min $((seconds % 60)) s ago."
           } >> "$GITHUB_STEP_SUMMARY"
           if [ "$TEST_OUTCOME" != "success" ]; then
-            echo "::warning title=Git tests did not pass on ${{ matrix.os }}::This job is not required; see the job summary for the failing packages and tests"
+            echo "::warning title=Git tests did not pass on ${{ matrix.label }}::This job is not required; see the job summary for the failing packages and tests"
           fi
-      - if: github.ref == 'refs/heads/main' && steps.gocache.outputs.cache-hit != 'true' && steps.tests.outcome == 'success'
+      - if: matrix.save_cache && github.ref == 'refs/heads/main' && steps.gocache.outputs.cache-hit != 'true' && steps.tests.outcome == 'success'
         uses: actions/cache/save@v5
         continue-on-error: true
         with:

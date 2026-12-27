@@ -1528,8 +1528,8 @@ keeps its cause for `errors.Is` (`gitexec.ErrWrongRepository`, `ErrTimeout`, a c
   (`TestAConfigurationGitCannotParseIsRefused`). A backslash starts an escape in a configuration value, so
   a test that writes a Windows path into a file by hand spells it with forward slashes (`configPath`, which
   git accepts on Windows); `git config` (`AddConfig`, `SetConfig`) escapes its own value.
-- **Windows and git 2.32.** The package runs on Windows in the job `Test (Windows)` (`mise run
-  test-windows`); the sentinel traps are skipped there. Git 2.32: below.
+- **Windows and git 2.32.** The package runs on Windows in the job `Git (windows-latest, packages)` (`mise run
+  test-git:rest`, D252); the sentinel traps are skipped there. Git 2.32: below.
 
 ### The filter drivers (the spike of the story)
 
@@ -1697,7 +1697,7 @@ Limits, written down:
 - Windows: `TerminateJobObject` gives git no chance to clean up, and the whole of `process_windows.go` and its
   test were cross-compiled (`GOOS=windows go vet`) and never executed on a Windows machine. The first run is the
   job `Test (Windows)` of the git graph work; `process_windows_test.go` checks `CREATE_NO_WINDOW` and that
-  terminating the job ends the command. `internal/gitexec` is in the packages of `mise run test-windows`, so the job runs it.
+  terminating the job ends the command. Since D252 `internal/gitexec` runs on Windows in `Git (windows-latest, packages)` instead.
 - macOS: `Setsid` and the group signal are the same calls, but nothing was run there; the pseudo-terminal test
   (`process_tty_linux_test.go`) is Linux only.
 - The pseudo-terminal test needs a process with a controlling terminal, which the test binary gets as a supervisor
@@ -1723,12 +1723,14 @@ not use, keys a cache on something a fork controls, or reaches `ci.yml` or `mise
 | What | Where | When | Command |
 |---|---|---|---|
 | the git packages, `-race` | `ubuntu`, the `Test shard (...)` jobs of `ci.yml`, gathered by the required `Test` check | every pull request | `mise run test-race:<shard>` (`gitview` has its own, the other git packages are in `rest`) |
-| the git packages, no `-race` | `Git (ubuntu-latest)`, `Git (macos-latest)`, `Git (windows-latest)` | pull request or push to main touching `internal/git*`, `internal/testutil/gitrepo`, `internal/ui/gitgraph`, the workflow, `mise.toml` or the summary script; every night at 03:00 UTC on main; by hand | `mise run test-git` |
+| the git packages, no `-race` | `Git (ubuntu-latest)`; on macOS and Windows `Git (<os>, packages)`, `Git (<os>, gitview 1/2)` and `2/2` (D252) | pull request or push to main touching `internal/git*`, `internal/testutil/gitrepo`, `internal/ui/gitgraph`, the workflow, `mise.toml`, the summary script, `go.mod`, `go.sum` or what the tests of `gitexec`, `gitaudit`, `gitread` import directly; every night at 03:00 UTC on main; by hand | `mise run test-git` (ubuntu), `test-git:rest`, `test-git:gitview-1`, `test-git:gitview-2` |
 | the traps, the audit and the reads on git 2.32.7 | `Git 2.32 (minimum)` (ubuntu) | every Monday at 04:00 UTC; by hand; the same paths as above | `mise run test-git-minimum` |
 
 `mise run test-git` is the one list of packages (`gitexec`, `gitaudit`, `gitread`, `gitlock`, `gitgraph`, `gitversion`,
-`testutil/gitrepo`, `ui/gitgraph`). The Windows job `Test (Windows)` also runs `gitexec`, `gitaudit` and `gitread`
-through `test-windows`. The git 2.32 job builds git 2.32.7 from the official tarball
+`testutil/gitrepo`, `ui/gitgraph`). On macOS and Windows the list is split in three jobs (D252): `test-git:rest` is every
+package but `ui/gitgraph/gitview`, and gitview runs in two shards, `-run Test[A-E]` and `-skip` of the same pattern.
+`TestGitShards*` (`internal/ui/testutil/git_shards_guard_test.go`) fails when a package of `test-git` is in no task or
+two, or when the two shards are not complements. `Test (Windows)` runs none of the git packages any more. The git 2.32 job builds git 2.32.7 from the official tarball
 on kernel.org, checks it against a SHA-256 pinned in the workflow (the sum kernel.org publishes), caches the
 installation (saved only from main after a passing run, key: runner OS, version, sum), puts it first on `PATH`,
 fails if `git --version` is not `git version 2.32.7`, and runs `internal/gitexec`, `internal/gitaudit`, `internal/gitlock` (the lock text, on a real lock) and
@@ -1797,7 +1799,8 @@ still not required). What they showed, and what was done:
 The gitview package took the whole 20 minutes on macOS (PR #697, job 160600068700: gitexec 522 s and gitread
 460 s there against about 93 s and 71 s on Linux, five to six times slower; gitview 235 to 310 s on Linux, so 20
 to 30 minutes on macOS): `mise run test-git` now gives go test 45 minutes, inside a 50 minute step and a 60 minute
-job (`TestGitPlatformsTimeoutsAreNested` holds go test < step < job). Not verified until the next runs: that 45
+job (`TestGitPlatformsTimeoutsAreNested` holds go test < step < job; since D252 the split jobs of macOS and Windows
+have shorter clocks, 25/30/40 minutes for a gitview shard and 30/35/45 for the rest, and Ubuntu keeps 45/50/60). Not verified until the next runs: that 45
 minutes is enough, and the Windows failures of 2026-12-18 that are not listed above (the include of a
 `gitdir:` condition, a `logs/refs` touched by a read, a reference named after a Windows path).
 
@@ -1859,7 +1862,7 @@ not asserted.
 
 ### The switch on Windows, macOS and git 2.32 (GG-26c)
 
-The Windows half of the switch, in `internal/fileinuse` and the Windows rows of `measured_switch_test.go` (`fatal: cannot create directory at`, `Invalid argument`), runs only in the informative job `Git (windows-latest)`, so the first run of that job is its first run on any machine: nobody has looked at it on a user's Windows machine. The writes of the view stay GREYED outside Linux and WSL2 (D211), so in production the Windows machinery is dormant: it is proved by tests that drive it through the platform seam, not by a switch a user started on Windows. The case-sensitivity test of the switch has not been confirmed on macOS at the time of writing: to be confirmed by the first macOS run of `Git (macos-latest)`. Git 2.32 has not run the switch tests either (the minimum job runs the executor, the audit and the reads only).
+The Windows half of the switch, in `internal/fileinuse` and the Windows rows of `measured_switch_test.go` (`fatal: cannot create directory at`, `Invalid argument`), runs only in the informative `Git (windows-latest, ...)` jobs, so the first run of that job is its first run on any machine: nobody has looked at it on a user's Windows machine. The writes of the view stay GREYED outside Linux and WSL2 (D211), so in production the Windows machinery is dormant: it is proved by tests that drive it through the platform seam, not by a switch a user started on Windows. The case-sensitivity test of the switch has not been confirmed on macOS at the time of writing: to be confirmed by the first macOS run of the `Git (macos-latest, ...)` jobs. Git 2.32 has not run the switch tests either (the minimum job runs the executor, the audit and the reads only).
 
 ### Ungreying rule (D211)
 
@@ -2217,7 +2220,7 @@ and a version that could not be read counts as the old one.
 
 ### Limits, and what is left for GG-4
 
-- **Run on git 2.32.7** by the weekly job of GG-4 (D216, "Platforms") **and not on macOS by hand**. Windows: the package is in `mise run test-windows`, so the job `Test (Windows)` runs it and it passes there,
+- **Run on git 2.32.7** by the weekly job of GG-4 (D216, "Platforms") **and not on macOS by hand**. Windows: the package ran in `Test (Windows)` and passed there; since D252 `Git (windows-latest, packages)` runs it,
   where the tests that need a file name with a line feed, a control character or a `*` are skipped (`skip.OnWindows`)
   and the sentinels are skipped by the harness: what each vector does under the shell of Git for Windows is not
   measured. On 2.32.7 the reads pass but `ReadWorktrees` (`worktree list --porcelain -z` is a form of git 2.36, so

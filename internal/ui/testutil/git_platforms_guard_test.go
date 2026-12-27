@@ -1,6 +1,7 @@
 package testutil
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,7 +26,7 @@ type gitPlatformsStep struct {
 	Uses            string         `yaml:"uses"`
 	Run             string         `yaml:"run"`
 	With            map[string]any `yaml:"with"`
-	TimeoutMinutes  int            `yaml:"timeout-minutes"`
+	TimeoutMinutes  any            `yaml:"timeout-minutes"`
 	ContinueOnError any            `yaml:"continue-on-error"`
 }
 
@@ -33,10 +34,37 @@ type gitPlatformsJob struct {
 	Name            string             `yaml:"name"`
 	RunsOn          string             `yaml:"runs-on"`
 	ContinueOnError any                `yaml:"continue-on-error"`
-	TimeoutMinutes  int                `yaml:"timeout-minutes"`
+	TimeoutMinutes  any                `yaml:"timeout-minutes"`
 	Needs           any                `yaml:"needs"`
 	Permissions     map[string]string  `yaml:"permissions"`
 	Steps           []gitPlatformsStep `yaml:"steps"`
+	Strategy        struct {
+		Matrix struct {
+			Include []map[string]any `yaml:"include"`
+		} `yaml:"matrix"`
+	} `yaml:"strategy"`
+}
+
+// legs are the jobs a job key starts: one per `include` entry, or itself.
+func (j gitPlatformsJob) legs() []map[string]any {
+	if len(j.Strategy.Matrix.Include) == 0 {
+		return []map[string]any{{}}
+	}
+	return j.Strategy.Matrix.Include
+}
+
+// ofLeg resolves `${{ matrix.x }}` in a value of the workflow for one leg.
+func ofLeg(v any, leg map[string]any) string {
+	s := fmt.Sprint(v)
+	for k, val := range leg {
+		s = strings.ReplaceAll(s, "${{ matrix."+k+" }}", fmt.Sprint(val))
+	}
+	return s
+}
+
+func minutes(v any, leg map[string]any) int {
+	n, _ := strconv.Atoi(ofLeg(v, leg))
+	return n
 }
 
 type gitPlatformsWorkflow struct {
@@ -105,8 +133,10 @@ func TestGitPlatformsJobsTurnRedOnATestFailureOnly(t *testing.T) {
 		if isTrue(j.ContinueOnError) {
 			t.Errorf("job %s: continue-on-error = %v, want none: a failing test must turn the job red (D249)", key, j.ContinueOnError)
 		}
-		if j.TimeoutMinutes <= 0 {
-			t.Errorf("job %s has no timeout-minutes", key)
+		for _, leg := range j.legs() {
+			if minutes(j.TimeoutMinutes, leg) <= 0 {
+				t.Errorf("job %s %v has no timeout-minutes", key, leg["label"])
+			}
 		}
 		tests := -1
 		for i, s := range j.Steps {
@@ -125,11 +155,15 @@ func TestGitPlatformsJobsTurnRedOnATestFailureOnly(t *testing.T) {
 		if tests < 0 {
 			t.Fatalf("job %s has no step with id tests", key)
 		}
-		if !strings.Contains(j.Steps[tests].Run, "mise run test-git") {
-			t.Errorf("job %s: the tests step runs %q, want a `mise run test-git...` task", key, j.Steps[tests].Run)
+		for _, leg := range j.legs() {
+			if run := ofLeg(j.Steps[tests].Run, leg); !strings.Contains(run, "mise run test-git") {
+				t.Errorf("job %s: the tests step runs %q, want a `mise run test-git...` task", key, run)
+			}
 		}
-		if m := j.Steps[tests].TimeoutMinutes; m <= 0 || m >= j.TimeoutMinutes {
-			t.Errorf("job %s: tests step timeout %d, job %d: the step must time out first so the summary runs", key, m, j.TimeoutMinutes)
+		for _, leg := range j.legs() {
+			if m, jm := minutes(j.Steps[tests].TimeoutMinutes, leg), minutes(j.TimeoutMinutes, leg); m <= 0 || m >= jm {
+				t.Errorf("job %s %v: tests step timeout %d, job %d: the step must time out first so the summary runs", key, leg["label"], m, jm)
+			}
 		}
 		last := j.Steps[len(j.Steps)-1]
 		summary := -1
@@ -250,37 +284,59 @@ func TestGitPlatformsTimeoutsAreNested(t *testing.T) {
 			if st.ID != "tests" {
 				continue
 			}
-			task := regexp.MustCompile(`mise run (test-git[a-z-]*)`).FindStringSubmatch(st.Run)
-			if task == nil {
-				t.Fatalf("job %s: the tests step runs no test-git task", key)
-			}
-			body, _ := miseSection(t, task[1])
-			m := regexp.MustCompile(`-timeout (\d+)m`).FindStringSubmatch(body)
-			if m == nil {
-				t.Fatalf("[tasks.%s] has no `-timeout <n>m`", task[1])
-			}
-			goMin, _ := strconv.Atoi(m[1])
-			if goMin >= st.TimeoutMinutes || st.TimeoutMinutes >= j.TimeoutMinutes {
-				t.Errorf("job %s: go test %d min, step %d min, job %d min: want go test < step < job", key, goMin, st.TimeoutMinutes, j.TimeoutMinutes)
+			for _, leg := range j.legs() {
+				task := regexp.MustCompile(`mise run (test-git[a-z0-9:-]*)`).FindStringSubmatch(ofLeg(st.Run, leg))
+				if task == nil {
+					t.Fatalf("job %s: the tests step runs no test-git task", key)
+				}
+				m := regexp.MustCompile(`-timeout (\d+)m`).FindStringSubmatch(gitTaskRun(t, task[1]))
+				if m == nil {
+					t.Fatalf("[tasks.%s] has no `-timeout <n>m`", task[1])
+				}
+				goMin, _ := strconv.Atoi(m[1])
+				step, job := minutes(st.TimeoutMinutes, leg), minutes(j.TimeoutMinutes, leg)
+				if goMin >= step || step >= job {
+					t.Errorf("job %s %v: go test %d min, step %d min, job %d min: want go test < step < job", key, leg["label"], goMin, step, job)
+				}
 			}
 		}
 	}
 }
 
+// gitTaskBody is the section of a task, its name quoted in the header when it holds a colon.
+func gitTaskBody(t *testing.T, name string) string {
+	t.Helper()
+	header := name
+	if strings.Contains(name, ":") {
+		header = `"` + name + `"`
+	}
+	body, _ := miseSection(t, header)
+	if body == "" {
+		t.Fatalf("mise.toml has no [tasks.%s]", header)
+	}
+	return body
+}
+
+// gitTaskRun is the one-line command of a task.
+func gitTaskRun(t *testing.T, name string) string {
+	t.Helper()
+	m := regexp.MustCompile(`(?m)^run\s*=\s*"([^"]+)"`).FindStringSubmatch(gitTaskBody(t, name))
+	if m == nil {
+		t.Fatalf("[tasks.%s] has no one-line run", name)
+	}
+	return m[1]
+}
+
 // The task is one go command, without the race detector, so it runs under the cmd
 // of mise on Windows and without a C compiler.
 func TestGitPlatformsTasksAreOneGoCommandWithoutRace(t *testing.T) {
-	for _, name := range []string{"test-git", "test-git-minimum"} {
-		body, all := miseSection(t, name)
-		if !all[name] || body == "" {
-			t.Fatalf("mise.toml has no [tasks.%s]", name)
-		}
-		m := regexp.MustCompile(`(?m)^run\s*=\s*"([^"]+)"`).FindStringSubmatch(body)
-		if m == nil || !strings.HasPrefix(m[1], "go test ") {
+	for _, name := range []string{"test-git", "test-git:rest", "test-git:gitview-1", "test-git:gitview-2", "test-git-minimum"} {
+		body, run := gitTaskBody(t, name), gitTaskRun(t, name)
+		if !strings.HasPrefix(run, "go test ") {
 			t.Fatalf("[tasks.%s] has no one-line `go test` run", name)
 		}
 		for _, bad := range []string{"-race", "&&", "|", ";", "$("} {
-			if strings.Contains(m[1], bad) {
+			if strings.Contains(run, bad) {
 				t.Errorf("[tasks.%s] run holds %q", name, bad)
 			}
 		}
