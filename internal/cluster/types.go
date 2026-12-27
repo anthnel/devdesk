@@ -114,6 +114,7 @@ type Profile struct {
 	Nodes      []NodeSpec
 	Ports      []PortMapping
 	Mounts     []Mount
+	Registries []Registry
 	APIAddress netip.Addr
 }
 
@@ -123,6 +124,7 @@ func (p Profile) Clone() Profile {
 	p.Nodes = slices.Clone(p.Nodes)
 	p.Ports = slices.Clone(p.Ports)
 	p.Mounts = slices.Clone(p.Mounts)
+	p.Registries = slices.Clone(p.Registries)
 	return p
 }
 

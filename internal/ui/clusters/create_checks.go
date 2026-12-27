@@ -11,13 +11,14 @@ import (
 	"github.com/anthnel/devdesk/internal/netproxy"
 )
 
-// The seams of the checks, replaced by tests: the mount reader touches the file system (links, sockets),
-// so it is never called in Update (Rule 110) but through profileChecksCmd. The proxy reader only looks at
+// The seams of the checks, replaced by tests: the mount and registry directory readers touch the file
+// system (links, sockets), so they are never called in Update (Rule 110) but through profileChecksCmd. The proxy reader only looks at
 // the environment of the process, in memory and with no I/O, so openCreateForm reads it in Update
 // (readHostProxy) and hands the result to the Cmd. A test replaces both and never reads the real machine.
 var (
 	hostPathSensitivity = docker.HostPathSensitivity
 	proxyForward        = netproxy.ContainerForward
+	registryDirReader   = cluster.ReadRegistryDir
 )
 
 // checksSeq numbers the openings of the form for the whole package, so a view rebuilt by the router (a
@@ -32,10 +33,12 @@ func nextChecksSeq() int { return int(checksSeq.Add(1)) }
 // [choice][variant]: the choices in the form's order, the default profile first, and for each one an entry
 // per profile of variantsOf (worker count and Kubernetes value). Seq numbers the opening
 // of the form it was asked for: an answer of another number is dropped. It is exported because the router
-// carries it to the view like any other message.
+// carries it to the view like any other message. Refusals says, per choice, why Create is greyed, "" when
+// it is not.
 type ProfileChecksMsg struct {
 	Seq      int
 	Warnings [][][]cluster.Warning
+	Refusals []string
 }
 
 // hostProxy is what the checks need to know of the proxy of the host: a boolean and the name and the
@@ -100,11 +103,34 @@ func readOnce(read func(string) (string, bool)) func(string) (string, bool) {
 	}
 }
 
+// readDirOnce remembers the state of a registry directory by path, like readOnce.
+func readDirOnce(read func(string) cluster.RegistryDirState) func(string) cluster.RegistryDirState {
+	seen := map[string]cluster.RegistryDirState{}
+	return func(path string) cluster.RegistryDirState {
+		state, ok := seen[path]
+		if !ok {
+			state = read(path)
+			seen[path] = state
+		}
+		return state
+	}
+}
+
+// registryRefusal is the reason of the first registry whose directory the creation would refuse.
+func registryRefusal(registries []cluster.Registry, state func(string) cluster.RegistryDirState) string {
+	for _, r := range registries {
+		if reason := cluster.RegistryDirRefusal(state(r.ConfigDir)); reason != "" {
+			return reason
+		}
+	}
+	return ""
+}
+
 // profileChecksCmd checks every variant of every choice in ONE Cmd: Profile.Warnings reads the file system through the
 // mount reader, which Update must not do. It reads copies, never the model. host is what the caller read
 // from the environment in Update; the Cmd never reads the proxy seam and no value of a proxy is passed here.
 // The facts of the form (formFacts) are copied in Update too and cloned here; the one thing the Cmd reads
-// of this machine besides the mounts (each path once) is the table of sockets, once for every profile and
+// of this machine besides the mounts and the registry directories (each path once) is the table of sockets, once for every profile and
 // only when one of them publishes a port (readSocketTable, OC-61b2).
 func profileChecksCmd(seq int, variants [][]cluster.Profile, caps cluster.Capabilities, facts formFacts) tea.Cmd {
 	own := make([][]cluster.Profile, len(variants))
@@ -115,9 +141,10 @@ func profileChecksCmd(seq int, variants [][]cluster.Profile, caps cluster.Capabi
 		}
 	}
 	facts = facts.clone()
-	read := hostPathSensitivity
+	read, readDir := hostPathSensitivity, registryDirReader
 	return func() tea.Msg {
 		checks := caps.ProfileChecks(readOnce(read))
+		checks.RegistryDir = readDirOnce(readDir)
 		checks.ProxyCredentials = facts.proxy.credentials
 		checks.ProxyLoopback = facts.proxy.loopback
 		checks.Running, checks.Pending, checks.MemTotal = facts.running, facts.pending, facts.memTotal
@@ -125,12 +152,15 @@ func profileChecksCmd(seq int, variants [][]cluster.Profile, caps cluster.Capabi
 		table, tableRead := readSocketTable(slices.Concat(own...))
 		checks.PortHolder = portHolderOf(caps.DefaultListenAddress, facts, table, tableRead)
 		out := make([][][]cluster.Warning, len(own))
+		refusals := make([]string, len(own))
 		for i, choice := range own {
+			// The variants of a choice share its registries.
+			refusals[i] = registryRefusal(choice[0].Registries, checks.RegistryDir)
 			out[i] = make([][]cluster.Warning, len(choice))
 			for j, p := range choice {
 				out[i][j] = p.Warnings(checks)
 			}
 		}
-		return ProfileChecksMsg{Seq: seq, Warnings: out}
+		return ProfileChecksMsg{Seq: seq, Warnings: out, Refusals: refusals}
 	}
 }

@@ -40,6 +40,19 @@ const (
 // maxImageBytes bounds a node image reference.
 const maxImageBytes = 512
 
+// Reasons of a registry (same rule as above), and of a registry directory or node path a backend
+// refuses at creation.
+const (
+	ReasonProfileRegistryHost      = "Registry host must be a lowercase host name or IPv4 address, with an optional port"
+	ReasonProfileConfigDir         = "Configuration directory must be an absolute path without control characters"
+	ReasonProfileConfigDirColon    = "Configuration directory cannot contain ':'"
+	ReasonProfileRegistryDuplicate = "Registry host is listed twice"
+	ReasonProfileTooManyRegistries = "A profile lists at most 16 registries"
+	ReasonRegistryDirMissing       = "Configuration directory of a registry does not exist"
+	ReasonRegistryDirNotDir        = "Configuration directory of a registry is not a directory"
+	ReasonRegistryNodePathTaken    = "A mount of the profile already uses the node path of this registry"
+)
+
 // ProfileError says which field of a profile was refused and why. Field is the path of the
 // field ("name", "nodes[0].image", "ports[1].listen_address", "mounts[0].host_path",
 // "api_address"), prefixed by ValidateAt. Reason is one of the fixed sentences above (or a
@@ -123,20 +136,28 @@ func (p Profile) validateContent(prefix string) error {
 	}
 	for i, m := range p.Mounts {
 		field := "mounts[" + strconv.Itoa(i) + "]."
-		hostAbs := filepath.IsAbs
-		if profileGOOS == "windows" {
-			// OC-87g: a drive letter is read as written; \\?\, \\.\ and UNC paths are refused here, before
-			// the tool, because the engine refuses them after it started.
-			if notLocalWindowsPath(m.HostPath) {
-				return refuse(field+"host_path", ReasonHostPathNotLocal)
-			}
-			hostAbs = windowsAbs
-		}
-		if !validPath(m.HostPath, hostAbs) {
-			return refuse(field+"host_path", ReasonProfileHostPath)
+		if reason, ok := validHostPath(m.HostPath, ReasonProfileHostPath); !ok {
+			return refuse(field+"host_path", reason)
 		}
 		if !validPath(m.NodePath, func(s string) bool { return strings.HasPrefix(s, "/") }) {
 			return refuse(field+"node_path", ReasonProfileNodePath)
+		}
+	}
+	if len(p.Registries) > MaxRegistries {
+		return refuse("registries", ReasonProfileTooManyRegistries)
+	}
+	hosts := map[string]bool{}
+	for i, r := range p.Registries {
+		field := "registries[" + strconv.Itoa(i) + "]."
+		if !ValidRegistryHost(r.Host) {
+			return refuse(field+"host", ReasonProfileRegistryHost)
+		}
+		if hosts[r.Host] {
+			return refuse(field+"host", ReasonProfileRegistryDuplicate)
+		}
+		hosts[r.Host] = true
+		if reason, ok := validConfigDir(r.ConfigDir); !ok {
+			return refuse(field+"config_dir", reason)
 		}
 	}
 	// Loopback is all of 127.0.0.0/8 and ::1, the IPv4-mapped form included; a zone is free text.
@@ -161,6 +182,24 @@ func validProtocol(s string) bool {
 		return true
 	}
 	return false
+}
+
+// validHostPath judges a path of this machine by the rules of the platform. invalid is the reason
+// of a path that is not absolute or holds a character refused by validPath.
+func validHostPath(path, invalid string) (reason string, ok bool) {
+	abs := filepath.IsAbs
+	if profileGOOS == "windows" {
+		// OC-87g: a drive letter is read as written; \\?\, \\.\ and UNC paths are refused here, before
+		// the tool, because the engine refuses them after it started.
+		if notLocalWindowsPath(path) {
+			return ReasonHostPathNotLocal, false
+		}
+		abs = windowsAbs
+	}
+	if !validPath(path, abs) {
+		return invalid, false
+	}
+	return "", true
 }
 
 // validPath reports whether s is an absolute path (by abs) that holds no control, line
@@ -207,6 +246,12 @@ type Checks struct {
 	// RunningNodes is the number of nodes of the clusters listed as running; below Running it is read as
 	// Running.
 	RunningNodes int
+	// RegistryDir says what is at the configuration directory of a registry (ReadRegistryDir); nil
+	// checks no directory. A fact of this machine, set by the caller and never by ProfileChecks.
+	RegistryDir func(path string) RegistryDirState
+	// CheckedImages are the node images the registry directories were checked with: every image of
+	// Capabilities.KubernetesImages (ProfileChecks).
+	CheckedImages []string
 }
 
 // LoopbackProxy says which proxy variable points at this machine's loopback, which a node (a
@@ -243,7 +288,8 @@ type Warning struct {
 // the default's, no image while the tool does not pin its own), an even number of
 // control-planes (OC-91), a listen address that is not
 // loopback (the network can reach the port) and then who already holds the port (OC-61b2: a
-// Warn and never a refusal, a held port is a snapshot), sensitive mounts; last, with no field (it is a
+// Warn and never a refusal, a held port is a snapshot), sensitive mounts, then for each registry its
+// sensitive directory and what is at it, and a node image the directories were not checked with; last, with no field (it is a
 // warning of the host, not of a field of the profile), the credentials of the proxy, a proxy
 // on this machine's loopback, the clusters already running and the memory (OC-61b3). NO_PROXY is
 // never read: the tool completes it for the node itself.
@@ -296,6 +342,23 @@ func (p Profile) Warnings(c Checks) []Warning {
 				warn("mounts["+strconv.Itoa(i)+"].host_path", "%s", reason)
 			}
 		}
+	}
+	for i, r := range p.Registries {
+		field := "registries[" + strconv.Itoa(i) + "].config_dir"
+		if c.SensitiveMount != nil {
+			if reason, sensitive := c.SensitiveMount(r.ConfigDir); sensitive {
+				warn(field, "%s", reason)
+			}
+		}
+		if c.RegistryDir != nil {
+			if text := RegistryDirWarning(r.Host, c.RegistryDir(r.ConfigDir)); text != "" {
+				warn(field, "%s", text)
+			}
+		}
+	}
+	unchecked := func(n NodeSpec) bool { return !slices.Contains(c.CheckedImages, n.Image) }
+	if len(p.Registries) > 0 && (len(p.Nodes) == 0 || slices.ContainsFunc(p.Nodes, unchecked)) {
+		warn("registries", "%s", warnRegistryImageUnchecked)
 	}
 	if c.ProxyCredentials {
 		warn("", "%s", WarnProxyCredentials)
@@ -361,5 +424,11 @@ func printable(s string) string {
 // ProfileChecks builds the Checks of a creation from what the backend declares and a reader of
 // sensitive host paths (nil: no mount is checked).
 func (c Capabilities) ProfileChecks(sensitive func(hostPath string) (string, bool)) Checks {
-	return Checks{DefaultImage: c.DefaultImage, DefaultImagePinned: c.DefaultImagePinned, SensitiveMount: sensitive}
+	var checked []string
+	for _, images := range c.KubernetesImages {
+		for _, i := range images {
+			checked = append(checked, i.Image)
+		}
+	}
+	return Checks{DefaultImage: c.DefaultImage, DefaultImagePinned: c.DefaultImagePinned, SensitiveMount: sensitive, CheckedImages: checked}
 }

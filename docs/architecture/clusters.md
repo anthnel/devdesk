@@ -155,6 +155,19 @@ only `clustertest.Install` and this package's tests call it. Global state: **no 
   returns the profile as written when it is not editable, `n` is outside 0..3, or `n` is its own count, so the native configuration of an
   unchanged profile does not move. Ports and mounts stay on the first control plane (`nativeConfig`).
 
+- **Registries (OC-90, D254, `registry.go`, `registry_dir*.go`).** `Profile.Registries` is a list of `Registry{Host, ConfigDir}`.
+  `validateContent` reads it after the mounts and before the API address: at most `MaxRegistries` (16), `ValidRegistryHost` (lowercase host
+  name or IPv4, optional port without leading zero; no IPv6, no `_default`), no duplicate, and `ConfigDir` under the host path rule of the
+  mounts (`validHostPath`) plus no `:` (`ReasonProfileConfigDirColon`; the drive colon on Windows is accepted), since both engines refuse it.
+  `mounts[].host_path` has no `:` rule. `ReadRegistryDir` judges the directory by one `Lstat`, trailing separators trimmed, and never opens,
+  lists or follows it (`TestRegistryDirSourcesOnlyLstat`): missing, not a directory (a path through a file included), link or junction,
+  another user's directory closed to others (unix only; the user's own is fine whatever its mode, as measured), unchecked, fine.
+  `RegistryDirRefusal` refuses the first two: rootful Docker would create a missing directory owned by root and rootless Podman fails.
+  `Warnings` says, per registry after the mounts, the `SensitiveMount` reason then `RegistryDirWarning`, then one Warn (field `registries`)
+  when a node image is not in `Checks.CheckedImages` (every image of `KubernetesImages`, filled by `ProfileChecks`) or a node has none.
+  `Checks.RegistryDir` is set by the caller: the form reads it once per path in `profileChecksCmd`, and greys `Create` with the refusal
+  reason (`ProfileChecksMsg.Refusals`, `createStep`).
+
 ### Name limit per profile (OC-59b3a)
 
 `MaxNameLength` (49) is the budget of a cluster with one control plane. A backend that has a shorter budget for some profiles implements `cluster.NameLimiter` (`NameLimit(Profile) int`) and the number is **its data**: the package holds no constant that supposes the tool. `cluster.CheckNameLimit(backend, name, profile)` is nil for a backend that is no limiter, for a limit that is zero, negative or not tighter than `MaxNameLength`, and for the zero name; else a `*NameError` with `ReasonNameTooLongForProfile(limit)` (`Name is longer than 40 characters, the limit for this profile`), so `errors.Is(err, ErrInvalidName)` holds. `Request.Validate` does not call it (it has no backend); `Create` calls it right after `Validate` (59b3b) and the form of OC-63a1 will call it at each keystroke: one function, one sentence. `internal/kind` answers 40 from two control planes (the tool adds a `<name>-external-load-balancer` node, 23 characters, probe section 10) and 49 otherwise; workers do not count and there is no tier of 48. The name of a cluster that exists is never judged again, so the figure can be raised without a migration.
@@ -1357,7 +1370,7 @@ by an `init`, consulted by `prepareKubeDir`, `inspectDedicated` and `removeDedic
 carries the operation asked for); (8) a name that is listed, by the tool or by the labels of the engine, is `ClassNameTaken`, the tool is **not**
 started, the file is **not** touched and `~/.kube` is not even created: **the name is read before the file is judged**, because a cluster
 of that name that is alive has a 0600 kubeconfig that can look like a residue, and removing it would lose its credentials; (9) the native
-configuration is built (`nativeConfig`, a refusal of the profile comes back as it is, before anything on disk changes); (10) `prepareDedicated` (the directory and its parents,
+configuration is built (`nativeConfig`, a refusal of the profile comes back as it is, before anything on disk changes; see "Registry directories" below); (10) `prepareDedicated` (the directory and its parents,
 then the judgement of the file): absent, nothing; `fileResidue` (at most 64 bytes, what the tool keeps after a deletion), removed so the tool
 writes a new file; `fileCredentials` (larger, never read), **never removed**, `ClassKubeconfigLeft` with the log `a dedicated kubeconfig with credentials
 exists while no cluster of this name is listed` (the kubeconfig of a cluster of that name on the other engine, or deleted outside DevDesk);
@@ -1372,6 +1385,15 @@ error of `secureCreated` wins over that timeout and its log says both (`withTime
 after a creation the tool reported as done`), never `ClassKubeconfigUnsafe`. A cancel or a deadline during the tool is the bare `context.Canceled`
 or a `ClassTimeout` wrapping `DeadlineExceeded`: no file call after it, no compensation. `progress` is **never** called: stderr is read at the end
 (`stepsIn` exists and is tested, the streamed reading is OC-76a).
+
+**Registry directories (OC-90).** `checkCreatable` refuses a missing or non-directory `config_dir` (`checkRegistryDirs`, a
+`*ProfileError` on `registries[i].config_dir`) right after the name limit, before the tool. A link or an unchecked path goes on. A directory
+removed between this check and the start of the nodes is not caught. `nativeConfig` mounts each `config_dir` read-only on **every** node,
+after the ports and user mounts of the first control plane, at `registryNodePath(host)` (`registry_path.go`):
+`/etc/containerd/certs.d/<host>`, a port written `<host>_<port>_`. No runtime patch is emitted: the pinned node images read that directory by
+default (`docs/measurements/2026-12-27-cluster-registry-mirror.md`). A user mount whose cleaned node path **equals** a registry's is refused
+(`ReasonRegistryNodePathTaken`); a mount on a parent or a child of it is not. The path reaches the tool on stdin only (S9); a failed engine
+run may still quote it in the log, as for user mounts.
 
 `start` and `run` (`failure.go`): `start` is the context, the tool that is absent and a failure to launch; the exit code is left to the caller.
 `run` is `start` plus "a non-zero exit is `ClassUnknown` with the decisive line" (every other operation). `stderrLines` (trimmed, no empty line,
@@ -1671,9 +1693,9 @@ reaches them. The one real cluster of the lifecycle is created through `Backend.
 cluster of the story is the node sentinel `contract.sh` starts, a container that carries the labels of a node and is not ours: `List` must show it,
 the cleanup must leave it alone, the run fails if it is gone. The home of a contract is a temporary directory, so no dedicated kubeconfig reaches the
 real one. Fixtures of the campaign `cluster-tool` (`<scenario>--kind-<version>-<provider>-<provider version>-<mode>.cli`) are recorded with
-`mise run cluster-contract:record`; they are versioned (36 files: four configurations, nine scenarios, recorded on 2026-12-04), so `VerifyCluster` fails when it finds none (`enginecontract.ClusterRequireFixtures` is
+`mise run cluster-contract:record`; they are versioned (52 files: four configurations, thirteen scenarios), so `VerifyCluster` fails when it finds none (`enginecontract.ClusterRequireFixtures` is
 true), and `go test` replays them through the code of `internal/kind` (`recorded_replay_test.go`: `tool-version` through `Detect`, the three lists through `List`, `create-name-taken` and `create-port-taken` through `Create` and `classifyCreate`, `create-one-node` through `Create` with the tool stubbed to write its file, the two deletions through `Delete`; the argv and the configuration sent are compared with the recorded ones, the engine half of a list is written by hand because the campaign records no engine exchange). The unconfirmed hypotheses H1 to H5 (the answer of `version`, the empty list, the `✓ Waiting` line, the refusal of a taken port, the volumes a deletion leaves on Podman: asserted on Docker only) are listed in
-`docs/architecture/network.md`, "The cluster tool contract". `internal/kind` stays outside G10 and G2, G3, G4 and G6 read non-test files only: a contract
+`docs/architecture/network.md`, "The cluster tool contract". `TestContractClusterMirror` (`create-mirror`, role `m`: one control plane, one worker, one registry `ddc-probe.invalid`) checks in each node that the engine reports the mount read-only and that `crictl pull` is refused on `127.0.0.1:9`, not on a name lookup; the probe is behavioural because the runtime does not report the directory it reads. It is what holds that implicit default at each bump of the tool. `internal/kind` stays outside G10 and G2, G3, G4 and G6 read non-test files only: a contract
 file spells no argument of the tool.
 
 ## Still to come

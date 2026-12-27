@@ -26,7 +26,7 @@ import (
 //	create cluster --name N --kubeconfig K --config - --wait 5m0s      stdin = stdinOf(role)
 //	delete cluster --name N --kubeconfig K                              no stdin
 //
-// with N = ddc-<runID>-<role>, the role one of {a, port, w, k0..k3} for a creation and those plus ghost for a deletion,
+// with N = ddc-<runID>-<role>, the role one of {a, port, w, m, k0..k3} for a creation and those plus ghost for a deletion,
 // and K the dedicated kubeconfig of N under the home of the contract (cluster.KubeconfigPath(home, N)),
 // never ~/.kube/config and never the file of another name. The words come in that order, each one word
 // (--name=N is refused), once; the wait is the one DevDesk passes (the default wait, "5m0s"); the
@@ -44,15 +44,18 @@ const (
 )
 
 // roleProfile is the profile the contract builds for a role: the default profile, and for "port" the
-// same with one published port; for "w" the default profile with one worker.
+// same with one published port; for "w" the default profile with one worker; for "m" the same with one registry.
 func roleProfile(role string) cluster.Profile {
 	p := cluster.Profile{
 		Name:       "dev",
 		Nodes:      []cluster.NodeSpec{{Role: cluster.RoleControlPlane, Image: nodeImage}},
 		APIAddress: cluster.DefaultAPIAddress,
 	}
-	if role == "w" {
+	if role == "w" || role == "m" {
 		p = p.WithWorkers(contractWorkers)
+	}
+	if role == "m" {
+		p.Registries = []cluster.Registry{{Host: mirrorHost, ConfigDir: ruleHome + "/" + mirrorDirName}}
 	}
 	if role == "port" {
 		p.Ports = []cluster.PortMapping{{HostPort: 18081, NodePort: 30081, ListenAddress: netip.MustParseAddr("127.0.0.1"), Protocol: "tcp"}}
@@ -106,6 +109,7 @@ func TestClusterArgvRuleAcceptsTheRunsOfTheContract(t *testing.T) {
 	portStdin, _ := roleStdin("port")
 	workersStdin, _ := roleStdin("w")
 	imageStdin, _ := roleStdin("k1")
+	mirrorStdin, _ := roleStdin("m")
 	tests := []struct {
 		name  string
 		argv  []string
@@ -117,6 +121,8 @@ func TestClusterArgvRuleAcceptsTheRunsOfTheContract(t *testing.T) {
 		{"create the cluster with a published port", ruleCreate(ruleRun, "port"), portStdin},
 		{"the same, as the backend builds it", createArgv(mustName(t, ruleName(ruleRun, "a")), ruleKubeconfig(ruleHome, ruleName(ruleRun, "a")), waitArg(0)), aStdin},
 		{"create the cluster with workers", ruleCreate(ruleRun, "w"), workersStdin},
+		{"create the cluster with a registry directory", ruleCreate(ruleRun, "m"), mirrorStdin},
+		{"delete the cluster with a registry directory", ruleDelete(ruleRun, "m"), nil},
 		{"create the cluster of a Kubernetes version", ruleCreate(ruleRun, "k1"), imageStdin},
 		{"delete the cluster of the last Kubernetes version", ruleDelete(ruleRun, "k3"), nil},
 		{"delete the cluster of the run", ruleDelete(ruleRun, "a"), nil},
@@ -148,6 +154,7 @@ func TestClusterArgvRuleAcceptsOnlyTheClustersOfTheRun(t *testing.T) {
 	aStdin, _ := roleStdin("a")
 	portStdin, _ := roleStdin("port")
 	workersStdin, _ := roleStdin("w")
+	mirrorStdin, _ := roleStdin("m")
 	a := ruleName(ruleRun, "a")
 	kubeconfig := ruleKubeconfig(ruleHome, a)
 	tests := []struct {
@@ -158,6 +165,10 @@ func TestClusterArgvRuleAcceptsOnlyTheClustersOfTheRun(t *testing.T) {
 	}{
 		// a role of the versions check past the table
 		{"delete a version role past the table", ruleDelete(ruleRun, "k4"), nil, ruleName(ruleRun, "k4")},
+		// the registry directory of the mirror cluster
+		{"the mirror cluster, asked without its registry", ruleCreate(ruleRun, "m"), workersStdin, "stdin"},
+		{"a registry mount on a cluster that has none", ruleCreate(ruleRun, "w"), mirrorStdin, "stdin"},
+		{"a mount nobody wrote on the mirror cluster", ruleCreate(ruleRun, "m"), append(slices.Clone(mirrorStdin), []byte("      - hostPath: /\n        containerPath: /host\n")...), "stdin"},
 		// the name
 		{"create a cluster that exists on the machine", replaced(ruleCreate(ruleRun, "a"), a, "dev"), aStdin, "dev"},
 		{"create a cluster of another run", ruleCreate(otherRun, "a"), aStdin, ruleName(otherRun, "a")},

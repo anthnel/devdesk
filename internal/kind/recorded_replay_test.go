@@ -64,6 +64,7 @@ var recordedScenarios = []string{
 	"create-one-node", "create-name-taken", "create-port-taken",
 	"delete-one-node", "delete-unknown",
 	"create-workers", "list-workers", "delete-workers",
+	"create-mirror",
 }
 
 // recordedSet is the fixtures of one configuration by scenario.
@@ -152,6 +153,19 @@ func recordedPort() cluster.PortMapping {
 	return cluster.PortMapping{HostPort: 18081, NodePort: 30081, ListenAddress: netip.MustParseAddr("127.0.0.1"), Protocol: "tcp"}
 }
 
+// withHomeStdin is the recorded standard input with the placeholder home replaced by home: only a registry
+// directory puts the home there.
+func withHomeStdin(f enginefixture.Fixture, home string) []byte {
+	return bytes.ReplaceAll(f.Exchange.Stdin, []byte("/home/"+enginefixture.PlaceholderUser), []byte(home))
+}
+
+// mirrorProfile is the profile of the mirror scenario for a home.
+func mirrorProfile(p cluster.Profile, home string) cluster.Profile {
+	p = p.WithWorkers(contractWorkers)
+	p.Registries = []cluster.Registry{{Host: mirrorHost, ConfigDir: filepath.Join(home, mirrorDirName)}}
+	return p
+}
+
 // recordedOutcome is what the runner would have returned for the recorded exchange.
 func recordedOutcome(f enginefixture.Fixture) outcome {
 	return outcome{Stdout: f.Exchange.Stdout, Stderr: f.Exchange.Stderr, ExitCode: f.Exchange.Exit, Started: true}
@@ -165,7 +179,7 @@ func toolExchanges(t testing.TB, fixtures ...enginefixture.Fixture) []fakecli.Ex
 
 // ── The campaign is whole ────────────────────────────────────────────────────
 
-// Each configuration holds its twelve scenarios, the four configurations are the whole campaign, and each one is a
+// Each configuration holds its thirteen scenarios, the four configurations are the whole campaign, and each one is a
 // supported pair: a bump of versions.env or a new configuration edits the table above.
 func TestTheRecordedCampaignIsWhole(t *testing.T) {
 	all := loadRecorded(t)
@@ -202,12 +216,12 @@ func TestTheRecordedCampaignIsWhole(t *testing.T) {
 
 // ── What the code sends is what was recorded ─────────────────────────────────
 
-// The creations of the campaign were run with the default profile (and one port, or one worker): the argv and the
+// The creations of the campaign were run with the default profile (and one port, or one worker, or one worker and one registry): the argv and the
 // configuration on the standard input that the code builds for that request are the recorded ones, up to the home.
 // fakecli does not see a standard input; this is where it is compared.
 func TestARecordedCreationSendsTheRecordedConfiguration(t *testing.T) {
 	eachRecorded(t, func(t *testing.T, _ engine.Shape, c recordedConfig, set recordedSet) {
-		for _, scenario := range []string{"create-one-node", "create-name-taken", "create-port-taken", "create-workers"} {
+		for _, scenario := range []string{"create-one-node", "create-name-taken", "create-port-taken", "create-workers", "create-mirror"} {
 			t.Run(scenario, func(t *testing.T) {
 				f := set.need(t, scenario)
 				w := recordedWorld(t, f)
@@ -220,12 +234,16 @@ func TestARecordedCreationSendsTheRecordedConfiguration(t *testing.T) {
 					req.Profile = req.Profile.WithWorkers(contractWorkers)
 				}
 
+				if scenario == "create-mirror" {
+					req.Profile = mirrorProfile(req.Profile, w.home)
+				}
+
 				stdin, err := nativeConfig(req)
 
 				if err != nil {
 					t.Fatalf("nativeConfig = %v", err)
 				}
-				if !bytes.Equal(stdin, f.Exchange.Stdin) {
+				if !bytes.Equal(stdin, withHomeStdin(f, w.home)) {
 					t.Errorf("the configuration sent differs from the recorded one:\n got: %s\nwant: %s", stdin, f.Exchange.Stdin)
 				}
 				if got, want := createArgv(req.Name, req.Kubeconfig, waitArg(0)), withHome(f, w.home).Exchange.Argv; !slices.Equal(got, want) {
@@ -455,6 +473,50 @@ func TestRecordedCreationOfOneNode(t *testing.T) {
 			if !slices.Contains(steps, want) {
 				t.Errorf("stepsIn(recorded stderr) = %v, want %v among them", steps, want)
 			}
+		}
+	})
+}
+
+// The creation with a registry directory, through Create: the directory exists (Create refuses a missing one), the
+// argv and the standard input are the recorded ones up to the home, and both nodes mount the directory read-only.
+func TestRecordedCreationWithARegistryDirectory(t *testing.T) {
+	eachRecorded(t, func(t *testing.T, shape engine.Shape, c recordedConfig, set recordedSet) {
+		f := set.need(t, "create-mirror")
+		list := set.need(t, "list-empty")
+		w := recordedWorld(t, f)
+		req := recordedRequest(t, c, w)
+		req.Profile = mirrorProfile(req.Profile, w.home)
+		mkdirMode(t, filepath.Join(w.home, mirrorDirName), 0o700)
+		create := withHome(f, w.home)
+		stdin := withHomeStdin(f, w.home)
+		if got := strings.Count(string(stdin), mirrorNodePath); got != 1+contractWorkers {
+			t.Errorf("the recorded configuration mounts %s %d time(s), want one per node", mirrorNodePath, got)
+		}
+		engineOnly(t, shape)
+		var creations int
+		useRunner(t, &stubRunner{fn: func(_ context.Context, _ []string, inv invocation) (outcome, error) {
+			switch {
+			case slices.Equal(inv.Args, list.Exchange.Argv):
+				return recordedOutcome(list), nil
+			case slices.Equal(inv.Args, create.Exchange.Argv):
+				creations++
+				if !bytes.Equal(inv.Stdin, stdin) {
+					t.Errorf("the configuration on stdin differs from the recorded one:\n got: %s\nwant: %s", inv.Stdin, stdin)
+				}
+				if err := os.WriteFile(w.path, []byte(strings.Repeat("c", 4096)), 0o600); err != nil {
+					return outcome{}, err
+				}
+				return recordedOutcome(f), nil
+			}
+			t.Errorf("the tool was run with %q, which the campaign did not record", inv.Args)
+			return outcome{ExitCode: 1}, nil
+		}})
+
+		if err := open(t, shape).Create(context.Background(), req, nil); err != nil {
+			t.Fatalf("Create() = %v, want the recorded creation to be a success", err)
+		}
+		if creations != 1 {
+			t.Errorf("%d creation(s), want one", creations)
 		}
 	})
 }

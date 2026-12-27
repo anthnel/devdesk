@@ -3,9 +3,11 @@ package kind
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -32,6 +34,16 @@ import (
 // on the four configurations). Three workers do not get created reliably on the lab VMs: stop and start of that
 // shape are proven by docs/measurements/2026-12-26-cluster-power-workers.md (OC-95).
 const contractWorkers = 1
+
+// The registry of the mirror scenario (OC-90): a host that resolves nowhere, its directory under the home of the
+// contract (so the recorder's home placeholder covers it), and where the node's runtime reads it, written out here
+// rather than computed by the code under test.
+const (
+	mirrorHost     = "ddc-probe.invalid"
+	mirrorDirName  = "mirror"
+	mirrorNodePath = "/etc/containerd/certs.d/" + mirrorHost
+	mirrorHosts    = "server = \"http://127.0.0.1:9\"\n[host.\"http://127.0.0.1:9\"]\n  capabilities = [\"pull\",\"resolve\"]\n"
+)
 
 // reporter is what the recorder reports to: a testing.TB, or a spy.
 type reporter interface {
@@ -64,7 +76,7 @@ var rolePattern = regexp.MustCompile(`^[a-z0-9]{1,16}$`)
 
 // clusterArgvRule is the allow list of what a contract may ask the tool, read word by word: `version` and
 // `get clusters` (no stdin), and `create cluster` and `delete cluster` on a cluster named ddc-<run>-<role> of a
-// role the contract declares (a, port, w, and k0 to k3 for the Kubernetes versions; a deletion also ghost; the run id itself must be a valid one), whose words are exactly those of createArgv and
+// role the contract declares (a, port, w, m, and k0 to k3 for the Kubernetes versions; a deletion also ghost; the run id itself must be a valid one), whose words are exactly those of createArgv and
 // deleteArgv for the dedicated kubeconfig under home, in that order, with nothing after them. A creation takes
 // the configuration stdinOf returns for its role, byte for byte; a deletion takes no stdin. Anything else, an
 // option where the verb belongs included, is refused with the argv in the message.
@@ -103,7 +115,7 @@ func clusterArgvRule(runID, home string, stdinOf func(role string) ([]byte, erro
 		if !ok || !rolePattern.MatchString(role) {
 			return refuse("the cluster %q is not ddc-%s-<role>", name, runID)
 		}
-		allowed := []string{"a", "port", "w", "k0", "k1", "k2", "k3"}
+		allowed := []string{"a", "port", "w", "m", "k0", "k1", "k2", "k3"}
 		if argv[0] == "delete" {
 			allowed = append(allowed, "ghost")
 		}
@@ -888,4 +900,67 @@ func (c *clusterContract) checkKubernetesImage(role string, entry cluster.Kubern
 		c.t.Error("the node sentinel is not running after the deletion of the cluster of the run")
 	}
 	return true
+}
+
+// requestMirror is requestWorkers with one registry, whose directory it writes under the home of the contract.
+func (c *clusterContract) requestMirror(role string) cluster.Request {
+	c.t.Helper()
+	dir := filepath.Join(c.home, mirrorDirName)
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		c.t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "hosts.toml"), []byte(mirrorHosts), 0o600); err != nil {
+		c.t.Fatal(err)
+	}
+	req := c.requestWorkers(role, contractWorkers)
+	req.Profile.Registries = []cluster.Registry{{Host: mirrorHost, ConfigDir: dir}}
+	c.requests[role] = req
+	return req
+}
+
+// engineOutput runs one command of the engine of the run and returns what it printed on both streams.
+func (c *clusterContract) engineOutput(ctx context.Context, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	return exec.CommandContext(ctx, engine.Current().Binary, args...).CombinedOutput() //nolint:gosec // the engine of the run and words of the contract
+}
+
+// requireReadOnlyMount fails unless the engine says the node holds source at destination, read-only.
+func (c *clusterContract) requireReadOnlyMount(ctx context.Context, id, destination, source string) {
+	c.t.Helper()
+	out, err := c.engineOutput(ctx, "inspect", "--format", "{{json .Mounts}}", id)
+	if err != nil {
+		c.t.Fatalf("inspect of the node: %v: %s", err, out)
+	}
+	var mounts []struct {
+		Source, Destination string
+		RW                  bool
+	}
+	if err := json.Unmarshal(out, &mounts); err != nil {
+		c.t.Fatalf("the mounts of the node: %v: %s", err, out)
+	}
+	for _, m := range mounts {
+		if m.Destination == destination {
+			if m.RW || m.Source != source {
+				c.t.Errorf("mount at %s = %+v, want %s read-only", destination, m, source)
+			}
+			return
+		}
+	}
+	c.t.Errorf("the node has no mount at %s: %+v", destination, mounts)
+}
+
+// requireMirrorRead pulls from the fake host inside the node: the runtime that reads the directory is refused on
+// 127.0.0.1:9, one that does not looks the name up.
+func (c *clusterContract) requireMirrorRead(ctx context.Context, id string) {
+	c.t.Helper()
+	out, err := c.engineOutput(ctx, "exec", id, "crictl", "pull", mirrorHost+"/p:1")
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) {
+		c.t.Fatalf("crictl pull = %v, want a pull that ran and failed: %s", err, out)
+	}
+	text := string(out)
+	if !strings.Contains(text, "127.0.0.1:9: connect: connection refused") || strings.Contains(text, "lookup "+mirrorHost) {
+		c.t.Errorf("the node did not read the directory of %s: %s", mirrorHost, text)
+	}
 }

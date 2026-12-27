@@ -214,9 +214,9 @@ It also says `The cluster tool is still being detected` until the detection has 
 | Workers | How many worker nodes the cluster gets, 0 to 3. Cycle with `←` and `→` ([Workers](#workers)) |
 | Kubernetes | The Kubernetes version of the cluster. Cycle with `←` and `→`, `(1 of 4)` says where you are ([Kubernetes version](#kubernetes-version)) |
 | Name | The name of the cluster. It is text: every letter, `?` and `D` included, goes into it |
-| What will be created | Nodes, Kubernetes version, node image, API server, ports and mounts, kubeconfig, cluster tool and time. For a layout `K` cannot stop, also `Stop and start` |
+| What will be created | Nodes, Kubernetes version, node image, API server, ports and mounts, registries (when the profile has some), kubeconfig, cluster tool and time. For a layout `K` cannot stop, also `Stop and start` |
 | Warnings | What to know before you accept. `No warnings` when there is none |
-| Button | `Create`, or `Create anyway` when there is at least one warning. It reads `Checking the profile...` and does nothing until the checks are back |
+| Button | `Create`, or `Create anyway` when there is at least one warning. It reads `Checking the profile...` and does nothing until the checks are back. It is greyed when a [registry directory](#private-registry-or-mirror) is missing or is not a directory |
 
 Move between the five stops (Profile, Workers, Kubernetes, Name, button) with `↑` and `↓`. `enter` moves to the next stop and, on the button, creates.
 `esc` closes the form from any stop and creates nothing. `pgup` and `pgdown` scroll a form taller than the terminal; a line at the top or the bottom
@@ -350,6 +350,135 @@ Limits of a profile of several nodes:
 - The memory warning counts about 0.5 GiB for each node beyond the first. This figure is an estimate, not a measurement.
 - An even number of control planes gets a warning: `2 control-planes give etcd no more fault tolerance than 1 — use an odd number`.
 
+### Private registry or mirror
+
+A profile can tell the nodes how to reach a private registry or a mirror. You write one directory per registry on this
+machine, and DevDesk mounts it read-only on **every** node, control planes and workers, where the node's runtime reads it.
+DevDesk adds no patch to the runtime configuration.
+
+#### What you need
+
+- A directory on the machine of the container engine for each registry, holding what the node's runtime reads:
+  `hosts.toml`, and your CA certificate if the registry uses one.
+- A registry or mirror that the nodes can reach. `localhost` inside a node is the node itself, not your machine.
+
+#### Steps
+
+1. Create one directory per registry, and write its `hosts.toml`. For a Docker Hub mirror, in `~/certs/hub`:
+
+    ```toml
+    server = "https://registry-1.docker.io"
+
+    [host."https://mirror.corp.example:5000"]
+      capabilities = ["pull", "resolve"]
+      ca = "ca.crt"
+    ```
+
+    For a private registry, in `~/certs/corp`:
+
+    ```toml
+    server = "https://registry.corp.example:5000"
+
+    [host."https://registry.corp.example:5000"]
+      capabilities = ["pull", "resolve"]
+      ca = "ca.crt"
+    ```
+
+    Drop the `ca` line if the certificate comes from a public authority.
+
+2. **Copy** `ca.crt` into the directory. Do not link to a file outside it, the system certificate store for example:
+   only the directory is mounted, so the link leads nowhere inside the node.
+
+3. Name the directories in a profile, under `registries`:
+
+    ```yaml
+    kubernetes:
+      profiles:
+        - name: corp
+          registries:
+            - host: docker.io
+              config_dir: ~/certs/hub
+            - host: registry.corp.example:5000
+              config_dir: ~/certs/corp
+    ```
+
+4. If you use a proxy, **add your mirror or registry to `NO_PROXY` yourself**. DevDesk passes your proxy variables to the
+   nodes as they are and does not exclude the hosts of `registries`.
+
+5. Press `N`, choose the profile, check the `Registries` line, and create the cluster.
+
+On Windows, `config_dir` is a drive path, written in the same place of the profile (not run on a Windows machine):
+
+```yaml
+registries:
+  - host: registry.corp.example:5000
+    config_dir: 'C:\Users\me\certs\corp'
+```
+
+#### The fields
+
+| Field | Rule |
+|---|---|
+| `host` | A lowercase host name or IPv4 address, with an optional port from 1 to 65535. No IPv6 address, no `_default`, no wildcard. `registry:443` and `registry` are two different entries |
+| `config_dir` | An absolute path (`~/` is expanded) without control characters and without `:`, except the drive letter on Windows. On Windows, a path on a local drive |
+
+A profile lists at most 16 registries, each host once. A profile that breaks a rule is not offered, as for any other field. The creation also
+refuses a profile that has one of its own `mounts` on the same node path as a registry
+(`A mount of the profile already uses the node path of this registry`).
+
+#### What DevDesk does with the directory
+
+DevDesk never opens, lists or follows it: it only looks at what is at the path. The nodes get the whole directory. A
+credential you put in `hosts.toml`, such as an `Authorization` header, can be read by anyone who can get into a node.
+
+| The form says | What it means | `Create` |
+|---|---|---|
+| `The configuration directory of registry '<host>' does not exist — the creation will be refused` | Create the directory, close the form with `esc` and press `N` again | Greyed: `Configuration directory of a registry does not exist` |
+| `The configuration directory of registry '<host>' is not a directory — the creation will be refused` | The path is a file, or goes through one | Greyed: `Configuration directory of a registry is not a directory` |
+| `The configuration directory of registry '<host>' is a link — DevDesk did not check where it leads` | The engine follows the link | `Create anyway` |
+| `The configuration directory of registry '<host>' belongs to another user — with a rootless engine the nodes may not be able to read it` | Not said on Windows | `Create anyway` |
+| `DevDesk cannot check the configuration directory of registry '<host>'` | For example a parent directory you cannot enter | `Create anyway` |
+| `Registry directories were checked with the node images DevDesk lists; this node image was not checked` | A node names an image that is not one of the [Kubernetes versions](#kubernetes-version) offered, or no image | `Create anyway` |
+
+The refusal exists because a missing directory is not harmless: Docker running as root creates it on your machine, owned
+by root, and Podman without root fails the creation. A directory that holds sensitive files gets the same warning as a
+sensitive mount.
+
+#### Check that a pull goes through the mirror
+
+DevDesk does not check this after the creation. A wrong `hosts.toml` or a host that does not match the image reference
+gives no error: the runtime falls back to the `server` address. Pull an image on a node (here the cluster `dev`, with
+`docker` or `podman`), then look for the request in the log of your mirror:
+
+```sh
+docker exec dev-control-plane crictl pull docker.io/library/busybox:1.37
+```
+
+In the lab, a Docker Hub mirror logged the requests of the node with `?ns=docker.io`.
+
+#### Limits
+
+- Measured on Linux only, with Docker running as root and Podman without root. **Not measured:** Docker Desktop (Windows
+  and macOS), Windows paths, SELinux hosts, Podman running as root, and a mirror that asks for credentials.
+- DevDesk does not handle registry credentials.
+- DevDesk sets no SELinux relabel on the directory, as for the other mounts of a profile.
+- A `config_dir` that is a link is only warned about.
+- A directory removed between the check and the start of the creation is not caught.
+- A mount of your own on a parent or a child of the node path of a registry (`/etc/containerd/certs.d`, or a folder
+  inside the registry's) is not refused.
+- When the container engine fails, its message, which can hold the path of the directory, may be written to the log, as
+  for the other mounts.
+- The other warnings, the one about a node image from another registry included, are unchanged.
+
+#### Troubleshooting
+
+| You see | What to do |
+|---|---|
+| `Create` is greyed | The footer names the reason: create the directory, or fix the path, then reopen the form |
+| `Configuration directory cannot contain ':'` | Move or rename the directory: the engine reads `:` as a separator |
+| The pull does not reach the mirror | Check that `host` is exactly the host of the image reference, that the node can reach the mirror, and `NO_PROXY` |
+| A certificate error on a pull | Check that `ca.crt` is a real file in the directory, not a link to a file elsewhere |
+
 ### Preparing the node image offline
 
 A node image can be loaded from a file on a machine that cannot reach the registry. **Not tested by DevDesk.**
@@ -387,7 +516,7 @@ The kubeconfig of the cluster is `~/.kube/devdesk-<name>.yaml`. The form shows i
 
 ### Warnings
 
-Warnings do not block anything: they are what you accept with `Create anyway`. Examples: a node image that is not pinned by digest, a port open to the network,
+Warnings do not block anything: they are what you accept with `Create anyway`. One case is different: a [registry directory](#private-registry-or-mirror) that is missing or is not a directory is warned about and also greys `Create`. Examples: a node image that is not pinned by digest, a port open to the network,
 a mount of a sensitive directory of this machine.
 
 If a host port a profile publishes is already taken, the form says by whom, port by port, right after the warning about the address the port listens on: `Port 8080 is already used by cluster 'dev'` (a node of a cluster in the list), `Port 8080 is DevDesk's proxy port (network.proxy_port)`, or `Port 8080 is already in use on this machine` (some other program; DevDesk does not say which). A port with no address listens on `127.0.0.1`, and the check follows the same rule as the launch form: a program listening on every address holds the port for each of them. This is a warning and not a refusal, because it is a snapshot: the list of clusters dates from its last read, and programs start and stop. A stopped cluster still holds its ports: starting it again would conflict, so the form warns about them too. Two clusters created at the same moment with the same port are not told apart. If the port is still taken when you create the cluster, the creation fails quickly and leaves nothing behind. The machine is not checked when the container engine is not on it (a remote engine), and if the list of this machine's sockets cannot be read in time the form says nothing about it; the clusters and the proxy port are still checked.

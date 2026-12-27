@@ -190,6 +190,10 @@ Usage: `contract.sh --suite cluster verify kind <n|n1> [--engine docker|podman] 
 hold: do not export `DEVDESK_ENGINE_CONTRACT`, the gate applies first on your machine (CI markers refuse), `record` needs
 `DEVDESK_FIXTURE_DENYLIST` and refuses `--no-reset`.
 
+- **The registry directory (OC-90, `create-mirror`).** `TestContractClusterMirror` creates a cluster of one control plane and one worker
+  with one registry, `ddc-probe.invalid`, whose directory and `hosts.toml` the test writes under its temporary home. In each node it checks
+  that the engine reports the mount read-only and that `crictl pull` is refused on `127.0.0.1:9` rather than on a name lookup, which shows
+  the node's runtime read the directory. Nothing listens there and no image is pulled.
 - **The engine.** Without `--engine` the script passes the line on Docker (rootful), then on rootless Podman, one VM after the other, and the
   exit code is the last failure. With `--engine` only that VM. Rootful Podman is refused (never measured with the tool), and `--mode` needs `--engine`.
 - **How long.** Measured on 2026-12-04 on VMs of 2 vCPU and 3 GiB (`docs/measurements/2026-12-04-cluster-contract-durations.md`): the creation of the one

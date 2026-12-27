@@ -1,7 +1,9 @@
 package kind
 
 import (
+	"path"
 	"slices"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -50,7 +52,9 @@ type nativeMount struct {
 
 // nativeConfig is the configuration of req. The nodes are those of the profile in order (a
 // profile with none is one control plane with the image of the tool). The published ports and
-// the mounts go on the first control plane only: a host port can be published once. The API
+// the mounts go on the first control plane only: a host port can be published once. Each registry is
+// mounted read-only on every node, after those; a mount of the profile on the same node path is
+// refused (OC-90). The API
 // port is never written (it is random, measurement section 4). Addresses are written in their
 // canonical form (an IPv4 address held in an IPv6 one is the IPv4 address). A profile that lists
 // nodes and no control plane cannot come out of Profile.Validate (the missing control plane is
@@ -95,6 +99,16 @@ func nativeConfig(req cluster.Request) ([]byte, error) {
 	for _, m := range req.Profile.Mounts {
 		doc.Nodes[first].ExtraMounts = append(doc.Nodes[first].ExtraMounts,
 			nativeMount{HostPath: m.HostPath, ContainerPath: m.NodePath, ReadOnly: m.ReadOnly})
+	}
+	for i, r := range req.Profile.Registries {
+		nodePath := registryNodePath(r.Host)
+		if slices.ContainsFunc(req.Profile.Mounts, func(m cluster.Mount) bool { return path.Clean(m.NodePath) == nodePath }) {
+			return nil, &cluster.ProfileError{Field: "registries[" + strconv.Itoa(i) + "].host", Reason: cluster.ReasonRegistryNodePathTaken}
+		}
+		for n := range doc.Nodes {
+			doc.Nodes[n].ExtraMounts = append(doc.Nodes[n].ExtraMounts,
+				nativeMount{HostPath: r.ConfigDir, ContainerPath: nodePath, ReadOnly: true})
+		}
 	}
 	return yaml.Marshal(doc)
 }
