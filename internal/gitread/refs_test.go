@@ -136,6 +136,12 @@ func TestReadRefsCapsEachKindAndCountsTheRest(t *testing.T) {
 // a repository with a hundred thousand branches: the cap holds and the count is exact
 func TestReadRefsOfAHundredThousandBranches(t *testing.T) {
 	r := gitrepo.New(t)
+	// the objects packed, as in a repository that has a hundred thousand branches: for-each-ref reads the object of each
+	// reference again for %(objecttype), %(*objectname) and %(contents:subject), and a loose object is a file opened each
+	// time. Measured on git 2.47.3 (Linux), 100,000 references to one commit: 1.5 s loose, 1.0 s packed, and the atoms that
+	// read the object 0.52 s against 0.06 s; on the Windows runner, where opening a file costs far more, the loose case
+	// passed the 30 s of the profile (DEVDESK-1066)
+	r.Git("repack", "-a", "-d", "-q")
 	var sb strings.Builder
 	sb.WriteString("# pack-refs with: peeled fully-peeled sorted \n")
 	head := r.Head()

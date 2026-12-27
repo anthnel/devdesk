@@ -188,7 +188,7 @@ func TestReadCommitConfigFollowsTheScopesAndTheIncludes(t *testing.T) {
 	if err := os.WriteFile(cond, []byte("[author]\n\temail = conditional@example.invalid\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	r.SetConfig("includeIf.gitdir:"+r.GitDir+".path", cond)
+	r.SetConfig("includeIf.gitdir:"+gitDirCondition(t, r)+".path", cond)
 	if got := commitConfig(t, r); got.AuthorEmail != "conditional@example.invalid" || got.CommitterEmail != "included@example.invalid" {
 		t.Errorf("includeIf: %+v, want the author e-mail of the conditional file and the committer's of the included one", got)
 	}

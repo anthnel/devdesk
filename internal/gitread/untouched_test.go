@@ -25,7 +25,10 @@ func gitDirState(t *testing.T, dir string) map[string]string {
 		if err != nil {
 			return err
 		}
-		info, err := d.Info()
+		// os.Lstat, not d.Info(): on Windows the entry of a directory listing is the copy NTFS keeps in the parent folder,
+		// refreshed lazily, so the walk itself (which opens each folder) moved the mtime of logs/refs between two snapshots
+		// of a git directory nothing wrote to (DEVDESK-1066). Lstat reads the file's own record.
+		info, err := os.Lstat(p)
 		if err != nil {
 			return err
 		}

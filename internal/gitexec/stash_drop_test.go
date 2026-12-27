@@ -53,7 +53,7 @@ func TestStashDropIsAWriteLocalFormOfOneShape(t *testing.T) {
 			t.Errorf("%s lists `stash drop`: a drop rewrites the stack, it is a WriteLocal form", p)
 		}
 	}
-	s := Spec{Repo: "/x", Profile: WriteLocal, Sub: "stash drop", Revs: []string{"refs/stash@{2}"}}
+	s := Spec{Repo: absentRepo, Profile: WriteLocal, Sub: "stash drop", Revs: []string{"refs/stash@{2}"}}
 	if err := s.validate(); err != nil {
 		t.Fatalf("the one shape is refused: %v", err)
 	}
@@ -74,7 +74,7 @@ func TestStashDropRefusesEveryShapeButOne(t *testing.T) {
 	useGlobalConfig(t, committer)
 
 	for _, rank := range []string{"0", "1", "9", "10", "42", "999999"} {
-		s := Spec{Repo: "/x", Profile: WriteLocal, Sub: "stash drop", Revs: []string{"refs/stash@{" + rank + "}"}}
+		s := Spec{Repo: absentRepo, Profile: WriteLocal, Sub: "stash drop", Revs: []string{"refs/stash@{" + rank + "}"}}
 		if err := s.validate(); err != nil {
 			t.Errorf("refs/stash@{%s} is refused: %v", rank, err)
 		}
@@ -297,6 +297,7 @@ func TestStashDropOfAMissingRankFailsAndChangesNothing(t *testing.T) {
 // fires from git and stays silent from Run. The drops are the newest entry and then the last one, the two shapes of the
 // reference update.
 func TestStashDropRunsNoHookOfTheRepository(t *testing.T) {
+	skipNoSentinel(t)
 	useGlobalConfig(t, committer)
 	hooks := []string{"pre-commit", "prepare-commit-msg", "commit-msg", "post-commit", "pre-push", "post-checkout",
 		"post-merge", "reference-transaction", "post-index-change", "pre-auto-gc"}

@@ -94,7 +94,7 @@ func TestStashFormsNoStoryOwnsAreRefused(t *testing.T) {
 func TestStashPushNeverForcesNorTakesTheIgnoredFiles(t *testing.T) {
 	for _, opt := range []string{"--all", "-a", "--force", "-f", "--forc", "--al", "-A", "--patch", "-p", "--staged", "-S", "--pathspec-from-file=x"} {
 		t.Run(opt, func(t *testing.T) {
-			s := Spec{Repo: "/x", Profile: WriteLocal, Sub: "stash push", Opts: []string{"--include-untracked", opt}}
+			s := Spec{Repo: absentRepo, Profile: WriteLocal, Sub: "stash push", Opts: []string{"--include-untracked", opt}}
 			if err := s.validate(); !errors.Is(err, ErrInvalidSpec) {
 				t.Errorf("`stash push %s` was accepted: %v", opt, err)
 			}
@@ -198,6 +198,7 @@ func TestStashPushOfACleanTreeMakesNoEntry(t *testing.T) {
 // they fire from git and stay silent from Run. The hooks of a commit are not events of a stash, so no control exists
 // for them and the executor is shown to start none either.
 func TestStashPushRunsNoHookOfTheRepository(t *testing.T) {
+	skipNoSentinel(t)
 	useGlobalConfig(t, committer)
 	hooks := []string{"pre-commit", "prepare-commit-msg", "commit-msg", "post-commit", "pre-push", "post-checkout",
 		"post-merge", "reference-transaction", "post-index-change", "pre-auto-gc"}
@@ -541,7 +542,7 @@ func TestOnlyStashPushRunsWithoutLiteralPathspecs(t *testing.T) {
 // the ignored files, asks questions, reads names from a file or forces. Each spelling is refused by the Spec before
 // anything runs, and the control above (the one shape) is accepted, so the refusals do not hold for the wrong reason.
 func TestStashPushOptionsTheViewNeverSends(t *testing.T) {
-	ok := Spec{Repo: "/x", Profile: WriteLocal, Sub: "stash push", Opts: []string{"--include-untracked", "--message=" + stashMessage}}
+	ok := Spec{Repo: absentRepo, Profile: WriteLocal, Sub: "stash push", Opts: []string{"--include-untracked", "--message=" + stashMessage}}
 	if err := ok.validate(); err != nil {
 		t.Fatalf("the one shape is refused: %v", err)
 	}

@@ -32,11 +32,13 @@ func lock(t *testing.T, dir string, rel string) string {
 func tree(t *testing.T, dir string) []string {
 	t.Helper()
 	var out []string
-	err := filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+	err := filepath.WalkDir(dir, func(p string, _ os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		info, err := d.Info()
+		// os.Lstat, not the entry's Info: on Windows that is the parent folder's lazily refreshed copy, which the walk
+		// itself moves for a folder it opens (DEVDESK-1066)
+		info, err := os.Lstat(p)
 		if err != nil {
 			return err
 		}

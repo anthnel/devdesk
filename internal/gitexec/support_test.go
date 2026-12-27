@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/anthnel/devdesk/internal/testutil/gitrepo"
+	"github.com/anthnel/devdesk/internal/testutil/skip"
 )
 
 // The tests run Run on real repositories and leave the environment of the process as the
@@ -19,12 +20,19 @@ import (
 // (useGlobalConfig).
 func TestMain(m *testing.M) { os.Exit(gitrepo.RunIsolated(m)) }
 
+// systemNeutral comes first in every global file useGlobalConfig writes. Run drops GIT_CONFIG_SYSTEM and
+// GIT_CONFIG_NOSYSTEM with every GIT_* variable (env.go), so it reads the system file of the machine where the
+// harness's own commands do not; the one of Git for Windows sets core.autocrlf=true, so a file Run checks out came
+// back CRLF and the harness's status saw it modified (DEVDESK-1066). The global file beats the system one, and the
+// content of the test comes after this line, so a test that sets the key still wins.
+const systemNeutral = "[core]\n\tautocrlf = false\n"
+
 // useGlobalConfig makes content the user's global git configuration for the test: a home
 // directory of its own, which every spelling of the home variables points at.
 func useGlobalConfig(t *testing.T, content string) {
 	t.Helper()
 	home := t.TempDir()
-	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte(content), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte(systemNeutral+content), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	for _, k := range []string{"HOME", "USERPROFILE", "XDG_CONFIG_HOME"} {
@@ -106,4 +114,33 @@ func rawGit(t *testing.T, args ...string) error {
 		t.Logf("raw git %v: %v\n%s", args, err, out)
 	}
 	return err
+}
+
+// The system file of the machine does not decide the line endings of a test of Run: the value in force is the false of
+// useGlobalConfig, a later scope than the system one of Git for Windows (core.autocrlf=true). On a machine with no system
+// file the key would be unset without systemNeutral, so the test fails on Linux too when the line goes.
+func TestRunOfATestSeesNoSystemLineEndingConversion(t *testing.T) {
+	useGlobalConfig(t, committer)
+	r := newRepo(t)
+	res, err := Run(t.Context(), Spec{Repo: r.Root, Profile: Read, Sub: "config", Opts: []string{"--list", "--show-scope", "-z"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := ""
+	for _, entry := range strings.Split(res.Stdout, "\x00") {
+		// -z with --show-scope: "<scope>\x00<key>\n<value>\x00"
+		if key, value, ok := strings.Cut(entry, "\n"); ok && strings.EqualFold(key, "core.autocrlf") {
+			last = value
+		}
+	}
+	if last != "false" {
+		t.Errorf("core.autocrlf in force under Run = %q, want false: the machine's system file reaches the tests of Run", last)
+	}
+}
+
+// skipNoSentinel skips a test whose positive control is a sentinel hook: gitrepo.NewSentinel skips every subtest on
+// Windows, so the control never fires and the parent would fail for want of it, not for anything the executor did.
+func skipNoSentinel(t *testing.T) {
+	t.Helper()
+	skip.OnWindows(t, "no sentinel trap is armed on Windows: its scripts are POSIX shell and how each vector starts them through Git for Windows is not measured (gitrepo windowsReason)")
 }

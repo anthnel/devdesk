@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -16,6 +17,28 @@ import (
 var absentRepo = filepath.Join(os.TempDir(), "devdesk-no-repository")
 
 func spec(p Profile, sub string) Spec { return Spec{Repo: absentRepo, Profile: p, Sub: sub} }
+
+// A literal `/x` is absolute on Unix only: on Windows validate refuses it for its path, so a test of the shape that
+// accepts it fails there and a test that expects a refusal passes for the wrong reason (DEVDESK-1066). A Spec of a test
+// names absentRepo or a repository of the harness.
+func TestNoSpecOfATestNamesAPathAbsoluteOnUnixOnly(t *testing.T) {
+	files, err := filepath.Glob("*_test.go")
+	if err != nil || len(files) < 50 {
+		t.Fatalf("%d test files, %v: the scan reads the wrong folder", len(files), err)
+	}
+	literal := regexp.MustCompile(`Repo:\s*"/`)
+	for _, f := range files {
+		data, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, line := range strings.Split(string(data), "\n") {
+			if literal.MatchString(line) && !strings.Contains(line, "literal.MatchString") {
+				t.Errorf("%s:%d names a repository by a Unix path: %s", f, i+1, strings.TrimSpace(line))
+			}
+		}
+	}
+}
 
 func TestBuildArgvIsBuiltByStructure(t *testing.T) {
 	tests := []struct {

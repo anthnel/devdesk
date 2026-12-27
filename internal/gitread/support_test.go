@@ -195,3 +195,11 @@ func samePath(a, b string) bool {
 	ib, err := os.Stat(b)
 	return err == nil && os.SameFile(ia, ib)
 }
+
+// gitDirCondition is the git directory of r as git itself writes it, for an `includeIf "gitdir:..."` that must hold. The
+// pattern is matched with wildmatch, where `\` escapes, so r.GitDir does not hold on Windows (its separators are `\`, and
+// the temporary folder may be the short 8.3 name); `rev-parse --absolute-git-dir` is the text git compares (DEVDESK-1066).
+func gitDirCondition(t *testing.T, r *gitrepo.Repo) string {
+	t.Helper()
+	return rawGit(t, r, "rev-parse", "--absolute-git-dir")
+}

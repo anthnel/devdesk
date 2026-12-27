@@ -24,7 +24,8 @@ import (
 // (internal/kind, the home of the file layer, and, since OC-87g, internal/docker, which holds the
 // one other Windows reading: the final path of a bind source, opened for its attributes alone, and, since GG-26c,
 // internal/fileinuse, the probe that says whether a file is held by another program: DELETE and FILE_READ_ATTRIBUTES,
-// never a right to the data) with go/parser, whatever their build constraint (so it runs in the Linux CI and sees the
+// never a right to the data, and, since DEVDESK-1059, internal/gitread, the stamp of a path of the work tree:
+// FILE_READ_ATTRIBUTES alone) with go/parser, whatever their build constraint (so it runs in the Linux CI and sees the
 // `_windows.go` files), and fails, with file, line and function, on:
 //
 //   - a raw open of the file system (windows.CreateFile, CreateFile2, NtCreateFile, NtOpenFile,
@@ -67,7 +68,7 @@ const accessAllowed uint64 = 0x00020000 | 0x0080 | 0x00040000 | 0x00010000 | 0x0
 
 // windowsAccessScopes are the packages whose non-test files the guard reads. The constants a
 // mask folds from are those of the same scope.
-var windowsAccessScopes = []string{"internal/kind", "internal/docker", "internal/fileinuse"}
+var windowsAccessScopes = []string{"internal/kind", "internal/docker", "internal/fileinuse", "internal/gitread"}
 
 // scopeOf returns the scope a slash path belongs to, "" when it is in none.
 func scopeOf(name string) string {
@@ -88,6 +89,7 @@ var accessTakers = []accessTaker{
 	{Name: "openDedicated", Param: 1},
 	{Name: "bindFinalPath", Param: 1}, // internal/docker: the final path of a bind source, attributes only
 	{Name: "openForProbe", Param: 1},  // internal/fileinuse: is the file held by another program, attributes and delete only
+	{Name: "openForStamp", Param: 1},  // internal/gitread: the stamp of a path of the work tree, attributes only (DEVDESK-1059)
 }
 
 type accessTaker struct {
@@ -112,6 +114,8 @@ var rawOpeners = []rawOpener{
 		Reason: "the one open of the bind-source reading (OC-87g): it opens a path to ask the system for its final path, and its one caller passes FILE_READ_ATTRIBUTES alone, which this guard folds"},
 	{File: "internal/fileinuse/fileinuse_windows.go", Func: "openForProbe", Sites: 1,
 		Reason: "the one open of the probe of a file another program holds (GG-26c, DEVDESK-928): it opens a file to see whether the system refuses it with a sharing violation, its one caller passes DELETE and FILE_READ_ATTRIBUTES, which this guard folds, and the handle is closed at once, nothing is read"},
+	{File: "internal/gitread/fstat_windows.go", Func: "openForStamp", Sites: 1,
+		Reason: "the one open of the stamp of a path of the work tree on Windows (DEVDESK-1059): the file identifier and the change time `lstat` lacks there; its one caller passes FILE_READ_ATTRIBUTES alone, which this guard folds, a link is opened as itself, and the handle is closed before the stamp returns, nothing is read"},
 }
 
 // rawOpenNames are the names that open a handle, under the windows and syscall packages.
@@ -499,14 +503,15 @@ func TestNoHandleOfTheWindowsLayerCarriesADataRight(t *testing.T) {
 // whose masks it folds.
 func TestWindowsAccessGuardSeesTheRealSites(t *testing.T) {
 	res, _ := scanWindowsScope(t)
-	if len(res.Raw) != 3 {
-		t.Errorf("raw opens seen = %d (%v), want the one of openObject (internal/kind), the one of bindFinalPath (internal/docker) and the one of openForProbe (internal/fileinuse)", len(res.Raw), res.Raw)
+	if len(res.Raw) != 4 {
+		t.Errorf("raw opens seen = %d (%v), want the one of openObject (internal/kind), the one of bindFinalPath (internal/docker), the one of openForProbe (internal/fileinuse) and the one of openForStamp (internal/gitread)", len(res.Raw), res.Raw)
 	}
 	// Seven in internal/kind (judge a directory, hold ~\.kube twice (opened again after createPrivateDir), judge
 	// the file, remove it, the read-back of the directory createPrivateDir makes, the handle secureCreated
-	// protects through), the one of bindFinalPath and the one of the probe of a file in use (GG-26c).
-	if res.Checked < 9 {
-		t.Errorf("masks folded and accepted = %d, want at least the seven callers of the Windows layer, the one of bindFinalPath and the one of the file-in-use probe", res.Checked)
+	// protects through), the one of bindFinalPath, the one of the probe of a file in use (GG-26c) and the one of the stamp
+	// of a path (DEVDESK-1059).
+	if res.Checked < 10 {
+		t.Errorf("masks folded and accepted = %d, want at least the seven callers of the Windows layer, the one of bindFinalPath, the one of the file-in-use probe and the one of the stamp", res.Checked)
 	}
 }
 
@@ -544,6 +549,10 @@ func TestTheDeclaredAccessWordsAreWithinTheGuardsList(t *testing.T) {
 		t.Errorf("internal/fileinuse probeAccess = %#x holds %#x outside the rights a handle may carry", mask, mask&^accessAllowed)
 	case mask != probeWant:
 		t.Errorf("internal/fileinuse probeAccess = %#x, want DELETE|FILE_READ_ATTRIBUTES = %#x exactly (the proof needs DELETE, and nothing else is asked)", mask, probeWant)
+	}
+	// The stamp of a path of the work tree reads its attributes and nothing else (DEVDESK-1059).
+	if mask, ok := allConsts["internal/gitread"].fold(&ast.Ident{Name: "stampAccess"}, 0); !ok || mask != 0x0080 {
+		t.Errorf("internal/gitread stampAccess = %#x (folded %v), want FILE_READ_ATTRIBUTES (0x80) alone", mask, ok)
 	}
 }
 

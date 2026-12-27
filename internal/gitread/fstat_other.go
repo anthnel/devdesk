@@ -1,10 +1,10 @@
-//go:build !linux && !darwin
+//go:build !linux && !darwin && !windows
 
 package gitread
 
 import "os"
 
-// statOf is the stamp of a file on a platform that has neither fstat_linux.go nor fstat_darwin.go (Windows), where the
-// probe of the hooks does not run (it answers unknown outside Linux, so the stamp is never read there): the mode, the
-// size and the mtime only, no device, inode or ctime.
+// statOf is the stamp of a file on a platform that has none of fstat_linux.go, fstat_darwin.go and fstat_windows.go (the
+// BSDs, plan9...), where neither the probe of the hooks nor the writes of the view run (D211): the mode, the size and the
+// mtime only, no device, inode or ctime.
 func statOf(fi os.FileInfo) stamp { return degradedStat(fi) }
