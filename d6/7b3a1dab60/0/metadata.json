@@ -1,0 +1,180 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "d67b3a1dab60",
+  "session_id": "08a71314-7c48-4e1a-a3d4-b59afd2d3307",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-27T16:07:21.69961828Z",
+  "branch": "feat/oc-97-kubernetes-version",
+  "checkpoints_count": 1,
+  "save_step_count": 1,
+  "files_touched": [],
+  "agent": "Claude Code",
+  "model": "claude-sonnet-5-6",
+  "turn_id": "141641f95eaa",
+  "compact_transcript_start": 0,
+  "token_usage": {
+    "input_tokens": 19,
+    "cache_creation_tokens": 14104,
+    "cache_read_tokens": 2225355,
+    "output_tokens": 2935,
+    "api_call_count": 9,
+    "subagent_tokens": {
+      "input_tokens": 16,
+      "cache_creation_tokens": 116110,
+      "cache_read_tokens": 503309,
+      "output_tokens": 4372,
+      "api_call_count": 7
+    },
+    "subagent_tokens_complete": true
+  },
+  "session_token_usage": {
+    "input_tokens": 132,
+    "cache_creation_tokens": 208813,
+    "cache_read_tokens": 9471431,
+    "output_tokens": 33676,
+    "api_call_count": 51,
+    "subagent_tokens": {
+      "input_tokens": 386,
+      "cache_creation_tokens": 2589372,
+      "cache_read_tokens": 18800652,
+      "output_tokens": 225975,
+      "api_call_count": 176
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 3,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 0,
+      "key_context": 3,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "skill_events_version": 1,
+  "skill_events": [
+    {
+      "id": "prompt-skill-claude-code-team-core:feature-2026-12-27T12:26:37.05412973Z",
+      "event_type": "prompt_invocation",
+      "skill": {
+        "name": "team-core:feature"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "prompt_slash_command",
+        "confidence": "explicit"
+      },
+      "turn_id": "ee86183ee38b",
+      "timestamp": "2026-12-27T12:26:37.05412973Z",
+      "native": {
+        "command": "/team-core:feature"
+      },
+      "collapse": {
+        "target": "user_message",
+        "label": "/team-core:feature",
+        "default_collapsed": true
+      }
+    },
+    {
+      "id": "claude-skill-toolu_01WaHm4KRJAMjwEVoX71H8Yi",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "plane-integration:plane-conventions"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "d30dbde60208",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 34,
+        "end": 35,
+        "entry_ids": [
+          "889e5f46-3dcf-4704-a802-c60bf2250298"
+        ],
+        "tool_use_id": "toolu_01WaHm4KRJAMjwEVoX71H8Yi"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_01WaHm4KRJAMjwEVoX71H8Yi"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: plane-integration:plane-conventions",
+        "default_collapsed": true
+      }
+    },
+    {
+      "id": "claude-skill-toolu_01B8jkmeUWKuvwL8Fj4jhZPx",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "team-core:resume-work"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "d30dbde60208",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 38,
+        "end": 39,
+        "entry_ids": [
+          "fbc558ae-e5a6-4a6a-b86e-641583bbe4c7"
+        ],
+        "tool_use_id": "toolu_01B8jkmeUWKuvwL8Fj4jhZPx"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_01B8jkmeUWKuvwL8Fj4jhZPx"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: team-core:resume-work",
+        "default_collapsed": true
+      }
+    },
+    {
+      "id": "claude-skill-toolu_01FWGeQ4M65PJrx1p7BCKUyp",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "git-worktree-pr"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "d30dbde60208",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 113,
+        "end": 114,
+        "entry_ids": [
+          "e0b7d43d-d372-4ff7-9cd1-aa42747e9f74"
+        ],
+        "tool_use_id": "toolu_01FWGeQ4M65PJrx1p7BCKUyp"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_01FWGeQ4M65PJrx1p7BCKUyp"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: git-worktree-pr",
+        "default_collapsed": true
+      }
+    }
+  ],
+  "session_metrics": {
+    "turn_count": 5
+  }
+}
