@@ -85,7 +85,7 @@ func kiProfile(nodes ...cluster.NodeSpec) cluster.Profile {
 		Name:       "dev",
 		Nodes:      nodes,
 		Ports:      []cluster.PortMapping{{HostPort: 8080, NodePort: 30080, ListenAddress: netip.MustParseAddr("127.0.0.1"), Protocol: "tcp"}},
-		Mounts:     []cluster.Mount{{HostPath: "/srv/data", NodePath: "/data", ReadOnly: true}},
+		Mounts:     []cluster.Mount{{HostPath: absPath("srv", "data"), NodePath: "/data", ReadOnly: true}},
 		APIAddress: netip.MustParseAddr("127.0.0.1"),
 	}
 }
