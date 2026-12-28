@@ -2,6 +2,7 @@ package clusters
 
 import (
 	"fmt"
+	"github.com/charmbracelet/x/ansi"
 	"strconv"
 	"strings"
 
@@ -38,8 +39,8 @@ func (m Model) GetIcon() string { return "" }
 //
 // Both entries are always there, the tool's with a dimmed dash until the router has found one: a
 // header that moves is unreadable. The count is that of the rows on screen, filter included, and
-// "running" counts the clusters whose every node runs. The tool line holds a path, which is data: it
-// is drawn as untrusted text, with the home directory folded.
+// "running" counts the clusters whose every node runs. The tool entry holds the version alone, which is
+// data: it is drawn as untrusted text.
 func (m Model) GetHeaderInfo(_ string) []shortcut.HeaderInfo {
 	visible := m.table.Visible()
 	running := 0
@@ -50,14 +51,26 @@ func (m Model) GetHeaderInfo(_ string) []shortcut.HeaderInfo {
 	}
 	tool := shortcut.HeaderInfo{Key: cluster.ToolHeaderKey, Value: placeholder, Style: theme.DimStyle}
 	if m.prereq != nil {
-		if line := m.prereq.ToolLine(); line != "" {
-			tool.Value, tool.Style = components.Printable(theme.FoldHome(line)), theme.HeaderValueStyle
+		if words := m.prereq.ToolVersionWordings(); len(words) > 0 {
+			tool.Value, tool.Style = m.fitHeader(words), theme.HeaderValueStyle
 		}
 	}
 	return []shortcut.HeaderInfo{
 		{Key: "Clusters", Value: fmt.Sprintf("%d (%d running)", len(visible), running), Style: theme.HeaderValueStyle},
 		tool,
 	}
+}
+
+// fitHeader is the first wording that fits the room the header leaves a value, an ellipsis when none
+// does: a value cut by the header would read as another one. A view that was not sized has no limit.
+func (m Model) fitHeader(words []string) string {
+	room := shortcut.HeaderValueWidth(m.width, []string{"Clusters", cluster.ToolHeaderKey})
+	for _, word := range words {
+		if word = components.Printable(word); m.width <= 0 || ansi.StringWidth(word) <= room {
+			return word
+		}
+	}
+	return "…"
 }
 
 // GetShortcuts returns the header's shortcut column (Rules 130, 137, 138). The list is the same in

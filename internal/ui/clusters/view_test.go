@@ -2,8 +2,6 @@ package clusters
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -234,14 +232,14 @@ func TestUntrustedNamesAreDrawnPrintable(t *testing.T) {
 	})
 }
 
-func TestTheToolLineOfTheHeaderIsDrawnPrintable(t *testing.T) {
+func TestTheToolVersionOfTheHeaderIsDrawnPrintable(t *testing.T) {
 	p := cluster.Assess(cluster.Facts{Platform: cluster.PlatformLinux, Caps: testCaps(), Detected: true,
-		Tool: cluster.Tool{Path: "/opt/ev\x1b]0;pwned\x07il\u202etool", Version: toolVersion}})
+		Tool: cluster.Tool{Path: toolPath, Version: "0.9\x1b]0;pwned\x07\u202e"}})
 	m := loadedWith(t, newModel(t), p)
 
 	got := headerValue(t, m, cluster.ToolHeaderKey)
 
-	if want := "/opt/evil?tool " + toolVersion; got != want {
+	if want := "0.9? (untested)"; got != want {
 		t.Errorf("the tool entry = %q, want %q", got, want)
 	}
 }
@@ -289,37 +287,32 @@ func TestHeaderRunningCountsOnlyWholeClusters(t *testing.T) {
 	}
 }
 
-func TestHeaderShowsTheToolLine(t *testing.T) {
-	t.Run("a tool", func(t *testing.T) {
-		m := loaded(t)
-		if got, want := headerValue(t, m, cluster.ToolHeaderKey), toolPath+" "+toolVersion; got != want {
-			t.Errorf("%s = %q, want %q", cluster.ToolHeaderKey, got, want)
-		}
-	})
+// The entry holds the version alone: a long path (a WinGet install) truncated the version away.
+func TestHeaderShowsTheToolVersion(t *testing.T) {
+	longPath := `C:\Users\someone\AppData\Local\Microsoft\WinGet\Packages\Vendor.Tool_Microsoft.Winget.Source_8wekyb3d8bbwe\tool.exe`
+	for name, tt := range map[string]struct{ path, version, want string }{
+		"a tested version":                {toolPath, toolVersion, toolVersion},
+		"a long path":                     {longPath, toolVersion, toolVersion},
+		"a version that was not tested":   {longPath, "9.9.9", "9.9.9 (untested)"},
+		"a version the tool did not give": {toolPath, "", "version unknown"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := cluster.Assess(cluster.Facts{Platform: cluster.PlatformLinux, Caps: testCaps(), Detected: true,
+				Tool: cluster.Tool{Path: tt.path, Version: tt.version}})
+			m := loadedWith(t, newModel(t), p)
+			if got := headerValue(t, m, cluster.ToolHeaderKey); got != tt.want {
+				t.Errorf("%s = %q, want %q", cluster.ToolHeaderKey, got, tt.want)
+			}
+		})
+	}
+}
 
-	t.Run("the home directory is folded", func(t *testing.T) {
-		m := newModel(t)
-		home, err := os.UserHomeDir()
-		if err != nil {
-			t.Fatal(err)
-		}
-		p := cluster.Assess(cluster.Facts{Platform: cluster.PlatformLinux, Caps: testCaps(), Detected: true,
-			Tool: cluster.Tool{Path: filepath.Join(home, "bin", "tool"), Version: toolVersion}})
-		m = loadedWith(t, m, p)
-		want := "~" + string(filepath.Separator) + filepath.Join("bin", "tool") + " " + toolVersion
-		if got := headerValue(t, m, cluster.ToolHeaderKey); got != want {
-			t.Errorf("%s = %q, want %q", cluster.ToolHeaderKey, got, want)
-		}
-	})
-
-	t.Run("a version the tool did not give", func(t *testing.T) {
-		p := cluster.Assess(cluster.Facts{Platform: cluster.PlatformLinux, Caps: testCaps(), Detected: true,
-			Tool: cluster.Tool{Path: toolPath}})
-		m := loadedWith(t, newModel(t), p)
-		if got, want := headerValue(t, m, cluster.ToolHeaderKey), toolPath+" (version unknown)"; got != want {
-			t.Errorf("%s = %q, want %q", cluster.ToolHeaderKey, got, want)
-		}
-	})
+// A column too narrow for the version itself says nothing rather than a part of it.
+func TestAVersionThatCannotFitIsNotCut(t *testing.T) {
+	m := feed(t, loaded(t), testutil.Resize(50, 20))
+	if got := headerValue(t, m, cluster.ToolHeaderKey); got != "…" {
+		t.Errorf("%s = %q, want the ellipsis: a cut version reads as another one", cluster.ToolHeaderKey, got)
+	}
 }
 
 // Both entries are always there, with a dash for the tool until there is a line (V9): a header that

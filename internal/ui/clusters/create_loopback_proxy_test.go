@@ -180,8 +180,8 @@ func TestALoopbackProxyIsAnnouncedForEveryProfile(t *testing.T) {
 			t.Errorf("on the %s profile the warning is not on screen:\n%s", profile, bodyText(m))
 		}
 		wantLine(t, m, theme.IconWarning+" Warnings (1)")
-		if l := wantLine(t, m, theme.IconWarning+" HTTPS_PROXY"); !strings.HasPrefix(l, "  "+theme.IconWarning+" ") {
-			t.Errorf("the warning line starts %q, want two spaces, the icon and a space", l)
+		if l := wantLine(t, m, theme.IconCircle+" HTTPS_PROXY"); !strings.HasPrefix(l, "  "+theme.IconCircle+" ") {
+			t.Errorf("the warning line starts %q, want two spaces, the bullet and a space", l)
 		}
 		if !strings.Contains(buttonLine(m), "Create anyway") {
 			t.Errorf("%s: button = %q, want Create anyway: there is a warning to accept", profile, buttonLine(m))
@@ -296,12 +296,12 @@ func TestNoProxyNoProxyWarning(t *testing.T) {
 		t.Fatalf("Warnings[0] = %+v, want none for the default profile and no proxy", msg.Warnings[0][0])
 	}
 	m = feed(t, m, msg)
-	wantLine(t, m, "  No warnings")
+	wantNoLine(t, m, "Warnings")
 	wantNoLine(t, m, loopbackMark)
 	if l := buttonLine(m); !strings.Contains(l, "Create") || strings.Contains(l, "anyway") {
 		t.Errorf("button = %q, want plain Create", l)
 	}
-	if got, want := atButton(t, m).footerStatus().Text, "Create — no warnings"; got != want {
+	if got, want := atButton(t, m).footerStatus().Text, "Create"; got != want {
 		t.Errorf("footer = %q, want %q", got, want)
 	}
 }
@@ -465,8 +465,8 @@ func TestTheLoopbackWarningWrapsAt80Columns(t *testing.T) {
 	if first < 0 {
 		t.Fatalf("the warning is not on screen:\n%s", bodyText(m))
 	}
-	indent := strings.Repeat(" ", 2+ansi.StringWidth(theme.IconWarning)+1)
-	piece := []string{strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(lines[first]), theme.IconWarning))}
+	indent := strings.Repeat(" ", 2+ansi.StringWidth(theme.IconCircle)+1)
+	piece := []string{strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(lines[first]), theme.IconCircle))}
 	pieces := 1
 	for _, l := range lines[first+1:] {
 		if !strings.HasPrefix(l, indent) || strings.TrimSpace(l) == "" {

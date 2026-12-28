@@ -20,7 +20,7 @@ import (
 //     last tea.WindowSizeMsg; a hint REPLACES a line of the window, it is never added to it;
 //   - the hint of the top is "<IconArrowUp> Profile, Workers, Kubernetes and Name above" when the Name line is hidden above,
 //     else "<IconArrowUp> More above"; the hint of the bottom is "<IconArrowDown> <n> warnings and Create
-//     below" (also "1 warning and", "No warnings; Create below") when the Warnings header is hidden below
+//     below" (also "1 warning and", "Create below") when the Warnings header is hidden below
 //     and the checks are back, else "<IconArrowDown> More below"; both are indented by 2;
 //   - below a height of 3 there is no hint, only a window that shows the line of the focus;
 //   - a key other than pgup and pgdown leaves the focus in the window; pgup and pgdown scroll by one window
@@ -121,7 +121,7 @@ func TestTheBodyShowsAHintWhenItScrolls(t *testing.T) {
 		{"four warnings", 4, false, theme.IconArrowDown + " 4 warnings and Create below"},
 		{"two warnings", 2, false, theme.IconArrowDown + " 2 warnings and Create below"},
 		{"one warning", 1, false, theme.IconArrowDown + " 1 warning and Create below"},
-		{"no warning", 0, false, theme.IconArrowDown + " No warnings; Create below"},
+		{"no warning", 0, false, theme.IconArrowDown + " Create below"},
 		{"the checks are not back", 0, true, theme.IconArrowDown + " More below"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -201,8 +201,11 @@ func TestTheWindowShowsTheFocusAndItsHints(t *testing.T) {
 					full := bodyOf(resizedKeepingFocus(t, at, width, 500, stop))
 					nameAt := slices.IndexFunc(full, func(l string) bool { return strings.Contains(l, "Name "+theme.IconChevronRight) })
 					headerAt := slices.IndexFunc(full, func(l string) bool {
-						return strings.Contains(l, "Warnings (") || strings.TrimSpace(l) == "No warnings" || strings.Contains(l, "Checking the profile...")
+						return strings.Contains(l, "Warnings (") || strings.Contains(l, "Checking the profile...")
 					})
+					if headerAt < 0 && warnings == 0 { // no section: its place is the button's
+						headerAt = len(full) - 1
+					}
 					if nameAt < 0 || headerAt < 0 {
 						t.Fatalf("setup: no Name line (%d) or header of the warnings (%d) in the full body:\n%s", nameAt, headerAt, strings.Join(full, "\n"))
 					}
@@ -336,7 +339,7 @@ func checkWindow(t *testing.T, label string, m Model, full []string, nameAt, hea
 			case checking:
 				want = theme.IconArrowDown + " More below"
 			case warnings == 0:
-				want = theme.IconArrowDown + " No warnings; Create below"
+				want = theme.IconArrowDown + " Create below"
 			case warnings == 1:
 				want = theme.IconArrowDown + " 1 warning and Create below"
 			default:

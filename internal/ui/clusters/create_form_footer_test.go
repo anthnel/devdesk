@@ -72,7 +72,7 @@ func TestTheFooterGivesTheWarningCountWhenTheButtonHasTheFocus(t *testing.T) {
 		{"one warning", func(t *testing.T) Model { return atButton(t, withChecks(t, 1, false)) },
 			components.Status{Text: "Create anyway — 1 warning above", Level: components.LevelInfo}, false},
 		{"no warning", func(t *testing.T) Model { return atButton(t, withChecks(t, 0, false)) },
-			components.Status{Text: "Create — no warnings", Level: components.LevelInfo}, false},
+			components.Status{Text: "Create", Level: components.LevelInfo}, false},
 		{"the focus is on Name", func(t *testing.T) Model { return atName(t, withChecks(t, 2, false)) }, components.Status{}, false},
 		{"the focus is on Profile", func(t *testing.T) Model { return pressEach(t, withChecks(t, 2, false), "up", "up", "up", "up") }, components.Status{}, false},
 		{"a name that was refused, the button still focused", refused,
@@ -194,9 +194,8 @@ func TestTheWarningsAreDrawnInTheWarningColourWithAnIcon(t *testing.T) {
 		if !strings.Contains(lines[i], warnInk) {
 			t.Errorf("a line of the warnings is not in the warning colour: %q", plain)
 		}
-		first := i == header || strings.HasPrefix(plain, "  "+theme.IconWarning+" ")
-		if first && !strings.Contains(plain, theme.IconWarning) {
-			t.Errorf("a warning starts with no icon: %q", plain)
+		if i == header && !strings.Contains(plain, theme.IconWarning) {
+			t.Errorf("the title of the warnings has no icon: %q", plain)
 		}
 		checked++
 	}
