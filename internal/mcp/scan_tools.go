@@ -75,7 +75,7 @@ func inventory(contextName string) []scanTarget {
 		log.Printf("ERROR [mcp/scan] read image scan cache: %v", err)
 	} else {
 		for name, entry := range entries {
-			if cache.ImageStale(name, entry, images, imagesKnown) {
+			if cache.ImageStale(name, entry, images, imagesKnown) || cache.ImageSuperseded(entries, name, entry) {
 				continue
 			}
 			targets = append(targets, target(kindImage, name, entry.Critical, entry.High,

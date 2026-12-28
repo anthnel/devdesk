@@ -7,21 +7,26 @@ import (
 	"github.com/anthnel/devdesk/internal/cache"
 )
 
-// DEVDESK-975. A key with no tag and no digest (`nginx`, `<none>`) is the name a dangling image is
-// listed under, shared by every one of them: if its ID cannot be resolved the scan cannot be tied to
-// an image, and recording it would store a scan that may describe another. It is not recorded.
+// DEVDESK-975, DEVDESK-1083. A key with no tag and no digest (`nginx`, `<none>`) is the name an
+// untagged image is listed under, shared by every one of them. Neither the scanner nor the engine
+// can be given it: both read it as `nginx:latest`, another image. The rescan goes through the ID
+// the entry records (inventory_untagged_test.go), and when it records none nothing is scanned and
+// nothing is recorded.
 
-func TestARescanOfADanglingKeyWhoseIDCannotBeResolvedRecordsNothing(t *testing.T) {
+func TestARescanOfADanglingKeyThatRecordsNoIDScansAndRecordsNothing(t *testing.T) {
 	for _, name := range []string{"nginx", "<none>", "registry.example.com:5000/team/app"} {
 		t.Run(name, func(t *testing.T) {
 			isolateHome(t)
 			installFakeTrivy(t)
-			resolvingImageIDs(t, func(string) (string, error) { return "", errors.New("daemon not running") })
+			asked := resolvingImageIDs(t, func(string) (string, error) { return rescanImageA, nil })
 
-			finished := rescanImage(t, name)
+			finished := rescanImageMsg(t, name)
 
-			if finished.Counts.Critical != 1 {
-				t.Errorf("the rescan counted %+v: the scan itself must not fail", finished.Counts)
+			if finished.Err == nil {
+				t.Error("the rescan of a key that names no single image succeeded")
+			}
+			if len(*asked) != 0 {
+				t.Errorf("the engine was asked what %v names: it would answer for the :latest tag", *asked)
 			}
 			if entry := diskImageEntry(t, name); entry != nil {
 				t.Errorf("the entry %+v was recorded for a key that names no single image", entry)
@@ -30,18 +35,6 @@ func TestARescanOfADanglingKeyWhoseIDCannotBeResolvedRecordsNothing(t *testing.T
 				t.Error("the full result was stored for a key that names no single image")
 			}
 		})
-	}
-}
-
-func TestARescanOfADanglingKeyWhoseIDIsKnownIsRecorded(t *testing.T) {
-	isolateHome(t)
-	installFakeTrivy(t)
-	resolvingImageIDs(t, func(string) (string, error) { return rescanImageA, nil })
-
-	rescanImage(t, "nginx")
-
-	if entry := diskImageEntry(t, "nginx"); entry == nil || entry.ImageID != rescanImageA {
-		t.Errorf("the entry is %+v, want it to record %s", entry, rescanImageA)
 	}
 }
 

@@ -110,13 +110,10 @@ func newLayersLevel(img docker.Image, gen uint64, width, height int) layersLevel
 	return layersLevel{open: true, gen: gen, id: img.ID, name: layersName(img), loading: true, table: t}
 }
 
-// layersName is how the title calls an image: repository:tag, or its short ID when it has
-// no tag. It comes from the engine, so it goes through Printable.
+// layersName is how the title calls an image: imageLabel's name. It comes from the engine, so it
+// goes through Printable.
 func layersName(img docker.Image) string {
-	if name := img.Name(); name != "" && name != "<none>" {
-		return sharedcomponents.Printable(name)
-	}
-	return sharedcomponents.Printable(shortID(img.ID))
+	return sharedcomponents.Printable(imageLabel(img))
 }
 
 // rebuild makes the rows from the layers read, masked unless revealed.

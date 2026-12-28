@@ -15,10 +15,21 @@ var ociKinds = []jobs.Kind{jobs.KindScan, jobs.KindPull}
 // the router snapshot against the context it carries. The identity is the raw
 // reference, never a canonical form. A removal in flight is this view's own
 // observation: it is reported as Running with its label.
+//
+// A pull is keyed by the reference. A scan of a listed image is keyed by scanKeyOf, and one a
+// container asked for by the short ID: so the short ID is read too, and for an untagged row it is
+// the only scan key read, its name being the bare repository every untagged image of the repository
+// shares (DEVDESK-1083).
 func (m Model) rowActivity(r imageRow) components.RowActivity {
 	q := components.RowQuery{
 		Runs: m.jobs, Failures: m.failures, Context: m.contextName,
 		Target: jobs.TargetKey(r.RawName), Kinds: ociKinds,
+	}
+	if short := shortImageID(r.Image.ID); short != "" && short != r.RawName {
+		if r.Image.Untagged() {
+			q.Kinds = []jobs.Kind{jobs.KindPull}
+		}
+		q.Extra = []components.RowTarget{{Target: short, Kinds: []jobs.Kind{jobs.KindScan}}}
 	}
 	if label, ok := m.imageTable.BusyLabel(r.Image.ID); ok {
 		q.Observed = indicator.Running

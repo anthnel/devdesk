@@ -1,6 +1,9 @@
 package cache
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 // DEVDESK-975. Which cached entry is the scan of a LISTED image. The rule was lookupScan of the OCI
 // view (OC-46); the inventory, the dashboard and MCP read the same cache, so it lives here and they
@@ -72,5 +75,64 @@ func TestLookupImageScanNeverReadsAShortIDEntryOfAnotherImage(t *testing.T) {
 	entries = map[string]ImageScanEntry{"bbbbbbbbbbbb": {Critical: 9}}
 	if key, entry, ok := LookupImageScan(entries, "nginx:1.27", imageB); ok {
 		t.Errorf("an entry with no ID was read under a short ID: (%q, %+v)", key, entry)
+	}
+}
+
+// DEVDESK-1083. Every untagged image of a repository is listed under the bare repository
+// (`kindest/node`), so an entry cached under that name can be any of them. It is one image's only
+// when it records that image's ID; an entry that records none is nobody's.
+func TestLookupImageScanReadsAnUntaggedNameOnlyForTheImageItRecords(t *testing.T) {
+	entries := map[string]ImageScanEntry{
+		"kindest/node":       {ImageID: imageA, Critical: 7},
+		"legacy/node":        {Critical: 3},
+		"localhost:5000/app": {Critical: 4},
+	}
+
+	if key, _, ok := LookupImageScan(entries, "kindest/node", imageA); !ok || key != "kindest/node" {
+		t.Errorf("image A: (%q, %v), want the entry that records A", key, ok)
+	}
+	if key, entry, ok := LookupImageScan(entries, "kindest/node", imageB); ok {
+		t.Errorf("image B read the entry of image A under the shared untagged name: (%q, %+v)", key, entry)
+	}
+	for _, name := range []string{"legacy/node", "localhost:5000/app"} {
+		if key, entry, ok := LookupImageScan(entries, name, imageC); ok {
+			t.Errorf("an untagged name %q with no recorded ID was attributed to image C: (%q, %+v)", name, key, entry)
+		}
+	}
+}
+
+// Review of DEVDESK-1083: an entry cached under an untagged name before the fix, which records the
+// image's ID, must not hide the scans made since, which are cached under the short ID. The short ID
+// names one image and supersedes the shared name.
+func TestLookupImageScanPrefersTheShortIDOverAnUntaggedName(t *testing.T) {
+	entries := map[string]ImageScanEntry{
+		"kindest/node": {ImageID: imageA, Critical: 9, ScannedAt: time.Unix(1, 0)},
+		"aaaaaaaaaaaa": {ImageID: imageA, Critical: 1, ScannedAt: time.Unix(2, 0)},
+	}
+	key, entry, ok := LookupImageScan(entries, "kindest/node", imageA)
+	if !ok || key != "aaaaaaaaaaaa" || entry.Critical != 1 {
+		t.Errorf("(%q, %+v, %v), want the entry under the short ID", key, entry, ok)
+	}
+}
+
+func TestAnUntaggedNameEntryIsSupersededByTheShortIDOfItsImage(t *testing.T) {
+	entries := map[string]ImageScanEntry{
+		"kindest/node": {ImageID: imageA},
+		"aaaaaaaaaaaa": {ImageID: imageA},
+		"other/node":   {ImageID: imageB},
+		"nginx:1.27":   {ImageID: imageA},
+		"<none>":       {},
+	}
+	cases := map[string]bool{
+		"kindest/node": true,  // its image has an entry of its own
+		"aaaaaaaaaaaa": false, // the short ID is the one kept
+		"other/node":   false, // no short-ID entry for image B
+		"nginx:1.27":   false, // a tag is a name of its own, listed apart
+		"<none>":       false, // records no ID: nothing says which image
+	}
+	for name, want := range cases {
+		if got := ImageSuperseded(entries, name, entries[name]); got != want {
+			t.Errorf("ImageSuperseded(%q) = %v, want %v", name, got, want)
+		}
 	}
 }

@@ -450,7 +450,8 @@ func TestScanAllUnscannedWithNothingLeft(t *testing.T) {
 	m := loadedModel(t)
 	m.scanCache = map[string]cache.ImageScanEntry{
 		"api:v1": {ScannedAt: at(1)}, "cache:v2": {ScannedAt: at(2)},
-		"web:v3": {ScannedAt: at(3)}, "orphan": {ScannedAt: at(4)},
+		// An untagged name is read only by the image its entry records (DEVDESK-1083).
+		"web:v3": {ScannedAt: at(3)}, "orphan": {ImageID: "ddd4444", ScannedAt: at(4)},
 	}
 
 	m, cmd := scanAll(t, m, false)

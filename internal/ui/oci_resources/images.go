@@ -9,7 +9,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/anthnel/devdesk/internal/docker"
-	"github.com/anthnel/devdesk/internal/jobs"
 	sharedcomponents "github.com/anthnel/devdesk/internal/ui/components"
 )
 
@@ -143,14 +142,11 @@ func (m Model) scanSelectedImage() (tea.Model, tea.Cmd) {
 	if img == nil {
 		return m, nil
 	}
-	name := img.Name()
 	if m.scanningImageRow(*img) {
 		return m, m.footer.Warn("Scan already in progress")
 	}
-	return m, jobs.Start(
-		m.scanRun([]string{name}),
-		batchScanCmd([]imageScanJob{scanJobOf(*img)}, m.scanOptions()),
-	)
+	queue := []imageScanJob{scanJobOf(*img)}
+	return m, m.startScans(queue)
 }
 
 // scanAllUnscanned triggers batch scanning of all unscanned images using config defaults
@@ -197,10 +193,7 @@ func (m Model) scanAllUnscanned() (tea.Model, tea.Cmd) {
 	if len(queue) == 0 {
 		return m, m.footer.Warn("All images are already scanned")
 	}
-	return m, jobs.Start(
-		m.scanRun(jobNames(queue)),
-		batchScanCmd(queue, m.scanOptions()),
-	)
+	return m, m.startScans(queue)
 }
 
 // requestScanAll launches a batch scan for all images with the configured options.
@@ -210,14 +203,13 @@ func (m Model) requestScanAll() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	var queue []imageScanJob
-	var cacheKeys, purgeKeys []string
+	var purgeKeys []string
 	for _, img := range m.images {
 		if img.Repository == "<none>" {
 			continue
 		}
 		name := img.Name()
 		queue = append(queue, scanJobOf(img))
-		cacheKeys = append(cacheKeys, name)
 		purgeKeys = append(purgeKeys, name)
 		delete(m.scanCache, name)
 		// A scan a container asked for is cached under the short ID: the purge takes it too (OC-46).
@@ -231,7 +223,7 @@ func (m Model) requestScanAll() (tea.Model, tea.Cmd) {
 	}
 	return m, tea.Batch(
 		deleteScanCacheCmd(purgeKeys),
-		jobs.Start(m.scanRun(cacheKeys), batchScanCmd(queue, m.scanOptions())),
+		m.startScans(queue),
 	)
 }
 
@@ -269,11 +261,16 @@ func (m Model) handleScanRequest(msg ScanRequestMsg) (tea.Model, tea.Cmd) {
 	if msg.ImageName == "" || m.scanningImage(msg.ImageName) {
 		return m, nil
 	}
-	job := m.scanJobNamed(msg.ImageName)
-	return m, jobs.Start(
-		m.scanRun([]string{msg.ImageName}),
-		batchScanCmd([]imageScanJob{job}, m.scanOptions()),
-	)
+	job, ok := m.scanJobNamed(msg.ImageName)
+	if !ok {
+		log.Printf("INFO [oci_resources] rescan: %q names no one image, nothing scanned", msg.ImageName)
+		return m, m.footer.Warn(reasonAmbiguousImage)
+	}
+	if m.scanningImage(job.Name) {
+		return m, nil
+	}
+	queue := []imageScanJob{job}
+	return m, m.startScans(queue)
 }
 
 // jobNames is the target list of a queue of scan jobs, in order.

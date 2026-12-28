@@ -68,10 +68,17 @@ type InventoryScanStartingMsg struct {
 	Cancel context.CancelFunc
 }
 
-// inventoryScanJob is one target to rescan.
+// inventoryScanJob is one target to rescan. ImageID is the image the row's entry recorded when it
+// was queued: the purge of `A` deletes the entry before the rescan runs (DEVDESK-1083).
 type inventoryScanJob struct {
-	Kind targetKind
-	Name string
+	Kind    targetKind
+	Name    string
+	ImageID string
+}
+
+// scanJobOfTarget is the rescan of one inventory row.
+func scanJobOfTarget(t scanTarget) inventoryScanJob {
+	return inventoryScanJob{Kind: t.Kind, Name: t.Name, ImageID: t.ImageID}
 }
 
 // loadInventoryCmd reads both scan caches for the current context, and drops
@@ -98,12 +105,13 @@ func loadInventoryCmd(forgeURL string) tea.Cmd {
 		if c, err := cache.NewImageScanCache(); err != nil {
 			log.Printf("ERROR [security/inventory] open image scan cache: %v", err)
 		} else {
-			for name, entry := range c.GetAll() {
-				if cache.ImageStale(name, entry, images, imagesKnown) {
+			entries := c.GetAll()
+			for name, entry := range entries {
+				if cache.ImageStale(name, entry, images, imagesKnown) || cache.ImageSuperseded(entries, name, entry) {
 					continue
 				}
 				targets = append(targets, scanTarget{
-					Kind: kindImage, Name: name, Scanned: true,
+					Kind: kindImage, Name: name, ImageID: entry.ImageID, Scanned: true,
 					Counts: scan.SeverityCounts{
 						Critical: entry.Critical, High: entry.High,
 						Medium: entry.Medium, Low: entry.Low,
@@ -265,14 +273,36 @@ func rescanOneBodyCmd(ctx context.Context, cancel context.CancelFunc, job invent
 
 		targetType := scan.TargetImage
 		imageID := ""
-		if job.Kind == kindRepo {
+		target := job.Name
+		switch {
+		case job.Kind == kindRepo:
 			targetType = scan.TargetDirectory
-		} else {
+		case docker.IsImageID(job.Name):
+			// A key that is an image ID names that one image and is its own target, whether or not
+			// its entry is still on disk (a purge deletes it first).
+			imageID = resolveImageID(job.Name)
+			if imageID == "" && docker.SameImageID(job.ImageID, job.Name) {
+				imageID = job.ImageID
+			}
+		case docker.IsUntaggedReference(job.Name):
+			// The name every untagged image of a repository shares (DEVDESK-1083): scanning it would
+			// pull `repository:latest`, another image. The image is the one the entry records, read
+			// when the row was queued, else from disk.
+			imageID = job.ImageID
+			if !docker.IsImageID(imageID) {
+				imageID = recordedImageID(job.Name)
+			}
+			if imageID == "" {
+				log.Printf("INFO [security/inventory] rescan %s: no tag and no recorded image ID, nothing scanned", job.Name)
+				return InventoryScanFinishedMsg{Name: job.Name, Err: errUntaggedImageKey}
+			}
+			target = imageID
+		default:
 			// Read BEFORE the scan: if the tag moves while the scanner runs, the entry records the
 			// older ID and is hidden, which shows "not scanned" where a wrong count would lie.
 			imageID = resolveImageID(job.Name)
 		}
-		result, err := scan.NewScanner(opts).Scan(ctx, job.Name, targetType)
+		result, err := scan.NewScanner(opts).Scan(ctx, target, targetType)
 		if err != nil {
 			log.Printf("ERROR [security/inventory] rescan %s: %v", job.Name, err)
 			return InventoryScanFinishedMsg{Name: job.Name, Err: err}
@@ -286,11 +316,7 @@ func rescanOneBodyCmd(ctx context.Context, cancel context.CancelFunc, job invent
 			return InventoryScanFinishedMsg{Name: job.Name, Err: errors.New(combined)}
 		}
 
-		if job.Kind == kindImage && imageID == "" && isUntaggedImageKey(job.Name) {
-			log.Printf("INFO [security/inventory] rescan %s: no image ID and no tag, the scan is not recorded", job.Name)
-		} else {
-			storeRescan(job, result, contextName, imageID)
-		}
+		storeRescan(job, result, contextName, imageID)
 		return InventoryScanFinishedMsg{
 			Name: job.Name, Counts: result.Counts,
 			Sensitive: result.SecretVerdict(), CIScore: result.CIVerdict(),
@@ -298,6 +324,24 @@ func rescanOneBodyCmd(ctx context.Context, cancel context.CancelFunc, job invent
 			ScannedAt: result.EndTime,
 		}
 	}
+}
+
+// errUntaggedImageKey is the refusal of a rescan whose key has no tag and whose entry records no
+// image: the key names every untagged image of the repository, so it names none (DEVDESK-1083).
+var errUntaggedImageKey = errors.New("this name has no tag and its scan records no image: scan the image from the OCI view")
+
+// recordedImageID is the image ID the entry cached under name records, "" when there is none or it
+// is not an ID.
+func recordedImageID(name string) string {
+	c, err := cache.NewImageScanCache()
+	if err != nil {
+		log.Printf("ERROR [security/inventory] open image scan cache: %v", err)
+		return ""
+	}
+	if e := c.Get(name); e != nil && docker.IsImageID(e.ImageID) {
+		return e.ImageID
+	}
+	return ""
 }
 
 // imageIDOf is the engine's answer to "which image does this reference name", a seam: no test
@@ -321,17 +365,6 @@ func resolveImageID(name string) string {
 		return ""
 	}
 	return id
-}
-
-// isUntaggedImageKey says a cache key carries neither a tag nor a digest (`nginx`, `<none>`): the
-// name every dangling image of a repository is listed under. Without a resolved ID such a scan cannot
-// be tied to one image, so it is not recorded (DEVDESK-975). A registry port is not a tag.
-func isUntaggedImageKey(name string) bool {
-	if strings.Contains(name, "@") {
-		return false
-	}
-	last := name[strings.LastIndex(name, "/")+1:]
-	return !strings.Contains(last, ":")
 }
 
 // storeRescan writes a finished rescan to the cache its kind belongs to.

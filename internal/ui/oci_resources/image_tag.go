@@ -123,7 +123,7 @@ func (m Model) handleTagChoicePicked(msg sharedcomponents.ChoiceModalPickedMsg) 
 	}
 	if msg.Index == tagChoiceRun {
 		m.tag = nil
-		return m, fetchImageExposedPortsCmd(t.image.Name())
+		return m, fetchImageExposedPortsCmd(launchRef(t.image))
 	}
 	t.stage = tagStagePrompt
 	t.modal = nil

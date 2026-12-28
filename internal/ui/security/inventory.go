@@ -103,7 +103,7 @@ func (m Model) rescanSelected() (tea.Model, tea.Cmd) {
 	if m.scanningTarget(target.Name) {
 		return m, m.footer.Warn("Scan already in progress")
 	}
-	job := inventoryScanJob{Kind: target.Kind, Name: target.Name}
+	job := scanJobOfTarget(target)
 	opts := m.scanOptions()
 	return m, jobs.StartInContext(
 		m.scanRun([]string{target.Name}),
@@ -157,7 +157,7 @@ func (m Model) rescanAll(purge bool) (tea.Model, tea.Cmd) {
 	queue := make([]inventoryScanJob, 0, len(targets))
 	names := make([]string, 0, len(targets))
 	for _, t := range targets {
-		queue = append(queue, inventoryScanJob{Kind: t.Kind, Name: t.Name})
+		queue = append(queue, scanJobOfTarget(t))
 		names = append(names, t.Name)
 	}
 	// The purge is a local edit: it blanks the counts a scan is about to

@@ -9,6 +9,13 @@ import (
 	"github.com/anthnel/devdesk/internal/docker"
 )
 
+// launchRef is the reference Run container hands the engine: the name of a tagged image, the ID
+// of an untagged one. The bare repository of an untagged image would make the engine run, and pull,
+// `repository:latest`, another image (DEVDESK-1083).
+func launchRef(img docker.Image) string {
+	return img.ScanTarget()
+}
+
 // handleImageExposedPorts opens the launch form once exposed ports are fetched
 func (m Model) handleImageExposedPorts(msg ImageExposedPortsMsg) (tea.Model, tea.Cmd) {
 	if msg.Err != nil {
