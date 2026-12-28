@@ -60,7 +60,7 @@ func syncOneRepoCmd(repoPath string, spec syncSpec, sem chan struct{}) tea.Cmd {
 				// fetches is not of the forge's origin (scheme, host, port), so the token
 				// was not offered to a host it was not meant for (D209). The footer says
 				// it too, in fixed words; the log names the repository.
-				log.Printf("WARN [workspaces] sync %s: the forge token was not sent: the repository's own configuration rewrites the URL of its remote or sets a connection setting, or the URL git contacts is not of the forge's origin", repoPath)
+				log.Printf("WARN [workspaces] sync %s: the forge token was not sent: the repository's own configuration rewrites the URL of its remote or sets a connection setting, or the URL git contacts is not of the forge's origin, or the user's git configuration follows redirects for it", repoPath)
 				msg.TokenWithheld = true
 			}
 			msg.Error = err

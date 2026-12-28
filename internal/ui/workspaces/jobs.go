@@ -185,6 +185,12 @@ func (m WorkspaceSyncStartingMsg) Transition() jobs.Transition {
 func (m WorkspaceSyncCompleteMsg) Transition() jobs.Transition {
 	t := jobs.Transition{Kind: jobs.KindSync, Target: m.RepoPath, State: jobs.ItemDone}
 	switch {
+	case git.ForgeRedirected(m.Error):
+		// the forge redirected a fetch that carried the token, which never follows a redirect (DEVDESK-1031):
+		// the one failure whose cause is said, since the user has something to do; the summary counts it by
+		// this Detail (syncSummary)
+		t.State = jobs.ItemFailed
+		t.Detail = git.RedirectedCause
 	case m.Error != nil:
 		t.State = jobs.ItemFailed
 		t.Detail = "sync failed — check logs"
@@ -231,11 +237,17 @@ var (
 // shared a function; once progress comes from the registry, they stop needing
 // to be the same thing.
 func (m Model) syncSummary(run jobs.Run) string {
-	var updated, upToDate, skipped, failed int
-	var firstSkipped, firstSkippedReason, firstFailed string
+	var updated, upToDate, skipped, failed, redirected int
+	var firstSkipped, firstSkippedReason, firstFailed, firstRedirected string
 
 	for _, item := range run.Items {
 		switch {
+		case item.State == jobs.ItemFailed && item.Detail == git.RedirectedCause:
+			// said by its own part, which names what to do: not counted again among the failures
+			redirected++
+			if firstRedirected == "" {
+				firstRedirected = pathBaseName(item.Target)
+			}
 		case item.State == jobs.ItemFailed:
 			failed++
 			if firstFailed == "" {
@@ -258,6 +270,10 @@ func (m Model) syncSummary(run jobs.Run) string {
 	}
 
 	var parts []string
+	if redirected > 0 {
+		// first: the footer is cut from its end, and this is the one failure the user can fix from here
+		parts = append(parts, redirectedPart(redirected, firstRedirected))
+	}
 	if updated > 0 {
 		parts = append(parts, sharedcomponents.Plural(updated, "repository", "repositories")+" updated")
 	}
@@ -280,4 +296,13 @@ func (m Model) syncSummary(run jobs.Run) string {
 		return "Nothing to sync"
 	}
 	return strings.Join(parts, " · ")
+}
+
+// redirectedPart is the part of the summary for the repositories whose forge redirected their remote's URL
+// (DEVDESK-1031): the name of the first one, or how many, and what to do. Never the URL.
+func redirectedPart(n int, first string) string {
+	if n == 1 {
+		return "The forge redirected the remote of " + first + ": set its final URL"
+	}
+	return "The forge redirected the remotes of " + strconv.Itoa(n) + " repositories: set their final URL"
 }

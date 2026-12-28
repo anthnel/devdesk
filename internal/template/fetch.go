@@ -122,6 +122,10 @@ func fetch(ctx context.Context, src Source, creds Credentials) ([]File, error) {
 	case KindGit:
 		raw, err := git.ArchiveRemote(ctx, src.URL, src.Ref, src.Path, creds.Token, archiveCap)
 		if err != nil {
+			if git.ForgeRedirected(err) {
+				// its text is the fixed cause: the URL, a query included, is not repeated (DEVDESK-1031)
+				return nil, err
+			}
 			return nil, tooLargeOr(fmt.Errorf("fetching %s: %w", redactGitURL(src.URL), err), err)
 		}
 		return readArchive(raw)

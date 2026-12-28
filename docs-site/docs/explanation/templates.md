@@ -25,6 +25,8 @@ The catalog is **global**: one file, `~/.devdesk/templates.yaml`, shared by ever
 
 The forge token is sent only to a git source on the forge's own host, and the registry password only to an OCI source on the registry's host. Anything else is fetched anonymously, and nothing is ever sent over plain `http://`. A private repository on some other host therefore needs an SSH URL.
 
+The forge token never follows a redirect either: git would send it on to wherever the redirect points. A git source whose URL the forge redirects (no `.git` at the end, a renamed or moved project, `http://` sent to `https://`) therefore fails when the token is sent, and the footer ends with `the forge redirected this remote: set its final URL`. Edit the template's URL in the catalog to the address the forge redirects to.
+
 ## The catalog file is not trusted
 
 Because the file can be shared or hand-edited, every entry is validated when it is saved *and* when it is loaded. A bad entry — or a slug declared twice — doesn't break the catalog: it is set aside, the footer warns you, the rest stays usable, and the entry remains in the file so saving another one never deletes a line you edited by hand.

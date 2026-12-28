@@ -1,6 +1,9 @@
 package explorer
 
-import "github.com/anthnel/devdesk/internal/jobs"
+import (
+	"github.com/anthnel/devdesk/internal/git"
+	"github.com/anthnel/devdesk/internal/jobs"
+)
 
 // What each clone event tells the registry (jobs.Reporter).
 //
@@ -21,6 +24,9 @@ func (m CloneEventMsg) Transition() jobs.Transition {
 		t.State = jobs.ItemRunning
 	case cloneEnded:
 		switch {
+		case git.ForgeRedirected(m.event.err):
+			// the token never follows a redirect (DEVDESK-1031): fixed words, no URL
+			t.State, t.Detail = jobs.ItemFailed, git.RedirectedCause
 		case m.event.err != nil:
 			t.State, t.Detail = jobs.ItemFailed, jobs.SafeCause(m.event.err)
 		case m.event.skipped:

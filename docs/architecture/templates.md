@@ -71,7 +71,12 @@ anonymously — a token authenticates one host, and the catalog can be shared, s
 the entry cannot be what decides. Nothing is sent over `http://` either, even to
 the forge's own host. A private repository on any other host is not
 reachable over HTTPS: use an SSH URL. Both the view and the explorer call it, so
-the rule has one place to live.
+the rule has one place to live. The token never follows a redirect (DEVDESK-1031): a git source whose
+forge redirects its URL (no `.git`, a renamed project) fails with the token, `Fetch` returns the fixed
+cause alone (`git.RedirectedCause`, no URL) and `git.ForgeRedirected(err)` is true; the sync and the
+scan of the view end their footer with it (`Failed to sync <name> — the forge redirected this remote:
+set its final URL`), a create from the explorer says `the forge redirected the template's URL: set its
+final URL`, and the preview shows the cause. Without a token git follows the redirect as before.
 
 **A template has limits: 500 files and 32 MiB** (`MaxFiles`, `MaxBytes`),
 checked inside `Fetch` and so before anything is created on the forge. They are

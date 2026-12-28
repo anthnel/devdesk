@@ -20,6 +20,16 @@ import (
 // request). The test is skipped, with the reason, where the program is not there, and fails when CI is set.
 func HTTPRemote(t testing.TB, bare *Repo) string {
 	t.Helper()
+	srv := httptest.NewServer(HTTPHandler(t, bare))
+	t.Cleanup(srv.Close)
+	return srv.URL + "/" + filepath.Base(bare.Root)
+}
+
+// HTTPHandler is the smart HTTP handler HTTPRemote serves, for a test that wraps it (to see the headers a
+// request carried) or serves it behind a server of its own. The repository is at "/" + its base name. It
+// skips or fails the test as HTTPRemote does, and sets NO_PROXY for the loopback the same way.
+func HTTPHandler(t testing.TB, bare *Repo) http.Handler {
+	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("git http-backend is served through a CGI handler that the harness does not run on Windows")
 	}
@@ -42,7 +52,5 @@ func HTTPRemote(t testing.TB, bare *Repo) string {
 		// the child needs a PATH to find git-upload-pack and git-receive-pack
 		InheritEnv: []string{"PATH"},
 	}
-	srv := httptest.NewServer(http.HandlerFunc(handler.ServeHTTP))
-	t.Cleanup(srv.Close)
-	return srv.URL + "/" + filepath.Base(bare.Root)
+	return handler
 }

@@ -80,6 +80,10 @@ func networkFailure(gen int, repo string, w Write, res gitexec.Result, err error
 	failure := gitnet.Classify(gitnet.Input{Stderr: res.Stderr, TimedOut: timedOut})
 	windowHelper := res.WindowsHelper && underWSL(r)
 	refusal := gitgraph.NetworkFailure(failure, n.Op, n.Remote, n.seconds(), windowHelper)
+	if res.TokenRedirected {
+		// the token never follows a redirect (DEVDESK-1031): what to do, in fixed words, the remote by its name
+		refusal = gitgraph.ForgeRedirected(n.Remote)
+	}
 	if n.Op == gitnet.Push {
 		tail := gitgraph.TailMayHaveReached
 		if n.Tail != nil {

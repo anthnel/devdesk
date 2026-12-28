@@ -50,7 +50,7 @@ var actionRefusals = map[keymap.GitAction][]Code{
 	keymap.ActShowFiles:     nil,
 
 	keymap.ActFetch: writes(append([]Code{CodeNoUpstream, CodeHeadDetached, CodeBareRepository, CodeLFSNotInstalled,
-		CodeLocalChanges, CodeDiverged, CodeDivergedFetched, CodeRemoteNotFetchable}, networkRefusals...)...),
+		CodeLocalChanges, CodeDiverged, CodeDivergedFetched, CodeRemoteNotFetchable, CodeForgeRedirected}, networkRefusals...)...),
 	keymap.ActPublish: writes(append([]Code{CodePushNoUpstream, CodePushUpstreamGone, CodeHeadDetached, CodeBareRepository, CodeNoCommit,
 		CodeRemoteNotPushable, CodePushRemoteDiffers, CodePushDiverged, CodeNothingToPush, CodePushLFS, CodePushLFSUnchecked, CodePushRejectedBehind,
 		CodePushRemoteRefused}, networkRefusals...)...),

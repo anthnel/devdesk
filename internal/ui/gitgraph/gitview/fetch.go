@@ -187,7 +187,7 @@ func (o *fetchOutcome) run(ctx context.Context, repo, branch, remote string) (gi
 		// not a failure of the sync: the repository's own configuration rewrites the URL of its remote or sets a
 		// connection setting, or the URL git contacts is of another scheme or port than the forge's, so the token
 		// was not offered to a host it was not meant for (D209); the footer says it in fixed words (say)
-		log.Printf("WARN [ui/gitgraph] fetch %s: the forge token was not sent: the repository's own configuration rewrites the URL of its remote or sets a connection setting, or the URL git contacts is not of the forge's origin", repo)
+		log.Printf("WARN [ui/gitgraph] fetch %s: the forge token was not sent: the repository's own configuration rewrites the URL of its remote or sets a connection setting, or the URL git contacts is not of the forge's origin, or the user's git configuration follows redirects for it", repo)
 	}
 	if err != nil {
 		return syncFailure(err)
