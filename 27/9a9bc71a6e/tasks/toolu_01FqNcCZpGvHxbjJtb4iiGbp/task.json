@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01FqNcCZpGvHxbjJtb4iiGbp",
+  "agent_id": "aad78d5ff7f3731a9",
+  "subagent_type": "dev-team:reviewer",
+  "task_description": "Review step 1 diff",
+  "token_usage": {
+    "input_tokens": 20,
+    "cache_creation_tokens": 147153,
+    "cache_read_tokens": 822929,
+    "output_tokens": 9742,
+    "api_call_count": 9
+  },
+  "started_at": "2026-12-28T15:18:10.789239852+01:00",
+  "completed_at": "2026-12-28T15:19:28.44105264+01:00"
+}

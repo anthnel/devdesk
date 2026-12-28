@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01DjazunLTqevS7zBUWSLaF4",
+  "agent_id": "a010fde15825b5c77",
+  "subagent_type": "product-team:pm",
+  "task_description": "Split story, create Ingress story",
+  "token_usage": {
+    "input_tokens": 14,
+    "cache_creation_tokens": 96185,
+    "cache_read_tokens": 495331,
+    "output_tokens": 9835,
+    "api_call_count": 7
+  },
+  "started_at": "2026-12-28T13:15:39.237107468+01:00",
+  "completed_at": "2026-12-28T13:16:38.678624311+01:00"
+}

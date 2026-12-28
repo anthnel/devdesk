@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01UC1DqMKvnopRwLbq45UEFb",
+  "agent_id": "a5e04efa538d8bf3a",
+  "subagent_type": "project-coder",
+  "task_description": "Fix clusters header tool version",
+  "token_usage": {
+    "input_tokens": 50,
+    "cache_creation_tokens": 125141,
+    "cache_read_tokens": 2038759,
+    "output_tokens": 24159,
+    "api_call_count": 23
+  },
+  "started_at": "2026-12-28T15:25:18.083027759+01:00",
+  "completed_at": "2026-12-28T15:33:17.54421086+01:00"
+}

@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_015DmLV37BvK1r1xzvyC2njB",
+  "agent_id": "a2e099508a7685808",
+  "subagent_type": "dev-team:reviewer",
+  "task_description": "Review header/warnings fix",
+  "token_usage": {
+    "input_tokens": 40,
+    "cache_creation_tokens": 180608,
+    "cache_read_tokens": 2594880,
+    "output_tokens": 14594,
+    "api_call_count": 18
+  },
+  "started_at": "2026-12-28T15:33:25.828130375+01:00",
+  "completed_at": "2026-12-28T15:38:00.499830862+01:00"
+}

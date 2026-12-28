@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01YNymgJvFXEzHSd8MC13K5g",
+  "agent_id": "a5b8f1a52844d14e8",
+  "subagent_type": "dev-team:reviewer",
+  "task_description": "Review steps 2 and 3",
+  "token_usage": {
+    "input_tokens": 16,
+    "cache_creation_tokens": 162131,
+    "cache_read_tokens": 777248,
+    "output_tokens": 14933,
+    "api_call_count": 8
+  },
+  "started_at": "2026-12-28T15:32:04.745108056+01:00",
+  "completed_at": "2026-12-28T15:34:00.278757283+01:00"
+}
