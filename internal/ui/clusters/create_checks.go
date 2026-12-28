@@ -9,6 +9,7 @@ import (
 	"github.com/anthnel/devdesk/internal/cluster"
 	"github.com/anthnel/devdesk/internal/docker"
 	"github.com/anthnel/devdesk/internal/netproxy"
+	"github.com/anthnel/devdesk/internal/ports"
 )
 
 // The seams of the checks, replaced by tests: the mount and registry directory readers touch the file
@@ -39,6 +40,10 @@ type ProfileChecksMsg struct {
 	Seq      int
 	Warnings [][][]cluster.Warning
 	Refusals []string
+	// Table is the table of sockets of this machine when TableRead, for the warnings of a routing, whose
+	// ports are typed after the checks.
+	Table     []ports.Listener
+	TableRead bool
 }
 
 // hostProxy is what the checks need to know of the proxy of the host: a boolean and the name and the
@@ -131,7 +136,7 @@ func registryRefusal(registries []cluster.Registry, state func(string) cluster.R
 // from the environment in Update; the Cmd never reads the proxy seam and no value of a proxy is passed here.
 // The facts of the form (formFacts) are copied in Update too and cloned here; the one thing the Cmd reads
 // of this machine besides the mounts and the registry directories (each path once) is the table of sockets, once for every profile and
-// only when one of them publishes a port (readSocketTable, OC-61b2).
+// only when one of them publishes a port or a routing is offered (readSocketTable, OC-61b2).
 func profileChecksCmd(seq int, variants [][]cluster.Profile, caps cluster.Capabilities, facts formFacts) tea.Cmd {
 	own := make([][]cluster.Profile, len(variants))
 	for i, choice := range variants {
@@ -149,7 +154,7 @@ func profileChecksCmd(seq int, variants [][]cluster.Profile, caps cluster.Capabi
 		checks.ProxyLoopback = facts.proxy.loopback
 		checks.Running, checks.Pending, checks.MemTotal = facts.running, facts.pending, facts.memTotal
 		checks.RunningNodes = facts.runningNodes
-		table, tableRead := readSocketTable(slices.Concat(own...))
+		table, tableRead := readSocketTable(slices.Concat(own...), len(caps.Routings) > 0)
 		checks.PortHolder = portHolderOf(caps.DefaultListenAddress, facts, table, tableRead)
 		out := make([][][]cluster.Warning, len(own))
 		refusals := make([]string, len(own))
@@ -161,6 +166,6 @@ func profileChecksCmd(seq int, variants [][]cluster.Profile, caps cluster.Capabi
 				out[i][j] = p.Warnings(checks)
 			}
 		}
-		return ProfileChecksMsg{Seq: seq, Warnings: out, Refusals: refusals}
+		return ProfileChecksMsg{Seq: seq, Warnings: out, Refusals: refusals, Table: table, TableRead: tableRead}
 	}
 }

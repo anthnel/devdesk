@@ -38,12 +38,16 @@ type confirmedCreation struct {
 	backend cluster.Backend
 	name    cluster.Name
 	profile cluster.Profile
+	routing cluster.Routing
 }
 
 // createTimeout bounds one creation: pulling a node image over a slow link plus the five minutes the
 // tool waits for the cluster to be ready. It is a hypothesis, to revisit after OC-68; at the deadline
 // the tool is killed by its context, and a creation that ended on its deadline is never compensated.
 const createTimeout = 15 * time.Minute
+
+// routedCreateTimeout is createTimeout with the install of a routing after the cluster is ready.
+const routedCreateTimeout = 20 * time.Minute
 
 // The seams of the chain, replaced by tests. operations is the lane of the process: the one place that
 // serializes the operations that change clusters, shared by every view built for the life of the
@@ -52,8 +56,8 @@ var (
 	operations = cluster.NewLane()
 	// createContext is the context Create runs in. It derives from parent, the context of the queue,
 	// so a cancellation from `:jobs` reaches the tool; the deadline is its own.
-	createContext = func(parent context.Context) (context.Context, context.CancelFunc) {
-		return context.WithTimeout(parent, createTimeout)
+	createContext = func(parent context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+		return context.WithTimeout(parent, timeout)
 	}
 	userHomeDir = os.UserHomeDir
 	relistAfter = cluster.NodesMayAppearWithin
@@ -163,6 +167,8 @@ type ClusterCreatedMsg struct {
 	// Started says Create was called: the item was running when it ended. A creation cancelled
 	// while it waited for the lane, or whose home directory could not be found, was not.
 	Started bool
+	// Routed says a routing was to be installed.
+	Routed bool
 	// Undone says a compensating delete ran, because the creation was cancelled once the tool had
 	// started (OC-64). UndoErr is how it ended: nil when it removed everything.
 	Undone  bool
@@ -181,7 +187,7 @@ func (m ClusterCreatedMsg) Transition() jobs.Transition {
 	case isCancelled(m.Err):
 		t.State, t.Detail = jobs.ItemSkipped, jobs.CancelledDetail
 	default:
-		t.State, t.Detail = jobs.ItemFailed, cluster.UserMessage(m.Err)
+		t.State, t.Detail = jobs.ItemFailed, m.failureDetail()
 	}
 	return t
 }
@@ -216,11 +222,12 @@ func runCreationCmd(c confirmedCreation, contextName string, queue context.Conte
 			return ClusterCreatedMsg{Name: c.name, Context: contextName, Err: cluster.NewError(cluster.ClassUnknown,
 				cluster.OpCreate, c.name, "the home directory cannot be found", err)}
 		}
-		ctx, cancelCreate := newContext(queue)
+		ctx, cancelCreate := newContext(queue, createTimeoutFor(c.routing))
 		defer cancelCreate()
-		req := cluster.Request{Name: c.name, Profile: c.profile, Kubeconfig: kubeconfig, Wait: cluster.DefaultWait}
+		req := cluster.Request{Name: c.name, Profile: c.profile, Kubeconfig: kubeconfig, Wait: cluster.DefaultWait, Routing: c.routing}
 		started = true
-		created := ClusterCreatedMsg{Name: c.name, Context: contextName, Started: true, Err: c.backend.Create(ctx, req, nil)}
+		routed := c.routing.Mode != cluster.RoutingNone
+		created := ClusterCreatedMsg{Name: c.name, Context: contextName, Started: true, Routed: routed, Err: c.backend.Create(ctx, req, nil)}
 		switch {
 		case cluster.Interrupted(created.Err):
 		case created.Err == nil && queue.Err() != nil:

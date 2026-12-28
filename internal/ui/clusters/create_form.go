@@ -17,8 +17,9 @@ import (
 // The creation form (OC-63a2, DEVDESK-880). `N` opens it in the viewport and it IS the confirmation: it
 // shows the profile, the name, the image, the ports, the mounts, the kubeconfig, the tool and the warnings,
 // and only its Create button starts a creation (guard G11b: (*createForm).confirm is the one place that
-// builds a confirmedCreation). Five stops, ↑ and ↓ between them with no wrap, enter moves on and creates
-// from the button, esc cancels; ←→ cycles the profile, the workers or the Kubernetes version (Rule 132) and a letter is text in Name (Rule 135).
+// builds a confirmedCreation). ↑ and ↓ go between the stops with no wrap, enter moves on and creates
+// from the button, esc cancels; ←→ cycles the profile, the workers, the Kubernetes version or the routing
+// (Rule 132) and a letter is text in Name and in the ports of a routing (Rule 135).
 
 // formField is a stop of the form.
 type formField int
@@ -27,6 +28,9 @@ const (
 	fieldProfile formField = iota
 	fieldWorkers
 	fieldKubernetes
+	fieldRouting
+	fieldHTTPPort  // on screen only with a routing
+	fieldHTTPSPort // on screen only with a routing
 	fieldName
 	fieldCreate
 )
@@ -105,6 +109,15 @@ type createForm struct {
 	workers int // the workers asked for, the profile's own until ←→ moves them; never saved
 	image   int // the value of the Kubernetes field, an index into the images of the profile; never saved
 
+	mode      cluster.RoutingMode // never saved
+	httpPort  textinput.Model
+	httpsPort textinput.Model
+
+	// What the warnings of a routing read, frozen when the form opened; portHolder is set with warnings.
+	facts      formFacts
+	rootless   cluster.Known
+	portHolder func(cluster.PortMapping) (cluster.PortHolder, bool)
+
 	name     textinput.Model
 	pristine bool // the name is still the proposal, so it follows the profile and the list
 	focus    formField
@@ -133,16 +146,18 @@ func newCreateForm(profiles []cluster.Profile, dropped int, caps cluster.Capabil
 	// The image of the default profile is generated, not the user's: it never offers From profile.
 	def := profileChoice{label: cluster.DefaultProfileLabel, profile: cluster.DefaultProfile(caps, tool), images: imageChoicesOf(false, table)}
 	f := &createForm{
-		choices:  []profileChoice{def},
-		dropped:  dropped,
-		toolLine: toolLine,
-		caps:     caps,
-		tool:     tool,
-		name:     in,
-		pristine: true,
-		focus:    fieldName,
-		width:    width,
-		height:   height,
+		choices:   []profileChoice{def},
+		dropped:   dropped,
+		toolLine:  toolLine,
+		caps:      caps,
+		tool:      tool,
+		name:      in,
+		httpPort:  newPortInput(),
+		httpsPort: newPortInput(),
+		pristine:  true,
+		focus:     fieldName,
+		width:     width,
+		height:    height,
 	}
 	for _, p := range profiles {
 		f.choices = append(f.choices, profileChoice{label: p.Name, profile: p.Clone(), images: imageChoicesOf(p.GivesNodeImage(), table)})
@@ -183,6 +198,7 @@ func (f *createForm) effective() cluster.Profile {
 func (f *createForm) resetFields() {
 	_, f.workers = f.profile().Topology()
 	f.image = 0
+	f.resetRouting()
 }
 
 // kubernetesStep is the one availability of ←→ on the Kubernetes field: read by the header, the handler and
@@ -232,6 +248,17 @@ func (f *createForm) checked() bool { return f.warnings != nil }
 // createStep is the one availability of the Create button for the profile on screen: read by the button,
 // the header, the footer and the handler.
 func (f *createForm) createStep() shortcut.Availability {
+	if a := f.profileRefusal(); !a.Enabled() {
+		return a
+	}
+	if faults := f.routingErrors(); len(faults) > 0 {
+		return shortcut.Unavailable(faults[0].Text)
+	}
+	return shortcut.Availability{}
+}
+
+// profileRefusal is the part of createStep that no field of the form can correct.
+func (f *createForm) profileRefusal() shortcut.Availability {
 	if f.idx >= len(f.refusals) {
 		return shortcut.Availability{}
 	}
@@ -250,18 +277,39 @@ func (f *createForm) profileStep() shortcut.Availability {
 	return shortcut.Availability{}
 }
 
-// focusInput gives or takes the keyboard of the Name input, as the focus moves.
-func (f *createForm) focusInput() tea.Cmd {
-	if f.focus == fieldName {
-		return f.name.Focus()
+// input is the text field that has the focus, nil for any other stop.
+func (f *createForm) input() *textinput.Model {
+	switch f.focus {
+	case fieldName:
+		return &f.name
+	case fieldHTTPPort:
+		return &f.httpPort
+	case fieldHTTPSPort:
+		return &f.httpsPort
 	}
+	return nil
+}
+
+// focusInput gives the keyboard to the text field of the focus, and takes it from the others.
+func (f *createForm) focusInput() tea.Cmd {
 	f.name.Blur()
+	f.httpPort.Blur()
+	f.httpsPort.Blur()
+	if in := f.input(); in != nil {
+		return in.Focus()
+	}
 	return nil
 }
 
 // move goes to the next or previous stop, bounded: there is no wrap.
 func (f *createForm) move(delta int) tea.Cmd {
 	next := formField(min(max(int(f.focus)+delta, int(fieldProfile)), int(fieldCreate)))
+	if f.mode == cluster.RoutingNone && (next == fieldHTTPPort || next == fieldHTTPSPort) {
+		next = fieldRouting // no port on screen: the neighbor on the other side
+		if delta > 0 {
+			next = fieldName
+		}
+	}
 	if next == f.focus {
 		return nil
 	}
@@ -277,7 +325,7 @@ func (f *createForm) confirm(b cluster.Backend) (c confirmedCreation, ok bool) {
 	if err != nil || b == nil {
 		return c, false
 	}
-	c = confirmedCreation{backend: b, name: name, profile: f.effective()}
+	c = confirmedCreation{backend: b, name: name, profile: f.effective(), routing: f.routing()}
 	return c, true
 }
 
@@ -291,9 +339,10 @@ func (m Model) openCreateForm() (tea.Model, tea.Cmd) {
 	m.footer.Clear()
 	f := newCreateForm(m.profiles, m.droppedProfiles, m.prereq.Caps, m.prereq.Tool, components.Printable(theme.FoldHome(m.prereq.ToolLine())), m.width, m.height)
 	f.checkSeq = nextChecksSeq()
+	f.facts, f.rootless = m.formFacts(), m.prereq.Host.Rootless
 	m.form = f
 	m.proposeName()
-	checks := profileChecksCmd(f.checkSeq, f.variants(), m.prereq.Caps, m.formFacts())
+	checks := profileChecksCmd(f.checkSeq, f.variants(), m.prereq.Caps, f.facts)
 	return m, tea.Batch(checks, f.focusInput())
 }
 
@@ -309,6 +358,7 @@ func (m Model) handleChecks(msg ProfileChecksMsg) (tea.Model, tea.Cmd) {
 	}
 	f.warnings = append([][][]cluster.Warning{}, msg.Warnings...)
 	f.refusals = msg.Refusals
+	f.portHolder = portHolderOf(f.caps.DefaultListenAddress, f.facts, msg.Table, msg.TableRead)
 	f.followFocus()
 	return m, nil
 }
@@ -344,7 +394,9 @@ func (m Model) handleFormKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "left", "right":
 		switch f.focus {
-		case fieldName:
+		case fieldName, fieldHTTPPort, fieldHTTPSPort: // the cursor of the text field
+		case fieldRouting:
+			return m.stepRouting(msg.String())
 		case fieldWorkers:
 			return m.stepWorkers(msg.String())
 		case fieldKubernetes:
@@ -353,7 +405,7 @@ func (m Model) handleFormKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m.stepProfile(msg.String())
 		}
 	}
-	return m.typeInName(msg)
+	return m.typeInField(msg)
 }
 
 // stepProfile cycles the profile with ←→ (Rule 132), or says why it cannot.
@@ -406,26 +458,30 @@ func arrowDelta(key string) int {
 	return 1
 }
 
-// typeInName hands a key to the Name input when it has the focus; anywhere else a key does nothing.
-func (m Model) typeInName(msg tea.Msg) (tea.Model, tea.Cmd) {
+// typeInField hands a key to the text field that has the focus; anywhere else a key does nothing.
+func (m Model) typeInField(msg tea.Msg) (tea.Model, tea.Cmd) {
 	f := m.form
-	if f.focus != fieldName {
+	in := f.input()
+	if in == nil {
 		return m, nil
 	}
-	before := f.name.Value()
+	before := in.Value()
 	var cmd tea.Cmd
-	f.name, cmd = f.name.Update(msg)
-	if f.name.Value() != before {
-		f.pristine = false
+	*in, cmd = in.Update(msg)
+	if in.Value() != before {
+		if f.focus == fieldName {
+			f.pristine = false
+		}
 		m.revalidate()
 	}
 	f.followFocus()
 	return m, cmd
 }
 
-// handleFormPaste is a paste while the form is open: text for the Name field, nothing elsewhere (Rule 111).
+// handleFormPaste is a paste while the form is open: text for the focused text field, nothing elsewhere
+// (Rule 111).
 func (m Model) handleFormPaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
-	return m.typeInName(msg)
+	return m.typeInField(msg)
 }
 
 // formEnter is enter: it moves on, and on the button it creates. A barrier is never crossed blind: with
@@ -445,8 +501,8 @@ func (m Model) formEnter() (tea.Model, tea.Cmd) {
 }
 
 // submitCreate is the Create button. It reads again what the form depends on (Rule 130: the same
-// availability as N), waits for the checks, judges the name like the backend does and only then freezes
-// the choice and starts the creation.
+// availability as N), waits for the checks, judges the ports and the name like the backend does and only
+// then freezes the choice and starts the creation.
 func (m Model) submitCreate() (tea.Model, tea.Cmd) {
 	f := m.form
 	if a := m.createAvailability(); !a.Enabled() {
@@ -455,13 +511,14 @@ func (m Model) submitCreate() (tea.Model, tea.Cmd) {
 	if !f.checked() {
 		return m, m.footer.Warn(reasonChecking)
 	}
-	if a := f.createStep(); !a.Enabled() {
+	if a := f.profileRefusal(); !a.Enabled() {
 		return m.refuse(a)
 	}
-	if !f.validation.Submit(m.nameErrors(f.name.Value())) {
+	if faults := m.formErrors(); !f.validation.Submit(faults) {
+		cmd := f.focusFirstInvalid(faults)
 		f.syncMarks()
 		f.followFocus()
-		return m, nil
+		return m, cmd
 	}
 	c, ok := f.confirm(m.backend)
 	if !ok {
@@ -543,18 +600,25 @@ func (m Model) nameErrors(value string) []components.FieldError {
 	return nil
 }
 
-// revalidate judges the name again after a change. Nothing is invalid before the first refused Create;
+// formErrors are the faults of the fields, in the order of the form.
+func (m Model) formErrors() []components.FieldError {
+	return append(m.form.routingErrors(), m.nameErrors(m.form.name.Value())...)
+}
+
+// revalidate judges the fields again after a change. Nothing is invalid before the first refused Create;
 // after it every change revalidates (Rule 140).
 func (m Model) revalidate() {
 	f := m.form
-	f.validation.Revalidate(m.nameErrors(f.name.Value()))
+	f.validation.Revalidate(m.formErrors())
 	f.syncMarks()
 }
 
-// syncMarks underlines the input of the name when it is invalid and only when that changed: restyling an
-// input resets the blink of its cursor.
+// syncMarks underlines the invalid inputs and only when that changed: restyling an input resets the blink
+// of its cursor.
 func (f *createForm) syncMarks() {
 	f.marks.Sync(nameKey, &f.name, f.validation.Invalid(nameKey))
+	f.marks.Sync(routingHTTPKey, &f.httpPort, f.validation.Invalid(routingHTTPKey))
+	f.marks.Sync(routingHTTPSKey, &f.httpsPort, f.validation.Invalid(routingHTTPSKey))
 }
 
 // refreshForm follows a list or a registry that arrived while the form is open: a proposal nobody edited
@@ -583,6 +647,8 @@ func (m Model) formShortcuts() shortcut.Shortcuts {
 		arrows.Description, arrows.Disabled = "Change workers", !m.form.workersStep().Enabled()
 	case fieldKubernetes:
 		arrows.Description, arrows.Disabled = "Change version", !m.form.kubernetesStep().Enabled()
+	case fieldRouting:
+		arrows.Description, arrows.Disabled = "Change routing", !m.form.routingArrows().Enabled()
 	}
 	return []shortcut.Shortcut{
 		arrows,

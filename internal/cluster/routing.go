@@ -40,9 +40,10 @@ type Routing struct {
 	HTTPSPort uint16
 }
 
-// The host ports a form starts with, and the node ports they reach.
+// The host ports a form starts with, and the node ports they reach. The HTTP one is not 8080,
+// which is the default network.proxy_port.
 const (
-	DefaultRoutingHTTPPort  = 8080
+	DefaultRoutingHTTPPort  = 8081
 	DefaultRoutingHTTPSPort = 8443
 	RoutingNodeHTTPPort     = 80
 	RoutingNodeHTTPSPort    = 443

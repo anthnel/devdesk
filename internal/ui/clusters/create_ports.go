@@ -119,12 +119,13 @@ func publishesAPort(profiles []cluster.Profile) bool {
 }
 
 // readSocketTable reads the table of this machine's sockets once, for every profile, and only when one
-// of them publishes a port and the engine binds on this machine. ok is false when nothing was read: the
+// of them publishes a port, or a routing that publishes two can be chosen (routed), and the engine binds on
+// this machine. ok is false when nothing was read: the
 // table says nothing then, and the proxy and the clusters are still judged. A read that fails or times
 // out, even one that ignores its context, is logged with fixed words (never the error, which may hold a
 // path) and the machine warns nothing.
-func readSocketTable(profiles []cluster.Profile) (table []ports.Listener, ok bool) {
-	if !publishesAPort(profiles) || !enginePortsLocal() {
+func readSocketTable(profiles []cluster.Profile, routed bool) (table []ports.Listener, ok bool) {
+	if !routed && !publishesAPort(profiles) || !enginePortsLocal() {
 		return nil, false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), portsReadTimeout)

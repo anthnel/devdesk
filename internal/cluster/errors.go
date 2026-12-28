@@ -225,6 +225,9 @@ type Error struct {
 	// ready (the wait of the tool expired, exit 0). Only a ClassTimeout reads it: UserMessage
 	// then says so.
 	ClusterLeft bool
+	// RoutingSkipped is set by a backend when a creation that asked for a routing failed on a cluster
+	// its tool had created, so the install was not run. It changes nothing of UserMessage.
+	RoutingSkipped bool
 	// WaitingForAPI is set by a backend when a start's deadline fell while it waited for the API server of
 	// a cluster whose nodes it had started. Only a ClassTimeout of OpStart reads it: UserMessage then
 	// says the API server did not answer. A deadline anywhere else in a start (the read of the nodes,

@@ -48,7 +48,7 @@ func workersValue(t *testing.T, m Model) string {
 // atWorkers moves the focus to the Workers field from wherever it is.
 func atWorkers(t *testing.T, m Model) Model {
 	t.Helper()
-	m = pressEach(t, m, "up", "up", "up", "up", "down")
+	m = pressEach(t, m, "up", "up", "up", "up", "up", "up", "up", "up", "down")
 	if _, ok := lineHolding(m, field("Workers "+theme.IconSelect, true)); !ok {
 		t.Fatalf("↓ from Profile does not reach the Workers field:\n%s", bodyText(m))
 	}
@@ -64,7 +64,7 @@ func workersForm(t *testing.T, cfg *config.Config) Model {
 // onProfile cycles the Profile field n steps to the right and returns with the focus on Workers.
 func onProfile(t *testing.T, m Model, n int) Model {
 	t.Helper()
-	m = pressEach(t, m, "up", "up", "up", "up")
+	m = pressEach(t, m, "up", "up", "up", "up", "up", "up", "up", "up")
 	for range n {
 		m, _ = press(t, m, "right")
 	}
@@ -244,7 +244,7 @@ func TestTheArrowShortcutNamesTheFocusedFieldAndKeepsItsKeys(t *testing.T) {
 		}
 	}
 
-	check(pressEach(t, m, "up", "up", "up", "up"), "Profile", "Change profile", false)
+	check(pressEach(t, m, "up", "up", "up", "up", "up", "up", "up", "up"), "Profile", "Change profile", false)
 	check(atWorkers(t, m), "Workers", "Change workers", false)
 	check(atName(t, m), "Name", "Change profile", true)
 	check(atButton(t, m), "Create", "Change profile", true)

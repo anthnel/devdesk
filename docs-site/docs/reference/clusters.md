@@ -214,12 +214,14 @@ It also says `The cluster tool is still being detected` until the detection has 
 | Profile | What the cluster is made of. Cycle with `←` and `→` when there are several, `(2 of 3)` says where you are |
 | Workers | How many worker nodes the cluster gets, 0 to 3. Cycle with `←` and `→` ([Workers](#workers)) |
 | Kubernetes | The Kubernetes version of the cluster. Cycle with `←` and `→`, `(1 of 4)` says where you are ([Kubernetes version](#kubernetes-version)) |
+| Routing | `None` (the default) or `Gateway API`. Cycle with `←` and `→` ([Routing with Gateway API](#routing-with-gateway-api)) |
+| HTTP port, HTTPS port | The two ports of this machine, 8081 and 8443 to start with. Shown only with `Gateway API` |
 | Name | The name of the cluster. It is text: every letter, `?` and `D` included, goes into it |
 | What will be created | Nodes, Kubernetes version, node image, API server, ports and mounts, registries (when the profile has some), kubeconfig, cluster tool and time. For a layout `K` cannot stop, also `Stop and start` |
 | Warnings | What to know before you accept, one bullet per warning. The section is not shown when there is none |
-| Button | `Create`, or `Create anyway` when there is at least one warning. It reads `Checking the profile...` and does nothing until the checks are back. It is greyed when a [registry directory](#private-registry-or-mirror) is missing or is not a directory |
+| Button | `Create`, or `Create anyway` when there is at least one warning. It reads `Checking the profile...` and does nothing until the checks are back. It is greyed when a [registry directory](#private-registry-or-mirror) is missing or is not a directory, or a [routing port](#ports) is refused |
 
-Move between the five stops (Profile, Workers, Kubernetes, Name, button) with `↑` and `↓`. `enter` moves to the next stop and, on the button, creates.
+Move between the stops (Profile, Workers, Kubernetes, Routing, the two ports when they are shown, Name, button) with `↑` and `↓`. `enter` moves to the next stop and, on the button, creates.
 `esc` closes the form from any stop and creates nothing. `pgup` and `pgdown` scroll a form taller than the terminal; a line at the top or the bottom
 says what is hidden, for example `2 warnings and Create below`. The form works with the keyboard only: it has no mouse support, by choice.
 
@@ -551,7 +553,7 @@ of the tool. It is not a label of DevDesk.
 ### While it runs
 
 `Create` closes the form and the creation goes to the background: you can leave the Clusters view. With one node, it usually takes 1 to 2 minutes. The time
-covers the node image when it has to be pulled, up to 15 minutes in all; the tool waits up to 5 minutes for the cluster to be ready.
+covers the node image when it has to be pulled, up to 15 minutes in all (20 with [Gateway API](#routing-with-gateway-api)); the tool waits up to 5 minutes for the cluster to be ready.
 
 - Only one cluster operation runs at a time. A second creation waits, and the footer says `Waiting to create cluster 'dev' — another cluster operation runs first`.
 - While one runs, the footer says `Creating cluster 'dev' — 1m12s · runs in the background, see :jobs`. The time moves by itself. `:jobs` lists the creation as `provision`.
@@ -580,7 +582,7 @@ Press `K` on the creation in `:jobs` (open `:jobs`, select the run of type `prov
   Finish it by hand: open the Clusters view, press `ctrl+r` if the cluster is not listed, select it and press `D` (see [Deleting a cluster](#deleting-a-cluster)); deleting again is safe. If the Origin column
   shows a dash, DevDesk could not tell who made it: check the name before you type it.
 - **In the Clusters view** the footer says what happens, whichever view you were in when you pressed `K`; see [What the Clusters view says](#what-the-clusters-view-says-about-a-cancellation) below.
-- A creation that stops because its **time ran out** (15 minutes) is not cancelled by you and is never deleted for you: it is left in place, as [The result](#the-result) says.
+- A creation that stops because its **time ran out** (15 minutes, 20 with Gateway API) is not cancelled by you and is never deleted for you: it is left in place, as [The result](#the-result) says.
 - A creation whose result was already in when `K` was processed (you pressed `K` before the result was read) is kept: the run reads `cancelled`, the cluster is listed, and the footer says it was created before the cancellation arrived. Delete it with `D` if you do not want it.
 - If the tool had already failed by itself when you pressed `K` (for example because the name was taken at the same time by someone else), you see that failure and nothing is deleted.
 - Limits: the compensation runs on the engine the creation started on, even if you change `app.container_engine` meanwhile (the list then shows the new engine, so a cluster may seem missing: `ctrl+r` after switching back); two DevDesk windows (or the tool's own command line) do not wait for each other: if someone else creates a cluster of the same name in the few seconds before yours starts, and you cancel before the tool noticed it, the deletion that follows removes that cluster too, because stopping the tool does not tell whether it had seen the conflict. Cancel from one place at a time: the same applies during the 10-second check, so a cluster of that name made by someone else in the meantime is deleted by the second try, with its kubeconfig `~/.kube/devdesk-<name>.yaml`. If you quit DevDesk while it checks, the check stops, and a node that appears late stays: `ctrl+r` in the Clusters view lists it and `D` deletes it. DevDesk checks once, about 10 seconds after the first deletion, and tries twice: a node that appears later than that, or on a slower engine than the one measured, is left, and the list read 30 seconds later shows it: press `D` again if one shows up. The wait was measured on Docker and on rootless Podman, one version of each.
@@ -617,6 +619,199 @@ If the engine cannot be asked, the footer says so first, and the sentence about 
 | `A port the cluster needs is already in use` | Another process holds a port the profile publishes. Change the port in the profile, or stop the process |
 | `The cluster did not become ready in time; it was left in place` | Wait and press `ctrl+r`, or choose another name |
 | `cancelled, partial` in `:jobs` | The deletion that follows a cancelled creation failed. In the Clusters view, `ctrl+r`, then `D` on the cluster, as [Cancelling a creation](#cancelling-a-creation) says |
+
+## Routing with Gateway API
+
+DevDesk can install [Gateway API](https://gateway-api.sigs.k8s.io/) in the cluster it creates, so that you reach your
+services over HTTP from this machine. In the creation form, set `Routing` to `Gateway API`.
+
+### Prerequisites
+
+- A profile with a single control plane that publishes neither node port 80 nor 443.
+- Two free ports on this machine.
+- The nodes must be able to pull the controller image from `docker.io` ([Registries and offline use](#registries-and-offline-use)).
+
+### Steps
+
+1. Press `N` in the Clusters view.
+2. Go down to `Routing` and press `→`. Two fields appear: `HTTP port` and `HTTPS port`.
+3. Keep 8081 and 8443, or type other ports.
+4. Go to the button, then press `enter`.
+
+The choice and the ports are never saved, and a change of profile resets them. The form adds three lines to
+`What will be created` (`Gateway API`, `Image` and `Routes`) and the time the install adds. That time was about 10 seconds
+to 1 minute, image pull included, on a test VM.
+
+### What is installed
+
+The files are part of DevDesk: the form and the view download nothing. DevDesk applies them inside the cluster's node.
+
+| What | Detail |
+|---|---|
+| Gateway API definitions | v1.7.1, Standard channel |
+| Controller | Traefik v3.8.3, one pod on the control plane, in the namespace `devdesk-traefik`. The image is pinned by digest |
+| GatewayClass | `traefik` |
+| Gateway | `default/traefik`, one HTTP listener on port 80, open to routes of every namespace |
+
+There is no load balancer and no Service in front of the controller: it takes ports 80 and 443 of the node.
+
+### Ports
+
+| Port of this machine | Default | Port of the node |
+|---|---|---|
+| HTTP port | 8081 | 80 |
+| HTTPS port | 8443 | 443 |
+
+Both are published on `127.0.0.1` only. The default is 8081 because 8080 is DevDesk's default `network.proxy_port`.
+
+### Expose an application over HTTP
+
+The commands below use a cluster named `dev` and the default ports. Change them if you chose others.
+
+1. Save this as `example-app.yaml`:
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: whoami, namespace: default}
+spec:
+  selector: {matchLabels: {app: whoami}}
+  template:
+    metadata: {labels: {app: whoami}}
+    spec:
+      containers: [{name: whoami, image: "docker.io/traefik/whoami:v1.11.0", ports: [{containerPort: 80}]}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: whoami, namespace: default}
+spec: {selector: {app: whoami}, ports: [{port: 80}]}
+```
+
+2. Save this as `example-httproute.yaml`:
+
+```yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: whoami, namespace: default}
+spec:
+  parentRefs: [{name: traefik}]
+  hostnames: [whoami.localhost]
+  rules: [{backendRefs: [{name: whoami, port: 80}]}]
+```
+
+3. Apply both, then call the service (see [Using a cluster with kubectl](#using-a-cluster-with-kubectl)):
+
+```sh
+kubectl --context kind-dev apply -f example-app.yaml -f example-httproute.yaml
+kubectl --context kind-dev rollout status deployment/whoami
+curl -H 'Host: whoami.localhost' http://127.0.0.1:8081/
+```
+
+The application answers with the details of the request. The route can take a few seconds to be served.
+A route in another namespace names the Gateway with `parentRefs: [{name: traefik, namespace: default}]`.
+
+### Serve HTTPS with your own certificate
+
+DevDesk creates **no certificate and no HTTPS listener**. You add a second Gateway with your certificate.
+
+A listener of yours declares port **80** or **443**, the ports of the node, never the port of this machine. A listener on
+8443 is refused: its status reads `PortUnavailable`.
+
+1. Make a test certificate and put it in a Secret named `my-tls`, in `default`:
+
+```sh
+openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj '/CN=whoami.localhost' \
+  -addext 'subjectAltName=DNS:whoami.localhost' -keyout tls.key -out tls.crt
+kubectl --context kind-dev create secret tls my-tls --cert=tls.crt --key=tls.key
+```
+
+2. Save this as `example-tls-gateway.yaml`:
+
+```yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata: {name: my-https, namespace: default}
+spec:
+  gatewayClassName: traefik
+  listeners:
+    - name: https
+      protocol: HTTPS
+      port: 443
+      tls: {mode: Terminate, certificateRefs: [{name: my-tls}]}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: whoami-tls, namespace: default}
+spec:
+  parentRefs: [{name: my-https}]
+  hostnames: [whoami.localhost]
+  rules: [{backendRefs: [{name: whoami, port: 80}]}]
+```
+
+3. Apply it, then call the service:
+
+```sh
+kubectl --context kind-dev apply -f example-tls-gateway.yaml
+curl --cacert tls.crt --resolve whoami.localhost:8443:127.0.0.1 https://whoami.localhost:8443/
+```
+
+### What to know about access
+
+- The controller can read **every Secret of the cluster**, in every namespace.
+- Other containers on the network of the nodes can reach ports 80 and 443 of the node.
+
+### Registries and offline use
+
+The only image the install adds is the controller's, about 65 MB, pulled from `docker.io` **inside the node**. If the
+profile has a [registry](#private-registry-or-mirror) for `docker.io`, the pull goes through it. If the profile has
+registries and none serves `docker.io`, the form warns: `The Gateway API image comes from docker.io, which no registry of the profile serves`.
+
+Without a mirror, a node that cannot reach `docker.io` cannot install Gateway API. The
+[offline procedure for the node image](#preparing-the-node-image-offline) does not cover this image.
+
+### When the form stops you
+
+| The form says | What it means and what to do |
+|---|---|
+| `Gateway API needs a profile with a single control plane` | `Routing` is greyed. Choose another profile |
+| `The profile already publishes node port 80 or 443, which Gateway API needs` | `Routing` is greyed. Choose another profile, or remove that port from yours |
+| `HTTP port: The profile already publishes this host port` (or `HTTPS port:`) | Type another port in that field |
+| `The HTTP and HTTPS ports must differ` | Type another port |
+| `HTTP port: Port must be a number from 1 to 65535` (or `HTTPS port:`) | Correct that field |
+
+A refused port greys `Create`. Press `enter` on the button to read why: the field is then underlined.
+
+These are warnings, and `Create anyway` stays offered:
+
+- A port already held, with the same sentences as for a profile port ([Warnings](#warnings)).
+- `Port 80 is below 1024: an engine running without root may not be allowed to publish it` (with your port). DevDesk only
+  detects a rootless engine with Podman.
+
+### If the install fails
+
+The cluster is kept, and DevDesk does not report it as ready. To retry, delete it with `D`, then create it again. DevDesk
+does not install Gateway API on an existing cluster, update it or remove it.
+
+| `:jobs` says | What to check |
+|---|---|
+| `The cluster is ready, but Gateway API was not installed: its image could not be pulled` | The node's access to `docker.io` or to your mirror, and `NO_PROXY` |
+| `The cluster is ready, but Gateway API was not installed: it did not become ready in time` | The memory of the engine, then retry |
+| `The cluster is ready, but Gateway API was not installed: the container engine could not be reached` | Start the engine, then retry |
+| `The cluster is ready, but Gateway API was not installed: check logs` | The cause is in the log |
+| `The cluster is ready and Gateway API is installed, but the HTTP port did not answer` | Everything is installed. Try the port again, and check what holds it on this machine |
+
+The footer says the same in a shorter form, for example `'dev' is ready, Gateway API not installed: its image could not be pulled`.
+If the cluster itself is not ready in time, nothing is installed and the footer says `'dev' left in place, not ready in time: Gateway API not installed`.
+
+`K` in `:jobs` during the install is a [cancelled creation](#cancelling-a-creation): what was made is deleted.
+
+With Docker Desktop or a remote engine, DevDesk does not try the HTTP port after the install. Try it yourself.
+
+### Limits
+
+- Tried on Linux, with Docker running as root and Podman without root. **Not tried:** Docker Desktop (Windows and macOS),
+  WSL2, arm64, SELinux hosts, Podman running as root.
+- Stop and start were checked with one control plane and one worker, not with a single node.
 
 ## Using a cluster with kubectl
 

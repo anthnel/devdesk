@@ -74,7 +74,9 @@ func TestTheFooterGivesTheWarningCountWhenTheButtonHasTheFocus(t *testing.T) {
 		{"no warning", func(t *testing.T) Model { return atButton(t, withChecks(t, 0, false)) },
 			components.Status{Text: "Create", Level: components.LevelInfo}, false},
 		{"the focus is on Name", func(t *testing.T) Model { return atName(t, withChecks(t, 2, false)) }, components.Status{}, false},
-		{"the focus is on Profile", func(t *testing.T) Model { return pressEach(t, withChecks(t, 2, false), "up", "up", "up", "up") }, components.Status{}, false},
+		{"the focus is on Profile", func(t *testing.T) Model {
+			return pressEach(t, withChecks(t, 2, false), "up", "up", "up", "up", "up", "up", "up", "up")
+		}, components.Status{}, false},
 		{"a name that was refused, the button still focused", refused,
 			components.Status{Text: cluster.ReasonNameStart, Level: components.LevelError}, false},
 	} {

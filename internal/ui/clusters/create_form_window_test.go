@@ -18,7 +18,7 @@ import (
 //   - a body that fits is returned whole, with no padding (the router fills the rest of the frame);
 //   - a body that does not fit is returned as exactly `height` lines, where `height` is the height of the
 //     last tea.WindowSizeMsg; a hint REPLACES a line of the window, it is never added to it;
-//   - the hint of the top is "<IconArrowUp> Profile, Workers, Kubernetes and Name above" when the Name line is hidden above,
+//   - the hint of the top is "<IconArrowUp> Profile, Workers, Kubernetes, Routing and Name above" when the Name line is hidden above,
 //     else "<IconArrowUp> More above"; the hint of the bottom is "<IconArrowDown> <n> warnings and Create
 //     below" (also "1 warning and", "Create below") when the Warnings header is hidden below
 //     and the checks are back, else "<IconArrowDown> More below"; both are indented by 2;
@@ -70,7 +70,7 @@ func TestTheBodyScrollsToShowTheWarningsAndTheButton(t *testing.T) {
 	if !strings.Contains(lines[10], "Create anyway") {
 		t.Errorf("last line = %q, want the button: with the focus on it the window is at the bottom", lines[10])
 	}
-	if want := theme.IconArrowUp + " Profile, Workers, Kubernetes and Name above"; strings.TrimSpace(lines[0]) != want || !strings.HasPrefix(lines[0], "  ") {
+	if want := theme.IconArrowUp + " Profile, Workers, Kubernetes, Routing and Name above"; strings.TrimSpace(lines[0]) != want || !strings.HasPrefix(lines[0], "  ") {
 		t.Errorf("first line = %q, want %q indented by 2", lines[0], want)
 	}
 
@@ -105,7 +105,7 @@ func TestTheBodyScrollsToShowTheWarningsAndTheButton(t *testing.T) {
 	if _, ok := lineHolding(m, theme.IconCircleSmall+" Name"); !ok {
 		t.Errorf("the Name line is not in the window when Name has the focus:\n%s", bodyText(m))
 	}
-	m = pressEach(t, m, "up", "up", "up")
+	m = pressEach(t, m, "up", "up", "up", "up", "up", "up", "up", "up")
 	if _, ok := lineHolding(m, theme.IconCircleSmall+" Profile"); !ok {
 		t.Errorf("the Profile line is not in the window when Profile has the focus:\n%s", bodyText(m))
 	}
@@ -195,8 +195,8 @@ func TestTheWindowShowsTheFocusAndItsHints(t *testing.T) {
 		for _, warnings := range []int{0, 1, 4} {
 			for _, checking := range []bool{false, true} {
 				base := windowed(t, width, 500, warnings, checking)
-				for _, stop := range []string{"profile", "workers", "kubernetes", "name", "button"} {
-					at := pressEach(t, base, "up", "up", "up", "up")
+				for _, stop := range []string{"profile", "workers", "kubernetes", "routing", "name", "button"} {
+					at := pressEach(t, base, "up", "up", "up", "up", "up", "up", "up", "up")
 					at = downTo(t, at, stop)
 					full := bodyOf(resizedKeepingFocus(t, at, width, 500, stop))
 					nameAt := slices.IndexFunc(full, func(l string) bool { return strings.Contains(l, "Name "+theme.IconChevronRight) })
@@ -227,7 +227,7 @@ func resizedKeepingFocus(t *testing.T, m Model, width, height int, stop string) 
 	switch stop {
 	case "profile":
 		m, _ = press(t, m, "up")
-	case "workers", "kubernetes", "name":
+	case "workers", "kubernetes", "routing", "name":
 		m = pressEach(t, m, "down", "up")
 	default:
 		m, _ = press(t, m, "down")
@@ -264,6 +264,8 @@ func checkWindow(t *testing.T, label string, m Model, full []string, nameAt, hea
 		focusLine = theme.IconCircleSmall + " Workers"
 	case "kubernetes":
 		focusLine = theme.IconCircleSmall + " Kubernetes"
+	case "routing":
+		focusLine = theme.IconCircleSmall + " Routing"
 	case "name":
 		focusLine = theme.IconCircleSmall + " Name"
 	}
@@ -323,7 +325,7 @@ func checkWindow(t *testing.T, label string, m Model, full []string, nameAt, hea
 		if !slices.ContainsFunc(starts, func(s int) bool {
 			want := theme.IconArrowUp + " More above"
 			if nameAt < s {
-				want = theme.IconArrowUp + " Profile, Workers, Kubernetes and Name above"
+				want = theme.IconArrowUp + " Profile, Workers, Kubernetes, Routing and Name above"
 			}
 			return got0 == want
 		}) {

@@ -3,6 +3,7 @@ package clusters
 import (
 	"fmt"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -49,6 +50,9 @@ type formBody struct {
 	profile int // the line of the Profile field
 	workers int // the line of the Workers field
 	kube    int // the line of the Kubernetes field
+	routing int // the line of the Routing field
+	http    int // the line of the HTTP port field, when a routing is chosen
+	https   int // the line of the HTTPS port field, when a routing is chosen
 	name    int // the line of the Name field
 	header  int // the line of the header of the warnings
 }
@@ -87,6 +91,19 @@ func (f *createForm) body() formBody {
 		for _, line := range f.dimNote(a.Reason) {
 			add(line)
 		}
+	}
+	b.routing = len(b.lines)
+	add(f.routingLine())
+	if a := f.routingArrows(); !a.Enabled() {
+		for _, line := range f.dimNote(a.Reason) {
+			add(line)
+		}
+	}
+	if f.mode != cluster.RoutingNone {
+		b.http = len(b.lines)
+		add(f.portLine("HTTP port", fieldHTTPPort, f.httpPort))
+		b.https = len(b.lines)
+		add(f.portLine("HTTPS port", fieldHTTPSPort, f.httpsPort))
 	}
 	b.name = len(b.lines)
 	add(f.nameLine())
@@ -192,6 +209,7 @@ func (f *createForm) nameLine() string {
 type summaryEntry struct {
 	label, value string
 	datum        bool
+	note         string // a sentence that follows the value, on its own lines
 }
 
 // summaryLines draws the entries, the labels padded to the longest one shown and the continuation lines
@@ -207,6 +225,9 @@ func (f *createForm) summaryLines() []string {
 	var out []string
 	for _, e := range entries {
 		pieces := splitValue(e.value, room, e.datum)
+		if e.note != "" {
+			pieces = append(pieces, splitValue(e.note, room, false)...)
+		}
 		label := e.label + strings.Repeat(" ", labelWidth-ansi.StringWidth(e.label))
 		out = append(out, theme.Bg("  "+label+" "+theme.IconChevronRight+" ")+textStyle().Render(pieces[0]))
 		for _, piece := range pieces[1:] {
@@ -240,17 +261,23 @@ func (f *createForm) summary() []summaryEntry {
 	entries = append(entries, summaryEntry{label: "API server", value: api.String() + ", on a free port"})
 
 	ports, mounts := describePorts(p.Ports), describeMounts(p.Mounts)
+	both, portsLabel, mountsLabel := "Ports and mounts", "Ports", "Mounts"
+	if f.mode != cluster.RoutingNone { // the routing publishes ports of its own, listed under Routes
+		both, portsLabel, mountsLabel = "Profile ports and mounts", "Profile ports", "Profile mounts"
+	}
 	if len(p.Ports) == 0 && len(p.Mounts) == 0 {
-		entries = append(entries, summaryEntry{label: "Ports and mounts", value: "none"})
+		entries = append(entries, summaryEntry{label: both, value: "none"})
 	} else {
 		entries = append(entries,
-			summaryEntry{label: "Ports", value: ports, datum: len(p.Ports) > 0},
-			summaryEntry{label: "Mounts", value: mounts, datum: len(p.Mounts) > 0})
+			summaryEntry{label: portsLabel, value: ports, datum: len(p.Ports) > 0},
+			summaryEntry{label: mountsLabel, value: mounts, datum: len(p.Mounts) > 0})
 	}
 
 	if len(p.Registries) > 0 {
 		entries = append(entries, summaryEntry{label: "Registries", value: describeRegistries(p.Registries), datum: true})
 	}
+
+	entries = append(entries, f.routingSummary(p)...)
 
 	tool := f.toolLine
 	if tool == "" {
@@ -270,6 +297,10 @@ func (f *createForm) summary() []summaryEntry {
 		default:
 			entries = append(entries, summaryEntry{label: "Stop and start", value: fmt.Sprintf(msgNoStopStart, nodes)})
 		}
+	}
+	if added := f.routingTime(); added != "" {
+		i := slices.IndexFunc(entries, func(e summaryEntry) bool { return e.label == "Time" })
+		entries[i].value += added
 	}
 	return entries
 }
@@ -433,7 +464,7 @@ func (f *createForm) warningLines() []string {
 
 // currentWarnings are the warnings of the profile on screen: the facts of the host (no field: the proxy
 // credentials, then a proxy on the loopback) first, then those of the profile, each in the order
-// Profile.Warnings gave them. No warning of a profile has an empty field. A sentence several nodes share is
+// Profile.Warnings gave them, then those of the routing. No warning of a profile has an empty field. A sentence several nodes share is
 // said once.
 func (f *createForm) currentWarnings() []cluster.Warning {
 	if f.idx >= len(f.warnings) {
@@ -442,7 +473,7 @@ func (f *createForm) currentWarnings() []cluster.Warning {
 	variant := f.choice().variantIndex(f.workers, f.image)
 	var first, rest []cluster.Warning
 	said := map[string]bool{}
-	for _, w := range f.warnings[f.idx][variant] {
+	for _, w := range slices.Concat(f.warnings[f.idx][variant], f.routingWarnings()) {
 		if said[w.Text] {
 			continue
 		}
@@ -539,7 +570,10 @@ func (f *createForm) hint(text string) string {
 // upHint says what is above the window: the Name line when it is hidden, else only that there is more.
 func (f *createForm) upHint(b formBody, w window) string {
 	if b.name < w.top {
-		return "Profile, Workers, Kubernetes and Name above"
+		if f.mode != cluster.RoutingNone {
+			return "Profile, Workers, Kubernetes, Routing, ports and Name above"
+		}
+		return "Profile, Workers, Kubernetes, Routing and Name above"
 	}
 	return "More above"
 }
@@ -569,6 +603,12 @@ func (f *createForm) focusLine(b formBody) int {
 		return b.workers
 	case fieldKubernetes:
 		return b.kube
+	case fieldRouting:
+		return b.routing
+	case fieldHTTPPort:
+		return b.http
+	case fieldHTTPSPort:
+		return b.https
 	case fieldName:
 		return b.name
 	}

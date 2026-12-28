@@ -21,7 +21,7 @@ import (
 
 const curlyUnderline = "4:3" // the SGR of the curly underline of theme.StyleInvalidField
 
-// focusIs says which of the five stops has the focus, from the rendered form.
+// focusIs says which of the six stops has the focus, from the rendered form.
 func focusIs(t *testing.T, m Model) string {
 	t.Helper()
 	body := bodyText(m)
@@ -32,6 +32,8 @@ func focusIs(t *testing.T, m Model) string {
 		return "workers"
 	case strings.Contains(body, theme.IconCircleSmall+" Kubernetes"):
 		return "kubernetes"
+	case strings.Contains(body, theme.IconCircleSmall+" Routing"):
+		return "routing"
 	case strings.Contains(body, theme.IconCircleSmall+" Name"):
 		return "name"
 	}
@@ -53,11 +55,11 @@ func TestOnlyTheCreateButtonStartsACreation(t *testing.T) {
 
 	// Every key at every stop but the button's enter: none of them creates, none closes the form.
 	for _, key := range []string{"enter", "down", "up", "left", "right", "pgdown", "pgup", "x", "N", "?", "tab", "ctrl+r", "space"} {
-		for _, stop := range []string{"profile", "workers", "kubernetes", "name", "button"} {
+		for _, stop := range []string{"profile", "workers", "kubernetes", "routing", "name", "button"} {
 			if key == "enter" && stop == "button" {
 				continue
 			}
-			m = pressEach(t, m, "up", "up", "up", "up")
+			m = pressEach(t, m, "up", "up", "up", "up", "up", "up", "up", "up")
 			m = downTo(t, m, stop)
 			var started bool
 			m, _, started = submittedKey(t, m, key)
@@ -74,29 +76,29 @@ func TestOnlyTheCreateButtonStartsACreation(t *testing.T) {
 	}
 }
 
-// The stops are five and only five, in order, with no wrap; enter walks them and only the button creates.
-func TestEnterWalksTheFiveStopsAndOnlyTheButtonCreates(t *testing.T) {
+// With no routing the stops are six and only six, in order, with no wrap; enter walks them and only the button creates.
+func TestEnterWalksTheSixStopsAndOnlyTheButtonCreates(t *testing.T) {
 	m, fake := ready(t, cfgCI())
 	m = openedChecked(t, m)
 
 	var walked []string
-	for range 6 {
+	for range 7 {
 		walked = append(walked, focusIs(t, m))
 		m, _ = press(t, m, "down")
 	}
-	if got, want := strings.Join(walked, ","), "profile,workers,kubernetes,name,button,button"; got != want {
+	if got, want := strings.Join(walked, ","), "profile,workers,kubernetes,routing,name,button,button"; got != want {
 		t.Errorf("↓ visits %s, want %s", got, want)
 	}
 	walked = nil
-	for range 6 {
+	for range 7 {
 		walked = append(walked, focusIs(t, m))
 		m, _ = press(t, m, "up")
 	}
-	if got, want := strings.Join(walked, ","), "button,name,kubernetes,workers,profile,profile"; got != want {
+	if got, want := strings.Join(walked, ","), "button,name,routing,kubernetes,workers,profile,profile"; got != want {
 		t.Errorf("↑ visits %s, want %s", got, want)
 	}
 
-	for _, want := range []string{"workers", "kubernetes", "name", "button"} {
+	for _, want := range []string{"workers", "kubernetes", "routing", "name", "button"} {
 		var started bool
 		m, _, started = submitted(t, m)
 		if started || focusIs(t, m) != want {
@@ -125,7 +127,7 @@ func TestEnterWalksTheFiveStopsAndOnlyTheButtonCreates(t *testing.T) {
 // downTo moves the focus down until it is on stop, and fails rather than loop when the stop does not exist.
 func downTo(t *testing.T, m Model, stop string) Model {
 	t.Helper()
-	for range 5 {
+	for range 6 {
 		if focusIs(t, m) == stop {
 			return m
 		}
@@ -148,11 +150,11 @@ func submittedKey(t *testing.T, m Model, key string) (Model, jobs.StartMsg, bool
 }
 
 func TestEscClosesTheFormAndCreatesNothing(t *testing.T) {
-	for _, stop := range []string{"profile", "workers", "kubernetes", "name", "button"} {
+	for _, stop := range []string{"profile", "workers", "kubernetes", "routing", "name", "button"} {
 		t.Run(stop, func(t *testing.T) {
 			m, fake := ready(t, cfgCI())
 			m = openedChecked(t, m)
-			m = pressEach(t, m, "up", "up", "up", "up")
+			m = pressEach(t, m, "up", "up", "up", "up", "up", "up", "up", "up")
 			m = downTo(t, m, stop)
 
 			m, start, started := submittedKey(t, m, "esc")
@@ -312,7 +314,7 @@ func TestTheNameIsJudgedLikeTheBackendJudgesIt(t *testing.T) {
 			}
 
 			// A keystroke that corrects removes the underline and the sentence.
-			m = pressEach(t, m, "up")
+			m = atName(t, m) // the refusal already put the focus there
 			m = retyped(t, m, "fixed-name")
 			if strings.Contains(m.Render(), curlyUnderline) || m.footerStatus().Text != "" {
 				t.Errorf("after the correction: underline %v, footer %q, want neither", strings.Contains(m.Render(), curlyUnderline), m.footerStatus().Text)
@@ -353,7 +355,7 @@ func TestAProfileStepRevalidatesTheName(t *testing.T) {
 		t.Fatalf("setup: started %v, footer %q, want the refusal of the limit of 40", started, m.footerStatus().Text)
 	}
 
-	m = pressEach(t, m, "up", "up", "up", "up", "left") // the default profile has no such limit
+	m = pressEach(t, m, "up", "up", "up", "up", "up", "up", "up", "up", "left") // the default profile has no such limit
 	if st := m.footerStatus(); st.Text != "" || strings.Contains(m.Render(), curlyUnderline) {
 		t.Errorf("after stepping to the default profile: footer %q, underline %v, want the error gone", st.Text, strings.Contains(m.Render(), curlyUnderline))
 	}
@@ -443,7 +445,7 @@ func TestTheDefaultProfileIsCreatedWithItsPinnedImage(t *testing.T) {
 func TestTheFormTakesLettersAndPastesAsText(t *testing.T) {
 	m, _ := ready(t, cfgCI())
 	m = openedChecked(t, m)
-	for _, stop := range []string{"profile", "workers", "kubernetes", "name", "button"} {
+	for _, stop := range []string{"profile", "workers", "kubernetes", "routing", "name", "button"} {
 		m = downTo(t, m, stop)
 		if !m.InEditMode() {
 			t.Errorf("InEditMode() is false at the %s stop: q would quit DevDesk in the middle of a form", stop)
@@ -468,7 +470,7 @@ func TestTheFormTakesLettersAndPastesAsText(t *testing.T) {
 
 	// A letter or a paste where there is no text field does nothing.
 	for _, stop := range []string{"profile", "workers", "button"} {
-		m = pressEach(t, m, "up", "up", "up", "up")
+		m = pressEach(t, m, "up", "up", "up", "up", "up", "up", "up", "up")
 		m = downTo(t, m, stop)
 		before := bodyText(m)
 		m, cmd := press(t, m, "x")
