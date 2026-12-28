@@ -26,7 +26,8 @@ called from a `Cmd` (Rule 110).
   (neutral fields: `NodeSpec`, `PortMapping`, `Mount`, `APIAddress`), `Request`, `Tool`. `State` is **derived**, never stored
   (`DeriveState`: all nodes run, none runs, otherwise or with no node visible `partial`), like `jobs.Run.State`.
   `Request.Validate` is checked by every backend before it starts anything: the strict name rule, the dedicated kubeconfig path
-  (`CheckKubeconfig`), an API address that is zero or loopback.
+  (`CheckKubeconfig`), an API address that is zero or loopback, and the
+  `Routing` (see "Routing of a creation").
 - **Names** (`name.go`): `Name` has an unexported field, so an unvalidated name does not compile as an argument. Two doors.
   `ParseNewName` (a cluster DevDesk creates): `^[a-z]([a-z0-9-]{0,47}[a-z0-9])?$`, at most `MaxNameLength` = 49 characters. OC-58
   measured it (`docs/measurements/2026-11-30-cluster-kind.md`, section 4): `<name>-control-plane` must fit a 63-byte host name, a name of 50
@@ -66,10 +67,11 @@ go. The classes and their sentences (`UserMessage()`, US English, fixed):
 | `ClassKubeconfigUnsafe` (OC-59b2, value 9, log words `kubeconfig unsafe`, sentinel `ErrKubeconfigUnsafe`) | `KubeconfigUnsafeMessage(name)`: `The kubeconfig of cluster 'dev' is not private to you — DevDesk left it as it was` (the name, never a path; with no name: `The kubeconfig of the cluster is not private to you — DevDesk left it as it was`; OC-59b3a: the class covers the file, its directory and every parent of it, so the sentence no longer says "file"). It is not `ErrKubeconfigPath` (the wrong path): here the path was right and the file or its surroundings were not |
 | `ClassKubeconfigLeft` (OC-63a2, after `ClassKubeconfigUnsafe`, log words `kubeconfig left`, sentinel `ErrKubeconfigLeft`) | `KubeconfigLeftMessage(name)`: `Cluster 'dev' is not listed, but a kubeconfig of that name is still on this machine — DevDesk left it as it was; choose another name` (with no name: `A kubeconfig of this cluster name is still on this machine — ...`). A name taken that says what is really there: a dedicated kubeconfig larger than `cluster.ResidueMaxBytes` (64) with no listed cluster. `errors.Is(err, ErrNameTaken)` is true too. `Create` returns it with the tool not started and the file intact |
 | `ClassUnsupportedCluster` (OC-70, after `ClassKubeconfigLeft`, log words `cluster not supported`, sentinel `ErrClusterNotSupported`) | `Stopping and starting a cluster of this size or layout is not supported` (`MsgPowerUnsupported`): `Capabilities.PowerRefusalFor` refuses the shape of the cluster; nothing was done |
-| `ClassKubeconfigInUse` (OC-87c, DEVDESK-983, the last class, log words `kubeconfig in use`, sentinel `ErrKubeconfigInUse`) | One sentence per operation, chosen by `Error.Op`: a deletion `MsgKubeconfigInUseDelete` (`The cluster is deleted, but its kubeconfig is in use by another program — delete it again later to remove it`: the tool ran first), a creation `MsgKubeconfigInUseCreate` (`The kubeconfig of this cluster name is in use by another program — nothing was created; try again later`: the residue is removed before the tool starts, so it refuses there), any other `MsgKubeconfigInUse`. Windows only (ERROR_SHARING_VIOLATION); no path, no code in the sentence |
+| `ClassKubeconfigInUse` (OC-87c, DEVDESK-983, log words `kubeconfig in use`, sentinel `ErrKubeconfigInUse`) | One sentence per operation, chosen by `Error.Op`: a deletion `MsgKubeconfigInUseDelete` (`The cluster is deleted, but its kubeconfig is in use by another program — delete it again later to remove it`: the tool ran first), a creation `MsgKubeconfigInUseCreate` (`The kubeconfig of this cluster name is in use by another program — nothing was created; try again later`: the residue is removed before the tool starts, so it refuses there), any other `MsgKubeconfigInUse`. Windows only (ERROR_SHARING_VIOLATION); no path, no code in the sentence |
+| `ClassRoutingFailed` (DEVDESK-1076, after `ClassKubeconfigInUse`, the last class, log words `routing failed`, sentinel `ErrRoutingFailed`) | `The cluster is ready, but Gateway API was not installed: <why>` (`RoutingFailedMessage`): `its image could not be pulled`, `it did not become ready in time`, `the container engine could not be reached` or `check logs`; a port that did not answer has its own sentence, `The cluster is ready and Gateway API is installed, but the HTTP port did not answer`. `ClusterLeft` is always set; `NewRoutingError` is the one constructor, `RoutingOf` reads the `RoutingFailure` through the chain, `IsRoutingFailedMessage` recognizes a remembered one |
 | `ClassUnknown` | `The cluster operation failed — check logs` |
 
-`cluster.UserMessage(err)` reads a `*Error` in the chain, then the fixed `Reason` of a `*NameError` or a `*ProfileError` (OC-59b3a: a creation returns them, never the written value; `MsgFailed` before), answers `""` for a cancellation (the caller says `Cancelled`), the timeout
+`cluster.UserMessage(err)` reads a `*Error` in the chain, then the fixed `Reason` of a `*NameError`, a `*ProfileError` or a `*RoutingError` (OC-59b3a: a creation returns them, never the written value; `MsgFailed` before), answers `""` for a cancellation (the caller says `Cancelled`), the timeout
 sentence for a bare `context.DeadlineExceeded` and the fallback for anything else. `cluster.LogText(err)` and `cluster.ClassOf(err)`
 follow the same rules. Each class has a sentinel (`ErrNameTaken`...) matched by `errors.Is`.
 
@@ -211,6 +213,62 @@ tool edits the three together. `(*Backend).Capabilities` returns a deep copy (ea
 - `Profile.KubernetesOf(images)`: the version whose image every node names exactly, else false.
 `DefaultImage` and `DefaultImagePinned` are unchanged (they describe the image the tool picks when a profile gives none).
 
+## Routing of a creation (DEVDESK-1076)
+
+`Request.Routing` (`routing.go`) says what a creation installs to route traffic into the cluster; the zero value
+(`RoutingNone`) installs nothing. **The machinery only so far: the backend declares Gateway API and installs it (see "The
+install" below), the form does not offer it yet.** `RoutingGatewayAPI` publishes two host ports on `127.0.0.1` (defaults 8080 and 8443) to node ports 80 and 443
+(`RoutingPorts`, the one source of the mappings). `Capabilities.Routings` is what a backend offers (`RoutingSpec`: API,
+controller, images, added time; `RoutingSpecFor`).
+
+- **Refusals** (`*RoutingError`, a field and a fixed sentence, `errors.Is(err, ErrInvalidRouting)`): a mode not offered, a
+  profile of several control planes, a profile publishing node port 80 or 443 (TCP) (`RoutingRefusal`); a port 0, two equal
+  ports, a host port the profile publishes (TCP, whatever the listen address) (`ValidateRouting`, every fault).
+  `Request.Validate` checks the same without the capabilities and returns the first; the offer is the backend's to check.
+- **Warnings** (`Routing.Warnings`): a held port (the profile's sentences), a port below 1024 on a known rootless engine,
+  a profile with registries none of which is `docker.io`.
+- **Failure**: `ClassRoutingFailed`, the cluster left in place.
+
+### The install plan (`internal/clusterrouting`)
+
+The embedded manifests and the plan as data: no I/O, no tool name, imported by `internal/kind` alone
+(`TestOnlyTheBackendImportsThePlan`). `GatewayAPIPlan()` returns three steps, each a manifest and its bounded waits, fresh
+memory at each call: the Gateway API v1.7.1 Standard definitions (the upstream file unchanged, its SHA-256 pinned by
+`TestTheManifestFilesArePinned`, as are the two other files), then Established (60 s, the names of `CRDNames()`, read from the file); Traefik v3.8.3 by
+digest (`hostPort` 80 and 443, on the control plane by `nodeSelector` on `node-role.kubernetes.io/control-plane`, no Service,
+non-root, no capability, read-only root; its ClusterRole can get, list and watch **all Secrets of the cluster**), then the
+rollout (300 s); the class and
+the Gateway `default/traefik`, then Accepted and Programmed (60 s each). `manifests/README.md` has the sources, licences,
+checksums and the bump procedure; `testdata/` holds the examples of the user page to come. The commands that apply it are
+`docker.ApplyInNode`, `WaitInNode`, `RolloutInNode` and `PodWaitingReasonsInNode` (`network.md`).
+
+### The install (`internal/kind`)
+
+`Capabilities.Routings` declares Gateway API (`capabilities.go`; `Backend.Capabilities` copies the list and each `Images`).
+`nativeConfig` appends `RoutingPorts` after the ports of the profile, on the first control plane; without a routing the
+configuration is byte for byte unchanged. `installRouting` (`routing.go`) runs at the end of `Create`, after the file was made
+private: it reads the labelled containers and takes the node of this cluster that publishes `127.0.0.1:<HTTP port>` to 80, then
+for each step of `GatewayAPIPlan()` applies the manifest (2 min bound) and runs its waits, inside the node with
+`/etc/kubernetes/admin.conf` (the dedicated kubeconfig is never opened). Last, `probeRoutingPort` asks
+`GET http://127.0.0.1:<port>/` with no proxy and no redirect followed, any status being an answer, 1 s apart for at most 30 s;
+Each request is bounded to 5 s. The probe is skipped, and logged, when `docker.EnginePortsAreLocal()` is false (Docker
+Desktop, a remote engine): the creation then succeeds without having checked the port from the host. Guard G15 (`network.md`) holds the one apply site.
+
+| What happened | Result |
+|---|---|
+| the context was cancelled | `*InterruptedError` (the caller compensates, as for the tool) |
+| the deadline of the caller | `RoutingFailureNotReady`, wrapping `context.DeadlineExceeded`, never compensated |
+| the engine cannot be asked | `RoutingFailureEngine` |
+| no node publishes the port, an apply refused | `RoutingFailureUnknown` |
+| a rollout failed and a pod waits on `ErrImagePull` or `ImagePullBackOff` (one read) | `RoutingFailureImagePull` |
+| another rollout or wait that failed | `RoutingFailureNotReady` |
+| no answer to the probe | `RoutingFailureNoAnswer` |
+
+Every failure is `ClassRoutingFailed`: the cluster and its kubeconfig stay, nothing is deleted or applied again. The error of a
+node command holds what it printed: it is redacted whole (proxy `Redactor`, then `NewError`'s `logredact`) into the cause, and
+never wrapped. The client's `Warning:` lines are dropped from it (only the first line of a cause is kept), and a failed rollout
+names the waiting reasons of the pods ahead of what the command said.
+
 ## `internal/cluster/clustertest`
 
 A non-test package imported by `_test.go` files only (`TestOnlyTestsImportClusterTest`).
@@ -222,7 +280,8 @@ A non-test package imported by `_test.go` files only (`TestOnlyTestsImportCluste
 `InterruptLeaves` (OC-64: a `Create` cancelled after the request was recorded, while `HoldCreate` or `BlockCreate` waits, lists the cluster with one
 stopped node and returns `cluster.NewInterrupted`; cut before, or by a deadline, it answers as without the option). A successful
   `Create` lists a running one-node cluster; `Delete` refuses the zero name without a call. The fake reads the label
-  `devdesk.test/cluster` (`NodeLabel`, `NodeLabels(name)`).
+  `devdesk.test/cluster` (`NodeLabel`, `NodeLabels(name)`). `WithRouting()` declares Gateway API with dummy data (none is
+  declared by default); `RoutingErr` is returned after a successful creation that asked for a routing, the cluster staying listed.
 - **`DetectCalls()`** (OC-61a) counts the calls of `Detect`, cancelled ones included, under the fake's lock (safe under `-race`), outside the
   journal `Calls()`: a test proves the router starts the tool once, or not at all, by counting here.
 - **`ListCalls()`** (OC-62a) is the same for `List`: it counts the calls, cancelled ones included, under the lock and outside `Calls()`. A view test
@@ -1367,7 +1426,8 @@ by an `init`, consulted by `prepareKubeDir`, `inspectDedicated` and `removeDedic
 ### `Create` (OC-59b3b)
 
 `Backend.Create` (`create.go`) runs, in this order and nothing else: (1) the ended context (`endedError`); (2) `req.Validate()`; (3)
-`cluster.CheckNameLimit(b, name, profile)`; (4) `checkDedicatedPath` (the path of THIS home); (5) `preflight`; (6) `findTool`; (7)
+`cluster.CheckNameLimit(b, name, profile)` (a routing mode the capabilities do not list is refused between (1) and (2), a
+`*RoutingError`); (4) `checkDedicatedPath` (the path of THIS home); (5) `preflight`; (6) `findTool`; (7)
 `readClusters(ctx, OpCreate)`: the engine, then `get clusters`, the same read as `List` (`List` calls it too, with `OpList`, so a failure
 carries the operation asked for); (8) a name that is listed, by the tool or by the labels of the engine, is `ClassNameTaken`, the tool is **not**
 started, the file is **not** touched and `~/.kube` is not even created: **the name is read before the file is judged**, because a cluster
@@ -1386,7 +1446,9 @@ through `parseStepLine`: a `✗` on another step is no timeout, and a `• Waiti
 error of `secureCreated` wins over that timeout and its log says both (`withTimeout`, which reads `Error.Cause()`, the redacted cause as stored, "" when there is none: the log is `Error()` + `: ` + `Cause()` and a failure with no cause adds no separator); an exit 0 with no file is `ClassUnknown` (`no kubeconfig
 after a creation the tool reported as done`), never `ClassKubeconfigUnsafe`. A cancel or a deadline during the tool is the bare `context.Canceled`
 or a `ClassTimeout` wrapping `DeadlineExceeded`: no file call after it, no compensation. `progress` is **never** called: stderr is read at the end
-(`stepsIn` exists and is tested, the streamed reading is OC-76a).
+(`stepsIn` exists and is tested, the streamed reading is OC-76a). (14) With a routing (DEVDESK-1076), and only after an exit 0, a
+file made private and a wait that did not expire, `installRouting` runs (see "The install"); otherwise the log says `install
+skipped`. The port confirmation of `ClassPortTaken` reads the ports of the routing too.
 
 **Registry directories (OC-90).** `checkCreatable` refuses a missing or non-directory `config_dir` (`checkRegistryDirs`, a
 `*ProfileError` on `registries[i].config_dir`) right after the name limit, before the tool. A link or an unchecked path goes on. A directory
@@ -1695,7 +1757,7 @@ reaches them. The one real cluster of the lifecycle is created through `Backend.
 cluster of the story is the node sentinel `contract.sh` starts, a container that carries the labels of a node and is not ours: `List` must show it,
 the cleanup must leave it alone, the run fails if it is gone. The home of a contract is a temporary directory, so no dedicated kubeconfig reaches the
 real one. Fixtures of the campaign `cluster-tool` (`<scenario>--kind-<version>-<provider>-<provider version>-<mode>.cli`) are recorded with
-`mise run cluster-contract:record`; they are versioned (52 files: four configurations, thirteen scenarios), so `VerifyCluster` fails when it finds none (`enginecontract.ClusterRequireFixtures` is
+`mise run cluster-contract:record`; they are versioned (56 files: four configurations, fourteen scenarios), so `VerifyCluster` fails when it finds none (`enginecontract.ClusterRequireFixtures` is
 true), and `go test` replays them through the code of `internal/kind` (`recorded_replay_test.go`: `tool-version` through `Detect`, the three lists through `List`, `create-name-taken` and `create-port-taken` through `Create` and `classifyCreate`, `create-one-node` through `Create` with the tool stubbed to write its file, the two deletions through `Delete`; the argv and the configuration sent are compared with the recorded ones, the engine half of a list is written by hand because the campaign records no engine exchange). The unconfirmed hypotheses H1 to H5 (the answer of `version`, the empty list, the `✓ Waiting` line, the refusal of a taken port, the volumes a deletion leaves on Podman: asserted on Docker only) are listed in
 `docs/architecture/network.md`, "The cluster tool contract". `TestContractClusterMirror` (`create-mirror`, role `m`: one control plane, one worker, one registry `ddc-probe.invalid`) checks in each node that the engine reports the mount read-only and that `crictl pull` is refused on `127.0.0.1:9`, not on a name lookup; the probe is behavioural because the runtime does not report the directory it reads. It is what holds that implicit default at each bump of the tool. `internal/kind` stays outside G10 and G2, G3, G4 and G6 read non-test files only: a contract
 file spells no argument of the tool.

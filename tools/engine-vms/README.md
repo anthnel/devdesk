@@ -194,6 +194,10 @@ hold: do not export `DEVDESK_ENGINE_CONTRACT`, the gate applies first on your ma
   with one registry, `ddc-probe.invalid`, whose directory and `hosts.toml` the test writes under its temporary home. In each node it checks
   that the engine reports the mount read-only and that `crictl pull` is refused on `127.0.0.1:9` rather than on a name lookup, which shows
   the node's runtime read the directory. Nothing listens there and no image is pulled.
+- **Gateway API (DEVDESK-1076, `create-gateway`).** `TestContractClusterGatewayAPI` creates a cluster of one control plane and one worker with
+  the ports 18080 and 18443, applies the examples of the user page inside the node, checks both routes (the certificate is made by the test),
+  stops and starts the cluster, then deletes it. It pulls the Traefik and `whoami` images from Docker Hub inside the nodes, so the VM needs
+  that registry. Only the creation is recorded; the commands run inside the node are not.
 - **The engine.** Without `--engine` the script passes the line on Docker (rootful), then on rootless Podman, one VM after the other, and the
   exit code is the last failure. With `--engine` only that VM. Rootful Podman is refused (never measured with the tool), and `--mode` needs `--engine`.
 - **How long.** Measured on 2026-12-04 on VMs of 2 vCPU and 3 GiB (`docs/measurements/2026-12-04-cluster-contract-durations.md`): the creation of the one

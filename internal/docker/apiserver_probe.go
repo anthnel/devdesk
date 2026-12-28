@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os/exec"
 	"regexp"
 	"strings"
 	"time"
@@ -73,50 +72,8 @@ func ReadAPIServerVersion(ctx context.Context, id, kubeconfig string) (string, e
 	return answer.GitVersion, nil
 }
 
-// getFromNode runs `exec <id> kubectl --kubeconfig <kubeconfig> get --raw <path>` in a container of a local
-// cluster, the one command DevDesk runs inside a node. path is a constant of the caller. The argv is constant
-// otherwise: no -t, no -i, no -u, no environment, and --kubeconfig and its value are two words.
-//
-// failed is the error of a command that ran and failed, or that the deadline cut; err is everything that means
-// the command could not be asked.
+// getFromNode asks `get --raw <path>` of the client of a node (see nodeKubectl for the two errors).
+// path is a constant of the caller.
 func getFromNode(ctx context.Context, id, kubeconfig, path string) (out []byte, failed, err error) {
-	if err := requireContainerID("exec", id); err != nil {
-		return nil, nil, err
-	}
-	if len(kubeconfig) > maxNodeKubeconfigPath || !nodeKubeconfigRE.MatchString(kubeconfig) {
-		return nil, nil, fmt.Errorf("%s: %w", cmdLabel("exec"), ErrInvalidNodeKubeconfig)
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, nil, err
-	}
-	if err := engineAvailable(); err != nil {
-		return nil, nil, err
-	}
-
-	probeCtx, cancel := context.WithTimeout(ctx, probeTimeout)
-	defer cancel()
-	out, err = runner.Run(dockerCmd{
-		Args: []string{"exec", id, "kubectl", "--kubeconfig", kubeconfig, "get", "--raw", path},
-		Ctx:  probeCtx,
-	})
-	if err != nil {
-		if ended := ctx.Err(); ended != nil {
-			return nil, nil, ended
-		}
-		var exit *exec.ExitError
-		isExit := errors.As(err, &exit)
-		// 126 and 127 are the exit codes of the command ("cannot run", "not found"), never the engine's: whatever
-		// the node printed, they are "not yet". The engine's own failures (a daemon that cannot be asked) are
-		// told by their words alone, anchored at the start of a line, which kubectl does not print.
-		byTheCommand := isExit && (exit.ExitCode() == 126 || exit.ExitCode() == 127)
-		if !byTheCommand && ClassifyUnavailable(err) != UnavailabilityUnknown {
-			return nil, nil, readFailure(cmdLabel("exec"), err)
-		}
-		// A command that ran and failed, or that the read's own deadline cut: not yet.
-		if isExit || probeCtx.Err() != nil {
-			return nil, err, nil
-		}
-		return nil, nil, wrapErr(cmdLabel("exec"), err)
-	}
-	return out, nil, nil
+	return nodeKubectl(ctx, id, kubeconfig, nil, probeTimeout, "get", "--raw", path)
 }

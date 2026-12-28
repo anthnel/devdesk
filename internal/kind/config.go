@@ -51,7 +51,8 @@ type nativeMount struct {
 }
 
 // nativeConfig is the configuration of req. The nodes are those of the profile in order (a
-// profile with none is one control plane with the image of the tool). The published ports and
+// profile with none is one control plane with the image of the tool). The published ports (those
+// of the profile, then those of the routing) and
 // the mounts go on the first control plane only: a host port can be published once. Each registry is
 // mounted read-only on every node, after those; a mount of the profile on the same node path is
 // refused (OC-90). The API
@@ -79,7 +80,8 @@ func nativeConfig(req cluster.Request) ([]byte, error) {
 	if first < 0 {
 		return nil, &cluster.ProfileError{Field: "nodes", Reason: cluster.ReasonProfileNoControlPlane}
 	}
-	for _, p := range req.Profile.Ports {
+	// The ports of the routing come after those of the profile; none without one (DEVDESK-1076).
+	for _, p := range slices.Concat(req.Profile.Ports, cluster.RoutingPorts(req.Routing)) {
 		// A declaration that went missing falls back on the loopback, never on "invalid IP" or on the
 		// tool's own default: listening on the loopback is a security property.
 		listen := "127.0.0.1"

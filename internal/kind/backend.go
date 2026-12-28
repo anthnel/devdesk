@@ -48,6 +48,10 @@ func (b *Backend) Capabilities() cluster.Capabilities {
 	}
 	caps.RootlessControllers = slices.Clone(caps.RootlessControllers)
 	caps.PowerRoles = slices.Clone(caps.PowerRoles)
+	caps.Routings = slices.Clone(caps.Routings)
+	for i := range caps.Routings {
+		caps.Routings[i].Images = slices.Clone(caps.Routings[i].Images)
+	}
 	return caps
 }
 

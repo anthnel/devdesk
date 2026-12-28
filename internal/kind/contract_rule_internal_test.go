@@ -44,14 +44,14 @@ const (
 )
 
 // roleProfile is the profile the contract builds for a role: the default profile, and for "port" the
-// same with one published port; for "w" the default profile with one worker; for "m" the same with one registry.
+// same with one published port; for "w" the default profile with one worker; for "m" the same with one registry; "g" the one with a worker (roleStdin adds its routing).
 func roleProfile(role string) cluster.Profile {
 	p := cluster.Profile{
 		Name:       "dev",
 		Nodes:      []cluster.NodeSpec{{Role: cluster.RoleControlPlane, Image: nodeImage}},
 		APIAddress: cluster.DefaultAPIAddress,
 	}
-	if role == "w" || role == "m" {
+	if role == "w" || role == "m" || role == "g" {
 		p = p.WithWorkers(contractWorkers)
 	}
 	if role == "m" {
@@ -75,7 +75,11 @@ var ruleImages = map[string]string{
 }
 
 func roleStdin(role string) ([]byte, error) {
-	return nativeConfig(cluster.Request{Profile: roleProfile(role)})
+	req := cluster.Request{Profile: roleProfile(role)}
+	if role == "g" {
+		req.Routing = labRouting()
+	}
+	return nativeConfig(req)
 }
 
 func ruleName(run, role string) string { return "ddc-" + run + "-" + role }
@@ -110,6 +114,7 @@ func TestClusterArgvRuleAcceptsTheRunsOfTheContract(t *testing.T) {
 	workersStdin, _ := roleStdin("w")
 	imageStdin, _ := roleStdin("k1")
 	mirrorStdin, _ := roleStdin("m")
+	gatewayStdin, _ := roleStdin("g")
 	tests := []struct {
 		name  string
 		argv  []string
@@ -122,6 +127,8 @@ func TestClusterArgvRuleAcceptsTheRunsOfTheContract(t *testing.T) {
 		{"the same, as the backend builds it", createArgv(mustName(t, ruleName(ruleRun, "a")), ruleKubeconfig(ruleHome, ruleName(ruleRun, "a")), waitArg(0)), aStdin},
 		{"create the cluster with workers", ruleCreate(ruleRun, "w"), workersStdin},
 		{"create the cluster with a registry directory", ruleCreate(ruleRun, "m"), mirrorStdin},
+		{"create the cluster of Gateway API", ruleCreate(ruleRun, "g"), gatewayStdin},
+		{"delete the cluster of Gateway API", ruleDelete(ruleRun, "g"), nil},
 		{"delete the cluster with a registry directory", ruleDelete(ruleRun, "m"), nil},
 		{"create the cluster of a Kubernetes version", ruleCreate(ruleRun, "k1"), imageStdin},
 		{"delete the cluster of the last Kubernetes version", ruleDelete(ruleRun, "k3"), nil},

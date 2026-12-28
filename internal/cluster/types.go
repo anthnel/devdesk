@@ -140,6 +140,7 @@ type Request struct {
 	Profile    Profile
 	Kubeconfig string
 	Wait       time.Duration
+	Routing    Routing // the zero value installs nothing
 }
 
 // Validate is checked by every backend before it starts anything.
@@ -150,7 +151,10 @@ func (r Request) Validate() error {
 	if err := CheckKubeconfig(r.Name, r.Kubeconfig); err != nil {
 		return err
 	}
-	return r.Profile.ValidateContent()
+	if err := r.Profile.ValidateContent(); err != nil {
+		return err
+	}
+	return validateRouting(r.Routing, r.Profile)
 }
 
 // Tool is the binary a backend drives. Both fields are data.

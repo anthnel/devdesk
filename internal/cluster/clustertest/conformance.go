@@ -27,6 +27,10 @@ import (
 //     *cluster.Error, and an expired deadline with a *cluster.Error of ClassTimeout
 //     that matches ErrTimeout and wraps context.DeadlineExceeded;
 //   - Create refuses an invalid Request;
+//   - a backend that declares a routing mode (DEVDESK-1076) refuses a request whose Routing is
+//     invalid with an error that Is cluster.ErrInvalidRouting;
+//   - every backend refuses in the same way a routing mode it does not declare, before anything
+//     else is judged;
 //   - Delete refuses the zero Name and a kubeconfig that is not the dedicated one
 //     (an error that matches ErrKubeconfigPath);
 //   - every error that is a *cluster.Error has a fixed Error() that holds no byte
@@ -193,13 +197,38 @@ func checkEndedContexts(t testing.TB, b cluster.Backend) {
 	}
 }
 
+// checkInvalidRequest gives Create the zero Request; then, for each routing mode the backend
+// declares, ports that are no ports and ports that are the same; then valid ports with each mode
+// it does not declare.
 func checkInvalidRequest(t testing.TB, b cluster.Backend) {
 	t.Helper()
-	err := b.Create(context.Background(), cluster.Request{}, nil)
-	if err == nil {
-		t.Error("Create accepted an invalid Request")
+	invalid := []cluster.Request{{}}
+	for _, spec := range b.Capabilities().Routings {
+		for _, port := range []uint16{0, cluster.DefaultRoutingHTTPPort} {
+			req := validRequest(t)
+			req.Routing = cluster.Routing{Mode: spec.Mode, HTTPPort: port, HTTPSPort: port}
+			invalid = append(invalid, req)
+		}
 	}
-	checkErrorIsFixed(t, err)
+	caps := b.Capabilities()
+	for _, mode := range []cluster.RoutingMode{cluster.RoutingGatewayAPI, cluster.RoutingGatewayAPI + 1} {
+		if _, declared := caps.RoutingSpecFor(mode); declared {
+			continue
+		}
+		req := validRequest(t)
+		req.Routing = cluster.DefaultRouting(mode)
+		invalid = append(invalid, req)
+	}
+	for _, req := range invalid {
+		err := b.Create(context.Background(), req, nil)
+		switch {
+		case err == nil:
+			t.Errorf("Create accepted an invalid Request (routing %+v)", req.Routing)
+		case req.Routing.Mode != cluster.RoutingNone && !errors.Is(err, cluster.ErrInvalidRouting):
+			t.Errorf("Create with the routing %+v = %v, want an error that Is cluster.ErrInvalidRouting", req.Routing, err)
+		}
+		checkErrorIsFixed(t, err)
+	}
 }
 
 func checkZeroNameDelete(t testing.TB, b cluster.Backend) {

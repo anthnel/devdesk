@@ -90,6 +90,8 @@ type Capabilities struct {
 	PowerMaxControlPlanes int
 	// PowerRoles are the roles stop and start handle; nil is any.
 	PowerRoles []Role
+	// Routings is what the backend offers, in the order of the field (DEVDESK-1076).
+	Routings []RoutingSpec
 }
 
 // RunsOn reports whether the backend runs on p.
