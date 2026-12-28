@@ -37,9 +37,12 @@ const (
 // are built once, in New, so their Cell functions have nothing to reach back
 // into, and each count column sorts by the number it prints.
 type scanTarget struct {
-	Kind   targetKind
-	Name   string // the cache key: "repo:tag", or the absolute repository path
-	Counts scan.SeverityCounts
+	Kind targetKind
+	Name string // the cache key: "repo:tag", or the absolute repository path
+	// ImageID is the image an image entry records, "" when it records none. A key with no tag is
+	// rescanned by it (DEVDESK-1083), and it is read when the row is queued, before a purge.
+	ImageID string
+	Counts  scan.SeverityCounts
 	// Sensitive is the secret verdict as the cache holds it: nil when no step
 	// has looked, which is not the same thing as having found nothing.
 	Sensitive *bool

@@ -2345,7 +2345,7 @@ One home each, and the split is by what the thing needs:
 | `RepositoryGone(path)` | `internal/cache` | pure; `os.Stat` and `os.IsNotExist`, nothing else |
 | `ImageGone(name, present, known)` | `internal/cache` | pure; the caller supplies the enumeration, so the cache stays daemon-free |
 | `ImageStale(name, entry, present, known)` | `internal/cache` | pure; `ImageGone`, or the name now designates another image than the one the entry records (DEVDESK-975); the reader every view calls for an image entry |
-| `ImageScanEntry.Describes(id)`, `LookupImageScan(entries, name, id)` | `internal/cache` | pure; the reader for a *listed* image (Images tab, registry browser, MCP `images_list`): the entry under the name if it records no ID or this one, else the one under the short ID |
+| `ImageScanEntry.Describes(id)`, `LookupImageScan(entries, name, id)` | `internal/cache` | pure; the reader for a *listed* image (Images tab, registry browser, MCP `images_list`): the entry under the name if it records no ID or this one (an untagged name, `docker.IsUntaggedReference`, only if it records this one, and after the short ID, DEVDESK-1083), else the one under the short ID; `ImageSuperseded` hides an untagged-name entry whose image also has a short-ID entry from the readers that list every entry (`:sec`, the dashboard, MCP) |
 | `docker.ImageNames()` | `internal/docker` | the daemon call, and the `(nil, false)` answer that keeps everything; it returns a `docker.ImageIndex` (see below) |
 
 `docker.ImageIndex` is `map[string][]string`: every key an entry can be cached
@@ -2499,7 +2499,7 @@ rename (`writeFileAtomic`), so a concurrent reader never sees it truncated; ther
 lost to a writer that saves at the same moment (written limit). The model mirrors it from
 `RegistryPullCompleteMsg.Stamped` (Rule 110). The rescan of `:sec` (`S`, `A`) reads the ID of the image
 before it scans and records it (seam `imageIDOf`). When that ID cannot be resolved and the key has no tag and no digest (`nginx`, `<none>`: the name every
-dangling image shares), the scan is not recorded at all (`isUntaggedImageKey`), since it cannot be tied to one image; a
+dangling image shares), nothing is scanned or recorded (`docker.IsUntaggedReference`; DEVDESK-1083: the engine and the scanner would both read the key as `:latest`, so a key with no tag is never resolved through the engine: the rescan scans the ID the entry records, and is refused with `errUntaggedImageKey` when it records none; the ID is taken from the row when it is queued, `inventoryScanJob.ImageID`, since the purge of `A` deletes the entry first, and a key that is itself an image ID is its own target), since it cannot be tied to one image; a
 tagged key is still recorded with no ID, and a recorded ID is never replaced with none. `enter` on an Images row with no scan follows the path
 of `S`, guard included (one availability, `imageEnter`, read by the header, which says `Scan` instead of
 `Scan details`, and by the handler), and never asks the router for the stored report of the name: that report is the
@@ -2511,13 +2511,20 @@ entry records is not validated with `docker.IsImageID` when it is read, and `Des
 after a crash.
 
 **Which key an entry is cached under, and who reads it** (`container_scan.go`). The Images tab caches
-a scan under the image's name (`repo:tag`; `<none>` for an untagged one, the pre-existing shared key).
+a scan under the image's name (`repo:tag`), and an image with no tag under its short ID (`scanKeyOf`,
+DEVDESK-1083): its name is the bare repository (`kindest/node`), which every untagged image of that
+repository shares, so a scan keyed by it ran, showed and was stored for all of them. The run's display in
+`:jobs` is `imageLabel`, `kindest/node (a1ed56cfb0e7)`; Run container hands the engine the ID (`launchRef`),
+since the bare repository would run `kindest/node:latest`; a rescan the router asks for under an untagged
+name resolves the image through the ID the entry records, and is refused when it records none; an agent
+naming an untagged name two images carry is refused and can give the short ID (two tags of one image are one match). Every start goes through `startScans`, which keeps each key once: one image listed untagged under two repositories would otherwise be queued twice and its run would never end. The activity column of a row (`rowActivity`) reads scans under the short ID too, and for an untagged row only there; pulls stay keyed by the reference.
 A scan a container asked for is cached and named in `:jobs` under **the short ID (12 hex) of its image**
 (`containerScanKey`, with the name `ps` printed as the run's display), because the tag `ps` prints may
 name another image by now; the name is used as the key only when the image listed under it is this very
 image. One reader serves every row of the Images tab (`lookupScan`, `scanEntryFor`, `scanKeyFor`; the
 scan-all and agent paths, and Enter, go through it): the entry cached under the image's name counts only
-if it records no ID (an old entry) or this image's ID, else the entry under the image's short ID is
+if it records no ID (an old entry; never for a name with no tag, which no entry proves to be this image's)
+or this image's ID, else the entry under the image's short ID is
 taken, else the image is unscanned. So after a retag the row of the image the tag now names does not show
 the old image's scan, and the old image (now untagged) shows the scan its container asked for.
 The reader is `cache.LookupImageScan`, shared with MCP `images_list`, and `Entry.Describes(id)` is its test.

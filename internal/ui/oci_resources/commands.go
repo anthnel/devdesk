@@ -129,15 +129,18 @@ func removeImagesCmd(ids []string) tea.Cmd {
 	}
 }
 
-// imageScanJob pairs a display name (used as cache key) with the actual Trivy
-// scan target. For untagged images the target is the short image ID so Trivy
-// resolves the image locally instead of pulling "repo:latest" from a registry.
+// imageScanJob pairs a cache key with the actual Trivy scan target. For untagged
+// images both are the short image ID: Trivy resolves it locally instead of pulling
+// "repo:latest", and the key names that one image (DEVDESK-1083).
 type imageScanJob struct {
-	Name   string // cache key and display name
+	Name   string // cache key and run target
 	Target string // Trivy scan target (may differ from Name for untagged images)
 	// ImageID is the ID of the image behind Name, recorded in the cache entry so a reader can
 	// join on the image and not on the tag (OC-46). Empty when the caller does not know it.
 	ImageID string
+	// Display is what `:jobs` calls the run's item when Name is not the image's name (an untagged
+	// image keyed by its short ID, DEVDESK-1083). Empty otherwise.
+	Display string
 }
 
 // scanOneImageCmd scans a single image, using a semaphore to limit concurrency.

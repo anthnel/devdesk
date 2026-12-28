@@ -25,6 +25,9 @@ const (
 	reasonAtTopLevel   = "Already at the registry list"
 	reasonNoTags       = "No scan results for this tag yet"
 	reasonNoScanner    = "Nothing can scan an image — install Trivy, or check scan settings"
+	// reasonAmbiguousImage is a rescan of a name with no tag whose entry says not which image it
+	// was: every untagged image of the repository carries that name (DEVDESK-1083).
+	reasonAmbiguousImage = "Several untagged images share this name — scan the row instead"
 )
 
 // imageActions reports whether N, S and D apply to the selected image.

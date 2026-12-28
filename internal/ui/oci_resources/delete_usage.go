@@ -31,13 +31,18 @@ type deleteTarget struct {
 	network    docker.Network
 }
 
-// imageLabel names an image for a sentence: repository:tag, or its short ID when it has no
-// name of its own (a dangling image reads <none>).
+// imageLabel names an image for a sentence: repository:tag, its short ID when it has no name of
+// its own (a dangling image reads <none>), and the repository with the short ID when it has no
+// tag, since every untagged image of a repository carries the bare repository (DEVDESK-1083).
 func imageLabel(img docker.Image) string {
-	if name := img.Name(); name != "" && name != "<none>" {
-		return name
+	name := img.Name()
+	switch {
+	case name == "" || name == "<none>":
+		return shortID(img.ID)
+	case img.Untagged() && shortImageID(img.ID) != "":
+		return name + " (" + shortImageID(img.ID) + ")"
 	}
-	return shortID(img.ID)
+	return name
 }
 
 // readUsage starts a usage read unless one is in flight, and returns its command (nil when

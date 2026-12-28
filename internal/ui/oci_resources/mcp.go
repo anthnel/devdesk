@@ -35,13 +35,7 @@ func (m Model) handleImageScanRequested(msg ImageScanRequestedMsg) (tea.Model, t
 		return m, cmd
 	}
 
-	local := make(map[string]docker.Image, len(m.images))
-	for _, img := range m.images {
-		if img.Repository == "<none>" {
-			continue
-		}
-		local[img.Name()] = img
-	}
+	local := localImagesByReference(m.images)
 
 	var queue []imageScanJob
 	if len(msg.Images) == 0 {
@@ -58,10 +52,14 @@ func (m Model) handleImageScanRequested(msg ImageScanRequestedMsg) (tea.Model, t
 		}
 	} else {
 		for _, name := range msg.Images {
-			img, ok := local[name]
-			if !ok {
+			matches := local[name]
+			if len(matches) > 1 {
+				return m, jobs.Refuse(msg.Invocation, "Several untagged images are named "+name+" — ask for one by its ID")
+			}
+			if len(matches) == 0 {
 				return m, jobs.Refuse(msg.Invocation, "No image "+name+" on this machine — images_list is what is here")
 			}
+			img := matches[0]
 			if !m.scanningImageRow(img) {
 				queue = append(queue, scanJobOf(img))
 			}
@@ -71,10 +69,33 @@ func (m Model) handleImageScanRequested(msg ImageScanRequestedMsg) (tea.Model, t
 		}
 	}
 
-	return m, jobs.WithInvocation(msg.Invocation, jobs.Start(
-		m.scanRun(jobNames(queue)),
-		batchScanCmd(queue, m.scanOptions()),
-	))
+	return m, jobs.WithInvocation(msg.Invocation, m.startScans(queue))
+}
+
+// localImagesByReference indexes the listed images an agent can name: by name, and by short ID,
+// each image once under a reference (two tags of one image are one match). The name of an untagged
+// image is the bare repository, which several images can share: the caller refuses a name that
+// matches more than one (DEVDESK-1083). Dangling images are left out.
+func localImagesByReference(images []docker.Image) map[string][]docker.Image {
+	local := make(map[string][]docker.Image, 2*len(images))
+	add := func(ref string, img docker.Image) {
+		for _, known := range local[ref] {
+			if docker.SameImageID(known.ID, img.ID) {
+				return
+			}
+		}
+		local[ref] = append(local[ref], img)
+	}
+	for _, img := range images {
+		if img.Repository == "<none>" {
+			continue
+		}
+		add(img.Name(), img)
+		if short := shortImageID(img.ID); short != "" && short != img.Name() {
+			add(short, img)
+		}
+	}
+	return local
 }
 
 // handleImagePullRequested is a pull asked for by name: an agent's image_pull_start, or

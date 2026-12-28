@@ -34,14 +34,31 @@ func (img Image) Name() string {
 	return img.Repository + ":" + img.Tag
 }
 
+// Untagged reports whether no local tag names the image: Name() is then the bare repository
+// (`kindest/node`), which every untagged image of that repository shares, or `<none>`.
+func (img Image) Untagged() bool {
+	return img.Tag == "" || img.Tag == "<none>"
+}
+
 // ScanTarget returns the best identifier to pass to Trivy for a local scan.
 // When an image has no tag, the short ID is used so Trivy resolves it locally
 // instead of trying to pull "repository:latest" from a registry.
 func (img Image) ScanTarget() string {
-	if img.Tag == "" || img.Tag == "<none>" {
+	if img.Untagged() {
 		return img.ID
 	}
 	return img.Name()
+}
+
+// IsUntaggedReference says a name carries neither a tag nor a digest (`nginx`, `<none>`): the
+// name every untagged image of a repository is listed under, so it designates no one image
+// (DEVDESK-975, DEVDESK-1083). A registry port is not a tag.
+func IsUntaggedReference(name string) bool {
+	if strings.Contains(name, "@") {
+		return false
+	}
+	last := name[strings.LastIndex(name, "/")+1:]
+	return !strings.Contains(last, ":")
 }
 
 // ListImages returns a list of local Docker images
