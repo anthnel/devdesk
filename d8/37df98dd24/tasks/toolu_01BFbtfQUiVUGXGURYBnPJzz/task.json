@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01BFbtfQUiVUGXGURYBnPJzz",
+  "agent_id": "a9616421d77ca2853",
+  "subagent_type": "dev-team:reviewer",
+  "task_description": "Review DEVDESK-1031 fix",
+  "token_usage": {
+    "input_tokens": 34,
+    "cache_creation_tokens": 298339,
+    "cache_read_tokens": 1641156,
+    "output_tokens": 20069,
+    "api_call_count": 17
+  },
+  "started_at": "2026-12-27T23:06:56.65999179+01:00",
+  "completed_at": "2026-12-27T23:14:14.032990396+01:00"
+}

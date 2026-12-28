@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_0144sf4mH32s1v53vgPaSfFW",
+  "agent_id": "ac613f5c1f64ba2bb",
+  "subagent_type": "dev-team:security-reviewer",
+  "task_description": "Security review DEVDESK-1031",
+  "token_usage": {
+    "input_tokens": 57,
+    "cache_creation_tokens": 97106,
+    "cache_read_tokens": 2195456,
+    "output_tokens": 25059,
+    "api_call_count": 29
+  },
+  "started_at": "2026-12-27T23:06:56.679190559+01:00",
+  "completed_at": "2026-12-27T23:11:16.145924623+01:00"
+}
