@@ -1,0 +1,77 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "916b486ca880",
+  "strategy": "manual-commit",
+  "branch": "main",
+  "checkpoints_count": 6,
+  "files_touched": [
+    "docs-site/docs/reference/clusters.md",
+    "docs/architecture/clusters.md",
+    "docs/backlog.md",
+    "docs/testing/clusters.md",
+    "internal/app/cluster_power_gesture_test.go",
+    "internal/cluster/capabilities.go",
+    "internal/cluster/clustertest/stopping.go",
+    "internal/cluster/clustertest/stopping_test.go",
+    "internal/cluster/docs_page_power_test.go",
+    "internal/cluster/errors.go",
+    "internal/cluster/power_availability_test.go",
+    "internal/cluster/power_errors_test.go",
+    "internal/kind/backend.go",
+    "internal/kind/capabilities.go",
+    "internal/kind/capabilities_test.go",
+    "internal/kind/config_test.go",
+    "internal/kind/contract_support_test.go",
+    "internal/kind/power.go",
+    "internal/kind/power_test.go",
+    "internal/kind/workers_contract_test.go",
+    "internal/ui/clusters/create_form_help_test.go",
+    "internal/ui/clusters/create_form_render.go",
+    "internal/ui/clusters/create_form_workers_test.go",
+    "internal/ui/clusters/help.go",
+    "internal/ui/clusters/power.go",
+    "internal/ui/clusters/power_choice_test.go",
+    "internal/ui/clusters/power_delete_sentence_test.go",
+    "internal/ui/clusters/power_gesture_support_test.go",
+    "internal/ui/clusters/power_run_test.go",
+    "internal/ui/clusters/power_stale_test.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/91/6b486ca880/0/metadata.json",
+      "transcript": "/91/6b486ca880/0/full.jsonl",
+      "compact_transcript": "/91/6b486ca880/0/transcript.jsonl",
+      "content_hash": "/91/6b486ca880/0/content_hash.txt",
+      "prompt": "/91/6b486ca880/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 54,
+    "cache_creation_tokens": 316003,
+    "cache_read_tokens": 5615872,
+    "output_tokens": 10635,
+    "api_call_count": 22,
+    "subagent_tokens": {
+      "input_tokens": 26,
+      "cache_creation_tokens": 411642,
+      "cache_read_tokens": 700591,
+      "output_tokens": 5745,
+      "api_call_count": 12
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 6,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 2,
+      "key_context": 4,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
