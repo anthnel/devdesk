@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01FSv69QU7Vm8xSL4U84F8hi",
+  "agent_id": "a124619341cf92d12",
+  "subagent_type": "project-tester",
+  "task_description": "Gateway API lab contract",
+  "token_usage": {
+    "input_tokens": 74,
+    "cache_creation_tokens": 2806252,
+    "cache_read_tokens": 3513434,
+    "output_tokens": 30005,
+    "api_call_count": 35
+  },
+  "started_at": "2026-12-28T16:19:29.324266338+01:00",
+  "completed_at": "2026-12-28T18:19:28.984149946+01:00"
+}

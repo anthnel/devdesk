@@ -1,0 +1,61 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "51bf23cfae15",
+  "strategy": "manual-commit",
+  "branch": "feat/devdesk-1076-gateway-api",
+  "checkpoints_count": 9,
+  "files_touched": [
+    "docs/architecture/clusters.md",
+    "docs/architecture/network.md",
+    "docs/measurements/2026-12-28-cluster-gateway-api.md",
+    "docs/testing/clusters.md",
+    "internal/cluster/capabilities.go",
+    "internal/cluster/clustertest/conformance.go",
+    "internal/cluster/clustertest/fake.go",
+    "internal/cluster/clustertest/fake_routing_test.go",
+    "internal/cluster/errors.go",
+    "internal/cluster/routing.go",
+    "internal/cluster/routing_test.go",
+    "internal/cluster/types.go",
+    "internal/docker/apiserver_probe.go",
+    "internal/engineguard/node_exec_guard_test.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/51/bf23cfae15/0/metadata.json",
+      "transcript": "/51/bf23cfae15/0/full.jsonl",
+      "compact_transcript": "/51/bf23cfae15/0/transcript.jsonl",
+      "content_hash": "/51/bf23cfae15/0/content_hash.txt",
+      "prompt": "/51/bf23cfae15/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 78,
+    "cache_creation_tokens": 46489,
+    "cache_read_tokens": 8565014,
+    "output_tokens": 8548,
+    "api_call_count": 28,
+    "subagent_tokens": {
+      "input_tokens": 46,
+      "cache_creation_tokens": 2496999,
+      "cache_read_tokens": 1611374,
+      "output_tokens": 12987,
+      "api_call_count": 23
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 51,
+    "layers": {
+      "betterleaks": 28,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 4,
+      "entropy": 0,
+      "key_context": 23,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
