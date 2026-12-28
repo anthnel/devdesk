@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01YRoiKL1m5GATmqJ78Ys8s9",
+  "agent_id": "a96a0015db5a35675",
+  "subagent_type": "product-team:pm",
+  "task_description": "Create story M and L columns",
+  "token_usage": {
+    "input_tokens": 14,
+    "cache_creation_tokens": 71473,
+    "cache_read_tokens": 353241,
+    "output_tokens": 3666,
+    "api_call_count": 7
+  },
+  "started_at": "2026-12-28T15:55:13.854061884+01:00",
+  "completed_at": "2026-12-28T15:55:41.047296118+01:00"
+}

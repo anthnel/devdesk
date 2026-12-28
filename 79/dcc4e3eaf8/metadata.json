@@ -1,0 +1,69 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "79dcc4e3eaf8",
+  "strategy": "manual-commit",
+  "branch": "fix/oci-untagged-image-identity",
+  "checkpoints_count": 13,
+  "files_touched": [
+    "docs/architecture/scanning.md",
+    "internal/cache/image_match.go",
+    "internal/cache/image_match_test.go",
+    "internal/docker/images.go",
+    "internal/mcp/scan_tools.go",
+    "internal/ui/dashboard/posture.go",
+    "internal/ui/oci_resources/activity.go",
+    "internal/ui/oci_resources/availability.go",
+    "internal/ui/oci_resources/commands.go",
+    "internal/ui/oci_resources/container_scan.go",
+    "internal/ui/oci_resources/delete_usage.go",
+    "internal/ui/oci_resources/image_layers.go",
+    "internal/ui/oci_resources/image_tag.go",
+    "internal/ui/oci_resources/images.go",
+    "internal/ui/oci_resources/launch.go",
+    "internal/ui/oci_resources/mcp.go",
+    "internal/ui/oci_resources/untagged_identity_test.go",
+    "internal/ui/oci_resources/update_test.go",
+    "internal/ui/security/inventory.go",
+    "internal/ui/security/inventory_commands.go",
+    "internal/ui/security/inventory_rescan_dangling_test.go",
+    "internal/ui/security/inventory_table.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/79/dcc4e3eaf8/0/metadata.json",
+      "transcript": "/79/dcc4e3eaf8/0/full.jsonl",
+      "compact_transcript": "/79/dcc4e3eaf8/0/transcript.jsonl",
+      "content_hash": "/79/dcc4e3eaf8/0/content_hash.txt",
+      "prompt": "/79/dcc4e3eaf8/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 82,
+    "cache_creation_tokens": 41206,
+    "cache_read_tokens": 7386657,
+    "output_tokens": 9726,
+    "api_call_count": 28,
+    "subagent_tokens": {
+      "input_tokens": 403,
+      "cache_creation_tokens": 2277830,
+      "cache_read_tokens": 29461444,
+      "output_tokens": 189363,
+      "api_call_count": 194
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 45,
+    "layers": {
+      "betterleaks": 28,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 4,
+      "entropy": 0,
+      "key_context": 17,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
