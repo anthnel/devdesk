@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_0119ESFDZQW5R5gB8J9wUHq2",
+  "agent_id": "aeb3db76ff52610bf",
+  "subagent_type": "project-tester",
+  "task_description": "End-to-end tests step 6",
+  "token_usage": {
+    "input_tokens": 28,
+    "cache_creation_tokens": 146854,
+    "cache_read_tokens": 1343023,
+    "output_tokens": 16468,
+    "api_call_count": 14
+  },
+  "started_at": "2026-12-28T20:23:20.368652379+01:00",
+  "completed_at": "2026-12-28T20:28:32.786338738+01:00"
+}

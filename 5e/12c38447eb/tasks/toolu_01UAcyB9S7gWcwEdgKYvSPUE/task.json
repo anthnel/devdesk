@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01UAcyB9S7gWcwEdgKYvSPUE",
+  "agent_id": "ade817e60dfa62f12",
+  "subagent_type": "dev-team:reviewer",
+  "task_description": "Review form step 5",
+  "token_usage": {
+    "input_tokens": 28,
+    "cache_creation_tokens": 171325,
+    "cache_read_tokens": 1573883,
+    "output_tokens": 20302,
+    "api_call_count": 14
+  },
+  "started_at": "2026-12-28T20:23:20.290450088+01:00",
+  "completed_at": "2026-12-28T20:30:11.439360584+01:00"
+}

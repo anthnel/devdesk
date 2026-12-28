@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_015Sux58aHzUFbxw2bGbdo2d",
+  "agent_id": "acf6500274475eb70",
+  "subagent_type": "team-core:tech-writer",
+  "task_description": "Write user docs and D257",
+  "token_usage": {
+    "input_tokens": 22,
+    "cache_creation_tokens": 147906,
+    "cache_read_tokens": 1057527,
+    "output_tokens": 14402,
+    "api_call_count": 11
+  },
+  "started_at": "2026-12-28T20:28:37.054217626+01:00",
+  "completed_at": "2026-12-28T20:30:16.682711487+01:00"
+}

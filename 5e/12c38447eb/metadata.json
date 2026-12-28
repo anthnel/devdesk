@@ -1,0 +1,80 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "5e12c38447eb",
+  "strategy": "manual-commit",
+  "branch": "feat/devdesk-1081-gateway-api-form",
+  "checkpoints_count": 12,
+  "files_touched": [
+    "docs-site/docs/reference/clusters.md",
+    "docs/architecture/clusters.md",
+    "docs/backlog.md",
+    "docs/testing/clusters.md",
+    "internal/app/cluster_create_test.go",
+    "internal/app/cluster_create_width_test.go",
+    "internal/cluster/errors.go",
+    "internal/cluster/routing.go",
+    "internal/cluster/routing_test.go",
+    "internal/kind/create.go",
+    "internal/kind/routing_test.go",
+    "internal/ui/clusters/canary_create_loopback_test.go",
+    "internal/ui/clusters/create_checks.go",
+    "internal/ui/clusters/create_form.go",
+    "internal/ui/clusters/create_form_footer_test.go",
+    "internal/ui/clusters/create_form_helpers_test.go",
+    "internal/ui/clusters/create_form_kubernetes_test.go",
+    "internal/ui/clusters/create_form_open_test.go",
+    "internal/ui/clusters/create_form_render.go",
+    "internal/ui/clusters/create_form_submit_test.go",
+    "internal/ui/clusters/create_form_window_test.go",
+    "internal/ui/clusters/create_form_workers_test.go",
+    "internal/ui/clusters/create_helpers_test.go",
+    "internal/ui/clusters/create_ports.go",
+    "internal/ui/clusters/create_registries_test.go",
+    "internal/ui/clusters/create_routing_bilan_test.go",
+    "internal/ui/clusters/create_routing_checks_test.go",
+    "internal/ui/clusters/create_routing_form_test.go",
+    "internal/ui/clusters/create_routing_helpers_test.go",
+    "internal/ui/clusters/create_routing_run_test.go",
+    "internal/ui/clusters/create_run.go",
+    "internal/ui/clusters/help.go",
+    "internal/ui/clusters/jobs.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/5e/12c38447eb/0/metadata.json",
+      "transcript": "/5e/12c38447eb/0/full.jsonl",
+      "compact_transcript": "/5e/12c38447eb/0/transcript.jsonl",
+      "content_hash": "/5e/12c38447eb/0/content_hash.txt",
+      "prompt": "/5e/12c38447eb/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 95,
+    "cache_creation_tokens": 123137,
+    "cache_read_tokens": 12318857,
+    "output_tokens": 15293,
+    "api_call_count": 35,
+    "subagent_tokens": {
+      "input_tokens": 226,
+      "cache_creation_tokens": 1469441,
+      "cache_read_tokens": 12633335,
+      "output_tokens": 145284,
+      "api_call_count": 109
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 58,
+    "layers": {
+      "betterleaks": 28,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 4,
+      "entropy": 0,
+      "key_context": 30,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}

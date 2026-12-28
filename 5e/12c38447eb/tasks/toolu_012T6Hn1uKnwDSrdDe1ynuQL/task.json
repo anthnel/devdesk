@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_012T6Hn1uKnwDSrdDe1ynuQL",
+  "agent_id": "ae1957e04a35735ae",
+  "subagent_type": "project-coder",
+  "task_description": "Fix form review points",
+  "token_usage": {
+    "input_tokens": 26,
+    "cache_creation_tokens": 104625,
+    "cache_read_tokens": 982723,
+    "output_tokens": 12492,
+    "api_call_count": 13
+  },
+  "started_at": "2026-12-28T20:30:16.241535571+01:00",
+  "completed_at": "2026-12-28T20:35:38.65673123+01:00"
+}
