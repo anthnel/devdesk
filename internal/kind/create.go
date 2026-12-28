@@ -88,9 +88,14 @@ func (b *Backend) Create(ctx context.Context, req cluster.Request, _ func(cluste
 	if routed && (secured != nil || failed) {
 		log.Printf("INFO [kind] create %s: Gateway API install skipped, the creation did not end well", name)
 	}
+	if secured != nil && failed {
+		secured = withTimeout(secured, op, name)
+	}
+	var unsecured *cluster.Error
+	if routed && errors.As(secured, &unsecured) {
+		unsecured.RoutingSkipped = true
+	}
 	switch {
-	case secured != nil && failed:
-		return withTimeout(secured, op, name)
 	case secured != nil:
 		return secured
 	case failed:

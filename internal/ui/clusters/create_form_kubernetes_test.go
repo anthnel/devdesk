@@ -91,7 +91,7 @@ func kubeValue(t *testing.T, m Model) string {
 // atKubernetes moves the focus to the Kubernetes field from wherever it is.
 func atKubernetes(t *testing.T, m Model) Model {
 	t.Helper()
-	m = pressEach(t, m, "up", "up", "up", "up", "down", "down")
+	m = pressEach(t, m, "up", "up", "up", "up", "up", "up", "up", "up", "down", "down")
 	if _, ok := lineHolding(m, field("Kubernetes "+theme.IconSelect, true)); !ok {
 		t.Fatalf("two ↓ from Profile do not reach the Kubernetes field:\n%s", bodyText(m))
 	}
@@ -101,7 +101,7 @@ func atKubernetes(t *testing.T, m Model) Model {
 // onChoice cycles the Profile field n steps to the right.
 func onChoice(t *testing.T, m Model, n int) Model {
 	t.Helper()
-	m = pressEach(t, m, "up", "up", "up", "up")
+	m = pressEach(t, m, "up", "up", "up", "up", "up", "up", "up", "up")
 	for range n {
 		m, _ = press(t, m, "right")
 	}

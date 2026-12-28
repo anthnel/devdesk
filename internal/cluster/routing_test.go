@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/anthnel/devdesk/internal/cluster"
+	"github.com/anthnel/devdesk/internal/config"
 )
 
 // Routing of a cluster creation: Gateway API (DEVDESK-1076, step 1).
@@ -53,8 +54,8 @@ func TestRoutingModeLabelsAndDefaults(t *testing.T) {
 	if got := cluster.RoutingGatewayAPI.Label(); got != "Gateway API" {
 		t.Errorf("RoutingGatewayAPI.Label() = %q, want Gateway API", got)
 	}
-	if cluster.DefaultRoutingHTTPPort != 8080 || cluster.DefaultRoutingHTTPSPort != 8443 {
-		t.Errorf("default ports = %d, %d, want 8080, 8443", cluster.DefaultRoutingHTTPPort, cluster.DefaultRoutingHTTPSPort)
+	if cluster.DefaultRoutingHTTPPort != 8081 || cluster.DefaultRoutingHTTPSPort != 8443 {
+		t.Errorf("default ports = %d, %d, want 8081, 8443", cluster.DefaultRoutingHTTPPort, cluster.DefaultRoutingHTTPSPort)
 	}
 	if cluster.RoutingNodeHTTPPort != 80 || cluster.RoutingNodeHTTPSPort != 443 {
 		t.Errorf("node ports = %d, %d, want 80, 443", cluster.RoutingNodeHTTPPort, cluster.RoutingNodeHTTPSPort)
@@ -62,11 +63,17 @@ func TestRoutingModeLabelsAndDefaults(t *testing.T) {
 	if cluster.RoutingListenAddress() != loopbackV4 {
 		t.Errorf("RoutingListenAddress = %v, want 127.0.0.1", cluster.RoutingListenAddress())
 	}
-	if got, want := cluster.DefaultRouting(cluster.RoutingGatewayAPI), gatewayRouting(8080, 8443); got != want {
+	if got, want := cluster.DefaultRouting(cluster.RoutingGatewayAPI), gatewayRouting(8081, 8443); got != want {
 		t.Errorf("DefaultRouting(GatewayAPI) = %+v, want %+v", got, want)
 	}
 	if got := cluster.DefaultRouting(cluster.RoutingNone); got != (cluster.Routing{}) {
 		t.Errorf("DefaultRouting(None) = %+v, want the zero value", got)
+	}
+}
+
+func TestTheDefaultRoutingPortIsNotTheDefaultProxyPort(t *testing.T) {
+	if cluster.DefaultRoutingHTTPPort == config.DefaultProxyPort || cluster.DefaultRoutingHTTPSPort == config.DefaultProxyPort {
+		t.Errorf("a default routing port is the default network.proxy_port %d", config.DefaultProxyPort)
 	}
 }
 
@@ -91,7 +98,7 @@ func TestValidateRouting(t *testing.T) {
 		want    []fault
 	}{
 		{"None ignores its ports", cluster.Routing{}, published(8080, 80, "TCP"), nil},
-		{"the defaults", gatewayRouting(8080, 8443), cluster.Profile{}, nil},
+		{"the defaults", gatewayRouting(8081, 8443), cluster.Profile{}, nil},
 		{"the bounds of a port", gatewayRouting(1, 65535), cluster.Profile{}, nil},
 		{"HTTP port zero", gatewayRouting(0, 8443), cluster.Profile{}, []fault{{httpField, cluster.ReasonRoutingPort}}},
 		{"HTTPS port zero", gatewayRouting(8080, 0), cluster.Profile{}, []fault{{httpsField, cluster.ReasonRoutingPort}}},

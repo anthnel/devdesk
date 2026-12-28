@@ -216,8 +216,8 @@ tool edits the three together. `(*Backend).Capabilities` returns a deep copy (ea
 ## Routing of a creation (DEVDESK-1076)
 
 `Request.Routing` (`routing.go`) says what a creation installs to route traffic into the cluster; the zero value
-(`RoutingNone`) installs nothing. **The machinery only so far: the backend declares Gateway API and installs it (see "The
-install" below), the form does not offer it yet.** `RoutingGatewayAPI` publishes two host ports on `127.0.0.1` (defaults 8080 and 8443) to node ports 80 and 443
+(`RoutingNone`) installs nothing. The backend declares Gateway API and installs it (see "The install" below); the creation
+form offers it (see "Routing in the form"). `RoutingGatewayAPI` publishes two host ports on `127.0.0.1` (defaults 8081 and 8443) to node ports 80 and 443
 (`RoutingPorts`, the one source of the mappings). `Capabilities.Routings` is what a backend offers (`RoutingSpec`: API,
 controller, images, added time; `RoutingSpecFor`).
 
@@ -239,7 +239,7 @@ digest (`hostPort` 80 and 443, on the control plane by `nodeSelector` on `node-r
 non-root, no capability, read-only root; its ClusterRole can get, list and watch **all Secrets of the cluster**), then the
 rollout (300 s); the class and
 the Gateway `default/traefik`, then Accepted and Programmed (60 s each). `manifests/README.md` has the sources, licences,
-checksums and the bump procedure; `testdata/` holds the examples of the user page to come. The commands that apply it are
+checksums and the bump procedure; `testdata/` holds the examples of the user page, which `docs_page_test.go` of the package holds equal to it (with the versions, the default ports and the quoted sentences). The commands that apply it are
 `docker.ApplyInNode`, `WaitInNode`, `RolloutInNode` and `PodWaitingReasonsInNode` (`network.md`).
 
 ### The install (`internal/kind`)
@@ -782,7 +782,7 @@ not, so an answer that arrives while the user is on another view reaches the vie
 Until the answer is in, the button is `disabled` and reads `Checking the profile...`, the body says so where the warnings go, and `enter` on it says
 `reasonChecking` (`The profile is still being checked`) at level Warn.
 
-**Five stops.** `fieldProfile`, `fieldWorkers`, `fieldKubernetes`, `fieldName`, `fieldCreate`; `↑` and `↓` move with no wrap, `enter` moves on and creates from the button, `esc` closes
+**The stops.** `fieldProfile`, `fieldWorkers`, `fieldKubernetes`, `fieldRouting`, then `fieldHTTPPort` and `fieldHTTPSPort` (only with a routing: `move` skips them under `None`), `fieldName`, `fieldCreate`; `↑` and `↓` move with no wrap, `enter` moves on and creates from the button, `esc` closes
 from any stop and creates nothing, `←` and `→` cycle the profile (Rule 132, `profileStep()` is the one availability read by the header and the handler:
 greyed with one profile, and outside `Profile`; on `Name` the keys belong to the input).
 
@@ -807,6 +807,27 @@ note under the field; it greys in this order with `reasonKubernetesUnknownTool` 
 (`kubernetesText`): the chosen version, else `<version>, from the profile` (`KubernetesOf`), else `from the profile`, else
 `msgToolChooses`.
 
+**Routing in the form (DEVDESK-1081, `create_routing.go`, `create_routing_bilan.go`).** `Routing` cycles `None` and the modes of
+`caps.Routings`, `None` at opening and after every profile change (`resetFields`, which also restores the ports 8081 and 8443);
+nothing is saved. `routingStep(delta)` judges the direction pressed, and `routingArrows()` (either direction) is the one availability read by the header (`←→ Change routing`), the handler and the dim note:
+`reasonNoRouting` when the backend offers none, else `cluster.RoutingRefusal` of the next value. The ports are `textinput`s of 5
+characters; anything that is not a port reads as 0, which the rules refuse. `createStep()` is the refusal of the profile, else the
+first fault of `cluster.ValidateRouting`; a refused `enter` underlines the port fields (Rule 140). `confirm` freezes
+`routing()`; `runCreationCmd` puts it in `Request.Routing` and gives the context `createTimeoutFor` (20 min with a routing, else 15).
+
+The warnings of the routing are computed in Update and in render from memory (`routingWarnings`): the checks answer now carries the
+socket table (`ProfileChecksMsg.Table`, `TableRead`), read also when only the backend offers a routing, so a port typed later is
+judged with no other read. They follow the warnings of the variant. **The default HTTP port is 8081, not 8080**, which is
+DevDesk's default `network.proxy_port`: the proxy warning is shown only for the configured proxy port.
+
+The summary adds, only with a routing, `Gateway API`, `Image` (with the registry of the profile when one serves `docker.io`),
+`Routes` and what the install adds to `Time`.
+
+**The end of a routed creation.** `ClusterCreatedMsg.Routed` is set by `runCreationCmd`. A `ClassRoutingFailed` error keeps its
+fixed sentence in `:jobs`; a wait that expired with the cluster left in place reads `MsgTimeoutLeft` followed by `; Gateway API
+was not installed`. `routingFooter` gives the footer and `failureLine` a shorter sentence, the name cut so the reason stays at 80
+columns (`routingShortReasons` for the one that is too long). The list is read again and the cursor goes to the cluster.
+
 **The name.** `proposeName` takes the first free name of the profile on screen (`cluster.FirstFreeName(profile.Name, m.nameTaken)`) while the user has not
 edited it (`pristine`); it follows the profile, a list that arrives and a registry change. `nameTaken` is a listed cluster, a creation in flight in any
 context (`nameInFlight` = `inFlight` + `beingCreated`) or a dedicated kubeconfig that is not a residue. `nameErrors` judges the value, one sentence in
@@ -827,10 +848,14 @@ The result is `ClustersListedMsg.Dedicated`; an error is logged (no footer, and 
 errno alone, `errnoText`, since the text of a `*fs.PathError` holds the home of the user and their name) and leaves nil, and a failed list keeps the files of the last
 good one. `ResidueMaxBytes` is shared with `internal/kind` (`residueMaxBytes = cluster.ResidueMaxBytes`).
 
+**A refused Create and a skipped install.** A refused Create moves the focus to the first invalid field, and a port reason starts with `HTTP port:` or
+`HTTPS port:` (not the sentence that names both). When the kubeconfig cannot be secured on a routed creation, `internal/kind` sets
+`Error.RoutingSkipped`: the `:jobs` detail ends with `; Gateway API was not installed` and the footer says it too.
+
 **The body (`create_form_render.go`).** One list of painted lines: a blank line (Rule 131), `Profile` (`IconSelect`, `›`, the value, `(2 of 3)` in dim
 with two or more), an optional note (invalid profiles, else where to write one's own), `Name`, a blank line, `What will be created` (`SubTitleStyle`), the
 entries (`Nodes`, `Node image`, `API server`, `Ports and mounts` on one line when both are empty or `Ports` and `Mounts`, `Kubeconfig`, `Cluster tool`,
-`Time`), a blank line, then, only while there is something to say, `Checking the profile...` or a `Warnings (n)` title under `theme.IconWarning` with one `theme.IconCircle` bullet per warning, followed by a blank line (with no warning there is neither, DEVDESK-1082), and the button.
+`Time`; with a routing those port and mount labels start with `Profile`, the routing's own ports being under `Routes`), a blank line, then, only while there is something to say, `Checking the profile...` or a `Warnings (n)` title under `theme.IconWarning` with one `theme.IconCircle` bullet per warning, followed by a blank line (with no warning there is neither, DEVDESK-1082), and the button.
 `Create anyway` when there is at least one warning, `Create` otherwise. The usable width is the frame less the two columns of border the router's viewport takes off (`usableWidth` = `max(width-2, 1)`): every line is painted on
 it (Rule 115) and the content is at most `maxContentCells` = 100 wide within it (`contentWidth` = `min(usableWidth, 100)`). A value is **never shortened**: sentences wrap at word boundaries with `ansi.Wrap`, data (image, ports, mounts, kubeconfig,
 tool line) are cut at the column with `ansi.Hardwrap`, both on the plain text before it is styled, so no escape sequence is cut and no character is lost.
@@ -840,7 +865,7 @@ first (a stable partition on `Field == ""`; no warning of a profile has an empty
 reported: it is data and may contain the name of the tool; G10 covers the labels and sentences of DevDesk, not data.**
 
 **The window (R4).** When the body is taller than the viewport, `windowAt(n, h, top)` shows `h` lines exactly: a hint **replaces** the first or last line
-of the window, never adds one (`↑ Profile and Name above` / `↑ More above`; `↓ 2 warnings and Create below` / `1 warning and Create below` /
+of the window, never adds one (`↑ Profile, Workers, Kubernetes, Routing and Name above`, with `ports` before `and Name` when a routing is chosen / `↑ More above`; `↓ 2 warnings and Create below` / `1 warning and Create below` /
 `Create below` when there is no warning / `More below`, with `theme.IconArrowUp` and `theme.IconArrowDown`). Under three lines there is no hint. `followFocus` runs in
 Update (after a key, a checks answer, a list, a resize), never in a render: the button puts the window at the bottom (the last line is the button),
 `Profile` and `Name` bring the window to the top when they fit. `pgup` and `pgdown` scroll by one window without moving the focus. `enter` on a button that
@@ -854,7 +879,7 @@ form is open and `status()` otherwise; `WantsBlink` and the footer render read t
 
 **The barrier (guard G11b).** `(*createForm).confirm(backend)` is the one non-test place that writes a `confirmedCreation`: `ParseNewName` of the typed
 name, the backend the model was judged with, `profile.Clone()` of the profile on screen. `submitCreate` runs, in this order: `createAvailability()` again
-(Rule 130), the checks are in, `validation.Submit(nameErrors)`, `confirm`, then `m.form = nil` and `startCreation` (the machinery above, no change). The
+(Rule 130), the checks are in, the refusal of the profile (`profileRefusal`), `validation.Submit(formErrors)` (the ports, then the name), `confirm`, then `m.form = nil` and `startCreation` (the machinery above, no change). The
 guard is `TestAConfirmedCreationIsBuiltOnlyByTheCreateButton` (`internal/engineguard/cluster_create_form_guard_test.go`, helpers of G11a): a composite literal,
 `new(confirmedCreation)` or a `var c confirmedCreation` in a function of non-test code fails with file, line and function, outside the one permanent
 exception `(*createForm).confirm`. See `network.md`, "Guard G11b".

@@ -444,11 +444,13 @@ func pressEach(t *testing.T, m Model, keys ...string) Model {
 }
 
 // atButton moves the focus to the Create button from wherever it is.
-func atButton(t *testing.T, m Model) Model { return pressEach(t, m, "down", "down", "down", "down") }
+func atButton(t *testing.T, m Model) Model {
+	return pressEach(t, m, "down", "down", "down", "down", "down", "down", "down", "down")
+}
 
 // atName moves the focus to the Name field: down to the button, then one up.
 func atName(t *testing.T, m Model) Model {
-	return pressEach(t, m, "down", "down", "down", "down", "up")
+	return pressEach(t, atButton(t, m), "up")
 }
 
 // submitted presses enter and returns the registration the router would receive, if there is one.

@@ -298,6 +298,11 @@ func (m Model) failureLine() (components.Status, bool) {
 			return components.Status{Text: text, Level: components.LevelError}, true
 		}
 	}
+	if latest.Kind == jobs.KindProvision {
+		if text, ok := m.routingFooter(strings.TrimPrefix(latest.Target, clusterPrefix), latest.Detail); ok {
+			return components.Status{Text: text, Level: components.LevelError}, true
+		}
+	}
 	return components.Status{Text: components.FailureEvent(latest.Kind, latest.Display, latest.Detail), Level: components.LevelError}, true
 }
 
@@ -345,13 +350,18 @@ func (m Model) handleCreated(msg ClusterCreatedMsg) (tea.Model, tea.Cmd) {
 		notice = m.footer.Info(m.createdSentence(msg))
 	} else {
 		log.Printf("ERROR [ui/clusters] create %s: %s", msg.Name, cluster.LogText(msg.Err))
-		notice = m.footer.Error(components.FailureEvent(jobs.KindProvision, msg.Name.JobDisplay(), cluster.UserMessage(msg.Err)))
+		text, routing := m.routingFooter(msg.Name.String(), msg.failureDetail())
+		if !routing {
+			text = components.FailureEvent(jobs.KindProvision, msg.Name.JobDisplay(), cluster.UserMessage(msg.Err))
+		}
+		notice = m.footer.Error(text)
 		if cluster.NodesMayRemain(msg.Err) || errors.Is(msg.Err, context.DeadlineExceeded) {
 			later = relistLaterCmd(relistAfter, msg.Name)
 		}
 	}
 	read := m.startList()
-	if read != nil && msg.Err == nil {
+	_, unrouted := cluster.RoutingOf(msg.Err) // the cluster is there
+	if read != nil && (msg.Err == nil || unrouted) {
 		m.selectAfterList = msg.Name.String()
 	}
 	return m, tea.Batch(notice, read, later)

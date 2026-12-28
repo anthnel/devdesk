@@ -443,3 +443,4 @@ admin kubeconfig; ports on 127.0.0.1 only; an install that fails leaves the clus
 2. A profile with several control planes: **Gateway API is greyed with a reason**. No node label, no selector through the native config; drop the two-control-plane measure from step 0.
 3. A port below 1024 on a rootless engine: **warning only**.
 4. **Two PRs.** PR A: steps 1–4 and 7. PR B: steps 5, 6 and 8.
+5. The default HTTP port on the host is **8081**, not 8080 (8080 is DevDesk's default `network.proxy_port`). HTTPS stays 8443.

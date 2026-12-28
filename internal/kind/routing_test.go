@@ -466,7 +466,11 @@ func TestNoInstallAfterAFailedCreation(t *testing.T) {
 
 			err := r.create(t, context.Background())
 
-			_ = wantClass(t, err, tc.class, cluster.OpCreate)
+			classified := wantClass(t, err, tc.class, cluster.OpCreate)
+			// Only the unsecured file needs the flag: an expired wait is told by ClusterLeft.
+			if want := tc.class != cluster.ClassTimeout; classified.RoutingSkipped != want {
+				t.Errorf("RoutingSkipped = %v, want %v", classified.RoutingSkipped, want)
+			}
 			if len(seams.calls) != 0 {
 				t.Errorf("calls = %q, want none", seams.calls)
 			}

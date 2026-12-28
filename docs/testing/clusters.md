@@ -35,6 +35,7 @@ Moved verbatim from `.claude/CLAUDE.md` (its "Testing" section) so that the file
 - Tests and the Kubernetes version field (DEVDESK-1058, OC-97, D253).
 - Tests and registry directories (DEVDESK-993, OC-90, D254).
 - Tests and the routing of a creation: the machinery (DEVDESK-1076).
+- Tests and the Routing field of the form (DEVDESK-1081).
 
 **The cluster tool in the fixture format (OC-68, DEVDESK-886, D204).** `kind` is a third `enginefixture.Tool` (`Kind`, data of the format, G10 sees nothing): its `.cli` file carries `# provider: <docker|podman> <version>` after `mode` (required for `kind`, refused for an engine; file name `<scenario>--kind-<version>-<provider>-<provider version>-<mode>.cli`, `Meta.Provider`) and, only for a non-empty standard input, `# stdin: <n> bytes, text|base64` after `argv` with a `--- stdin` section before `--- stdout` (`Exchange.Stdin`); `recorded-by` takes `cluster-contract:record` (`RecordedByClusterContract`). `ForConfig` never selects a `kind` fixture: `ForCluster(fixtures, toolVersion, provider, providerVersion, mode)` does, and the replay key stays tool and argv (stdin is not in it, `fakecli` does not see it). `Redact` also redacts the stdin and has three switches, `FixedClosingLine` (`closing-line`), `FixedGoDurations` (`go-durations`) and `FixedAPIPort` (`api-port`: the random host port of `--publish=<address>:<port>:6443/<protocol>` becomes `0`, only in the LAST `--publish=` of a line and never a host port the stdin asks for, so a profile publish of container port 6443 stays), all three on stdout and stderr only. `versions.env` gives `KIND_N_VERSION` and `KIND_N1_VERSION`, and a `kind` fixture is stale unless its tool and its provider are on the same line (`Supported.Line`: N with N, N-1 with N-1); `engine-fixture-import` takes one configuration (provider included) and checks the stamp of the recorder of the tool. See `docs/architecture/network.md`, "Recorded fixtures".
 
@@ -110,3 +111,19 @@ calls, each failure stage, nothing deleted, the dedicated kubeconfig never opene
 and the node read are seams of `routing.go`. Guard G15 holds the one apply site. Nothing here runs a real node: the measure is `docs/measurements/2026-12-28-cluster-gateway-api.md`.
 
 The lab half is `TestContractClusterGatewayAPI` (`gateway_contract_test.go`, role `g`, one control plane and one worker, ports 18080 and 18443, scenario `create-gateway`): GatewayClass Accepted, Gateway Programmed at `127.0.0.1`, no `LoadBalancer` Service, the controller on the control plane, the HTTP and TLS examples of the user page (copies held equal to `internal/clusterrouting/testdata` by `gateway_examples_test.go`, since a contract binary has no source file) answered from the VM, again after stop and start, and nothing left after the deletion.
+
+**Tests and the Routing field of the form (DEVDESK-1081).** `internal/ui/clusters/create_routing_*_test.go`: `form` (the cycle,
+the stops, the greyed reasons, the port fields, the summary, the help), `checks` (refused ports and their underline, the held and
+low port warnings, the one socket read), `run` (the request, the longer deadline, a cancellation) and `bilan` (the footer, `:jobs`
+and the remembered failure, at 80 columns). `routingBackend` is the fake with `WithRouting()`. The default
+HTTP port (8081) differs from the default proxy port (`TestTheDefaultRoutingPortIsNotTheDefaultProxyPort`). Step 6 of the DEVDESK-1076 plan: the router half is
+`internal/app/cluster_create_gateway_test.go` (form, job, end message for a success and a failed install, the
+checks answering off screen, `K` in `:jobs` during the install; the fake has no install phase, so
+`installingBackend` wraps it: the cluster is made, then `Create` waits for its context and reports an
+interruption). The canaries are `internal/ui/clusters/canary_create_routing_test.go` (unix: no proxy value or
+kubeconfig content on any surface of the view, both files unchanged, one variant with a FIFO as the dedicated
+kubeconfig) and `internal/kind/canary_routing_test.go` (linux: log, argv, stdin, manifests and errors; the
+reads are seen by the access time, and only logged as unchecked where the filesystem does not move it). The
+`internal/kind` one sets no proxy variable: `netproxy.ContainerForward` reads them once per process.
+
+**The user page and Gateway API.** `internal/clusterrouting/docs_page_test.go` holds `docs-site/docs/reference/clusters.md` to the code: each file of `testdata/` appears byte for byte as a YAML block, and the versions, the default ports and the refusal, warning and failure sentences are those of the constants. The footer's short sentences are unexported in the view and not checked there.

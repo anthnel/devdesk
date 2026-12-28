@@ -223,7 +223,7 @@ func TestAMissingOrNotADirectoryConfigDirGreysCreate(t *testing.T) {
 			}
 
 			// The refusal is the profile's: the default one can still be created.
-			m = pressEach(t, m, "up", "up", "up", "up", "left")
+			m = pressEach(t, m, "up", "up", "up", "up", "up", "up", "up", "up", "left")
 			m = atButton(t, m)
 			wantButton(t, m, "Create", "primary")
 			if !testutil.ShortcutEnabled(m.GetShortcuts(), "enter") {

@@ -36,7 +36,7 @@ func (m Model) GetHelpContent() help.Content {
 			":k8s is an alias of this view. It is not an analysis of Kubernetes manifests: that is in :sec. " +
 			"A cluster is created from this view with a form (N). Deleting a cluster asks for its name to be typed again first.",
 		KeyBindings: []help.KeyBinding{
-			{Key: keymap.New, Description: "Create a cluster: a form to pick a profile, the workers, the Kubernetes version and a name, with what will be created and the warnings; Create starts it in the background. Greyed with the reason when this machine cannot create one"},
+			{Key: keymap.New, Description: "Create a cluster: a form to pick a profile, the workers, the Kubernetes version, the routing and a name, with what will be created and the warnings; Create starts it in the background. Greyed with the reason when this machine cannot create one"},
 			{Key: keymap.Delete, Description: "Delete the selected cluster. A confirmation names it, says what is destroyed and asks you to type its name: Delete stays off until the name matches, and esc cancels from anywhere. Its nodes, workloads and data are destroyed and its DevDesk kubeconfig is removed; ~/.kube/config is not changed. A deletion waits for any other cluster operation, then cannot be stopped. Greyed with the reason when no cluster is selected, inside a cluster, or while the cluster is being created or deleted"},
 			{Key: keymap.Kill, Description: "Stop, start or delete the selected cluster. K opens a choice of what its state allows; picking Stop cluster or Start cluster is the confirmation, and Delete cluster opens the confirmation of D. Greyed with the reason when no cluster is selected, inside a cluster, or while another operation runs on it"},
 			{Key: keymap.Copy, Description: "Copy a line for KUBECONFIG for the selected cluster. Y opens a choice: add the cluster to your current list, or use it alone. Paste the line in your terminal (bash, zsh, dash, ksh; on native Windows PowerShell or cmd, for the shell that started DevDesk, and DevDesk asks first when it cannot tell). Only the path of the kubeconfig is copied, never its content, and no file is opened or changed. Greyed when no cluster is selected or DevDesk has no kubeconfig for it, and inside a cluster"},
@@ -71,7 +71,7 @@ func (m Model) GetHelpContent() help.Content {
 			},
 			{
 				Title: "Creating a cluster",
-				Body: "N opens a form that is also the confirmation: the profile, the workers, the Kubernetes version, the name, what will be created (nodes, image, API server, ports, mounts, registries, kubeconfig, cluster tool, time) and the warnings. " +
+				Body: "N opens a form that is also the confirmation: the profile, the workers, the Kubernetes version, the routing, the name, what will be created (nodes, image, API server, ports, mounts, registries, kubeconfig, cluster tool, time) and the warnings. " +
 					"Only its Create button starts a creation, and it says Create anyway when there are warnings to accept. It is greyed, and the footer says why, when the configuration directory of a registry does not exist or is not a directory.\n" +
 					"The default profile is one control-plane node on a free port, with the newest Kubernetes version offered for the tested cluster tool; it is generated when you open the form and never saved. " +
 					"Your own profiles go under kubernetes.profiles in the configuration and are offered after it, with ← and →; a profile that is not valid is not offered, and the form says how many were left out.\n" +
@@ -91,6 +91,16 @@ func (m Model) GetHelpContent() help.Content {
 					"A creation in progress is stopped from :jobs. What it had made is deleted; this view says how it ended and, if something is left, how to finish. Quitting DevDesk does not stop it. " +
 					"If the cluster did not become ready in time it is left in place, and the footer says so. A failure is said again in the footer until the next key.\n" +
 					"In the form, every letter and ? are text: open this help from the list.",
+			},
+			{
+				Title: "Routing with Gateway API",
+				Body: "Routing, changed with ← and →, is None unless you choose Gateway API, which installs the Gateway API resources and a controller in the new cluster, from files that are part of DevDesk. " +
+					"Two fields then give the HTTP and HTTPS ports of this machine (" + strconv.Itoa(cluster.DefaultRoutingHTTPPort) + " and " + strconv.Itoa(cluster.DefaultRoutingHTTPSPort) + " to start with). Both are published on " +
+					cluster.RoutingListenAddress().String() + " only. The choice and the ports are not saved, and a change of profile resets them. " +
+					"DevDesk creates no certificate and no HTTPS listener: the HTTPS port serves once you configure a listener with your own certificate.\n" +
+					"The field is greyed for a profile with several control-planes, or one that already publishes node port 80 or 443. A port below 1024 on an engine that runs without root is a warning.\n" +
+					"If the install fails the cluster is left in place and the footer says why: delete it (D) and create it again to retry. " +
+					"Stopping the creation from :jobs during the install is a cancelled creation: what it made is deleted.",
 			},
 			{
 				Title: "Deleting a cluster",

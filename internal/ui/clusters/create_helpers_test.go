@@ -22,7 +22,7 @@ import (
 //	package clusters (internal/ui/clusters)
 //	  type confirmedCreation struct { backend cluster.Backend; name cluster.Name; profile cluster.Profile }
 //	  var operations *cluster.Lane                 // the process-wide lane, cluster.NewLane() (J2)
-//	  var createContext func() (context.Context, context.CancelFunc) // 15 min (createTimeout), a seam
+//	  var createContext func(context.Context, time.Duration) (context.Context, context.CancelFunc) // a seam
 //	  var userHomeDir func() (string, error)       // os.UserHomeDir, a seam
 //	  var relistAfter time.Duration                // cluster.NodesMayAppearWithin, a seam
 //	  var now func() time.Time                     // time.Now, a seam
@@ -57,7 +57,7 @@ func useLane(t *testing.T) {
 func useCreateContext(t *testing.T, f func(parent context.Context) (context.Context, context.CancelFunc)) {
 	t.Helper()
 	previous := createContext
-	createContext = f
+	createContext = func(parent context.Context, _ time.Duration) (context.Context, context.CancelFunc) { return f(parent) }
 	t.Cleanup(func() { createContext = previous })
 }
 
