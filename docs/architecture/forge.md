@@ -557,7 +557,11 @@ row).Detail` for the selected row, in every state: `⊗ Clone of alpha/api faile
 <cause>`, `⊖ Clone of alpha/api skipped — already on disk`. The progress is
 laid out last, so a narrow footer cuts the cause and keeps the progress. The
 run-end summary (`Failed to clone alpha/api and 2 others — check logs`, 3 s
-`Error`) is unchanged; once it expires the selected row's detail is back.
+`Error`) is unchanged; once it expires the selected row's detail is back. A clone that was sent the
+forge token and that the forge redirected (DEVDESK-1031: the token never follows a redirect) has the
+fixed Detail `the forge redirected this remote: set its final URL` (`git.RedirectedCause`, set by
+`CloneEventMsg.Transition()` when `git.ForgeRedirected`), and the run-end summary then ends with it
+instead of `check logs` (`cloneList.redirected`).
 `cloningShortcuts()` does not depend on the selected row (Rule 130).
 A skipped clone carries the Detail `already on disk` (`CloneEventMsg.Transition()`),
 so `:jobs` says why too.

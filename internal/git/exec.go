@@ -55,6 +55,10 @@ func reason(res gitexec.Result, err error) error {
 	if !errors.As(err, &exit) {
 		return err
 	}
+	if exit.TokenRedirected {
+		// git's line names the URL; the fixed cause says what to do (redirect.go)
+		return redirected(err)
+	}
 	if line := lastLine(res.Stderr); line != "" {
 		return errors.New(line)
 	}

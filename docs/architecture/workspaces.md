@@ -419,6 +419,13 @@ What else changed for the user, each with its test:
   `TestSyncDoesNotSendTheTokenToTheRemoteTheBranchNames`,
   `TestSyncDoesNotSendTheTokenThroughAProxyTheRepositoryNames`,
   `TestATokenIsNotSentOverAForgedResolution`, `TestTheSummarySaysWhenTheForgeTokenWasNotSent`.
+  The token never follows a redirect (DEVDESK-1031): it is sent with `http.<origin>/.followRedirects=false`, since git
+  judges the header's scope once and, after a redirect, sent it to the new base. A remote URL the forge redirects (a path
+  without `.git`, a renamed project) then fails its fetch with git's `returned error: 301`; the remote must hold the final
+  URL (`docs/architecture/git-graph.md`, "Executor"). The footer says so: the item's Detail is the fixed
+  `git.RedirectedCause` (`WorkspaceSyncCompleteMsg.TokenRedirected`, from `git.ForgeRedirected`), and the
+  summary leads, at Error, with `The forge redirected the remote of <name>: set its final URL` (or `the
+  remotes of N repositories: set their final URL`), never the URL.
 - **A git older than 2.32 does not sync, and the footer says so (D216).** The executor refuses to start
   a command on a git below `gitversion.Minimum` (the settings of the profiles reach nothing older) or whose
   version it cannot read, so `F` fails on such a git whatever the repository. `git.SyncRefusal(err)` turns
@@ -506,7 +513,7 @@ is http(s), scheme case-insensitive, on the forge's host: an ssh or `git://` rem
 never touches it, and a global `insteadOf` rewriting ssh to https no longer gets
 the token; the WARN line of both views says `the forge token was not sent: the
 repository's own configuration rewrites the URL of its remote or sets a connection
-setting, or the URL git contacts is not of the forge's origin`); `tokenForRemote` below is `ForRemote`.)
+setting, or the URL git contacts is not of the forge's origin, or the user's git configuration follows redirects for it`); `tokenForRemote` below is `ForRemote`.)
 `tokenForRemote` compares the repository's remote host with `gitlab.url`'s and
 returns `""` otherwise. This is not tidiness: the workspaces view holds whatever
 the user has cloned — GitHub, a customer's Gitea, a path on a share — and

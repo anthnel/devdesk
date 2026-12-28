@@ -74,6 +74,7 @@ var expectedLevel = map[Code]components.Level{
 	CodeAuthInteractionWindow: components.LevelError,
 	CodeNetworkTimeout:        components.LevelError,
 	CodeAuthOrNetwork:         components.LevelError,
+	CodeForgeRedirected:       components.LevelError,
 	CodePushNoUpstream:        components.LevelWarning,
 	CodePushUpstreamGone:      components.LevelWarning,
 	CodeRemoteNotPushable:     components.LevelWarning,

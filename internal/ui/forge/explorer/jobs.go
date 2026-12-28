@@ -2,6 +2,7 @@ package explorer
 
 import (
 	"github.com/anthnel/devdesk/internal/command"
+	"github.com/anthnel/devdesk/internal/git"
 	"github.com/anthnel/devdesk/internal/jobs"
 )
 
@@ -93,6 +94,10 @@ func (m GroupCreatedMsg) Transition() jobs.Transition {
 func (m ProjectCreatedMsg) Transition() jobs.Transition {
 	t := jobs.Transition{Kind: jobs.KindCreate, Target: m.Target, State: jobs.ItemDone}
 	switch {
+	case m.TemplateUnavailable && git.ForgeRedirected(m.Error):
+		// Nothing was created either; the template's URL is not its final one (DEVDESK-1031).
+		t.State = jobs.ItemFailed
+		t.Detail = templateRedirected
 	case m.Error != nil && m.TemplateUnavailable:
 		// Nothing was created: the template was fetched first, and could not be.
 		t.State = jobs.ItemFailed
@@ -128,3 +133,7 @@ var (
 	_ jobs.Reporter = ProjectCreatedMsg{}
 	_ jobs.Reporter = DeleteCompleteMsg{}
 )
+
+// templateRedirected is the cause of a create whose template the forge redirected: the token never follows a
+// redirect (DEVDESK-1031), so the template's URL in the catalog must be its final one. Fixed words, no URL.
+const templateRedirected = "the forge redirected the template's URL: set its final URL"

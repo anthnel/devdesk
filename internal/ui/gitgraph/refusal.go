@@ -215,7 +215,10 @@ const (
 	CodeAuthInteractionWindow Code = "auth-interaction-window"
 	CodeNetworkTimeout        Code = "network-timeout"
 	CodeAuthOrNetwork         Code = "auth-or-network"
-	CodeOperationRunning      Code = "operation-running"
+	// CodeForgeRedirected is a fetch that was sent the forge token and that the forge answered with a
+	// redirect, which a token never follows (DEVDESK-1031): the remote's URL is not its final one.
+	CodeForgeRedirected  Code = "forge-redirected"
+	CodeOperationRunning Code = "operation-running"
 	// The refusals and the results of Z (GG-24a): a branch with no upstream or a gone one (creating one
 	// is GG-25's), an upstream whose remote cannot be pushed to by name, a branch that pushes to another
 	// remote than its upstream's, a diverged branch, nothing to send, a Git LFS repository (the hook that
@@ -671,6 +674,8 @@ var registry = []Entry{
 		closed: func(s []string) bool { return gitnet.Operation(strings.ToLower(s[0])).Valid() && isSeconds(s[1]) }},
 	{Code: CodeAuthOrNetwork, Level: components.LevelError, Scope: ScopeRepository,
 		Format: "Authentication or network failure: %s", samples: []string{"Host key verification failed"}},
+	{Code: CodeForgeRedirected, Level: components.LevelError, Scope: ScopeRepository,
+		Format: "The forge redirected %s: set its final URL", samples: []string{"origin"}},
 
 	{Code: CodePushNoUpstream, Level: components.LevelWarning, Scope: ScopeRepository,
 		Format: "No upstream for %s: creating one is not supported yet", samples: []string{"main"}},
@@ -958,6 +963,15 @@ func parseCannotReach(text string) ([]string, bool) {
 		}
 	}
 	return nil, false
+}
+
+// ForgeRedirected is a fetch the forge redirected while it carried the token: "The forge redirected origin:
+// set its final URL". The remote is named by its name, never by its URL (DEVDESK-1031).
+func ForgeRedirected(remote string) Refusal {
+	if remote == "" {
+		remote = theRemote
+	}
+	return build(CodeForgeRedirected, subject(remote))
 }
 
 // isSeconds reports whether s is a count of seconds as the timeout sentence writes it.

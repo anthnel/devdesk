@@ -148,11 +148,12 @@ var gitExceptions = []gitException{
 			"switch hooks, monitor and signing off.",
 	},
 	{
-		File: "internal/testutil/gitrepo/http.go", Func: "HTTPRemote", Sites: 1,
+		File: "internal/testutil/gitrepo/http.go", Func: "HTTPHandler", Sites: 1,
 		Reason: "permanent: serves a bare repository of a test over smart HTTP through `git http-backend` behind net/http/cgi, so that " +
 			"a push in a test goes to another process and not to a path of this machine (git starts receive-pack here for a path, " +
 			"and the receiving repository's hooks run on this machine). The program is the harness's own, runs on the loopback with " +
-			"the isolated environment of the bare repository and ends with the test.",
+			"the isolated environment of the bare repository and ends with the test. HTTPRemote serves it; HTTPHandler is " +
+			"split out so a test can see the headers a request carried (DEVDESK-1031).",
 	},
 	{
 		File: "internal/testutil/gitrepo/version.go", Func: "<package level>", Sites: 1,

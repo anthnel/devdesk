@@ -10,6 +10,7 @@ import (
 
 	"github.com/anthnel/devdesk/internal/command"
 	"github.com/anthnel/devdesk/internal/forge"
+	"github.com/anthnel/devdesk/internal/git"
 	"github.com/anthnel/devdesk/internal/jobs"
 	"github.com/anthnel/devdesk/internal/ui/datatable"
 )
@@ -171,8 +172,8 @@ func (m Model) handleCloneRunFinished() (tea.Model, tea.Cmd) {
 
 	// Decision 13 keeps only what workspaces can show, and a failed clone wrote
 	// nothing. Naming the failures now is the only record there will be.
-	if failed := m.clone.failures(); len(failed) > 0 {
-		return m, m.footer.Error(failureSummary(failed))
+	if others, redirected := m.clone.failures(); len(others)+len(redirected) > 0 {
+		return m, m.footer.Error(failureSummary(others, redirected))
 	}
 	return m, nil
 }
@@ -230,12 +231,26 @@ func (m Model) ActivityTables() map[string]datatable.ActivityTable {
 }
 
 // failureSummary names one failure and counts the rest — the footer is one line.
-func failureSummary(failed []string) string {
-	if len(failed) == 1 {
-		return "Failed to clone " + failed[0] + " — check logs"
+//
+// The clones the forge redirected (DEVDESK-1031) come first, named by what to do; the other failures say
+// where to look, each cause on the repositories it belongs to.
+func failureSummary(others, redirected []string) string {
+	if len(redirected) == 0 {
+		return failedClones(others, "check logs")
 	}
-	return "Failed to clone " + failed[0] + " and " +
-		plural(len(failed)-1, "other") + " — check logs"
+	s := failedClones(redirected, git.RedirectedCause)
+	if len(others) > 0 {
+		s += " · " + failedClones(others, "check logs")
+	}
+	return s
+}
+
+// failedClones is "Failed to clone a and 2 others — <cause>".
+func failedClones(failed []string, cause string) string {
+	if len(failed) == 1 {
+		return "Failed to clone " + failed[0] + " — " + cause
+	}
+	return "Failed to clone " + failed[0] + " and " + plural(len(failed)-1, "other") + " — " + cause
 }
 
 func plural(n int, word string) string {

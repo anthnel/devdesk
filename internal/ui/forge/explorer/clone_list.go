@@ -5,6 +5,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 
+	"github.com/anthnel/devdesk/internal/git"
 	"github.com/anthnel/devdesk/internal/jobs"
 	"github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/datatable"
@@ -196,15 +197,19 @@ func (l *cloneList) counts() (found, cloned, present, failed int) {
 // failures returns the failed paths, for the log and the footer. Decision 13
 // discards the list on `esc`, and workspaces records only the successes — a
 // failure that wrote nothing leaves nothing behind, so it has to be said while
-// the view is still alive.
-func (l *cloneList) failures() []string {
-	var out []string
+// the view is still alive. A clone the forge redirected (git.RedirectedCause) is in redirected and not here:
+// it is the one failure whose cause the footer names, since the user has something to do about it.
+func (l *cloneList) failures() (others, redirected []string) {
 	for _, item := range l.run.Items {
-		if item.State == jobs.ItemFailed {
-			out = append(out, item.Target)
+		switch {
+		case item.State != jobs.ItemFailed:
+		case item.Detail == git.RedirectedCause:
+			redirected = append(redirected, item.Target)
+		default:
+			others = append(others, item.Target)
 		}
 	}
-	return out
+	return others, redirected
 }
 
 // cloneRunFrom picks this screen's run out of the snapshot.

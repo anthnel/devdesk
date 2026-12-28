@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -480,52 +481,196 @@ func TestAnSSHRemoteGetsNoTokenAndNoWarning(t *testing.T) {
 	}
 }
 
-// The header is scoped to the origin: `http.<origin>/.extraHeader`, which git applies to the
-// URLs that start with it. The test fetches a remote of the origin that redirects to another
-// server (another port: another origin): the witness behind the redirect is never offered it.
-func TestTheHeaderIsScopedToItsOriginAndFollowsNoRedirect(t *testing.T) {
-	witness := newForge(t)
-	redirector := &forge{}
+// recording serves h and records the Authorization header of every request it gets, with the
+// request: a forge whose answers git can act on (forge only says 404).
+func recording(t *testing.T, h http.Handler) (*httptest.Server, *forge) {
+	t.Helper()
+	f := &forge{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		redirector.mu.Lock()
-		redirector.got = append(redirector.got, r.Header.Get("Authorization"))
-		redirector.mu.Unlock()
-		http.Redirect(w, r, witness.url+r.URL.RequestURI(), http.StatusFound)
+		f.mu.Lock()
+		f.got = append(f.got, r.Method+" "+r.URL.Path+" "+r.Header.Get("Authorization"))
+		f.mu.Unlock()
+		h.ServeHTTP(w, r)
 	}))
 	t.Cleanup(srv.Close)
-	t.Setenv("NO_PROXY", "127.0.0.1")
-	t.Setenv("no_proxy", "127.0.0.1")
-	r := newRepo(t)
-	r.SetConfig("remote.origin.url", srv.URL+"/repo.git")
-	sp := spyOnGit(t)
+	f.url = srv.URL
+	return srv, f
+}
 
-	res, _ := Run(t.Context(), fetchOrigin(r, testToken, srv.URL))
+// sawToken says whether one of the recorded requests carried the token.
+func (f *forge) sawToken() bool {
+	return slices.ContainsFunc(f.requests(), func(h string) bool { return strings.HasSuffix(h, " "+basic(testToken)) })
+}
+
+// redirectTo answers every request with a 302 to the same path on target.
+func redirectTo(target string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target+r.URL.RequestURI(), http.StatusFound)
+	})
+}
+
+// The header is scoped to the origin (`http.<origin>/.extraHeader`), but git judges that scope once,
+// on the URL it was given: with its default http.followRedirects=initial, a 3xx on the first request
+// moves the base of every request that follows, and the header went with them to the server the
+// redirect named (DEVDESK-1031, measured on git 2.47.3: curl strips it from the redirected GET, git
+// sends it on the POST of upload-pack). The server behind the redirect is a real one (git
+// http-backend): one that answers 404 stops git before that POST and proved nothing. Another port is
+// another origin; the same holds for another host and for https to http (measured, not tested here:
+// the harness has no second loopback name on every platform and no certificate git trusts).
+func TestTheTokenIsNotFollowedThroughARedirectToAnotherOrigin(t *testing.T) {
+	bare := gitrepo.Bare(t)
+	_, witness := recording(t, gitrepo.HTTPHandler(t, bare))
+	srv, redirector := recording(t, redirectTo(witness.url))
+	r := newRepo(t)
+	r.SetConfig("remote.origin.url", srv.URL+"/"+filepath.Base(bare.Root))
+
+	// the control: without a token the redirect is followed to a server that serves the fetch
+	if _, err := Run(t.Context(), fetchOrigin(r, "", "")); err != nil {
+		t.Fatalf("the fetch without a token through the redirect failed (%v): the control is dead", err)
+	}
+	if !slices.ContainsFunc(witness.requests(), func(h string) bool { return strings.HasPrefix(h, "POST ") }) {
+		t.Fatalf("the server behind the redirect saw %q, no POST: the test proves nothing", witness.requests())
+	}
+
+	before := len(witness.requests())
+	sp := spyOnGit(t)
+	res, err := Run(t.Context(), fetchOrigin(r, testToken, srv.URL))
 
 	if res.TokenWithheld {
 		t.Error("the token was withheld: the redirector is the origin it was chosen for")
 	}
-	if !slices.Contains(redirector.requests(), basic(testToken)) {
+	if !redirector.sawToken() {
 		t.Fatalf("the origin saw %q: the control is dead", redirector.requests())
 	}
-	if len(witness.requests()) == 0 {
-		t.Fatal("the redirect was not followed: the test proves nothing")
-	}
-	t.Logf("redirect target saw %q", witness.requests())
-	if witness.sawAnAuthorization() {
+	t.Logf("with the token, the redirect target saw %q", witness.requests()[before:])
+	if witness.sawToken() {
 		t.Error("the server a redirect led to received the token")
 	}
-	var key string
+	if err == nil {
+		t.Error("the fetch with a token succeeded through a redirect to another origin")
+	}
+	if !res.TokenRedirected || !TokenRedirected(err) {
+		t.Errorf("TokenRedirected is %v (error %v): the failure is not said as a redirect", res.TokenRedirected, err)
+	}
+	want := []string{"http." + srv.URL + "/.extraHeader", "http." + srv.URL + "/.followRedirects=false"}
+	var got []string
 	sp.mu.Lock()
 	for _, c := range sp.cmds {
-		for _, e := range c.Env {
-			if strings.HasPrefix(e, "GIT_CONFIG_KEY_") && strings.HasSuffix(e, ".extraHeader") {
-				key = strings.SplitN(e, "=", 2)[1]
+		for _, kv := range configOf(c.Env) {
+			if strings.HasPrefix(kv, "http.") {
+				got = append(got, kv)
 			}
 		}
 	}
 	sp.mu.Unlock()
-	if want := "http." + srv.URL + "/.extraHeader"; key != want {
-		t.Errorf("the setting is %q, want the scoped %q", key, want)
+	for _, w := range want {
+		if !slices.ContainsFunc(got, func(g string) bool { return strings.HasPrefix(g, w) }) {
+			t.Errorf("no setting %q among %q", w, got)
+		}
+	}
+}
+
+// configOf is the GIT_CONFIG_KEY_n=GIT_CONFIG_VALUE_n pairs of an environment, as "key=value".
+func configOf(env []string) []string {
+	keys, values := map[string]string{}, map[string]string{}
+	for _, e := range env {
+		name, value, _ := strings.Cut(e, "=")
+		if n, ok := strings.CutPrefix(name, "GIT_CONFIG_KEY_"); ok {
+			keys[n] = value
+		} else if n, ok := strings.CutPrefix(name, "GIT_CONFIG_VALUE_"); ok {
+			values[n] = value
+		}
+	}
+	var out []string
+	for n, k := range keys {
+		out = append(out, k+"="+values[n])
+	}
+	return out
+}
+
+// The price of the fix, pinned: a redirect inside the origin (a remote URL without `.git` that the
+// forge sends on to the one with it, a renamed project) is no longer followed when a token is sent,
+// and the fetch fails; without a token it still is.
+func TestARedirectInsideTheOriginIsNotFollowedWithAToken(t *testing.T) {
+	bare := gitrepo.Bare(t)
+	backend := gitrepo.HTTPHandler(t, bare)
+	name := filepath.Base(bare.Root)
+	short := "/" + strings.TrimSuffix(name, ".git") + "/"
+	srv, f := recording(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if rest, ok := strings.CutPrefix(r.URL.Path, short); ok {
+			http.Redirect(w, r, "/"+name+"/"+rest+"?"+r.URL.RawQuery, http.StatusMovedPermanently)
+			return
+		}
+		backend.ServeHTTP(w, r)
+	}))
+	r := newRepo(t)
+	r.SetConfig("remote.origin.url", srv.URL+strings.TrimSuffix(short, "/"))
+
+	if _, err := Run(t.Context(), fetchOrigin(r, "", "")); err != nil {
+		t.Fatalf("the fetch without a token through the redirect failed: %v", err)
+	}
+	res, err := Run(t.Context(), fetchOrigin(r, testToken, srv.URL))
+	if err == nil {
+		t.Fatalf("the fetch with a token followed the redirect: %q", f.requests())
+	}
+	if !res.TokenRedirected || !TokenRedirected(err) {
+		t.Errorf("TokenRedirected is %v: the failure is not said as a redirect (stderr %q)", res.TokenRedirected, res.Stderr)
+	}
+}
+
+// The clone of the explorer: the same price and the same flag.
+func TestACloneTheForgeRedirectsIsSaidAsARedirect(t *testing.T) {
+	bare := gitrepo.Bare(t)
+	backend := gitrepo.HTTPHandler(t, bare)
+	name := filepath.Base(bare.Root)
+	short := "/" + strings.TrimSuffix(name, ".git") + "/"
+	srv, _ := recording(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if rest, ok := strings.CutPrefix(r.URL.Path, short); ok {
+			http.Redirect(w, r, "/"+name+"/"+rest+"?"+r.URL.RawQuery, http.StatusMovedPermanently)
+			return
+		}
+		backend.ServeHTTP(w, r)
+	}))
+	url := srv.URL + strings.TrimSuffix(short, "/")
+
+	res, err := Clone(t.Context(), CloneSpec{URL: url, Dir: cloneTarget(t), Token: testToken})
+	if err == nil {
+		t.Fatal("the clone with a token followed the redirect")
+	}
+	if !res.TokenRedirected || !TokenRedirected(err) {
+		t.Errorf("TokenRedirected is %v: the failure is not said as a redirect (stderr %q)", res.TokenRedirected, res.Stderr)
+	}
+}
+
+// The lines git writes for a 3xx it did not follow, measured (redirect.go), and lines that only look like
+// them: a server's own text, another status, another program's words.
+func TestARedirectIsRecognizedOnlyInGitsOwnLines(t *testing.T) {
+	for _, tt := range []struct {
+		stderr string
+		want   bool
+	}{
+		{"fatal: unable to access 'http://127.0.0.1:1/repo/': The requested URL returned error: 301", true},
+		{"fatal: unable to access 'https://forge.example/g/r/': The requested URL returned error: 302\n", true},
+		{"fatal: unable to access 'https://forge.example/r/': The requested URL returned error: 308 Permanent Redirect", true},
+		{"error: RPC failed; HTTP 307 curl 22 The requested URL returned error: 307\nfatal: expected flush after ref listing", true},
+		{"warning: x\r\nfatal: unable to access 'https://f/r/': The requested URL returned error: 301\r\n", true},
+		{"fatal: unable to access 'https://f/r/': The requested URL returned error: 404", false},
+		{"fatal: unable to access 'https://f/r/': The requested URL returned error: 401", false},
+		{"error: RPC failed; HTTP 500 curl 22 The requested URL returned error: 500", false},
+		{"remote: fatal: unable to access 'https://f/r/': The requested URL returned error: 301", false},
+		{"fatal: unable to access 'https://f/r/': The requested URL returned error: 3011", false},
+		{"", false},
+	} {
+		if got := saysRedirected(tt.stderr); got != tt.want {
+			t.Errorf("saysRedirected(%q) = %v, want %v", tt.stderr, got, tt.want)
+		}
+	}
+	line := "fatal: unable to access 'https://f/r/': The requested URL returned error: 301"
+	if tokenRedirected(false, errors.New("exit 128"), line) {
+		t.Error("a command that was sent no token is said as a redirect of the token")
+	}
+	if tokenRedirected(true, nil, line) {
+		t.Error("a command that succeeded is said as a redirect")
 	}
 }
 
@@ -543,5 +688,74 @@ func TestTheScopedHeaderIsNotOfferedToAnotherPort(t *testing.T) {
 	}
 	if len(forgeB.requests()) == 0 {
 		t.Error("the fetch never reached the second server: the test proves nothing")
+	}
+}
+
+// A setting of the user's own files more specific than the origin (a path, a user name) beats the token's
+// http.<origin>/.followRedirects=false, so with it the redirect was followed and the token went with it
+// (DEVDESK-1031, found by the audit). The executor asks git for the value that applies to the URL it will
+// contact, under the command's own environment, and withholds the token unless it is false. A generic
+// http.followRedirects of the user's is beaten by the origin-scoped false and changes nothing (the control).
+func TestAUserSettingThatFollowsRedirectsForTheURLWithholdsTheToken(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		section  func(origin string) string // the [http "<url>"] the user's file sets
+		user     string                     // a user name in the remote URL
+		value    string
+		withheld bool
+	}{
+		{"generic, true", func(string) string { return "" }, "", "true", false},
+		{"the path of the repository, true", func(o string) string { return o + "/repo.git" }, "", "true", true},
+		{"the path of the repository, initial", func(o string) string { return o + "/repo.git" }, "", "initial", true},
+		{"a user name, true", func(o string) string { return strings.Replace(o, "://", "://alice@", 1) + "/" }, "alice", "true", true},
+		{"the path of the repository, false", func(o string) string { return o + "/repo.git" }, "", "false", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			bare := gitrepo.Bare(t)
+			_, witness := recording(t, gitrepo.HTTPHandler(t, bare))
+			srv, redirector := recording(t, redirectTo(witness.url))
+			section := "[http]"
+			if s := tt.section(srv.URL); s != "" {
+				section = "[http \"" + s + "\"]"
+			}
+			useGlobalConfig(t, section+"\n\tfollowRedirects = "+tt.value+"\n")
+			remote := srv.URL + "/" + filepath.Base(bare.Root)
+			if tt.user != "" {
+				remote = strings.Replace(remote, "://", "://"+tt.user+"@", 1)
+			}
+
+			t.Run("fetch", func(t *testing.T) {
+				r := newRepo(t)
+				r.SetConfig("remote.origin.url", remote)
+				res, _ := Run(t.Context(), fetchOrigin(r, testToken, srv.URL))
+				if res.TokenWithheld != tt.withheld {
+					t.Errorf("TokenWithheld = %v, want %v", res.TokenWithheld, tt.withheld)
+				}
+			})
+			t.Run("clone", func(t *testing.T) {
+				res, _ := Clone(t.Context(), CloneSpec{URL: remote, Dir: cloneTarget(t), Token: testToken})
+				if res.TokenWithheld != tt.withheld {
+					t.Errorf("TokenWithheld = %v, want %v", res.TokenWithheld, tt.withheld)
+				}
+			})
+			if witness.sawToken() {
+				t.Errorf("the server a redirect led to received the token: %q", witness.requests())
+			}
+			if !tt.withheld && !redirector.sawToken() {
+				t.Errorf("the token was not sent to its origin: %q", redirector.requests())
+			}
+		})
+	}
+}
+
+// withConfig appends to the settings the environment passes, as environment numbers them.
+func TestWithConfigAppendsAfterTheSettingsOfTheEnvironment(t *testing.T) {
+	env := environment(nil, Network, []kv{{"a.b", "1"}}, "")
+	got := configOf(withConfig(env, []kv{{"c.d", "2"}}))
+	if !slices.Contains(got, "a.b=1") || !slices.Contains(got, "c.d=2") || len(got) != 2 {
+		t.Errorf("settings %q", got)
+	}
+	if !slices.Contains(withConfig(env, []kv{{"c.d", "2"}}), "GIT_CONFIG_COUNT=2") {
+		t.Error("GIT_CONFIG_COUNT is not 2")
 	}
 }

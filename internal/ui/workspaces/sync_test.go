@@ -2,6 +2,7 @@ package workspaces
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -433,5 +434,55 @@ func TestSyncOfAnSSHRemoteOnTheForgeHostNeverReadsTheSecretStore(t *testing.T) {
 	}
 	if done.TokenWithheld {
 		t.Error("an ssh remote reported a withheld token")
+	}
+}
+
+// DEVDESK-1031: a sync that sent the forge token and that the forge redirected fails with a cause the user can
+// act on, so the summary says it first, at Error, by the repository's name and never by its URL; the
+// message's Transition carries the fixed cause the summary counts.
+func TestTheSummarySaysTheForgeRedirectedARemote(t *testing.T) {
+	msg := WorkspaceSyncCompleteMsg{RepoPath: devdeskPath, Error: fmt.Errorf("fetch: %w", git.ErrForgeRedirected)}
+	if tr := msg.Transition(); tr.State != jobs.ItemFailed || tr.Detail != git.RedirectedCause {
+		t.Fatalf("transition %v %q, want failed with %q", tr.State, tr.Detail, git.RedirectedCause)
+	}
+
+	m := running(t, loadedModel(t), jobs.KindSync, devdeskPath)
+	m = withJobs(t, m, settledRun(jobs.KindSync, jobs.ItemFailed, git.RedirectedCause, devdeskPath))
+	m = feed(t, m, msg)
+
+	footer := m.RenderFooter(200)
+	if !strings.Contains(footer, "The forge redirected the remote of devdesk: set its final URL") {
+		t.Errorf("the summary does not say the forge redirected the remote:\n%s", footer)
+	}
+	if m.footer.Level() != sharedcomponents.LevelError {
+		t.Errorf("level = %v, want Error", m.footer.Level())
+	}
+	if strings.Contains(footer, "http") {
+		t.Errorf("the footer names a URL:\n%s", footer)
+	}
+	if strings.Contains(footer, "failed") {
+		t.Errorf("the redirected repository is reported twice:\n%s", footer)
+	}
+
+	// the error the sync returns is the executor's, wrapped in a SyncError: the transition reads it the same way
+	real := WorkspaceSyncCompleteMsg{RepoPath: devdeskPath,
+		Error: &git.SyncError{Step: git.StepFetch, Err: &gitexec.ExitError{Sub: "fetch", Code: 128, TokenRedirected: true}}}
+	if tr := real.Transition(); tr.Detail != git.RedirectedCause {
+		t.Errorf("the transition of a redirected SyncError reads %q", tr.Detail)
+	}
+	if tr := (WorkspaceSyncCompleteMsg{RepoPath: devdeskPath, Error: errors.New("fatal: x")}).Transition(); tr.Detail == git.RedirectedCause {
+		t.Error("a failure that is not a redirect is said as one")
+	}
+}
+
+// The phrase for several repositories, and none for a failure that is not a redirect.
+func TestTheRedirectPartCountsOnlyTheRedirectedRepositories(t *testing.T) {
+	if got := redirectedPart(2, "devdesk"); got != "The forge redirected the remotes of 2 repositories: set their final URL" {
+		t.Errorf("redirectedPart(2) = %q", got)
+	}
+	m := loadedModel(t)
+	run := settledRun(jobs.KindSync, jobs.ItemFailed, "sync failed — check logs", devdeskPath)
+	if s := m.syncSummary(run); strings.Contains(s, "redirected") {
+		t.Errorf("a failure that is not a redirect is said as one: %q", s)
 	}
 }

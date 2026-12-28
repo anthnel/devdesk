@@ -108,6 +108,10 @@ type Result struct {
 	// is an http(s) one: it is of another origin than the token was chosen for, or the
 	// configuration of the repository rewrites its URL or shapes the connection.
 	TokenWithheld bool
+	// TokenRedirected is true when the Spec's Token was sent, the command failed, and git says the forge
+	// answered with a redirect it did not follow (redirect.go): a token never follows one (DEVDESK-1031), so the
+	// remote's URL must be the final one. Never set for a command that was sent no token.
+	TokenRedirected bool
 	// WindowsHelper is true when a Network command ran with a credential helper of the user's own
 	// (system or global configuration) that is a Windows executable, which opens a window of its
 	// own where git's terminal prompt is off. A heuristic on the helper's value (".exe"), never a
@@ -116,7 +120,7 @@ type Result struct {
 	// Processes is the number of git processes the Run started for the repository: the check
 	// that the folder is its top, the reading of its configuration (a Read form that cannot
 	// start a filter driver does not read it, noFilterForms), the question about a remote's URL
-	// when a token is sent, and the command. The probe of the version of git is not counted: it
+	// and the one about http.followRedirects when a token is sent (token.go), and the command. The probe of the version of git is not counted: it
 	// is shared and kept. It is what a caller counts a read in, and it is set when Run fails too.
 	Processes int
 	// StderrDropped is the number of bytes of standard error that were read and kept in neither the head nor the
@@ -162,6 +166,9 @@ type ExitError struct {
 	// Signal says, in the words of the standard library ("broken pipe", "terminated"), which
 	// signal ended the command when one did (Code is then -1). It is never a word of git's.
 	Signal string
+	// TokenRedirected is Result.TokenRedirected, so a caller that kept only the error can tell it
+	// (TokenRedirected).
+	TokenRedirected bool
 }
 
 func (e *ExitError) Error() string {

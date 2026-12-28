@@ -121,7 +121,7 @@ func run(ctx context.Context, s Spec, launched *launches) (Result, error) {
 	cfg, ssh := profileConfig(s.Profile, hooks, entries)
 	cfg = withTwohead(cfg, have)
 	cfg = append(cfg, subcommandConfig(sub)...)
-	withheld := false
+	withheld, tokenSent := false, false
 	if s.Token != "" {
 		// the remote is asked about under the switches of the profile, without the token
 		probe := environment(base, s.Profile, cfg, ssh)
@@ -130,9 +130,8 @@ func run(ctx context.Context, s Spec, launched *launches) (Result, error) {
 			return Result{}, deadline(ctx, err)
 		}
 		withheld = w
-		if set != nil {
-			cfg = append(cfg, *set)
-		}
+		cfg = append(cfg, set...)
+		tokenSent = set != nil
 	}
 	env := environment(base, s.Profile, cfg, ssh)
 	if s.Profile == Network && sub == "push" {
@@ -164,6 +163,7 @@ func run(ctx context.Context, s Spec, launched *launches) (Result, error) {
 	out := execute2(ctx, s.Repo, env, s.Stdin, maxOut, args...)
 	res := Result{Stdout: out.stdout, Stderr: maskStderr(out.stderr, append(slices.Clone(s.Revs), configURLs(entries, s.Revs)...)), ExitCode: out.code, TokenWithheld: withheld,
 		WindowsHelper: namesWindowsHelper(s.Profile, entries), StderrDropped: out.dropped, CommandStarted: out.started}
+	res.TokenRedirected = tokenRedirected(tokenSent, out.err, res.Stderr)
 	if trace != "" && out.started {
 		// git that never ran wrote no trace: its absence is not an incomplete reading
 		res.Hooks, res.HooksIncomplete = readHookTrace(trace)
@@ -182,7 +182,8 @@ func finish(ctx context.Context, sub string, res Result, err error) (Result, err
 	case ctx.Err() != nil:
 		return res, deadline(ctx, ctx.Err())
 	case err != nil:
-		return res, &ExitError{Sub: sub, Code: res.ExitCode, Detail: lastLine(res.Stderr), Signal: killedBy(err)}
+		return res, &ExitError{Sub: sub, Code: res.ExitCode, Detail: lastLine(res.Stderr), Signal: killedBy(err),
+			TokenRedirected: res.TokenRedirected}
 	}
 	return res, nil
 }

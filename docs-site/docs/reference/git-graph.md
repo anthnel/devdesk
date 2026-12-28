@@ -378,7 +378,12 @@ never touches the secret store, and neither does a host that is not the forge's.
 remote into https no longer gets the token, and it is held back when the repository's own configuration rewrites the
 remote or redirects the connection. In that case the fetch still runs, without the token, and the footer starts with
 `Fetched without the forge token (check logs) —` before the usual sentence. If a fetch that was held back then fails,
-only the log says the token was not sent. Not run: Windows and macOS (where the view's changes are greyed), a remote that asks for a login
+only the log says the token was not sent. **The token never follows a redirect:** when it is sent and the forge answers
+the fetch with a redirect (a remote URL without `.git`, a renamed or moved project, `http://` sent to `https://`), the
+fetch fails and the footer says `The forge redirected origin: set its final URL` (reason `forge-redirected`, Error).
+Run `git remote set-url origin <final URL>` with the address the forge redirects to, then press `F` again. A
+`followRedirects` setting of your own git configuration for that address holds the token back instead (the footer then
+starts with `Fetched without the forge token (check logs) —`). Not run: Windows and macOS (where the view's changes are greyed), a remote that asks for a login
 over https or ssh, git 2.32 beyond the minimum version.
 
 ## Pushing

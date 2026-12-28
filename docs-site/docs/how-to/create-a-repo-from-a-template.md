@@ -18,6 +18,9 @@ Templates live in a catalog you manage in the **Templates** view (`:templates`, 
 
 !!! note "Private repositories"
     Your forge token is sent only to the forge's own host. For a private repository elsewhere, use an SSH URL.
+    Give the template's final URL, the one that ends in `.git` under the project's current path, over `https://`: the
+    token never follows a redirect, so a URL the forge redirects fails with `the forge redirected the template's URL:
+    set its final URL`.
 
 ## Check it before you use it
 

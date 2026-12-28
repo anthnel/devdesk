@@ -80,7 +80,7 @@ func cloneIn(ctx context.Context, c CloneSpec) (Result, error) {
 	}
 	cfg, ssh := profileConfig(Network, hooks, entries)
 	ceiling := "GIT_CEILING_DIRECTORIES=" + filepath.Dir(cwd)
-	withheld := false
+	withheld, tokenSent := false, false
 	if c.Token != "" {
 		// the token is for the URL being cloned: scoped to its origin, after every rewrite of
 		// the user's own configuration (a clone has no repository configuration yet)
@@ -90,13 +90,13 @@ func cloneIn(ctx context.Context, c CloneSpec) (Result, error) {
 			return Result{}, deadline(ctx, err)
 		}
 		withheld = w
-		if set != nil {
-			cfg = append(cfg, *set)
-		}
+		cfg = append(cfg, set...)
+		tokenSent = set != nil
 	}
 	env := append(environment(base, Network, cfg, ssh), ceiling)
 
 	stdout, stderr, code, err := execute(ctx, cwd, env, nil, 1<<20, "clone", "--end-of-options", c.URL, c.Dir)
 	res := Result{Stdout: stdout, Stderr: maskStderr(stderr, []string{c.URL}), ExitCode: code, TokenWithheld: withheld}
+	res.TokenRedirected = tokenRedirected(tokenSent, err, res.Stderr)
 	return finish(ctx, "clone", res, err)
 }

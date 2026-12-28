@@ -10,6 +10,7 @@ import (
 
 	"github.com/anthnel/devdesk/internal/cache"
 	"github.com/anthnel/devdesk/internal/command"
+	"github.com/anthnel/devdesk/internal/git"
 	"github.com/anthnel/devdesk/internal/jobs"
 	"github.com/anthnel/devdesk/internal/scan"
 	"github.com/anthnel/devdesk/internal/template"
@@ -72,6 +73,10 @@ func (m ScanCompleteMsg) Transition() jobs.Transition {
 	if m.Err != nil {
 		t.State = jobs.ItemFailed
 		t.Detail = "scan failed — check logs"
+		if git.ForgeRedirected(m.Err) {
+			// the token never follows a redirect (DEVDESK-1031): what to do, in fixed words
+			t.Detail = git.RedirectedCause
+		}
 	}
 	return t
 }

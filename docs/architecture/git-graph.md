@@ -12,7 +12,7 @@ every test of the git graph work, and it is imported by `_test.go` files only
 read with `go/parser`, imports only; it cannot see an import path built at run time or a copy of
 the files).
 
-`gitrepo.HTTPRemote(t, bare)` serves a bare repository over smart HTTP with the git of the machine (`git http-backend` behind `net/http/cgi`, pushes accepted, on the loopback, skipped with a reason where the program is absent or on Windows) and returns its URL: a push to it is a push to another machine as far as git is concerned, which a path or a `file://` address cannot say (git starts `receive-pack` here for those, and the receiving repository's hooks run on this machine). The tests of `Z` use it, since the view refuses an address that is a folder of this machine.
+`gitrepo.HTTPRemote(t, bare)` serves a bare repository over smart HTTP with the git of the machine (`git http-backend` behind `net/http/cgi`, pushes accepted, on the loopback, skipped with a reason where the program is absent or on Windows) and returns its URL: a push to it is a push to another machine as far as git is concerned, which a path or a `file://` address cannot say (git starts `receive-pack` here for those, and the receiving repository's hooks run on this machine). The tests of `Z` use it, since the view refuses an address that is a folder of this machine. `gitrepo.HTTPHandler(t, bare)` is the same handler without its server, for a test that wraps it to see the headers a request carried (the redirect test of the forge token, DEVDESK-1031).
 
 ### Isolation
 
@@ -539,6 +539,7 @@ imports neither lipgloss nor the theme (`TestTheRegistryDrawsNothing`).
 | `auth-interaction-window` | Error | `Authentication needs interaction: run git <fetch\|push> in a terminal once — a Windows helper may have opened a window` (WSL, a user helper that is a `.exe`) |
 | `network-timeout` | Error | `<Fetch\|Push> timed out after <n> s` |
 | `auth-or-network` | Error | `Authentication or network failure: <first line of git's error>`, cleaned, masked, cut at 200 bytes |
+| `forge-redirected` | Error | `The forge redirected <remote>: set its final URL` (`F`, only when the fetch was sent the forge token and git says the forge answered a 3xx it did not follow: `gitexec.Result.TokenRedirected`, DEVDESK-1031; the remote by its name, never its URL) |
 | `operation-running` | Warn | `An operation is already running on this repository` |
 | `repository-changed` | Warn | `Repository changed since it was displayed — refreshed, try again` |
 | `lock-held` | Error | `Another git process is running in this repository (<lock>)`, the lock named by its path below the git directory (`index.lock`, `refs/heads/x.lock`), `a lock file` when git did not say where |
@@ -922,10 +923,37 @@ path a file name. `rev-parse` prints `--end-of-options` back unless `--verify` i
   `http.curloptResolve`, `http.sslVerify` or `proxySSLVerify` not true, `http.sslCAInfo`, `sslCAPath`, `sslCert`,
   `cookieFile`, `extraHeader`, `followRedirects`, `proactiveAuth`, `pinnedPubKey`, `sslBackend`...). Otherwise no
   token is sent and `Result.TokenWithheld` is true when the remote is http(s); an ssh remote has no use for it, and
-  nothing is said. Measured (git 2.47, the curl of this machine, `TestTheHeaderIsScopedToItsOriginAndFollowsNoRedirect`):
-  a 302 to another port does not carry the header, scoped or not, and a header scoped to one origin is not offered to
-  another; the scope is a second line, the withholding above is the first (a scoped key does not protect from a proxy or
-  a forged resolution of the same origin). The list of connection settings belongs to gitexec and `internal/gitaudit`
+  nothing is said. **A token never follows a redirect (DEVDESK-1031):** the token comes with
+  `http.<origin>/.followRedirects=false`. git judges the scope of `http.<origin>/.extraHeader` once, on the URL it was
+  given, and with its default `followRedirects=initial` a 3xx on the first request moves the base of every request that
+  follows: measured on git 2.47.3 (curl 8.14.1) against a real smart-HTTP server behind a 302, curl strips the header
+  from the redirected `GET info/refs` but git sends it on the `POST git-upload-pack` to the new base, for another host,
+  another port of the same host and from https to plain http alike (the earlier note here said a redirect did not carry
+  it: its witness answered 404, which stops git before that POST). The setting is scoped to the origin because git
+  prefers a URL-scoped value over the generic one, and the command's own value beats an equal one of the user's files; a
+  path-scoped `http.<origin>/<path>/.followRedirects`, or one scoped to a user name, of the user's own files still
+  wins (measured: the token then followed the redirect), so `tokenFor` asks git, last, with the environment the command
+  will run with (the token's settings appended, `withConfig`): `git config --get-urlmatch http.followredirects <URL>`
+  on the URL git will contact (for a fetch the remote's, for a clone the URL cloned, every rewrite applied), and sends
+  the token only when the answer is false (`false`, `no`, `off`, `0`, empty); anything else, a failed question
+  included, withholds it (`TokenWithheld`, said as the other withholdings are: the footer of `F` and the log line,
+  which names "the user's git configuration follows redirects for it"). The form exists since git 1.8.5.
+  `TestAUserSettingThatFollowsRedirectsForTheURLWithholdsTheToken` (path `true`, path `initial`, user name `true`,
+  path `false` and a generic `true` that changes nothing; fetch and clone each). **The price:** with a token, a remote URL the forge redirects
+  (a path without `.git` it sends on to the one with it, a renamed or moved project) fails the fetch with git's
+  `returned error: 301` or `302`; the remote must hold the final URL. Without a token nothing changes. **It is said:**
+  `Result.TokenRedirected` (and `ExitError.TokenRedirected`, `gitexec.TokenRedirected(err)`) is true when the token was
+  sent, the command failed and git's standard error holds one of the two measured lines (`redirect.go`: `fatal: unable to
+  access '<url>': The requested URL returned error: 3xx`, and `error: RPC failed; HTTP 3xx curl <n> ...` for a POST,
+  which git never follows), whole lines anchored at both ends; every command runs under `LC_ALL=C`, so the words are
+  git's and curl's English whatever the locale. `internal/git` turns it into an error whose text is the fixed
+  `git.RedirectedCause` (`the forge redirected this remote: set its final URL`, no URL, no token; `git.ForgeRedirected`,
+  `ErrForgeRedirected`) for a clone, a sync and a remote archive, and each surface says it: `F` of the view
+  (`forge-redirected`), `F` of `ws`, the explorer's clone and the template fetch.
+  `TestTheTokenIsNotFollowedThroughARedirectToAnotherOrigin`, `TestARedirectInsideTheOriginIsNotFollowedWithAToken`.
+  A header scoped to one origin is not offered to another (`TestTheScopedHeaderIsNotOfferedToAnotherPort`); the scope
+  is a second line, the withholding above is the first (a scoped key does not protect from a proxy or a forged
+  resolution of the same origin). The list of connection settings belongs to gitexec and `internal/gitaudit`
   builds its network refusals from it (`gitexec.ConnectionShapes`): one list, kept equal by
   `TestTheAuditAndTheTokenRuleShareTheirConnectionList`, since gitexec cannot import the audit. A global rewrite of the
   user's that sends the forge to another origin withholds the token too: the token is for the forge.
@@ -1121,7 +1149,7 @@ does not widen what a form may do: each of these forms keeps its closed option l
 and `stash list` still get `--no-ext-diff --no-textconv --ignore-submodules=dirty`).
 
 `Result.Processes` is the number of git processes a `Run` started for its repository (the check, the listing when it is read, the
-question about a remote's URL when a token is sent, the command; the shared probe of the version is not counted), set when the
+question about a remote's URL and the one about `http.followRedirects` when a token is sent, the command; the shared probe of the version is not counted), set when the
 `Run` fails too. A `Run` of an exempt form is 2 processes and any other `Read` form 3 (an `Inspect` is 1). `TestARunOfTheReadProfileStartsThreeProcessesOneAfterAnother`
 (a form that lists), `TestAReadFormWithoutAListingStartsTwoProcesses` and `TestResultProcessesIsWhatRan` pin the counts and the order of the processes;
 `gitread.Event.Processes` carries it to the readers, and nothing assumes a constant any more (`gitread.LaunchesPerRun` is gone).
@@ -2820,7 +2848,7 @@ Two things outside what DevDesk runs reach the files a switch, a fast-forward or
 
 **Failures.** A failure of the fetch is named as GG-21 names it (`Cannot reach origin: could not connect`, `Fetch timed out after 300 s`...; a closed port over http is `could not connect`, over ssh `connection refused`); a failure of the fast-forward, or of a read of the sync, is a `localStepError` and is never named as the network's (`TestAFailedFastForwardIsNotNamedAsANetworkFailure`): the generic `Git failed — check logs`, git's words in the log. The branch has not moved in either (`TestFNamesAFailureOfTheNetworkAndLeavesTheBranchAlone`), and `esc` ends the fetch with the process group (`TestEscStopsAFetchThatIsRunning`).
 
-**The forge token (DEVDESK-1030).** `F` of the view offers the forge token exactly as `F` of `ws` does: the two share `internal/forgetoken` (`Loader`, a lazy `sync.Once` closure over the secret store and the forge URL, and `ForRemote`, which returns the token only when the remote's stored URL is http(s), scheme case-insensitive, and on the forge's host, and does not call the loader otherwise: an ssh or `git://` remote on the forge never touches the store, and a global `insteadOf` that rewrites ssh to https no longer receives the token, which it did before: a known limit) and `git.RemoteURLOf(ctx, repo, remote)`, the URL of the remote that is actually fetched, which is not always `origin`. The router gives the view the store and the forge URL of the context (`gitview.WithForgeToken`, in `handleGitGraphOpen`); nothing is read there or in `Update` (Rule 110): `fetchWrite` makes one loader per write, and `fetchOutcome.run` reads the remote URL and, only for the forge's host, the store, in the Cmd. The guarantees of D209 are unchanged and stay in `git.SyncContext` and the executor: the token is never in argv, the log or the footer, an ssh remote or a remote outside the forge receives none and says nothing, and it is withheld when the repository's configuration rewrites the remote (`insteadOf`, `pushInsteadOf`) or holds a connection key. When it is withheld (`SyncResult.TokenWithheld`) the fetch goes on without it, the log gets a `WARN [ui/gitgraph] fetch ...` line (`the forge token was not sent: the repository's own configuration rewrites the URL of its remote or sets a connection setting, or the URL git contacts is not of the forge's origin`; no remote or host), and the success sentence is led, at Warn (`Write.Warned`), by `Fetched without the forge token (check logs) — ` (the footer is cut from its end). **Limit:** when the token was withheld and the fetch then fails, the failure is named as any network failure and only the log says the token was not sent. Tests: `internal/ui/gitgraph/gitview/fetch_token_test.go`, `internal/forgetoken/forgetoken_test.go`.
+**The forge token (DEVDESK-1030).** `F` of the view offers the forge token exactly as `F` of `ws` does: the two share `internal/forgetoken` (`Loader`, a lazy `sync.Once` closure over the secret store and the forge URL, and `ForRemote`, which returns the token only when the remote's stored URL is http(s), scheme case-insensitive, and on the forge's host, and does not call the loader otherwise: an ssh or `git://` remote on the forge never touches the store, and a global `insteadOf` that rewrites ssh to https no longer receives the token, which it did before: a known limit) and `git.RemoteURLOf(ctx, repo, remote)`, the URL of the remote that is actually fetched, which is not always `origin`. The router gives the view the store and the forge URL of the context (`gitview.WithForgeToken`, in `handleGitGraphOpen`); nothing is read there or in `Update` (Rule 110): `fetchWrite` makes one loader per write, and `fetchOutcome.run` reads the remote URL and, only for the forge's host, the store, in the Cmd. The guarantees of D209 are unchanged and stay in `git.SyncContext` and the executor: the token is never in argv, the log or the footer, an ssh remote or a remote outside the forge receives none and says nothing, and it is withheld when the repository's configuration rewrites the remote (`insteadOf`, `pushInsteadOf`) or holds a connection key. When it is withheld (`SyncResult.TokenWithheld`) the fetch goes on without it, the log gets a `WARN [ui/gitgraph] fetch ...` line (`the forge token was not sent: the repository's own configuration rewrites the URL of its remote or sets a connection setting, or the URL git contacts is not of the forge's origin, or the user's git configuration follows redirects for it`; no remote or host), and the success sentence is led, at Warn (`Write.Warned`), by `Fetched without the forge token (check logs) — ` (the footer is cut from its end). **Limit:** when the token was withheld and the fetch then fails, the failure is named as any network failure and only the log says the token was not sent. Tests: `internal/ui/gitgraph/gitview/fetch_token_test.go`, `internal/forgetoken/forgetoken_test.go`.
 
 **What no longer happens, in the view and in `ws`** (the user's decision of 2026-12-07, D224): no tag is forced and nothing is pruned, and, since the fetch names its own refspec, no reference outside `refs/remotes/<remote>/` is moved (a new tag git follows is created, never moved). The options `--prune`, `--prune-tags`, `--tags` and `--no-tags` are no longer in the closed list of the `Network` fetch. A tag the remote moved keeps its local value, the remote-tracking branch of a deleted branch stays, and a tag made here and never pushed stays (`TestFMovesNoTagAndDeletesNoReference`; the same in `ws`: `TestSyncLeavesATagTheRemoteRewroteWhereItWas`, `TestSyncKeepsTheRemoteTrackingBranchesTheRemoteDeleted`, `TestSyncPrunesNothingWhateverTheConfigurationSays`). What differs between the two keys: **`ws` fetches first, always, then leaves a tree with changes or a diverged branch as it was** (a repository that is neither behind nor clean-and-behind is fetched all the same, and its counts become true), while **the view refuses a work tree with changes or a diverged branch before any fetch, and even when nothing is behind**; the view goes through the check before a write, the audit included, and `ws` does not (D209); the view holds no forge token and fetches with the user's own credential helper or ssh agent, `ws` offers the forge token under the rules of "Migration of `internal/git`"; the view asks for one remote it displayed, `ws` for whatever the branch pulls from.
 
