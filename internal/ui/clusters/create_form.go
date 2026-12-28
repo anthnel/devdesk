@@ -610,7 +610,7 @@ func (m Model) formStatus() components.Status {
 	}
 	switch n := len(f.currentWarnings()); n {
 	case 0:
-		return components.Status{Text: "Create — no warnings"}
+		return components.Status{Text: "Create"}
 	case 1:
 		return components.Status{Text: "Create anyway — 1 warning above"}
 	default:

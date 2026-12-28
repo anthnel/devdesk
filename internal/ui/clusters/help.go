@@ -142,7 +142,8 @@ func (m Model) GetHelpContent() help.Content {
 			},
 			{
 				Title: "Cluster tool",
-				Body: "The header shows the path and the version of the cluster tool found on this machine, a dash when there is none. " +
+				Body: "The Tool entry of the header shows the version of the cluster tool found on this machine, marked (untested), or ! " +
+					"on a narrow terminal, when it is not one of the tested ones, a dash when there is no tool. The creation form also shows its path. " +
 					"A version that is not among the tested ones is said once per detection; nothing is refused for it.",
 			},
 		},

@@ -303,9 +303,11 @@ private `reason` and `logText`. Three pieces:
 `Blocks()` is every problem but `ProblemNone` and `ProblemToolUnanswered`: a tool that did not answer does not grey `N` (not knowing is not
 knowing it is a no, the creation will say what fails). `Reason()` is empty unless it blocks. `Notice()` is the status line of the view,
 derived on every frame, no timer: an Error for a blocking problem (its reason) or a tool that did not answer, an Info for a version that is
-not among the tested ones or could not be read (nothing is greyed, D14), nothing otherwise. `ToolLine()` is the value of the header entry
-`ToolHeaderKey` (`Cluster tool`): `<path> <version>`, `<path> (version unknown)`, `""` when no tool was found; the path is data, to draw
-through `components.Printable`. `LogText()` is the redacted text of the error that decided, for a tool that did not answer (and a backend
+not among the tested ones or could not be read (nothing is greyed, D14), nothing otherwise. `ToolVersionWordings()` gives the values of the header entry `ToolHeaderKey` (`Tool`), longest first: `<version>`; for an untested one
+`<version> (untested)`, `<version> untested`, `<version> !`, `<version>`; `version unknown`, `unknown`; none when no tool was found. The header takes the
+first that fits `shortcut.HeaderValueWidth` (`…` when none does): the version alone, never cut, because a long path (a WinGet install) truncated it away
+(DEVDESK-1082). `ToolLine()` (`<path> <version>`, `<path> (version unknown)`) is what the
+creation form summary shows. Both are data, to draw through `components.Printable`. `LogText()` is the redacted text of the error that decided, for a tool that did not answer (and a backend
 that could not be opened): the router logs it, never `%v`.
 
 | Situation | `CreateAvailability` (Warn when pressed) | `Notice()` | `Detect` called |
@@ -467,7 +469,7 @@ and nothing else, never `Open` (OC-66 criterion 4: a kubeconfig is a secret DevD
 not knowing is not knowing it is a no. The path comes from `cluster.KubeconfigPath`, one source for the origin and for what OC-66 will copy.
 **It is a display, never a proof**: anyone can create a file of that name, so no decision of security (OC-65 deleting, OC-66 copying) rests on it.
 
-**Untrusted text.** `Cluster.Name`, `Node.Name`, container IDs and the tool line are data: `components.Printable` in `Cell`, `Search`, the
+**Untrusted text.** `Cluster.Name`, `Node.Name`, container IDs, the tool version and the tool line are data: `components.Printable` in `Cell`, `Search`, the
 footer line and the header (`TestUntrustedNamesAreDrawnPrintable`), so the width measured and the text searched are those drawn.
 
 **The status line** (`status()`, derived, no timer), in this order: the load of an empty table (`Loading clusters...`, the shared dot; a new
@@ -478,7 +480,7 @@ a `RowDetail{Glyph (not Idle), Lead}` with no `Text`, so the glyph is in the foo
 tested is also posted as `footer.Info` (3 s) when a NEW detection arrives (identity of the `*shared.ClusterState`, `noticed`), so it is seen with a row
 selected; the same answer broadcast again on each entry does not post it, nor arm a timer, but still reads the list. The body is always `table.View()`
 (Rule 139). The header always has the same two entries, `Clusters` (`<n> (<r> running)`, rows on screen, a cluster running when every node runs) and
-`Cluster tool` (`ToolLine()` through `FoldHome` and `Printable`, a dimmed `-` until there is one).
+`Tool` (`ToolVersionWordings()` through `Printable` and fitted to the column, a dimmed `-` until there is one).
 
 **Failures** (`handleListed`). A cancellation says nothing. An `*docker.UnavailableError` in the chain (`EngineDown.Observe`; the backend wraps it in a
 `ClassEngineUnavailable`) is the state of the view: the table is emptied, no message, `N` is greyed with that sentence; a list that succeeds ends it.
@@ -713,7 +715,7 @@ checks (`nextChecksSeq`, below) and returns the checks and the cursor blink in o
 **The resources (OC-61b3, `create_ports.go`).** `formFacts` also carries `running` (the listed clusters whose state is `running`, every node running: a partial or stopped one does not count), `pending` and `memTotal` (`m.prereq.Host.MemTotal`, 0 when the prerequisites are not known), copied in Update by `Model.formFacts()` from the list in memory, `inFlight` and the registry copy: no engine is asked when the form opens, the memory is the one the last detection read. `pending` is the number of creations of other names queued or under way, `inFlight` united by name with the `provision` items of the registry copy, **whatever the context** (the cluster lives on the engine; a deletion is not a creation), a name once, and a name already listed as running is not counted twice. `profileChecksCmd` hands the three to `Checks`; `clone()` keeps them. `runningNodes` is the number of nodes of the clusters counted in `running`. The memory warning depends on the variant; the running-clusters one does not. The help ("Creating a cluster") says they are not a refusal. See D197 in `docs/backlog.md`.
 
 **The ports of a profile (OC-61b2, `create_ports.go`).** The Cmd reads the table of this machine's sockets (`ports.Listeners`, the seam `listenersRead`) **once for every profile**, and only when at least one profile publishes a host port **and** `enginePortsLocal()` (`docker.EnginePortsAreLocal`, which reads `~/.docker/config.json`, hence a seam and the Cmd only) says the engine binds on this machine; under `portsReadTimeout` (5 s, the bound of the launch check) and given up at the deadline even by a reader that ignores its context. A read that fails or times out leaves `tableRead` false: the machine warns nothing, the proxy and the clusters still do, and the log says `checks: socket table` with the errno alone or the bound, never the error (it may hold a path). A remote engine skips the table but not the clusters. `portHolderOf(listen, facts, table, tableRead)` answers, in this order: **the proxy** (TCP on `127.0.0.1` at `proxyPort`), **a node of a listed cluster** (the first cluster of the list wins when two hold the port), **the machine** (the table); the address judged is the port's, else `caps.DefaultListenAddress`, else the loopback when the backend declared none or an invalid one; the protocol is lower-cased, TCP when unset; the overlap of addresses is `ports.InUse`'s, the rule of the launch form (a wildcard socket holds the port for every address it covers). Settled cases: a UDP or SCTP port is never the proxy's (it is TCP), SCTP is not in the table, and the ports of a node are those the last list read for it, whatever its state: a stopped node keeps its published ports (`nodeOf` reads `HostConfig`, OC-58 sections 2 and 4), so a stopped cluster still holds them and a restart would conflict. Limits: two creations started together (neither is listed yet) that publish the same host port are not told apart, since the Warn reads a snapshot; `proxyPort` is read once by `New(cfg)`, and the router builds the view again from the current configuration after a saved configuration (`rebuildViews`) and a context switch (`reinitializeViews`), which also closes an open form, so a changed `network.proxy_port` is read on the next opening and never in an open form. The seams are neutralised for the whole package by `init` in the tests, replaced by `useListeners` and `usePortsLocal`, and `SwapPortsSeamsForTest(read, local)` (it panics outside a test binary, as `SwapSettleWaitForTest` does) is for the router's `TestMain`: `ports.Listeners` panics in a test binary that reaches it unreplaced (DEVDESK-824). Held ports come after the facts of the host, port by port, a port's listen-address Warn before its holder's; the count on the button counts what is said. `handleChecks` drops an answer whose `Seq`
-is not the open form's and one whose `Warnings` do not hold exactly one entry per variant of every choice (`covers`; an empty answer would show `No warnings` for profiles nobody
+is not the open form's and one whose `Warnings` do not hold exactly one entry per variant of every choice (`covers`; an empty answer would show no warning for profiles nobody
 checked). `Seq` comes from a **package** counter (`checksSeq`, `nextChecksSeq`, atomic, moved only in Update), not from the model: the router builds the
 view again at a context switch, a saved configuration or a theme, and a counter that restarts at 0 in every `Model` would hand a late answer of the old
 view the number of the new form's opening. **The router** carries `clusters.ProfileChecksMsg` with `routeAnswer(command.ViewClusters, msg)` (`internal/app/app.go`), on screen or
@@ -769,7 +771,7 @@ good one. `ResidueMaxBytes` is shared with `internal/kind` (`residueMaxBytes = c
 **The body (`create_form_render.go`).** One list of painted lines: a blank line (Rule 131), `Profile` (`IconSelect`, `›`, the value, `(2 of 3)` in dim
 with two or more), an optional note (invalid profiles, else where to write one's own), `Name`, a blank line, `What will be created` (`SubTitleStyle`), the
 entries (`Nodes`, `Node image`, `API server`, `Ports and mounts` on one line when both are empty or `Ports` and `Mounts`, `Kubeconfig`, `Cluster tool`,
-`Time`), a blank line, `Warnings (n)` (or `No warnings`, or `Checking the profile...`) with one entry per warning, a blank line and the button.
+`Time`), a blank line, then, only while there is something to say, `Checking the profile...` or a `Warnings (n)` title under `theme.IconWarning` with one `theme.IconCircle` bullet per warning, followed by a blank line (with no warning there is neither, DEVDESK-1082), and the button.
 `Create anyway` when there is at least one warning, `Create` otherwise. The usable width is the frame less the two columns of border the router's viewport takes off (`usableWidth` = `max(width-2, 1)`): every line is painted on
 it (Rule 115) and the content is at most `maxContentCells` = 100 wide within it (`contentWidth` = `min(usableWidth, 100)`). A value is **never shortened**: sentences wrap at word boundaries with `ansi.Wrap`, data (image, ports, mounts, kubeconfig,
 tool line) are cut at the column with `ansi.Hardwrap`, both on the plain text before it is styled, so no escape sequence is cut and no character is lost.
@@ -780,14 +782,14 @@ reported: it is data and may contain the name of the tool; G10 covers the labels
 
 **The window (R4).** When the body is taller than the viewport, `windowAt(n, h, top)` shows `h` lines exactly: a hint **replaces** the first or last line
 of the window, never adds one (`↑ Profile and Name above` / `↑ More above`; `↓ 2 warnings and Create below` / `1 warning and Create below` /
-`No warnings; Create below` / `More below`, with `theme.IconArrowUp` and `theme.IconArrowDown`). Under three lines there is no hint. `followFocus` runs in
+`Create below` when there is no warning / `More below`, with `theme.IconArrowUp` and `theme.IconArrowDown`). Under three lines there is no hint. `followFocus` runs in
 Update (after a key, a checks answer, a list, a resize), never in a render: the button puts the window at the bottom (the last line is the button),
 `Profile` and `Name` bring the window to the top when they fit. `pgup` and `pgdown` scroll by one window without moving the focus. `enter` on a button that
 is out of the window only brings it back (`focusVisible`): a barrier is not crossed blind.
 
 **The footer of the form (`formStatus`, derived, no timer).** After a timed message when there is one (`FooterMessage.View` always draws it first):
 the error of the field (Rule 140), then `Checking the profile...` with the activity dot while the checks are out, then, with the focus on the button, an Info
-`Create anyway — 2 warnings above`, `Create anyway — 1 warning above` or `Create — no warnings`, else empty. `footerStatus()` is `formStatus()` while the
+`Create anyway — 2 warnings above`, `Create anyway — 1 warning above` or `Create`, else empty. `footerStatus()` is `formStatus()` while the
 form is open and `status()` otherwise; `WantsBlink` and the footer render read that one function. The title is `Clusters › New cluster`, the shortcuts are
 `←→ Change profile` (greyed by `profileStep`), `enter Confirm`, `esc Cancel`.
 

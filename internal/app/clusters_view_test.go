@@ -262,7 +262,7 @@ func TestTheRouterDrawsTheHeaderOfClusters(t *testing.T) {
 
 	header := ansi.Strip(b.a.renderHeader())
 
-	for _, want := range []string{"Clusters", "2 (1 running)", cluster.ToolHeaderKey, benchToolPath + " " + benchToolVersion} {
+	for _, want := range []string{"Clusters", "2 (1 running)", cluster.ToolHeaderKey, benchToolVersion} {
 		if !strings.Contains(header, want) {
 			t.Errorf("the header does not show %q:\n%s", want, header)
 		}
@@ -270,6 +270,35 @@ func TestTheRouterDrawsTheHeaderOfClusters(t *testing.T) {
 	// The line of the selected row, derived, in the footer.
 	if footer := ansi.Strip(b.a.renderViewFooter()); !strings.Contains(footer, "ci — 0 of 2 nodes running") {
 		t.Errorf("the footer does not say the selected cluster's nodes:\n%s", footer)
+	}
+}
+
+// The info column is a quarter of the terminal: the version is never cut, the marker shortens (DEVDESK-1082).
+func TestTheRenderedToolEntryNeverCutsTheVersion(t *testing.T) {
+	for _, tc := range []struct {
+		width   int
+		version string
+		want    string
+	}{
+		{80, "0.33.0", "Tool    : 0.33.0 !"},
+		{100, "0.33.0", "Tool    : 0.33.0 !"},
+		{120, "0.33.0", "Tool    : 0.33.0 (untested)"},
+		{80, "", "Tool    : unknown"},
+		{100, "", "Tool    : unknown"},
+		{120, "", "Tool    : version unknown"},
+	} {
+		t.Run(fmt.Sprintf("%d columns, version %q", tc.width, tc.version), func(t *testing.T) {
+			b := newClustersBench(t)
+			b.fake.ToolResult = cluster.Tool{Path: benchToolPath, Version: tc.version}
+			b.a.Update(testutil.Resize(tc.width, 30))
+			openCommand(t, b.a, "clusters")
+
+			header := ansi.Strip(b.a.renderHeader())
+
+			if !strings.Contains(header, tc.want) {
+				t.Errorf("the header does not show %q:\n%s", tc.want, header)
+			}
+		})
 	}
 }
 
