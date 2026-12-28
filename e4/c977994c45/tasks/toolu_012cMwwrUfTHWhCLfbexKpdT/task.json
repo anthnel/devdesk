@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_012cMwwrUfTHWhCLfbexKpdT",
+  "agent_id": "ab13ae06bb6bd192a",
+  "subagent_type": "product-team:pm",
+  "task_description": "Draft Gateway API / Ingress story",
+  "token_usage": {
+    "input_tokens": 26,
+    "cache_creation_tokens": 179213,
+    "cache_read_tokens": 1457609,
+    "output_tokens": 21989,
+    "api_call_count": 12
+  },
+  "started_at": "2026-12-28T10:10:03.142991023+01:00",
+  "completed_at": "2026-12-28T10:12:17.642215968+01:00"
+}
