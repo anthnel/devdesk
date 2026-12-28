@@ -3,6 +3,8 @@ package kind
 import (
 	"context"
 	"errors"
+	"log"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -11,7 +13,8 @@ import (
 
 // Create makes a cluster and writes its dedicated kubeconfig. In this order, and nothing else:
 //
-//  1. checkCreatable: a context that ended is answered first; the request is validated and its
+//  1. checkCreatable: a context that ended is answered first; a routing mode the capabilities do
+//     not list is refused (*cluster.RoutingError); the request is validated and its
 //     name is judged against the limit of its profile, so the reason of the input comes back as it
 //     is and nothing is classified; a registry directory that is missing or is not a directory is
 //     refused (checkRegistryDirs); the kubeconfig must be the dedicated path of THIS user's home;
@@ -33,7 +36,10 @@ import (
 //  6. an exit 0 makes the file private through its descriptor (secureCreated). A wait that expired
 //     (the warning line, or a `✗ Waiting` step line) is ClassTimeout AFTER that, and the cluster is
 //     left: the caller refreshes the list and the user deletes it from there. The failure to
-//     secure the file wins over the timeout.
+//     secure the file wins over the timeout;
+//  7. with a routing, and only after a file made private and a wait that did not expire, it is
+//     installed inside the node (installRouting). A failure there is ClassRoutingFailed and the
+//     cluster is left; a cancellation there is a *cluster.InterruptedError, as for the tool.
 //
 // A creation that ends with its context is never compensated here, the backend only says what
 // the context cut. A cancellation that came after the tool was launched is a
@@ -69,13 +75,19 @@ func (b *Backend) Create(ctx context.Context, req cluster.Request, _ func(cluste
 		}
 		return err
 	}
-	failure, failed := classifyCreate(req, capabilities.DefaultImage, out)
+	asked := req // a host port the routing asks for can be the one already taken
+	asked.Profile.Ports = slices.Concat(req.Profile.Ports, cluster.RoutingPorts(req.Routing))
+	failure, failed := classifyCreate(asked, capabilities.DefaultImage, out)
 	if failed && out.ExitCode != 0 {
 		classified := cluster.NewError(failure.Class, op, name, failure.Cause, nil)
 		classified.NodesMayRemain = failure.NodesMayRemain
 		return classified
 	}
 	secured := withOperation(secureCreated(req.Kubeconfig), op, name)
+	routed := req.Routing.Mode != cluster.RoutingNone
+	if routed && (secured != nil || failed) {
+		log.Printf("INFO [kind] create %s: Gateway API install skipped, the creation did not end well", name)
+	}
 	switch {
 	case secured != nil && failed:
 		return withTimeout(secured, op, name)
@@ -86,6 +98,8 @@ func (b *Backend) Create(ctx context.Context, req cluster.Request, _ func(cluste
 		// The tool exited 0: its wait expired and the cluster stands, only not ready.
 		classified.ClusterLeft = failure.Class == cluster.ClassTimeout
 		return classified
+	case routed:
+		return installRouting(ctx, name, req.Routing)
 	}
 	return nil
 }
@@ -98,6 +112,11 @@ func (b *Backend) checkCreatable(ctx context.Context, req cluster.Request) error
 	name := req.Name
 	if err := endedError(ctx, op, name); err != nil {
 		return err
+	}
+	if mode := req.Routing.Mode; mode != cluster.RoutingNone {
+		if _, offered := capabilities.RoutingSpecFor(mode); !offered {
+			return &cluster.RoutingError{Field: "routing", Reason: cluster.ReasonRoutingNotOffered}
+		}
 	}
 	if err := req.Validate(); err != nil {
 		return err

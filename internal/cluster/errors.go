@@ -41,9 +41,12 @@ const (
 	ClassUnsupportedCluster
 
 	// ClassKubeconfigInUse: the dedicated kubeconfig could not be removed because another program
-	// holds it open (Windows, ERROR_SHARING_VIOLATION; OC-87c). It is the last class: the values
-	// of the others do not move.
+	// holds it open (Windows, ERROR_SHARING_VIOLATION; OC-87c).
 	ClassKubeconfigInUse
+
+	// ClassRoutingFailed: the cluster is ready but its routing was not installed (DEVDESK-1076).
+	// It is the last class: the values of the others do not move.
+	ClassRoutingFailed
 )
 
 // String is the log words of the class, never the tool's name.
@@ -73,6 +76,8 @@ func (c Class) String() string {
 		return "cluster not supported"
 	case ClassKubeconfigInUse:
 		return "kubeconfig in use"
+	case ClassRoutingFailed:
+		return "routing failed"
 	}
 	return "unknown"
 }
@@ -93,6 +98,7 @@ var (
 
 	ErrClusterNotSupported = errors.New("cluster not supported for this operation")
 	ErrKubeconfigInUse     = errors.New("cluster kubeconfig in use by another program")
+	ErrRoutingFailed       = errors.New("cluster routing not installed")
 )
 
 // sentinels maps a class to its errors.Is target.
@@ -109,6 +115,7 @@ var sentinels = map[Class]error{
 	ClassKubeconfigLeft:     ErrKubeconfigLeft,
 	ClassUnsupportedCluster: ErrClusterNotSupported,
 	ClassKubeconfigInUse:    ErrKubeconfigInUse,
+	ClassRoutingFailed:      ErrRoutingFailed,
 }
 
 // UI sentences, US English, fixed.
@@ -223,6 +230,7 @@ type Error struct {
 	// says the API server did not answer. A deadline anywhere else in a start (the read of the nodes,
 	// the start of a container) says nothing of the API server and keeps MsgTimeout.
 	WaitingForAPI bool
+	routing       RoutingFailure // ClassRoutingFailed only, set by NewRoutingError
 	cause         string
 	err           error
 }
@@ -342,6 +350,8 @@ func (e *Error) UserMessage() string {
 			}
 		}
 		return MsgEngineUnavailable
+	case ClassRoutingFailed:
+		return RoutingFailedMessage(e.routing)
 	}
 	return MsgFailed
 }
@@ -359,7 +369,7 @@ func (e *Error) Is(target error) bool {
 }
 
 // UserMessage is the sentence a view shows for err: the sentence of a *Error in the
-// chain; the fixed reason of a refused name or profile (never the written value); "" for a
+// chain; the fixed reason of a refused name, profile or routing (never the written value); "" for a
 // cancellation (the caller says "Cancelled"); the timeout sentence for a deadline; MsgFailed
 // for anything else.
 func UserMessage(err error) string {
@@ -367,6 +377,7 @@ func UserMessage(err error) string {
 		classified *Error
 		name       *NameError
 		profile    *ProfileError
+		routing    *RoutingError
 	)
 	switch {
 	case err == nil:
@@ -377,6 +388,8 @@ func UserMessage(err error) string {
 		return name.Reason
 	case errors.As(err, &profile) && profile.Reason != "":
 		return profile.Reason
+	case errors.As(err, &routing) && routing.Reason != "":
+		return routing.Reason
 	case errors.Is(err, context.Canceled):
 		return ""
 	case ClassOf(err) == ClassTimeout:

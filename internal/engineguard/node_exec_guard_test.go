@@ -14,7 +14,8 @@ import (
 )
 
 // OC-70 (DEVDESK-888), guard N1, the guard that goes with docker.ProbeAPIReady: a command is run INSIDE a node of a
-// cluster from ONE place, docker.getFromNode. Since OC-97 (DEVDESK-1058) it serves a second read,
+// cluster from ONE place, docker.nodeKubectl (DEVDESK-1076: the install of the routing and the reads below
+// share it; it was getFromNode). Since OC-97 (DEVDESK-1058) it serves a second read,
 // docker.ReadAPIServerVersion (`get --raw /version`, the lab proof of a node image), under the same validation.
 // The probe of the API server runs `<engine> exec <id> kubectl --kubeconfig <path> get
 // --raw /readyz` in the control-plane node: the credentials stay in the node, no port of the host is involved,
@@ -52,8 +53,8 @@ type nodeExecException struct {
 
 var nodeExecExceptions = []nodeExecException{
 	{
-		File: "internal/docker/apiserver_probe.go", Func: "getFromNode", Sites: 1,
-		Reason: "permanent: the one place that runs a command in a node of a cluster. It builds the constant argv of a read of the API server (/readyz or /version, constants of its two callers, with the kubeconfig of the node itself), after it validated the identifier and the path, with a deadline and the caller's context.",
+		File: "internal/docker/node_kubectl.go", Func: "nodeKubectl", Sites: 1,
+		Reason: "permanent: the one place that runs a command in a node of a cluster. It builds the argv from the validated identifier and kubeconfig path, followed by words built by the functions of internal/docker only (TestOnlyTheNodeCommandsRunInANode), with a deadline and the caller's context.",
 	},
 }
 
@@ -128,7 +129,7 @@ func judgeNodeExec(found []nodeExecSite, exceptions []nodeExecException) []strin
 	for _, k := range keys {
 		for _, s := range byFunc[k] {
 			problems = append(problems, fmt.Sprintf("%s: a []string literal spells `exec` and `kubectl`: a command is run in a node of a cluster "+
-				"from docker.ProbeAPIReady or docker.ReadAPIServerVersion (internal/docker/apiserver_probe.go), which validate their parameters, and nowhere else (OC-70, DEVDESK-888)", s))
+				"from docker.nodeKubectl (internal/docker/node_kubectl.go), behind functions that validate their parameters, and nowhere else (OC-70, DEVDESK-888, DEVDESK-1076)", s))
 		}
 	}
 	return problems
@@ -215,24 +216,69 @@ func TestANodeIsAskedForTwoPathsOnly(t *testing.T) {
 	}
 }
 
-// The real module: the probe is the one site.
+// scanNodeCommandUses lists the functions of internal/docker that name nodeKubectl. It takes any words, so the
+// guard holds its callers: each builds its words from constants and validated values.
+func scanNodeCommandUses(name string, src []byte) ([]nodeReadCall, error) {
+	if !strings.HasPrefix(name, "internal/docker/") || strings.HasSuffix(name, "_test.go") {
+		return nil, nil
+	}
+	f, err := parser.ParseFile(token.NewFileSet(), name, src, parser.SkipObjectResolution)
+	if err != nil {
+		return nil, err
+	}
+	var out []nodeReadCall
+	for _, decl := range f.Decls {
+		ast.Inspect(decl, func(n ast.Node) bool {
+			if id, ok := n.(*ast.Ident); ok && id.Name == "nodeKubectl" {
+				if fn, ok := decl.(*ast.FuncDecl); !ok || fn.Name != id {
+					out = append(out, nodeReadCall{Func: funcLabel(decl)})
+				}
+			}
+			return true
+		})
+	}
+	return out, nil
+}
+
+func TestOnlyTheNodeCommandsRunInANode(t *testing.T) {
+	root, err := launchModuleRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	uses, _, err := scanDestructiveTree(root, scanNodeCommandUses)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, u := range uses {
+		got = append(got, u.Func)
+	}
+	slices.Sort(got)
+	got = slices.Compact(got)
+	want := []string{"ApplyInNode", "PodWaitingReasonsInNode", "RolloutInNode", "WaitInNode", "getFromNode"}
+	if !slices.Equal(got, want) {
+		t.Errorf("functions that use docker.nodeKubectl = %q, want exactly %q", got, want)
+	}
+}
+
+// The real module: nodeKubectl is the one site.
 func TestACommandIsRunInANodeFromOneCallSite(t *testing.T) {
 	for _, p := range judgeNodeExec(scanNodeExecRepo(t), nodeExecExceptions) {
 		t.Error(p)
 	}
 }
 
-// A detector that went blind would pass because there is nothing to see: the guard sees the probe, and only it.
-func TestTheNodeExecDetectorStillSeesTheProbe(t *testing.T) {
+// A detector that went blind would pass because there is nothing to see: the guard sees the one site, and only it.
+func TestTheNodeExecDetectorStillSeesTheSite(t *testing.T) {
 	sites := scanNodeExecRepo(t)
 	n := 0
 	for _, s := range sites {
-		if s.File == "internal/docker/apiserver_probe.go" && s.Func == "getFromNode" {
+		if s.File == "internal/docker/node_kubectl.go" && s.Func == "nodeKubectl" {
 			n++
 		}
 	}
 	if n != 1 {
-		t.Errorf("the detector found %d site(s) in internal/docker/apiserver_probe.go getFromNode, want 1: it is blind, or the probe moved", n)
+		t.Errorf("the detector found %d site(s) in internal/docker/node_kubectl.go nodeKubectl, want 1: it is blind, or the site moved", n)
 	}
 	if len(sites) != len(nodeExecExceptions) {
 		t.Errorf("the module holds %d site(s), want the %d of the exceptions: %v", len(sites), len(nodeExecExceptions), sites)

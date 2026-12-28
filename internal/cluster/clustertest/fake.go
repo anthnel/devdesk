@@ -28,7 +28,8 @@ type Fake struct {
 	ListErr     error
 	CreateErr   error // returned after the request is validated and recorded
 	DeleteErr   error
-	BlockCreate bool // Create waits for its context to end: cancellation tests
+	RoutingErr  error // returned after a successful creation that asked for a routing; the cluster stays listed
+	BlockCreate bool  // Create waits for its context to end: cancellation tests
 	// HoldCreate, when non-nil, makes Create wait after it recorded the request, for a receive on the
 	// channel or for its context to end: a test holds a creation to prove the cluster lane.
 	HoldCreate chan struct{}
@@ -78,6 +79,15 @@ func New(clusters ...cluster.Cluster) *Fake {
 		deleteStarted: make(chan cluster.Name, startedBuffer),
 	}
 	f.SetClusters(clusters...)
+	return f
+}
+
+// WithRouting declares Gateway API, with dummy data.
+func (f *Fake) WithRouting() *Fake {
+	f.Caps.Routings = append(f.Caps.Routings, cluster.RoutingSpec{
+		Mode: cluster.RoutingGatewayAPI, API: "v0.0.0 (Fake)", Controller: "Fake v0.0.0",
+		Images: []string{"registry.example/fake:v0.0.0"}, AddedTime: "a few seconds more",
+	})
 	return f
 }
 
@@ -190,9 +200,10 @@ func (f *Fake) Requests() []cluster.Request {
 	return out
 }
 
-// Create checks its context, validates the request, records it, then either waits
+// Create checks its context, validates the request, refuses a routing Caps does not declare,
+// records it, then either waits
 // for the context (BlockCreate) or for HoldCreate, fails (CreateErr) or adds a running
-// one-node cluster. A context that already ended answers before anything is validated,
+// one-node cluster, after which a request with a routing answers RoutingErr. A context that already ended answers before anything is validated,
 // journaled or announced (see ended). A cancellation that comes after, with InterruptLeaves,
 // leaves a stopped node behind and answers cluster.NewInterrupted.
 func (f *Fake) Create(ctx context.Context, req cluster.Request, progress func(cluster.Step)) error {
@@ -204,6 +215,10 @@ func (f *Fake) Create(ctx context.Context, req cluster.Request, progress func(cl
 	}
 	if err := req.Validate(); err != nil {
 		return err
+	}
+	routed := req.Routing.Mode != cluster.RoutingNone
+	if _, offered := f.Caps.RoutingSpecFor(req.Routing.Mode); routed && !offered {
+		return &cluster.RoutingError{Field: "routing", Reason: cluster.ReasonRoutingNotOffered}
 	}
 	f.mu.Lock()
 	f.calls = append(f.calls, Call{Op: cluster.OpCreate, Name: req.Name.String(), Kubeconfig: req.Kubeconfig})
@@ -242,6 +257,9 @@ func (f *Fake) Create(ctx context.Context, req cluster.Request, progress func(cl
 		}
 	}
 	f.add(req.Name)
+	if routed {
+		return f.RoutingErr
+	}
 	return nil
 }
 

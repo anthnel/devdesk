@@ -1505,7 +1505,7 @@ versioned fixtures (an OC-09 scenario for the filter is still to add).
 
 `docker.ProbeAPIReady(ctx, id, kubeconfig) (ready bool, err error)` (`internal/docker/apiserver_probe.go`) says whether the API server of a local
 cluster answers. It runs ONE command INSIDE the control-plane node: `<engine> exec <64 hex> kubectl --kubeconfig <path> get --raw /readyz`. The
-argv is constant (built by `getFromNode`, shared with the version read below): no `-t`, `-i` or `-u`, no environment, the two words `--kubeconfig` and the path apart. `kubectl` and the administrator's
+argv is constant (`getFromNode`, shared with the version read below, through `nodeKubectl`): no `-t`, `-i` or `-u`, no environment, the two words `--kubeconfig` and the path apart. `kubectl` and the administrator's
 kubeconfig are the node's own, so no credential leaves the node, DevDesk opens no connection and reads no kubeconfig, and no port of the host is
 involved (a connection to the published port is accepted by the engine's proxy before the API server listens, and a handshake from the host needs
 the CA of a kubeconfig DevDesk never reads, D194). `/readyz` is on the API server's always-allowed paths and answers 500 until its bootstrap
@@ -1538,14 +1538,33 @@ validation, argv shape, 10 s deadline and engine errors as the probe. It returns
 `ErrNoAPIServerVersion`, which never holds the answer. Its one caller today is the versions check of the cluster tool contract
 (below).
 
+**The commands of an install inside a node (DEVDESK-1076, `internal/docker/node_kubectl.go`).** `nodeKubectl` builds the one
+argv, `<engine> exec [-i] <id> kubectl --kubeconfig <path> <words...>`, with the ID and path validation and the engine errors of
+the probe; `-i` only when there is a standard input. Its words come from four functions, each validating its values before
+anything is built (`ErrInvalidNodeCommand`, which holds no value): `ApplyInNode` (`apply --server-side -f -`, the manifest on
+the standard input, never in the argv), `WaitInNode` (`wait --for=condition=Established|Accepted|Programmed`, 1 to 16 objects),
+`RolloutInNode` (`rollout status deployment/<name>`) and `PodWaitingReasonsInNode` (plain tokens of 64 letters at most, 16 at
+most, anything else dropped). A client timeout is 1 s to 10 min and the exec is cut 15 s after it; a shorter deadline of the
+caller wins. They return `failed` (the command ran and failed or was cut; its text holds the standard error, never the standard
+output or the manifest) apart from `err` (it could not be asked); for the pod reasons the two are the one error. Their one caller
+is `installRouting` of `internal/kind` (`clusters.md`), and no versioned fixture holds these exchanges. The probe of the published
+HTTP port that ends the install goes through `netproxy.NewTransport` with a selector that returns no proxy (loopback only).
+
+**Guard G15, a manifest is applied in a node from one place (DEVDESK-1076).** `TestAManifestIsAppliedInANodeFromOneCallSite`
+(`internal/engineguard/node_apply_guard_test.go`): outside `internal/docker`, `docker.ApplyInNode` is named only by the seam
+`applyInNode` of `internal/kind/routing.go`, and the seam is called only by `installRouting`, with the `Manifest` of a
+`clusterrouting.Step`; nobody else writes a `Manifest` field or builds a `Step`. Limits: `go/ast` only; a shadowed step name or a
+write into the bytes through another name is not seen.
+
 **Guard N1, a command is run inside a node from one place (OC-70, DEVDESK-888).** The administrator's kubeconfig of a cluster is in the node, so a
 second place that spells `exec ... kubectl` could run something else there with the same reach.
 `TestACommandIsRunInANodeFromOneCallSite` (`internal/engineguard/node_exec_guard_test.go`, with the parsing helpers of G2, G3 and G9) reads every
 non-test `.go` file of the module and fails, with file, line and function, on a `[]string` composite literal in which the constants `exec` and
 `kubectl` (folded: a literal, a concatenation or a constant of the file) both appear, at any position. One permanent exception in
-`nodeExecExceptions`: `internal/docker/apiserver_probe.go` `getFromNode` (1 site, the two reads go through it). To add one: key = file + function, `Sites` exact, a reason; an
+`nodeExecExceptions`: `internal/docker/node_kubectl.go` `nodeKubectl` (1 site: the two reads and the four commands below go through it, and
+`TestOnlyTheNodeCommandsRunInANode` fails on any other function of the package that names it). To add one: key = file + function, `Sites` exact, a reason; an
 entry whose code is gone, whose count differs or without a reason fails (`TestTheNodeExecExceptionsAreHeldToTheirRules`), and
-`TestTheNodeExecDetectorStillSeesTheProbe` fails when the detector goes blind. Limits: an argv built word by word, a word read from a variable, a
+`TestTheNodeExecDetectorStillSeesTheSite` fails when the detector goes blind. Limits: an argv built word by word, a word read from a variable, a
 field or a constant of another file, `exec.Command("docker", "exec", id, "kubectl")` with separate arguments, a shell line and a function value are
 not seen; the engine binaries are G2's, the destructive verbs G3's, and `_test.go` files are not scanned. `TestNoFunctionOfTheBackendSpellsALifecycleVerbOfTheEngine`
 (`internal/kind/power_sources_test.go`) is the counterpart for `internal/kind`, which G3 does not read.
