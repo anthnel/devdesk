@@ -121,6 +121,31 @@ Worth knowing: **go-gitlab retries 5xx** with an exponential backoff — a test
 serving 500 took 35 seconds, measured. Not a regression (it is the SDK's
 default), but an unreachable instance makes the user wait behind a spinner.
 
+### Redirects (DEVDESK-1075)
+
+Both SDK clients are built on `sameorigin.NewClient()`, so the token stays on the origin of the
+context's forge URL (scheme, host and port). `net/http` alone would forward GitLab's
+`PRIVATE-TOKEN` anywhere, and `Authorization` to another port or scheme of the same host.
+
+- A redirect to another origin is refused, whatever the method (`forge.ErrRedirected`).
+- A `POST`, `PUT`, `PATCH` or `DELETE` redirected with 301, 302 or 303 on the same origin is refused
+  too (`forge.ErrRedirectedChange`): repeated as a `GET`, its success would read as the change done.
+- A 307 or 308 on the same origin, and a redirected read on the same origin, are followed.
+
+`sameorigin.Guard` judges the answer below `http.Client`; `CheckRedirect` is its backstop and keeps
+the limit of 10. `session.Backend` wraps every backend in `forge.GuardRedirects`, which replaces the
+error with the bare sentinel, since what the SDKs wrap around it names the addresses. A new method
+of `forge.Forge` that returns an error must be added to `redirectGuard`
+(`TestGuardRedirectsReplacesARefusalInEveryMethod`).
+
+Every send of a credential in the module is listed by the guard `internal/sameorigin/credential_guard_test.go`
+(G1 to G3: an SDK client built outside `sameorigin.NewClient()`, a backend built outside `internal/forge/session`,
+and a credential header or `SetBasicAuth`/`WithAuthToken` outside its listed site). A new send is added to
+`credentialSites` with its redirect policy, or the guard fails.
+
+A read that drops its error drops the refusal too: the counters of `DashboardStats`, the role and
+CI decorations of a listing, and GitHub's personal namespace row.
+
 ## The vocabulary — `forge.Vocabulary`
 
 What a forge is **called**, as opposed to what it can do. The distinction is

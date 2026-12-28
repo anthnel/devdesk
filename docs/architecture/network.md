@@ -5106,6 +5106,10 @@ Who follows these variables after DEVDESK-581 and DEVDESK-582:
   for `http://` URLs (only `http_proxy` counts), reads `all_proxy`, and its
   support for CIDR in `NO_PROXY` depends on the curl version. `http.proxy` in the
   git configuration wins. DevDesk does nothing to reconcile the two.
+- The forge API clients (GitHub, GitLab) are built on `sameorigin.NewClient()`, whose
+  transport is `sameorigin.Guard` over `netproxy.NewTransport`: they keep the proxy rules
+  above and add the origin rule of `internal/sameorigin` (DEVDESK-1075, D256). A redirect to
+  another origin is refused below `http.Client`, so the token never follows it.
 
 ## Container scanners and the proxy (DEVDESK-583)
 

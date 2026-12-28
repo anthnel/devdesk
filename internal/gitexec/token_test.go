@@ -759,3 +759,12 @@ func TestWithConfigAppendsAfterTheSettingsOfTheEnvironment(t *testing.T) {
 		t.Error("GIT_CONFIG_COUNT is not 2")
 	}
 }
+
+// Only A-Z fold in a host: anything else names another one (DEVDESK-1075).
+func TestOriginOfDoesNotFoldAHostOutsideASCII(t *testing.T) {
+	for _, raw := range []string{"https://g\u0130tlab.test/x", "https://g%C4%B0tlab.test/x", "https://\u212A.test/x"} {
+		if got, ok := originOf(raw); got == "https://gitlab.test" || got == "https://k.test" {
+			t.Errorf("originOf(%q) = %q, %v: it reads as another host", raw, got, ok)
+		}
+	}
+}

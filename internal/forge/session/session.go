@@ -50,13 +50,23 @@ type Result struct {
 // already been normalised by the time a context is loaded, and falling through
 // to the one backend that has always existed is better than returning an error
 // nothing can act on.
+//
+// Every backend it returns words a refused redirect (DEVDESK-1075).
 func Backend(forgeType, url, token string) (forge.Forge, error) {
+	var (
+		backend forge.Forge
+		err     error
+	)
 	switch forgeType {
 	case config.ForgeGitHub:
-		return githubforge.New(url, token)
+		backend, err = githubforge.New(url, token)
 	default:
-		return gitlabforge.New(url, token)
+		backend, err = gitlabforge.New(url, token)
 	}
+	if err != nil {
+		return nil, err
+	}
+	return forge.GuardRedirects(backend), nil
 }
 
 // Authenticate opens a session and saves the token.
