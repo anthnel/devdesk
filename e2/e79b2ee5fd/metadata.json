@@ -1,0 +1,66 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "e2e79b2ee5fd",
+  "strategy": "manual-commit",
+  "branch": "fix/devdesk-1075-forge-redirect",
+  "checkpoints_count": 2,
+  "files_touched": [
+    ".github/workflows/git-platforms.yml",
+    "docs-site/docs/how-to/switch-forge-backend.md",
+    "docs/architecture/forge.md",
+    "docs/architecture/network.md",
+    "docs/backlog.md",
+    "internal/forge/github/github.go",
+    "internal/forge/gitlab/gitlab.go",
+    "internal/forge/redirect.go",
+    "internal/forge/redirect_test.go",
+    "internal/forge/session/redirect_test.go",
+    "internal/forge/session/session.go",
+    "internal/git/remote.go",
+    "internal/git/samehost_test.go",
+    "internal/gitexec/token.go",
+    "internal/gitexec/token_test.go",
+    "internal/sameorigin/credential_guard_test.go",
+    "internal/sameorigin/guard_test.go",
+    "internal/sameorigin/sameorigin.go",
+    "internal/sameorigin/sameorigin_test.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/e2/e79b2ee5fd/0/metadata.json",
+      "transcript": "/e2/e79b2ee5fd/0/full.jsonl",
+      "compact_transcript": "/e2/e79b2ee5fd/0/transcript.jsonl",
+      "content_hash": "/e2/e79b2ee5fd/0/content_hash.txt",
+      "prompt": "/e2/e79b2ee5fd/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 59,
+    "cache_creation_tokens": 124089,
+    "cache_read_tokens": 2688411,
+    "output_tokens": 17155,
+    "api_call_count": 20,
+    "subagent_tokens": {
+      "input_tokens": 270,
+      "cache_creation_tokens": 1503634,
+      "cache_read_tokens": 9884889,
+      "output_tokens": 151583,
+      "api_call_count": 128
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 1,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 0,
+      "key_context": 1,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
