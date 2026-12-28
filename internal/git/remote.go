@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/anthnel/devdesk/internal/gitexec"
+	"github.com/anthnel/devdesk/internal/sameorigin"
 )
 
 // What a git remote points at, in the one form the rest of the application can
@@ -48,13 +49,13 @@ func NormalizeRemoteURL(rawURL string) string {
 	return rawURL
 }
 
-// HostOf returns a URL's host, lowercased and without a port.
+// HostOf returns a URL's host, A-Z lowercased and without a port.
 func HostOf(rawURL string) string {
 	parsed, err := url.Parse(rawURL)
 	if err != nil {
 		return ""
 	}
-	return strings.ToLower(parsed.Hostname())
+	return sameorigin.LowerASCII(parsed.Hostname())
 }
 
 // SameHost reports whether a repository's remote is on the configured forge.
@@ -69,7 +70,7 @@ func SameHost(remoteURL, forgeURL string) bool {
 	if remote == "" || forge == "" {
 		return false
 	}
-	return strings.EqualFold(remote, forge)
+	return remote == forge
 }
 
 // MaxRemoteNameBytes bounds a remote name a sync accepts. Git has no limit; a name this long is

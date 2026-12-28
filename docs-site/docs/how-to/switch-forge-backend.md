@@ -31,6 +31,25 @@ the current context targets — a GitLab URL + personal access token, or a
 GitHub token. Whichever is active, the token is stored via the context's
 credential backend, never in `config.yaml`.
 
+## Troubleshooting redirects
+
+Set `forge.url` to the forge's final address. DevDesk does not follow an API
+redirect to another origin (scheme, host or port), for example from `http://`
+to `https://`. It reports:
+
+```
+the forge redirected this request to another address: set the context's forge URL to its final address
+```
+
+DevDesk also refuses a change (create, delete) that the forge redirects with
+301, 302 or 303, even on the same origin:
+
+```
+the forge redirected this change and DevDesk did not repeat it: refresh and try again
+```
+
+Refresh, check what the forge now shows, then try again.
+
 ## Switch per context, not per session
 
 Because the type lives in the context's config, the way to have DevDesk

@@ -32,6 +32,7 @@ import (
 
 	"github.com/anthnel/devdesk/internal/config"
 	"github.com/anthnel/devdesk/internal/forge"
+	"github.com/anthnel/devdesk/internal/sameorigin"
 )
 
 // Forge is a GitHub instance — github.com or an Enterprise Server — bound to
@@ -55,7 +56,7 @@ var _ forge.Forge = (*Forge)(nil)
 // lives under /api/v3/ — WithEnterpriseURLs appends that, so the configured URL
 // stays the web host the user typed and the one clone URLs are built from.
 func New(baseURL, token string) (*Forge, error) {
-	client := gh.NewClient(nil).WithAuthToken(token)
+	client := gh.NewClient(sameorigin.NewClient()).WithAuthToken(token)
 
 	trimmed := strings.TrimSuffix(baseURL, "/")
 	if !isDotCom(trimmed) && trimmed != "" {

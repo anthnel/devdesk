@@ -252,6 +252,7 @@ matches releases). A paste is a `tea.PasteMsg`, not a key (Rule 111). Guards in
 **Windows traps (DEVDESK-1066).** `DirEntry.Info()` is stale for a folder on NTFS: snapshot it with `os.Lstat`. `"/x"` is not an absolute path on Windows: use a name that is absolute on each platform. A test whose commands read the system git config gets `core.autocrlf=true` on Git for Windows: set it to `false` first. `os.ErrNotExist` also matches a bad network path on Windows, so do not read it as "absent" alone. Details: `docs/testing/git-view-foundations.md` ("Since DEVDESK-1066") and `docs/architecture/git-graph.md` ("Platforms").
 
 **Credentials and redirects (DEVDESK-1031, D255).** A token sent as git `http.<origin>/.extraHeader` follows a 3xx to another host on the POST unless `followRedirects=false` goes with it, and a more specific user setting overrides that: run `git config --get-urlmatch` before sending. A redirect test whose target answers 404 proves nothing (git stops before the POST): use a real smart-HTTP target (`gitrepo.HTTPHandler`). Go's `net/http` forwards custom headers across origins too.
+The forge API clients (GitHub, GitLab) follow no redirect to another origin and refuse a redirected write on its own origin, in the transport (`internal/sameorigin`, D256, DEVDESK-1075). Every new send of a credential must be listed in `credentialSites` of `internal/sameorigin/credential_guard_test.go`, or the guard fails.
 
 
 ### Where the other test rules are

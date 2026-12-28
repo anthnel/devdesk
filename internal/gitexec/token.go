@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/anthnel/devdesk/internal/sameorigin"
 )
 
 // tokenSetting is the header that offers a forge token over HTTPS: Basic with `oauth2` as
@@ -44,11 +46,11 @@ func originOf(raw string) (string, bool) {
 	if err != nil || u.Host == "" {
 		return "", false
 	}
-	scheme := strings.ToLower(u.Scheme)
+	scheme := sameorigin.LowerASCII(u.Scheme)
 	if scheme != "http" && scheme != "https" {
 		return "", false
 	}
-	host := strings.ToLower(u.Hostname())
+	host := sameorigin.LowerASCII(u.Hostname())
 	if host == "" {
 		return "", false
 	}

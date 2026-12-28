@@ -26,6 +26,7 @@ import (
 
 	"github.com/anthnel/devdesk/internal/config"
 	"github.com/anthnel/devdesk/internal/forge"
+	"github.com/anthnel/devdesk/internal/sameorigin"
 )
 
 // Forge is a GitLab instance, bound to one host and one token.
@@ -46,7 +47,8 @@ var _ forge.Forge = (*Forge)(nil)
 
 // New binds a GitLab instance to a token.
 func New(baseURL, token string) (*Forge, error) {
-	client, err := gitlabclient.NewClient(token, gitlabclient.WithBaseURL(baseURL))
+	client, err := gitlabclient.NewClient(token, gitlabclient.WithBaseURL(baseURL),
+		gitlabclient.WithHTTPClient(sameorigin.NewClient()))
 	if err != nil {
 		return nil, err
 	}
