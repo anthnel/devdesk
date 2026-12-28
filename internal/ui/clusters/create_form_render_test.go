@@ -2,6 +2,7 @@ package clusters
 
 import (
 	"net/netip"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -239,6 +240,22 @@ func TestTheToolPathIsDrawnPrintable(t *testing.T) {
 	}
 }
 
+func TestTheToolPathFoldsTheHomeDirectory(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home")
+	prereq := cluster.Assess(cluster.Facts{Platform: cluster.PlatformLinux, Caps: formCaps(), Detected: true,
+		Tool: cluster.Tool{Path: filepath.Join(home, "bin", "tool"), Version: toolVersion}})
+	m := readyWith(t, config.Default(), formBackend(), prereq)
+	t.Setenv("HOME", home) // after readyWith, which isolates HOME: the form folds it to ~
+	t.Setenv("USERPROFILE", home)
+	m = feed(t, m, testutil.Resize(120, 100))
+	m = openedChecked(t, m)
+
+	want := "~" + string(filepath.Separator) + filepath.Join("bin", "tool") + " " + toolVersion
+	if got := entryNamed(t, summaryOf(t, m), "Cluster tool").full(""); got != want {
+		t.Errorf("Cluster tool = %q, want %q", got, want)
+	}
+}
+
 // ── Warnings (R12, R6) ───────────────────────────────────────────────────────
 
 // riskyProfile has an image that is not pinned and is not the default's, a port open to the network and a
@@ -301,24 +318,30 @@ func TestTheWarningsAreShownBeforeCreate(t *testing.T) {
 	if !strings.Contains(buttonLine(m), "Create anyway") {
 		t.Errorf("button = %q, want Create anyway: there are warnings to accept", buttonLine(m))
 	}
-	// Each warning has the icon, and the continuation of a long one is aligned under its text.
+	// Each warning has a bullet, and the continuation of a long one is aligned under its text.
 	for _, w := range order {
 		first := strings.Fields(w)[0]
-		if l := wantLine(t, m, theme.IconWarning+" "+first); !strings.HasPrefix(l, "  "+theme.IconWarning+" ") {
-			t.Errorf("a warning line starts %q, want two spaces, the icon and a space", l)
+		if l := wantLine(t, m, theme.IconCircle+" "+first); !strings.HasPrefix(l, "  "+theme.IconCircle+" ") {
+			t.Errorf("a warning line starts %q, want two spaces, the bullet and a space", l)
 		}
 	}
 }
 
 func mustAddr(s string) netip.Addr { return netip.MustParseAddr(s) }
 
-func TestNoWarningsSaysSoAndCreateIsPlain(t *testing.T) {
+func TestNoWarningsShowsNothingAndCreateIsPlain(t *testing.T) {
 	m := tall(t, config.Default(), 120)
-	wantLine(t, m, "  No warnings")
+	wantNoLine(t, m, "No warnings")
+	wantNoLine(t, m, theme.IconWarning)
 	if l := buttonLine(m); !strings.Contains(l, "Create") || strings.Contains(l, "anyway") {
 		t.Errorf("button = %q, want plain Create", l)
 	}
-	wantNoLine(t, m, "Warnings (")
+	wantNoLine(t, m, "Warnings")
+	// The section leaves no hole: one blank line between the summary and the button.
+	lines := bodyOf(m)
+	if n := len(lines); n < 3 || strings.TrimSpace(lines[n-2]) != "" || strings.TrimSpace(lines[n-3]) == "" {
+		t.Errorf("want exactly one blank line above the button:\n%s", bodyText(m))
+	}
 }
 
 // R12, R6: a long warning wraps under its own text, never under the icon, and loses nothing.
@@ -347,19 +370,19 @@ func TestAWarningWrapsUnderItsText(t *testing.T) {
 	if len(block) < 2 {
 		t.Fatalf("the warning did not wrap at 80 columns: %q", block)
 	}
-	indent := strings.Repeat(" ", 2+ansi.StringWidth(theme.IconWarning)+1)
+	indent := strings.Repeat(" ", 2+ansi.StringWidth(theme.IconCircle)+1)
 	var parts []string
 	for i, l := range block {
 		if w := ansi.StringWidth(l); w > 80 {
 			t.Errorf("line %d is %d cells wide, want at most 80: %q", i, w, l)
 		}
 		switch {
-		case i == 0 && !strings.HasPrefix(l, "  "+theme.IconWarning+" "):
-			t.Errorf("first line = %q, want two spaces, the icon and a space", l)
+		case i == 0 && !strings.HasPrefix(l, "  "+theme.IconCircle+" "):
+			t.Errorf("first line = %q, want two spaces, the bullet and a space", l)
 		case i > 0 && !strings.HasPrefix(l, indent):
 			t.Errorf("continuation %d = %q, want it indented by %d to sit under the text", i, l, len(indent))
 		}
-		parts = append(parts, strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(l), theme.IconWarning)))
+		parts = append(parts, strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(l), theme.IconCircle)))
 	}
 	if got := strings.Join(parts, " "); got != long {
 		t.Errorf("the wrapped warning reads %q, want %q", got, long)

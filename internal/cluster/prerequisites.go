@@ -60,8 +60,8 @@ const (
 	NoticeVersionUntested  = "The cluster tool version is not among the tested versions — everything stays available"
 	NoticeToolUnanswered   = "The cluster tool did not answer when asked for its version — check logs"
 
-	// ToolHeaderKey is the key of the header entry that shows ToolLine.
-	ToolHeaderKey = "Cluster tool"
+	// ToolHeaderKey is the key of the header entry that shows ToolVersionWordings.
+	ToolHeaderKey = "Tool"
 )
 
 // NoticeLevel is the level of a Notice; a view maps it to its footer level.
@@ -262,7 +262,7 @@ func (p Prerequisites) Notice() Notice {
 	return Notice{}
 }
 
-// ToolLine is the value of the ToolHeaderKey entry: "<path> <version>", "<path> (version
+// ToolLine is the tool as the creation form says it: "<path> <version>", "<path> (version
 // unknown)", or "" when no tool was found. The path is data: a view draws it as untrusted text.
 func (p Prerequisites) ToolLine() string {
 	switch {
@@ -272,6 +272,23 @@ func (p Prerequisites) ToolLine() string {
 		return p.Tool.Path + " (version unknown)"
 	}
 	return p.Tool.Path + " " + p.Tool.Version
+}
+
+// ToolVersionWordings are the values of the ToolHeaderKey entry, longest first, for the header to
+// take the first that fits its column; nil when no tool was found. It holds the version alone, so that
+// a long path cannot push it off, and no wording cuts it. The version is data: a view draws it as
+// untrusted text.
+func (p Prerequisites) ToolVersionWordings() []string {
+	v := p.Tool.Version
+	switch {
+	case p.Tool.Path == "":
+		return nil
+	case v == "":
+		return []string{"version unknown", "unknown"}
+	case !p.Tool.Tested(p.Caps):
+		return []string{v + " (untested)", v + " untested", v + " !", v}
+	}
+	return []string{v}
 }
 
 // LogText is the text to log for the error that decided, redacted; empty when there is nothing

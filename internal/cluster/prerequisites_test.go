@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -450,8 +451,36 @@ func TestToolLine(t *testing.T) {
 			}
 		})
 	}
-	if cluster.ToolHeaderKey != "Cluster tool" {
-		t.Errorf("ToolHeaderKey = %q, want %q", cluster.ToolHeaderKey, "Cluster tool")
+	if cluster.ToolHeaderKey != "Tool" {
+		t.Errorf("ToolHeaderKey = %q, want %q", cluster.ToolHeaderKey, "Tool")
+	}
+}
+
+// The header shows the version alone (the path is in the creation form), in the wordings that fit its
+// column, longest first: every one of them holds the whole version.
+func TestToolVersionWordings(t *testing.T) {
+	tool := func(version string) func(*cluster.Facts) {
+		return func(f *cluster.Facts) { f.Tool = cluster.Tool{Path: "/x", Version: version} }
+	}
+	tests := []struct {
+		name  string
+		facts cluster.Facts
+		want  []string
+	}{
+		{"a tested version", facts(nil), []string{"1.0.0"}},
+		{"a version that was not tested", facts(tool("0.31.0")), []string{"0.31.0 (untested)", "0.31.0 untested", "0.31.0 !", "0.31.0"}},
+		{"no readable version", facts(tool("")), []string{"version unknown", "unknown"}},
+		{"no tool found", facts(func(f *cluster.Facts) {
+			f.Tool = cluster.Tool{}
+			f.DetectErr = detectFailure(cluster.ClassToolNotFound, "")
+		}), nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := cluster.Assess(tt.facts).ToolVersionWordings(); !slices.Equal(got, tt.want) {
+				t.Errorf("ToolVersionWordings() = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 

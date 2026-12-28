@@ -18,8 +18,8 @@ out whether it is there: it asks the tool for its path and its version, once.
 
 Download the official `kind` release binary for your platform from the project's
 quick start page and put it on your `PATH` (for example in `/usr/local/bin`). DevDesk
-uses the first `kind` it finds on `PATH` and shows its absolute path and version in the
-header of the Clusters view.
+uses the first `kind` it finds on `PATH` and shows its version in the header of the Clusters
+view. The creation form shows its absolute path too.
 
 ### Tested versions
 
@@ -144,7 +144,8 @@ view lists, creates, stops, starts and deletes clusters, and `Y` copies a line t
 | Nodes | How many nodes run, over how many the cluster has: `3/3 running` |
 | State | `running` (every node runs), `stopped` (none does) or `partial` |
 
-The header shows how many clusters are on screen, how many of them are running, and the path and version of the tool.
+The header shows how many clusters are on screen, how many of them are running, and, on the `Tool` line, the version of the tool,
+followed by `(untested)` (`!` on a narrow terminal) when it is not one of the tested versions.
 The footer says how many nodes of the selected cluster run. `.` sorts, `/` filters by name, origin or state.
 
 ### The nodes of a cluster
@@ -215,7 +216,7 @@ It also says `The cluster tool is still being detected` until the detection has 
 | Kubernetes | The Kubernetes version of the cluster. Cycle with `←` and `→`, `(1 of 4)` says where you are ([Kubernetes version](#kubernetes-version)) |
 | Name | The name of the cluster. It is text: every letter, `?` and `D` included, goes into it |
 | What will be created | Nodes, Kubernetes version, node image, API server, ports and mounts, registries (when the profile has some), kubeconfig, cluster tool and time. For a layout `K` cannot stop, also `Stop and start` |
-| Warnings | What to know before you accept. `No warnings` when there is none |
+| Warnings | What to know before you accept, one bullet per warning. The section is not shown when there is none |
 | Button | `Create`, or `Create anyway` when there is at least one warning. It reads `Checking the profile...` and does nothing until the checks are back. It is greyed when a [registry directory](#private-registry-or-mirror) is missing or is not a directory |
 
 Move between the five stops (Profile, Workers, Kubernetes, Name, button) with `↑` and `↓`. `enter` moves to the next stop and, on the button, creates.
@@ -544,7 +545,7 @@ If the engine does not say, there is no memory warning.
 
 ### The cluster tool line
 
-The `Cluster tool` line shows the path and the version of the tool found on this machine. It is data, read from your machine, so it may contain the name
+The `Cluster tool` line of the creation form shows the path and the version of the tool found on this machine. It is data, read from your machine, so it may contain the name
 of the tool. It is not a label of DevDesk.
 
 ### While it runs

@@ -88,7 +88,7 @@ func TestTheHeaderOfTheRouterIsTheSameInsideACluster(t *testing.T) {
 	pressThrough(t, b.a, "right")
 	in := ansi.Strip(b.a.renderHeader())
 
-	for _, want := range []string{"2 (1 running)", "Cluster tool"} {
+	for _, want := range []string{"2 (1 running)", "Tool"} {
 		if !strings.Contains(top, want) || !strings.Contains(in, want) {
 			t.Errorf("the header does not show %q at both levels:\ntop:\n%s\ninside:\n%s", want, top, in)
 		}

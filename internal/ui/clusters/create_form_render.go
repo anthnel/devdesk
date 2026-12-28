@@ -29,7 +29,6 @@ const maxContentCells = 100
 const (
 	msgToolChooses   = "chosen by the cluster tool"
 	msgCheckingLabel = "Checking the profile..."
-	msgNoWarnings    = "No warnings"
 	msgTime          = "usually 1 to 2 min; waits up to %d min for it to be ready"
 	msgTimeSeveral   = "longer with several nodes (not measured); waits up to %d min for it to be ready"
 	msgNoStopStart   = "not available for %d nodes yet; K offers Delete cluster"
@@ -100,10 +99,12 @@ func (f *createForm) body() formBody {
 	b.lines = append(b.lines, f.blank())
 
 	b.header = len(b.lines)
-	for _, line := range f.warningLines() {
-		add(line)
+	if warnings := f.warningLines(); len(warnings) > 0 {
+		for _, line := range warnings {
+			add(line)
+		}
+		b.lines = append(b.lines, f.blank())
 	}
-	b.lines = append(b.lines, f.blank())
 	add(theme.Bg("  ") + f.button())
 	return b
 }
@@ -404,25 +405,25 @@ func describeRegistries(registries []cluster.Registry) string {
 	return strings.Join(parts, ", ") + " (read-only, every node)"
 }
 
-// warningLines is the header of the warnings and one entry per warning, the one about the credentials of
-// the proxy first (R12). A sentence that wraps hangs under its own text, not under the icon.
+// warningLines is the header of the warnings and one bullet per warning, the one about the credentials of
+// the proxy first (R12); nothing when there is none. A sentence that wraps hangs under its own text, not
+// under the bullet.
 func (f *createForm) warningLines() []string {
 	if !f.checked() {
 		return []string{theme.DimStyle.Render("  " + msgCheckingLabel)}
 	}
 	warnings := f.currentWarnings()
 	if len(warnings) == 0 {
-		return []string{theme.DimStyle.Render("  " + msgNoWarnings)}
+		return nil
 	}
-	icon := theme.IconWarning
-	out := []string{theme.PreviewWarnStyle.Render("  " + icon + " Warnings (" + strconv.Itoa(len(warnings)) + ")")}
-	indent := 2 + ansi.StringWidth(icon) + 1
+	out := []string{theme.PreviewWarnStyle.Render("  " + theme.IconWarning + " Warnings (" + strconv.Itoa(len(warnings)) + ")")}
+	indent := 2 + ansi.StringWidth(theme.IconCircle) + 1
 	room := max(f.contentWidth()-indent, 8)
 	for _, w := range warnings {
 		for i, piece := range strings.Split(ansi.Wrap(components.Printable(w.Text), room, ""), "\n") {
 			lead := strings.Repeat(" ", indent)
 			if i == 0 {
-				lead = "  " + icon + " "
+				lead = "  " + theme.IconCircle + " "
 			}
 			out = append(out, theme.PreviewWarnStyle.Render(lead+piece))
 		}
@@ -551,7 +552,7 @@ func (f *createForm) downHint(b formBody, w window) string {
 	}
 	switch n := len(f.currentWarnings()); n {
 	case 0:
-		return "No warnings; Create below"
+		return "Create below"
 	case 1:
 		return "1 warning and Create below"
 	default:
