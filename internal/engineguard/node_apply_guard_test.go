@@ -16,11 +16,12 @@ import (
 // docker.ApplyInNode hands bytes to the administrator's client of a node. Outside internal/docker it is named
 // once, by the seam of internal/kind (`var applyInNode = docker.ApplyInNode`), and the seam is named once
 // more, called by installRouting with `<step>.Manifest`, step being a clusterrouting.Step (a parameter, or
-// the value of a range over clusterrouting.GatewayAPIPlan()). Nobody outside internal/clusterrouting writes a
+// the value of a range over clusterrouting.Plan(...)). Nobody outside internal/clusterrouting writes a
 // Manifest field or builds a Step.
 //
 // Limits: go/ast only, no type information. A variable that shadows the step under the same name, or a
-// write into the bytes of a step (step.Manifest[0] = 'x') through another name, are not seen.
+// write into the bytes of a step (step.Manifest[0] = 'x') through another name, are not seen. A dot
+// import is not seen, and `.Manifest =` is checked only in the files that import clusterrouting.
 
 const (
 	routingPlanPackage = "github.com/anthnel/devdesk/internal/clusterrouting"
@@ -55,7 +56,7 @@ func stepNames(decl ast.Decl, routing string) map[string]bool {
 			if !ok {
 				return true
 			}
-			if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "GatewayAPIPlan" && isPackageIdent(sel.X, routing) {
+			if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Plan" && isPackageIdent(sel.X, routing) {
 				if id, ok := n.Value.(*ast.Ident); ok {
 					names[id.Name] = true
 				}
@@ -213,7 +214,7 @@ import (
 var applyInNode = docker.ApplyInNode
 `
 	const good = `func installRouting() {
-	for _, step := range clusterrouting.GatewayAPIPlan() {
+	for _, step := range clusterrouting.Plan(kind) {
 		applyInNode(ctx, id, kc, step.Manifest, d)
 	}
 }
@@ -224,6 +225,9 @@ var applyInNode = docker.ApplyInNode
 		ok   bool
 	}{
 		{"the range over the plan", good, true},
+		{"a range over a local slice", `func installRouting(local []clusterrouting.Step) { for _, s := range local { applyInNode(ctx, id, kc, s.Manifest, d) } }`, false},
+		{"a range over the plan of another package", `func installRouting() { for _, s := range other.Plan(kind) { applyInNode(ctx, id, kc, s.Manifest, d) } }`, false},
+		{"a range over another function of the package", `func installRouting() { for _, s := range clusterrouting.Steps(kind) { applyInNode(ctx, id, kc, s.Manifest, d) } }`, false},
 		{"a step parameter", `func installRouting(s clusterrouting.Step) { applyInNode(ctx, id, kc, s.Manifest, d) }`, true},
 		{"bytes of its own", `func installRouting(b []byte) { applyInNode(ctx, id, kc, b, d) }`, false},
 		{"the manifest of something else", `func installRouting(x other) { applyInNode(ctx, id, kc, x.Manifest, d) }`, false},

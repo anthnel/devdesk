@@ -13,7 +13,8 @@ import (
 	"github.com/anthnel/devdesk/internal/config"
 )
 
-// Routing of a cluster creation: Gateway API (DEVDESK-1076, step 1).
+// Routing of a cluster creation: Gateway API (DEVDESK-1076, step 1) and Ingress (DEVDESK-1079,
+// step 1). The sentences of Gateway API are held byte for byte.
 
 const (
 	msgRoutingPrefix = "The cluster is ready, but Gateway API was not installed: "
@@ -28,9 +29,21 @@ func gatewayRouting(httpPort, httpsPort uint16) cluster.Routing {
 }
 
 func routingCaps() cluster.Capabilities {
-	return cluster.Capabilities{Routings: []cluster.RoutingSpec{{
-		Mode: cluster.RoutingGatewayAPI, API: "v1", Controller: "c 1", Images: []string{"docker.io/library/x@sha256:abc"}, AddedTime: "a while",
-	}}}
+	spec := func(m cluster.RoutingMode) cluster.RoutingSpec {
+		return cluster.RoutingSpec{Mode: m, API: "v1", Controller: "c 1", Images: []string{"docker.io/library/x@sha256:abc"}, AddedTime: "a while"}
+	}
+	return cluster.Capabilities{Routings: []cluster.RoutingSpec{spec(cluster.RoutingGatewayAPI), spec(cluster.RoutingIngress)}}
+}
+
+// routedModes are the two modes the tables run for.
+var routedModes = []cluster.RoutingMode{cluster.RoutingGatewayAPI, cluster.RoutingIngress}
+
+// inMode is r with its mode replaced, None staying None.
+func inMode(r cluster.Routing, m cluster.RoutingMode) cluster.Routing {
+	if r.Mode != cluster.RoutingNone {
+		r.Mode = m
+	}
+	return r
 }
 
 func published(hostPort, nodePort uint16, protocol string) cluster.Profile {
@@ -120,12 +133,14 @@ func TestValidateRouting(t *testing.T) {
 		{"node port 80 on UDP", gatewayRouting(8080, 8443), published(9000, 80, "UDP"), nil},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := faultsOf(cluster.ValidateRouting(tt.routing, tt.profile, routingCaps()))
-			if !slices.Equal(got, tt.want) {
-				t.Errorf("ValidateRouting = %v, want %v", got, tt.want)
-			}
-		})
+		for _, mode := range routedModes {
+			t.Run(mode.Label()+"/"+tt.name, func(t *testing.T) {
+				got := faultsOf(cluster.ValidateRouting(inMode(tt.routing, mode), tt.profile, routingCaps()))
+				if !slices.Equal(got, tt.want) {
+					t.Errorf("ValidateRouting = %v, want %v", got, tt.want)
+				}
+			})
+		}
 	}
 }
 
@@ -143,12 +158,12 @@ func TestRoutingRefusal(t *testing.T) {
 		{"None is never refused", cluster.RoutingNone, published(9000, 80, "TCP"), cluster.Capabilities{}, false, nil},
 		{"a profile with no node listed", cluster.RoutingGatewayAPI, cluster.Profile{}, routingCaps(), false, nil},
 		{"one control plane and workers", cluster.RoutingGatewayAPI, cluster.Profile{Nodes: []cluster.NodeSpec{cp, worker, worker}}, routingCaps(), false, nil},
-		{"two control planes", cluster.RoutingGatewayAPI, cluster.Profile{Nodes: []cluster.NodeSpec{cp, cp}}, routingCaps(), true, ptr(cluster.ReasonRoutingControlPlanes)},
-		{"three control planes", cluster.RoutingGatewayAPI, cluster.Profile{Nodes: []cluster.NodeSpec{cp, cp, cp}}, routingCaps(), true, ptr(cluster.ReasonRoutingControlPlanes)},
-		{"node port 80", cluster.RoutingGatewayAPI, published(9000, 80, "TCP"), routingCaps(), true, ptr(cluster.ReasonRoutingNodePorts)},
-		{"node port 443", cluster.RoutingGatewayAPI, published(9000, 443, ""), routingCaps(), true, ptr(cluster.ReasonRoutingNodePorts)},
+		{"two control planes", cluster.RoutingGatewayAPI, cluster.Profile{Nodes: []cluster.NodeSpec{cp, cp}}, routingCaps(), true, ptr(cluster.RoutingControlPlanesReason(cluster.RoutingGatewayAPI))},
+		{"three control planes", cluster.RoutingGatewayAPI, cluster.Profile{Nodes: []cluster.NodeSpec{cp, cp, cp}}, routingCaps(), true, ptr(cluster.RoutingControlPlanesReason(cluster.RoutingGatewayAPI))},
+		{"node port 80", cluster.RoutingGatewayAPI, published(9000, 80, "TCP"), routingCaps(), true, ptr(cluster.RoutingNodePortsReason(cluster.RoutingGatewayAPI))},
+		{"node port 443", cluster.RoutingGatewayAPI, published(9000, 443, ""), routingCaps(), true, ptr(cluster.RoutingNodePortsReason(cluster.RoutingGatewayAPI))},
 		{"node port 80 on UDP", cluster.RoutingGatewayAPI, published(9000, 80, "UDP"), routingCaps(), false, nil},
-		{"a backend that does not declare the mode", cluster.RoutingGatewayAPI, cluster.Profile{}, cluster.Capabilities{}, true, ptr(cluster.ReasonRoutingNotOffered)},
+		{"a backend that does not declare the mode", cluster.RoutingGatewayAPI, cluster.Profile{}, cluster.Capabilities{}, true, ptr(cluster.RoutingNotOfferedReason(cluster.RoutingGatewayAPI))},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -223,18 +238,20 @@ func TestRoutingSentences(t *testing.T) {
 		{cluster.ReasonRoutingPort, "Port must be a number from 1 to 65535"},
 		{cluster.ReasonRoutingSamePorts, "The HTTP and HTTPS ports must differ"},
 		{cluster.ReasonRoutingPortInProfile, "The profile already publishes this host port"},
-		{cluster.ReasonRoutingNodePorts, "The profile already publishes node port 80 or 443, which Gateway API needs"},
-		{cluster.ReasonRoutingNotOffered, "Gateway API is not offered for this cluster tool"},
-		{cluster.RoutingImageNotMirroredWarning, "The Gateway API image comes from docker.io, which no registry of the profile serves"},
+		{cluster.RoutingNodePortsReason(cluster.RoutingGatewayAPI), "The profile already publishes node port 80 or 443, which Gateway API needs"},
+		{cluster.RoutingNotOfferedReason(cluster.RoutingGatewayAPI), "Gateway API is not offered for this cluster tool"},
+		{cluster.RoutingImageNotMirroredWarning(cluster.RoutingGatewayAPI), "The Gateway API image comes from docker.io, which no registry of the profile serves"},
+		{cluster.RoutingControlPlanesReason(cluster.RoutingGatewayAPI), "Gateway API needs a profile with a single control plane"},
+		{cluster.RoutingFailedMessage(cluster.RoutingGatewayAPI, cluster.RoutingFailureUnknown), "The cluster is ready, but Gateway API was not installed: check logs"},
+		{cluster.RoutingFailedMessage(cluster.RoutingGatewayAPI, cluster.RoutingFailureEngine), "The cluster is ready, but Gateway API was not installed: the container engine could not be reached"},
+		{cluster.RoutingFailedMessage(cluster.RoutingGatewayAPI, cluster.RoutingFailureImagePull), "The cluster is ready, but Gateway API was not installed: its image could not be pulled"},
+		{cluster.RoutingFailedMessage(cluster.RoutingGatewayAPI, cluster.RoutingFailureNotReady), "The cluster is ready, but Gateway API was not installed: it did not become ready in time"},
+		{cluster.RoutingFailedMessage(cluster.RoutingGatewayAPI, cluster.RoutingFailureNoAnswer), "The cluster is ready and Gateway API is installed, but the HTTP port did not answer"},
 		{cluster.RoutingPrivilegedPortWarning(80), "Port 80 is below 1024: an engine running without root may not be allowed to publish it"},
 	} {
 		if c.got != c.want {
 			t.Errorf("sentence %q, want %q", c.got, c.want)
 		}
-	}
-	// The sentence of several control planes is not written by the plan: only its presence is held.
-	if cluster.ReasonRoutingControlPlanes == "" || toolWord.MatchString(cluster.ReasonRoutingControlPlanes) {
-		t.Errorf("ReasonRoutingControlPlanes = %q, want a sentence that names no tool", cluster.ReasonRoutingControlPlanes)
 	}
 }
 
@@ -255,6 +272,10 @@ func TestRoutingWarnings(t *testing.T) {
 		low80     = "Port 80 is below 1024: an engine running without root may not be allowed to publish it"
 		low443    = "Port 443 is below 1024: an engine running without root may not be allowed to publish it"
 	)
+	imageTexts := map[cluster.RoutingMode]string{
+		cluster.RoutingGatewayAPI: imageText,
+		cluster.RoutingIngress:    "The Ingress image comes from docker.io, which no registry of the profile serves",
+	}
 	holding := func(port uint16, h cluster.PortHolder) func(cluster.PortMapping) (cluster.PortHolder, bool) {
 		return func(m cluster.PortMapping) (cluster.PortHolder, bool) {
 			want := cluster.PortMapping{HostPort: port, ListenAddress: loopbackV4, Protocol: "TCP"}
@@ -295,25 +316,33 @@ func TestRoutingWarnings(t *testing.T) {
 			cluster.Profile{Registries: []cluster.Registry{registry("ghcr.io"), registry("docker.io")}}, cluster.RoutingChecks{}, nil},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := tt.routing.Warnings(tt.profile, tt.checks)
-			if len(got) != len(tt.want) {
-				t.Fatalf("Warnings = %+v, want %d", got, len(tt.want))
-			}
-			for _, w := range got {
-				if w.Field == "" {
-					t.Errorf("warning %q names no field", w.Text)
+		for _, mode := range routedModes {
+			t.Run(mode.Label()+"/"+tt.name, func(t *testing.T) {
+				got := inMode(tt.routing, mode).Warnings(tt.profile, tt.checks)
+				wanted := slices.Clone(tt.want)
+				for i := range wanted {
+					if wanted[i].Text == imageText {
+						wanted[i].Text = imageTexts[mode]
+					}
 				}
-			}
-			for _, want := range tt.want {
-				// The field of the image warning is not written by the plan: only its presence is held.
-				if !slices.ContainsFunc(got, func(w cluster.Warning) bool {
-					return w.Text == want.Text && (want.Field == "" || w.Field == want.Field)
-				}) {
-					t.Errorf("Warnings = %+v, want %+v in it", got, want)
+				if len(got) != len(wanted) {
+					t.Fatalf("Warnings = %+v, want %d", got, len(wanted))
 				}
-			}
-		})
+				for _, w := range got {
+					if w.Field == "" {
+						t.Errorf("warning %q names no field", w.Text)
+					}
+				}
+				for _, want := range wanted {
+					// The field of the image warning is not written by the plan: only its presence is held.
+					if !slices.ContainsFunc(got, func(w cluster.Warning) bool {
+						return w.Text == want.Text && (want.Field == "" || w.Field == want.Field)
+					}) {
+						t.Errorf("Warnings = %+v, want %+v in it", got, want)
+					}
+				}
+			})
+		}
 	}
 }
 
@@ -343,7 +372,7 @@ func TestNewRoutingError(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(fmt.Sprint(int(tt.why)), func(t *testing.T) {
 			wrapped := errors.New("wrapped")
-			e := cluster.NewRoutingError(dev, tt.why, "secret cause\nsecond line", wrapped)
+			e := cluster.NewRoutingError(dev, cluster.RoutingGatewayAPI, tt.why, "secret cause\nsecond line", wrapped)
 			err := fmt.Errorf("creating: %w", e)
 
 			if cluster.ClassOf(err) != cluster.ClassRoutingFailed || !errors.Is(err, cluster.ErrRoutingFailed) {
@@ -366,11 +395,11 @@ func TestNewRoutingError(t *testing.T) {
 			if msg != want {
 				t.Errorf("UserMessage() = %q, want %q", msg, want)
 			}
-			if got := cluster.RoutingFailedMessage(tt.why); got != msg {
+			if got := cluster.RoutingFailedMessage(cluster.RoutingGatewayAPI, tt.why); got != msg {
 				t.Errorf("RoutingFailedMessage = %q, want the UserMessage %q", got, msg)
 			}
-			if !cluster.IsRoutingFailedMessage(msg) {
-				t.Errorf("IsRoutingFailedMessage(%q) = false", msg)
+			if _, _, ok := cluster.ParseRoutingFailedMessage(msg); !ok {
+				t.Errorf("ParseRoutingFailedMessage(%q) = false", msg)
 			}
 			if toolWord.MatchString(msg) {
 				t.Errorf("UserMessage() = %q names the tool", msg)
@@ -378,8 +407,8 @@ func TestNewRoutingError(t *testing.T) {
 			if !strings.Contains(e.LogText(), "secret cause") || strings.Contains(msg+e.Error(), "secret cause") {
 				t.Errorf("the cause belongs to LogText() only: %q / %q / %q", e.LogText(), msg, e.Error())
 			}
-			if why, ok := cluster.RoutingOf(err); !ok || why != tt.why {
-				t.Errorf("RoutingOf = (%v, %v), want (%v, true)", why, ok, tt.why)
+			if mode, why, ok := cluster.RoutingOf(err); !ok || mode != cluster.RoutingGatewayAPI || why != tt.why {
+				t.Errorf("RoutingOf = (%v, %v, %v), want (Gateway API, %v, true)", mode, why, ok, tt.why)
 			}
 		})
 	}
@@ -388,13 +417,13 @@ func TestNewRoutingError(t *testing.T) {
 func TestRoutingOfAnythingElse(t *testing.T) {
 	for _, err := range []error{nil, context.Canceled, errors.New("boom"),
 		cluster.NewError(cluster.ClassTimeout, cluster.OpCreate, mustName(t, "dev"), "", nil)} {
-		if why, ok := cluster.RoutingOf(err); ok {
-			t.Errorf("RoutingOf(%v) = (%v, true), want false", err, why)
+		if mode, why, ok := cluster.RoutingOf(err); ok {
+			t.Errorf("RoutingOf(%v) = (%v, %v, true), want false", err, mode, why)
 		}
 	}
 	for _, text := range []string{"", cluster.MsgFailed, cluster.MsgTimeoutLeft} {
-		if cluster.IsRoutingFailedMessage(text) {
-			t.Errorf("IsRoutingFailedMessage(%q) = true", text)
+		if _, _, ok := cluster.ParseRoutingFailedMessage(text); ok {
+			t.Errorf("ParseRoutingFailedMessage(%q) = true", text)
 		}
 	}
 }

@@ -167,8 +167,8 @@ type ClusterCreatedMsg struct {
 	// Started says Create was called: the item was running when it ended. A creation cancelled
 	// while it waited for the lane, or whose home directory could not be found, was not.
 	Started bool
-	// Routed says a routing was to be installed.
-	Routed bool
+	// Routing is what was to be installed, RoutingNone for nothing.
+	Routing cluster.RoutingMode
 	// Undone says a compensating delete ran, because the creation was cancelled once the tool had
 	// started (OC-64). UndoErr is how it ended: nil when it removed everything.
 	Undone  bool
@@ -226,8 +226,7 @@ func runCreationCmd(c confirmedCreation, contextName string, queue context.Conte
 		defer cancelCreate()
 		req := cluster.Request{Name: c.name, Profile: c.profile, Kubeconfig: kubeconfig, Wait: cluster.DefaultWait, Routing: c.routing}
 		started = true
-		routed := c.routing.Mode != cluster.RoutingNone
-		created := ClusterCreatedMsg{Name: c.name, Context: contextName, Started: true, Routed: routed, Err: c.backend.Create(ctx, req, nil)}
+		created := ClusterCreatedMsg{Name: c.name, Context: contextName, Started: true, Routing: c.routing.Mode, Err: c.backend.Create(ctx, req, nil)}
 		switch {
 		case cluster.Interrupted(created.Err):
 		case created.Err == nil && queue.Err() != nil:

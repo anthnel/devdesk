@@ -21,7 +21,7 @@ func routingOutcome(t *testing.T, m Model, name string, why cluster.RoutingFailu
 	n := mustParse(name)
 	return ClusterCreatedMsg{
 		Name: n, Context: m.jobsContext, Started: true,
-		Err: cluster.NewRoutingError(n, why, "boom", nil),
+		Err: cluster.NewRoutingError(n, cluster.RoutingGatewayAPI, why, "boom", nil),
 	}
 }
 
@@ -100,7 +100,7 @@ func TestTheJobOfAFailedInstallIsFailedWithItsSentence(t *testing.T) {
 	m := loaded(t)
 	msg := routingOutcome(t, m, "dev", cluster.RoutingFailureNotReady)
 	tr := msg.Transition()
-	if tr.State != jobs.ItemFailed || tr.Detail != cluster.RoutingFailedMessage(cluster.RoutingFailureNotReady) {
+	if tr.State != jobs.ItemFailed || tr.Detail != cluster.RoutingFailedMessage(cluster.RoutingGatewayAPI, cluster.RoutingFailureNotReady) {
 		t.Errorf("Transition = %+v", tr)
 	}
 }
@@ -116,7 +116,7 @@ func TestARememberedFailedInstallIsSaidAgain(t *testing.T) {
 	} {
 		t.Run(tc.want[len(tc.want)-1], func(t *testing.T) {
 			failure := provisionFailure(7, "dev", ctxName)
-			failure.Detail = cluster.RoutingFailedMessage(tc.why)
+			failure.Detail = cluster.RoutingFailedMessage(cluster.RoutingGatewayAPI, tc.why)
 			m := fed(t, loaded(t))
 			m = feed(t, m, jobs.ChangedMsg{Context: ctxName, Failures: []jobs.Failure{failure}})
 
@@ -183,7 +183,11 @@ func TestAnUnsecuredKubeconfigSaysGatewayAPIWasNotInstalled(t *testing.T) {
 		name := mustParse("dev")
 		failed := cluster.NewError(cluster.ClassKubeconfigUnsafe, cluster.OpCreate, name, "boom", nil)
 		failed.RoutingSkipped = gateway
-		res := ClusterCreatedMsg{Name: name, Context: m.jobsContext, Started: true, Routed: gateway, Err: failed}
+		mode := cluster.RoutingNone
+		if gateway {
+			mode = cluster.RoutingGatewayAPI
+		}
+		res := ClusterCreatedMsg{Name: name, Context: m.jobsContext, Started: true, Routing: mode, Err: failed}
 
 		detail := res.Transition().Detail
 		if said := strings.Contains(detail, "Gateway API was not installed"); said != gateway {

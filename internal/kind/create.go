@@ -120,7 +120,7 @@ func (b *Backend) checkCreatable(ctx context.Context, req cluster.Request) error
 	}
 	if mode := req.Routing.Mode; mode != cluster.RoutingNone {
 		if _, offered := capabilities.RoutingSpecFor(mode); !offered {
-			return &cluster.RoutingError{Field: "routing", Reason: cluster.ReasonRoutingNotOffered}
+			return &cluster.RoutingError{Field: "routing", Reason: cluster.RoutingNotOfferedReason(mode)}
 		}
 	}
 	if err := req.Validate(); err != nil {
