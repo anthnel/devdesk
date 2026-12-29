@@ -28,6 +28,7 @@ Moved verbatim from `.claude/CLAUDE.md` (its "Testing" section) so that the file
 - Tests and the cluster deletion machinery (DEVDESK-883, OC-65a, G12a).
 - Tests and cancelling a cluster creation (DEVDESK-882, OC-64a1, OC-64a2 and OC-64b).
 - Tests and what `:clusters` says about a cancelled creation (DEVDESK-882, OC-64a2).
+- Tests and Ingress (DEVDESK-1079, DEVDESK-1093).
 - Tests and the cluster deletion gesture (DEVDESK-883, OC-65b, G12b).
 - Tests and the cluster tool contract (DEVDESK-886, OC-68, D205).
 - Tests and the Workers field (DEVDESK-994, OC-91; DEVDESK-991, OC-88; D250).
@@ -127,3 +128,15 @@ reads are seen by the access time, and only logged as unchecked where the filesy
 `internal/kind` one sets no proxy variable: `netproxy.ContainerForward` reads them once per process.
 
 **The user page and Gateway API.** `internal/clusterrouting/docs_page_test.go` holds `docs-site/docs/reference/clusters.md` to the code: each file of `testdata/` appears byte for byte as a YAML block, and the versions, the default ports and the refusal, warning and failure sentences are those of the constants. The footer's short sentences are unexported in the view and not checked there.
+
+**Tests and Ingress (DEVDESK-1079, DEVDESK-1093).** `internal/clusterrouting`: `ingress_test.go` (the plan and its waits,
+the class, the arguments, the ClusterRole, the two examples, and that both controllers differ in their arguments only),
+`pin_test.go`, and `docs_page_test.go`, which holds the Ingress examples and sentences of the user page. A change of the
+ClusterRole or of an argument is measured again: a rollout and the probe both succeed with a rule missing
+(`docs/measurements/2026-12-29-cluster-ingress.md`), so only a 200 through an `Ingress` proves it. `internal/kind`:
+`ingress_routing_test.go` (the order of the calls and the log of each mode), with the routing tests run over both modes.
+The lab half is `TestContractClusterIngress` (`ingress_contract_test.go`, one control plane and one worker, ports of
+`ingressLabRouting()`, scenario `create-ingress`): the default class, no `LoadBalancer` Service, the controller on the
+control plane, 200 on HTTP and 404 on HTTPS for a plain `Ingress`, 200 with the user's certificate on HTTPS and 404 on HTTP
+for the annotated TLS one with the controller unchanged, both routes again after stop and start, then the deletion. It does
+not cover an `Ingress` with `tls` and no annotation (measured by hand only), nor a registry mirror.

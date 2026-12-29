@@ -447,7 +447,7 @@ func TestTheHelpSaysWhatBothRoutingsDo(t *testing.T) {
 		t.Fatal(`the help has no "Routing" section`)
 	}
 	for _, want := range []string{
-		"Gateway API", "Ingress", "IngressClass", "traefik", "default",
+		"unless you choose Gateway API or Ingress", "IngressClass", "traefik", "default",
 		"traefik.ingress.kubernetes.io/router.entrypoints: websecure",
 		"404", "127.0.0.1", "8081", "8443", "no certificate",
 	} {
@@ -469,5 +469,32 @@ func TestTheHelpSaysNothingOfIngressWithoutIt(t *testing.T) {
 	}
 	if !titled {
 		t.Error(`the help has no "Routing with Gateway API" section`)
+	}
+}
+
+// A backend with Ingress only: the help describes that mode and never names Gateway API.
+func TestTheHelpSaysNothingOfGatewayAPIWithoutIt(t *testing.T) {
+	fake := formBackend()
+	c := formCaps()
+	c.Routings = clustertest.New().WithRouting(cluster.RoutingIngress).Caps.Routings
+	fake.Caps = c
+	m := readyWith(t, config.Default(), fake, cluster.Assess(cluster.Facts{
+		Platform: cluster.PlatformLinux, Caps: fake.Caps, Detected: true,
+		Tool: cluster.Tool{Path: toolPath, Version: toolVersion},
+	}))
+
+	var body string
+	for _, s := range m.GetHelpContent().Sections {
+		if s.Title == "Routing with Ingress" {
+			body = s.Body
+		}
+		if strings.Contains(s.Title+s.Body, "Gateway") {
+			t.Errorf("the %q section says Gateway", s.Title)
+		}
+	}
+	for _, want := range []string{"unless you choose Ingress", "IngressClass", "no certificate"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the Routing with Ingress section never says %q", want)
+		}
 	}
 }

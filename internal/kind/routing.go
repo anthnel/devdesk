@@ -53,6 +53,12 @@ var (
 	routingProbeRequestTimeout = 5 * time.Second
 )
 
+// planKinds is the install plan of each routing mode. A mode that is not here has an empty plan.
+var planKinds = map[cluster.RoutingMode]clusterrouting.Kind{
+	cluster.RoutingGatewayAPI: clusterrouting.KindGatewayAPI,
+	cluster.RoutingIngress:    clusterrouting.KindIngress,
+}
+
 // waitConditions are the waits the client of the node takes as a condition.
 var waitConditions = map[clusterrouting.WaitKind]string{
 	clusterrouting.Established: "Established",
@@ -60,11 +66,15 @@ var waitConditions = map[clusterrouting.WaitKind]string{
 	clusterrouting.Programmed:  "Programmed",
 }
 
-// installRouting installs Gateway API in the cluster that was just created. It returns nil, a
+// installRouting installs the routing of the mode asked in the cluster that was just created. It returns nil, a
 // *cluster.InterruptedError for a cancellation (the caller compensates, as for the tool), or a
 // ClassRoutingFailed that leaves the cluster.
 func installRouting(ctx context.Context, name cluster.Name, r cluster.Routing) error {
 	start := time.Now()
+	kind := planKinds[r.Mode]
+	if len(clusterrouting.Plan(kind)) == 0 {
+		return cluster.NewRoutingError(name, r.Mode, cluster.RoutingFailureUnknown, "no install plan for the mode", nil)
+	}
 	nodes, err := readRoutingNodes(ctx)
 	if stop := routingStop(ctx, name, r.Mode, "read the nodes", cluster.RoutingFailureUnknown, nil, err); stop != nil {
 		return stop
@@ -73,7 +83,7 @@ func installRouting(ctx context.Context, name cluster.Name, r cluster.Routing) e
 	if id == "" {
 		return cluster.NewRoutingError(name, r.Mode, cluster.RoutingFailureUnknown, "no node publishes the routing port", nil)
 	}
-	for _, step := range clusterrouting.Plan(clusterrouting.KindGatewayAPI) {
+	for _, step := range clusterrouting.Plan(kind) {
 		failed, err := applyInNode(ctx, id, nodeKubeconfig, step.Manifest, applyDeadline)
 		if stop := routingStop(ctx, name, r.Mode, "apply the "+step.Name, cluster.RoutingFailureUnknown, failed, err); stop != nil {
 			return stop
@@ -92,7 +102,7 @@ func installRouting(ctx context.Context, name cluster.Name, r cluster.Routing) e
 			return stop
 		}
 	}
-	log.Printf("INFO [kind] create %s: Gateway API installed in %s", name, time.Since(start).Round(time.Second))
+	log.Printf("INFO [kind] create %s: %s installed in %s", name, r.Mode.Label(), time.Since(start).Round(time.Second))
 	return nil
 }
 

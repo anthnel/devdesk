@@ -151,23 +151,37 @@ func (m Model) GetHelpContent() help.Content {
 	}
 }
 
-// routingHelp is the section of the Routing field. Ingress is described only when the backend offers it.
+// routingHelp is the section of the Routing field. It names only the modes the backend offers; with none
+// known, it describes Gateway API.
 func (m Model) routingHelp() help.Section {
-	title, ingress := "Routing with Gateway API", ""
-	if _, offered := m.caps().RoutingSpecFor(cluster.RoutingIngress); offered {
-		title = "Routing"
-		ingress = "Ingress installs instead a controller and an IngressClass named traefik, the default class, so an Ingress that names no class is served. " +
-			"The two ports are the same. An Ingress without tls is served on HTTP only, and " + cluster.RoutingListenAddress().String() + ":" + strconv.Itoa(cluster.DefaultRoutingHTTPSPort) + " (with the default port) answers 404 for it. " +
-			"For TLS, give the Ingress its tls section and the annotation traefik.ingress.kubernetes.io/router.entrypoints: websecure; " +
-			"without that annotation an Ingress with tls is served in clear on HTTP and answers 404 on HTTPS. DevDesk creates no certificate.\n"
+	_, gateway := m.caps().RoutingSpecFor(cluster.RoutingGatewayAPI)
+	_, ingress := m.caps().RoutingSpecFor(cluster.RoutingIngress)
+	const (
+		gatewayInstalls = "installs the Gateway API resources and a controller in the new cluster, from files that are part of DevDesk. "
+		gatewayTLS      = "DevDesk creates no certificate and no HTTPS listener: the HTTPS port serves once you configure a listener with your own certificate."
+		ingressInstalls = "a controller and an IngressClass named traefik, the default class, so an Ingress that names no class is served. "
+	)
+	ingressServes := "An Ingress without tls is served on HTTP only, and " + cluster.RoutingListenAddress().String() + ":" + strconv.Itoa(cluster.DefaultRoutingHTTPSPort) + " (with the default port) answers 404 for it. " +
+		"For TLS, give the Ingress its tls section and the annotation traefik.ingress.kubernetes.io/router.entrypoints: websecure; " +
+		"without that annotation an Ingress with tls is served in clear on HTTP and answers 404 on HTTPS. DevDesk creates no certificate.\n"
+
+	title, choice := "Routing with Gateway API", "Gateway API, which "+gatewayInstalls
+	certificate, ingressText := gatewayTLS+"\n", ""
+	switch {
+	case ingress && gateway:
+		title, choice = "Routing", "Gateway API or Ingress. Gateway API "+gatewayInstalls
+		certificate = "With Gateway API, " + gatewayTLS + "\n"
+		ingressText = "Ingress installs instead " + ingressInstalls + "The two ports are the same. " + ingressServes
+	case ingress:
+		title, choice = "Routing with Ingress", "Ingress, which installs "+ingressInstalls
+		certificate, ingressText = "", ingressServes
 	}
 	return help.Section{
 		Title: title,
-		Body: "Routing, changed with ← and →, is None unless you choose Gateway API, which installs the Gateway API resources and a controller in the new cluster, from files that are part of DevDesk. " +
+		Body: "Routing, changed with ← and →, is None unless you choose " + choice +
 			"Two fields then give the HTTP and HTTPS ports of this machine (" + strconv.Itoa(cluster.DefaultRoutingHTTPPort) + " and " + strconv.Itoa(cluster.DefaultRoutingHTTPSPort) + " to start with). Both are published on " +
 			cluster.RoutingListenAddress().String() + " only. The choice and the ports are not saved, and a change of profile resets them. " +
-			"DevDesk creates no certificate and no HTTPS listener: the HTTPS port serves once you configure a listener with your own certificate.\n" +
-			ingress +
+			certificate + ingressText +
 			"The field is greyed for a profile with several control-planes, or one that already publishes node port 80 or 443. A port below 1024 on an engine that runs without root is a warning.\n" +
 			"If the install fails the cluster is left in place and the footer says why: delete it (D) and create it again to retry. " +
 			"Stopping the creation from :jobs during the install is a cancelled creation: what it made is deleted.",

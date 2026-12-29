@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// The examples of the user page (internal/clusterrouting/testdata) as the Gateway API contract applies them.
+// The examples of the user page (internal/clusterrouting/testdata) as the routing contracts apply them.
 // A contract binary runs in a VM that holds no source file, and go:embed does not reach another package, so
 // they are written here and held equal to the files by the test below.
 const (
@@ -53,6 +53,32 @@ spec:
   hostnames: [whoami.localhost]
   rules: [{backendRefs: [{name: whoami, port: 80}]}]
 `
+	exampleIngress = `apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: whoami, namespace: default}
+spec:
+  rules:
+    - host: whoami.localhost
+      http:
+        paths:
+          - {path: /, pathType: Prefix, backend: {service: {name: whoami, port: {number: 80}}}}
+`
+	exampleTLSIngress = `apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: whoami-tls
+  namespace: default
+  annotations: {traefik.ingress.kubernetes.io/router.entrypoints: websecure}
+spec:
+  tls:
+    - hosts: [secure.localhost]
+      secretName: whoami-tls
+  rules:
+    - host: secure.localhost
+      http:
+        paths:
+          - {path: /, pathType: Prefix, backend: {service: {name: whoami, port: {number: 80}}}}
+`
 )
 
 func TestTheGatewayExamplesAreTheOnesOfTheTestdata(t *testing.T) {
@@ -60,6 +86,8 @@ func TestTheGatewayExamplesAreTheOnesOfTheTestdata(t *testing.T) {
 		"example-app.yaml":         exampleApp,
 		"example-httproute.yaml":   exampleHTTPRoute,
 		"example-tls-gateway.yaml": exampleTLSGateway,
+		"example-ingress.yaml":     exampleIngress,
+		"example-tls-ingress.yaml": exampleTLSIngress,
 	} {
 		want, err := os.ReadFile(filepath.Join("..", "clusterrouting", "testdata", name))
 		if err != nil {
