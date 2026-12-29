@@ -82,12 +82,17 @@ func New(clusters ...cluster.Cluster) *Fake {
 	return f
 }
 
-// WithRouting declares Gateway API, with dummy data.
-func (f *Fake) WithRouting() *Fake {
-	f.Caps.Routings = append(f.Caps.Routings, cluster.RoutingSpec{
-		Mode: cluster.RoutingGatewayAPI, API: "v0.0.0 (Fake)", Controller: "Fake v0.0.0",
-		Images: []string{"registry.example/fake:v0.0.0"}, AddedTime: "a few seconds more",
-	})
+// WithRouting declares the modes, Gateway API when none is given, with dummy data.
+func (f *Fake) WithRouting(modes ...cluster.RoutingMode) *Fake {
+	if len(modes) == 0 {
+		modes = []cluster.RoutingMode{cluster.RoutingGatewayAPI}
+	}
+	for _, mode := range modes {
+		f.Caps.Routings = append(f.Caps.Routings, cluster.RoutingSpec{
+			Mode: mode, API: "v0.0.0 (Fake)", Controller: "Fake v0.0.0",
+			Images: []string{"registry.example/fake:v0.0.0"}, AddedTime: "a few seconds more",
+		})
+	}
 	return f
 }
 
@@ -218,7 +223,7 @@ func (f *Fake) Create(ctx context.Context, req cluster.Request, progress func(cl
 	}
 	routed := req.Routing.Mode != cluster.RoutingNone
 	if _, offered := f.Caps.RoutingSpecFor(req.Routing.Mode); routed && !offered {
-		return &cluster.RoutingError{Field: "routing", Reason: cluster.ReasonRoutingNotOffered}
+		return &cluster.RoutingError{Field: "routing", Reason: cluster.RoutingNotOfferedReason(req.Routing.Mode)}
 	}
 	f.mu.Lock()
 	f.calls = append(f.calls, Call{Op: cluster.OpCreate, Name: req.Name.String(), Kubeconfig: req.Kubeconfig})

@@ -211,7 +211,7 @@ func checkInvalidRequest(t testing.TB, b cluster.Backend) {
 		}
 	}
 	caps := b.Capabilities()
-	for _, mode := range []cluster.RoutingMode{cluster.RoutingGatewayAPI, cluster.RoutingGatewayAPI + 1} {
+	for _, mode := range append(cluster.RoutingModes(), cluster.RoutingMode(99)) {
 		if _, declared := caps.RoutingSpecFor(mode); declared {
 			continue
 		}

@@ -71,7 +71,7 @@ func swap[T any](t *testing.T, p *T, v T) {
 }
 
 func stepName(manifest []byte) string {
-	for _, s := range clusterrouting.GatewayAPIPlan() {
+	for _, s := range clusterrouting.Plan(clusterrouting.KindGatewayAPI) {
 		if bytes.Equal(s.Manifest, manifest) {
 			return s.Name
 		}
@@ -191,7 +191,7 @@ func TestCreateInstallsGatewayAPIInOrder(t *testing.T) {
 		t.Fatalf("calls = %q, want %q", r.seams.calls, installOrder)
 	}
 	var waits []docker.NodeWait
-	for _, step := range clusterrouting.GatewayAPIPlan() {
+	for _, step := range clusterrouting.Plan(clusterrouting.KindGatewayAPI) {
 		for _, w := range step.Waits {
 			condition := map[clusterrouting.WaitKind]string{
 				clusterrouting.Established: "Established", clusterrouting.Accepted: "Accepted", clusterrouting.Programmed: "Programmed",
@@ -295,7 +295,7 @@ func TestAnInstallThatFailsLeavesTheClusterAndSaysWhy(t *testing.T) {
 			err := r.create(t, context.Background())
 
 			classified := wantClass(t, err, cluster.ClassRoutingFailed, cluster.OpCreate)
-			if why, ok := cluster.RoutingOf(err); !ok || why != tc.why {
+			if _, why, ok := cluster.RoutingOf(err); !ok || why != tc.why {
 				t.Errorf("failure = %v (%v), want %v; log %q", why, ok, tc.why, classified.LogText())
 			}
 			if !cluster.ClusterLeft(err) || cluster.Interrupted(err) || classified.Name != r.w.name {
@@ -334,7 +334,7 @@ func TestAnApplyThatFailsStopsTheInstall(t *testing.T) {
 	err := r.create(t, context.Background())
 
 	classified := wantClass(t, err, cluster.ClassRoutingFailed, cluster.OpCreate)
-	if why, _ := cluster.RoutingOf(err); why != cluster.RoutingFailureUnknown {
+	if _, why, _ := cluster.RoutingOf(err); why != cluster.RoutingFailureUnknown {
 		t.Errorf("failure = %v", why)
 	}
 	if want := installOrder[:4]; !slices.Equal(r.seams.calls, want) {
@@ -489,7 +489,7 @@ func TestCreateRefusesAModeItDoesNotDeclare(t *testing.T) {
 	err := r.create(t, context.Background())
 
 	var refused *cluster.RoutingError
-	if !errors.As(err, &refused) || refused.Reason != cluster.ReasonRoutingNotOffered {
+	if !errors.As(err, &refused) || refused.Reason != cluster.RoutingNotOfferedReason(cluster.RoutingGatewayAPI) {
 		t.Errorf("Create = %v, want a *cluster.RoutingError that says the mode is not offered", err)
 	}
 	if len(r.stub.calls) != 0 || len(r.seams.calls) != 0 {

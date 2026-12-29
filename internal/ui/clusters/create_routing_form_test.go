@@ -125,9 +125,9 @@ func TestARoutingTheProfileRefusesIsGreyedWithItsReason(t *testing.T) {
 		profile config.ClusterProfile
 		reason  string
 	}{
-		{"node port 80", node80, cluster.ReasonRoutingNodePorts},
-		{"node port 443", node443, cluster.ReasonRoutingNodePorts},
-		{"several control planes", planes, cluster.ReasonRoutingControlPlanes},
+		{"node port 80", node80, cluster.RoutingNodePortsReason(cluster.RoutingGatewayAPI)},
+		{"node port 443", node443, cluster.RoutingNodePortsReason(cluster.RoutingGatewayAPI)},
+		{"several control planes", planes, cluster.RoutingControlPlanesReason(cluster.RoutingGatewayAPI)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, _ := routingForm(t, configWith(tc.profile))

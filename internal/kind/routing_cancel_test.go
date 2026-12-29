@@ -62,7 +62,7 @@ func TestADeadlineDuringTheInstallIsNotAnInterruption(t *testing.T) {
 			err := r.create(t, ctx)
 
 			_ = wantClass(t, err, cluster.ClassRoutingFailed, cluster.OpCreate)
-			if why, _ := cluster.RoutingOf(err); why != cluster.RoutingFailureNotReady {
+			if _, why, _ := cluster.RoutingOf(err); why != cluster.RoutingFailureNotReady {
 				t.Errorf("failure = %v, want RoutingFailureNotReady", why)
 			}
 			if !errors.Is(err, context.DeadlineExceeded) || cluster.Interrupted(err) || !cluster.ClusterLeft(err) {

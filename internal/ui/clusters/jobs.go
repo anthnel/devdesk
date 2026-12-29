@@ -360,7 +360,7 @@ func (m Model) handleCreated(msg ClusterCreatedMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 	read := m.startList()
-	_, unrouted := cluster.RoutingOf(msg.Err) // the cluster is there
+	_, _, unrouted := cluster.RoutingOf(msg.Err) // the cluster is there
 	if read != nil && (msg.Err == nil || unrouted) {
 		m.selectAfterList = msg.Name.String()
 	}

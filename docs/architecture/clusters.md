@@ -68,7 +68,7 @@ go. The classes and their sentences (`UserMessage()`, US English, fixed):
 | `ClassKubeconfigLeft` (OC-63a2, after `ClassKubeconfigUnsafe`, log words `kubeconfig left`, sentinel `ErrKubeconfigLeft`) | `KubeconfigLeftMessage(name)`: `Cluster 'dev' is not listed, but a kubeconfig of that name is still on this machine — DevDesk left it as it was; choose another name` (with no name: `A kubeconfig of this cluster name is still on this machine — ...`). A name taken that says what is really there: a dedicated kubeconfig larger than `cluster.ResidueMaxBytes` (64) with no listed cluster. `errors.Is(err, ErrNameTaken)` is true too. `Create` returns it with the tool not started and the file intact |
 | `ClassUnsupportedCluster` (OC-70, after `ClassKubeconfigLeft`, log words `cluster not supported`, sentinel `ErrClusterNotSupported`) | `Stopping and starting a cluster of this size or layout is not supported` (`MsgPowerUnsupported`): `Capabilities.PowerRefusalFor` refuses the shape of the cluster; nothing was done |
 | `ClassKubeconfigInUse` (OC-87c, DEVDESK-983, log words `kubeconfig in use`, sentinel `ErrKubeconfigInUse`) | One sentence per operation, chosen by `Error.Op`: a deletion `MsgKubeconfigInUseDelete` (`The cluster is deleted, but its kubeconfig is in use by another program — delete it again later to remove it`: the tool ran first), a creation `MsgKubeconfigInUseCreate` (`The kubeconfig of this cluster name is in use by another program — nothing was created; try again later`: the residue is removed before the tool starts, so it refuses there), any other `MsgKubeconfigInUse`. Windows only (ERROR_SHARING_VIOLATION); no path, no code in the sentence |
-| `ClassRoutingFailed` (DEVDESK-1076, after `ClassKubeconfigInUse`, the last class, log words `routing failed`, sentinel `ErrRoutingFailed`) | `The cluster is ready, but Gateway API was not installed: <why>` (`RoutingFailedMessage`): `its image could not be pulled`, `it did not become ready in time`, `the container engine could not be reached` or `check logs`; a port that did not answer has its own sentence, `The cluster is ready and Gateway API is installed, but the HTTP port did not answer`. `ClusterLeft` is always set; `NewRoutingError` is the one constructor, `RoutingOf` reads the `RoutingFailure` through the chain, `IsRoutingFailedMessage` recognizes a remembered one |
+| `ClassRoutingFailed` (DEVDESK-1076, after `ClassKubeconfigInUse`, the last class, log words `routing failed`, sentinel `ErrRoutingFailed`) | `The cluster is ready, but <mode> was not installed: <why>` (`RoutingFailedMessage`, the mode being `Gateway API` or `Ingress`): `its image could not be pulled`, `it did not become ready in time`, `the container engine could not be reached` or `check logs`; a port that did not answer has its own sentence, `The cluster is ready and <mode> is installed, but the HTTP port did not answer`. `ClusterLeft` is always set; `NewRoutingError` is the one constructor, `RoutingOf` reads the `RoutingMode` and the `RoutingFailure` through the chain, `ParseRoutingFailedMessage` reads both back from a remembered one |
 | `ClassUnknown` | `The cluster operation failed — check logs` |
 
 `cluster.UserMessage(err)` reads a `*Error` in the chain, then the fixed `Reason` of a `*NameError`, a `*ProfileError` or a `*RoutingError` (OC-59b3a: a creation returns them, never the written value; `MsgFailed` before), answers `""` for a cancellation (the caller says `Cancelled`), the timeout
@@ -232,14 +232,17 @@ controller, images, added time; `RoutingSpecFor`).
 ### The install plan (`internal/clusterrouting`)
 
 The embedded manifests and the plan as data: no I/O, no tool name, imported by `internal/kind` alone
-(`TestOnlyTheBackendImportsThePlan`). `GatewayAPIPlan()` returns three steps, each a manifest and its bounded waits, fresh
+(`TestOnlyTheBackendImportsThePlan`). `Plan(KindGatewayAPI)` returns three steps, each a manifest and its bounded waits, fresh
 memory at each call: the Gateway API v1.7.1 Standard definitions (the upstream file unchanged, its SHA-256 pinned by
-`TestTheManifestFilesArePinned`, as are the two other files), then Established (60 s, the names of `CRDNames()`, read from the file); Traefik v3.8.3 by
+`TestTheManifestFilesArePinned`, as are the other files), then Established (60 s, the names of `CRDNames()`, read from the file); Traefik v3.8.3 by
 digest (`hostPort` 80 and 443, on the control plane by `nodeSelector` on `node-role.kubernetes.io/control-plane`, no Service,
 non-root, no capability, read-only root; its ClusterRole can get, list and watch **all Secrets of the cluster**), then the
 rollout (300 s); the class and
 the Gateway `default/traefik`, then Accepted and Programmed (60 s each). `manifests/README.md` has the sources, licences,
-checksums and the bump procedure; `testdata/` holds the examples of the user page, which `docs_page_test.go` of the package holds equal to it (with the versions, the default ports and the quoted sentences). The commands that apply it are
+checksums and the bump procedure.
+`Plan(KindIngress)` returns two steps: the IngressClass `traefik`, marked default, with no wait, then the same Deployment with
+the Ingress provider (`web` the only default entry point, ClusterRole written by DevDesk, `nodes` included), then the
+rollout (300 s). The backend does not declare Ingress yet. An unknown `Kind` gives nil; `testdata/` holds the examples. `docs_page_test.go` of the package holds the three Gateway API ones equal to the user page (with the versions, the default ports and the quoted sentences); the two Ingress examples are not in that page yet. The commands that apply it are
 `docker.ApplyInNode`, `WaitInNode`, `RolloutInNode` and `PodWaitingReasonsInNode` (`network.md`).
 
 ### The install (`internal/kind`)
@@ -248,7 +251,7 @@ checksums and the bump procedure; `testdata/` holds the examples of the user pag
 `nativeConfig` appends `RoutingPorts` after the ports of the profile, on the first control plane; without a routing the
 configuration is byte for byte unchanged. `installRouting` (`routing.go`) runs at the end of `Create`, after the file was made
 private: it reads the labelled containers and takes the node of this cluster that publishes `127.0.0.1:<HTTP port>` to 80, then
-for each step of `GatewayAPIPlan()` applies the manifest (2 min bound) and runs its waits, inside the node with
+for each step of `Plan(KindGatewayAPI)` applies the manifest (2 min bound) and runs its waits, inside the node with
 `/etc/kubernetes/admin.conf` (the dedicated kubeconfig is never opened). Last, `probeRoutingPort` asks
 `GET http://127.0.0.1:<port>/` with no proxy and no redirect followed, any status being an answer, 1 s apart for at most 30 s;
 Each request is bounded to 5 s. The probe is skipped, and logged, when `docker.EnginePortsAreLocal()` is false (Docker
@@ -820,11 +823,11 @@ socket table (`ProfileChecksMsg.Table`, `TableRead`), read also when only the ba
 judged with no other read. They follow the warnings of the variant. **The default HTTP port is 8081, not 8080**, which is
 DevDesk's default `network.proxy_port`: the proxy warning is shown only for the configured proxy port.
 
-The summary adds, only with a routing, `Gateway API`, `Image` (with the registry of the profile when one serves `docker.io`),
+The summary adds, only with a routing, the mode, `Image` (with the registry of the profile when one serves `docker.io`),
 `Routes` and what the install adds to `Time`.
 
-**The end of a routed creation.** `ClusterCreatedMsg.Routed` is set by `runCreationCmd`. A `ClassRoutingFailed` error keeps its
-fixed sentence in `:jobs`; a wait that expired with the cluster left in place reads `MsgTimeoutLeft` followed by `; Gateway API
+**The end of a routed creation.** `ClusterCreatedMsg.Routing` (the mode, `RoutingNone` for none) is set by `runCreationCmd`, and every sentence below names its `Label()` (a remembered failure reads it back from its detail). A `ClassRoutingFailed` error keeps its
+fixed sentence in `:jobs`; a wait that expired with the cluster left in place reads `MsgTimeoutLeft` followed by `; <label>
 was not installed`. `routingFooter` gives the footer and `failureLine` a shorter sentence, the name cut so the reason stays at 80
 columns (`routingShortReasons` for the one that is too long). The list is read again and the cursor goes to the cluster.
 

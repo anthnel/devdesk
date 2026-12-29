@@ -15,7 +15,7 @@ import (
 	"github.com/anthnel/devdesk/internal/testutil/canary"
 )
 
-// DEVDESK-1076, step 6: the walk N -> Gateway API -> Create -> bilan shows and logs no proxy value and
+// DEVDESK-1076, step 6: the walk N -> Gateway API or Ingress -> Create -> bilan shows and logs no proxy value and
 // nothing of the kubeconfigs of this machine, and leaves both files as they were. The argv and standard
 // input of the tool and the manifests are asserted in internal/kind (canary_routing_test.go).
 
@@ -25,12 +25,17 @@ func TestARoutedCreationNeverShowsAProxyValueOrAKubeconfig(t *testing.T) {
 		name string
 		why  cluster.RoutingFailure
 		fail bool
-		fifo bool // a FIFO at the dedicated path blocks whoever opens it
+		fifo bool                // a FIFO at the dedicated path blocks whoever opens it
+		mode cluster.RoutingMode // Gateway API when zero
 	}{
 		{name: "success, a kubeconfig file"},
 		{name: "success, a FIFO", fifo: true},
 		{name: "failed install, a kubeconfig file", fail: true, why: cluster.RoutingFailureNotReady},
 		{name: "no answer, a FIFO", fail: true, why: cluster.RoutingFailureNoAnswer, fifo: true},
+		{name: "Ingress success, a kubeconfig file", mode: cluster.RoutingIngress},
+		{name: "Ingress success, a FIFO", fifo: true, mode: cluster.RoutingIngress},
+		{name: "Ingress failed install, a kubeconfig file", fail: true, why: cluster.RoutingFailureNotReady, mode: cluster.RoutingIngress},
+		{name: "Ingress no answer, a FIFO", fail: true, why: cluster.RoutingFailureNoAnswer, fifo: true, mode: cluster.RoutingIngress},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			useLane(t)
@@ -65,11 +70,15 @@ func TestARoutedCreationNeverShowsAProxyValueOrAKubeconfig(t *testing.T) {
 				before[path] = info
 			}
 
-			m, fake := routingModel(t, config.Default(), cluster.HostFacts{})
+			mode, choose := cluster.RoutingGatewayAPI, withGateway
+			if tc.mode == cluster.RoutingIngress {
+				mode, choose = tc.mode, withIngress
+			}
+			m, fake := bothModel(t, config.Default(), cluster.HostFacts{})
 			useProxy(t, proxyOf(map[string]string{"HTTPS_PROXY": "http://user:" + canary.Value + "@127.0.0.1:3128"}))
 			canary.AssertPresent(t, canary.Lines("the proxy the seam gives", func() []string { return proxyForward().Environ(nil) }))
 			if tc.fail {
-				fake.RoutingErr = cluster.NewRoutingError(mustParse("dev"), tc.why, cause, nil)
+				fake.RoutingErr = cluster.NewRoutingError(mustParse("dev"), mode, tc.why, cause, nil)
 			}
 
 			var cur Model
@@ -104,7 +113,7 @@ func TestARoutedCreationNeverShowsAProxyValueOrAKubeconfig(t *testing.T) {
 
 			m = openedChecked(t, m)
 			check(m)
-			m = withGateway(t, m)
+			m = choose(t, m)
 			check(m)
 			m, start, res := createdNow(t, m)
 			recorded = append(recorded, fmt.Sprintf("%+v", start.Run))
@@ -117,7 +126,7 @@ func TestARoutedCreationNeverShowsAProxyValueOrAKubeconfig(t *testing.T) {
 			recorded = append(recorded, fmt.Sprintf("%+v %+v", res, res.Transition()))
 			m, _ = step(t, m, res)
 			check(m)
-			if tc.fail && !strings.Contains(m.footer.Text(), "Gateway API") {
+			if tc.fail && !strings.Contains(m.footer.Text(), mode.Label()) {
 				t.Errorf("footer = %q, the failing road was not walked", m.footer.Text())
 			}
 

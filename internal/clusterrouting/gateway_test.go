@@ -42,9 +42,9 @@ func documents(t *testing.T, b []byte) []doc {
 
 func plan(t *testing.T) []clusterrouting.Step {
 	t.Helper()
-	p := clusterrouting.GatewayAPIPlan()
+	p := clusterrouting.Plan(clusterrouting.KindGatewayAPI)
 	if len(p) != 3 {
-		t.Fatalf("GatewayAPIPlan() has %d steps, want 3", len(p))
+		t.Fatalf("Plan(KindGatewayAPI) has %d steps, want 3", len(p))
 	}
 	return p
 }

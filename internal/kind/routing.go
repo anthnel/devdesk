@@ -66,20 +66,20 @@ var waitConditions = map[clusterrouting.WaitKind]string{
 func installRouting(ctx context.Context, name cluster.Name, r cluster.Routing) error {
 	start := time.Now()
 	nodes, err := readRoutingNodes(ctx)
-	if stop := routingStop(ctx, name, "read the nodes", cluster.RoutingFailureUnknown, nil, err); stop != nil {
+	if stop := routingStop(ctx, name, r.Mode, "read the nodes", cluster.RoutingFailureUnknown, nil, err); stop != nil {
 		return stop
 	}
 	id := routingNode(nodes, name, r.HTTPPort)
 	if id == "" {
-		return cluster.NewRoutingError(name, cluster.RoutingFailureUnknown, "no node publishes the routing port", nil)
+		return cluster.NewRoutingError(name, r.Mode, cluster.RoutingFailureUnknown, "no node publishes the routing port", nil)
 	}
-	for _, step := range clusterrouting.GatewayAPIPlan() {
+	for _, step := range clusterrouting.Plan(clusterrouting.KindGatewayAPI) {
 		failed, err := applyInNode(ctx, id, nodeKubeconfig, step.Manifest, applyDeadline)
-		if stop := routingStop(ctx, name, "apply the "+step.Name, cluster.RoutingFailureUnknown, failed, err); stop != nil {
+		if stop := routingStop(ctx, name, r.Mode, "apply the "+step.Name, cluster.RoutingFailureUnknown, failed, err); stop != nil {
 			return stop
 		}
 		for _, w := range step.Waits {
-			if stop := awaitRouting(ctx, name, id, w); stop != nil {
+			if stop := awaitRouting(ctx, name, r.Mode, id, w); stop != nil {
 				return stop
 			}
 		}
@@ -88,7 +88,7 @@ func installRouting(ctx context.Context, name cluster.Name, r cluster.Routing) e
 		log.Printf("INFO [kind] create %s: probe of the HTTP port skipped, the engine publishes its ports elsewhere", name)
 	} else {
 		err := routingProbe(ctx, r.HTTPPort)
-		if stop := routingStop(ctx, name, "probe the HTTP port", cluster.RoutingFailureNoAnswer, err, nil); stop != nil {
+		if stop := routingStop(ctx, name, r.Mode, "probe the HTTP port", cluster.RoutingFailureNoAnswer, err, nil); stop != nil {
 			return stop
 		}
 	}
@@ -112,12 +112,12 @@ func routingNode(nodes []docker.LabeledContainer, name cluster.Name, httpPort ui
 
 // awaitRouting is one wait of a step. A rollout that failed asks the node once why its pods wait,
 // and says it in the stage of the cause.
-func awaitRouting(ctx context.Context, name cluster.Name, id string, w clusterrouting.Wait) error {
+func awaitRouting(ctx context.Context, name cluster.Name, mode cluster.RoutingMode, id string, w clusterrouting.Wait) error {
 	why := cluster.RoutingFailureNotReady
 	if w.Kind != clusterrouting.Rollout {
 		condition := waitConditions[w.Kind]
 		failed, err := waitInNode(ctx, id, nodeKubeconfig, docker.NodeWait{Condition: condition, Namespace: w.Namespace, Objects: w.Objects, Timeout: w.Timeout})
-		return routingStop(ctx, name, "wait for "+condition, why, failed, err)
+		return routingStop(ctx, name, mode, "wait for "+condition, why, failed, err)
 	}
 	deployment := strings.TrimPrefix(w.Objects[0], "deployment/")
 	stage := "rollout of the controller"
@@ -132,7 +132,7 @@ func awaitRouting(ctx context.Context, name cluster.Name, id string, w clusterro
 			stage += " (pods waiting: " + strings.Join(slices.Compact(reasons), ", ") + ")"
 		}
 	}
-	return routingStop(ctx, name, stage, why, failed, err)
+	return routingStop(ctx, name, mode, stage, why, failed, err)
 }
 
 // routingStop is what ends the install after one stage, nil to go on: the end of the context
@@ -140,12 +140,12 @@ func awaitRouting(ctx context.Context, name cluster.Name, id string, w clusterro
 //
 // The error of a node command holds what it printed, unredacted: it is redacted here, whole and
 // before any cut, and it is never wrapped.
-func routingStop(ctx context.Context, name cluster.Name, stage string, why cluster.RoutingFailure, failed, err error) error {
+func routingStop(ctx context.Context, name cluster.Name, mode cluster.RoutingMode, stage string, why cluster.RoutingFailure, failed, err error) error {
 	switch ended := ctx.Err(); {
 	case errors.Is(ended, context.Canceled):
 		return cluster.NewInterrupted(cluster.OpCreate, name)
 	case ended != nil:
-		return cluster.NewRoutingError(name, cluster.RoutingFailureNotReady, stage, ended)
+		return cluster.NewRoutingError(name, mode, cluster.RoutingFailureNotReady, stage, ended)
 	}
 	said := failed
 	if err != nil {
@@ -158,7 +158,7 @@ func routingStop(ctx context.Context, name cluster.Name, stage string, why clust
 		return nil
 	}
 	redact := netproxy.ContainerForward().Redactor()
-	return cluster.NewRoutingError(name, why, redact(stage+": "+said.Error()), nil)
+	return cluster.NewRoutingError(name, mode, why, redact(stage+": "+said.Error()), nil)
 }
 
 // noProxy keeps the probe of the loopback off any proxy.
