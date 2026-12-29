@@ -27,6 +27,9 @@ type docLine struct {
 	// be a different number, and the one the gutter must not show: a line
 	// number that renumbered itself under a filter would be worse than none.
 	Num int
+	// Shown is the number the gutter and `g` use: Num less the folded lines above, 0 when Hidden.
+	Shown  int
+	Hidden bool
 }
 
 // buildLines splits a document into styled-per-line spans.
@@ -45,12 +48,12 @@ func buildLines(doc viewer.Document, highlight, rendered bool) []docLine {
 	tokens := []viewer.Token{{Class: viewer.ClassText, Text: doc.Text}}
 	switch {
 	case rendered:
-		tokens = viewer.RenderMarkdown(viewer.Tokenize(doc.Kind, doc.Text))
+		tokens = viewer.RenderMarkdown(tokenize(doc.Kind, doc.Text))
 		if !highlight {
 			tokens = flatten(tokens)
 		}
 	case highlight:
-		tokens = viewer.Tokenize(doc.Kind, doc.Text)
+		tokens = tokenize(doc.Kind, doc.Text)
 	}
 
 	lines := splitTokenLines(tokens)
@@ -59,7 +62,7 @@ func buildLines(doc viewer.Document, highlight, rendered bool) []docLine {
 	// same split of the same text — ParseLog and splitTokenLines both cut on
 	// "\n" — so they line up index for index.
 	for i := range lines {
-		lines[i].Num = i + 1
+		lines[i].Num, lines[i].Shown = i+1, i+1
 		if i < len(doc.Lines) {
 			lines[i].Level = doc.Lines[i].Level
 		}

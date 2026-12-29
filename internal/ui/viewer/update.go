@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"github.com/anthnel/devdesk/internal/clipboard"
 	"github.com/anthnel/devdesk/internal/jobs"
@@ -350,22 +351,24 @@ func (m Model) handleTextKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.toggleFollow()
 	case keymap.Pager:
 		return m.openPager()
+	case "left", "right", "shift+left", "shift+right":
+		return m.scrollSideways(msg.String())
 
 	// The scroll keys. `q` is deliberately absent: it is the application's quit
 	// key (Rule 111), and the logs pane this replaced was the one screen that
 	// swallowed it.
 	case "up":
-		m.textViewport.ScrollUp(1)
+		m.scroll(func(v *viewport.Model) { v.ScrollUp(1) })
 	case "down":
-		m.textViewport.ScrollDown(1)
+		m.scroll(func(v *viewport.Model) { v.ScrollDown(1) })
 	case "pgup":
-		m.textViewport.HalfPageUp()
+		m.scroll((*viewport.Model).HalfPageUp)
 	case "pgdown":
-		m.textViewport.HalfPageDown()
+		m.scroll((*viewport.Model).HalfPageDown)
 	case "home":
-		m.textViewport.GotoTop()
+		m.scroll(scrollTop)
 	case "end":
-		m.textViewport.GotoBottom()
+		m.scroll(scrollBottom)
 	}
 	return m, nil
 }

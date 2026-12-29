@@ -113,7 +113,10 @@ func TestEveryProfileButCommitTurnsTheHooksOff(t *testing.T) {
 func TestOnlyReadSwitchesOffTheDiffRefreshAndFixesTheLogEncoding(t *testing.T) {
 	for p := Read; p <= Commit; p++ {
 		cfg, _ := profileConfig(p, "/h", nil)
-		for key, want := range map[string]string{"diff.autoRefreshIndex": "false", "i18n.logOutputEncoding": "UTF-8"} {
+		for key, want := range map[string]string{
+			"diff.autoRefreshIndex": "false", "i18n.logOutputEncoding": "UTF-8",
+			"diff.mnemonicPrefix": "false", "diff.noprefix": "false", "diff.srcPrefix": "a/", "diff.dstPrefix": "b/",
+		} {
 			got := lookup(cfg, key)
 			if (p == Read) != slices.Equal(got, []string{want}) || (p != Read && len(got) != 0) {
 				t.Errorf("%s: %s = %q", p, key, got)

@@ -116,7 +116,7 @@ depends on the width:
   document is in a row, exactly once, and in each column the lines come in the order of the document** (`assertEveryLineOnceInOrder`,
   `FuzzRender`). The text is cut into lines as the viewer cuts it (a trailing line feed makes no extra line), so document line n is
   `Model.lines[n-1]`; `TestTheUnifiedLinesAndTheParsedLinesAreCountedAlike` holds the two.
-- `Render(doc, Options{Width, Matches, Hatch, Sep}) (Result, bool)` lays the rows out for one width and returns lines of plain
+- `Render(doc, Options{Width, Matches, Hatch, Sep, Offset, Folds}) (Result, bool)` (`Layout`, then `Plan.Line(i, offset)` for every row) lays the rows out for one width and returns lines of plain
   segments (`Seg{Text, Role, Gutter, Changed, Match}`): no colour and no escape sequence, the caller maps a role to a style. Every
   line is exactly `Width` cells (`TestEveryLineHasExactlyTheWidthAsked`, `FuzzRender`, widths 29 to 228, wide characters, tabs,
   combining marks, emoji). It reports false below 8 cells of text a column.
@@ -127,8 +127,8 @@ view's content to the inside of its border (`renderBody`), so a row of the full 
 `number, sign, text`: the gutter is as wide as the largest line number of the diff (3 cells at least), then `+`, `-` or a blank, then
 the text; the text is **cut with `…`**, never wrapped, by grapheme clusters (`ansi.FirstGraphemeCluster`, the width the table
 uses; a wide character that does not fit leaves a blank before the `…`), and a tab advances to the next multiple of 4 counted from the
-start of the text. Wrapping would have to keep both columns aligned, and a cut line is one the reader can still find in the unified
-text; `w` is therefore greyed in two columns.
+start of the text. Wrapping would have to keep both columns aligned, so a long line is read by scrolling sideways (below), and
+`w` is greyed in two columns.
 
 **The key is `d`** (`keymap.localToggles`, surface `viewer`). One availability, `Model.layoutKey()`, read by `GetShortcuts` and by the
 handler (Rule 130): not a diff (the key is not offered at all, as `v` is not for a document that is not a log, and pressing it says
@@ -186,11 +186,47 @@ lanes of the git view; `Options.Cut` is one or two cells, `TestTheAsciiSetIsUsed
 (`newStyledRun`): rendering every segment of 14 500 rows through lipgloss was several times slower.
 
 **What it costs**, measured on a diff of 20 000 lines and 1.1 MB (hunks of context, modified lines, additions and removals; the
-benchmarks assert nothing): `Parse` 15 ms, `Render` 26 ms (200 cells), the whole of `rebuildText` in two columns about 85 ms of which about
-half is the viewport measuring its own content (`bubbles/viewport` does it for every `SetContent`, in one column too); opening the
-document in two columns is about 150 ms and in one column about 220 ms, both dominated by the colouring of the unified text. A search
-keystroke that keeps a few rows costs 8 ms. The rows are computed once per width (a resize, a search or `d` lays them out again; a
-frame draws nothing).
+benchmarks assert nothing): `Parse` 15 ms, `Render` of every row 26 ms (200 cells). Those figures and a search keystroke at 8 ms were taken before the pane was
+windowed (below). The rows are placed once per width (a resize, a search or `d` places them again), and only the rows on screen are drawn.
+
+**The windowed pane (GG-43, DEVDESK-1046, D258).** For a diff, `rebuildText` only records what each row is (`diffPane`: `paneRow`s in
+one column, a `diffview.Plan` in two; `pane.go`). The viewport is given one line per row, and `paint` draws the rows from
+`YOffset` to `YOffset+Height`; the others stay empty. **Every move of the vertical offset therefore goes through `Model.scroll`**, and a
+sideways move calls `paint`: a direct `textViewport.ScrollDown` would show blank rows. Other document kinds are drawn whole, as before.
+Measured on 2026-12-29 (Intel Ultra 7 155H, no `-race`, whole file of 20 000 lines; the benchmarks assert nothing): one `←` or `→`
+about 1 ms, `rebuildText` in two columns about 2 ms, opening about 220 ms (dominated by the colouring).
+
+**Sideways scroll (GG-43).** `←`/`→` move the text of a diff by 8 cells, `shift+←`/`shift+→` by half the width of the text (`sideways.go`).
+One offset (`Model.side`) serves both columns. The line numbers stay, and in one column the `+`, `-` or blank of a hunk line stays too.
+`diffview.Clip` is the one horizontal cut, in both layouts: it cuts between grapheme clusters, a wide cluster across an edge is a blank,
+and `…` (two dots where ambiguous characters are wide) marks each side where the line continues. A line is read up to `MaxCells`
+(10 000 cells). The offset is bounded again after `w`, `d`, `a`, `ctrl+r` and a resize; wrapping brings it to 0, and a new document
+starts at 0. The footer says `columns a-b of N` while the offset is above 0 or a line is cut, and `line cut at 10000 cells` when one
+was. The keys exist only for a diff (`←`/`→` still collapse and expand a tree), and are greyed with a reason, which a press repeats
+(Rule 130): `Wrap is on — w turns it off to scroll sideways`, `Window too narrow to scroll sideways` (under 20 cells of text),
+`Every line fits — nothing to scroll`.
+
+**Folded file headers (GG-43).** A source says how with `viewer.HeaderFoldable` (`FileHeaders()`: `FileHeadersOneFile` or
+`FileHeadersPerFile`); a `.patch` file or any other source is shown unchanged. `diffview.Headers` returns a section only when it
+understands every line of its header, so a combined diff, an unknown line or a header cut before its end is shown as git wrote it.
+
+- **One file:** the header is hidden, and the first `@@` too when it starts at line 1 and names no section. The footer says `New file`,
+  `Deleted file` or `Mode 100644 → 100755`. With nothing else to show, one row says `New empty file`, `Deleted empty file` or
+  `Mode changed 100644 → 100755`. A `Binary files ... differ` line stays.
+- **Several files:** each header becomes one separator row, `path — new file` (`— deleted file`, `— new empty file`,
+  `— deleted empty file`, `— mode 100644 → 100755`). A path too long loses its start, never the suffix (`Fold.Row`).
+- The document keeps every line, so `Y` copies all of git's text. The gutter, `g`, the `Lines` count and search use the lines shown
+  (`docLine.Shown`); a hidden line is never matched, and a search drops the replacement and separator rows.
+- A whole-file diff lands on its first change counted in pane rows.
+
+**Limits of the folding and the scroll.**
+
+- A diff truncated right after `new mode` cannot be told from a change of mode alone, and reads `Mode changed`.
+- A rename or a copy with no change of content or mode keeps its header as git wrote it. The git view reads with `--no-renames`,
+  so only another producer of a `HeaderFoldable` diff would meet this; the same holds for the next point.
+- A rename with a change of mode only reads `Mode changed`, and one file with changes hides its `rename` lines with no note.
+- With wrap on, a tab counts as one character when a line is cut into rows, so a wrapped line with tabs can run past the edge.
+  Without wrap and in two columns, a tab advances to the next multiple of 4.
 
 **The whole file (GG-42, DEVDESK-1005).** A diff of one file opens with every line of the file, the changed ones marked among the unchanged ones, and `a` goes to
 the changed lines with their context and back, in one column and in two (the layout, the search and `Y` read the unified text as before; a whole-file diff is one hunk, which `diffview.Parse` places like any other).
@@ -204,7 +240,7 @@ says `diff · whole file` (and `diff · whole file · two columns`). The toggle 
 new text arrives through the same `DocumentLoadedMsg` as a reload (`footer: Loading <name>...` with the activity dot, `esc` cancels through `Cancellable`). `m.source` is replaced by the candidate only when its text has arrived (`settlePending`): a read that fails or is cancelled leaves the old diff, the old header and the old wording of `a`, and `esc` cancels both the source and the candidate (`cancelReads`); `ctrl+r` is refused while a candidate reads (`TestAFailedReadingKeepsTheOldDiffAndItsWords`, `TestEscEndsTheCandidateReadToo`). **Where it lands:** a whole-file diff scrolls to
 its first changed line with three lines above it (`landOnFirstChange`, `wholeLanding`) unless that line is already on the first page, which keeps the header of the diff on screen for a change near the top;
 the changed-lines reading opens at the top as before. The layout the user chose (`d`) lasts across the toggle. **What it costs**, a whole file of 19 995 lines in one hunk (about 1.1 MB, a modified
-line every two thousand; `BenchmarkOpenAWholeFileOfTwentyThousandLines`, asserts nothing): `diffview.Parse` 4 ms and `Render` 36 ms (200 cells), opening it in one column about 370 ms and in two
+line every two thousand; `BenchmarkOpenAWholeFileOfTwentyThousandLines`, asserts nothing): `diffview.Parse` 4 ms and `Render` 36 ms (200 cells); before the pane was windowed, opening it in one column took about 370 ms and in two
 columns about 320 ms, `rebuildText` in two columns about 115 ms; the diff of the same size made of many small hunks (above) opens in 220 and 160 ms, the difference being the colouring of
 longer runs of unchanged lines. Tests: `diff_whole_test.go`.
 
@@ -220,8 +256,8 @@ segments clusters and may shift the cells after it on one that does not; the one
 
 **Limits.** The wrap is not offered in two columns. Not run on native Windows, macOS or a terminal narrower than 80 cells; the
 two thresholds are measured against the width the router gives the view, which is the terminal's. Ambiguous-width glyphs
-follow the width condition and nothing else, and U+FFFD, which the layout draws for what it cannot draw, is one of them. A combining mark that starts a line of the diff is drawn as `U+FFFD` in two columns and as
-it is in one.
+follow the width condition and nothing else, and U+FFFD, which the layout draws for what it cannot draw, is one of them. A combining mark that starts a line of the diff is drawn as `U+FFFD` in two columns and in one
+column without wrap, and as it is when wrapped.
 
 **`m` masks the values of an inspect (OC-13, DEVDESK-811, S9).** `Maskable` is
 `Mask(raw, *secretenv.Matcher) ([]byte, int, error)`: the viewer keeps the bytes

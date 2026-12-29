@@ -66,6 +66,12 @@ type Options struct {
 	// and `…`, or ASCII where ambiguous characters are drawn on two cells. A value that does not fit
 	// is replaced by an ASCII one.
 	Hatch, Sep, Cut string
+	// Offset is how many cells of a text are scrolled off its left side.
+	Offset int
+	// MaxCells bounds the width of a text; 0 means the MaxCells constant.
+	MaxCells int
+	// Folds are the document lines that are not laid out.
+	Folds []Fold
 }
 
 // Result is a layout.
@@ -100,28 +106,13 @@ func (d *Doc) numWidth() int { return max(len(strconv.Itoa(d.MaxNum)), minNumWid
 // Render lays the rows out for one width. It reports false when the width cannot hold two columns of
 // at least minTextWidth cells next to their numbers.
 func Render(d *Doc, o Options) (Result, bool) {
-	hatch, sep := oneCell(o.Hatch, "/"), oneCell(o.Sep, "|")
-	cut := o.Cut
-	if w := ansi.StringWidth(cut); cut == "" || w < 1 || w > maxCutWidth || hasBad(cut) {
-		cut = ".."
-	}
-	numW := d.numWidth()
-	colW := (o.Width - 1) / 2
-	textW := colW - numW - 3 // the number, a space, the sign, a space
-	if textW < minTextWidth {
+	p, ok := Layout(d, o)
+	if !ok {
 		return Result{}, false
 	}
-	l := layout{o: o, numW: numW, colW: colW, textW: textW, hatch: strings.Repeat(hatch, colW), sep: sep, cut: cut, cutW: ansi.StringWidth(cut), seen: make([]bool, d.Lines+1)}
-	res := Result{Lines: make([]Line, 0, len(d.Rows)+len(d.Rows)/4)}
-	for i := range d.Rows {
-		if line, ok := l.row(&d.Rows[i]); ok {
-			res.Lines = append(res.Lines, line)
-		}
-	}
-	for _, seen := range l.seen {
-		if seen {
-			res.Kept++
-		}
+	res := Result{Lines: make([]Line, p.Len()), Kept: p.Kept()}
+	for i := range res.Lines {
+		res.Lines[i] = p.Line(i, o.Offset)
 	}
 	return res, true
 }
@@ -138,25 +129,22 @@ type layout struct {
 	o                 Options
 	numW, colW, textW int
 	hatch, sep, cut   string
-	cutW              int
-	seen              []bool // by document line
 }
 
-// row lays out one row, or reports false when a search is running and nothing in it matches.
-func (l *layout) row(r *Row) (Line, bool) {
-	switch r.Kind {
-	case RowCode:
-		return l.code(r)
-	default:
-		return l.full(r)
-	}
+func (l *layout) window(offset, width int) Window {
+	return Window{Offset: offset, Width: width, MaxCells: l.o.MaxCells, Cut: l.cut}
 }
 
-// see records that a line of the document is on screen.
-func (l *layout) see(doc int) {
-	if doc > 0 && doc < len(l.seen) {
-		l.seen[doc] = true
+// wanted reports whether a row is laid out: all are, unless a search is running and nothing in the
+// row matches.
+func (l *layout) wanted(r *Row) bool {
+	if l.o.Matches == nil {
+		return true
 	}
+	if r.Kind != RowCode {
+		return len(l.matches(r.Doc)) > 0
+	}
+	return len(l.matches(r.Old.Doc)) > 0 || len(l.matches(r.New.Doc)) > 0
 }
 
 func (l *layout) matches(doc int) []Span {
@@ -167,12 +155,7 @@ func (l *layout) matches(doc int) []Span {
 }
 
 // full lays out a line that spans both columns.
-func (l *layout) full(r *Row) (Line, bool) {
-	m := l.matches(r.Doc)
-	if l.o.Matches != nil && len(m) == 0 {
-		return Line{}, false
-	}
-	l.see(r.Doc)
+func (l *layout) full(r *Row, offset int) Line {
 	role := RoleMeta
 	switch r.Kind {
 	case RowFile:
@@ -182,31 +165,26 @@ func (l *layout) full(r *Row) (Line, bool) {
 	case RowNote:
 		role = RoleNote
 	}
-	segs := drawText(nil, r.Text, nil, m, l.o.Width, role, l.cut, l.cutW)
-	return Line{Segs: segs, Docs: [2]int{r.Doc, r.Doc}}, true
+	segs := drawText(nil, r.Text, nil, l.matches(r.Doc), l.window(offset, l.o.Width), role)
+	return Line{Segs: segs, Docs: [2]int{r.Doc, r.Doc}}
 }
 
 // code lays out two cells and the separator between them.
-func (l *layout) code(r *Row) (Line, bool) {
-	lm, rm := l.matches(r.Old.Doc), l.matches(r.New.Doc)
-	if l.o.Matches != nil && len(lm) == 0 && len(rm) == 0 {
-		return Line{}, false
-	}
-	l.see(r.Old.Doc)
-	l.see(r.New.Doc)
+func (l *layout) code(r *Row, offset int) Line {
+	w := l.window(offset, l.textW)
 	segs := make([]Seg, 0, 12)
-	segs = l.cell(segs, &r.Old, lm)
+	segs = l.cell(segs, &r.Old, l.matches(r.Old.Doc), w)
 	segs = append(segs, Seg{Text: l.sep, Role: RoleSep})
-	segs = l.cell(segs, &r.New, rm)
+	segs = l.cell(segs, &r.New, l.matches(r.New.Doc), w)
 	if pad := l.o.Width - 2*l.colW - 1; pad > 0 {
 		segs = append(segs, Seg{Text: strings.Repeat(" ", pad), Role: RolePlain})
 	}
-	return Line{Segs: segs, Docs: [2]int{r.Old.Doc, r.New.Doc}}, true
+	return Line{Segs: segs, Docs: [2]int{r.Old.Doc, r.New.Doc}}
 }
 
 // cell appends the segments of one side: the number, the sign, the text cut or padded to the
 // column.
-func (l *layout) cell(segs []Seg, c *Cell, match []Span) []Seg {
+func (l *layout) cell(segs []Seg, c *Cell, match []Span, w Window) []Seg {
 	if c.Kind == CellEmpty {
 		return append(segs, Seg{Text: l.hatch, Role: RoleHatch})
 	}
@@ -219,7 +197,7 @@ func (l *layout) cell(segs []Seg, c *Cell, match []Span) []Seg {
 		Seg{Text: strings.Repeat(" ", max(l.numW-len(num), 0)) + num + " ", Role: role, Gutter: true},
 		Seg{Text: sign + " ", Role: role},
 	)
-	return drawText(segs, c.Text, c.Changed, shift(match, c.Prefix, len(c.Text)), l.textW, role, l.cut, l.cutW)
+	return drawText(segs, c.Text, c.Changed, shift(match, c.Prefix, len(c.Text)), w, role)
 }
 
 func roleOf(k CellKind) (Role, string) {
@@ -250,53 +228,35 @@ func shift(spans []Span, prefix, size int) []Span {
 	return out
 }
 
-// drawText appends text as segments exactly width cells wide: tabs expanded, anything a terminal
-// could act on replaced, cut with the cut mark when it is wider, padded when it is narrower. The
-// cut falls between grapheme clusters, never inside one.
+// drawText appends the window of text as segments: tabs expanded, anything a terminal could act on
+// replaced, a cut mark on each side where the text continues, blanks where it does not reach, so
+// every cell and every line has the same width.
 //
 // changed and match are byte ranges of text, in order and apart; a segment is split wherever
 // either begins or ends, and a tab or a replaced cluster carries the flags of the cluster it stands
-// for. A text narrower than the width is padded, so every cell and every line has the same width.
-func drawText(segs []Seg, text string, changed, match []Span, width int, role Role, cutMark string, cutW int) []Seg {
-	limit := width
-	cut := overflows(text, width)
-	if cut {
-		limit = width - cutW
-	}
-
+// for.
+func drawText(segs []Seg, text string, changed, match []Span, w Window, role Role) []Seg {
 	var cur strings.Builder
 	var flags flagState
-	started := false
 	flush := func() {
 		if cur.Len() > 0 {
 			segs = append(segs, Seg{Text: cur.String(), Role: role, Changed: flags.changed, Match: flags.match})
 			cur.Reset()
 		}
 	}
-
-	col := 0
-	for off := 0; off < len(text); {
-		cluster, w := nextCluster(text, off)
-		s, sw := unit(cluster, w, col)
-		if col+sw > limit {
-			break
-		}
-		f := flagsAt(changed, match, off)
-		if !started || f != flags {
+	clip(text, w, func(p Piece) {
+		if p.Start == p.End { // a mark or blanks: never highlighted
 			flush()
-			flags, started = f, true
+			segs = append(segs, Seg{Text: p.Text, Role: role})
+			return
 		}
-		cur.WriteString(s)
-		col += sw
-		off += len(cluster)
-	}
+		if f := flagsAt(changed, match, p.Start); f != flags {
+			flush()
+			flags = f
+		}
+		cur.WriteString(p.Text)
+	})
 	flush()
-	if pad := limit - col; pad > 0 {
-		segs = append(segs, Seg{Text: strings.Repeat(" ", pad), Role: role})
-	}
-	if cut {
-		segs = append(segs, Seg{Text: cutMark, Role: role})
-	}
 	return segs
 }
 
@@ -334,22 +294,6 @@ func nextCluster(text string, off int) (string, int) {
 	return cluster, w
 }
 
-// overflows reports whether text, once drawn, is wider than width. It stops at the first cell past it,
-// so a line of a megabyte costs what the column costs.
-func overflows(text string, width int) bool {
-	col := 0
-	for off := 0; off < len(text); {
-		cluster, w := nextCluster(text, off)
-		_, sw := unit(cluster, w, col)
-		col += sw
-		if col > width {
-			return true
-		}
-		off += len(cluster)
-	}
-	return false
-}
-
 // spaces is where a tab's run of spaces is cut from, so expanding one allocates nothing.
 const spaces = "                "
 
@@ -382,18 +326,28 @@ func unit(cluster string, w, col int) (string, int) {
 		}
 		return replacement, 1
 	}
-	if hasBad(cluster) {
+	// a cluster has no bound of its own: a megabyte of combining marks is one
+	if len(cluster) > maxClusterBytes || !utf8.ValidString(cluster) || hasBad(cluster) {
 		return replacement, 1
 	}
 	if strings.ContainsAny(cluster, selectors) {
 		cluster = strings.Map(dropSelector, cluster)
 		w = ansi.StringWidth(cluster)
+		// without its selector a leading jamo would join the syllable drawn after it
+		if last, _ := utf8.DecodeLastRuneInString(cluster); isLeadingJamo(last) {
+			return replacement, 1
+		}
 	}
-	if w <= 0 || startsWithMark(cluster) || loneRegional(cluster) {
+	if w <= 0 || joinsNeighbour(cluster) || loneRegional(cluster) {
 		return replacement, 1
 	}
 	return cluster, w
 }
+
+// maxClusterBytes is the longest cluster drawn as it is, far past a flag or a stack of accents.
+const maxClusterBytes = 64
+
+func isLeadingJamo(r rune) bool { return r >= 0x1100 && r <= 0x115F || r >= 0xA960 && r <= 0xA97C }
 
 // selectors are the variation selectors that ask for the text (U+FE0E) or the emoji (U+FE0F) form.
 const selectors = "\uFE0E\uFE0F"
@@ -412,10 +366,27 @@ func loneRegional(cluster string) bool {
 	return n == len(cluster) && r >= 0x1F1E6 && r <= 0x1F1FF
 }
 
-// startsWithMark reports a cluster that opens with a combining mark.
-func startsWithMark(cluster string) bool {
-	r, _ := utf8.DecodeRuneInString(cluster)
-	return unicode.Is(unicode.M, r)
+// joinsNeighbour reports a cluster that would merge with what is drawn next to it, so the width of
+// the line would no longer be the one that was counted: it opens with a combining mark, a halfwidth
+// voiced mark, a skin tone, a Thai or Lao am or a Hangul vowel or final, or it ends in a character that joins the one after it
+// (the Prepend class, which unicode does not list).
+func joinsNeighbour(cluster string) bool {
+	first, _ := utf8.DecodeRuneInString(cluster)
+	last, _ := utf8.DecodeLastRuneInString(cluster)
+	return unicode.Is(unicode.M, first) || unicode.Is(unicode.Other_Grapheme_Extend, first) ||
+		first >= 0x1F3FB && first <= 0x1F3FF || first == 0x0E33 || first == 0x0EB3 ||
+		first >= 0x1160 && first <= 0x11FF || first >= 0xD7B0 && first <= 0xD7FF ||
+		unicode.Is(prepend, last)
+}
+
+// prepend are the Prepend characters that are not format characters (hasBad has those).
+var prepend = &unicode.RangeTable{
+	R16: []unicode.Range16{{Lo: 0x0D4E, Hi: 0x0D4E, Stride: 1}},
+	R32: []unicode.Range32{
+		{Lo: 0x111C2, Hi: 0x111C3, Stride: 1}, {Lo: 0x113D1, Hi: 0x113D1, Stride: 1},
+		{Lo: 0x1193F, Hi: 0x11941, Stride: 2}, {Lo: 0x11A84, Hi: 0x11A89, Stride: 1},
+		{Lo: 0x11D46, Hi: 0x11D46, Stride: 1}, {Lo: 0x11F02, Hi: 0x11F02, Stride: 1},
+	},
 }
 
 // hasBad reports a rune a terminal would act on or that draws nothing: any control character (the

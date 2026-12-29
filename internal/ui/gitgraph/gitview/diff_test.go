@@ -142,8 +142,11 @@ func TestTheDiffIsColouredScrollableAndSaysWhatItIs(t *testing.T) {
 	v := loaded(t, src)
 
 	screen := v.Render()
-	if !strings.Contains(ansi.Strip(screen), "diff --git a/README.md b/README.md") {
+	if !strings.Contains(ansi.Strip(screen), "+a changed line of the readme") {
 		t.Errorf("the diff is not on screen:\n%s", ansi.Strip(screen))
+	}
+	if strings.Contains(ansi.Strip(screen), "diff --git") {
+		t.Errorf("the header of the only file is on screen:\n%s", ansi.Strip(screen))
 	}
 	var plus string
 	for _, line := range strings.Split(screen, "\n") {

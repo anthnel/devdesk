@@ -178,6 +178,11 @@ func profileConfig(p Profile, hooksDir string, entries []configEntry) (cfg []kv,
 		// too and falls back the same way. The command line option -l is not used: it is not in the
 		// closed list, and a setting of the command scope beats the repository's and the user's.
 		cfg = append(cfg, kv{"diff.renameLimit", renameLimit})
+		// the viewer reads a file's header by git's default prefixes, which the user's configuration can
+		// change or drop (diff.noprefix beats the two prefix settings, so it is off too). An older git
+		// ignores the keys it does not know
+		cfg = append(cfg, kv{"diff.mnemonicPrefix", "false"}, kv{"diff.noprefix", "false"},
+			kv{"diff.srcPrefix", "a/"}, kv{"diff.dstPrefix", "b/"})
 		cfg = append(cfg, filterOverrides(entries)...)
 	}
 	if p == Commit {

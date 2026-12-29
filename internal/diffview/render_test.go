@@ -230,14 +230,16 @@ func FuzzRender(f *testing.F) {
 		modified, "", "@@ -1 +1 @@\n-a\n+b\n\\ No newline at end of file\n", "\x1b]52;c;AAAA\x07\n@@ -1 +1 @@\n-\x1b[2J\n",
 		"@@ -1,3 +1,3 @@\n \u202e\n-\u200b\n+世界\t́\n", "@@@ -1 -1 +1 @@@\n  a\n", "@@ -0,0 +1,2 @@\n+a\n+b\n",
 	} {
-		f.Add(seed, 41)
+		f.Add(seed, 41, 0)
+		f.Add(seed, 41, 3)
 	}
-	f.Fuzz(func(t *testing.T, text string, width int) {
+	f.Fuzz(func(t *testing.T, text string, width, offset int) {
 		d := Parse(text)
 		assertEveryLineOnceInOrder(t, "fuzz", text, d)
 		assertSpansAreSound(t, d)
 		width = 29 + (width%200+200)%200
-		res, ok := Render(d, Options{Width: width, Hatch: "╱", Sep: "│", Cut: "…"})
+		offset = (offset%200 + 200) % 200
+		res, ok := Render(d, Options{Width: width, Offset: offset, Hatch: "╱", Sep: "│", Cut: "…"})
 		// the narrowest width that holds a gutter for the largest number and a text of minTextWidth cells
 		need := d.MinWidth()
 		if !ok {

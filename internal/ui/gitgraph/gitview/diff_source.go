@@ -57,10 +57,11 @@ type DiffSource struct {
 }
 
 var (
-	_ viewer.Source      = (*DiffSource)(nil)
-	_ viewer.Annotated   = (*DiffSource)(nil)
-	_ viewer.Cancellable = (*DiffSource)(nil)
-	_ viewer.Expandable  = (*DiffSource)(nil)
+	_ viewer.Source         = (*DiffSource)(nil)
+	_ viewer.Annotated      = (*DiffSource)(nil)
+	_ viewer.Cancellable    = (*DiffSource)(nil)
+	_ viewer.Expandable     = (*DiffSource)(nil)
+	_ viewer.HeaderFoldable = (*DiffSource)(nil)
 )
 
 // newDiffSource builds the source of a diff. The context is its own and not the view's: the viewer is
@@ -80,6 +81,14 @@ func (s *DiffSource) WithWholeFile(on bool) viewer.Source {
 	req := s.req
 	req.WholeFile = on
 	return newDiffSource(s.repo, req, s.name, s.read)
+}
+
+// FileHeaders says how the viewer folds the file headers of this diff.
+func (s *DiffSource) FileHeaders() viewer.FileHeaderMode {
+	if s.req.Path != "" {
+		return viewer.FileHeadersOneFile
+	}
+	return viewer.FileHeadersPerFile
 }
 
 // Name is what the viewer's title and footer call the document: a path or a hash made drawable and

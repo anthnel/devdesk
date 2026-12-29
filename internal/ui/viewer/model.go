@@ -123,6 +123,16 @@ type Model struct {
 	// diff is the unified text of a diff laid out in aligned rows, read once per document. It
 	// does not depend on the width; the layout that does is drawn from it (diff.go).
 	diff *diffview.Doc
+	// pane is what each row of a diff is, nil for any other document; rows are drawn from it as
+	// they come on screen.
+	pane *diffPane
+	// side is how many cells of the text of a diff are scrolled off on the left.
+	side int
+	// fold is the headers of a diff that are not drawn, settled when the document is parsed.
+	fold folding
+	// longCell, longFull and lineCapped are diffview.Doc.Longest, read once per document.
+	longCell, longFull int
+	lineCapped         bool
 
 	// The go-to-line prompt. It takes the filter bar's slot for as long as it
 	// is open — see RenderFooter — so the footer's height does not change when
@@ -263,9 +273,9 @@ func (m *Model) applyDocument(doc viewer.Document) tea.Cmd {
 	// and a re-read that jumped back to the top every two seconds would make the
 	// pane unusable for exactly what it was turned on for.
 	if m.following {
-		m.textViewport.GotoBottom()
+		m.scroll(scrollBottom)
 	} else {
-		m.textViewport.GotoTop()
+		m.scroll(scrollTop)
 	}
 
 	// A warning, not an error: nothing failed, the document simply cannot be
@@ -293,6 +303,7 @@ func (m *Model) reshow(doc viewer.Document) {
 func (m *Model) toggleHighlight() {
 	m.highlight = !m.highlight
 	m.lines = buildLines(m.doc, m.highlight, m.display == displayRendered)
+	m.numberLines()
 	m.rebuildTree()
 	m.rebuildText()
 }
@@ -336,7 +347,7 @@ func (m *Model) toggleDisplay() {
 	if derived == displayRendered {
 		m.lines = buildLines(m.doc, m.highlight, m.display == displayRendered)
 		m.rebuildText()
-		m.textViewport.GotoTop()
+		m.scroll(scrollTop)
 	}
 }
 

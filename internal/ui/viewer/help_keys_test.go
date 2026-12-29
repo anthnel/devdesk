@@ -150,7 +150,7 @@ func TestViewerHelpListsEveryKeyOnce(t *testing.T) {
 		got = append(got, kb.Key)
 	}
 	want := []string{
-		"↑", "↓", "→", "←", "f", "c", "m", keymap.Copy, keymap.IDE, "w", "v", "/", "s", "n", "g", "t",
+		"↑", "↓", "→", "←", "←/→", "shift+←/→", "f", "c", "m", keymap.Copy, keymap.IDE, "w", "v", "/", "s", "n", "g", "t",
 		"ctrl+r", keymap.Fetch, keymap.Pager, "esc", "?",
 	}
 	if !slices.Equal(got, want) {

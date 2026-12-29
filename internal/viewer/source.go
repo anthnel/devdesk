@@ -141,6 +141,23 @@ type Cancellable interface {
 	Cancel()
 }
 
+// FileHeaderMode is how the technical header of each file of a diff is shown.
+type FileHeaderMode uint8
+
+const (
+	// FileHeadersShown draws the headers as git wrote them.
+	FileHeadersShown FileHeaderMode = iota
+	// FileHeadersOneFile is the diff of one file: its header is hidden.
+	FileHeadersOneFile
+	// FileHeadersPerFile is the diff of several files: each header is one separator row.
+	FileHeadersPerFile
+)
+
+// HeaderFoldable is a diff source that says how its file headers fold.
+type HeaderFoldable interface {
+	FileHeaders() FileHeaderMode
+}
+
 // Pathed is a source backed by a real file on disk. It unlocks `O`, handing
 // the path to the configured IDE — an inspect or a container log has nothing
 // on disk an editor could open, so FileSource is the only implementer.
