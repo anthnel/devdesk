@@ -1,0 +1,70 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "842771a3a94b",
+  "strategy": "manual-commit",
+  "branch": "main",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "docs/architecture/clusters.md",
+    "docs/testing/clusters.md",
+    "internal/app/cluster_create_test.go",
+    "internal/app/cluster_create_width_test.go",
+    "internal/cluster/routing.go",
+    "internal/cluster/routing_test.go",
+    "internal/ui/clusters/canary_create_loopback_test.go",
+    "internal/ui/clusters/create_checks.go",
+    "internal/ui/clusters/create_form.go",
+    "internal/ui/clusters/create_form_footer_test.go",
+    "internal/ui/clusters/create_form_helpers_test.go",
+    "internal/ui/clusters/create_form_kubernetes_test.go",
+    "internal/ui/clusters/create_form_open_test.go",
+    "internal/ui/clusters/create_form_render.go",
+    "internal/ui/clusters/create_form_submit_test.go",
+    "internal/ui/clusters/create_form_window_test.go",
+    "internal/ui/clusters/create_form_workers_test.go",
+    "internal/ui/clusters/create_helpers_test.go",
+    "internal/ui/clusters/create_ports.go",
+    "internal/ui/clusters/create_registries_test.go",
+    "internal/ui/clusters/create_run.go",
+    "internal/ui/clusters/help.go",
+    "internal/ui/clusters/jobs.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/84/2771a3a94b/0/metadata.json",
+      "transcript": "/84/2771a3a94b/0/full.jsonl",
+      "compact_transcript": "/84/2771a3a94b/0/transcript.jsonl",
+      "content_hash": "/84/2771a3a94b/0/content_hash.txt",
+      "prompt": "/84/2771a3a94b/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 20,
+    "cache_creation_tokens": 37668,
+    "cache_read_tokens": 636834,
+    "output_tokens": 2744,
+    "api_call_count": 6,
+    "subagent_tokens": {
+      "input_tokens": 18,
+      "cache_creation_tokens": 69688,
+      "cache_read_tokens": 496765,
+      "output_tokens": 3778,
+      "api_call_count": 9
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 59,
+    "layers": {
+      "betterleaks": 28,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 4,
+      "entropy": 0,
+      "key_context": 31,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
