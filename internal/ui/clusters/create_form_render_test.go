@@ -4,6 +4,7 @@ import (
 	"net/netip"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -39,35 +40,36 @@ func tall(t *testing.T, cfg *config.Config, width int, rows ...ClusterRow) Model
 
 func TestTheSummaryDescribesTheDefaultProfile(t *testing.T) {
 	m := tall(t, config.Default(), 120)
-	entries := summaryOf(t, m)
+	summary := parseSummary(t, m)
+	entries := summary.Entries
 
-	for _, want := range []struct{ label, value string }{
-		{"Nodes", "1 control-plane"},
-		{"Node image", pinnedRef},
-		{"API server", "127.0.0.1, on a free port"},
-		{"Ports and mounts", "none"},
-		{"Kubeconfig", "~/.kube/devdesk-dev.yaml"},
-		{"Cluster tool", toolLineExpected},
-		{"Time", timeLine},
+	for _, want := range []struct{ group, label, value string }{
+		{groupCluster, "Nodes", "1 control-plane"},
+		{groupCluster, "Kubernetes", "from the profile"}, // no table of versions: the field shows no number
+		{groupPorts, "API server", "127.0.0.1, on a free port"},
+		{groupPorts, "From profile", "none"},
+		{groupFiles, "Kubeconfig", "~/.kube/devdesk-dev.yaml"},
+		{groupFiles, "Mounts", "none"},
+		{"", "Cluster tool", toolLineExpected},
+		{"", "Time", timeLine},
 	} {
 		got := entryNamed(t, entries, want.label)
-		if v := got.full(""); strings.ReplaceAll(v, " ", "") != strings.ReplaceAll(want.value, " ", "") {
+		if v := got.full(""); unspacedText(v) != unspacedText(want.value) {
 			t.Errorf("%s = %q, want %q", want.label, v, want.value)
 		}
+		if got.Group != want.group {
+			t.Errorf("%s is in the group %q, want %q", want.label, got.Group, want.group)
+		}
 	}
-	if len(entries) != 8 {
-		t.Errorf("%d entries, want 8 (one line for ports and mounts when both are empty)", len(entries))
-	}
-	if hasEntry(entries, "Ports") || hasEntry(entries, "Mounts") {
-		t.Error("Ports or Mounts has its own line while both are empty")
-	}
-	// The order of the entries is the order of E.
 	var labels []string
 	for _, e := range entries {
 		labels = append(labels, e.Label)
 	}
-	if got, want := strings.Join(labels, ","), "Nodes,Kubernetes,Node image,API server,Ports and mounts,Kubeconfig,Cluster tool,Time"; got != want {
+	if got, want := strings.Join(labels, ","), "Nodes,Kubernetes,API server,From profile,Kubeconfig,Mounts,Cluster tool,Time"; got != want {
 		t.Errorf("entries = %s, want %s", got, want)
+	}
+	if got := summary.imageText(); got != pinnedRef {
+		t.Errorf("Images = %q, want %q", summary.Images, pinnedRef)
 	}
 	wantLine(t, m, "  What will be created")
 }
@@ -83,47 +85,46 @@ func TestTheSummaryDescribesAProfileWithPortsMountsAndTwoImages(t *testing.T) {
 	if profileValue(t, m) != "mix" {
 		t.Fatalf("Profile = %q", profileValue(t, m))
 	}
-	entries := summaryOf(t, m)
+	summary := parseSummary(t, m)
+	entries := summary.Entries
 
 	if got := entryNamed(t, entries, "Nodes").full(" "); got != "2 control-planes, 1 worker" {
 		t.Errorf("Nodes = %q", got)
 	}
-	var images []string
-	for _, e := range entries {
-		if e.Label == "Node image" {
-			images = append(images, e.full(""))
+	// One item per distinct image, in the order of the nodes, the node count on the shared one only.
+	text := unspacedText(strings.Join(summary.Images, ""))
+	if strings.Count(text, "nodes)") != 1 || !strings.Contains(text, "(2nodes)") {
+		t.Errorf("Images = %q, want (2 nodes) on the shared image only", summary.Images)
+	}
+	first, second := strings.Index(summary.imageText(), pinnedRef), strings.Index(summary.imageText(), otherRef)
+	if first < 0 || second < first {
+		t.Errorf("Images = %q, want %q then %q", summary.Images, pinnedRef, otherRef)
+	}
+	for label, want := range map[string][]string{
+		"From profile": {"0.0.0.0:8080 → node 80/TCP", "127.0.0.1:8443 → node 443/UDP"},
+		"Mounts":       {"/home/u/src → /src (read-only)", "/data → /data"},
+	} {
+		if got := entryNamed(t, entries, label).lines(); !slices.Equal(got, want) {
+			t.Errorf("%s = %q, want one per line %q", label, got, want)
 		}
-	}
-	if len(images) != 2 || images[0] != pinnedRef+" (2 nodes)" || images[1] != otherRef {
-		t.Errorf("Node image lines = %q, want one per distinct image, in order, with (2 nodes) on the shared one only", images)
-	}
-	if got := entryNamed(t, entries, "Ports").full(""); got != "0.0.0.0:8080 → node 80/TCP, 127.0.0.1:8443 → node 443/UDP" {
-		t.Errorf("Ports = %q: an empty address is 127.0.0.1 and the protocol is in capitals", got)
-	}
-	if got := entryNamed(t, entries, "Mounts").full(""); got != "/home/u/src → /src (read-only), /data → /data" {
-		t.Errorf("Mounts = %q", got)
-	}
-	if hasEntry(entries, "Ports and mounts") {
-		t.Error("the one-line form is shown while there are ports and mounts")
 	}
 }
 
-// R3 (1): the one-line form only when both are empty; with one of them the other says none.
-func TestPortsAndMountsShareALineOnlyWhenBothAreEmpty(t *testing.T) {
+// One of ports and mounts empty says none; every value of the summary starts at the same column.
+func TestEmptyPortsAndMountsSayNoneAndTheValuesAreAligned(t *testing.T) {
 	skipOnWindows(t)
 	port := []config.ProfilePort{{HostPort: 8080, NodePort: 80}}
 	mount := []config.ProfileMount{{HostPath: "/data", NodePath: "/data"}}
 	for _, tc := range []struct {
-		name         string
-		ports        []config.ProfilePort
-		mounts       []config.ProfileMount
-		wantPorts    string
-		wantMounts   string
-		wantCombined bool
+		name       string
+		ports      []config.ProfilePort
+		mounts     []config.ProfileMount
+		wantPorts  string
+		wantMounts string
 	}{
-		{"both empty", nil, nil, "", "", true},
-		{"a port and no mount", port, nil, "127.0.0.1:8080 → node 80/TCP", "none", false},
-		{"a mount and no port", nil, mount, "none", "/data → /data", false},
+		{"both empty", nil, nil, "none", "none"},
+		{"a port and no mount", port, nil, "127.0.0.1:8080 → node 80/TCP", "none"},
+		{"a mount and no port", nil, mount, "none", "/data → /data"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := profileNamed("p", "control-plane")
@@ -131,25 +132,16 @@ func TestPortsAndMountsShareALineOnlyWhenBothAreEmpty(t *testing.T) {
 			m := tall(t, configWith(p), 120)
 			m, _ = press(t, m, "right")
 			entries := summaryOf(t, m)
-			if got := hasEntry(entries, "Ports and mounts"); got != tc.wantCombined {
-				t.Fatalf("one line for both = %v, want %v", got, tc.wantCombined)
+			if got := entryNamed(t, entries, "From profile").full(""); got != tc.wantPorts {
+				t.Errorf("From profile = %q, want %q", got, tc.wantPorts)
 			}
-			if !tc.wantCombined {
-				if got := entryNamed(t, entries, "Ports").full(""); got != tc.wantPorts {
-					t.Errorf("Ports = %q, want %q", got, tc.wantPorts)
-				}
-				if got := entryNamed(t, entries, "Mounts").full(""); got != tc.wantMounts {
-					t.Errorf("Mounts = %q, want %q", got, tc.wantMounts)
-				}
+			if got := entryNamed(t, entries, "Mounts").full(""); got != tc.wantMounts {
+				t.Errorf("Mounts = %q, want %q", got, tc.wantMounts)
 			}
-			// The labels are aligned on the longest one that is SHOWN.
-			longest := 0
+			// The lines of no group (indent 2) have their value in the column of the groups' values.
 			for _, e := range entries {
-				longest = max(longest, len(e.Label))
-			}
-			for _, e := range entries {
-				if want := 2 + longest + 1 + ansi.StringWidth(theme.IconChevronRight) + 1; e.Col != want {
-					t.Errorf("%s: the value starts at cell %d, want %d (labels padded to the longest shown, %d)", e.Label, e.Col, want, longest)
+				if e.Col != entries[0].Col {
+					t.Errorf("%s: the value starts at cell %d, that of %s at cell %d:\n%s", e.Label, e.Col, entries[0].Label, entries[0].Col, bodyText(m))
 				}
 			}
 		})
@@ -165,17 +157,17 @@ func TestAVersionWithNoImageSaysTheToolChoosesItInTheNormalColour(t *testing.T) 
 	m = feed(t, m, testutil.Resize(120, 100))
 	m = openedChecked(t, m)
 
-	got := entryNamed(t, summaryOf(t, m), "Node image")
-	if v := got.full(" "); v != chosenByTheTool {
-		t.Errorf("Node image = %q, want exactly %q (no suffix)", v, chosenByTheTool)
+	const want = "node image " + chosenByTheTool
+	if got := parseSummary(t, m).Images; !slices.Equal(got, []string{want}) {
+		t.Errorf("Images = %q, want exactly %q (no suffix)", got, want)
 	}
 	var line string
 	for _, l := range strings.Split(m.Render(), "\n") {
-		if strings.Contains(ansi.Strip(l), chosenByTheTool) {
+		if strings.Contains(ansi.Strip(l), "node image "+chosenByTheTool) {
 			line = l
 		}
 	}
-	prefix := line[:strings.Index(line, chosenByTheTool)]
+	prefix := line[:max(strings.Index(line, "node image"), 0)]
 	text, dim := foregroundOf(lipgloss.NewStyle().Foreground(theme.ColorText)), foregroundOf(lipgloss.NewStyle().Foreground(theme.ColorDim))
 	if text == "" || dim == "" || text == dim {
 		t.Fatalf("setup: the two inks are %q and %q", text, dim)
@@ -409,12 +401,12 @@ func TestDataValuesWrapWithoutLosingACharacter(t *testing.T) {
 		}
 	}
 	entries := summaryOf(t, m) // fails on a continuation that does not start under the value
-	img := entryNamed(t, entries, "Node image")
-	if len(img.Cont) == 0 {
-		t.Fatalf("a %d character image fits one line of 80: %q", len(image), img.Value)
+	summary := parseSummary(t, m)
+	if len(summary.Images) < 2 {
+		t.Fatalf("a %d character image fits one line of 80: %q", len(image), summary.Images)
 	}
-	if got := img.full(""); got != image {
-		t.Errorf("Node image = %q, want the whole reference %q", got, image)
+	if got := strings.Join(summary.Images, ""); got != image {
+		t.Errorf("Images = %q, want the whole reference %q", got, image)
 	}
 	mounts := entryNamed(t, entries, "Mounts")
 	if got, want := strings.ReplaceAll(mounts.full(""), " ", ""), strings.ReplaceAll(hostPath+" → /src", " ", ""); got != want {

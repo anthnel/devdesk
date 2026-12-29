@@ -33,8 +33,8 @@ func TestNOpensTheFormWithTheDefaultProfileAndAFreeName(t *testing.T) {
 		t.Errorf("Name = %q, want the first free name dev-3 (dev and dev-2 are listed)", got)
 	}
 	// With no profile of the user the focus starts on Name (G3): the one thing to decide.
-	wantLine(t, m, field("Name", true)+theme.IconChevronRight)
-	wantLine(t, m, field("Profile", false)+theme.IconSelect)
+	wantLine(t, m, field("Name", true))
+	wantLine(t, m, field("Profile", false))
 	if !m.InEditMode() {
 		t.Error("InEditMode() = false with the form open: the router would take letters and ? for itself")
 	}
@@ -78,7 +78,7 @@ func TestTheProfilesAreTheDefaultThenTheContextsInFileOrder(t *testing.T) {
 	m = openedChecked(t, m)
 
 	// With a profile of the user the focus starts on Profile.
-	wantLine(t, m, field("Profile", true)+theme.IconSelect)
+	wantLine(t, m, field("Profile", true))
 	if got := profileValue(t, m); got != cluster.DefaultProfileLabel || nameValue(t, m) != "dev" {
 		t.Fatalf("Profile %q, Name %q, want the default profile and dev first", profileValue(t, m), nameValue(t, m))
 	}
@@ -189,18 +189,18 @@ func TestAnInvalidProfileIsNotOfferedAndTheFormSaysSo(t *testing.T) {
 	}
 }
 
-// R10a: the profile of a user who has none is told where they go, once, and that note gives way to the
-// one about dropped profiles.
+// The profile field says its position among several choices, and the form holds no note about one's own
+// profiles (DEVDESK-1094); dropped profiles are still said.
 func TestTheProfileFieldSaysItsPosition(t *testing.T) {
 	t.Run("three choices", func(t *testing.T) {
 		cfg := configWith(profileNamed("ci", "control-plane"), profileNamed("big", "control-plane"))
 		m, _ := ready(t, cfg)
 		m = openedChecked(t, m)
-		if l := wantLine(t, m, "Profile "+theme.IconSelect); !strings.HasSuffix(l, "(1 of 3)") {
+		if l := fieldLine(t, m, "Profile"); !strings.HasSuffix(l, "(1 of 3)") {
 			t.Errorf("Profile line = %q, want the position (1 of 3) after the value", l)
 		}
 		m, _ = press(t, m, "right")
-		if l := wantLine(t, m, "Profile "+theme.IconSelect); !strings.HasSuffix(l, "(2 of 3)") {
+		if l := fieldLine(t, m, "Profile"); !strings.HasSuffix(l, "(2 of 3)") {
 			t.Errorf("Profile line = %q, want (2 of 3)", l)
 		}
 		wantNoLine(t, m, noteOwnProfiles)
@@ -208,12 +208,13 @@ func TestTheProfileFieldSaysItsPosition(t *testing.T) {
 	t.Run("one choice", func(t *testing.T) {
 		m, _ := ready(t, config.Default())
 		m = openedChecked(t, m)
-		l := wantLine(t, m, "Profile "+theme.IconSelect)
+		l := fieldLine(t, m, "Profile")
 		if strings.Contains(l, " of ") {
 			t.Errorf("Profile line = %q: one choice has no position", l)
 		}
-		if note := wantLine(t, m, noteOwnProfiles); note != "    "+noteOwnProfiles {
-			t.Errorf("note line = %q, want it indented by 4", note)
+		// DEVDESK-1094: the ? help says where one's own profiles go; the form no longer does.
+		if strings.Contains(flat(m), "Your own profiles go under") {
+			t.Errorf("the form still holds the note about one's own profiles:\n%s", bodyText(m))
 		}
 	})
 	t.Run("one choice and a dropped profile", func(t *testing.T) {
@@ -226,7 +227,7 @@ func TestTheProfileFieldSaysItsPosition(t *testing.T) {
 		for _, cfg := range []*config.Config{config.Default(), configWith(profileNamed("ci", "control-plane"))} {
 			m, _ := ready(t, cfg)
 			m = openedChecked(t, m)
-			wantLine(t, m, "Profile "+theme.IconSelect)
+			fieldLine(t, m, "Profile")
 			if body := bodyText(m); strings.ContainsAny(body, "‹›") {
 				t.Errorf("the body holds a guillemet (Rule 132 draws the icon, not arrows): %q", body)
 			}

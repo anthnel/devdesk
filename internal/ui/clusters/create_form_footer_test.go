@@ -154,16 +154,16 @@ func TestTheLinesComeInFocusOrder(t *testing.T) {
 		t.Fatalf("no line holds %q:\n%s", sub, strings.Join(lines, "\n"))
 		return -1
 	}
-	profile, name := indexOf("Profile "+theme.IconSelect), indexOf("Name "+theme.IconChevronRight)
-	if workers := indexOf("Workers " + theme.IconSelect); workers <= profile || workers >= name {
+	profile, name := fieldIndex(lines, "Profile"), fieldIndex(lines, "Name")
+	if workers := fieldIndex(lines, "Workers"); workers <= profile || workers >= name {
 		t.Errorf("Workers is at line %d, want it between Profile (%d) and Name (%d)", workers, profile, name)
 	}
-	block, warnings, button := indexOf("What will be created"), indexOf("Warnings (2)"), len(lines)-1
+	block, warnings, button := indexOf("What will be created"), indexOf("Warnings (2)"), buttonAt(strings.Split(m.Render(), "\n"))
 	if profile >= name || name >= block || block >= warnings || warnings >= button {
 		t.Errorf("lines are in the order Profile %d, Name %d, What will be created %d, Warnings %d, button %d: the count of the warnings comes before them, the button after", profile, name, block, warnings, button)
 	}
 	if !strings.Contains(lines[button], "Create anyway") {
-		t.Errorf("last line = %q, want the button", lines[button])
+		t.Errorf("button line = %q, want the button", lines[button])
 	}
 	// First line: Rule 131, a blank line above the form.
 	if strings.TrimSpace(lines[0]) != "" {

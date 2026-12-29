@@ -15,7 +15,6 @@ import (
 	"github.com/anthnel/devdesk/internal/jobs"
 	"github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/testutil"
-	"github.com/anthnel/devdesk/internal/ui/theme"
 )
 
 // DEVDESK-1079: the Ingress value of the Routing field, on a backend that offers both modes.
@@ -48,7 +47,7 @@ func bothForm(t *testing.T, cfg *config.Config, rows ...ClusterRow) (Model, *clu
 
 func routingValue(t *testing.T, m Model) string {
 	t.Helper()
-	return valueOf(t, m, "Routing "+theme.IconSelect)
+	return valueOf(t, m, "Routing")
 }
 
 // withIngress chooses Ingress from whatever the field holds.
@@ -235,8 +234,8 @@ func TestTheSummarySaysWhatIngressWillDo(t *testing.T) {
 	}
 	for label, wants := range map[string][]string{
 		"Ingress": {"v0.0.0 (Fake)", "Fake v0.0.0"},
-		"Image":   {"registry.example/fake:v0.0.0"},
-		"Routes":  {"127.0.0.1:8081 HTTP", "127.0.0.1:8443 HTTPS", "for a certificate you configure"},
+		"HTTP":    {"127.0.0.1:8081"},
+		"HTTPS":   {"127.0.0.1:8443 (needs a certificate you configure)"},
 		"Time":    {"Ingress: a few seconds more"},
 	} {
 		got := strings.Join(strings.Fields(entryNamed(t, entries, label).full(" ")), " ")
@@ -245,6 +244,9 @@ func TestTheSummarySaysWhatIngressWillDo(t *testing.T) {
 				t.Errorf("%s = %q, want %q", label, got, want)
 			}
 		}
+	}
+	if got := parseSummary(t, m).imageText(); got != pinnedRef+"registry.example/fake:v0.0.0" {
+		t.Errorf("Images = %q, want the node image then the routing's", got)
 	}
 	m = resized(t, m, 80, 24)
 	for _, l := range bodyOf(m) {

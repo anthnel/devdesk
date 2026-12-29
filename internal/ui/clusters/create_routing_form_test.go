@@ -9,7 +9,6 @@ import (
 	"github.com/anthnel/devdesk/internal/config"
 	"github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/testutil"
-	"github.com/anthnel/devdesk/internal/ui/theme"
 )
 
 // DEVDESK-1081: the Routing choice, the two port fields, the summary and the help.
@@ -17,16 +16,19 @@ import (
 func TestRoutingIsNoneByDefaultAndShowsNoPort(t *testing.T) {
 	m, _ := routingForm(t, config.Default())
 
-	if got := valueOf(t, m, "Routing "+theme.IconSelect); !strings.HasPrefix(got, "None") {
+	if got := valueOf(t, m, "Routing"); !strings.HasPrefix(got, "None") {
 		t.Errorf("Routing = %q, want None by default", got)
 	}
 	wantNoLine(t, m, "HTTP port")
 	wantNoLine(t, m, "HTTPS port")
 	entries := summaryOf(t, m)
-	for _, label := range []string{"Gateway API", "Image", "Routes"} {
+	for _, label := range []string{"Gateway API", "Ingress", "HTTP", "HTTPS"} {
 		if hasEntry(entries, label) {
 			t.Errorf("the summary of None holds %q", label)
 		}
+	}
+	if got := parseSummary(t, m).imageText(); got != pinnedRef {
+		t.Errorf("Images of None = %q, want the node image only", got)
 	}
 	if got := entryNamed(t, entries, "Time").full(" "); strings.Contains(got, "a few seconds more") {
 		t.Errorf("Time of None = %q, want no added time", got)
@@ -39,7 +41,7 @@ func TestArrowsCycleTheRoutingAndShowThePorts(t *testing.T) {
 
 	for _, key := range []string{"right", "left"} {
 		m, _ = press(t, m, key)
-		if got := valueOf(t, m, "Routing "+theme.IconSelect); !strings.HasPrefix(got, "Gateway API") {
+		if got := valueOf(t, m, "Routing"); !strings.HasPrefix(got, "Gateway API") {
 			t.Fatalf("%q from None: Routing = %q, want Gateway API", key, got)
 		}
 		if got := valueOf(t, m, "HTTP port"); got != "8081" {
@@ -49,7 +51,7 @@ func TestArrowsCycleTheRoutingAndShowThePorts(t *testing.T) {
 			t.Errorf("HTTPS port = %q, want 8443", got)
 		}
 		m, _ = press(t, m, key)
-		if got := valueOf(t, m, "Routing "+theme.IconSelect); !strings.HasPrefix(got, "None") {
+		if got := valueOf(t, m, "Routing"); !strings.HasPrefix(got, "None") {
 			t.Fatalf("%q from Gateway API: Routing = %q, want None", key, got)
 		}
 		wantNoLine(t, m, "HTTP port")
@@ -145,7 +147,7 @@ func TestARoutingTheProfileRefusesIsGreyedWithItsReason(t *testing.T) {
 				if m.footer.Level() != components.LevelWarning {
 					t.Errorf("%q: level = %v, want Warning", key, m.footer.Level())
 				}
-				if got := valueOf(t, m, "Routing "+theme.IconSelect); !strings.HasPrefix(got, "None") {
+				if got := valueOf(t, m, "Routing"); !strings.HasPrefix(got, "None") {
 					t.Errorf("%q changed the greyed value to %q", key, got)
 				}
 			}
@@ -174,7 +176,7 @@ func TestChangingTheProfileResetsTheRoutingAndThePorts(t *testing.T) {
 	m = focusOn(t, m, "Profile")
 	m, _ = press(t, m, "right")
 
-	if got := valueOf(t, m, "Routing "+theme.IconSelect); !strings.HasPrefix(got, "None") {
+	if got := valueOf(t, m, "Routing"); !strings.HasPrefix(got, "None") {
 		t.Fatalf("after a profile change Routing = %q, want None", got)
 	}
 	m = withGateway(t, m)
@@ -213,8 +215,8 @@ func TestTheSummarySaysWhatGatewayAPIWillDo(t *testing.T) {
 
 	for label, wants := range map[string][]string{
 		"Gateway API": {"v0.0.0 (Fake)", "Fake v0.0.0"},
-		"Image":       {"registry.example/fake:v0.0.0"},
-		"Routes":      {"127.0.0.1:8081", "127.0.0.1:8443", "certificate", "you configure"},
+		"HTTP":        {"127.0.0.1:8081"},
+		"HTTPS":       {"127.0.0.1:8443 (needs a certificate you configure)"},
 		"Time":        {"a few seconds more"},
 	} {
 		got := entryNamed(t, entries, label).full(" ")
@@ -225,9 +227,13 @@ func TestTheSummarySaysWhatGatewayAPIWillDo(t *testing.T) {
 		}
 	}
 
+	if got := parseSummary(t, m).imageText(); got != pinnedRef+"registry.example/fake:v0.0.0" {
+		t.Errorf("Images = %q, want the node image then the routing's", got)
+	}
+
 	m = setPort(t, m, "HTTP port", "18080")
-	if got := entryNamed(t, summaryOf(t, m), "Routes").full(""); !strings.Contains(got, "127.0.0.1:18080") {
-		t.Errorf("Routes = %q, want the port typed", got)
+	if got := entryNamed(t, summaryOf(t, m), "HTTP").full(""); got != "127.0.0.1:18080" {
+		t.Errorf("HTTP = %q, want the port typed", got)
 	}
 }
 
@@ -238,9 +244,9 @@ func TestTheImageSaysWhichRegistryOfTheProfileServesIt(t *testing.T) {
 	m, _ = press(t, m, "right")
 	m = withGateway(t, m)
 
-	got := entryNamed(t, summaryOf(t, m), "Image").full(" ")
-	if !strings.Contains(strings.Join(strings.Fields(got), " "), "through registry docker.io of the profile") {
-		t.Errorf("Image = %q, want the registry of the profile named", got)
+	got := strings.Join(parseSummary(t, m).Mirrors, " ")
+	if !strings.Contains(got, "(through registry docker.io of the profile)") {
+		t.Errorf("mirror lines = %q, want the registry of the profile named on its own line:\n%s", got, bodyText(m))
 	}
 }
 
@@ -253,9 +259,9 @@ func TestTheGatewayFormFitsIn80Columns(t *testing.T) {
 			t.Errorf("a line is %d cells wide: %q", w, l)
 		}
 	}
-	got := strings.ReplaceAll(entryNamed(t, summaryOf(t, m), "Routes").full(""), " ", "")
-	if !strings.Contains(got, "127.0.0.1:8443") {
-		t.Errorf("Routes lost a character: %q", got)
+	got := entryNamed(t, summaryOf(t, m), "HTTPS").full(" ")
+	if unspacedText(got) != unspacedText("127.0.0.1:8443 (needs a certificate you configure)") {
+		t.Errorf("HTTPS lost a character: %q", got)
 	}
 }
 
@@ -273,17 +279,14 @@ func TestTheHelpSaysWhatGatewayAPIDoes(t *testing.T) {
 	}
 }
 
-// "Ports and mounts > none" would deny the two ports of the routing: the entry says whose they are.
-func TestThePortsOfTheProfileAreSaidToBeTheProfilesWithARouting(t *testing.T) {
+// The ports of the profile are "From profile", with or without a routing: HTTP and HTTPS are the routing's.
+func TestThePortsOfTheProfileAreSaidToBeTheProfiles(t *testing.T) {
 	m, _ := routingForm(t, config.Default())
-	m = withGateway(t, m)
-
-	entries := summaryOf(t, m)
-	if hasEntry(entries, "Ports and mounts") {
-		t.Error("`Ports and mounts` is ambiguous with a routing")
-	}
-	if got := entryNamed(t, entries, "Profile ports and mounts").Value; got != "none" {
-		t.Errorf("Profile ports and mounts = %q, want none", got)
+	for name, at := range map[string]Model{"None": m, "Gateway API": withGateway(t, m)} {
+		e := entryNamed(t, summaryOf(t, at), "From profile")
+		if e.full("") != "none" || e.Group != groupPorts {
+			t.Errorf("%s: From profile = %q in %q, want none in %q", name, e.full(""), e.Group, groupPorts)
+		}
 	}
 }
 
