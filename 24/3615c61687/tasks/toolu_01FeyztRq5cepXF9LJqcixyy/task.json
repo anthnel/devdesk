@@ -1,0 +1,28 @@
+{
+  "tool_use_id": "toolu_01FeyztRq5cepXF9LJqcixyy",
+  "agent_id": "a08ddd952da63e00d",
+  "subagent_type": "dev-team:reviewer",
+  "task_description": "Review batch A",
+  "files": [
+    "internal/app/remediation_diff_routing_test.go",
+    "internal/patch/rewrite_test.go",
+    "internal/ui/security/remediation_diff.go",
+    "internal/ui/security/remediation_diff_guard_test.go",
+    "internal/ui/security/remediation_diff_test.go",
+    "internal/ui/security/remediation_write_test.go",
+    "internal/ui/viewer/diff.go",
+    "internal/ui/viewer/diff_whole_test.go",
+    "internal/ui/viewer/model.go",
+    "internal/ui/viewer/update.go",
+    "internal/ui/viewer/view.go"
+  ],
+  "token_usage": {
+    "input_tokens": 26,
+    "cache_creation_tokens": 202510,
+    "cache_read_tokens": 1659952,
+    "output_tokens": 20041,
+    "api_call_count": 12
+  },
+  "started_at": "2026-12-29T14:42:27.85646612+01:00",
+  "completed_at": "2026-12-29T14:42:27.856621983+01:00"
+}

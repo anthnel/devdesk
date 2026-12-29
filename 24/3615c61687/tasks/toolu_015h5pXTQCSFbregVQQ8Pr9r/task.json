@@ -1,0 +1,25 @@
+{
+  "tool_use_id": "toolu_015h5pXTQCSFbregVQQ8Pr9r",
+  "agent_id": "a99a493831a02292a",
+  "subagent_type": "dev-team:security-reviewer",
+  "task_description": "Security review of diff",
+  "files": [
+    "internal/patch/rewrite_test.go",
+    "internal/ui/security/remediation_write.go",
+    "internal/ui/security/remediation_write_test.go",
+    "internal/ui/viewer/diff.go",
+    "internal/ui/viewer/diff_whole_test.go",
+    "internal/ui/viewer/model.go",
+    "internal/ui/viewer/update.go",
+    "internal/ui/viewer/view.go"
+  ],
+  "token_usage": {
+    "input_tokens": 31,
+    "cache_creation_tokens": 142541,
+    "cache_read_tokens": 1604387,
+    "output_tokens": 11527,
+    "api_call_count": 15
+  },
+  "started_at": "2026-12-29T14:58:58.876640091+01:00",
+  "completed_at": "2026-12-29T14:58:58.876993475+01:00"
+}
