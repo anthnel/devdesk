@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_019xAPoQCqqjRUyk8fZkbdQK",
+  "agent_id": "a2fe0a0d9f8f4b61a",
+  "subagent_type": "dev-team:tester",
+  "task_description": "Run lab contract and record fixtures",
+  "token_usage": {
+    "input_tokens": 58,
+    "cache_creation_tokens": 1046617,
+    "cache_read_tokens": 2071501,
+    "output_tokens": 13073,
+    "api_call_count": 28
+  },
+  "started_at": "2026-12-29T19:06:03.868858829+01:00",
+  "completed_at": "2026-12-29T20:07:26.027958845+01:00"
+}
