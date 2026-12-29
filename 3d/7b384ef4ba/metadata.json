@@ -1,0 +1,67 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "3d7b384ef4ba",
+  "strategy": "manual-commit",
+  "branch": "feat/devdesk-1093-ingress-backend",
+  "checkpoints_count": 4,
+  "files_touched": [
+    "docs-site/docs/reference/clusters.md",
+    "docs/architecture/clusters.md",
+    "docs/backlog.md",
+    "docs/testing/clusters.md",
+    "internal/clusterrouting/docs_page_test.go",
+    "internal/enginefixture/fixtures/cluster-tool/create-ingress--kind-0.32.0-docker-28.5.2-rootful.cli",
+    "internal/enginefixture/fixtures/cluster-tool/create-ingress--kind-0.32.0-podman-5.8.11-rootless.cli",
+    "internal/enginefixture/fixtures/cluster-tool/create-ingress--kind-0.33.0-docker-29.10.1-rootful.cli",
+    "internal/enginefixture/fixtures/cluster-tool/create-ingress--kind-0.33.0-podman-6.2.1-rootless.cli",
+    "internal/kind/canary_routing_test.go",
+    "internal/kind/capabilities.go",
+    "internal/kind/config_routing_test.go",
+    "internal/kind/contract_rule_internal_test.go",
+    "internal/kind/contract_support_test.go",
+    "internal/kind/create.go",
+    "internal/kind/gateway_contract_test.go",
+    "internal/kind/gateway_examples_test.go",
+    "internal/kind/gateway_support_test.go",
+    "internal/kind/ingress_contract_test.go",
+    "internal/kind/ingress_routing_test.go",
+    "internal/kind/recorded_replay_test.go",
+    "internal/kind/routing.go",
+    "internal/kind/routing_cancel_test.go",
+    "internal/kind/routing_capabilities_test.go",
+    "internal/kind/routing_test.go",
+    "internal/ui/clusters/create_routing_ingress_test.go",
+    "internal/ui/clusters/help.go",
+    "tools/engine-vms/README.md"
+  ],
+  "sessions": [
+    {
+      "metadata": "/3d/7b384ef4ba/0/metadata.json",
+      "transcript": "/3d/7b384ef4ba/0/full.jsonl",
+      "compact_transcript": "/3d/7b384ef4ba/0/transcript.jsonl",
+      "content_hash": "/3d/7b384ef4ba/0/content_hash.txt",
+      "prompt": "/3d/7b384ef4ba/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 2,
+    "cache_creation_tokens": 1215,
+    "cache_read_tokens": 195520,
+    "output_tokens": 665,
+    "api_call_count": 1
+  },
+  "redaction": {
+    "replacements": 4,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 0,
+      "key_context": 4,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
