@@ -216,8 +216,8 @@ tool edits the three together. `(*Backend).Capabilities` returns a deep copy (ea
 ## Routing of a creation (DEVDESK-1076)
 
 `Request.Routing` (`routing.go`) says what a creation installs to route traffic into the cluster; the zero value
-(`RoutingNone`) installs nothing. The backend declares Gateway API and installs it (see "The install" below); the creation
-form offers it (see "Routing in the form"). `RoutingGatewayAPI` publishes two host ports on `127.0.0.1` (defaults 8081 and 8443) to node ports 80 and 443
+(`RoutingNone`) installs nothing. The backend declares Gateway API and Ingress and installs either (see "The install" below);
+the creation form offers both (see "Routing in the form"). `RoutingGatewayAPI` and `RoutingIngress` each publish two host ports on `127.0.0.1` (defaults 8081 and 8443) to node ports 80 and 443
 (`RoutingPorts`, the one source of the mappings). `Capabilities.Routings` is what a backend offers (`RoutingSpec`: API,
 controller, images, added time; `RoutingSpecFor`).
 
@@ -232,7 +232,9 @@ controller, images, added time; `RoutingSpecFor`).
 ### The install plan (`internal/clusterrouting`)
 
 The embedded manifests and the plan as data: no I/O, no tool name, imported by `internal/kind` alone
-(`TestOnlyTheBackendImportsThePlan`). `Plan(KindGatewayAPI)` returns three steps, each a manifest and its bounded waits, fresh
+(`TestOnlyTheBackendImportsThePlan`). `Plan(Kind)` is its one entry point (`KindGatewayAPI`, `KindIngress`; the backend maps
+a `RoutingMode` to it through `planKinds`). Guard G15 (`network.md`) recognizes this one function as the source of what is
+applied in a node. `Plan(KindGatewayAPI)` returns three steps, each a manifest and its bounded waits, fresh
 memory at each call: the Gateway API v1.7.1 Standard definitions (the upstream file unchanged, its SHA-256 pinned by
 `TestTheManifestFilesArePinned`, as are the other files), then Established (60 s, the names of `CRDNames()`, read from the file); Traefik v3.8.3 by
 digest (`hostPort` 80 and 443, on the control plane by `nodeSelector` on `node-role.kubernetes.io/control-plane`, no Service,
@@ -242,16 +244,16 @@ the Gateway `default/traefik`, then Accepted and Programmed (60 s each). `manife
 checksums and the bump procedure.
 `Plan(KindIngress)` returns two steps: the IngressClass `traefik`, marked default, with no wait, then the same Deployment with
 the Ingress provider (`web` the only default entry point, ClusterRole written by DevDesk, `nodes` included), then the
-rollout (300 s). The backend does not declare Ingress yet. An unknown `Kind` gives nil; `testdata/` holds the examples. `docs_page_test.go` of the package holds the three Gateway API ones equal to the user page (with the versions, the default ports and the quoted sentences); the two Ingress examples are not in that page yet. The commands that apply it are
+rollout (300 s). An unknown `Kind` gives nil; `testdata/` holds the examples. `docs_page_test.go` of the package holds the five examples equal to the user page (with the versions, the default ports and the quoted sentences of both modes). The commands that apply it are
 `docker.ApplyInNode`, `WaitInNode`, `RolloutInNode` and `PodWaitingReasonsInNode` (`network.md`).
 
 ### The install (`internal/kind`)
 
-`Capabilities.Routings` declares Gateway API (`capabilities.go`; `Backend.Capabilities` copies the list and each `Images`).
+`Capabilities.Routings` declares Gateway API and Ingress, with the same controller and image (`capabilities.go`; `Backend.Capabilities` copies the list and each `Images`).
 `nativeConfig` appends `RoutingPorts` after the ports of the profile, on the first control plane; without a routing the
 configuration is byte for byte unchanged. `installRouting` (`routing.go`) runs at the end of `Create`, after the file was made
 private: it reads the labelled containers and takes the node of this cluster that publishes `127.0.0.1:<HTTP port>` to 80, then
-for each step of `Plan(KindGatewayAPI)` applies the manifest (2 min bound) and runs its waits, inside the node with
+for each step of the plan of the mode (`planKinds`; an empty plan is `RoutingFailureUnknown` before any read) applies the manifest (2 min bound) and runs its waits, inside the node with
 `/etc/kubernetes/admin.conf` (the dedicated kubeconfig is never opened). Last, `probeRoutingPort` asks
 `GET http://127.0.0.1:<port>/` with no proxy and no redirect followed, any status being an answer, 1 s apart for at most 30 s;
 Each request is bounded to 5 s. The probe is skipped, and logged, when `docker.EnginePortsAreLocal()` is false (Docker
@@ -853,7 +855,7 @@ good one. `ResidueMaxBytes` is shared with `internal/kind` (`residueMaxBytes = c
 
 **A refused Create and a skipped install.** A refused Create moves the focus to the first invalid field, and a port reason starts with `HTTP port:` or
 `HTTPS port:` (not the sentence that names both). When the kubeconfig cannot be secured on a routed creation, `internal/kind` sets
-`Error.RoutingSkipped`: the `:jobs` detail ends with `; Gateway API was not installed` and the footer says it too.
+`Error.RoutingSkipped`: the `:jobs` detail ends with `; <mode> was not installed` and the footer says it too.
 
 **The body (`create_form_render.go`).** One list of painted lines: a blank line (Rule 131), `Profile` (`IconSelect`, `›`, the value, `(2 of 3)` in dim
 with two or more), an optional note (invalid profiles, else where to write one's own), `Name`, a blank line, `What will be created` (`SubTitleStyle`), the

@@ -71,9 +71,11 @@ func swap[T any](t *testing.T, p *T, v T) {
 }
 
 func stepName(manifest []byte) string {
-	for _, s := range clusterrouting.Plan(clusterrouting.KindGatewayAPI) {
-		if bytes.Equal(s.Manifest, manifest) {
-			return s.Name
+	for _, kind := range []clusterrouting.Kind{clusterrouting.KindGatewayAPI, clusterrouting.KindIngress} {
+		for _, s := range clusterrouting.Plan(kind) {
+			if bytes.Equal(s.Manifest, manifest) {
+				return s.Name
+			}
 		}
 	}
 	return "unknown manifest"
@@ -148,10 +150,25 @@ var installOrder = []string{
 	"probe",
 }
 
+// ingressOrder has no wait in the node: the class is proven by its apply, the controller by its rollout.
+var ingressOrder = []string{"nodes", "apply ingress class", "apply controller", "rollout", "probe"}
+
+// routedModes are the modes the backend installs, each with what it asks of the node (DEVDESK-1093).
+var routedModes = []struct {
+	name  string
+	mode  cluster.RoutingMode
+	kind  clusterrouting.Kind
+	order []string
+}{
+	{"Gateway API", cluster.RoutingGatewayAPI, clusterrouting.KindGatewayAPI, installOrder},
+	{"Ingress", cluster.RoutingIngress, clusterrouting.KindIngress, ingressOrder},
+}
+
 type routingRun struct {
 	w     dedicatedWorld
 	stub  *createStub
 	seams *routingSeams
+	mode  cluster.RoutingMode // the zero value is Gateway API
 }
 
 // newRoutingRun is a creation with Gateway API whose tool writes its kubeconfig and says done.
@@ -167,6 +184,9 @@ func (r routingRun) create(t *testing.T, ctx context.Context) error {
 	t.Helper()
 	req := r.w.request(cluster.Profile{}, 0)
 	req.Routing = gatewayRouting(18080, 18443)
+	if r.mode != cluster.RoutingNone {
+		req.Routing.Mode = r.mode
+	}
 	return open(t, engine.ShapeFor(engine.Docker)).Create(ctx, req, nil)
 }
 
@@ -361,22 +381,67 @@ func TestARolloutThatFailsLogsWhyThePodsWait(t *testing.T) {
 
 // S9, the rollout and the read of the pods: neither lets the proxy credential into the cause.
 func TestAFailedRolloutNeverLeaksACredential(t *testing.T) {
-	for name, readFails := range map[string]bool{"the pods are read": false, "the read of the pods fails": true} {
-		t.Run(name, func(t *testing.T) {
+	for _, m := range routedModes {
+		for name, readFails := range map[string]bool{"the pods are read": false, "the read of the pods fails": true} {
+			t.Run(m.name+", "+name, func(t *testing.T) {
+				t.Setenv("HTTPS_PROXY", "http://user:"+canary.Value+"@proxy.example.com:3128")
+				r := newRoutingRun(t)
+				r.mode = m.mode
+				r.seams.on["rollout"] = commandFails // its stderr holds the proxy URL and its password
+				if readFails {
+					r.seams.on["reasons"] = commandFails
+				}
+
+				err := r.create(t, context.Background())
+
+				classified := wantClass(t, err, cluster.ClassRoutingFailed, cluster.OpCreate)
+				if !slices.Contains(r.seams.calls, "reasons") {
+					t.Fatalf("calls = %q, want the pods asked", r.seams.calls)
+				}
+				canary.AssertAbsent(t,
+					canary.Text("UserMessage()", classified.UserMessage),
+					canary.Text("LogText()", classified.LogText),
+				)
+			})
+		}
+	}
+}
+
+// S9: a proxy credential reaches no argv, stdin, manifest or text of the error.
+func TestAnInstallNeverLeaksACredential(t *testing.T) {
+	cases := []struct {
+		name string
+		mode cluster.RoutingMode
+		call string // the command of the node that fails
+	}{
+		{name: "Gateway API, a wait", mode: cluster.RoutingGatewayAPI, call: "wait Established"},
+	}
+	for _, m := range routedModes {
+		cases = append(cases, struct {
+			name string
+			mode cluster.RoutingMode
+			call string
+		}{m.name + ", an apply", m.mode, "apply controller"})
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("HTTPS_PROXY", "http://user:"+canary.Value+"@proxy.example.com:3128")
 			r := newRoutingRun(t)
-			r.seams.on["rollout"] = commandFails // its stderr holds the proxy URL and its password
-			if readFails {
-				r.seams.on["reasons"] = commandFails
-			}
+			r.mode = tc.mode
+			r.seams.on[tc.call] = commandFails
 
 			err := r.create(t, context.Background())
 
 			classified := wantClass(t, err, cluster.ClassRoutingFailed, cluster.OpCreate)
-			if !slices.Contains(r.seams.calls, "reasons") {
-				t.Fatalf("calls = %q, want the pods asked", r.seams.calls)
+			creates := r.stub.creates()
+			if len(creates) != 1 || len(r.seams.manifests) == 0 {
+				t.Fatalf("%d creations, %d manifests", len(creates), len(r.seams.manifests))
 			}
 			canary.AssertAbsent(t,
+				canary.Lines("argv of the tool", func() []string { return creates[0].Args }),
+				canary.Text("stdin of the tool", func() string { return string(creates[0].Stdin) }),
+				canary.Text("manifest", func() string { return string(bytes.Join(r.seams.manifests, nil)) }),
+				canary.Text("Error()", classified.Error),
 				canary.Text("UserMessage()", classified.UserMessage),
 				canary.Text("LogText()", classified.LogText),
 			)
@@ -384,55 +449,38 @@ func TestAFailedRolloutNeverLeaksACredential(t *testing.T) {
 	}
 }
 
-// S9: a proxy credential reaches no argv, stdin, manifest or text of the error.
-func TestAnInstallNeverLeaksACredential(t *testing.T) {
-	t.Setenv("HTTPS_PROXY", "http://user:"+canary.Value+"@proxy.example.com:3128")
-	r := newRoutingRun(t)
-	r.seams.on["wait Established"] = commandFails
-
-	err := r.create(t, context.Background())
-
-	classified := wantClass(t, err, cluster.ClassRoutingFailed, cluster.OpCreate)
-	creates := r.stub.creates()
-	if len(creates) != 1 || len(r.seams.manifests) == 0 {
-		t.Fatalf("%d creations, %d manifests", len(creates), len(r.seams.manifests))
-	}
-	canary.AssertAbsent(t,
-		canary.Lines("argv of the tool", func() []string { return creates[0].Args }),
-		canary.Text("stdin of the tool", func() string { return string(creates[0].Stdin) }),
-		canary.Text("manifest", func() string { return string(bytes.Join(r.seams.manifests, nil)) }),
-		canary.Text("Error()", classified.Error),
-		canary.Text("UserMessage()", classified.UserMessage),
-		canary.Text("LogText()", classified.LogText),
-	)
-}
-
 // The dedicated kubeconfig is never opened by the install: a FIFO put in its place once it is
 // private would block whoever opens it.
 func TestTheInstallNeverOpensTheDedicatedKubeconfig(t *testing.T) {
-	r := newRoutingRun(t)
-	r.seams.on["apply definitions"] = func(context.Context) (error, error) {
-		if err := os.Remove(r.w.path); err != nil {
-			return nil, err
-		}
-		return nil, syscall.Mkfifo(r.w.path, 0o600)
-	}
-	done := make(chan error, 1)
-	go func() { done <- r.create(t, context.Background()) }()
+	for _, m := range routedModes {
+		t.Run(m.name, func(t *testing.T) {
+			r := newRoutingRun(t)
+			r.mode = m.mode
+			first := m.order[1]
+			r.seams.on[first] = func(context.Context) (error, error) {
+				if err := os.Remove(r.w.path); err != nil {
+					return nil, err
+				}
+				return nil, syscall.Mkfifo(r.w.path, 0o600)
+			}
+			done := make(chan error, 1)
+			go func() { done <- r.create(t, context.Background()) }()
 
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Errorf("Create = %v", err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("Create blocked: something opened the dedicated kubeconfig")
-	}
-	if !slices.Contains(r.seams.calls, "apply definitions") {
-		t.Fatalf("calls = %q: nothing was installed, the FIFO was never put there", r.seams.calls)
-	}
-	if info, err := os.Lstat(r.w.path); err != nil || info.Mode()&os.ModeNamedPipe == 0 {
-		t.Errorf("the file was touched: %v, %v (calls %q)", info, err, r.seams.calls)
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Errorf("Create = %v", err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("Create blocked: something opened the dedicated kubeconfig")
+			}
+			if !slices.Contains(r.seams.calls, first) {
+				t.Fatalf("calls = %q: nothing was installed, the FIFO was never put there", r.seams.calls)
+			}
+			if info, err := os.Lstat(r.w.path); err != nil || info.Mode()&os.ModeNamedPipe == 0 {
+				t.Errorf("the file was touched: %v, %v (calls %q)", info, err, r.seams.calls)
+			}
+		})
 	}
 }
 

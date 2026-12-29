@@ -59,8 +59,18 @@ func readsMoveAtime(t *testing.T, dir string) bool {
 }
 
 func TestARoutedCreationNeverReadsAKubeconfigNorLeaks(t *testing.T) {
-	for name, fail := range map[string]bool{"installed": false, "failed": true} {
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		mode cluster.RoutingMode
+		fail bool
+	}{
+		{"Gateway API installed", cluster.RoutingGatewayAPI, false},
+		{"Gateway API failed", cluster.RoutingGatewayAPI, true},
+		{"Ingress installed", cluster.RoutingIngress, false},
+		{"Ingress failed", cluster.RoutingIngress, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fail := tc.fail
 			shape := useEngine(t, engine.Docker)
 			w := newWorld(t)
 			engineOnly(t, shape)
@@ -105,7 +115,7 @@ func TestARoutedCreationNeverReadsAKubeconfigNorLeaks(t *testing.T) {
 				seams.on["rollout"] = commandFails // its error holds a proxy URL with the password
 			}
 			logged := captureLog(t)
-			r := routingRun{w: w, stub: stub, seams: seams}
+			r := routingRun{w: w, stub: stub, seams: seams, mode: tc.mode}
 
 			err = r.create(t, context.Background())
 
