@@ -1,3 +1,4 @@
 go test fuzz v1
 string("00000000000000\x15ꦃ")
 int(108)
+int(0)

@@ -7,6 +7,7 @@ import (
 	"unicode"
 
 	"charm.land/bubbles/v2/textinput"
+	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/anthnel/devdesk/internal/ui/components"
@@ -83,20 +84,20 @@ func (m Model) submitGoto() (tea.Model, tea.Cmd) {
 	}
 
 	num, err := strconv.Atoi(value)
-	if err != nil || num < 1 || num > len(m.lines) {
-		return m, m.footer.Warn(fmt.Sprintf("Document has %d lines", len(m.lines)))
+	if err != nil || num < 1 || num > m.shownLines() {
+		return m, m.footer.Warn(fmt.Sprintf("Document has %d lines", m.shownLines()))
 	}
 
 	// The line exists but is not on screen. Scrolling to the nearest visible one
 	// would put a different number under the cursor while reporting success, so
 	// the filter is named instead and nothing moves: the user can lift it, or
 	// not.
-	row, shown := m.rowOfLine[num]
+	row, shown := m.rowOfLine[m.lineShownAs(num)]
 	if !shown {
 		return m, m.footer.Warn(fmt.Sprintf("Line %d is hidden by the filter", num))
 	}
 
-	m.textViewport.SetYOffset(row)
+	m.scroll(func(v *viewport.Model) { v.SetYOffset(row) })
 	return m, nil
 }
 
@@ -106,6 +107,6 @@ func (m Model) renderGotoBar(width int) string {
 	inner := theme.Bg(" ") + theme.KeyStyle.Render("Go to line") +
 		theme.Bg(" ") + theme.DimStyle.Render(theme.IconChevronRight) + theme.Bg(" ") +
 		m.gotoInput.View() +
-		theme.Bg("  ") + theme.DimStyle.Render(fmt.Sprintf("1-%d", len(m.lines)))
+		theme.Bg("  ") + theme.DimStyle.Render(fmt.Sprintf("1-%d", m.shownLines()))
 	return components.BarFrame(width, inner)
 }

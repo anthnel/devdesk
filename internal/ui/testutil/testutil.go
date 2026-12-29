@@ -91,7 +91,7 @@ func spaceKey() tea.KeyPressMsg {
 // Accepted names, and nothing else (anything unknown panics, so a typo fails
 // loudly instead of silently typing literal runes):
 //   - the names in namedKeys ("enter", "esc", "pgdown", "f5"...);
-//   - "shift+tab", computed as the tab key with the shift modifier;
+//   - "shift+" and a name in namedKeys ("shift+tab", "shift+left"), computed;
 //   - "ctrl+a" to "ctrl+z", computed;
 //   - " " or "space", the space key;
 //   - a single rune ("y", ":", "S"), carrying its text;
@@ -113,8 +113,10 @@ func Key(name string) tea.KeyPressMsg {
 	if name == " " || name == "space" {
 		return spaceKey()
 	}
-	if name == "shift+tab" {
-		return tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}
+	if rest, isShift := strings.CutPrefix(name, "shift+"); isShift {
+		if code, ok := namedKeys[rest]; ok {
+			return tea.KeyPressMsg{Code: code, Mod: tea.ModShift}
+		}
 	}
 	if code, ok := namedKeys[name]; ok {
 		return tea.KeyPressMsg{Code: code}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"github.com/mattn/go-runewidth"
 
@@ -202,8 +203,9 @@ func (m *Model) landOnFirstChange() {
 			break
 		}
 	}
-	if first+wholeLanding > m.textViewport.Height() {
-		m.restoreTop(first - wholeLanding)
+	// in rows of the pane: folded and wrapped lines make them differ from the document's
+	if row, ok := m.rowOfLine[first]; ok && first != 0 && row+1+wholeLanding > m.textViewport.Height() {
+		m.scroll(func(v *viewport.Model) { v.SetYOffset(row - wholeLanding) })
 	}
 }
 
@@ -235,18 +237,22 @@ func (m Model) topDocLine() int {
 // of layout moved every row. A line that is not on screen any more leaves the pane at the top.
 func (m *Model) restoreTop(doc int) {
 	if row, ok := m.rowOfLine[doc]; ok && doc != 0 {
-		m.textViewport.SetYOffset(row)
+		m.scroll(func(v *viewport.Model) { v.SetYOffset(row) })
 		return
 	}
-	m.textViewport.GotoTop()
+	m.scroll(scrollTop)
 }
 
 // parseDiff reads the unified text once per document, which is the part of the layout that does not
 // depend on the width.
 func (m *Model) parseDiff() {
-	m.diff = nil
+	m.diff, m.longCell, m.longFull, m.lineCapped = nil, 0, 0, false
 	if m.isDiff() {
-		m.diff = diffview.Parse(m.doc.Text)
+		m.diff = parseDiff(m.doc.Text)
+	}
+	m.foldDocument()
+	if m.diff != nil {
+		m.longCell, m.longFull, m.lineCapped = m.diff.Longest(m.fold.folds, 0)
 	}
 }
 
@@ -264,85 +270,76 @@ func diffGlyphs() (hatch, sep, cut string) {
 // eastAsianWidth is the width condition the tables measure with, a variable so a test can set it.
 var eastAsianWidth = func() bool { return runewidth.DefaultCondition.EastAsianWidth }
 
-// rebuildSplit draws the diff in two columns and hands it to the viewport. It reports false when the
-// layout cannot hold the width, in which case the caller draws the unified text.
+// layoutSplit places the rows of the two columns in the pane. It reports false when the layout cannot
+// hold the width, in which case the caller lays the unified text out.
 //
 // A search keeps the rows that hold a matching line of the document and marks the occurrence inside
 // the cell: what is looked for is the unified text, as in one column, and the `+` or `-` in front of
 // a line is part of that text.
-func (m *Model) rebuildSplit() bool {
+func (m *Model) layoutSplit(p *diffPane) bool {
 	width := max(m.textViewport.Width()-frameBorders, 0)
 	hatch, sep, cut := diffGlyphs()
-	opts := diffview.Options{Width: width, Hatch: hatch, Sep: sep, Cut: cut}
+	opts := diffview.Options{Width: width, Hatch: hatch, Sep: sep, Cut: cut, Folds: m.fold.folds}
 
-	query := strings.TrimSpace(m.bar.SearchQuery())
-	if query != "" {
-		found := make(map[int][]diffview.Span)
-		for _, line := range m.lines {
-			if ranges := viewer.MatchRanges(line.Plain, query, m.caseSensitive); len(ranges) > 0 {
-				spans := make([]diffview.Span, len(ranges))
-				for i, r := range ranges {
-					spans[i] = diffview.Span(r)
-				}
-				found[line.Num] = spans
+	if p.found != nil {
+		opts.Matches = func(doc int) []diffview.Span {
+			var spans []diffview.Span
+			for _, r := range p.found[doc] {
+				spans = append(spans, diffview.Span(r))
 			}
+			return spans
 		}
-		opts.Matches = func(doc int) []diffview.Span { return found[doc] }
 	}
 
-	res, ok := diffview.Render(m.diff, opts)
+	plan, ok := diffview.Layout(m.diff, opts)
 	if !ok {
 		return false
 	}
+	p.plan, p.rowWidth, p.textWidth = plan, width, plan.TextWidth()
 
-	m.matchedLines = len(m.lines)
-	if query != "" {
-		m.matchedLines = res.Kept
+	m.matchedLines = m.shownLines()
+	if p.found != nil {
+		m.matchedLines = plan.Kept()
 	}
-	m.rowOfLine = make(map[int]int, len(res.Lines))
-	m.docOfRow = make([]int, 0, len(res.Lines))
-
-	// A style is rendered once per kind of segment and its escape sequences are reused for every
-	// row: rendering fifteen thousand rows segment by segment through lipgloss is what takes the
-	// time, and the sequences of one style never change.
-	styles := make(map[diffStyleKey]styledRun, 16)
-	pad := theme.Bg(strings.Repeat(" ", max(m.textViewport.Width()-width, 0)))
-	var b strings.Builder
-	out := make([]string, 0, len(res.Lines))
-	for row, line := range res.Lines {
-		b.Reset()
-		for _, seg := range line.Segs {
-			key := diffStyleKey{role: seg.Role, gutter: seg.Gutter, changed: seg.Changed, match: seg.Match}
-			run, ok := styles[key]
-			if !ok {
-				run = newStyledRun(diffStyle(key, m.highlight))
-				styles[key] = run
-			}
-			b.WriteString(run.pre)
-			b.WriteString(seg.Text)
-			b.WriteString(run.post)
-		}
-		// Completed to the pane with the background, like every row of the one-column layout
-		// (Rule 115): the frame's two columns are the router's to wrap or trim.
-		b.WriteString(pad)
-		out = append(out, b.String())
-
-		first := line.Docs[0]
+	m.rowOfLine = make(map[int]int, plan.Len())
+	m.docOfRow = make([]int, 0, plan.Len())
+	for row := range plan.Len() {
+		docs := plan.Docs(row)
+		first := docs[0]
 		if first == 0 {
-			first = line.Docs[1]
+			first = docs[1]
+		}
+		if fold, ok := plan.FoldAt(row); ok {
+			first, docs[0] = fold.First, fold.First
 		}
 		m.docOfRow = append(m.docOfRow, first)
-		for _, doc := range line.Docs {
+		for _, doc := range docs {
 			if _, seen := m.rowOfLine[doc]; !seen && doc != 0 {
 				m.rowOfLine[doc] = row
 			}
 		}
 	}
-
-	if len(out) == 0 {
-		out = append(out, theme.PadWithBg(theme.DimStyle.Render(m.emptyTextMessage()), width))
-		m.docOfRow = append(m.docOfRow, 0)
-	}
-	m.textViewport.SetContent(strings.Join(out, "\n"))
 	return true
+}
+
+// splitRow draws one row of the two columns.
+func (m Model) splitRow(p *diffPane, row int) string {
+	var b strings.Builder
+	for _, seg := range p.plan.Line(row, m.side).Segs {
+		key := diffStyleKey{role: seg.Role, gutter: seg.Gutter, changed: seg.Changed, match: seg.Match}
+		// A style is rendered once per kind of segment and its escape sequences are reused for every
+		// row: lipgloss segment by segment is what takes the time.
+		run, ok := p.styles[key]
+		if !ok {
+			run = newStyledRun(diffStyle(key, m.highlight))
+			p.styles[key] = run
+		}
+		b.WriteString(run.pre)
+		b.WriteString(seg.Text)
+		b.WriteString(run.post)
+	}
+	// Completed to the pane with the background, like every row of the one-column layout
+	// (Rule 115): the frame's two columns are the router's to wrap or trim.
+	b.WriteString(theme.Bg(strings.Repeat(" ", max(m.textViewport.Width()-p.rowWidth, 0))))
+	return b.String()
 }

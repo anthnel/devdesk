@@ -85,10 +85,14 @@ func (m Model) status() components.Status {
 	}
 	// What the source said about its reading is a state too, for the same reason.
 	// The notes are fixed sentences of the source, never text of the document.
-	if len(m.notes) > 0 {
-		return components.Status{Text: strings.Join(m.notes, " · ")}
+	var parts []string
+	if note := m.columnsNote(); note != "" {
+		parts = append(parts, note)
 	}
-	return components.Status{}
+	if m.fold.note != "" {
+		parts = append(parts, m.fold.note)
+	}
+	return components.Status{Text: strings.Join(append(parts, m.notes...), " · ")}
 }
 
 // ── HeaderView ───────────────────────────────────────────────────────────────
@@ -141,7 +145,7 @@ func (m Model) GetHeaderInfo(context string) []shortcut.HeaderInfo {
 // is narrowing them. A bare count under an active filter would read as the size
 // of the document, which is the one thing it is not.
 func (m Model) lineCount() string {
-	total := len(m.lines)
+	total := m.shownLines()
 	if m.matchedLines == total {
 		return fmt.Sprintf("%d", total)
 	}
@@ -195,6 +199,7 @@ func (m Model) GetShortcuts() shortcut.Shortcuts {
 	inSplit := m.split()
 	shortcuts = append(shortcuts, shortcut.Shortcut{Key: "w", Description: "Toggle wrap", Disabled: inTree || inSplit})
 	if m.isDiff() {
+		shortcuts = append(shortcuts, shortcut.Shortcut{Key: "←/→", Description: "Scroll sideways", Disabled: !m.sideKey().Enabled()})
 		// The wording says which way the key goes.
 		description := "Show in two columns"
 		if inSplit {
@@ -282,6 +287,8 @@ func (m Model) GetHelpContent() help.Content {
 			{Key: "↓", Description: "Move down"},
 			{Key: "→", Description: "Expand the selected node (tree)"},
 			{Key: "←", Description: "Collapse the selected node (tree)"},
+			{Key: "←/→", Description: "Scroll sideways by 8 columns (diff, with wrap off)"},
+			{Key: "shift+←/→", Description: "Scroll sideways by half the width of the text (diff, with wrap off)"},
 			{Key: "f", Description: "Switch between the derived view — tree, or rendered Markdown — and the source"},
 			{Key: "c", Description: "Turn syntax coloring on or off"},
 			{Key: "m", Description: "Mask or reveal the environment values of a container inspect — Config.Env and Config.CreateCommand (masked when it opens)" +
@@ -400,6 +407,10 @@ func (m Model) GetHelpContent() help.Content {
 				Body: "A diff opened from the git view is colored by what a line is: added lines, removed lines, the @@ line of each hunk and the header of each file. " +
 					"c turns the coloring off. The footer says what the reading did not show whole: that an external diff program and textconv filters are never run, " +
 					"so the diff is the one of the raw content, whatever the repository configures; that the diff stops where it was cut, at 1 MiB or at 20000 lines; or that it holds nothing. " +
+					"The technical header of a single file is hidden: the footer says New file, Deleted file or the change of mode, and a row says it where nothing else is left. " +
+					"In a diff of several files each header is one separator with the path and what happened to the file, a long path losing its start. " +
+					"Line numbers, g and the Lines count of the header count the lines shown, not the hidden ones or the separators; / does not search them and Y still copies them. " +
+					"A header the viewer does not recognize is shown as git wrote it. " +
 					"What a repository holds is shown and never acted on: an escape sequence, a bidirectional mark or any other control character is drawn as text (an escape as ␛, " +
 					"a mark as <U+202E>) and a carriage return, which says a line ends in CRLF, as ␍. Y copies the text as it is shown here, and ctrl+r reads the diff again. " +
 					"Esc stops a read that has not finished and goes back to the git view, on the row the diff was opened from.",
@@ -408,11 +419,17 @@ func (m Model) GetHelpContent() help.Content {
 				Title: "Diffs in two columns",
 				Body: "From 120 columns a diff opens in two columns: the old text on the left, the new text on the right, each line with its number in the file. " +
 					"A removed line faces the added line that replaces it, and a line with no counterpart faces a hatched cell. Every line carries a - or a + as well as its color, " +
-					"and inside a modified line the characters that changed are marked more strongly. A line wider than its column is cut with …, and a tab is four cells. " +
+					"and inside a modified line the characters that changed are marked more strongly. A line wider than its column is cut with …, and a tab advances to the next multiple of four cells. " +
 					"d switches between the two layouts and the choice lasts until the viewer is closed; below 80 columns two columns are not offered. " +
 					"In two columns w, n and g are not available: lines are cut, the numbers are always shown and are the file's own. " +
 					"/ and s search the unified text, so + and - are part of what is searched: the rows with a match stay and each occurrence is highlighted. " +
 					"Y copies the unified text, not the columns.",
+			},
+			{
+				Title: "Scrolling a diff sideways",
+				Body: "With wrap off, ← and → move the text of a diff by 8 columns and with shift by half its width, in one column and in two, where both columns move together. " +
+					"The line numbers and the - or + sign stay in place, and … marks each side where a line continues. The footer says which columns are shown. " +
+					"A line is read up to 10000 cells, and the footer says when one was cut there. / and Y still read the whole text.",
 			},
 			{
 				Title: "Diffs of the whole file",

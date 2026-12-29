@@ -169,6 +169,10 @@ once.
     diff has one, so the key is not offered for any other document (Rule 130),
     and it is greyed with its reason where the width cannot hold two columns.
     In two columns `w`, `n` and `g` are greyed, with their reason.
+  - `←`/`→`: In a tree, collapse and expand the node. In a diff, scroll the
+    text sideways by 8 cells, and `shift+←`/`shift+→` by half the width of the
+    text; both columns move together. Greyed with its reason when wrap is on,
+    the window is too narrow or every line fits. Other documents ignore them.
   - `v`: Cycle the minimum log level shown (logs only).
   - `/`: Search — filters **and** highlights. Lines with no match disappear
     and every match in the remaining lines is highlighted: that is what says

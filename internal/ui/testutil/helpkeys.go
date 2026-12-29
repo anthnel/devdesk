@@ -65,6 +65,7 @@ var (
 		"up": "up", "down": "down", "left": "left", "right": "right",
 		"pgup": "pgup", "pgdown": "pgdown", "home": "home", "end": "end",
 		"↑": "up", "↓": "down", "←": "left", "→": "right",
+		"shift+←": "shift+left", "shift+→": "shift+right",
 	}
 	// helpBareNamed are the named keys a section body may cite without quotes.
 	// "tab" in lower case is left out: "the Images tab" is not a key. The arrows are

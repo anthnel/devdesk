@@ -10,8 +10,9 @@
 //
 //   - Parse reads the unified text once per document: hunks, aligned rows, and the characters
 //     that changed inside a modified line. Nothing in it depends on the width.
-//   - Render lays the rows out for one width: numbers, signs, tabs, cuts. It is what runs again
-//     when the window changes or a search is typed.
+//   - Layout places the rows for one width and a Plan draws them one at a time: numbers, signs,
+//     tabs, cuts. It is what runs again when the window changes or a search is typed; Render draws
+//     every row of it.
 package diffview
 
 import (

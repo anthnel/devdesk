@@ -129,8 +129,9 @@ func TestTheDiffOfOneFileOfACommitComesBackToTheSameFile(t *testing.T) {
 			if a.currentView != command.ViewViewer || !ok {
 				t.Fatalf("current view = %q", a.currentView)
 			}
-			// the added line reads `+the fourth file` in one column and `+ the fourth file` in two
-			screen := ansi.Strip(v.Render())
+			// the added line reads `+the fourth file` in one column and `+ the fourth file` in two; the
+			// header of the only file is hidden, so the title is what names it
+			screen := v.GetTitle() + "\n" + ansi.Strip(v.Render())
 			if !strings.Contains(screen, "src/d.txt") || !strings.Contains(screen, "the fourth file") {
 				t.Errorf("the diff of src/d.txt is not on screen:\n%s", screen)
 			}
@@ -301,4 +302,96 @@ func TestTheDiffOfAFileOpensWholeAndAGoesToTheChangedLinesThroughTheRouter(t *te
 	check("whole file", func(n int) bool { return n > 10 })
 	pump(t, a, feedKey(t, a, testutil.Key("a")))
 	check("changed lines", func(n int) bool { return n > 0 && n <= 14 }) // two columns draw a context line twice
+}
+
+// GG-43: in one column a cut line fits the router's frame: one screen line per diff line, the cut mark
+// in the last cell, and `end` shows the last line.
+func TestACutDiffLineTakesOneScreenLineInTheRoutersFrame(t *testing.T) {
+	old := gitview.SwapStatusSlowAfterForTest(time.Millisecond)
+	t.Cleanup(func() { gitview.SwapStatusSlowAfterForTest(old) })
+	r := gitrepo.New(t)
+	var body strings.Builder
+	for i := 1; i <= 60; i++ {
+		body.WriteString("row" + strconv.Itoa(100+i) + " " + strings.Repeat("0123456789", 15) + "\n")
+	}
+	r.CommitFile("a.txt", body.String(), "adds a")
+
+	a := routerAt(t, &bareView{}, 100, 30)
+	_, cmd := a.Update(workspaces.OpenGitGraphMsg{Repo: r.Root})
+	pump(t, a, cmd)
+	pump(t, a, feedKey(t, a, testutil.Key("enter"))) // the files of the commit
+	pump(t, a, feedKey(t, a, testutil.Key("down")))  // a.txt
+	pump(t, a, feedKey(t, a, testutil.Key("enter"))) // its diff
+	if a.currentView != command.ViewViewer {
+		t.Fatalf("current view = %q", a.currentView)
+	}
+	added := func() []string {
+		t.Helper()
+		var out []string
+		for _, row := range strings.Split(a.renderBody(false), "\n") {
+			if w := ansi.StringWidth(row); w != 100 {
+				t.Fatalf("a row is %d cells: %q", w, ansi.Strip(row))
+			}
+			if plain := ansi.Strip(row); strings.Contains(plain, "+row") {
+				out = append(out, plain)
+			}
+		}
+		return out
+	}
+	rows := added()
+	if len(rows) < 10 {
+		t.Fatalf("%d added lines on screen:\n%s", len(rows), ansi.Strip(a.renderBody(false)))
+	}
+	for i, row := range rows {
+		if !strings.Contains(row, "+row"+strconv.Itoa(101+i)+" ") || !strings.HasSuffix(row, "…│") {
+			t.Errorf("row %d is not one cut line: %q", i, row)
+		}
+	}
+	screen := strings.Split(ansi.Strip(a.renderBody(false)), "\n")
+	for i, row := range screen[:len(screen)-1] {
+		if strings.Contains(row, "+row101 ") && !strings.Contains(screen[i+1], "+row102 ") {
+			t.Errorf("the line after %q is %q", row, screen[i+1])
+		}
+	}
+	pump(t, a, feedKey(t, a, testutil.Key("end")))
+	if rows = added(); len(rows) == 0 || !strings.Contains(rows[len(rows)-1], "+row160 ") {
+		t.Errorf("end does not show the last line:\n%s", ansi.Strip(a.renderBody(false)))
+	}
+}
+
+// GG-43: the sideways offset belongs to the document: the next diff opens at column 1.
+func TestTheNextDiffOpensAtTheFirstColumn(t *testing.T) {
+	old := gitview.SwapStatusSlowAfterForTest(time.Millisecond)
+	t.Cleanup(func() { gitview.SwapStatusSlowAfterForTest(old) })
+	r := gitrepo.New(t)
+	long := strings.Repeat("0123456789", 20) + "\n"
+	r.WriteFile("a.txt", long)
+	r.WriteFile("b.txt", long)
+	r.Git("add", "--", "a.txt", "b.txt")
+	r.Git("commit", "-m", "two files")
+
+	a := routerAt(t, &bareView{}, 100, 30)
+	_, cmd := a.Update(workspaces.OpenGitGraphMsg{Repo: r.Root})
+	pump(t, a, cmd)
+	pump(t, a, feedKey(t, a, testutil.Key("enter"))) // the files of the commit
+	pump(t, a, feedKey(t, a, testutil.Key("down")))  // a.txt
+	footer := func() string {
+		t.Helper()
+		v, ok := a.views[command.ViewViewer].(uiviewer.Model)
+		if !ok || a.currentView != command.ViewViewer {
+			t.Fatalf("current view = %q, want the viewer", a.currentView)
+		}
+		return ansi.Strip(v.RenderFooter(100))
+	}
+	pump(t, a, feedKey(t, a, testutil.Key("enter")))
+	pump(t, a, feedKey(t, a, testutil.Key("right")))
+	if got := footer(); !strings.Contains(got, "columns 9-") {
+		t.Fatalf("the first diff did not scroll: %q", got)
+	}
+	pump(t, a, feedKey(t, a, testutil.Key("esc")))
+	pump(t, a, feedKey(t, a, testutil.Key("down"))) // b.txt
+	pump(t, a, feedKey(t, a, testutil.Key("enter")))
+	if got := footer(); !strings.Contains(got, "columns 1-") {
+		t.Errorf("the next diff did not open at column 1: %q", got)
+	}
 }

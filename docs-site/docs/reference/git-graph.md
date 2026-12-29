@@ -213,7 +213,7 @@ view opens; on a partial clone whose git cannot refuse by itself, `enter` on a c
 
 `enter` on a file of the files of a commit, or on a file of the Changes level, opens its diff in the
 viewer, coloured and scrollable. The viewer has its own keys (`/` to search, `w` to wrap, `n` for line
-numbers, `c` to turn the colours off, `d` to change the layout, see [Two columns](#two-columns)); `esc` there goes back to the same level and the same row, and reads
+numbers, `c` to turn the colours off, `d` to change the layout, see [Two columns](#two-columns), and `←`/`→` to [scroll sideways](#scrolling-sideways)); `esc` there goes back to the same level and the same row, and reads
 nothing again.
 
 - A commit (its `All files` row) is shown against its **first parent**; the first commit of a history against nothing, so every
@@ -254,7 +254,8 @@ marked more strongly, on both sides. In a narrower terminal the diff stays in on
 - `d` switches between the two layouts, and the choice lasts until you close the viewer. Two columns can be asked for from
   **80 columns**; below that `d` is greyed and says `Two columns need 80 columns or more`. A document that is not a diff has no
   such key: pressing `d` there says `Only a diff can be shown in two columns`.
-- A line wider than its column is **cut** with `…`, never wrapped, so the two columns stay aligned. A tab is four cells.
+- A line wider than its column is **cut** with `…`, never wrapped, so the two columns stay aligned; [scroll
+  sideways](#scrolling-sideways) to read the rest. A tab advances to the next multiple of four cells.
   In two columns `w`, `n` and `g` are greyed: the lines are cut, the numbers are always shown and are the ones of the file, and
   the jump counts the lines of one column.
 - `/` and `s` search the unified text, as in one column, so a `+` or a `-` is part of what is searched: the rows that hold a
@@ -272,6 +273,44 @@ marked more strongly, on both sides. In a narrower terminal the diff stays in on
 
 What a repository holds is as safe in two columns as in one: an escape sequence, a bidirectional mark or a control character
 is drawn as text before the columns are laid out, in the left column and in the right one.
+
+### Scrolling sideways
+
+With wrap off, `→` and `←` move the text of a diff by 8 columns, and `shift+→` and `shift+←` by half the width of the
+text. Both columns move together. The line numbers and the `-` or `+` sign stay in place, and `…` marks each side where a
+line continues. For example, on a long changed line, press `shift+→` to see its end. The footer shows
+`columns 17-96 of 212`.
+
+`/` and `Y` still read the whole text. A line is read up to 10 000 columns, and the footer then adds
+`line cut at 10000 cells`.
+
+When the keys are greyed, pressing one says why:
+
+| Message | What to do |
+|---|---|
+| `Wrap is on — w turns it off to scroll sideways` | press `w` |
+| `Window too narrow to scroll sideways` | widen the terminal |
+| `Every line fits — nothing to scroll` | nothing: you see every line whole |
+
+With wrap on, a line that holds tabs can run past the edge. Press `w` to turn wrap off and scroll instead.
+
+### File headers
+
+The viewer does not show git's technical header (`diff --git`, `index`, `---`, `+++`) as such.
+
+- **One file:** the header is hidden, with the first `@@` line when it starts at the top of the file and names no
+  section. The footer says `New file`, `Deleted file` or `Mode 100644 → 100755`. When there is nothing else to show, a
+  row says `New empty file`, `Deleted empty file` or `Mode changed 100644 → 100755`.
+- **All files:** each header is one separator row, such as `docs/guide.md — new file`. A path that is too long loses its
+  start, so the file name and the `— new file` stay.
+- Line numbers, `g` and the `Lines` count are those of the lines shown. `/` does not search hidden lines.
+  `Y` copies the whole text, headers included.
+
+Some headers read differently:
+
+- A header DevDesk does not recognize is shown as git wrote it.
+- A staged rename has two separators, the old name as a deleted file and the new one as a new file.
+- A diff cut at the limit right after the new mode of a file reads `Mode changed`.
 
 The footer of the viewer says what the diff is, for as long as it is open:
 

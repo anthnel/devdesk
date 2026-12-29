@@ -17,12 +17,12 @@ import (
 // View() must stay read-only (Rule 110), and re-rendering five megabytes per
 // frame would not be viable even if it did not.
 func (m *Model) rebuildText() {
-	// A diff in two columns is laid out by internal/diffview from the rows it parsed once; what
-	// follows is the one-column layout, which is also what a diff falls back to when it cannot be
-	// drawn in two.
-	if m.split() && m.rebuildSplit() {
+	// A diff draws only the rows on screen (pane.go): a sideways key must not pay for the whole text.
+	if m.diff != nil {
+		m.rebuildDiff()
 		return
 	}
+	m.pane = nil
 	width := m.textViewport.Width()
 	query := strings.TrimSpace(m.bar.SearchQuery())
 	isLog := m.doc.Kind == viewer.KindLog
@@ -90,10 +90,10 @@ func (m *Model) rebuildText() {
 // text included. Zero when the gutter is off, so every calculation downstream is
 // the same expression either way.
 func (m Model) gutterWidth() int {
-	if !m.showLineNumbers || len(m.lines) == 0 {
+	if !m.showLineNumbers || m.shownLines() == 0 {
 		return 0
 	}
-	return len(strconv.Itoa(len(m.lines))) + 1
+	return len(strconv.Itoa(m.shownLines())) + 1
 }
 
 // renderGutter draws one line's number, right-aligned, or the blank that holds
