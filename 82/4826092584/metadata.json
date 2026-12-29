@@ -1,0 +1,82 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "824826092584",
+  "strategy": "manual-commit",
+  "branch": "feat/devdesk-1079-ingress",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "docs/architecture/clusters.md",
+    "internal/app/atime_linux_test.go",
+    "internal/app/atime_other_test.go",
+    "internal/app/cluster_create_gateway_test.go",
+    "internal/cluster/clustertest/conformance.go",
+    "internal/cluster/clustertest/fake.go",
+    "internal/cluster/clustertest/fake_routing_test.go",
+    "internal/cluster/errors.go",
+    "internal/cluster/routing.go",
+    "internal/cluster/routing_test.go",
+    "internal/clusterrouting/docs_page_test.go",
+    "internal/clusterrouting/gateway.go",
+    "internal/clusterrouting/gateway_test.go",
+    "internal/clusterrouting/ingress_test.go",
+    "internal/clusterrouting/manifests/README.md",
+    "internal/clusterrouting/manifests/ingressclass.yaml",
+    "internal/clusterrouting/manifests/traefik-v3.8.3-ingress.yaml",
+    "internal/clusterrouting/pin_test.go",
+    "internal/clusterrouting/plan.go",
+    "internal/clusterrouting/testdata/example-ingress.yaml",
+    "internal/clusterrouting/testdata/example-tls-ingress.yaml",
+    "internal/engineguard/node_apply_guard_test.go",
+    "internal/kind/create.go",
+    "internal/kind/routing.go",
+    "internal/kind/routing_cancel_test.go",
+    "internal/kind/routing_test.go",
+    "internal/ui/clusters/canary_create_routing_test.go",
+    "internal/ui/clusters/create_routing_bilan.go",
+    "internal/ui/clusters/create_routing_bilan_test.go",
+    "internal/ui/clusters/create_routing_checks_test.go",
+    "internal/ui/clusters/create_routing_form_test.go",
+    "internal/ui/clusters/create_routing_ingress_test.go",
+    "internal/ui/clusters/create_run.go",
+    "internal/ui/clusters/help.go",
+    "internal/ui/clusters/jobs.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/82/4826092584/0/metadata.json",
+      "transcript": "/82/4826092584/0/full.jsonl",
+      "compact_transcript": "/82/4826092584/0/transcript.jsonl",
+      "content_hash": "/82/4826092584/0/content_hash.txt",
+      "prompt": "/82/4826092584/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 66,
+    "cache_creation_tokens": 170338,
+    "cache_read_tokens": 3414214,
+    "output_tokens": 22306,
+    "api_call_count": 22,
+    "subagent_tokens": {
+      "input_tokens": 260,
+      "cache_creation_tokens": 2839477,
+      "cache_read_tokens": 9886625,
+      "output_tokens": 157460,
+      "api_call_count": 118
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 2,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 0,
+      "key_context": 2,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
