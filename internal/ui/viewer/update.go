@@ -160,8 +160,13 @@ func (m Model) handleDocumentLoaded(msg DocumentLoadedMsg) (tea.Model, tea.Cmd) 
 	}
 	m.footer.Clear()
 	m.notes = msg.Notes
+	// Read here and not when ctrl+r was pressed: the reader may have scrolled since.
+	anchor := 0
+	if msg.Reload && m.isDiff() {
+		anchor = m.topDocLine()
+	}
 	cmd := m.applyDocument(viewer.Open(msg.Name, msg.Kind, content))
-	m.landOnFirstChange()
+	m.landAfterLoad(anchor)
 	if m.raw != nil {
 		cmd = tea.Batch(cmd, m.maskNotice())
 	}
@@ -307,7 +312,12 @@ func (m Model) reload() (tea.Model, tea.Cmd) {
 		return m, m.footer.Warn(reasonWholeReading)
 	}
 	m.loading = true
-	return m, loadCmd(m.source)
+	load := loadCmd(m.source)
+	return m, func() tea.Msg {
+		msg := load().(DocumentLoadedMsg)
+		msg.Reload = true
+		return msg
+	}
 }
 
 func (m Model) handleTreeKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {

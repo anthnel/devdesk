@@ -206,11 +206,9 @@ func (m Model) GetShortcuts() shortcut.Shortcuts {
 			description = "Show in one column"
 		}
 		shortcuts = append(shortcuts, shortcut.Shortcut{Key: "d", Description: description, Disabled: !m.layoutKey().Enabled()})
-	}
-	if src, ok := m.wholeable(); ok {
-		// The wording says which way the key goes, as `d` does.
-		description := "Show the whole file"
-		if src.WholeFile() {
+		// Every diff has `a`, greyed where the source cannot read the file whole (Rule 130).
+		description = "Show the whole file"
+		if src, ok := m.wholeable(); ok && src.WholeFile() {
 			description = "Show the changed lines only"
 		}
 		shortcuts = append(shortcuts, shortcut.Shortcut{Key: "a", Description: description, Disabled: !m.wholeKey().Enabled()})
@@ -404,7 +402,7 @@ func (m Model) GetHelpContent() help.Content {
 			},
 			{
 				Title: "Diffs",
-				Body: "A diff opened from the git view is colored by what a line is: added lines, removed lines, the @@ line of each hunk and the header of each file. " +
+				Body: "A diff opened from the git view, or from the Remediation tab of :sec, is colored by what a line is: added lines, removed lines, the @@ line of each hunk and the header of each file. " +
 					"c turns the coloring off. The footer says what the reading did not show whole: that an external diff program and textconv filters are never run, " +
 					"so the diff is the one of the raw content, whatever the repository configures; that the diff stops where it was cut, at 1 MiB or at 20000 lines; or that it holds nothing. " +
 					"The technical header of a single file is hidden: the footer says New file, Deleted file or the change of mode, and a row says it where nothing else is left. " +
@@ -412,8 +410,8 @@ func (m Model) GetHelpContent() help.Content {
 					"Line numbers, g and the Lines count of the header count the lines shown, not the hidden ones or the separators; / does not search them and Y still copies them. " +
 					"A header the viewer does not recognize is shown as git wrote it. " +
 					"What a repository holds is shown and never acted on: an escape sequence, a bidirectional mark or any other control character is drawn as text (an escape as ␛, " +
-					"a mark as <U+202E>) and a carriage return, which says a line ends in CRLF, as ␍. Y copies the text as it is shown here, and ctrl+r reads the diff again. " +
-					"Esc stops a read that has not finished and goes back to the git view, on the row the diff was opened from.",
+					"a mark as <U+202E>) and a carriage return, which says a line ends in CRLF, as ␍. Y copies the text as it is shown here, and ctrl+r reads the diff again, keeping the line at the top of the pane when the new text still has it. " +
+					"Esc stops a read that has not finished and goes back to the view the diff was opened from, on the same row.",
 			},
 			{
 				Title: "Diffs in two columns",
@@ -435,7 +433,7 @@ func (m Model) GetHelpContent() help.Content {
 				Title: "Diffs of the whole file",
 				Body: "The diff of one file opens with every line of the file, the unchanged ones among the added and removed ones, so the change is read where it sits; the view scrolls to the first changed line. " +
 					"The diff of a commit, or of all the files of one, opens with the changed lines and a few lines around them, since every file whole would fill the cap. " +
-					"a switches a diff between the two, in one column and in two, and reads it again from the repository: the key waits while a read runs. " +
+					"a switches a diff between the two, in one column and in two, and reads it again from the repository: the key waits while a read runs. It is greyed on a diff that was not read from a repository, such as the Remediation diff. " +
 					"A file longer than the cap is cut where the diff is cut, and the footer says so, and that the changes may be below the cut; reading the changed lines only with a shows them. " +
 					"A binary file says it is binary and a submodule shows the commit it points at, whole file or not.",
 			},

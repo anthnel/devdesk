@@ -42,6 +42,8 @@ The results of a repository scan offer two fixes that DevDesk writes itself, bot
 - **Remediation tab** — newer tags for each Dockerfile base image. `S` scans the candidates, `space` chooses one per stage, `enter` shows the diff, `ctrl+o` writes it.
 - **Misconfigurations tab** — `ctrl+o` on a finding the built-in catalog covers (a missing `USER`, `ADD` instead of `COPY`, a missing `--no-cache`…) writes the fix, then re-scans to check that the rule is gone.
 
+`enter` opens the diff in DevDesk's viewer, with three lines of context around each change. `d` switches between one and two columns (two need 80 columns or more), `/` searches, `←`/`→` scroll sideways, `ctrl+r` computes it again and `esc` goes back to the tab. Nothing is written from the viewer.
+
 A missing seccomp profile (KSV-0030, and KSV-0104 when no profile is set) has a built-in fix too: `ctrl+o` adds `seccompProfile.type: RuntimeDefault` to the pod spec. The confirmation warns that the workload may fail at run time, and the re-scan cannot detect that. See [Seccomp: one setting for the whole pod](../explanation/scanning.md#seccomp-one-setting-for-the-whole-pod).
 
 On a Pod Security finding with no built-in fix, `ctrl+o` writes nothing. The footer says which field to set and to what value for the profile of the finding. See [When there is no fix](../explanation/scanning.md#when-there-is-no-fix).

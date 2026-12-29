@@ -15,7 +15,6 @@ import (
 	sharedcomponents "github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/shortcut"
 	uiviewer "github.com/anthnel/devdesk/internal/ui/viewer"
-	"github.com/anthnel/devdesk/internal/viewer"
 )
 
 // Writing the chosen bases into the Dockerfiles (§3.2, phase C).
@@ -206,35 +205,8 @@ func (m Model) showRemediationDiff() (tea.Model, tea.Cmd) {
 	if a := m.canPreviewRemediation(); !a.Enabled() {
 		return m, m.footer.Warn(a.Reason)
 	}
-	source := remediationDiffSource{Root: m.remediation.target, Changes: m.remediationChanges()}
+	source := newRemediationDiffSource(m.remediation.target, m.remediationChanges())
 	return m, func() tea.Msg { return uiviewer.OpenRequestMsg{Source: source} }
-}
-
-// remediationDiffSource is the change, as the viewer reads it.
-type remediationDiffSource struct {
-	Root    string
-	Changes []remediationChange
-}
-
-func (s remediationDiffSource) Name() string { return "diff · base image bumps" }
-
-func (s remediationDiffSource) Kind() viewer.Kind { return viewer.KindPlain }
-
-func (s remediationDiffSource) Load() ([]byte, error) {
-	order, byFile := groupByFile(s.Changes)
-	var b strings.Builder
-	for _, file := range order {
-		content, err := readDockerfile(s.Root, file)
-		if err != nil {
-			return nil, err
-		}
-		diff, err := patch.Diff(file, content, edits(byFile[file]))
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", file, err)
-		}
-		b.WriteString(diff + "\n")
-	}
-	return []byte(b.String()), nil
 }
 
 // ── Writing ──────────────────────────────────────────────────────────────────

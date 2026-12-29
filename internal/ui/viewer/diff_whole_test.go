@@ -3,12 +3,14 @@ package viewer
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/anthnel/devdesk/internal/config"
+	"github.com/anthnel/devdesk/internal/ui/components"
 	"github.com/anthnel/devdesk/internal/ui/testutil"
 	viewerpkg "github.com/anthnel/devdesk/internal/viewer"
 )
@@ -159,17 +161,63 @@ func TestAIsGreyedWhileTheDiffIsRead(t *testing.T) {
 	}
 }
 
-func TestAIsOnlyOfferedToADiffOfTheRepository(t *testing.T) {
-	for name, m := range map[string]Model{
-		"a plain text": open(t, fakeSource{name: "a.txt", kind: viewerpkg.KindPlain, content: "hello\n"}),
-		"a diff file":  diffModel(t, sideBySide, 100),
-	} {
-		if testutil.HasShortcut(m.GetShortcuts(), "a") {
-			t.Errorf("%s: a is in the header", name)
+func TestAIsNotOfferedToADocumentThatIsNotADiff(t *testing.T) {
+	m := open(t, fakeSource{name: "a.txt", kind: viewerpkg.KindPlain, content: "hello\n"})
+	if testutil.HasShortcut(m.GetShortcuts(), "a") {
+		t.Error("a is in the header of a plain text")
+	}
+	m, _ = step(t, m, testutil.Key("a"))
+	if warnOf(m) != reasonNotWholeable {
+		t.Errorf("footer says %q, want %q", warnOf(m), reasonNotWholeable)
+	}
+}
+
+// DEVDESK-1045: a diff that was not read from a repository keeps the keys of a diff; `a` is greyed
+// with its reason (Rule 130) and starts no read.
+func TestAIsGreyedOnADiffThatHasNoWholeFile(t *testing.T) {
+	testutil.FastTimers(t, &components.FooterMsgDuration)
+	for _, width := range []int{100, 150} { // one column and two
+		m := diffModel(t, sideBySide, width)
+		if !testutil.HasShortcut(m.GetShortcuts(), "a") {
+			t.Errorf("width %d: a is not in the header", width)
 		}
-		m, _ = step(t, m, testutil.Key("a"))
-		if warnOf(m) != reasonNotWholeable {
-			t.Errorf("%s: footer says %q", name, warnOf(m))
+		if testutil.ShortcutEnabled(m.GetShortcuts(), "a") {
+			t.Errorf("width %d: a is lit", width)
+		}
+		if d := descriptionOf(m.GetShortcuts(), "a"); d != "Show the whole file" {
+			t.Errorf("width %d: a says %q", width, d)
+		}
+		before := m.doc.Text
+		m, cmd := step(t, m, testutil.Key("a"))
+		if warnOf(m) != reasonNoWholeFile {
+			t.Errorf("width %d: footer says %q, want %q", width, warnOf(m), reasonNoWholeFile)
+		}
+		if m.loading || m.pending != nil || m.doc.Text != before {
+			t.Errorf("width %d: a started something: loading=%v pending=%v", width, m.loading, m.pending != nil)
+		}
+		for _, msg := range resolve(t, cmd) {
+			if _, read := msg.(DocumentLoadedMsg); read {
+				t.Errorf("width %d: a read the source again", width)
+			}
+		}
+	}
+}
+
+// Rule 130: the set of keys of a diff does not change while it is read again.
+func TestTheKeysOfADiffAreTheSameWhileItIsReadAgain(t *testing.T) {
+	for _, width := range []int{100, 150} {
+		m := diffModel(t, sideBySide, width)
+		loaded := testutil.ShortcutKeys(m.GetShortcuts())
+		m, _ = step(t, m, testutil.Key("ctrl+r")) // the read is not delivered
+		if !m.loading {
+			t.Fatal("ctrl+r started no read")
+		}
+		reading := testutil.ShortcutKeys(m.GetShortcuts())
+		if !slices.Equal(loaded, reading) {
+			t.Errorf("width %d: keys %v while loaded, %v while read", width, loaded, reading)
+		}
+		if !slices.Contains(loaded, "a") || !slices.Contains(reading, "a") {
+			t.Errorf("width %d: a is missing: %v, %v", width, loaded, reading)
 		}
 	}
 }

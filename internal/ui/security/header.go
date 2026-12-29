@@ -285,7 +285,7 @@ func (m Model) GetHelpContent() help.Content {
 			{Key: "enter", Description: "Open the details of the selected finding (results). In the grouped list, open the findings of the selected group, then enter again for one finding's details"},
 			{Key: groupToggleKey, Description: "Group the tab by fix, or back to one row per finding: on the CVE tab one row per package and installed version, with the move that clears its CVEs; on the Misconfigurations tab one row per file and rule, with the state of the built-in fix (CVE and Misconfigurations tabs)"},
 			{Key: "space", Description: "Choose the candidate under the cursor for its stage — only a scanned one (Remediation tab)"},
-			{Key: "enter", Description: "Show what the chosen bases would change, as a diff (Remediation tab)"},
+			{Key: "enter", Description: "Show what the chosen bases would change, in the diff viewer (Remediation tab)"},
 			{Key: writeRemediationKey, Description: "Write the chosen bases into the Dockerfiles, after a confirmation that defaults to No (Remediation tab)"},
 			{Key: writeRemediationKey, Description: "Apply the built-in fix for the selected rule, after a confirmation showing the diff and defaulting to No. Only a few rules have one — some Dockerfile rules, privileged and allowPrivilegeEscalation on a plain Kubernetes manifest, an apiVersion whose replacement is a rename, and .git added to an existing .dockerignore; the rest are handed to an agent through the MCP server (Misconfigurations tab, and the detail of a finding)"},
 			{Key: "enter", Description: "Open the finding's file in the viewer, which has O for the IDE and esc to come back to the detail (detail)"},

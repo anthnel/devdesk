@@ -35,6 +35,7 @@ Moved verbatim from `.claude/CLAUDE.md` (its "Testing" section) so that the file
 - Tests and the marked selection (DEVDESK-870, OC-55).
 - Tests and the health of a container (DEVDESK-833, OC-35).
 - Help text and keys (DEVDESK-830, OC-32, Rule 114).
+- Tests and the Remediation diff (DEVDESK-1045).
 
 **Nexus tests replay recorded fixtures (DEVDESK-511, DEVDESK-580).** Three campaigns
 in `internal/nexusfixture/fixtures/` (`catalog`, `cachedonly`, `access`) replay through
@@ -339,3 +340,5 @@ by `GetShortcuts` nor does anything when sent to the view in the state the help 
 the viewer have one (`help_keys_test.go` of each package); a new view with a help adds its own. A key spelled `k`, `j`, `l` or `h` as
 an alias of an arrow is cited only if the table acts on it (none does). The footer after `T` is `reasonTerminalNotDetected`
 (`internal/ui/containers/availability.go`), never `[s]`. See `docs/architecture/app-shell.md`, "The `?` help cites only keys the view acts on".
+
+**Tests and the Remediation diff (DEVDESK-1045).** `remediation_diff_test.go` (`internal/ui/security`) drives the source and a real viewer. No-git: a repository armed with sentinels (`core.fsmonitor`, a textconv, a `post-checkout` hook) and, as the whole `PATH`, a `fakecli` `git` with an empty scenario (skipped on Windows, for the sentinels); its journal and the sentinels must stay empty. Lower `remediationDiffCaps` (`lowerRemediationCaps`) instead of filling them; `TestRemediationDiffCapsAreTheGitViewCaps` imports `gitread` from the test only. The guard `TestTheRemediationDiffIsTheViewersDiff` walks every non-test file of `internal/ui/security` for a second diff engine (and refuses `os/exec`, `internal/git`, `teaexec` in `remediation_diff.go`); `TestTheRemediationDiffGuardSeesWhatItForbids` plants one source per rule. `internal/app/remediation_diff_routing_test.go` holds the round trip: `enter`, `ctrl+r`, `ctrl+o` writes nothing, `esc` gives the tab back byte for byte. `internal/patch`: `FuzzUnifiedAppliesBack` (the hunks applied to the file give `Rewrite`'s result), `TestDiffOutputIsUnchanged`.

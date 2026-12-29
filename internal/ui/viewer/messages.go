@@ -26,6 +26,8 @@ type DocumentLoadedMsg struct {
 	// to show them; nil for any other source.
 	Notes []string
 	Err   error
+	// Reload is true for a read asked for by ctrl+r: a diff then keeps the line on top.
+	Reload bool
 }
 
 // BackToOriginMsg asks the router to return to the view the document was opened

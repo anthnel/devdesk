@@ -110,6 +110,14 @@ decided together and fixed in one pass; see [§1.2](#12-the-five-parked-defects)
 
 **Consequences.** A pull request touching the git paths starts four more jobs (about the time of a `go test` each, not measured, and the macOS queue) and builds git 2.32 again (it is saved from main only). A red job never shows red: it is read in the job summary. Both pinned inputs (version and sum) are bumped together by hand. Not run when this was written: the first runs on macOS, Windows and git 2.32. **Plane:** DEVDESK-903 (GG-4). Sources: `.github/workflows/git-platforms.yml`, `internal/ui/testutil/git_platforms_guard_test.go`, `docs/architecture/git-graph.md` ("Platforms"), D206, D211.
 
+**D259 — The Remediation diff is a `KindDiff` computed by `patch.Unified`, with no git. DEVDESK-1045, 2026-12-29.**
+
+- **Decision:** (1) `enter` on the Remediation tab builds the diff with `patch.Unified`, a second function of `internal/patch` over the same `normalize` and `Rewrite` as the write, with 3 lines of context. (2) The source applies the git view's caps (`viewer.BoundDiff`) and neutralisation, and shows one separator per file, even for one. (3) Every diff has `a`, greyed where the source cannot read the file whole. (4) `ctrl+r` keeps the line number at the top of the pane, on every diff, the git view's included.
+- **Why:** the reader reviews a write in the same viewer as any other diff, and what is shown is what `ctrl+o` would write.
+- **Alternatives rejected:** turning the text of `patch.Diff` into hunks in `internal/ui/security` (a second diff engine, parsing a text not meant to be parsed); the user's `git diff` (it needs git and a write or a temporary file); refactoring `gitread`'s cut.
+- **Consequences:** `patch` has two diff formats (`Diff` stays for the confirmation modals). The caps and the cut exist twice and tests hold them equal.
+- Sources: `internal/patch/unified.go`, `internal/ui/security/remediation_diff.go`, `docs/architecture/viewer.md`, `docs/architecture/scanning.md`.
+
 **D258 — The pane of a diff draws only the rows on screen, and the `Read` profile fixes git's diff prefixes. DEVDESK-1046, 2026-12-29.**
 
 - **Decision:** (1) For a diff, the viewer records what each row is and draws only the rows on screen, again at every vertical or sideways move; other documents are drawn whole. (2) The `Read` profile of `gitexec` sets `diff.mnemonicPrefix=false`, `diff.noprefix=false`, `diff.srcPrefix=a/` and `diff.dstPrefix=b/`.
@@ -18152,6 +18160,15 @@ des images (`internal/imageupdate`, §3.88) fait exactement cela pour une image
 même défaut vu côté contenu ; ici, c'est la *référence* elle-même qui est
 périmée. Les deux demandent que la vue `:templates` dise ce qu'elle sait de la
 fraîcheur, et pas seulement l'âge de la copie.
+
+### 3.103 Le diff du Remediation tab s'ouvre dans la visionneuse de diff de la vue git — **fait**
+
+**Plane:** DEVDESK-1045
+
+`enter` sur le tab Remediation de `:sec` affichait un texte brut, sans contexte ni couleur de diff. Il ouvre
+maintenant un diff (`KindDiff`) : trois lignes de contexte, une ou deux colonnes, recherche, défilement latéral.
+`ctrl+r` garde la ligne en haut, sur tous les diffs. La vue fichier entier (`a`) n'est pas disponible ici. Les
+confirmations d'écriture ne changent pas. Voir D259.
 
 ## 4. Existing plans
 
