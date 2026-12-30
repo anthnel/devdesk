@@ -1,0 +1,67 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "61c08135f93f",
+  "strategy": "manual-commit",
+  "branch": "main",
+  "checkpoints_count": 1,
+  "files_touched": [
+    ".github/workflows/git-platforms.yml",
+    "docs-site/docs/how-to/run-a-security-scan.md",
+    "docs/architecture/scanning.md",
+    "docs/architecture/viewer.md",
+    "docs/backlog.md",
+    "docs/testing/engine-containers-security.md",
+    "internal/app/remediation_diff_routing_test.go",
+    "internal/patch/rewrite_test.go",
+    "internal/ui/security/header.go",
+    "internal/ui/security/remediation_diff.go",
+    "internal/ui/security/remediation_diff_guard_test.go",
+    "internal/ui/security/remediation_diff_test.go",
+    "internal/ui/security/remediation_write.go",
+    "internal/ui/security/remediation_write_test.go",
+    "internal/ui/viewer/diff.go",
+    "internal/ui/viewer/diff_whole_test.go",
+    "internal/ui/viewer/messages.go",
+    "internal/ui/viewer/model.go",
+    "internal/ui/viewer/update.go",
+    "internal/ui/viewer/view.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/61/c08135f93f/0/metadata.json",
+      "transcript": "/61/c08135f93f/0/full.jsonl",
+      "compact_transcript": "/61/c08135f93f/0/transcript.jsonl",
+      "content_hash": "/61/c08135f93f/0/content_hash.txt",
+      "prompt": "/61/c08135f93f/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 10,
+    "cache_creation_tokens": 2518,
+    "cache_read_tokens": 519869,
+    "output_tokens": 947,
+    "api_call_count": 3,
+    "subagent_tokens": {
+      "input_tokens": 10,
+      "cache_creation_tokens": 64855,
+      "cache_read_tokens": 227833,
+      "output_tokens": 2614,
+      "api_call_count": 5
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 1,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 0,
+      "key_context": 1,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
