@@ -67,6 +67,8 @@ type RefreshTickMsg time.Time
 var (
 	hostTickInterval   = time.Second
 	dockerTickInterval = 5 * time.Second
+	// defaultRefreshInterval is the slow clock when the configured one is under 10 s.
+	defaultRefreshInterval = 30 * time.Second
 )
 
 // HostTickMsg schedules the next host sample.
@@ -660,7 +662,7 @@ func (m Model) fetchPosture() tea.Cmd {
 func (m Model) scheduleRefresh() tea.Cmd {
 	interval := m.refreshInterval
 	if interval < 10*time.Second {
-		interval = 30 * time.Second
+		interval = defaultRefreshInterval
 	}
 	return tea.Tick(interval, func(t time.Time) tea.Msg {
 		return RefreshTickMsg(t)
