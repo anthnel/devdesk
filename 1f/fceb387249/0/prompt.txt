@@ -1,0 +1,112 @@
+Est ce que la documentation du site est à jour
+
+---
+
+<task-notification>
+<task-id>a90716d148d336df2</task-id>
+<tool-use-id>toolu_01JKuQL31JfybwSGZGJpRK7D</tool-use-id>
+<output-file>/tmp/claude-1000/-home-anthoni-projects-workspace-entire-anthnel-devdesk/8c283c85-cfb1-440a-b487-563dbceff5b0/tasks/a90716d148d336df2.output</output-file>
+<status>completed</status>
+<summary>Agent "Auditer doc git view" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>Tâche : vérifier si docs-site/ est à jour sur la vue git, la synchro `F`, les workspaces et forge.
+
+Globalement oui : `reference/git-graph.md` et la synchro sont à jour, et toutes les pages sont dans le nav (`changelog.md` est copié au build). Écarts vérifiés :
+
+1. **Faux :** `docs-site/docs/index.md:28` et `how-to/install.md:6` annoncent git 2.31 pour clone, statut et synchro. Tout passe par `gitexec`, qui refuse sous 2.32 (`internal/gitexec/version.go:18-20`, `internal/git/exec.go:35`).
+2. **Faux :** `reference/git-graph.md:8-14` annonce « six exceptions » à la lecture seule. La liste qui suit en donne davantage et oublie `space` (stage/unstage) et `enter` sur une branche distante.
+3. **Périmé :** `git-graph.md:84`, « Nothing acts on them yet » : `enter` suit la branche distante (l.558). Les lignes 72-75 l'omettent aussi.
+4. **Périmé :** `reference/keybindings.md:38-39` environ, « `Z` … which no view binds yet » : la vue git utilise `Z` pour pousser.
+5. **Manquant (mineur) :** `explanation/workspaces.md` ne mentionne pas `J` (vue git). Seuls `keybindings.md` et `viewer.md` renvoient vers elle.
+
+Non vérifié : les pages clusters, sécurité, OCI et containers, hors périmètre.</result>
+<usage><subagent_tokens>164748</subagent_tokens><tool_uses>8</tool_uses><duration_ms>19996</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>a7a2eacc304548a7f</task-id>
+<tool-use-id>toolu_01FUrUK8EX7tWqjUEhHbxCGP</tool-use-id>
+<output-file>/tmp/claude-1000/-home-anthoni-projects-workspace-entire-anthnel-devdesk/8c283c85-cfb1-440a-b487-563dbceff5b0/tasks/a7a2eacc304548a7f.output</output-file>
+<status>completed</status>
+<summary>Agent "Auditer reste de la doc" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>Tâche : audit en lecture seule de `docs-site/`, hors vue git, clusters, conteneurs et OCI. **La doc n'est pas à jour.** Chemins relatifs à `docs-site/docs/`.
+
+- `reference/commands.md:7-28` : `agent-usage`/`au` et `files`/`fs` manquent, ainsi que les alias `dash` et `c` (contexte). Voir `internal/command/registry.go:74,78,79,89`.
+- `commands.md:34` : la note « table generated from parser.go » est fausse ; la table est incomplète et le test cité ne la compare pas.
+- Agent usage et `:files` n'ont aucune page dédiée.
+- `reference/keybindings.md:38` : `Z` est dit non lié, alors que la vue git l'utilise pour pousser (`internal/ui/keymap/gitgraph.go:312`).
+- `keybindings.md:47,130` : « trois exceptions » et « trois combinaisons Ctrl » contredisent `ctrl+o` et `ctrl+y`.
+- `keybindings.md:150` : la section viewer ne mentionne pas `d` (diff en deux colonnes).
+- `reference/configuration.md` : `agent_usage.prices`, `containers.sensitive_env`, `kubernetes` (seulement dans `clusters.md`), `scan.tools.cosign` et `app.gauge_glyph` sont absents.
+- `configuration.md:25-26` : le paragraphe `theme: auto` coupe le tableau, la ligne `container_engine` est cassée.
+- `reference/project-structure.md` : une quarantaine de paquets `internal/` manquent (`cluster`, `kind`, `git*`, `viewer`, `agentusage`, `nettrace`…) et 18 sous `internal/ui/`. La page date du 2026-11-09.
+
+Le reste (nav, liens du README) ne montre pas d'écart évident ; les explications n'ont pas été relues en détail.</result>
+<usage><subagent_tokens>133697</subagent_tokens><tool_uses>9</tool_uses><duration_ms>23389</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>a0a4f0cbf22e44856</task-id>
+<tool-use-id>toolu_01Wz5tYrhgDkyQ996H4uHWm4</tool-use-id>
+<output-file>/tmp/claude-1000/-home-anthoni-projects-workspace-entire-anthnel-devdesk/8c283c85-cfb1-440a-b487-563dbceff5b0/tasks/a0a4f0cbf22e44856.output</output-file>
+<status>completed</status>
+<summary>Agent "Auditer doc clusters et conteneurs" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>Tâche : vérifier si `docs-site/` est à jour sur les clusters locaux, les conteneurs et la vue OCI.
+
+**Clusters :** [clusters.md](/home/anthoni/projects/workspace-entire/anthnel/devdesk/docs-site/docs/reference/clusters.md) suit les derniers commits (Routing, versions, workers, registries, stop/start). Aucun écart trouvé sur les points relus.
+
+**Écarts :**
+- [configuration.md](/home/anthoni/projects/workspace-entire/anthnel/devdesk/docs-site/docs/reference/configuration.md) : aucune section `kubernetes:` (`backend`, `profiles`), documentée seulement dans clusters.md. La clé `containers.sensitive_env` est absente de tout le site.
+- [keybindings.md:110](/home/anthoni/projects/workspace-entire/anthnel/devdesk/docs-site/docs/reference/keybindings.md:110) : périmé. Les filtres de Containers sont donnés comme `r/p/s/t/z`, sans `u` (unhealthy). `Space` (marquer des lignes, `K`/`D` sur la sélection) n'y figure pas.
+- Lancement OCI (`N`), non documenté : publication sur 127.0.0.1 par défaut, confirmation des montages sensibles, du socket et du réseau hôte, restart policy, limites mémoire/CPU, hardening, refus d'un nom ou port déjà pris. Tout cela n'existe que dans l'aide intégrée.
+- Aucune page pour `:containers` : santé, scan `S` depuis un conteneur, masquage des variables dans l'inspect, colonne Project. Seuls quelques comportements sont dans [network.md:32](/home/anthoni/projects/workspace-entire/anthnel/devdesk/docs-site/docs/explanation/network.md:32).
+- [index.md:11](/home/anthoni/projects/workspace-entire/anthnel/devdesk/docs-site/docs/index.md:11) : la liste des fonctions ne mentionne pas les clusters.
+- [project-structure.md](/home/anthoni/projects/workspace-entire/anthnel/devdesk/docs-site/docs/reference/project-structure.md) : `internal/cluster` et `internal/kind` manquent.
+
+Limite : la vue git, le scanning, forge et workspaces sont hors de ce périmètre.</result>
+<usage><subagent_tokens>163273</subagent_tokens><tool_uses>15</tool_uses><duration_ms>31680</duration_ms></usage>
+</task-notification>
+
+---
+
+Ok vas y
+
+---
+
+<task-notification>
+<task-id>a60ed63d0b1059161</task-id>
+<tool-use-id>toolu_01T3jdSgtasvR9GB41ycnVzV</tool-use-id>
+<output-file>/tmp/claude-1000/-home-anthoni-projects-workspace-entire-anthnel-devdesk/8c283c85-cfb1-440a-b487-563dbceff5b0/tasks/a60ed63d0b1059161.output</output-file>
+<status>completed</status>
+<summary>Agent "Écrire les pages manquantes" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>Tâche : trois pages utilisateur et leur entrée au nav.
+
+Créé `reference/containers.md`, `reference/files.md` et `reference/agent-usage.md` sous `docs-site/docs/`, puis ajouté les trois au nav de `docs-site/mkdocs.yml`. Touches et comportements vérifiés dans l'aide des vues et le registre des commandes. Build mkdocs non lancé. Rien de committé.</result>
+<usage><subagent_tokens>173769</subagent_tokens><tool_uses>10</tool_uses><duration_ms>34586</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>ac05de93e805ffe46</task-id>
+<tool-use-id>toolu_019Fdzw7Nhva8iZQsjCUvTKi</tool-use-id>
+<output-file>/tmp/claude-1000/-home-anthoni-projects-workspace-entire-anthnel-devdesk/8c283c85-cfb1-440a-b487-563dbceff5b0/tasks/ac05de93e805ffe46.output</output-file>
+<status>completed</status>
+<summary>Agent "Corriger configuration et structure" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>Tâche : mettre à jour les références configuration et structure du projet dans le worktree.
+
+Fait, sans commit ni push :
+- `configuration.md` : tableau réparé, ajout de `app.gauge_glyph`, `scan.tools.cosign`, `containers`, `kubernetes`, `agent_usage.prices`.
+- `project-structure.md` : arborescences `internal/` et `internal/ui/` réécrites d'après le dépôt.
+
+Pas de build mkdocs lancé.</result>
+<usage><subagent_tokens>191157</subagent_tokens><tool_uses>14</tool_uses><duration_ms>44342</duration_ms></usage>
+</task-notification>

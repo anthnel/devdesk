@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01FUrUK8EX7tWqjUEhHbxCGP",
+  "agent_id": "a7a2eacc304548a7f",
+  "subagent_type": "fork",
+  "task_description": "Auditer reste de la doc",
+  "token_usage": {
+    "input_tokens": 12,
+    "cache_creation_tokens": 32494,
+    "cache_read_tokens": 676908,
+    "output_tokens": 4277,
+    "api_call_count": 6
+  },
+  "started_at": "2026-12-30T19:13:43.810248325+01:00",
+  "completed_at": "2026-12-30T19:14:07.152329018+01:00"
+}

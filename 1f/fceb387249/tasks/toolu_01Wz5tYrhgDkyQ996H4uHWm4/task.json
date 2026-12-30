@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01Wz5tYrhgDkyQ996H4uHWm4",
+  "agent_id": "a0a4f0cbf22e44856",
+  "subagent_type": "fork",
+  "task_description": "Auditer doc clusters et conteneurs",
+  "token_usage": {
+    "input_tokens": 18,
+    "cache_creation_tokens": 61946,
+    "cache_read_tokens": 1202775,
+    "output_tokens": 5461,
+    "api_call_count": 9
+  },
+  "started_at": "2026-12-30T19:13:43.730584058+01:00",
+  "completed_at": "2026-12-30T19:14:15.347308963+01:00"
+}
