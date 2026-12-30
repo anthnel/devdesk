@@ -19,7 +19,11 @@ const (
 	// RoutingNone is the zero value: a creation with no routing.
 	RoutingNone RoutingMode = iota
 	RoutingGatewayAPI
+	RoutingIngress
 )
+
+// RoutingModes are the modes a backend may offer, in the order of their values.
+func RoutingModes() []RoutingMode { return []RoutingMode{RoutingGatewayAPI, RoutingIngress} }
 
 // Label is the value of the form field.
 func (m RoutingMode) Label() string {
@@ -28,6 +32,8 @@ func (m RoutingMode) Label() string {
 		return "None"
 	case RoutingGatewayAPI:
 		return "Gateway API"
+	case RoutingIngress:
+		return "Ingress"
 	}
 	return ""
 }
@@ -94,18 +100,37 @@ func (e *RoutingError) Error() string { return e.Field + ": " + e.Reason }
 // Is matches ErrInvalidRouting.
 func (e *RoutingError) Is(target error) bool { return target == ErrInvalidRouting }
 
-// Reasons of a refused routing (UI text, US English, fixed, Rule 140).
+// Reasons of a refused routing that name no mode (UI text, US English, fixed, Rule 140).
 const (
 	ReasonRoutingPort          = "Port must be a number from 1 to 65535"
 	ReasonRoutingSamePorts     = "The HTTP and HTTPS ports must differ"
 	ReasonRoutingPortInProfile = "The profile already publishes this host port"
-	ReasonRoutingNodePorts     = "The profile already publishes node port 80 or 443, which Gateway API needs"
-	ReasonRoutingControlPlanes = "Gateway API needs a profile with a single control plane"
-	ReasonRoutingNotOffered    = "Gateway API is not offered for this cluster tool"
 )
 
+// RoutingNodePortsReason refuses a profile that takes a node port the mode needs.
+func RoutingNodePortsReason(m RoutingMode) string {
+	return "The profile already publishes node port 80 or 443, which " + m.Label() + " needs"
+}
+
+// RoutingControlPlanesReason refuses a profile with several control planes.
+func RoutingControlPlanesReason(m RoutingMode) string {
+	return m.Label() + " needs a profile with a single control plane"
+}
+
+// RoutingNotOfferedReason refuses a mode the backend does not declare. A mode that does not
+// exist has no label to say.
+func RoutingNotOfferedReason(m RoutingMode) string {
+	subject := "This routing"
+	if slices.Contains(RoutingModes(), m) {
+		subject = m.Label()
+	}
+	return subject + " is not offered for this cluster tool"
+}
+
 // RoutingImageNotMirroredWarning says no registry of the profile serves the image.
-const RoutingImageNotMirroredWarning = "The Gateway API image comes from docker.io, which no registry of the profile serves"
+func RoutingImageNotMirroredWarning(m RoutingMode) string {
+	return "The " + m.Label() + " image comes from docker.io, which no registry of the profile serves"
+}
 
 // routingImageRegistry is the registry the images of a routing are pulled from.
 const routingImageRegistry = "docker.io"
@@ -133,21 +158,21 @@ func RoutingRefusal(m RoutingMode, p Profile, caps Capabilities) string {
 		return ""
 	}
 	if _, offered := caps.RoutingSpecFor(m); !offered {
-		return ReasonRoutingNotOffered
+		return RoutingNotOfferedReason(m)
 	}
-	return routingProfileRefusal(p)
+	return routingProfileRefusal(m, p)
 }
 
 // routingProfileRefusal is the part of RoutingRefusal that needs the profile only.
-func routingProfileRefusal(p Profile) string {
+func routingProfileRefusal(m RoutingMode, p Profile) string {
 	if controlPlanes, _ := p.Topology(); controlPlanes > 1 {
-		return ReasonRoutingControlPlanes
+		return RoutingControlPlanesReason(m)
 	}
-	taken := func(m PortMapping) bool {
-		return isTCP(m) && (m.NodePort == RoutingNodeHTTPPort || m.NodePort == RoutingNodeHTTPSPort)
+	taken := func(pm PortMapping) bool {
+		return isTCP(pm) && (pm.NodePort == RoutingNodeHTTPPort || pm.NodePort == RoutingNodeHTTPSPort)
 	}
 	if slices.ContainsFunc(p.Ports, taken) {
-		return ReasonRoutingNodePorts
+		return RoutingNodePortsReason(m)
 	}
 	return ""
 }
@@ -189,11 +214,11 @@ func validateRouting(r Routing, p Profile) error {
 	switch r.Mode {
 	case RoutingNone:
 		return nil
-	case RoutingGatewayAPI:
+	case RoutingGatewayAPI, RoutingIngress:
 	default:
-		return &RoutingError{Field: routingField, Reason: ReasonRoutingNotOffered}
+		return &RoutingError{Field: routingField, Reason: RoutingNotOfferedReason(r.Mode)}
 	}
-	if faults := routingFaults(r, p, routingProfileRefusal(p)); len(faults) > 0 {
+	if faults := routingFaults(r, p, routingProfileRefusal(r.Mode, p)); len(faults) > 0 {
 		return &faults[0]
 	}
 	return nil
@@ -231,7 +256,7 @@ func (r Routing) Warnings(p Profile, c RoutingChecks) []Warning {
 	}
 	served := func(reg Registry) bool { return reg.Host == routingImageRegistry }
 	if len(p.Registries) > 0 && !slices.ContainsFunc(p.Registries, served) {
-		out = append(out, Warning{Field: routingField, Text: RoutingImageNotMirroredWarning})
+		out = append(out, Warning{Field: routingField, Text: RoutingImageNotMirroredWarning(r.Mode)})
 	}
 	return out
 }
@@ -265,13 +290,6 @@ const (
 	RoutingFailureNoAnswer
 )
 
-// msgRoutingFailedPrefix starts every sentence of a failed install: the cluster is there.
-const msgRoutingFailedPrefix = "The cluster is ready, but Gateway API was not installed: "
-
-// msgRoutingNoAnswer is the whole sentence of RoutingFailureNoAnswer: everything was installed and
-// the controller accepted it, only the port stayed silent.
-const msgRoutingNoAnswer = "The cluster is ready and Gateway API is installed, but the HTTP port did not answer"
-
 // routingFailureWords ends the sentence, one per failure that leaves it not installed.
 var routingFailureWords = map[RoutingFailure]string{
 	RoutingFailureUnknown:   "check logs",
@@ -282,47 +300,43 @@ var routingFailureWords = map[RoutingFailure]string{
 
 // NewRoutingError is the error of a creation whose routing was not installed: the cluster is
 // left in place. cause and err are NewError's.
-func NewRoutingError(name Name, why RoutingFailure, cause string, err error) *Error {
+func NewRoutingError(name Name, m RoutingMode, why RoutingFailure, cause string, err error) *Error {
 	e := NewError(ClassRoutingFailed, OpCreate, name, cause, err)
 	e.ClusterLeft = true
-	e.routing = why
+	e.routingMode, e.routing = m, why
 	return e
 }
 
-// RoutingFailedMessage is the UserMessage of a failure.
-func RoutingFailedMessage(why RoutingFailure) string {
+// RoutingFailedMessage is the UserMessage of a failure. Every sentence says the cluster is there.
+func RoutingFailedMessage(m RoutingMode, why RoutingFailure) string {
+	// Everything was installed and the controller accepted it, only the port stayed silent.
 	if why == RoutingFailureNoAnswer {
-		return msgRoutingNoAnswer
+		return "The cluster is ready and " + m.Label() + " is installed, but the HTTP port did not answer"
 	}
 	words, known := routingFailureWords[why]
 	if !known {
 		words = routingFailureWords[RoutingFailureUnknown]
 	}
-	return msgRoutingFailedPrefix + words
+	return "The cluster is ready, but " + m.Label() + " was not installed: " + words
 }
 
-// IsRoutingFailedMessage reports whether text is one of those sentences.
-func IsRoutingFailedMessage(text string) bool {
-	if text == msgRoutingNoAnswer {
-		return true
-	}
-	words, ok := strings.CutPrefix(text, msgRoutingFailedPrefix)
-	if !ok {
-		return false
-	}
-	for _, known := range routingFailureWords {
-		if words == known {
-			return true
+// ParseRoutingFailedMessage reads the mode and the failure back from one of those sentences.
+func ParseRoutingFailedMessage(text string) (RoutingMode, RoutingFailure, bool) {
+	for _, m := range RoutingModes() {
+		for why := RoutingFailureUnknown; why <= RoutingFailureNoAnswer; why++ {
+			if text == RoutingFailedMessage(m, why) {
+				return m, why, true
+			}
 		}
 	}
-	return false
+	return RoutingNone, RoutingFailureUnknown, false
 }
 
-// RoutingOf reads the failure from the chain.
-func RoutingOf(err error) (RoutingFailure, bool) {
+// RoutingOf reads the mode and the failure from the chain.
+func RoutingOf(err error) (RoutingMode, RoutingFailure, bool) {
 	var classified *Error
 	if !errors.As(err, &classified) || classified.Class != ClassRoutingFailed {
-		return RoutingFailureUnknown, false
+		return RoutingNone, RoutingFailureUnknown, false
 	}
-	return classified.routing, true
+	return classified.routingMode, classified.routing, true
 }

@@ -86,7 +86,7 @@ func (b *Backend) Create(ctx context.Context, req cluster.Request, _ func(cluste
 	secured := withOperation(secureCreated(req.Kubeconfig), op, name)
 	routed := req.Routing.Mode != cluster.RoutingNone
 	if routed && (secured != nil || failed) {
-		log.Printf("INFO [kind] create %s: Gateway API install skipped, the creation did not end well", name)
+		log.Printf("INFO [kind] create %s: %s install skipped, the creation did not end well", name, req.Routing.Mode.Label())
 	}
 	if secured != nil && failed {
 		secured = withTimeout(secured, op, name)
@@ -120,7 +120,7 @@ func (b *Backend) checkCreatable(ctx context.Context, req cluster.Request) error
 	}
 	if mode := req.Routing.Mode; mode != cluster.RoutingNone {
 		if _, offered := capabilities.RoutingSpecFor(mode); !offered {
-			return &cluster.RoutingError{Field: "routing", Reason: cluster.ReasonRoutingNotOffered}
+			return &cluster.RoutingError{Field: "routing", Reason: cluster.RoutingNotOfferedReason(mode)}
 		}
 	}
 	if err := req.Validate(); err != nil {

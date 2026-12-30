@@ -2,6 +2,8 @@ package clusters
 
 import (
 	"net/netip"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -310,49 +312,79 @@ func field(label string, focused bool) string {
 	return "  " + label + " "
 }
 
+// cycleLabels are the fields drawn with the select icon (Rule 132).
+var cycleLabels = map[string]bool{"Profile": true, "Workers": true, "Kubernetes": true, "Routing": true}
+
+// isFieldLine reports whether a stripped line is the line of the top field label, however the label is
+// padded. A cycle field needs its select icon, so a summary entry of the same name is not taken for it.
+func isFieldLine(line, label string) bool {
+	rest, ok := strings.CutPrefix(line, field(label, false))
+	if !ok {
+		rest, ok = strings.CutPrefix(line, field(label, true))
+	}
+	if !ok {
+		return false
+	}
+	rest = strings.TrimLeft(rest, " ")
+	if cycleLabels[label] {
+		if rest, ok = strings.CutPrefix(rest, theme.IconSelect+" "); !ok {
+			return false
+		}
+		rest = strings.TrimLeft(rest, " ")
+	}
+	return strings.HasPrefix(rest, theme.IconChevronRight)
+}
+
+// fieldIndex is the index of the line of a field, -1 when there is none.
+func fieldIndex(lines []string, label string) int {
+	return slices.IndexFunc(lines, func(l string) bool { return isFieldLine(stripped(l), label) })
+}
+
+// fieldLine is the line of a top field, stripped and trimmed on the right.
+func fieldLine(t *testing.T, m Model, label string) string {
+	t.Helper()
+	lines := bodyOf(m)
+	i := fieldIndex(lines, label)
+	if i < 0 {
+		t.Fatalf("no %q field line:\n%s", label, bodyText(m))
+	}
+	return lines[i]
+}
+
 // nameLine is the line of the Name field, without the cursor.
 func nameLine(t *testing.T, m Model) string {
 	t.Helper()
-	for _, l := range bodyOf(m) {
-		if strings.Contains(l, "Name "+theme.IconChevronRight) {
-			return l
-		}
-	}
-	t.Fatalf("no Name line:\n%s", bodyText(m))
-	return ""
+	return fieldLine(t, m, "Name")
 }
 
 // nameValue is what the Name field holds, read from its line.
 func nameValue(t *testing.T, m Model) string {
 	t.Helper()
-	l := nameLine(t, m)
-	_, v, _ := strings.Cut(l, "Name "+theme.IconChevronRight+" ")
+	_, v, _ := strings.Cut(nameLine(t, m), theme.IconChevronRight+" ")
 	return strings.TrimSpace(v)
 }
 
 func profileValue(t *testing.T, m Model) string {
 	t.Helper()
-	for _, l := range bodyOf(m) {
-		if strings.Contains(l, "Profile "+theme.IconSelect) {
-			_, v, _ := strings.Cut(l, theme.IconChevronRight+" ")
-			if i := strings.Index(v, "  ("); i >= 0 {
-				v = v[:i]
-			}
-			return strings.TrimSpace(v)
-		}
+	_, v, _ := strings.Cut(fieldLine(t, m, "Profile"), theme.IconChevronRight+" ")
+	if i := strings.Index(v, "  ("); i >= 0 {
+		v = v[:i]
 	}
-	t.Fatalf("no Profile line:\n%s", bodyText(m))
+	return strings.TrimSpace(v)
+}
+
+// buttonLine is the line of the Create button, "" when it is out of the window.
+func buttonLine(m Model) string {
+	lines := strings.Split(m.Render(), "\n")
+	if i := buttonAt(lines); i >= 0 {
+		return strings.TrimSpace(stripped(lines[i]))
+	}
 	return ""
 }
 
-// buttonLine is the last line of the body when the form fits: the line of the Create button.
-func buttonLine(m Model) string {
-	lines := bodyOf(m)
-	return strings.TrimSpace(lines[len(lines)-1])
-}
-
-// entry is one line of the summary: Label › value, then the lines that continue it.
+// entry is one labelled line of the summary: Label › value, then the lines that continue it.
 type entry struct {
+	Group string // the title of its group, "" for the lines after the groups
 	Label string
 	Value string   // the first line
 	Cont  []string // the continuation lines, indentation removed
@@ -364,41 +396,85 @@ func (e entry) full(join string) string {
 	return strings.Join(append([]string{e.Value}, e.Cont...), join)
 }
 
-// summaryOf reads the block "What will be created" of the body (the form must be tall enough to show it).
-func summaryOf(t *testing.T, m Model) []entry {
+// lines is the value line by line.
+func (e entry) lines() []string { return append([]string{e.Value}, e.Cont...) }
+
+// The groups of the summary (DEVDESK-1094).
+const (
+	groupCluster = "Cluster"
+	groupImages  = "Images"
+	groupPorts   = "Ports on this machine"
+	groupFiles   = "Files"
+)
+
+var summaryTitles = []string{groupCluster, groupImages, groupPorts, groupFiles}
+
+// summaryBlock is the block "What will be created".
+type summaryBlock struct {
+	Order   []string // the titles, and the labels of the lines that are in no group, in screen order
+	Entries []entry
+	Images  []string // the lines of the Images group at indent 4, indentation removed
+	Mirrors []string // the lines of the Images group at indent 6, indentation removed
+}
+
+// imageText is the image lines put back together, without any space nor node count: what a full reference is
+// looked up in.
+func (s summaryBlock) imageText() string {
+	return nodeCount.ReplaceAllString(unspacedText(strings.Join(s.Images, "")), "")
+}
+
+var nodeCount = regexp.MustCompile(`\(\d+nodes\)`)
+
+func unspacedText(s string) string { return strings.Join(strings.Fields(s), "") }
+
+// parseSummary reads the block "What will be created" of the body (the form must be tall enough to show it):
+// group titles at indent 2, their entries at indent 4 (images have no label, a mirror is at indent 6), then
+// the lines of no group at indent 2.
+func parseSummary(t *testing.T, m Model) summaryBlock {
 	t.Helper()
 	lines := bodyOf(m)
-	start := -1
-	for i, l := range lines {
-		if strings.TrimSpace(l) == "What will be created" {
-			start = i + 1
-			break
-		}
-	}
+	start := slices.IndexFunc(lines, func(l string) bool { return strings.TrimSpace(l) == "What will be created" })
 	if start < 0 {
 		t.Fatalf("no \"What will be created\" line:\n%s", bodyText(m))
 	}
-	var out []entry
-	for _, l := range lines[start:] {
-		if strings.TrimSpace(l) == "" {
+	var out summaryBlock
+	group, open := "", false // open: the last entry can still be continued
+	for _, l := range lines[start+1:] {
+		text := strings.TrimSpace(l)
+		if text == "" {
 			break
 		}
-		if before, after, ok := strings.Cut(l, " "+theme.IconChevronRight+" "); ok && strings.HasPrefix(l, "  ") && !strings.HasPrefix(l, "   ") {
-			out = append(out, entry{Label: strings.TrimSpace(before), Value: after, Col: ansi.StringWidth(before) + 2 + ansi.StringWidth(theme.IconChevronRight)})
-			continue
+		indent := len(l) - len(strings.TrimLeft(l, " "))
+		before, after, isEntry := strings.Cut(l, " "+theme.IconChevronRight+" ")
+		switch {
+		case indent == 2 && slices.Contains(summaryTitles, text):
+			group, open = text, false
+			out.Order = append(out.Order, text)
+		case isEntry && (indent == 2 || (indent == 4 && group != "")):
+			e := entry{Group: group, Label: strings.TrimSpace(before), Value: after, Col: ansi.StringWidth(before) + 2 + ansi.StringWidth(theme.IconChevronRight)}
+			if indent == 2 {
+				e.Group, group = "", ""
+				out.Order = append(out.Order, e.Label)
+			}
+			out.Entries, open = append(out.Entries, e), true
+		case group == groupImages && indent == 4:
+			out.Images = append(out.Images, text)
+		case group == groupImages && indent == 6:
+			out.Mirrors = append(out.Mirrors, text)
+		case open && indent >= out.Entries[len(out.Entries)-1].Col:
+			last := &out.Entries[len(out.Entries)-1]
+			last.Cont = append(last.Cont, l[last.Col:])
+		default:
+			t.Fatalf("a summary line that is no title, no entry, no image and continues none (indent %d): %q\n%s", indent, l, bodyText(m))
 		}
-		if len(out) == 0 {
-			t.Fatalf("a summary line that is no entry and continues none: %q", l)
-		}
-		last := &out[len(out)-1]
-		// A break that falls on a space keeps it (nothing is lost), so a continuation may start one space
-		// late; it never starts before the column of the value.
-		if indent := len(l) - len(strings.TrimLeft(l, " ")); indent < last.Col {
-			t.Errorf("a continuation line is indented by %d cells, want at least %d (under the value): %q", indent, last.Col, l)
-		}
-		last.Cont = append(last.Cont, l[last.Col:])
 	}
 	return out
+}
+
+// summaryOf is the labelled lines of the summary.
+func summaryOf(t *testing.T, m Model) []entry {
+	t.Helper()
+	return parseSummary(t, m).Entries
 }
 
 func entryNamed(t *testing.T, entries []entry, label string) entry {

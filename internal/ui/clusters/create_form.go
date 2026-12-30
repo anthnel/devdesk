@@ -6,6 +6,7 @@ import (
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/anthnel/devdesk/internal/cluster"
 	"github.com/anthnel/devdesk/internal/jobs"
@@ -172,7 +173,9 @@ func newCreateForm(profiles []cluster.Profile, dropped int, caps cluster.Capabil
 
 // sizeInput gives the input of the name what is left of the content width.
 func (f *createForm) sizeInput() {
-	f.name.SetWidth(max(f.contentWidth()-12, 8))
+	room := f.contentWidth() - ansi.StringWidth(fieldLead("Name", false, false))
+	f.name.SetWidth(max(room-1, 8))     // one cell for the cursor
+	f.name.SetCursor(f.name.Position()) // SetWidth alone does not scroll to the cursor
 }
 
 // resize takes a new size and keeps the focus in the window.

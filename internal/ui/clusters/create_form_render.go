@@ -1,8 +1,6 @@
 package clusters
 
 import (
-	"fmt"
-	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,14 +24,13 @@ import (
 // maxContentCells is the widest the content of the form gets.
 const maxContentCells = 100
 
+// topLabelCells is the width of the longest label of the top fields, which all start their value at the same
+// column.
+const topLabelCells = len("HTTPS port")
+
 // The words of the form that more than one place needs.
 const (
-	msgToolChooses   = "chosen by the cluster tool"
 	msgCheckingLabel = "Checking the profile..."
-	msgTime          = "usually 1 to 2 min; waits up to %d min for it to be ready"
-	msgTimeSeveral   = "longer with several nodes (not measured); waits up to %d min for it to be ready"
-	msgNoStopStart   = "not available for %d nodes yet; K offers Delete cluster"
-	msgNoStopPlanes  = "not available for several control planes; K offers Delete cluster"
 	msgSetByProfile  = " (set by the profile)"
 	namePlaceholder  = "name"
 )
@@ -55,6 +52,7 @@ type formBody struct {
 	https   int // the line of the HTTPS port field, when a routing is chosen
 	name    int // the line of the Name field
 	header  int // the line of the header of the warnings
+	button  int // the line of the button
 }
 
 // frameBorders is what the router's viewport takes off the frame: one column of border on each side.
@@ -122,13 +120,26 @@ func (f *createForm) body() formBody {
 		}
 		b.lines = append(b.lines, f.blank())
 	}
+	b.button = len(b.lines)
 	add(theme.Bg("  ") + f.button())
+	// A greyed Create says why under itself too, wherever the focus is; while the checks are out, the
+	// button says it.
+	if a := f.createStep(); f.checked() && !a.Enabled() {
+		for _, line := range f.dimNote(a.Reason) {
+			add(line)
+		}
+	}
 	return b
 }
 
-// fieldPrefix is the label of a field: the mark of the focus and the label, or two spaces and the label
-// (Rule 120). The caller adds what follows.
-func fieldPrefix(text string, focused bool) string {
+// fieldLead is what precedes the value of a top field: the mark of the focus or two spaces, the label, the
+// select icon of a cycle field or as many spaces, and the chevron with a space on each side (Rule 120).
+func fieldLead(label string, cycle, focused bool) string {
+	icon := theme.IconSelect
+	if !cycle {
+		icon = strings.Repeat(" ", ansi.StringWidth(theme.IconSelect))
+	}
+	text := label + strings.Repeat(" ", topLabelCells-len(label)) + " " + icon + " " + theme.IconChevronRight + " "
 	if focused {
 		return theme.KeyStyle.Render(theme.IconCircleSmall + " " + text)
 	}
@@ -138,7 +149,7 @@ func fieldPrefix(text string, focused bool) string {
 // profileLine is the cycle field of the profile (Rule 132): the select icon, the chevron and the value,
 // with the position among the choices when there are several.
 func (f *createForm) profileLine() string {
-	line := fieldPrefix("Profile "+theme.IconSelect+" "+theme.IconChevronRight+" ", f.focus == fieldProfile) +
+	line := fieldLead("Profile", true, f.focus == fieldProfile) +
 		textStyle().Render(components.Printable(f.choices[f.idx].label))
 	if n := len(f.choices); n > 1 {
 		line += theme.DimStyle.Render("  (" + strconv.Itoa(f.idx+1) + " of " + strconv.Itoa(n) + ")")
@@ -149,7 +160,7 @@ func (f *createForm) profileLine() string {
 // workersLine is the cycle field of the workers (Rule 132), dim with its origin when the profile alone sets
 // them.
 func (f *createForm) workersLine() string {
-	line := fieldPrefix("Workers "+theme.IconSelect+" "+theme.IconChevronRight+" ", f.focus == fieldWorkers)
+	line := fieldLead("Workers", true, f.focus == fieldWorkers)
 	value := strconv.Itoa(f.workers)
 	if !f.workersStep().Enabled() {
 		return line + theme.DimStyle.Render(value+msgSetByProfile)
@@ -159,7 +170,7 @@ func (f *createForm) workersLine() string {
 
 // kubernetesLine is the cycle field of the Kubernetes version (Rule 132), dim when ←→ cannot change it.
 func (f *createForm) kubernetesLine() string {
-	line := fieldPrefix("Kubernetes "+theme.IconSelect+" "+theme.IconChevronRight+" ", f.focus == fieldKubernetes)
+	line := fieldLead("Kubernetes", true, f.focus == fieldKubernetes)
 	images := f.choice().images
 	value := components.Printable(images[f.image].label)
 	if !f.kubernetesStep().Enabled() {
@@ -169,8 +180,8 @@ func (f *createForm) kubernetesLine() string {
 		theme.DimStyle.Render("  ("+strconv.Itoa(f.image+1)+" of "+strconv.Itoa(len(images))+")")
 }
 
-// noteLines is the dim note under the Profile field: the profiles of the context that are not offered, or
-// where one writes one's own. At most one.
+// noteLines is the dim note under the Profile field: the profiles of the context that are not offered. At
+// most one.
 func (f *createForm) noteLines() []string {
 	var note string
 	switch {
@@ -178,8 +189,6 @@ func (f *createForm) noteLines() []string {
 		note = "1 profile of this context is not valid and is not offered — see the configuration view"
 	case f.dropped > 1:
 		note = strconv.Itoa(f.dropped) + " profiles of this context are not valid and are not offered — see the configuration view"
-	case len(f.choices) == 1:
-		note = "Your own profiles go under kubernetes.profiles in the configuration"
 	default:
 		return nil
 	}
@@ -199,241 +208,9 @@ func (f *createForm) dimNote(note string) []string {
 // nameLine is the text field of the name on one line (Rule 120), with its input cut to what is left of the
 // content width.
 func (f *createForm) nameLine() string {
-	prefix := fieldPrefix("Name "+theme.IconChevronRight, f.focus == fieldName)
-	room := max(f.contentWidth()-ansi.StringWidth(prefix)-1, 4)
-	return prefix + theme.Bg(" ") + components.ClampField(f.name.View(), room)
-}
-
-// summaryEntry is one line of "What will be created": a label and a value, which is a sentence (cut at
-// words) or a datum (cut at the column).
-type summaryEntry struct {
-	label, value string
-	datum        bool
-	note         string // a sentence that follows the value, on its own lines
-}
-
-// summaryLines draws the entries, the labels padded to the longest one shown and the continuation lines
-// hung under the value.
-func (f *createForm) summaryLines() []string {
-	entries := f.summary()
-	labelWidth := 0
-	for _, e := range entries {
-		labelWidth = max(labelWidth, ansi.StringWidth(e.label))
-	}
-	column := 2 + labelWidth + 1 + ansi.StringWidth(theme.IconChevronRight) + 1
-	room := max(f.contentWidth()-column, 8)
-	var out []string
-	for _, e := range entries {
-		pieces := splitValue(e.value, room, e.datum)
-		if e.note != "" {
-			pieces = append(pieces, splitValue(e.note, room, false)...)
-		}
-		label := e.label + strings.Repeat(" ", labelWidth-ansi.StringWidth(e.label))
-		out = append(out, theme.Bg("  "+label+" "+theme.IconChevronRight+" ")+textStyle().Render(pieces[0]))
-		for _, piece := range pieces[1:] {
-			out = append(out, theme.Bg(strings.Repeat(" ", column))+textStyle().Render(piece))
-		}
-	}
-	return out
-}
-
-// splitValue cuts a value to room cells without losing a character: at word boundaries for a sentence,
-// at the column for a datum.
-func splitValue(value string, room int, datum bool) []string {
-	if datum {
-		return strings.Split(ansi.Hardwrap(value, room, true), "\n")
-	}
-	return strings.Split(ansi.Wrap(value, room, ""), "\n")
-}
-
-// summary is what the creation will do, read from the profile on screen and the name typed.
-func (f *createForm) summary() []summaryEntry {
-	p := f.effective()
-	entries := []summaryEntry{
-		{label: "Nodes", value: describeNodes(p.Nodes)},
-		{label: "Kubernetes", value: f.kubernetesText(p)},
-	}
-	entries = append(entries, describeImages(p.Nodes)...)
-	api := cluster.DefaultAPIAddress
-	if p.APIAddress.IsValid() {
-		api = p.APIAddress
-	}
-	entries = append(entries, summaryEntry{label: "API server", value: api.String() + ", on a free port"})
-
-	ports, mounts := describePorts(p.Ports), describeMounts(p.Mounts)
-	both, portsLabel, mountsLabel := "Ports and mounts", "Ports", "Mounts"
-	if f.mode != cluster.RoutingNone { // the routing publishes ports of its own, listed under Routes
-		both, portsLabel, mountsLabel = "Profile ports and mounts", "Profile ports", "Profile mounts"
-	}
-	if len(p.Ports) == 0 && len(p.Mounts) == 0 {
-		entries = append(entries, summaryEntry{label: both, value: "none"})
-	} else {
-		entries = append(entries,
-			summaryEntry{label: portsLabel, value: ports, datum: len(p.Ports) > 0},
-			summaryEntry{label: mountsLabel, value: mounts, datum: len(p.Mounts) > 0})
-	}
-
-	if len(p.Registries) > 0 {
-		entries = append(entries, summaryEntry{label: "Registries", value: describeRegistries(p.Registries), datum: true})
-	}
-
-	entries = append(entries, f.routingSummary(p)...)
-
-	tool := f.toolLine
-	if tool == "" {
-		tool = "-"
-	}
-	entries = append(entries,
-		summaryEntry{label: "Kubeconfig", value: f.kubeconfigText(), datum: true},
-		summaryEntry{label: "Cluster tool", value: tool, datum: true},
-		summaryEntry{label: "Time", value: fmt.Sprintf(msgTime, int(cluster.DefaultWait.Minutes()))})
-	controlPlanes, workers := p.Topology()
-	if nodes := controlPlanes + workers; nodes > 1 {
-		entries[len(entries)-1].value = fmt.Sprintf(msgTimeSeveral, int(cluster.DefaultWait.Minutes()))
-		switch f.caps.PowerRefusalFor(p.PowerShape()) {
-		case cluster.PowerFits:
-		case cluster.PowerSeveralControlPlanes:
-			entries = append(entries, summaryEntry{label: "Stop and start", value: msgNoStopPlanes})
-		default:
-			entries = append(entries, summaryEntry{label: "Stop and start", value: fmt.Sprintf(msgNoStopStart, nodes)})
-		}
-	}
-	if added := f.routingTime(); added != "" {
-		i := slices.IndexFunc(entries, func(e summaryEntry) bool { return e.label == "Time" })
-		entries[i].value += added
-	}
-	return entries
-}
-
-// kubernetesText is the version of the summary: the one chosen, else what the images of p say about it.
-func (f *createForm) kubernetesText(p cluster.Profile) string {
-	if v := f.choice().images[f.image].kubernetes; v != "" {
-		return v
-	}
-	if v, ok := p.KubernetesOf(f.caps.KubernetesImagesFor(f.tool)); ok {
-		return v + ", from the profile"
-	}
-	if p.GivesNodeImage() {
-		return "from the profile"
-	}
-	return msgToolChooses
-}
-
-// kubeconfigText is the dedicated path as ~ form: the name typed when the rule of new names accepts it, a
-// placeholder otherwise. It is never shortened (R6).
-func (f *createForm) kubeconfigText() string {
-	name := "<name>"
-	if n, err := cluster.ParseNewName(f.name.Value()); err == nil {
-		name = n.String()
-	}
-	return "~/.kube/devdesk-" + name + ".yaml"
-}
-
-// describeNodes counts the nodes by role: "1 control-plane", "2 control-planes, 1 worker". A profile with
-// no node is one control-plane.
-func describeNodes(nodes []cluster.NodeSpec) string {
-	if len(nodes) == 0 {
-		return "1 control-plane"
-	}
-	counts := map[cluster.Role]int{}
-	order := []cluster.Role{cluster.RoleControlPlane, cluster.RoleWorker}
-	for _, n := range nodes {
-		if counts[n.Role] == 0 && n.Role != cluster.RoleControlPlane && n.Role != cluster.RoleWorker {
-			order = append(order, n.Role)
-		}
-		counts[n.Role]++
-	}
-	var parts []string
-	for _, role := range order {
-		n := counts[role]
-		if n == 0 {
-			continue
-		}
-		word := string(role)
-		if word == "" {
-			word = "node"
-		}
-		if n > 1 {
-			word += "s"
-		}
-		parts = append(parts, strconv.Itoa(n)+" "+word)
-	}
-	return strings.Join(parts, ", ")
-}
-
-// describeImages is one entry per distinct image, in the order of the nodes, with the number of nodes that
-// share it; a node with no image says the tool chooses (information, so in the normal colour).
-func describeImages(nodes []cluster.NodeSpec) []summaryEntry {
-	if len(nodes) == 0 {
-		return []summaryEntry{{label: "Node image", value: msgToolChooses}}
-	}
-	var order []string
-	counts := map[string]int{}
-	for _, n := range nodes {
-		if counts[n.Image] == 0 {
-			order = append(order, n.Image)
-		}
-		counts[n.Image]++
-	}
-	out := make([]summaryEntry, 0, len(order))
-	for _, image := range order {
-		value, datum := components.Printable(image), true
-		if image == "" {
-			value, datum = msgToolChooses, false
-		}
-		if n := counts[image]; n > 1 {
-			value += " (" + strconv.Itoa(n) + " nodes)"
-		}
-		out = append(out, summaryEntry{label: "Node image", value: value, datum: datum})
-	}
-	return out
-}
-
-// describePorts is "127.0.0.1:8080 → node 80/TCP", an empty address being the loopback one and a missing
-// protocol TCP; "none" for no port.
-func describePorts(ports []cluster.PortMapping) string {
-	if len(ports) == 0 {
-		return "none"
-	}
-	parts := make([]string, len(ports))
-	for i, p := range ports {
-		listen := p.ListenAddress
-		if !listen.IsValid() {
-			listen = cluster.DefaultAPIAddress
-		}
-		protocol := strings.ToUpper(p.Protocol)
-		if protocol == "" {
-			protocol = "TCP"
-		}
-		parts[i] = netip.AddrPortFrom(listen.Unmap(), p.HostPort).String() + " → node " + strconv.Itoa(int(p.NodePort)) + "/" + protocol
-	}
-	return strings.Join(parts, ", ")
-}
-
-// describeMounts is "/host → /node (read-only)"; "none" for no mount. The host path is the user's text
-// and is drawn printable.
-func describeMounts(mounts []cluster.Mount) string {
-	if len(mounts) == 0 {
-		return "none"
-	}
-	parts := make([]string, len(mounts))
-	for i, m := range mounts {
-		parts[i] = components.Printable(m.HostPath) + " → " + components.Printable(m.NodePath)
-		if m.ReadOnly {
-			parts[i] += " (read-only)"
-		}
-	}
-	return strings.Join(parts, ", ")
-}
-
-// describeRegistries is "host → ~/dir (read-only, every node)". The path is the user's text and is drawn
-// printable.
-func describeRegistries(registries []cluster.Registry) string {
-	parts := make([]string, len(registries))
-	for i, r := range registries {
-		parts[i] = components.Printable(r.Host) + " → " + components.Printable(theme.FoldHome(r.ConfigDir))
-	}
-	return strings.Join(parts, ", ") + " (read-only, every node)"
+	prefix := fieldLead("Name", false, f.focus == fieldName)
+	room := max(f.contentWidth()-ansi.StringWidth(prefix), 4)
+	return prefix + components.ClampField(f.name.View(), room)
 }
 
 // warningLines is the header of the warnings and one bullet per warning, the one about the credentials of
@@ -612,11 +389,12 @@ func (f *createForm) focusLine(b formBody) int {
 	case fieldName:
 		return b.name
 	}
-	return len(b.lines) - 1
+	return b.button
 }
 
-// followFocus moves the window by the least that shows the focus: the button puts the window at the
-// bottom, a field at the top when it is there. It runs after every update and resize, never in a render.
+// followFocus moves the window by the least that shows the focus: a field at the top when it is there; the
+// button puts the window at the bottom, or as low as keeps the button in it when the reason under it is
+// taller than that. It runs after every update and resize, never in a render.
 func (f *createForm) followFocus() {
 	b := f.body()
 	n, h := len(b.lines), f.height
@@ -625,11 +403,17 @@ func (f *createForm) followFocus() {
 		return
 	}
 	last := maxTop(n, h)
+	line := f.focusLine(b)
 	if f.focus == fieldCreate {
-		f.top = last
+		top := last
+		for ; top > 0; top-- {
+			if w := windowAt(n, h, top); line >= w.top && line < w.top+w.room {
+				break
+			}
+		}
+		f.top = top
 		return
 	}
-	line := f.focusLine(b)
 	for top := 0; top <= last; top++ {
 		if w := windowAt(n, h, top); line >= w.top && line < w.top+w.room {
 			f.top = top

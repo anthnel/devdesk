@@ -14,7 +14,9 @@ import (
 	"fmt"
 	"io"
 	"math/big"
+	"net"
 	"net/http"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,17 +24,28 @@ import (
 	"time"
 
 	"github.com/anthnel/devdesk/internal/cluster"
+	"github.com/anthnel/devdesk/internal/clusterrouting"
 	"github.com/anthnel/devdesk/internal/docker"
 	"github.com/anthnel/devdesk/internal/netproxy"
 )
 
-// What the Gateway API contract (gateway_contract_test.go) needs: a contract file holds its scenarios only.
+// What the routing contracts (gateway_contract_test.go, ingress_contract_test.go) need: a contract file holds
+// its scenarios only.
 
 const (
 	gatewayHTTPPort  = 18080
 	gatewayHTTPSPort = 18443
 	exampleHost      = "whoami.localhost"
+
+	ingressHTTPPort  = 18081
+	ingressHTTPSPort = 18443
+	secureHost       = "secure.localhost" // the host of example-tls-ingress.yaml
 )
+
+// ingressLabRouting is the routing of the Ingress scenario.
+func ingressLabRouting() cluster.Routing {
+	return cluster.Routing{Mode: cluster.RoutingIngress, HTTPPort: ingressHTTPPort, HTTPSPort: ingressHTTPSPort}
+}
 
 // gatewayRouting is the routing of the scenario.
 func labRouting() cluster.Routing {
@@ -86,10 +99,13 @@ func (c *clusterContract) networkNames(ctx context.Context) []string {
 }
 
 // httpClient reaches the loopback without any proxy; roots, when given, is the only authority it trusts.
-func httpClient(roots *x509.CertPool) *http.Client {
+func httpClient(roots *x509.CertPool) *http.Client { return httpClientFor(roots, exampleHost) }
+
+// httpClientFor is httpClient asking for the certificate of host.
+func httpClientFor(roots *x509.CertPool, host string) *http.Client {
 	transport := netproxy.NewTransport(noProxy)
 	if roots != nil {
-		transport.TLSClientConfig = &tls.Config{RootCAs: roots, ServerName: exampleHost, MinVersion: tls.VersionTLS12}
+		transport.TLSClientConfig = &tls.Config{RootCAs: roots, ServerName: host, MinVersion: tls.VersionTLS12}
 	}
 	transport.DisableKeepAlives = true
 	return &http.Client{Transport: transport, Timeout: 5 * time.Second}
@@ -98,11 +114,16 @@ func httpClient(roots *x509.CertPool) *http.Client {
 // getOnce asks the example host on a routing port: nil for a 200 of the example application, served with the
 // certificate der when it is given.
 func getOnce(ctx context.Context, client *http.Client, scheme string, port int, der []byte) error {
+	return getHost(ctx, client, scheme, exampleHost, port, der)
+}
+
+// getHost is getOnce for another host.
+func getHost(ctx context.Context, client *http.Client, scheme, host string, port int, der []byte) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, scheme+"://127.0.0.1:"+strconv.Itoa(port)+"/", nil)
 	if err != nil {
 		return err
 	}
-	req.Host = exampleHost
+	req.Host = host
 	resp, err := client.Do(req)
 	if err != nil {
 		return err
@@ -178,4 +199,104 @@ func selfSigned(t testing.TB, host string) (der, certPEM, keyPEM []byte) {
 	}
 	return der, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}),
 		pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: raw})
+}
+
+// statusOf is the status a routing port answers for host. No certificate is verified: it reads what the
+// controller answers with its own, built-in one.
+func statusOf(ctx context.Context, scheme, host string, port int) (int, error) {
+	transport := netproxy.NewTransport(noProxy)
+	transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true, ServerName: host, MinVersion: tls.VersionTLS12} //nolint:gosec // the loopback of the lab, a status only
+	transport.DisableKeepAlives = true
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, scheme+"://127.0.0.1:"+strconv.Itoa(port)+"/", nil)
+	if err != nil {
+		return 0, err
+	}
+	req.Host = host
+	resp, err := (&http.Client{Transport: transport, Timeout: 5 * time.Second}).Do(req)
+	if err != nil {
+		return 0, err
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode, nil
+}
+
+// answersStatus waits until a routing port answers want for host.
+func answersStatus(ctx context.Context, d time.Duration, scheme, host string, port, want int) error {
+	return eventually(ctx, d, func(ctx context.Context) error {
+		got, err := statusOf(ctx, scheme, host, port)
+		if err == nil && got != want {
+			err = fmt.Errorf("%s on port %d answered %d for %s, want %d", scheme, port, got, host, want)
+		}
+		return err
+	})
+}
+
+// deleteRouted deletes the routed cluster of the run and checks that nothing of it is left: no file, no
+// container, no volume, no network, no held port.
+func (c *clusterContract) deleteRouted(ctx context.Context, req cluster.Request, volumes int, networks []string, ports ...int) {
+	t := c.t
+	t.Helper()
+	var err error
+	c.observe("delete", func() { err = c.b.Delete(ctx, req.Name, req.Kubeconfig) })
+	if err != nil {
+		t.Fatalf("Delete() = %v", err)
+	}
+	if _, err := os.Lstat(req.Kubeconfig); !os.IsNotExist(err) {
+		t.Errorf("the dedicated kubeconfig is still there after the deletion: %v", err)
+	}
+	left, err := c.engineOutput(ctx, "ps", "-a", "--quiet", "--filter", "label="+labelCluster+"="+req.Name.String())
+	if err != nil || len(bytes.TrimSpace(left)) != 0 {
+		t.Errorf("containers of the cluster after the deletion: %v: %q", err, left)
+	}
+	if msg, enforced := volumesLeftBehind(c.s.Engine.Tool, volumes, c.nodeVolumes()); msg != "" {
+		if enforced {
+			t.Error(msg)
+		} else {
+			t.Logf("%s (not enforced on %s)", msg, c.s.Engine.Tool)
+		}
+	}
+	// The nodes share one network of the tool, which outlives a cluster; nothing else may appear.
+	for _, n := range c.networkNames(ctx) {
+		if n != "kind" && !slices.Contains(networks, n) {
+			t.Errorf("the network %q was left behind", n)
+		}
+	}
+	for _, port := range ports {
+		l, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+		if err != nil {
+			t.Errorf("port %d is still held after the deletion: %v", port, err)
+			continue
+		}
+		_ = l.Close()
+	}
+	var list []cluster.Cluster
+	c.observe("get", func() { list, err = c.b.List(ctx) })
+	if err != nil {
+		t.Fatalf("List() = %v", err)
+	}
+	c.requireOnlyTheSentinel(list)
+	if !c.sentinelRuns() {
+		t.Error("the node sentinel is not running after the deletion of the cluster of the run")
+	}
+}
+
+// controllerPod is what a contract reads of a pod of the controller.
+type controllerPod struct {
+	Metadata struct{ UID string }
+	Spec     struct{ NodeName string }
+}
+
+func (c *clusterContract) controllerPods(ctx context.Context, id string) []controllerPod {
+	c.t.Helper()
+	var pods struct{ Items []controllerPod }
+	c.nodeGet(ctx, id, &pods, "-n", clusterrouting.Namespace, "pods")
+	return pods.Items
+}
+
+// controllerGeneration is the generation of the Deployment of the controller: it moves with its spec.
+func (c *clusterContract) controllerGeneration(ctx context.Context, id string) int64 {
+	c.t.Helper()
+	var deployment struct{ Metadata struct{ Generation int64 } }
+	c.nodeGet(ctx, id, &deployment, "-n", clusterrouting.Namespace, "deployment", clusterrouting.Deployment)
+	return deployment.Metadata.Generation
 }

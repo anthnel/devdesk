@@ -233,6 +233,7 @@ type Error struct {
 	// says the API server did not answer. A deadline anywhere else in a start (the read of the nodes,
 	// the start of a container) says nothing of the API server and keeps MsgTimeout.
 	WaitingForAPI bool
+	routingMode   RoutingMode    // ClassRoutingFailed only, set by NewRoutingError
 	routing       RoutingFailure // ClassRoutingFailed only, set by NewRoutingError
 	cause         string
 	err           error
@@ -354,7 +355,7 @@ func (e *Error) UserMessage() string {
 		}
 		return MsgEngineUnavailable
 	case ClassRoutingFailed:
-		return RoutingFailedMessage(e.routing)
+		return RoutingFailedMessage(e.routingMode, e.routing)
 	}
 	return MsgFailed
 }

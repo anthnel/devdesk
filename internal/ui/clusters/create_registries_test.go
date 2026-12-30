@@ -87,9 +87,16 @@ func TestTheSummaryListsTheRegistriesAfterTheMounts(t *testing.T) {
 	m = pressEach(t, openedChecked(t, m), "right")
 
 	entries := summaryOf(t, m)
-	want := "registry.corp:5000 → ~/certs/corp, docker.io → ~/certs/hub (read-only, every node)"
-	if got := unspaced(entryNamed(t, entries, "Registries")); got != strings.ReplaceAll(want, " ", "") {
-		t.Errorf("Registries = %q, want %q", entryNamed(t, entries, "Registries").full(""), want)
+	registries := entryNamed(t, entries, "Registries")
+	want := []string{"registry.corp:5000 → ~/certs/corp", "docker.io → ~/certs/hub"}
+	if got := registries.lines(); len(got) < 2 || !strings.HasPrefix(got[0], want[0]) || !strings.HasPrefix(got[1], want[1]) {
+		t.Errorf("Registries = %q, want one per line %q", got, want)
+	}
+	if got, all := unspaced(registries), unspacedText(strings.Join(want, "")+"(read-only, every node)"); got != all {
+		t.Errorf("Registries = %q, want the two then (read-only, every node)", registries.lines())
+	}
+	if registries.Group != groupFiles {
+		t.Errorf("Registries is in the group %q, want %q", registries.Group, groupFiles)
 	}
 	var labels []string
 	for _, e := range entries {
@@ -100,13 +107,15 @@ func TestTheSummaryListsTheRegistriesAfterTheMounts(t *testing.T) {
 	}
 }
 
-// Without mounts nor ports the "Ports and mounts" line stays, and Registries is added.
+// Without mounts nor ports both lines say none, and Registries is added.
 func TestRegistriesAreListedWithoutPortsNorMounts(t *testing.T) {
 	useRegistryDirs(t, nil)
 	m := registryForm(t, configWith(registryProfile("mirror", corp(corpDir))))
 	entries := summaryOf(t, m)
-	if got := entryNamed(t, entries, "Ports and mounts").Value; got != "none" {
-		t.Errorf("Ports and mounts = %q, want none", got)
+	for _, label := range []string{"From profile", "Mounts"} {
+		if got := entryNamed(t, entries, label).full(""); got != "none" {
+			t.Errorf("%s = %q, want none", label, got)
+		}
 	}
 	entryNamed(t, entries, "Registries")
 }
@@ -148,22 +157,25 @@ func TestTheRegistryDirectoriesAreReadInTheCmdOncePerPath(t *testing.T) {
 	}
 }
 
-// wantButton is the state of the Create button, the last line of the form.
+// wantButton is the state of the focused Create button.
 func wantButton(t *testing.T, m Model, label, variant string) {
 	t.Helper()
 	lines := strings.Split(m.Render(), "\n")
-	last := lines[len(lines)-1]
-	if !strings.Contains(last, theme.RenderButton(label, true, variant)) {
-		t.Errorf("the button is not %q in variant %q: %q", label, variant, ansi.Strip(last))
+	i := buttonAt(lines)
+	if i < 0 || !strings.Contains(lines[i], theme.RenderButton(label, true, variant)) {
+		t.Errorf("the button is not %q in variant %q: %q", label, variant, buttonLine(m))
 	}
 }
 
 // buttonGreyed reports whether the focused button is drawn disabled, under either label.
 func buttonGreyed(m Model) bool {
 	lines := strings.Split(m.Render(), "\n")
-	last := lines[len(lines)-1]
-	return strings.Contains(last, theme.RenderButton("Create", true, "disabled")) ||
-		strings.Contains(last, theme.RenderButton("Create anyway", true, "disabled"))
+	i := buttonAt(lines)
+	if i < 0 {
+		return false
+	}
+	return strings.Contains(lines[i], theme.RenderButton("Create", true, "disabled")) ||
+		strings.Contains(lines[i], theme.RenderButton("Create anyway", true, "disabled"))
 }
 
 func TestAMissingOrNotADirectoryConfigDirGreysCreate(t *testing.T) {

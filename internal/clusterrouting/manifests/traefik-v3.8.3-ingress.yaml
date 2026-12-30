@@ -1,0 +1,84 @@
+# Traefik v3.8.3 as the Ingress controller of a local cluster (DEVDESK-1079). No Service:
+# the pod takes node ports 80 and 443, which the cluster publishes on 127.0.0.1.
+# The ClusterRole is written by DevDesk. Without nodes list,watch nothing is routed.
+apiVersion: v1
+kind: Namespace
+metadata: {name: devdesk-traefik}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: traefik, namespace: devdesk-traefik}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: devdesk-traefik-ingress}
+rules:
+  - apiGroups: [""]
+    resources: [namespaces, nodes, services, secrets]
+    verbs: [list, watch]
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    verbs: [list, watch]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses, ingressclasses]
+    verbs: [list, watch]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses/status]
+    verbs: [update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: devdesk-traefik-ingress}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: devdesk-traefik-ingress}
+subjects: [{kind: ServiceAccount, name: traefik, namespace: devdesk-traefik}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: traefik, namespace: devdesk-traefik}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: traefik}}
+  template:
+    metadata: {labels: {app: traefik}}
+    spec:
+      serviceAccountName: traefik
+      # The ports 80 and 443 are mapped on the control plane only.
+      nodeSelector: {node-role.kubernetes.io/control-plane: ""}
+      tolerations:
+        - {key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+        sysctls:
+          - {name: net.ipv4.ip_unprivileged_port_start, value: "0"}
+      containers:
+        - name: traefik
+          image: docker.io/library/traefik:v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09
+          args:
+            - --global.checknewversion=false
+            - --global.sendanonymoususage=false
+            - --entrypoints.web.address=:80
+            # An Ingress without annotation is served on HTTP only.
+            - --entrypoints.web.asDefault=true
+            - --entrypoints.websecure.address=:443
+            - --entrypoints.websecure.http.tls=true
+            - --ping=true
+            - --ping.entrypoint=ping
+            - --entrypoints.ping.address=:8082
+            - --providers.kubernetesingress=true
+            - --providers.kubernetesingress.ingressendpoint.ip=127.0.0.1
+          ports:
+            - {name: web, containerPort: 80, hostPort: 80}
+            - {name: websecure, containerPort: 443, hostPort: 443}
+          readinessProbe:
+            httpGet: {path: /ping, port: 8082}
+            periodSeconds: 2
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}

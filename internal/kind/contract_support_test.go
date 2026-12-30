@@ -76,7 +76,7 @@ var rolePattern = regexp.MustCompile(`^[a-z0-9]{1,16}$`)
 
 // clusterArgvRule is the allow list of what a contract may ask the tool, read word by word: `version` and
 // `get clusters` (no stdin), and `create cluster` and `delete cluster` on a cluster named ddc-<run>-<role> of a
-// role the contract declares (a, port, w, m, g, and k0 to k3 for the Kubernetes versions; a deletion also ghost; the run id itself must be a valid one), whose words are exactly those of createArgv and
+// role the contract declares (a, port, w, m, g, i, and k0 to k3 for the Kubernetes versions; a deletion also ghost; the run id itself must be a valid one), whose words are exactly those of createArgv and
 // deleteArgv for the dedicated kubeconfig under home, in that order, with nothing after them. A creation takes
 // the configuration stdinOf returns for its role, byte for byte; a deletion takes no stdin. Anything else, an
 // option where the verb belongs included, is refused with the argv in the message.
@@ -115,7 +115,7 @@ func clusterArgvRule(runID, home string, stdinOf func(role string) ([]byte, erro
 		if !ok || !rolePattern.MatchString(role) {
 			return refuse("the cluster %q is not ddc-%s-<role>", name, runID)
 		}
-		allowed := []string{"a", "port", "w", "m", "g", "k0", "k1", "k2", "k3"}
+		allowed := []string{"a", "port", "w", "m", "g", "i", "k0", "k1", "k2", "k3"}
 		if argv[0] == "delete" {
 			allowed = append(allowed, "ghost")
 		}

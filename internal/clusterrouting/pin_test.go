@@ -18,12 +18,16 @@ import (
 const (
 	crdFile = "manifests/gateway-api-v1.7.1-standard-install.yaml"
 	// The upstream v1.7.1 standard-install.yaml, unchanged.
-	crdSHA256        = "cf9ea2a1d53aec68bacc6cc47985cdd8143b6fb217ef6e6944693555acb67f54"
-	controllerFile   = "manifests/traefik-v3.8.3-gateway.yaml"
-	controllerSHA256 = "a5f6b315f402a40a77c48a9b65faf660b3e59da14a0257f49d80ab1cb437fb3b"
-	gatewayFile      = "manifests/gateway.yaml"
-	gatewaySHA256    = "a8d72168d0784fe09a2743bf251e343db904b6262c4eb3b656477cbf4c4a411d"
-	traefikPin       = "docker.io/library/traefik:v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09"
+	crdSHA256          = "cf9ea2a1d53aec68bacc6cc47985cdd8143b6fb217ef6e6944693555acb67f54"
+	controllerFile     = "manifests/traefik-v3.8.3-gateway.yaml"
+	controllerSHA256   = "a5f6b315f402a40a77c48a9b65faf660b3e59da14a0257f49d80ab1cb437fb3b"
+	gatewayFile        = "manifests/gateway.yaml"
+	gatewaySHA256      = "a8d72168d0784fe09a2743bf251e343db904b6262c4eb3b656477cbf4c4a411d"
+	ingressFile        = "manifests/traefik-v3.8.3-ingress.yaml"
+	ingressSHA256      = "f61602778c404e770c1f55959654d63c0af4d853b40524f18e293f358a65919f"
+	ingressClassFile   = "manifests/ingressclass.yaml"
+	ingressClassSHA256 = "1098bc9e5fdb1a481f9d86dd33bf00cde0ea511514a3be50138a8f9f9682f747"
+	traefikPin         = "docker.io/library/traefik:v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09"
 )
 
 func sum(b []byte) string {
@@ -31,9 +35,10 @@ func sum(b []byte) string {
 	return hex.EncodeToString(h[:])
 }
 
-// The files are the pinned ones: the CRDs are upstream's, the other two are reviewed here.
+// The files are the pinned ones: the CRDs are upstream's, the others are reviewed here.
 func TestTheManifestFilesArePinned(t *testing.T) {
-	for file, want := range map[string]string{crdFile: crdSHA256, controllerFile: controllerSHA256, gatewayFile: gatewaySHA256} {
+	for file, want := range map[string]string{crdFile: crdSHA256, controllerFile: controllerSHA256, gatewayFile: gatewaySHA256,
+		ingressFile: ingressSHA256, ingressClassFile: ingressClassSHA256} {
 		b, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
@@ -46,14 +51,22 @@ func TestTheManifestFilesArePinned(t *testing.T) {
 
 // What is embedded and applied is those same files.
 func TestThePlanAppliesThePinnedFiles(t *testing.T) {
-	plan := clusterrouting.GatewayAPIPlan()
-	want := []string{crdSHA256, controllerSHA256, gatewaySHA256}
-	if len(plan) != len(want) {
-		t.Fatalf("GatewayAPIPlan() has %d steps, want %d", len(plan), len(want))
-	}
-	for i, w := range want {
-		if got := sum(plan[i].Manifest); got != w {
-			t.Errorf("sha256(plan[%d].Manifest) = %s, want %s", i, got, w)
+	for name, c := range map[string]struct {
+		kind clusterrouting.Kind
+		want []string
+	}{
+		"Gateway API": {clusterrouting.KindGatewayAPI, []string{crdSHA256, controllerSHA256, gatewaySHA256}},
+		"Ingress":     {clusterrouting.KindIngress, []string{ingressClassSHA256, ingressSHA256}},
+	} {
+		plan := clusterrouting.Plan(c.kind)
+		if len(plan) != len(c.want) {
+			t.Errorf("%s: the plan has %d steps, want %d", name, len(plan), len(c.want))
+			continue
+		}
+		for i, w := range c.want {
+			if got := sum(plan[i].Manifest); got != w {
+				t.Errorf("%s: sha256(plan[%d].Manifest) = %s, want %s", name, i, got, w)
+			}
 		}
 	}
 }
@@ -70,6 +83,8 @@ func TestTheConstantsArePinned(t *testing.T) {
 		"GatewayClassName":  {clusterrouting.GatewayClassName, "traefik"},
 		"GatewayNamespace":  {clusterrouting.GatewayNamespace, "default"},
 		"GatewayName":       {clusterrouting.GatewayName, "traefik"},
+		"IngressClassName":  {clusterrouting.IngressClassName, "traefik"},
+		"IngressController": {clusterrouting.IngressController, "traefik.io/ingress-controller"},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s = %q, want %q", name, c.got, c.want)

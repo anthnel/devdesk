@@ -47,13 +47,21 @@ var capabilities = cluster.Capabilities{
 	PowerRoles:            []cluster.Role{cluster.RoleControlPlane, cluster.RoleWorker},
 	// What a creation can install to route traffic in (DEVDESK-1076): the manifests are embedded in
 	// internal/clusterrouting. The added time is the one measured (docs/measurements/2026-12-28-cluster-gateway-api.md).
-	Routings: []cluster.RoutingSpec{{
-		Mode:       cluster.RoutingGatewayAPI,
-		API:        clusterrouting.GatewayAPIVersion + " (" + clusterrouting.GatewayAPIChannel + ")",
+	Routings: []cluster.RoutingSpec{
+		routingSpec(cluster.RoutingGatewayAPI, clusterrouting.GatewayAPIVersion+" ("+clusterrouting.GatewayAPIChannel+")"),
+		routingSpec(cluster.RoutingIngress, "IngressClass "+clusterrouting.IngressClassName+" (default)"),
+	},
+}
+
+// routingSpec is a routing mode and the API it serves: the controller is the same one in every mode.
+func routingSpec(mode cluster.RoutingMode, api string) cluster.RoutingSpec {
+	return cluster.RoutingSpec{
+		Mode:       mode,
+		API:        api,
 		Controller: clusterrouting.ControllerName + " " + clusterrouting.ControllerVersion,
 		Images:     []string{clusterrouting.ControllerImage},
 		AddedTime:  "about 10 s to 1 min more, image pull included (measured on a test VM)",
-	}},
+	}
 }
 
 // platformEngines limits the engines of a platform (OC-87h). Windows runs the backend with Docker only: the

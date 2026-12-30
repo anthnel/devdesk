@@ -64,7 +64,7 @@ var recordedScenarios = []string{
 	"create-one-node", "create-name-taken", "create-port-taken",
 	"delete-one-node", "delete-unknown",
 	"create-workers", "list-workers", "delete-workers",
-	"create-mirror", "create-gateway",
+	"create-mirror", "create-gateway", "create-ingress",
 }
 
 // recordedSet is the fixtures of one configuration by scenario.
@@ -179,7 +179,7 @@ func toolExchanges(t testing.TB, fixtures ...enginefixture.Fixture) []fakecli.Ex
 
 // ── The campaign is whole ────────────────────────────────────────────────────
 
-// Each configuration holds its fourteen scenarios, the four configurations are the whole campaign, and each one is a
+// Each configuration holds its fifteen scenarios, the four configurations are the whole campaign, and each one is a
 // supported pair: a bump of versions.env or a new configuration edits the table above.
 func TestTheRecordedCampaignIsWhole(t *testing.T) {
 	all := loadRecorded(t)
@@ -216,12 +216,12 @@ func TestTheRecordedCampaignIsWhole(t *testing.T) {
 
 // ── What the code sends is what was recorded ─────────────────────────────────
 
-// The creations of the campaign were run with the default profile (and one port, or one worker, with one registry or the ports of Gateway API): the argv and the
+// The creations of the campaign were run with the default profile (and one port, or one worker, with one registry or the ports of Gateway API or Ingress): the argv and the
 // configuration on the standard input that the code builds for that request are the recorded ones, up to the home.
 // fakecli does not see a standard input; this is where it is compared.
 func TestARecordedCreationSendsTheRecordedConfiguration(t *testing.T) {
 	eachRecorded(t, func(t *testing.T, _ engine.Shape, c recordedConfig, set recordedSet) {
-		for _, scenario := range []string{"create-one-node", "create-name-taken", "create-port-taken", "create-workers", "create-mirror", "create-gateway"} {
+		for _, scenario := range []string{"create-one-node", "create-name-taken", "create-port-taken", "create-workers", "create-mirror", "create-gateway", "create-ingress"} {
 			t.Run(scenario, func(t *testing.T) {
 				f := set.need(t, scenario)
 				w := recordedWorld(t, f)
@@ -233,6 +233,10 @@ func TestARecordedCreationSendsTheRecordedConfiguration(t *testing.T) {
 				if scenario == "create-gateway" {
 					req.Profile = req.Profile.WithWorkers(contractWorkers)
 					req.Routing = labRouting()
+				}
+				if scenario == "create-ingress" {
+					req.Profile = req.Profile.WithWorkers(contractWorkers)
+					req.Routing = ingressLabRouting()
 				}
 				if scenario == "create-workers" {
 					req.Profile = req.Profile.WithWorkers(contractWorkers)

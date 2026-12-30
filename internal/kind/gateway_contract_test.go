@@ -8,10 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"net"
-	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -190,48 +187,6 @@ func TestContractClusterGatewayAPI(t *testing.T) {
 	}
 
 	t.Run("delete-gateway", func(t *testing.T) {
-		c := c.in(t)
-		var err error
-		c.observe("delete", func() { err = c.b.Delete(ctx, req.Name, req.Kubeconfig) })
-		if err != nil {
-			t.Fatalf("Delete() = %v", err)
-		}
-		if _, err := os.Lstat(req.Kubeconfig); !os.IsNotExist(err) {
-			t.Errorf("the dedicated kubeconfig is still there after the deletion: %v", err)
-		}
-		left, err := c.engineOutput(ctx, "ps", "-a", "--quiet", "--filter", "label="+labelCluster+"="+req.Name.String())
-		if err != nil || len(bytes.TrimSpace(left)) != 0 {
-			t.Errorf("containers of the cluster after the deletion: %v: %q", err, left)
-		}
-		if msg, enforced := volumesLeftBehind(c.s.Engine.Tool, volumes, c.nodeVolumes()); msg != "" {
-			if enforced {
-				t.Error(msg)
-			} else {
-				t.Logf("%s (not enforced on %s)", msg, c.s.Engine.Tool)
-			}
-		}
-		// The nodes share one network of the tool, which outlives a cluster; nothing else may appear.
-		for _, n := range c.networkNames(ctx) {
-			if n != "kind" && !slices.Contains(networks, n) {
-				t.Errorf("the network %q was left behind", n)
-			}
-		}
-		for _, port := range []int{gatewayHTTPPort, gatewayHTTPSPort} {
-			l, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
-			if err != nil {
-				t.Errorf("port %d is still held after the deletion: %v", port, err)
-				continue
-			}
-			_ = l.Close()
-		}
-		var list []cluster.Cluster
-		c.observe("get", func() { list, err = c.b.List(ctx) })
-		if err != nil {
-			t.Fatalf("List() = %v", err)
-		}
-		c.requireOnlyTheSentinel(list)
-		if !c.sentinelRuns() {
-			t.Error("the node sentinel is not running after the deletion of the cluster of the run")
-		}
+		c.in(t).deleteRouted(ctx, req, volumes, networks, gatewayHTTPPort, gatewayHTTPSPort)
 	})
 }

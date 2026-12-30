@@ -75,7 +75,7 @@ func testedForm(t *testing.T, cfg *config.Config) Model {
 
 func kubeLine(t *testing.T, m Model) string {
 	t.Helper()
-	return wantLine(t, m, "Kubernetes "+theme.IconSelect+" "+theme.IconChevronRight)
+	return fieldLine(t, m, "Kubernetes")
 }
 
 // kubeValue is the value of the field, without its position.
@@ -92,7 +92,7 @@ func kubeValue(t *testing.T, m Model) string {
 func atKubernetes(t *testing.T, m Model) Model {
 	t.Helper()
 	m = pressEach(t, m, "up", "up", "up", "up", "up", "up", "up", "up", "down", "down")
-	if _, ok := lineHolding(m, field("Kubernetes "+theme.IconSelect, true)); !ok {
+	if _, ok := lineHolding(m, field("Kubernetes", true)); !ok {
 		t.Fatalf("two ↓ from Profile do not reach the Kubernetes field:\n%s", bodyText(m))
 	}
 	return m
@@ -130,10 +130,7 @@ func confirmedNodes(t *testing.T, m Model, requests func() []cluster.Request) cl
 func TestTheKubernetesFieldStandsBetweenWorkersAndName(t *testing.T) {
 	m := testedForm(t, config.Default())
 	lines := bodyOf(m)
-	indexOf := func(sub string) int {
-		return slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, sub) })
-	}
-	workers, kube, name := indexOf("Workers "+theme.IconSelect), indexOf("Kubernetes "+theme.IconSelect), indexOf("Name "+theme.IconChevronRight)
+	workers, kube, name := fieldIndex(lines, "Workers"), fieldIndex(lines, "Kubernetes"), fieldIndex(lines, "Name")
 	if kube < 0 || workers >= kube || kube >= name {
 		t.Fatalf("lines: Workers %d, Kubernetes %d, Name %d, want them in this order:\n%s", workers, kube, name, bodyText(m))
 	}
@@ -165,22 +162,20 @@ func TestLeftAndRightCycleTheKubernetesVersions(t *testing.T) {
 		if got := kubeValue(t, m); got != kubeVersions[step.index] {
 			t.Fatalf("after %q: Kubernetes = %q, want %q", step.key, got, kubeVersions[step.index])
 		}
-		if got := summaryValue(t, m, "Kubernetes"); got != kubeVersions[step.index] {
-			t.Errorf("after %q: summary Kubernetes = %q, want %q", step.key, got, kubeVersions[step.index])
+		if hasEntry(summaryOf(t, m), "Kubernetes") {
+			t.Errorf("after %q: the summary repeats the version the field shows:\n%s", step.key, bodyText(m))
 		}
-		if got := summaryValue(t, m, "Node image"); got != kubeImage(step.index) {
-			t.Errorf("after %q: Node image = %q, want %q", step.key, got, kubeImage(step.index))
+		if got := parseSummary(t, m).imageText(); got != kubeImage(step.index) {
+			t.Errorf("after %q: Images = %q, want %q", step.key, got, kubeImage(step.index))
 		}
 	}
 }
 
-func TestTheKubernetesEntryComesBetweenNodesAndNodeImage(t *testing.T) {
-	var labels []string
-	for _, e := range summaryOf(t, testedForm(t, config.Default())) {
-		labels = append(labels, e.Label)
-	}
-	if got := strings.Join(labels, ","); !strings.HasPrefix(got, "Nodes,Kubernetes,Node image,") {
-		t.Errorf("entries = %s, want Nodes, Kubernetes, Node image first", got)
+// DEVDESK-1094: the Kubernetes line is shown only when the field shows no number.
+func TestTheSummaryHasNoKubernetesLineWhenTheFieldShowsAVersion(t *testing.T) {
+	m := testedForm(t, config.Default())
+	if hasEntry(summaryOf(t, m), "Kubernetes") {
+		t.Errorf("the summary repeats the version of the field:\n%s", bodyText(m))
 	}
 }
 
@@ -245,8 +240,11 @@ func TestAProfileWithAnImageStartsOnFromProfile(t *testing.T) {
 			if got := summaryValue(t, m, "Kubernetes"); got != tc.summary {
 				t.Errorf("summary Kubernetes = %q, want %q", got, tc.summary)
 			}
-			if got := summaryValue(t, m, "Node image"); got != tc.image {
-				t.Errorf("Node image = %q, want the profile's %q", got, tc.image)
+			if got := entryNamed(t, summaryOf(t, m), "Kubernetes").Group; got != groupCluster {
+				t.Errorf("Kubernetes is in the group %q, want %q", got, groupCluster)
+			}
+			if got := parseSummary(t, m).imageText(); got != tc.image {
+				t.Errorf("Images = %q, want the profile's %q", got, tc.image)
 			}
 
 			m, _ = press(t, m, "right") // overrides
@@ -356,7 +354,7 @@ func TestAGreyedKubernetesFieldSaysWhy(t *testing.T) {
 			}
 			dim := foregroundOf(theme.DimStyle)
 			for _, l := range strings.Split(m.Render(), "\n") {
-				if strings.Contains(stripped(l), "Kubernetes "+theme.IconSelect) && !strings.Contains(l, dim) {
+				if isFieldLine(stripped(l), "Kubernetes") && !strings.Contains(l, dim) {
 					t.Errorf("the greyed value is not drawn dim: %q", l)
 				}
 			}

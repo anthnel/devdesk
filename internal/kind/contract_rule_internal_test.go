@@ -26,7 +26,7 @@ import (
 //	create cluster --name N --kubeconfig K --config - --wait 5m0s      stdin = stdinOf(role)
 //	delete cluster --name N --kubeconfig K                              no stdin
 //
-// with N = ddc-<runID>-<role>, the role one of {a, port, w, m, k0..k3} for a creation and those plus ghost for a deletion,
+// with N = ddc-<runID>-<role>, the role one of {a, port, w, m, g, i, k0..k3} for a creation and those plus ghost for a deletion,
 // and K the dedicated kubeconfig of N under the home of the contract (cluster.KubeconfigPath(home, N)),
 // never ~/.kube/config and never the file of another name. The words come in that order, each one word
 // (--name=N is refused), once; the wait is the one DevDesk passes (the default wait, "5m0s"); the
@@ -44,14 +44,14 @@ const (
 )
 
 // roleProfile is the profile the contract builds for a role: the default profile, and for "port" the
-// same with one published port; for "w" the default profile with one worker; for "m" the same with one registry; "g" the one with a worker (roleStdin adds its routing).
+// same with one published port; for "w" the default profile with one worker; for "m" the same with one registry; "g" and "i" the one with a worker (roleStdin adds their routing).
 func roleProfile(role string) cluster.Profile {
 	p := cluster.Profile{
 		Name:       "dev",
 		Nodes:      []cluster.NodeSpec{{Role: cluster.RoleControlPlane, Image: nodeImage}},
 		APIAddress: cluster.DefaultAPIAddress,
 	}
-	if role == "w" || role == "m" || role == "g" {
+	if role == "w" || role == "m" || role == "g" || role == "i" {
 		p = p.WithWorkers(contractWorkers)
 	}
 	if role == "m" {
@@ -78,6 +78,9 @@ func roleStdin(role string) ([]byte, error) {
 	req := cluster.Request{Profile: roleProfile(role)}
 	if role == "g" {
 		req.Routing = labRouting()
+	}
+	if role == "i" {
+		req.Routing = ingressLabRouting()
 	}
 	return nativeConfig(req)
 }
@@ -115,6 +118,7 @@ func TestClusterArgvRuleAcceptsTheRunsOfTheContract(t *testing.T) {
 	imageStdin, _ := roleStdin("k1")
 	mirrorStdin, _ := roleStdin("m")
 	gatewayStdin, _ := roleStdin("g")
+	ingressStdin, _ := roleStdin("i")
 	tests := []struct {
 		name  string
 		argv  []string
@@ -129,6 +133,8 @@ func TestClusterArgvRuleAcceptsTheRunsOfTheContract(t *testing.T) {
 		{"create the cluster with a registry directory", ruleCreate(ruleRun, "m"), mirrorStdin},
 		{"create the cluster of Gateway API", ruleCreate(ruleRun, "g"), gatewayStdin},
 		{"delete the cluster of Gateway API", ruleDelete(ruleRun, "g"), nil},
+		{"create the cluster of Ingress", ruleCreate(ruleRun, "i"), ingressStdin},
+		{"delete the cluster of Ingress", ruleDelete(ruleRun, "i"), nil},
 		{"delete the cluster with a registry directory", ruleDelete(ruleRun, "m"), nil},
 		{"create the cluster of a Kubernetes version", ruleCreate(ruleRun, "k1"), imageStdin},
 		{"delete the cluster of the last Kubernetes version", ruleDelete(ruleRun, "k3"), nil},

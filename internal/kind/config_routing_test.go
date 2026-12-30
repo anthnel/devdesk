@@ -68,3 +68,16 @@ func TestNoRoutingLeavesTheConfigurationByteForByte(t *testing.T) {
 		t.Errorf("RoutingNone changed the configuration:\n%s\nwant:\n%s", got, want)
 	}
 }
+
+// Ingress publishes the very same two ports (DEVDESK-1093): the configuration is that of Gateway API.
+func TestAnIngressRoutingGivesTheConfigurationOfGatewayAPI(t *testing.T) {
+	profile := cluster.Profile{Nodes: []cluster.NodeSpec{controlPlane(""), worker("")}}
+	ingress := gatewayRouting(18080, 18443)
+	ingress.Mode = cluster.RoutingIngress
+
+	got := mustConfig(t, cluster.Request{Profile: profile, Routing: ingress})
+
+	if want := mustConfig(t, cluster.Request{Profile: profile, Routing: gatewayRouting(18080, 18443)}); !bytes.Equal(got, want) {
+		t.Errorf("configuration of Ingress:\n%s\nwant that of Gateway API:\n%s", got, want)
+	}
+}

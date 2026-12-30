@@ -8,37 +8,51 @@ import (
 	"github.com/anthnel/devdesk/internal/clusterrouting"
 )
 
-// DEVDESK-1076, step 4: the backend declares Gateway API, and hands out a copy of the declaration.
+// DEVDESK-1076 and DEVDESK-1093: the backend declares Gateway API then Ingress, and hands out a copy of the
+// declaration.
 
-func TestTheBackendDeclaresGatewayAPI(t *testing.T) {
+func TestTheBackendDeclaresItsRoutings(t *testing.T) {
 	caps := openDocker(t).Capabilities()
 
-	if len(caps.Routings) != 1 {
-		t.Fatalf("Routings = %+v, want Gateway API only", caps.Routings)
+	want := []struct {
+		mode cluster.RoutingMode
+		api  string
+	}{
+		{cluster.RoutingGatewayAPI, "v1.7.1 (Standard)"},
+		{cluster.RoutingIngress, "IngressClass traefik (default)"},
 	}
-	spec := caps.Routings[0]
-	if spec.Mode != cluster.RoutingGatewayAPI || spec.API != "v1.7.1 (Standard)" || spec.Controller != "Traefik v3.8.3" {
-		t.Errorf("spec = %+v", spec)
+	if len(caps.Routings) != len(want) {
+		t.Fatalf("Routings = %+v, want Gateway API then Ingress", caps.Routings)
 	}
-	if !slices.Equal(spec.Images, []string{clusterrouting.ControllerImage}) {
-		t.Errorf("Images = %q, want the pinned controller image", spec.Images)
-	}
-	if spec.AddedTime == "" || toolWord.MatchString(spec.AddedTime) {
-		t.Errorf("AddedTime = %q, want a sentence that names no tool", spec.AddedTime)
+	for i, w := range want {
+		spec := caps.Routings[i]
+		if spec.Mode != w.mode || spec.API != w.api || spec.Controller != "Traefik v3.8.3" {
+			t.Errorf("spec %d = %+v, want mode %v and API %q", i, spec, w.mode, w.api)
+		}
+		if !slices.Equal(spec.Images, []string{clusterrouting.ControllerImage}) {
+			t.Errorf("Images of %v = %q, want the pinned controller image", w.mode, spec.Images)
+		}
+		if spec.AddedTime == "" || spec.AddedTime != caps.Routings[0].AddedTime || toolWord.MatchString(spec.AddedTime) {
+			t.Errorf("AddedTime of %v = %q, want the same sentence for both, naming no tool", w.mode, spec.AddedTime)
+		}
 	}
 }
 
 func TestTheDeclarationOfTheRoutingsIsADeepCopy(t *testing.T) {
 	b := openDocker(t)
 	first := b.Capabilities()
-	if len(first.Routings) == 0 {
-		t.Fatal("no routing is declared")
+	if len(first.Routings) != 2 {
+		t.Fatalf("Routings = %+v, want two", first.Routings)
 	}
-	first.Routings[0].Images[0] = "changed"
-	first.Routings[0].Mode = cluster.RoutingNone
+	for i := range first.Routings {
+		first.Routings[i].Images[0] = "changed"
+		first.Routings[i].Mode = cluster.RoutingNone
+	}
 
-	spec, ok := b.Capabilities().RoutingSpecFor(cluster.RoutingGatewayAPI)
-	if !ok || !slices.Equal(spec.Images, []string{clusterrouting.ControllerImage}) {
-		t.Errorf("after a caller edited its copy: %+v (declared %v)", spec, ok)
+	for _, mode := range cluster.RoutingModes() {
+		spec, ok := b.Capabilities().RoutingSpecFor(mode)
+		if !ok || !slices.Equal(spec.Images, []string{clusterrouting.ControllerImage}) {
+			t.Errorf("after a caller edited its copy, %v: %+v (declared %v)", mode, spec, ok)
+		}
 	}
 }

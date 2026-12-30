@@ -193,11 +193,11 @@ func TestARegistryListWithoutDockerHubWarnsOfTheImage(t *testing.T) {
 	m, _ := routingForm(t, configWith(registryProfile("mirror", corp(corpDir))))
 	m = focusOn(t, m, "Profile")
 	m, _ = press(t, m, "right")
-	if strings.Contains(flat(m), cluster.RoutingImageNotMirroredWarning) {
+	if strings.Contains(flat(m), cluster.RoutingImageNotMirroredWarning(cluster.RoutingGatewayAPI)) {
 		t.Error("None warns of an image it does not pull")
 	}
 	m = withGateway(t, m)
-	if !strings.Contains(flat(m), cluster.RoutingImageNotMirroredWarning) {
-		t.Errorf("want %q:\n%s", cluster.RoutingImageNotMirroredWarning, bodyText(m))
+	if !strings.Contains(flat(m), cluster.RoutingImageNotMirroredWarning(cluster.RoutingGatewayAPI)) {
+		t.Errorf("want %q:\n%s", cluster.RoutingImageNotMirroredWarning(cluster.RoutingGatewayAPI), bodyText(m))
 	}
 }

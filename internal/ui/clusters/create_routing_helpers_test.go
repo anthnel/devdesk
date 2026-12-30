@@ -73,7 +73,7 @@ func withGateway(t *testing.T, m Model) Model {
 	t.Helper()
 	m = focusOn(t, m, "Routing")
 	m, _ = press(t, m, "right")
-	if got := valueOf(t, m, "Routing "+theme.IconSelect); !strings.HasPrefix(got, "Gateway API") {
+	if got := valueOf(t, m, "Routing"); !strings.HasPrefix(got, "Gateway API") {
 		t.Fatalf("→ on Routing gives %q, want Gateway API", got)
 	}
 	return m
@@ -82,7 +82,7 @@ func withGateway(t *testing.T, m Model) Model {
 // valueOf is what a field line shows after its chevron.
 func valueOf(t *testing.T, m Model, label string) string {
 	t.Helper()
-	_, v, _ := strings.Cut(wantLine(t, m, label+" "+theme.IconChevronRight), theme.IconChevronRight+" ")
+	_, v, _ := strings.Cut(fieldLine(t, m, label), theme.IconChevronRight+" ")
 	return strings.TrimSpace(v)
 }
 
@@ -96,7 +96,7 @@ func setPort(t *testing.T, m Model, label, value string) Model {
 func rawLine(t *testing.T, m Model, label string) string {
 	t.Helper()
 	for _, l := range strings.Split(m.Render(), "\n") {
-		if strings.Contains(stripped(l), label+" "+theme.IconChevronRight) {
+		if isFieldLine(stripped(l), label) {
 			return l
 		}
 	}

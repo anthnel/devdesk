@@ -214,18 +214,29 @@ It also says `The cluster tool is still being detected` until the detection has 
 | Profile | What the cluster is made of. Cycle with `←` and `→` when there are several, `(2 of 3)` says where you are |
 | Workers | How many worker nodes the cluster gets, 0 to 3. Cycle with `←` and `→` ([Workers](#workers)) |
 | Kubernetes | The Kubernetes version of the cluster. Cycle with `←` and `→`, `(1 of 4)` says where you are ([Kubernetes version](#kubernetes-version)) |
-| Routing | `None` (the default) or `Gateway API`. Cycle with `←` and `→` ([Routing with Gateway API](#routing-with-gateway-api)) |
-| HTTP port, HTTPS port | The two ports of this machine, 8081 and 8443 to start with. Shown only with `Gateway API` |
+| Routing | `None` (the default), `Gateway API` or `Ingress`. Cycle with `←` and `→` ([Routing with Gateway API](#routing-with-gateway-api), [Routing with Ingress](#routing-with-ingress)) |
+| HTTP port, HTTPS port | The two ports of this machine, 8081 and 8443 to start with. Shown with `Gateway API` and `Ingress` |
 | Name | The name of the cluster. It is text: every letter, `?` and `D` included, goes into it |
-| What will be created | Nodes, Kubernetes version, node image, API server, ports and mounts, registries (when the profile has some), kubeconfig, cluster tool and time. For a layout `K` cannot stop, also `Stop and start` |
+| What will be created | What the creation will do, in groups ([What will be created](#what-will-be-created)) |
 | Warnings | What to know before you accept, one bullet per warning. The section is not shown when there is none |
-| Button | `Create`, or `Create anyway` when there is at least one warning. It reads `Checking the profile...` and does nothing until the checks are back. It is greyed when a [registry directory](#private-registry-or-mirror) is missing or is not a directory, or a [routing port](#ports) is refused |
+| Button | `Create`, or `Create anyway` when there is at least one warning. It reads `Checking the profile...` and does nothing until the checks are back. It is greyed when a [registry directory](#private-registry-or-mirror) is missing or is not a directory, or a [routing port](#ports) is refused; the reason is then written under it |
 
 Move between the stops (Profile, Workers, Kubernetes, Routing, the two ports when they are shown, Name, button) with `↑` and `↓`. `enter` moves to the next stop and, on the button, creates.
 `esc` closes the form from any stop and creates nothing. `pgup` and `pgdown` scroll a form taller than the terminal; a line at the top or the bottom
 says what is hidden, for example `2 warnings and Create below`. The form works with the keyboard only: it has no mouse support, by choice.
 
 The content is at most 100 cells wide. A long value, a path for example, wraps onto the next line and is never shortened, so what you read is the real value.
+
+### What will be created
+
+The summary is grouped under titles. The `Cluster tool` and `Time` lines come last, under no title.
+
+| Group | Lines |
+|---|---|
+| Cluster | `Nodes`. `Kubernetes`, only when the field shows no version number (`From profile` or `Cluster tool default`). With a routing, a `Gateway API` or `Ingress` line. `Stop, start`, only for a layout of several nodes that `K` cannot stop |
+| Images | One line or more per image, with no label: the node images, then the controller image of a routing. An image that several nodes share is listed once, with their number. A long reference takes several lines, never shortened |
+| Ports on this machine | `API server`. With a routing, `HTTP` and `HTTPS`. `From profile`, the ports the profile publishes, or `none` |
+| Files | `Kubeconfig`, `Mounts` (or `none`) and, when the profile has some, `Registries` |
 
 ### The default profile
 
@@ -234,7 +245,7 @@ Its `Workers` field starts at 0. On a tested version of the tool, its node image
 On any other version it names no image, and the tool picks one. DevDesk generates it when the form opens and never saves it.
 
 Your own profiles live in the configuration, under `kubernetes.profiles`, and come after it. A profile that is not valid is not offered, and the form says how
-many were left out; the configuration view tells why. With a single profile, a line reminds you where to write your own.
+many were left out; the configuration view tells why. The `?` help of the Clusters view says where to write your own.
 
 A profile lists its nodes under `kubernetes.profiles[].nodes[]`, each with a role, `control-plane` or `worker`. A profile that
 lists nodes needs at least one control plane. The control planes always come from the profile; the form changes only the workers.
@@ -252,7 +263,7 @@ The `Workers` field starts at the number of workers of the profile. Change it wi
   `The profile has more than 3 workers: its nodes are set in the configuration`.
 
 With more than one node, the `Time` line reads `longer with several nodes (not measured); waits up to 5 min for it to be ready`.
-For a cluster that cannot be stopped, a `Stop and start` line reads `not available for several control planes; K offers Delete cluster` or `not available for 5 nodes yet; K offers Delete cluster` (with the number of nodes).
+For a cluster that cannot be stopped, a `Stop, start` line reads `not available for several control planes; K offers Delete cluster` or `not available for 5 nodes yet; K offers Delete cluster` (with the number of nodes).
 Creations were timed on a small test machine only: how long one takes with more nodes on yours is not known.
 
 ### Kubernetes version
@@ -273,9 +284,9 @@ DevDesk's lab tests created a cluster of each of these versions, on Docker and o
   therefore pinned to the newest version; it is the version the tool would pick by default.
 - **What a choice does.** It sets the image of every node of the cluster you create, even nodes for which the profile
   names another. DevDesk never writes it to the configuration, and changing the profile resets the field.
-- **The summary.** The `Kubernetes` line reads the version, for example `1.36.4`. With `From profile` it reads
-  `1.36.4, from the profile` when every node names that very image of the table, and `from the profile` otherwise.
-  The `Node image` lines show the full reference.
+- **The summary.** When the field shows a version number, the summary has no `Kubernetes` line: the field says it.
+  With `From profile` the line reads `1.36.4, from the profile` when every node names that very image of the table,
+  and `from the profile` otherwise. The `Images` group shows the full reference.
 
 To create a cluster at Kubernetes 1.35.8 with the tool at 0.33.0: press `N`, press `↓` until the cursor is on
 `Kubernetes`, press `→` twice, then go down to `Create` and press `enter`.
@@ -289,8 +300,8 @@ Your `kubectl` supports one minor version of difference with the cluster. An old
 #### When the field is greyed
 
 The field is dim, the reason is written under it, and `←` or `→` says it in the footer. You can still create the
-cluster: the profile decides (`From profile`), or else the tool (`Cluster tool default`, and the summary reads
-`chosen by the cluster tool`).
+cluster: the profile decides (`From profile`), or else the tool (`Cluster tool default`: the `Kubernetes` line reads
+`chosen by the cluster tool`, and the `Images` group `node image chosen by the cluster tool`).
 
 | Reason | Why |
 |---|---|
@@ -553,7 +564,7 @@ of the tool. It is not a label of DevDesk.
 ### While it runs
 
 `Create` closes the form and the creation goes to the background: you can leave the Clusters view. With one node, it usually takes 1 to 2 minutes. The time
-covers the node image when it has to be pulled, up to 15 minutes in all (20 with [Gateway API](#routing-with-gateway-api)); the tool waits up to 5 minutes for the cluster to be ready.
+covers the node image when it has to be pulled, up to 15 minutes in all (20 with a routing, [Gateway API](#routing-with-gateway-api) or [Ingress](#routing-with-ingress)); the tool waits up to 5 minutes for the cluster to be ready.
 
 - Only one cluster operation runs at a time. A second creation waits, and the footer says `Waiting to create cluster 'dev' — another cluster operation runs first`.
 - While one runs, the footer says `Creating cluster 'dev' — 1m12s · runs in the background, see :jobs`. The time moves by itself. `:jobs` lists the creation as `provision`.
@@ -582,7 +593,7 @@ Press `K` on the creation in `:jobs` (open `:jobs`, select the run of type `prov
   Finish it by hand: open the Clusters view, press `ctrl+r` if the cluster is not listed, select it and press `D` (see [Deleting a cluster](#deleting-a-cluster)); deleting again is safe. If the Origin column
   shows a dash, DevDesk could not tell who made it: check the name before you type it.
 - **In the Clusters view** the footer says what happens, whichever view you were in when you pressed `K`; see [What the Clusters view says](#what-the-clusters-view-says-about-a-cancellation) below.
-- A creation that stops because its **time ran out** (15 minutes, 20 with Gateway API) is not cancelled by you and is never deleted for you: it is left in place, as [The result](#the-result) says.
+- A creation that stops because its **time ran out** (15 minutes, 20 with a routing) is not cancelled by you and is never deleted for you: it is left in place, as [The result](#the-result) says.
 - A creation whose result was already in when `K` was processed (you pressed `K` before the result was read) is kept: the run reads `cancelled`, the cluster is listed, and the footer says it was created before the cancellation arrived. Delete it with `D` if you do not want it.
 - If the tool had already failed by itself when you pressed `K` (for example because the name was taken at the same time by someone else), you see that failure and nothing is deleted.
 - Limits: the compensation runs on the engine the creation started on, even if you change `app.container_engine` meanwhile (the list then shows the new engine, so a cluster may seem missing: `ctrl+r` after switching back); two DevDesk windows (or the tool's own command line) do not wait for each other: if someone else creates a cluster of the same name in the few seconds before yours starts, and you cancel before the tool noticed it, the deletion that follows removes that cluster too, because stopping the tool does not tell whether it had seen the conflict. Cancel from one place at a time: the same applies during the 10-second check, so a cluster of that name made by someone else in the meantime is deleted by the second try, with its kubeconfig `~/.kube/devdesk-<name>.yaml`. If you quit DevDesk while it checks, the check stops, and a node that appears late stays: `ctrl+r` in the Clusters view lists it and `D` deletes it. DevDesk checks once, about 10 seconds after the first deletion, and tries twice: a node that appears later than that, or on a slower engine than the one measured, is left, and the list read 30 seconds later shows it: press `D` again if one shows up. The wait was measured on Docker and on rootless Podman, one version of each.
@@ -638,9 +649,14 @@ services over HTTP from this machine. In the creation form, set `Routing` to `Ga
 3. Keep 8081 and 8443, or type other ports.
 4. Go to the button, then press `enter`.
 
-The choice and the ports are never saved, and a change of profile resets them. The form adds three lines to
-`What will be created` (`Gateway API`, `Image` and `Routes`) and the time the install adds. That time was about 10 seconds
-to 1 minute, image pull included, on a test VM.
+The choice and the ports are never saved, and a change of profile resets them. In `What will be created`, the form adds:
+
+- a `Gateway API` line in `Cluster`;
+- the controller image in `Images`, followed by `(through registry docker.io of the profile)` when the profile has a registry for `docker.io`;
+- an `HTTP` and an `HTTPS` line in `Ports on this machine` (the second says `(needs a certificate you configure)`);
+- the time the install adds, on the `Time` line.
+
+That time was about 10 seconds to 1 minute, image pull included, on a test VM.
 
 ### What is installed
 
@@ -779,7 +795,7 @@ Without a mirror, a node that cannot reach `docker.io` cannot install Gateway AP
 | `The HTTP and HTTPS ports must differ` | Type another port |
 | `HTTP port: Port must be a number from 1 to 65535` (or `HTTPS port:`) | Correct that field |
 
-A refused port greys `Create`. Press `enter` on the button to read why: the field is then underlined.
+A refused port greys `Create`, and the reason is written under the button. Press `enter` on the button to underline the field.
 
 These are warnings, and `Create anyway` stays offered:
 
@@ -812,6 +828,157 @@ With Docker Desktop or a remote engine, DevDesk does not try the HTTP port after
 - Tried on Linux, with Docker running as root and Podman without root. **Not tried:** Docker Desktop (Windows and macOS),
   WSL2, arm64, SELinux hosts, Podman running as root.
 - Stop and start were checked with one control plane and one worker, not with a single node.
+
+## Routing with Ingress
+
+DevDesk can install an [Ingress](https://kubernetes.io/docs/concepts/services-networking/ingress/) controller in the
+cluster it creates, so that your `Ingress` objects answer on this machine. In the creation form, set `Routing` to `Ingress`.
+
+The prerequisites and the steps are those of [Gateway API](#prerequisites), with `→` pressed until `Routing` reads
+`Ingress`. Switching between `Gateway API` and `Ingress` keeps the ports you typed. In `What will be created`, the form
+adds an `Ingress` line in `Cluster`, the controller image in `Images`, `HTTP` and `HTTPS` lines in
+`Ports on this machine`, and the time the install adds.
+
+### What Ingress installs
+
+The files are part of DevDesk, and DevDesk applies them inside the cluster's node. No Gateway API definition is installed.
+
+| What | Detail |
+|---|---|
+| IngressClass | `traefik`, marked as the default class |
+| Controller | Traefik v3.8.3, one pod on the control plane, in the namespace `devdesk-traefik`. The image is pinned by digest |
+
+There is no load balancer and no Service in front of the controller: it takes ports 80 and 443 of the node. The two
+[ports](#ports) of this machine are the same as for Gateway API, published on `127.0.0.1` only.
+
+Because `traefik` is the default class, **every `Ingress` without `ingressClassName` is served** on `127.0.0.1:8081`
+(your HTTP port), including those of Helm charts. If you add a controller whose class is also marked as default,
+Kubernetes gives an `Ingress` without a class to the newest default class.
+
+### Expose an application with an Ingress
+
+The commands below use a cluster named `dev` and the default ports.
+
+1. Save `example-app.yaml`, as in step 1 of [Expose an application over HTTP](#expose-an-application-over-http).
+2. Save this as `example-ingress.yaml`:
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: whoami, namespace: default}
+spec:
+  rules:
+    - host: whoami.localhost
+      http:
+        paths:
+          - {path: /, pathType: Prefix, backend: {service: {name: whoami, port: {number: 80}}}}
+```
+
+3. Apply both, then call the service:
+
+```sh
+kubectl --context kind-dev apply -f example-app.yaml -f example-ingress.yaml
+kubectl --context kind-dev rollout status deployment/whoami
+curl -H 'Host: whoami.localhost' http://127.0.0.1:8081/
+```
+
+The route can take a few seconds to be served. An `Ingress` without `tls` and without annotation is served on HTTP only:
+the same host on port 8443 answers 404.
+
+### Serve an Ingress over HTTPS
+
+DevDesk creates **no certificate**. You give the `Ingress` a `tls` section, a Secret, and this annotation:
+
+```
+traefik.ingress.kubernetes.io/router.entrypoints: websecure
+```
+
+**The annotation is required.** Without it, an `Ingress` with `tls` is served in clear text on HTTP and answers 404 on
+HTTPS. With it, the route is served on HTTPS only.
+
+1. Make a test certificate and put it in a Secret named `whoami-tls`, in `default`, the namespace of the `Ingress`:
+
+```sh
+openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj '/CN=secure.localhost' \
+  -addext 'subjectAltName=DNS:secure.localhost' -keyout tls.key -out tls.crt
+kubectl --context kind-dev create secret tls whoami-tls -n default --cert=tls.crt --key=tls.key
+```
+
+2. Save this as `example-tls-ingress.yaml`:
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: whoami-tls
+  namespace: default
+  annotations: {traefik.ingress.kubernetes.io/router.entrypoints: websecure}
+spec:
+  tls:
+    - hosts: [secure.localhost]
+      secretName: whoami-tls
+  rules:
+    - host: secure.localhost
+      http:
+        paths:
+          - {path: /, pathType: Prefix, backend: {service: {name: whoami, port: {number: 80}}}}
+```
+
+3. Apply it, then call the service. It uses the application of `example-app.yaml`:
+
+```sh
+kubectl --context kind-dev apply -f example-tls-ingress.yaml
+curl --cacert tls.crt --resolve secure.localhost:8443:127.0.0.1 https://secure.localhost:8443/
+```
+
+You do not change the controller.
+
+Port 8443 is open even without a TLS `Ingress`. It presents a self-signed certificate built into the controller and
+answers 404. An `Ingress` with the `websecure` annotation and no `tls` section is served with that certificate.
+
+### What to know about access with Ingress
+
+- The controller can read **every Secret of the cluster**, in every namespace, and can list the nodes. DevDesk itself
+  reads, copies and keeps no Secret.
+- Other containers on the network of the nodes can reach ports 80 and 443 of the node.
+
+### Ingress images and offline use
+
+The image is the same as for Gateway API, and [the same mirror rule](#registries-and-offline-use) applies. If the profile
+has registries and none serves `docker.io`, the form warns: `The Ingress image comes from docker.io, which no registry of the profile serves`.
+
+### When the form stops Ingress
+
+| The form says | What it means and what to do |
+|---|---|
+| `Ingress needs a profile with a single control plane` | `Routing` is greyed. Choose another profile |
+| `The profile already publishes node port 80 or 443, which Ingress needs` | `Routing` is greyed. Choose another profile, or remove that port from yours |
+
+The refusals and warnings about the ports are [those of Gateway API](#when-the-form-stops-you).
+
+### If the Ingress install fails
+
+The cluster is kept, and DevDesk does not report it as ready. To retry, delete it with `D`, then create it again. DevDesk
+does not install Ingress on an existing cluster, update it or remove it.
+
+| `:jobs` says | What to check |
+|---|---|
+| `The cluster is ready, but Ingress was not installed: its image could not be pulled` | The node's access to `docker.io` or to your mirror, and `NO_PROXY` |
+| `The cluster is ready, but Ingress was not installed: it did not become ready in time` | The memory of the engine, then retry |
+| `The cluster is ready, but Ingress was not installed: the container engine could not be reached` | Start the engine, then retry |
+| `The cluster is ready, but Ingress was not installed: check logs` | The cause is in the log |
+| `The cluster is ready and Ingress is installed, but the HTTP port did not answer` | Everything is installed. Try the port again, and check what holds it on this machine |
+
+The footer says the same in a shorter form. If the cluster itself is not ready in time, nothing is installed and the footer
+says `'dev' left in place, not ready in time: Ingress not installed`. `K` in `:jobs` during the install is a
+[cancelled creation](#cancelling-a-creation). With Docker Desktop or a remote engine, DevDesk does not try the HTTP port.
+
+### Ingress limits
+
+- Tried on Linux, with Docker running as root and Podman without root, one control plane and one worker, Kubernetes
+  v1.37.0 and v1.33.12. **Not tried:** Docker Desktop (Windows and macOS), WSL2, arm64, SELinux hosts, Podman running as
+  root, a proxy, a registry mirror with Ingress.
+- An `Ingress` with its Secret was tried in `default` only.
 
 ## Using a cluster with kubectl
 

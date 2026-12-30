@@ -68,7 +68,7 @@ go. The classes and their sentences (`UserMessage()`, US English, fixed):
 | `ClassKubeconfigLeft` (OC-63a2, after `ClassKubeconfigUnsafe`, log words `kubeconfig left`, sentinel `ErrKubeconfigLeft`) | `KubeconfigLeftMessage(name)`: `Cluster 'dev' is not listed, but a kubeconfig of that name is still on this machine — DevDesk left it as it was; choose another name` (with no name: `A kubeconfig of this cluster name is still on this machine — ...`). A name taken that says what is really there: a dedicated kubeconfig larger than `cluster.ResidueMaxBytes` (64) with no listed cluster. `errors.Is(err, ErrNameTaken)` is true too. `Create` returns it with the tool not started and the file intact |
 | `ClassUnsupportedCluster` (OC-70, after `ClassKubeconfigLeft`, log words `cluster not supported`, sentinel `ErrClusterNotSupported`) | `Stopping and starting a cluster of this size or layout is not supported` (`MsgPowerUnsupported`): `Capabilities.PowerRefusalFor` refuses the shape of the cluster; nothing was done |
 | `ClassKubeconfigInUse` (OC-87c, DEVDESK-983, log words `kubeconfig in use`, sentinel `ErrKubeconfigInUse`) | One sentence per operation, chosen by `Error.Op`: a deletion `MsgKubeconfigInUseDelete` (`The cluster is deleted, but its kubeconfig is in use by another program — delete it again later to remove it`: the tool ran first), a creation `MsgKubeconfigInUseCreate` (`The kubeconfig of this cluster name is in use by another program — nothing was created; try again later`: the residue is removed before the tool starts, so it refuses there), any other `MsgKubeconfigInUse`. Windows only (ERROR_SHARING_VIOLATION); no path, no code in the sentence |
-| `ClassRoutingFailed` (DEVDESK-1076, after `ClassKubeconfigInUse`, the last class, log words `routing failed`, sentinel `ErrRoutingFailed`) | `The cluster is ready, but Gateway API was not installed: <why>` (`RoutingFailedMessage`): `its image could not be pulled`, `it did not become ready in time`, `the container engine could not be reached` or `check logs`; a port that did not answer has its own sentence, `The cluster is ready and Gateway API is installed, but the HTTP port did not answer`. `ClusterLeft` is always set; `NewRoutingError` is the one constructor, `RoutingOf` reads the `RoutingFailure` through the chain, `IsRoutingFailedMessage` recognizes a remembered one |
+| `ClassRoutingFailed` (DEVDESK-1076, after `ClassKubeconfigInUse`, the last class, log words `routing failed`, sentinel `ErrRoutingFailed`) | `The cluster is ready, but <mode> was not installed: <why>` (`RoutingFailedMessage`, the mode being `Gateway API` or `Ingress`): `its image could not be pulled`, `it did not become ready in time`, `the container engine could not be reached` or `check logs`; a port that did not answer has its own sentence, `The cluster is ready and <mode> is installed, but the HTTP port did not answer`. `ClusterLeft` is always set; `NewRoutingError` is the one constructor, `RoutingOf` reads the `RoutingMode` and the `RoutingFailure` through the chain, `ParseRoutingFailedMessage` reads both back from a remembered one |
 | `ClassUnknown` | `The cluster operation failed — check logs` |
 
 `cluster.UserMessage(err)` reads a `*Error` in the chain, then the fixed `Reason` of a `*NameError`, a `*ProfileError` or a `*RoutingError` (OC-59b3a: a creation returns them, never the written value; `MsgFailed` before), answers `""` for a cancellation (the caller says `Cancelled`), the timeout
@@ -216,8 +216,8 @@ tool edits the three together. `(*Backend).Capabilities` returns a deep copy (ea
 ## Routing of a creation (DEVDESK-1076)
 
 `Request.Routing` (`routing.go`) says what a creation installs to route traffic into the cluster; the zero value
-(`RoutingNone`) installs nothing. The backend declares Gateway API and installs it (see "The install" below); the creation
-form offers it (see "Routing in the form"). `RoutingGatewayAPI` publishes two host ports on `127.0.0.1` (defaults 8081 and 8443) to node ports 80 and 443
+(`RoutingNone`) installs nothing. The backend declares Gateway API and Ingress and installs either (see "The install" below);
+the creation form offers both (see "Routing in the form"). `RoutingGatewayAPI` and `RoutingIngress` each publish two host ports on `127.0.0.1` (defaults 8081 and 8443) to node ports 80 and 443
 (`RoutingPorts`, the one source of the mappings). `Capabilities.Routings` is what a backend offers (`RoutingSpec`: API,
 controller, images, added time; `RoutingSpecFor`).
 
@@ -232,23 +232,28 @@ controller, images, added time; `RoutingSpecFor`).
 ### The install plan (`internal/clusterrouting`)
 
 The embedded manifests and the plan as data: no I/O, no tool name, imported by `internal/kind` alone
-(`TestOnlyTheBackendImportsThePlan`). `GatewayAPIPlan()` returns three steps, each a manifest and its bounded waits, fresh
+(`TestOnlyTheBackendImportsThePlan`). `Plan(Kind)` is its one entry point (`KindGatewayAPI`, `KindIngress`; the backend maps
+a `RoutingMode` to it through `planKinds`). Guard G15 (`network.md`) recognizes this one function as the source of what is
+applied in a node. `Plan(KindGatewayAPI)` returns three steps, each a manifest and its bounded waits, fresh
 memory at each call: the Gateway API v1.7.1 Standard definitions (the upstream file unchanged, its SHA-256 pinned by
-`TestTheManifestFilesArePinned`, as are the two other files), then Established (60 s, the names of `CRDNames()`, read from the file); Traefik v3.8.3 by
+`TestTheManifestFilesArePinned`, as are the other files), then Established (60 s, the names of `CRDNames()`, read from the file); Traefik v3.8.3 by
 digest (`hostPort` 80 and 443, on the control plane by `nodeSelector` on `node-role.kubernetes.io/control-plane`, no Service,
 non-root, no capability, read-only root; its ClusterRole can get, list and watch **all Secrets of the cluster**), then the
 rollout (300 s); the class and
 the Gateway `default/traefik`, then Accepted and Programmed (60 s each). `manifests/README.md` has the sources, licences,
-checksums and the bump procedure; `testdata/` holds the examples of the user page, which `docs_page_test.go` of the package holds equal to it (with the versions, the default ports and the quoted sentences). The commands that apply it are
+checksums and the bump procedure.
+`Plan(KindIngress)` returns two steps: the IngressClass `traefik`, marked default, with no wait, then the same Deployment with
+the Ingress provider (`web` the only default entry point, ClusterRole written by DevDesk, `nodes` included), then the
+rollout (300 s). An unknown `Kind` gives nil; `testdata/` holds the examples. `docs_page_test.go` of the package holds the five examples equal to the user page (with the versions, the default ports and the quoted sentences of both modes). The commands that apply it are
 `docker.ApplyInNode`, `WaitInNode`, `RolloutInNode` and `PodWaitingReasonsInNode` (`network.md`).
 
 ### The install (`internal/kind`)
 
-`Capabilities.Routings` declares Gateway API (`capabilities.go`; `Backend.Capabilities` copies the list and each `Images`).
+`Capabilities.Routings` declares Gateway API and Ingress, with the same controller and image (`capabilities.go`; `Backend.Capabilities` copies the list and each `Images`).
 `nativeConfig` appends `RoutingPorts` after the ports of the profile, on the first control plane; without a routing the
 configuration is byte for byte unchanged. `installRouting` (`routing.go`) runs at the end of `Create`, after the file was made
 private: it reads the labelled containers and takes the node of this cluster that publishes `127.0.0.1:<HTTP port>` to 80, then
-for each step of `GatewayAPIPlan()` applies the manifest (2 min bound) and runs its waits, inside the node with
+for each step of the plan of the mode (`planKinds`; an empty plan is `RoutingFailureUnknown` before any read) applies the manifest (2 min bound) and runs its waits, inside the node with
 `/etc/kubernetes/admin.conf` (the dedicated kubeconfig is never opened). Last, `probeRoutingPort` asks
 `GET http://127.0.0.1:<port>/` with no proxy and no redirect followed, any status being an answer, 1 s apart for at most 30 s;
 Each request is bounded to 5 s. The probe is skipped, and logged, when `docker.EnginePortsAreLocal()` is false (Docker
@@ -790,8 +795,8 @@ greyed with one profile, and outside `Profile`; on `Name` the keys belong to the
 cycle 0..`MaxFormWorkers` with no Cmd; `workersStep()` is the one availability read by the header (`←→ Change workers`) and the handler, greyed
 with `reasonWorkersControlPlanes` or `reasonWorkersMany`, the value then dim with `(set by the profile)`. `effective()` =
 `profile().WithWorkers(workers)` feeds the summary, the name limit and `confirm`; `currentWarnings` reads the variant of the count and says an
-identical sentence once. With several nodes the `Time` line reads `longer with several nodes (not measured); ...`, and a `Stop and start` line is
-added when `caps.PowerRefusalFor(p.PowerShape())` is not `PowerFits` (`not available for several control planes; K offers Delete cluster`, else `not available for N nodes yet; K offers Delete cluster`). The help of `K` derives its sentence from `PowerMaxNodes` and `PowerMaxControlPlanes` (`powerLimitHelp`). `InEditMode()` is true while the form is open, so a letter, `?`,
+identical sentence once. With several nodes the `Time` line reads `longer with several nodes (not measured); ...`, and a `Stop, start` line is
+added to the `Cluster` group when `caps.PowerRefusalFor(p.PowerShape())` is not `PowerFits` (`not available for several control planes; K offers Delete cluster`, else `not available for N nodes yet; K offers Delete cluster`). The help of `K` derives its sentence from `PowerMaxNodes` and `PowerMaxControlPlanes` (`powerLimitHelp`). `InEditMode()` is true while the form is open, so a letter, `?`,
 `D`, `q` or `:` typed in `Name` is text and the router does not take it (Rule 135); the help is opened from the list, and says so. A paste goes to
 `Name` only (Rule 111; newlines become spaces).
 
@@ -803,9 +808,9 @@ some node (never for the default profile, whose image is generated), then the ve
 default profile it equals `DefaultProfile`, and a profile with no image on a tested tool is pinned to the newest version.
 `←` and `→` run no Cmd. `kubernetesStep()` is the one availability read by the header (`←→ Change version`), the handler and the dim
 note under the field; it greys in this order with `reasonKubernetesUnknownTool` (no version read), `reasonKubernetesUntested`,
-`reasonKubernetesOne` (fewer than two values). Creation stays possible. The summary has a `Kubernetes` entry after `Nodes`
-(`kubernetesText`): the chosen version, else `<version>, from the profile` (`KubernetesOf`), else `from the profile`, else
-`msgToolChooses`.
+`reasonKubernetesOne` (fewer than two values). Creation stays possible. The summary has a `Kubernetes` line, after `Nodes`,
+only when the chosen value has no version number (`From profile`, `Cluster tool default`): `<version>, from the profile`
+(`KubernetesOf`), else `from the profile`, else `msgToolChooses`. A version shown by the field is not repeated.
 
 **Routing in the form (DEVDESK-1081, `create_routing.go`, `create_routing_bilan.go`).** `Routing` cycles `None` and the modes of
 `caps.Routings`, `None` at opening and after every profile change (`resetFields`, which also restores the ports 8081 and 8443);
@@ -820,11 +825,12 @@ socket table (`ProfileChecksMsg.Table`, `TableRead`), read also when only the ba
 judged with no other read. They follow the warnings of the variant. **The default HTTP port is 8081, not 8080**, which is
 DevDesk's default `network.proxy_port`: the proxy warning is shown only for the configured proxy port.
 
-The summary adds, only with a routing, `Gateway API`, `Image` (with the registry of the profile when one serves `docker.io`),
-`Routes` and what the install adds to `Time`.
+The summary adds, only with a routing: the mode in `Cluster`, the images of the routing in `Images` (when a registry of the
+profile serves `docker.io`, `(through registry docker.io of the profile)` once under the last one), `HTTP` and `HTTPS` in
+`Ports on this machine` (`HTTPS` says `(needs a certificate you configure)`) and what the install adds to `Time`.
 
-**The end of a routed creation.** `ClusterCreatedMsg.Routed` is set by `runCreationCmd`. A `ClassRoutingFailed` error keeps its
-fixed sentence in `:jobs`; a wait that expired with the cluster left in place reads `MsgTimeoutLeft` followed by `; Gateway API
+**The end of a routed creation.** `ClusterCreatedMsg.Routing` (the mode, `RoutingNone` for none) is set by `runCreationCmd`, and every sentence below names its `Label()` (a remembered failure reads it back from its detail). A `ClassRoutingFailed` error keeps its
+fixed sentence in `:jobs`; a wait that expired with the cluster left in place reads `MsgTimeoutLeft` followed by `; <label>
 was not installed`. `routingFooter` gives the footer and `failureLine` a shorter sentence, the name cut so the reason stays at 80
 columns (`routingShortReasons` for the one that is too long). The list is read again and the cursor goes to the cluster.
 
@@ -850,14 +856,24 @@ good one. `ResidueMaxBytes` is shared with `internal/kind` (`residueMaxBytes = c
 
 **A refused Create and a skipped install.** A refused Create moves the focus to the first invalid field, and a port reason starts with `HTTP port:` or
 `HTTPS port:` (not the sentence that names both). When the kubeconfig cannot be secured on a routed creation, `internal/kind` sets
-`Error.RoutingSkipped`: the `:jobs` detail ends with `; Gateway API was not installed` and the footer says it too.
+`Error.RoutingSkipped`: the `:jobs` detail ends with `; <mode> was not installed` and the footer says it too.
 
 **The body (`create_form_render.go`).** One list of painted lines: a blank line (Rule 131), `Profile` (`IconSelect`, `›`, the value, `(2 of 3)` in dim
-with two or more), an optional note (invalid profiles, else where to write one's own), `Name`, a blank line, `What will be created` (`SubTitleStyle`), the
-entries (`Nodes`, `Node image`, `API server`, `Ports and mounts` on one line when both are empty or `Ports` and `Mounts`, `Kubeconfig`, `Cluster tool`,
-`Time`; with a routing those port and mount labels start with `Profile`, the routing's own ports being under `Routes`), a blank line, then, only while there is something to say, `Checking the profile...` or a `Warnings (n)` title under `theme.IconWarning` with one `theme.IconCircle` bullet per warning, followed by a blank line (with no warning there is neither, DEVDESK-1082), and the button.
-`Create anyway` when there is at least one warning, `Create` otherwise. The usable width is the frame less the two columns of border the router's viewport takes off (`usableWidth` = `max(width-2, 1)`): every line is painted on
-it (Rule 115) and the content is at most `maxContentCells` = 100 wide within it (`contentWidth` = `min(usableWidth, 100)`). A value is **never shortened**: sentences wrap at word boundaries with `ansi.Wrap`, data (image, ports, mounts, kubeconfig,
+with two or more), an optional note (invalid profiles), the other fields, `Name`, every value of the top fields at one column (`fieldLead`), a blank line,
+`What will be created` (`SubTitleStyle`), the summary, a blank line, then, only while there is something to say, `Checking the profile...` or a `Warnings (n)` title under `theme.IconWarning` with one `theme.IconCircle` bullet per warning, followed by a blank line (with no warning there is neither, DEVDESK-1082), and the button.
+`Create anyway` when there is at least one warning, `Create` otherwise. Once the checks are in, a greyed `Create` is followed by `createStep().Reason` as a dim note (`dimNote`), whatever field has the focus, in addition to the footer. The usable width is the frame less the two columns of border the router's viewport takes off (`usableWidth` = `max(width-2, 1)`): every line is painted on
+it (Rule 115) and the content is at most `maxContentCells` = 100 wide within it (`contentWidth` = `min(usableWidth, 100)`).
+
+**The summary (`create_summary.go`, DEVDESK-1094).** `summary()` returns `summaryGroup{title, entries, images}`: `Cluster` (`Nodes`,
+`Kubernetes`, the routing mode, `Stop, start`), `Images`, `Ports on this machine` (`API server`, `HTTP`, `HTTPS`, `From profile`), `Files` (`Kubeconfig`,
+`Mounts`, `Registries`), then an untitled group with `Cluster tool` and `Time`. Titles are `theme.DetailLabelStyle`, with no blank line between groups;
+labels and chevrons are `theme.DimStyle`, values `textStyle()`, all values at one column (entries of a group at indent 4, the untitled ones at indent 2).
+`From profile`, `Mounts` and `Registries` have one value per line, `none` for an empty list of ports or mounts (`Registries` is left out instead), and
+`(read-only, every node)` once after the last registry. An image has no label (indent 4, one per distinct node image with `(N nodes)` when shared, then
+the routing's), its note at indent 6; `splitImage(ref, suffix, room)` keeps one line when it fits, else cuts before `@sha256:` and loses no character.
+A node image the tool chooses reads `node image chosen by the cluster tool`. Nothing is left out to make it shorter.
+
+A value is **never shortened**: sentences wrap at word boundaries with `ansi.Wrap`, data (image, ports, mounts, kubeconfig,
 tool line) are cut at the column with `ansi.Hardwrap`, both on the plain text before it is styled, so no escape sequence is cut and no character is lost.
 There is no `theme.ShortPath` on the kubeconfig (it reduces middle segments, `~/.kube` would read `~/.k`). The warnings of the host (those with no `Field`: the proxy credentials, a proxy on the loopback, the clusters running, then the memory) are shown
 first (a stable partition on `Field == ""`; no warning of a profile has an empty field, `TestEveryProfileWarningNamesItsField`), then those of the profile in `Profile.Warnings`' order. Everything the form says is drawn through `components.Printable`
@@ -867,7 +883,7 @@ reported: it is data and may contain the name of the tool; G10 covers the labels
 **The window (R4).** When the body is taller than the viewport, `windowAt(n, h, top)` shows `h` lines exactly: a hint **replaces** the first or last line
 of the window, never adds one (`↑ Profile, Workers, Kubernetes, Routing and Name above`, with `ports` before `and Name` when a routing is chosen / `↑ More above`; `↓ 2 warnings and Create below` / `1 warning and Create below` /
 `Create below` when there is no warning / `More below`, with `theme.IconArrowUp` and `theme.IconArrowDown`). Under three lines there is no hint. `followFocus` runs in
-Update (after a key, a checks answer, a list, a resize), never in a render: the button puts the window at the bottom (the last line is the button),
+Update (after a key, a checks answer, a list, a resize), never in a render: the button puts the window at the bottom, or, when the reason under it is taller than that, as low as keeps the button in the window,
 `Profile` and `Name` bring the window to the top when they fit. `pgup` and `pgdown` scroll by one window without moving the focus. `enter` on a button that
 is out of the window only brings it back (`focusVisible`): a barrier is not crossed blind.
 

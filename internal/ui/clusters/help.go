@@ -71,8 +71,9 @@ func (m Model) GetHelpContent() help.Content {
 			},
 			{
 				Title: "Creating a cluster",
-				Body: "N opens a form that is also the confirmation: the profile, the workers, the Kubernetes version, the routing, the name, what will be created (nodes, image, API server, ports, mounts, registries, kubeconfig, cluster tool, time) and the warnings. " +
-					"Only its Create button starts a creation, and it says Create anyway when there are warnings to accept. It is greyed, and the footer says why, when the configuration directory of a registry does not exist or is not a directory.\n" +
+				Body: "N opens a form that is also the confirmation: the profile, the workers, the Kubernetes version, the routing, the name, what will be created and the warnings. " +
+					"What will be created is grouped under titles: the cluster (nodes, the routing), the images, the ports on this machine (API server, HTTP and HTTPS of a routing, those from the profile) and the files (kubeconfig, mounts, registries), then the cluster tool and the time.\n" +
+					"Only its Create button starts a creation, and it says Create anyway when there are warnings to accept. It is greyed, and the footer and a note under the button say why, when the configuration directory of a registry does not exist or is not a directory.\n" +
 					"The default profile is one control-plane node on a free port, with the newest Kubernetes version offered for the tested cluster tool; it is generated when you open the form and never saved. " +
 					"Your own profiles go under kubernetes.profiles in the configuration and are offered after it, with ← and →; a profile that is not valid is not offered, and the form says how many were left out.\n" +
 					"Workers, changed with ← and →, goes from 0 to " + maxWorkers + ". It starts at the count of the profile, changes nothing in the configuration, and goes back to that count when you change the profile. With 0 the one node runs the workloads too. " +
@@ -92,16 +93,7 @@ func (m Model) GetHelpContent() help.Content {
 					"If the cluster did not become ready in time it is left in place, and the footer says so. A failure is said again in the footer until the next key.\n" +
 					"In the form, every letter and ? are text: open this help from the list.",
 			},
-			{
-				Title: "Routing with Gateway API",
-				Body: "Routing, changed with ← and →, is None unless you choose Gateway API, which installs the Gateway API resources and a controller in the new cluster, from files that are part of DevDesk. " +
-					"Two fields then give the HTTP and HTTPS ports of this machine (" + strconv.Itoa(cluster.DefaultRoutingHTTPPort) + " and " + strconv.Itoa(cluster.DefaultRoutingHTTPSPort) + " to start with). Both are published on " +
-					cluster.RoutingListenAddress().String() + " only. The choice and the ports are not saved, and a change of profile resets them. " +
-					"DevDesk creates no certificate and no HTTPS listener: the HTTPS port serves once you configure a listener with your own certificate.\n" +
-					"The field is greyed for a profile with several control-planes, or one that already publishes node port 80 or 443. A port below 1024 on an engine that runs without root is a warning.\n" +
-					"If the install fails the cluster is left in place and the footer says why: delete it (D) and create it again to retry. " +
-					"Stopping the creation from :jobs during the install is a cancelled creation: what it made is deleted.",
-			},
+			m.routingHelp(),
 			{
 				Title: "Deleting a cluster",
 				Body: "D opens a confirmation that names the cluster, says what is destroyed and that ~/.kube/config is not changed, and asks you to type the name again. " +
@@ -157,6 +149,43 @@ func (m Model) GetHelpContent() help.Content {
 					"A version that is not among the tested ones is said once per detection; nothing is refused for it.",
 			},
 		},
+	}
+}
+
+// routingHelp is the section of the Routing field. It names only the modes the backend offers; with none
+// known, it describes Gateway API.
+func (m Model) routingHelp() help.Section {
+	_, gateway := m.caps().RoutingSpecFor(cluster.RoutingGatewayAPI)
+	_, ingress := m.caps().RoutingSpecFor(cluster.RoutingIngress)
+	const (
+		gatewayInstalls = "installs the Gateway API resources and a controller in the new cluster, from files that are part of DevDesk. "
+		gatewayTLS      = "DevDesk creates no certificate and no HTTPS listener: the HTTPS port serves once you configure a listener with your own certificate."
+		ingressInstalls = "a controller and an IngressClass named traefik, the default class, so an Ingress that names no class is served. "
+	)
+	ingressServes := "An Ingress without tls is served on HTTP only, and " + cluster.RoutingListenAddress().String() + ":" + strconv.Itoa(cluster.DefaultRoutingHTTPSPort) + " (with the default port) answers 404 for it. " +
+		"For TLS, give the Ingress its tls section and the annotation traefik.ingress.kubernetes.io/router.entrypoints: websecure; " +
+		"without that annotation an Ingress with tls is served in clear on HTTP and answers 404 on HTTPS. DevDesk creates no certificate.\n"
+
+	title, choice := "Routing with Gateway API", "Gateway API, which "+gatewayInstalls
+	certificate, ingressText := gatewayTLS+"\n", ""
+	switch {
+	case ingress && gateway:
+		title, choice = "Routing", "Gateway API or Ingress. Gateway API "+gatewayInstalls
+		certificate = "With Gateway API, " + gatewayTLS + "\n"
+		ingressText = "Ingress installs instead " + ingressInstalls + "The two ports are the same. " + ingressServes
+	case ingress:
+		title, choice = "Routing with Ingress", "Ingress, which installs "+ingressInstalls
+		certificate, ingressText = "", ingressServes
+	}
+	return help.Section{
+		Title: title,
+		Body: "Routing, changed with ← and →, is None unless you choose " + choice +
+			"Two fields then give the HTTP and HTTPS ports of this machine (" + strconv.Itoa(cluster.DefaultRoutingHTTPPort) + " and " + strconv.Itoa(cluster.DefaultRoutingHTTPSPort) + " to start with). Both are published on " +
+			cluster.RoutingListenAddress().String() + " only. The choice and the ports are not saved, and a change of profile resets them. " +
+			certificate + ingressText +
+			"The field is greyed for a profile with several control-planes, or one that already publishes node port 80 or 443. A port below 1024 on an engine that runs without root is a warning.\n" +
+			"If the install fails the cluster is left in place and the footer says why: delete it (D) and create it again to retry. " +
+			"Stopping the creation from :jobs during the install is a cancelled creation: what it made is deleted.",
 	}
 }
 
