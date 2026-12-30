@@ -1,0 +1,50 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "045274778697",
+  "strategy": "manual-commit",
+  "branch": "fix/devdesk-1018-flaky-launch-cache",
+  "checkpoints_count": 3,
+  "files_touched": [
+    "docs/testing/engine-containers-security.md",
+    "internal/ui/oci_resources/focus_routing_test.go",
+    "internal/ui/oci_resources/launch_cache_hardening_test.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/04/5274778697/0/metadata.json",
+      "transcript": "/04/5274778697/0/full.jsonl",
+      "compact_transcript": "/04/5274778697/0/transcript.jsonl",
+      "content_hash": "/04/5274778697/0/content_hash.txt",
+      "prompt": "/04/5274778697/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 50,
+    "cache_creation_tokens": 226200,
+    "cache_read_tokens": 2134882,
+    "output_tokens": 13092,
+    "api_call_count": 18,
+    "subagent_tokens": {
+      "input_tokens": 111,
+      "cache_creation_tokens": 576848,
+      "cache_read_tokens": 4467917,
+      "output_tokens": 44562,
+      "api_call_count": 53
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 3,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 0,
+      "key_context": 3,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
