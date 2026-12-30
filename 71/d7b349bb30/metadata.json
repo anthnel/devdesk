@@ -1,0 +1,50 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "71d7b349bb30",
+  "strategy": "manual-commit",
+  "branch": "fix/dashboard-collect-cmds",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "docs/testing/engine-containers-security.md",
+    "internal/ui/dashboard/focus_test.go",
+    "internal/ui/dashboard/model.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/71/d7b349bb30/0/metadata.json",
+      "transcript": "/71/d7b349bb30/0/full.jsonl",
+      "compact_transcript": "/71/d7b349bb30/0/transcript.jsonl",
+      "content_hash": "/71/d7b349bb30/0/content_hash.txt",
+      "prompt": "/71/d7b349bb30/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 32,
+    "cache_creation_tokens": 90999,
+    "cache_read_tokens": 1367505,
+    "output_tokens": 7556,
+    "api_call_count": 12,
+    "subagent_tokens": {
+      "input_tokens": 111,
+      "cache_creation_tokens": 575793,
+      "cache_read_tokens": 5782511,
+      "output_tokens": 34034,
+      "api_call_count": 54
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 2,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 0,
+      "key_context": 2,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
