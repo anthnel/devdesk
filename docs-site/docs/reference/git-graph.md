@@ -5,7 +5,7 @@ branches and its stash. Press `J` on a git repository in the Workspaces view to 
 and `esc` to come back to the same row, with its status read again. It has no `:` command:
 it needs a repository, and the Workspaces list is where you choose one.
 
-The view reads the repository. It writes only when you ask, with one of these keys: `F`, which fetches and fast-forwards (see
+The view only reads until you ask it to write, with one of these keys: `F`, which fetches and fast-forwards (see
 [Fetching and fast-forwarding](#fetching-and-fast-forwarding)), `Z`, which pushes the current branch to its upstream (see
 [Pushing](#pushing)), `enter` on a local branch of the Branches level, which switches to it (see
 [Switching a branch](#switching-a-branch)), `enter` on a remote branch, which creates the branch that tracks it (see
