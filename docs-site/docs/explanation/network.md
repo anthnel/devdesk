@@ -215,7 +215,7 @@ move from the fields to the buttons. `enter` on a text field still runs the
 diagnostics, so nobody has to walk to a button first.
 
 Trace Path opens a level of the Diagnostics tab, `Network › Path › <target>`,
-with the table described under [The path trace](#the-path-trace--internalnettrace)
+with the table described under [The path trace](#the-path-trace-internalnettrace)
 (Hop, Step, Address, RTT). The trace starts when you press the button, from
 this machine, and nothing is sent before. `esc` cancels a running trace; `esc`
 again returns to the form, with Target, Port and DNS Server as you left them.

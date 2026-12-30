@@ -21,9 +21,10 @@ default — an absent key is not an error, `config.Default()` fills it in.
 | `secret_backend` | string | `auto` | `auto` \| `keyring` \| `git-credential` — pins the credential storage backend |
 | `motion` | string | `blink` | `blink` \| `static` — whether a running row's activity dot blinks; `static` keeps it a steady `●`. Per context, exact case (`Static` is invalid). Editable in `:cfg` > Appearance > Motion. Any other value behaves as `blink` and logs `WARN [config] app.motion …` |
 | `when_unfocused` | string | `pause` | `pause` \| `run` — what DevDesk does while the terminal has no focus: `pause` suspends the animation and the periodic dashboard and image reads, `run` suspends nothing. Per context, exact case. Editable in `:cfg` > Appearance > When unfocused. Any other value behaves as `pause` and logs `WARN [config] app.when_unfocused …` |
+| `container_engine` | string | `auto` | `auto` \| `docker` \| `podman`, or an explicit path to a binary. `auto` picks Docker if it's on PATH, Podman otherwise. A pinned engine that isn't installed is an error, not a silent fall back to the other one — see [Container engine](../explanation/network.md#container-engine-docker-or-podman) |
+| `gauge_glyph` | string | `shade` | `shade` \| `block` — the fill of the load gauges, the netdiag waterfall and the Agent usage breakdown bar. `shade` draws `░` for fill and track, told apart by color. `block` draws `█` over a `░` track; `█` has an ambiguous width and breaks the columns on a terminal that draws it double-width |
 
 **`theme: auto`.** DevDesk asks the terminal once for its background color (OSC 11). It applies `theme_dark` first, waits up to 500 ms, then switches to `theme_light` if the terminal reports a light background. No answer (older tmux, some Terminal.app versions, conhost) keeps the dark theme, with no message. The answer is kept for the run; the terminal is not asked again, and a later change of terminal color is not followed. A custom theme used by `auto` must reach a 4.5:1 text contrast; below that, or if it is unreadable or invalid, DevDesk uses `default` and shows a footer warning, once per theme. Choosing a named theme in `:cfg` replaces `auto` and is saved. The `:cfg` row `Theme in use` shows the theme applied and why.
-| `container_engine` | string | `auto` | `auto` \| `docker` \| `podman`, or an explicit path to a binary. `auto` picks Docker if it's on PATH, Podman otherwise. A pinned engine that isn't installed is an error, not a silent fall back to the other one — see [Container engine](../explanation/network.md#container-engine-docker-or-podman) |
 
 ## `forge:`
 
@@ -76,6 +77,7 @@ scan:
     kubeconform: { source: auto, binary: "", image: "", kubernetes_version: 1.36.0 }
     helm:        { source: auto, binary: "", image: "" }
     kustomize:   { source: auto, binary: "", image: "", allow_remote_bases: false }
+    cosign:      { source: auto, binary: "", image: "" }
 ```
 
 ### `scan.categories.<category>`
@@ -99,6 +101,10 @@ that cannot run is reported by every scan that needed it; a tool nobody ticked
 is never required, installed or not.
 
 ### `scan.tools.<tool>`
+
+`cosign` verifies [image signatures](../explanation/signatures.md). It belongs to
+no category: it runs before a pull as well as during a scan, and
+`scan.image_verification` is its only switch.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
@@ -154,6 +160,49 @@ only when installed. Untick them to go back.
 | `proxy_port` | int | `8080` | The one port every named Forward route is served on (`http://api.localhost:8080`). Loopback only, 1024–65535 — a value outside that range is logged and replaced by the default |
 
 Forwards themselves are not in `config.yaml`: they live in `~/.devdesk/forwards.yaml`, shared by every context (see [Network](../explanation/network.md#the-forward-tab-internalforward)).
+
+## `containers:`
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `sensitive_env` | list of strings | `[]` | Extra Go regular expressions, matched without regard to case against environment variable names. A matching value is masked wherever DevDesk shows or copies a container's environment. They add to the built-in patterns and never remove one. An invalid entry is reported; the built-in and the valid entries still apply |
+
+## `kubernetes:`
+
+Used by the [Clusters](clusters.md) view. An absent section is never written.
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `backend` | string | the default backend | The tool that runs the local clusters |
+| `profiles` | list | `[]` | Cluster profiles proposed by the creation form, after `Default profile` |
+| `profiles[].name` | string | | Profile name, unique in the file |
+| `profiles[].nodes[]` | list | one control plane | `role` (`control-plane` or `worker`) and an optional `image` |
+| `profiles[].ports[]` | list | | `host_port`, `node_port`, and optional `listen_address` (loopback by default) and `protocol` (TCP by default) |
+| `profiles[].mounts[]` | list | | `host_path`, `node_path`, `read_only` |
+| `profiles[].registries[]` | list | | `host` and `config_dir`, a directory of this machine mounted read-only on every node |
+| `profiles[].api_address` | string | loopback | IP address of the API server |
+
+A profile that is not valid is not offered; the context still loads. See
+[Clusters](clusters.md) for the rules and examples.
+
+## `agent_usage:`
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `prices` | map | none | Price per model, in USD per million tokens, used by the cost estimate of `:agent-usage`. DevDesk ships no price |
+
+```yaml
+agent_usage:
+  prices:
+    claude-example-model:   # the model name, exactly as the transcript writes it
+      input: 3              # example numbers, not real prices
+      output: 15
+      cache_write_5m: 3.75
+      cache_write_1h: 6
+      cache_read: 0.3
+```
+
+Each rate is optional. A new context file carries this example as a comment.
 
 ## Files beside `config.yaml`
 

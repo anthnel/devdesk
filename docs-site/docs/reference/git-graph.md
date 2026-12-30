@@ -5,10 +5,11 @@ branches and its stash. Press `J` on a git repository in the Workspaces view to 
 and `esc` to come back to the same row, with its status read again. It has no `:` command:
 it needs a repository, and the Workspaces list is where you choose one.
 
-For now the view **only reads**, with six exceptions: `F`, which fetches and fast-forwards (see
+The view reads the repository. It writes only when you ask, with one of these keys: `F`, which fetches and fast-forwards (see
 [Fetching and fast-forwarding](#fetching-and-fast-forwarding)), `Z`, which pushes the current branch to its upstream (see
 [Pushing](#pushing)), `enter` on a local branch of the Branches level, which switches to it (see
-[Switching a branch](#switching-a-branch)), `N`, which makes a branch (see [Creating a branch](#creating-a-branch)), `D`, which deletes a merged local branch (see
+[Switching a branch](#switching-a-branch)), `enter` on a remote branch, which creates the branch that tracks it (see
+[Tracking a remote branch](#tracking-a-remote-branch)), `space` on the Changes level, which stages and unstages, `N`, which makes a branch (see [Creating a branch](#creating-a-branch)), `D`, which deletes a merged local branch (see
 [Deleting a branch](#deleting-a-branch)), and `P`, which deletes all the merged local branches that are safe to lose in one go (see
 [Pruning merged branches](#pruning-merged-branches)). `enter` on a commit lists the files it changed, `enter` on a file of that list or on a
 changed file shows its diff (see [The files of a commit](#the-files-of-a-commit) and [Diffs](#diffs)). `N` on the Changes level commits what is staged (see [Committing](#committing)), `N` on the Stash level stashes your work in progress (see [Stashing](#stashing)), `enter` there applies a stash entry DevDesk made and drops it (see [Applying a stash entry](#applying-a-stash-entry)), and `D` drops one (see [Dropping a stash entry](#dropping-a-stash-entry)).
@@ -70,8 +71,8 @@ sequences and control characters in a commit subject or a branch name are replac
 ## The branches
 
 The Branches level lists, in one table, the local branches, then the remote branches, then the tags, each sorted by name.
-The `Type` column says which, and `/` filters on it, so `tag` shows the tags alone. The level acts in three ways: `enter` on a local
-branch switches to it ([Switching a branch](#switching-a-branch)), `D` deletes a merged one ([Deleting a branch](#deleting-a-branch)) and `P` prunes
+The `Type` column says which, and `/` filters on it, so `tag` shows the tags alone. The level acts in these ways: `enter` on a local
+branch switches to it ([Switching a branch](#switching-a-branch)), `enter` on a remote branch tracks it ([Tracking a remote branch](#tracking-a-remote-branch)), `N` makes a branch ([Creating a branch](#creating-a-branch)), `D` deletes a merged one ([Deleting a branch](#deleting-a-branch)) and `P` prunes
 the merged ones ([Pruning merged branches](#pruning-merged-branches)); the rest only shows.
 
 - `Commit` is the short hash of the commit the reference points at. An annotated tag shows the commit it ends at, like a
@@ -81,7 +82,7 @@ the merged ones ([Pruning merged branches](#pruning-merged-branches)); the rest 
   one behind (both numbers are always written), `gone` means the upstream was deleted. A branch that tracks nothing has both
   empty. `Upstream` is the first column to go when the terminal is narrow.
 - A remote branch that no local branch tracks, and that no local branch is named after (`origin/feature` and a local
-  `feature`, whatever the remote is called), says `no local equivalent`. `/` finds them with `no local`. Nothing acts on them yet. A remote's own
+  `feature`, whatever the remote is called), says `no local equivalent`. `/` finds them with `no local`; `enter` [tracks one](#tracking-a-remote-branch). A remote's own
   `HEAD` shows where it points (`→ origin/main`) and is never marked.
 - Nothing creates, deletes or moves a tag: `enter` and `D` on a tag are greyed, and say so when you press them.
 - Names are drawn as plain text, in any script, and a name that starts with a dash is a name like any other.

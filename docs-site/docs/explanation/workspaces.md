@@ -17,6 +17,8 @@ A few implementation notes worth knowing if you're extending the icon table:
 
 A git repository is given the *same* visual role wherever DevDesk shows one — in `ws`, in the security inventory, and in the forge explorer. One object, one color, across three otherwise-unrelated views.
 
+`J` on a repository opens its [git view](../reference/git-graph.md): commits, changes, branches and stash.
+
 ## The activity dot
 
 The same leftmost column doubles as an activity indicator. A row at rest shows its icon. While something runs on it, the icon gives way to a dot:
