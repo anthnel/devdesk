@@ -22,10 +22,12 @@ func isolateFocusTest(t *testing.T) {
 	t.Setenv("USERPROFILE", t.TempDir())
 }
 
-// collect runs cmd (flattening batches) and returns what arrives in window.
-func collect(cmd tea.Cmd, window time.Duration) []tea.Msg {
+// collect runs cmd and its batches concurrently and returns once every Cmd has returned (DEVDESK-1018).
+// A tea.Sequence is not run: its steps are returned as one message.
+func collect(cmd tea.Cmd) []tea.Msg {
 	var (
 		mu  sync.Mutex
+		wg  sync.WaitGroup
 		out []tea.Msg
 		run func(tea.Cmd)
 	)
@@ -33,7 +35,9 @@ func collect(cmd tea.Cmd, window time.Duration) []tea.Msg {
 		if c == nil {
 			return
 		}
+		wg.Add(1)
 		go func() {
+			defer wg.Done()
 			msg := c()
 			if batch, ok := msg.(tea.BatchMsg); ok {
 				for _, sub := range batch {
@@ -50,10 +54,8 @@ func collect(cmd tea.Cmd, window time.Duration) []tea.Msg {
 		}()
 	}
 	run(cmd)
-	time.Sleep(window)
-	mu.Lock()
-	defer mu.Unlock()
-	return append([]tea.Msg(nil), out...)
+	wg.Wait()
+	return out
 }
 
 func hasType[T any](msgs []tea.Msg) bool {
@@ -84,7 +86,7 @@ func TestBlurredRefreshTickSkipsTheFetches(t *testing.T) {
 	m := feed(t, newTestModel(t), shared.TerminalFocusMsg{Focused: false})
 
 	_, cmd := m.Update(RefreshTickMsg(time.Now()))
-	msgs := collect(cmd, 500*time.Millisecond)
+	msgs := collect(cmd)
 
 	if anyFetch(msgs) {
 		t.Errorf("blurred RefreshTickMsg fetched; got %v", types(msgs))
@@ -100,7 +102,7 @@ func TestRefreshTickStillFetchesWithoutAFocusMessage(t *testing.T) {
 	m := newTestModel(t)
 
 	_, cmd := m.Update(RefreshTickMsg(time.Now()))
-	msgs := collect(cmd, 500*time.Millisecond)
+	msgs := collect(cmd)
 
 	for name, ok := range map[string]bool{
 		"ImagesListMsg":      hasType[ImagesListMsg](msgs),
@@ -124,7 +126,7 @@ func TestRefreshTickAfterResumeFetchesAgain(t *testing.T) {
 	m = feed(t, m, shared.TerminalFocusMsg{Focused: true, Resume: true})
 
 	_, cmd := m.Update(RefreshTickMsg(time.Now()))
-	msgs := collect(cmd, 500*time.Millisecond)
+	msgs := collect(cmd)
 
 	if !anyFetch(msgs) {
 		t.Errorf("the tick after a resume did not re-read; got %v", types(msgs))
@@ -143,7 +145,7 @@ func TestFocusResumeRefreshesOnceWithoutANewTimer(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("a resuming TerminalFocusMsg returned no Cmd")
 	}
-	msgs := collect(cmd, 500*time.Millisecond)
+	msgs := collect(cmd)
 
 	for name, ok := range map[string]bool{
 		"ImagesListMsg":      hasType[ImagesListMsg](msgs),
@@ -166,7 +168,7 @@ func TestFocusResumeRunsNoScan(t *testing.T) {
 	m := feed(t, loadedModel(t), shared.TerminalFocusMsg{Focused: false})
 
 	_, cmd := m.Update(shared.TerminalFocusMsg{Focused: true, Resume: true})
-	for _, msg := range collect(cmd, 500*time.Millisecond) {
+	for _, msg := range collect(cmd) {
 		if name := reflect.TypeOf(msg).String(); !isReadMsg(msg) {
 			t.Errorf("resume produced %s, only listing/cache messages are allowed", name)
 		}

@@ -10,6 +10,7 @@ Moved verbatim from `.claude/CLAUDE.md` (its "Testing" section) so that the file
 - Tests and real signals (DEVDESK-708, DEVDESK-711).
 - Tests and the fake CLI (OC-02, DEVDESK-797).
 - Tests and the real engine (DEVDESK-798, OC-03a; DEVDESK-799, OC-03b).
+- Tests and a view's Cmds on goroutines (DEVDESK-1018).
 - Tests and engine launches (DEVDESK-802, OC-05, G2).
 - Tests and destructive verbs (DEVDESK-803, OC-06, G3).
 - Tests and what is destroyed (DEVDESK-820, OC-22, S2/C2).
@@ -120,6 +121,11 @@ offender at once (heavy: the whole suite, outside `ci`, `check` and `test`); `en
 tests of the guard itself. A test that reaches a real engine on purpose calls `engineguard.AllowRealEngine(t)`,
 which fails unless `DEVDESK_ENGINE_CONTRACT=1` and `CI` is empty. A panic in a goroutine ends the test binary. No `t.Parallel`. See
 `docs/architecture/network.md`, "Tests and the real engine".
+
+**Tests and a view's Cmds on goroutines (DEVDESK-1018).** A test that runs a view's Cmds on goroutines waits for all of them
+before it returns (`collect` in `internal/ui/oci_resources`, guarded by `TestCollectWaitsForEveryCmd`): a Cmd still running
+after the test resolves `docker` on the `PATH` its cleanup restored, and the guard above panics and ends the binary. Shorten
+a tick it starts with `testutil.FastTimers` rather than abandon it. `internal/ui/dashboard`'s `collect` still waits a fixed window.
 
 **Tests and engine launches (DEVDESK-802, OC-05, G2).** Guard G2 is static: `TestOnlyTheRunnersStartTheEngine`
 (`internal/engineguard/launch_guard_test.go`) reads every non-test `.go` file of the module with `go/parser` and fails,
