@@ -37,13 +37,17 @@ func TestTheKindFieldOfAJobListsEveryKindOfTheRegistry(t *testing.T) {
 // OC-70 (DEVDESK-888): no tool of the server stops or starts a cluster, and none creates or deletes one. The
 // server reports the runs (jobs_list, jobs_get) and cancels one that still waits (jobs_cancel); the effect on
 // a cluster is the user's, taken in :clusters. The static half is guard G14a (internal/engineguard); this is
-// the registration itself, which is what an agent sees.
+// the registration itself, which is what an agent sees. clusters_list is the one tool that may name a cluster:
+// it only reads (DEVDESK-1096).
 func TestNoToolOfTheServerActsOnAClusterOrItsNodes(t *testing.T) {
 	names := listToolNames(t, connect(t, testEnv(nil)))
 	for _, def := range tools() {
 		names = append(names, def.Name)
 	}
 	for _, name := range names {
+		if name == "clusters_list" {
+			continue
+		}
 		for _, word := range []string{"cluster", "kube", "node", "stop", "start_cluster"} {
 			if strings.Contains(name, word) {
 				t.Errorf("the tool %q names %q: the server stops, starts, creates and deletes no cluster", name, word)
