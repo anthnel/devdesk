@@ -1,0 +1,5 @@
+Vérifie s'il faut mettre a jour le serveur mcp pour offrir les dernières fonctionnalités
+
+---
+
+Ok
