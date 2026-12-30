@@ -83,20 +83,31 @@ func blockAfter(t *testing.T, area []string, title string) []string {
 }
 
 // summaryValues reads "What will be created" back: label to the value with its continuation rows put
-// back. A continuation row that is not hung under the column of the values is a failure of the test.
+// back. Since DEVDESK-1094 the entries stand under group titles, and the images of the "Images" group have no
+// label: they come back under "Images". A continuation row that is not hung under the column of the values
+// is a failure of the test.
 func summaryValues(t *testing.T, area []string) map[string]string {
 	t.Helper()
+	titles := map[string]bool{"Cluster": true, "Images": true, "Ports on this machine": true, "Files": true}
 	values := map[string]string{}
-	label, column := "", 0
+	group, label, column := "", "", 0
 	for _, l := range blockAfter(t, area, "What will be created") {
+		indent := len(l) - len(strings.TrimLeft(l, " "))
+		if text := strings.TrimSpace(l); indent == 2 && titles[text] {
+			group, label = text, ""
+			continue
+		}
 		chevron := " " + theme.IconChevronRight + " "
-		if before, after, ok := strings.Cut(l, chevron); ok && strings.HasPrefix(l, "  ") && !strings.HasPrefix(l, "   ") {
+		if before, after, ok := strings.Cut(l, chevron); ok && (indent == 2 || indent == 4) {
 			label = strings.TrimSpace(before)
 			column = ansi.StringWidth(before) + ansi.StringWidth(chevron)
 			values[label] = after
 			continue
 		}
-		indent := len(l) - len(strings.TrimLeft(l, " "))
+		if group == "Images" && indent == 4 {
+			values[group] += strings.TrimSpace(l)
+			continue
+		}
 		if label == "" || indent < column {
 			t.Errorf("a row of the summary is not hung under the values (indent %d, the values start at cell %d): %q", indent, column, l)
 			continue
@@ -125,10 +136,10 @@ func TestTheCreateFormKeepsEveryValueWholeAt80And100Columns(t *testing.T) {
 
 			values := summaryValues(t, area)
 			for label, want := range map[string]string{
-				"Node image": longImage(),
-				"Mounts":     longMountHost() + " → /data",
-				"Kubeconfig": "~/.kube/devdesk-" + strings.Repeat("p", 44) + ".yaml",
-				"Ports":      "0.0.0.0:8080 → node 80/TCP",
+				"Images":       longImage(),
+				"Mounts":       longMountHost() + " → /data",
+				"Kubeconfig":   "~/.kube/devdesk-" + strings.Repeat("p", 44) + ".yaml",
+				"From profile": "0.0.0.0:8080 → node 80/TCP",
 			} {
 				if got := nospace(values[label]); got != nospace(want) {
 					t.Errorf("%s reads %q on screen, want %q: a value is never shortened and never moved", label, got, nospace(want))

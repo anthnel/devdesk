@@ -36,7 +36,7 @@ const (
 // workersLineOf is the rendered line of the Workers field, stripped.
 func workersLineOf(t *testing.T, m Model) string {
 	t.Helper()
-	return wantLine(t, m, "Workers "+theme.IconSelect)
+	return fieldLine(t, m, "Workers")
 }
 
 func workersValue(t *testing.T, m Model) string {
@@ -49,7 +49,7 @@ func workersValue(t *testing.T, m Model) string {
 func atWorkers(t *testing.T, m Model) Model {
 	t.Helper()
 	m = pressEach(t, m, "up", "up", "up", "up", "up", "up", "up", "up", "down")
-	if _, ok := lineHolding(m, field("Workers "+theme.IconSelect, true)); !ok {
+	if _, ok := lineHolding(m, field("Workers", true)); !ok {
 		t.Fatalf("↓ from Profile does not reach the Workers field:\n%s", bodyText(m))
 	}
 	return m
@@ -90,10 +90,7 @@ func changeShortcut(t *testing.T, m Model) shortcut.Shortcut {
 func TestTheWorkersFieldStandsBetweenProfileAndName(t *testing.T) {
 	m := workersForm(t, config.Default())
 	lines := bodyOf(m)
-	indexOf := func(sub string) int {
-		return slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, sub) })
-	}
-	profile, workers, name := indexOf("Profile "+theme.IconSelect), indexOf("Workers "+theme.IconSelect), indexOf("Name "+theme.IconChevronRight)
+	profile, workers, name := fieldIndex(lines, "Profile"), fieldIndex(lines, "Workers"), fieldIndex(lines, "Name")
 	if workers < 0 || profile >= workers || workers >= name {
 		t.Fatalf("lines: Profile %d, Workers %d, Name %d, want them in this order:\n%s", profile, workers, name, bodyText(m))
 	}
@@ -191,7 +188,7 @@ func TestAProfileTheFormCannotOverrideGreysTheWorkers(t *testing.T) {
 			dim := foregroundOf(theme.DimStyle)
 			raw := ""
 			for _, l := range strings.Split(m.Render(), "\n") {
-				if strings.Contains(stripped(l), "Workers "+theme.IconSelect) {
+				if isFieldLine(stripped(l), "Workers") {
 					raw = l
 				}
 			}
@@ -385,10 +382,10 @@ func powerFormOn(t *testing.T, cfg *config.Config, limit int) Model {
 func TestTheSummarySaysTimeAndStopAndStartForSeveralNodes(t *testing.T) {
 	stopAndStart := func(t *testing.T, m Model) (string, bool) {
 		entries := summaryOf(t, m)
-		if !hasEntry(entries, "Stop and start") {
+		if !hasEntry(entries, "Stop, start") {
 			return "", false
 		}
-		return entryNamed(t, entries, "Stop and start").full(" "), true
+		return entryNamed(t, entries, "Stop, start").full(" "), true
 	}
 	wantTime := func(t *testing.T, m Model, several bool) {
 		t.Helper()
@@ -406,13 +403,13 @@ func TestTheSummarySaysTimeAndStopAndStartForSeveralNodes(t *testing.T) {
 		m := powerForm(t, 1)
 		wantTime(t, m, false)
 		if v, ok := stopAndStart(t, m); ok {
-			t.Errorf("Stop and start = %q for one node, want no line", v)
+			t.Errorf("Stop, start = %q for one node, want no line", v)
 		}
 		m, _ = press(t, m, "right")
 		wantTime(t, m, true)
 		v, ok := stopAndStart(t, m)
 		if !ok || strings.Join(strings.Fields(v), " ") != "not available for 2 nodes yet; K offers Delete cluster" {
-			t.Errorf("Stop and start = %q (present %v)", v, ok)
+			t.Errorf("Stop, start = %q (present %v)", v, ok)
 		}
 	})
 
@@ -424,7 +421,7 @@ func TestTheSummarySaysTimeAndStopAndStartForSeveralNodes(t *testing.T) {
 		}
 		wantTime(t, m, true)
 		if v, ok := stopAndStart(t, m); ok {
-			t.Errorf("Stop and start = %q, want no line: 4 nodes are within the limit", v)
+			t.Errorf("Stop, start = %q, want no line: 4 nodes are within the limit", v)
 		}
 	})
 }
@@ -483,11 +480,11 @@ func TestTheSummaryRefusesStopAndStartByTheShapeOfTheProfile(t *testing.T) {
 			}
 			entries := summaryOf(t, m)
 			got := ""
-			if hasEntry(entries, "Stop and start") {
-				got = strings.Join(strings.Fields(entryNamed(t, entries, "Stop and start").full(" ")), " ")
+			if hasEntry(entries, "Stop, start") {
+				got = strings.Join(strings.Fields(entryNamed(t, entries, "Stop, start").full(" ")), " ")
 			}
 			if got != tc.want {
-				t.Errorf("Stop and start = %q, want %q", got, tc.want)
+				t.Errorf("Stop, start = %q, want %q", got, tc.want)
 			}
 		})
 	}

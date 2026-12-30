@@ -217,15 +217,26 @@ It also says `The cluster tool is still being detected` until the detection has 
 | Routing | `None` (the default), `Gateway API` or `Ingress`. Cycle with `←` and `→` ([Routing with Gateway API](#routing-with-gateway-api), [Routing with Ingress](#routing-with-ingress)) |
 | HTTP port, HTTPS port | The two ports of this machine, 8081 and 8443 to start with. Shown with `Gateway API` and `Ingress` |
 | Name | The name of the cluster. It is text: every letter, `?` and `D` included, goes into it |
-| What will be created | Nodes, Kubernetes version, node image, API server, ports and mounts, registries (when the profile has some), kubeconfig, cluster tool and time. For a layout `K` cannot stop, also `Stop and start` |
+| What will be created | What the creation will do, in groups ([What will be created](#what-will-be-created)) |
 | Warnings | What to know before you accept, one bullet per warning. The section is not shown when there is none |
-| Button | `Create`, or `Create anyway` when there is at least one warning. It reads `Checking the profile...` and does nothing until the checks are back. It is greyed when a [registry directory](#private-registry-or-mirror) is missing or is not a directory, or a [routing port](#ports) is refused |
+| Button | `Create`, or `Create anyway` when there is at least one warning. It reads `Checking the profile...` and does nothing until the checks are back. It is greyed when a [registry directory](#private-registry-or-mirror) is missing or is not a directory, or a [routing port](#ports) is refused; the reason is then written under it |
 
 Move between the stops (Profile, Workers, Kubernetes, Routing, the two ports when they are shown, Name, button) with `↑` and `↓`. `enter` moves to the next stop and, on the button, creates.
 `esc` closes the form from any stop and creates nothing. `pgup` and `pgdown` scroll a form taller than the terminal; a line at the top or the bottom
 says what is hidden, for example `2 warnings and Create below`. The form works with the keyboard only: it has no mouse support, by choice.
 
 The content is at most 100 cells wide. A long value, a path for example, wraps onto the next line and is never shortened, so what you read is the real value.
+
+### What will be created
+
+The summary is grouped under titles. The `Cluster tool` and `Time` lines come last, under no title.
+
+| Group | Lines |
+|---|---|
+| Cluster | `Nodes`. `Kubernetes`, only when the field shows no version number (`From profile` or `Cluster tool default`). With a routing, a `Gateway API` or `Ingress` line. `Stop, start`, only for a layout of several nodes that `K` cannot stop |
+| Images | One line or more per image, with no label: the node images, then the controller image of a routing. An image that several nodes share is listed once, with their number. A long reference takes several lines, never shortened |
+| Ports on this machine | `API server`. With a routing, `HTTP` and `HTTPS`. `From profile`, the ports the profile publishes, or `none` |
+| Files | `Kubeconfig`, `Mounts` (or `none`) and, when the profile has some, `Registries` |
 
 ### The default profile
 
@@ -234,7 +245,7 @@ Its `Workers` field starts at 0. On a tested version of the tool, its node image
 On any other version it names no image, and the tool picks one. DevDesk generates it when the form opens and never saves it.
 
 Your own profiles live in the configuration, under `kubernetes.profiles`, and come after it. A profile that is not valid is not offered, and the form says how
-many were left out; the configuration view tells why. With a single profile, a line reminds you where to write your own.
+many were left out; the configuration view tells why. The `?` help of the Clusters view says where to write your own.
 
 A profile lists its nodes under `kubernetes.profiles[].nodes[]`, each with a role, `control-plane` or `worker`. A profile that
 lists nodes needs at least one control plane. The control planes always come from the profile; the form changes only the workers.
@@ -252,7 +263,7 @@ The `Workers` field starts at the number of workers of the profile. Change it wi
   `The profile has more than 3 workers: its nodes are set in the configuration`.
 
 With more than one node, the `Time` line reads `longer with several nodes (not measured); waits up to 5 min for it to be ready`.
-For a cluster that cannot be stopped, a `Stop and start` line reads `not available for several control planes; K offers Delete cluster` or `not available for 5 nodes yet; K offers Delete cluster` (with the number of nodes).
+For a cluster that cannot be stopped, a `Stop, start` line reads `not available for several control planes; K offers Delete cluster` or `not available for 5 nodes yet; K offers Delete cluster` (with the number of nodes).
 Creations were timed on a small test machine only: how long one takes with more nodes on yours is not known.
 
 ### Kubernetes version
@@ -273,9 +284,9 @@ DevDesk's lab tests created a cluster of each of these versions, on Docker and o
   therefore pinned to the newest version; it is the version the tool would pick by default.
 - **What a choice does.** It sets the image of every node of the cluster you create, even nodes for which the profile
   names another. DevDesk never writes it to the configuration, and changing the profile resets the field.
-- **The summary.** The `Kubernetes` line reads the version, for example `1.36.4`. With `From profile` it reads
-  `1.36.4, from the profile` when every node names that very image of the table, and `from the profile` otherwise.
-  The `Node image` lines show the full reference.
+- **The summary.** When the field shows a version number, the summary has no `Kubernetes` line: the field says it.
+  With `From profile` the line reads `1.36.4, from the profile` when every node names that very image of the table,
+  and `from the profile` otherwise. The `Images` group shows the full reference.
 
 To create a cluster at Kubernetes 1.35.8 with the tool at 0.33.0: press `N`, press `↓` until the cursor is on
 `Kubernetes`, press `→` twice, then go down to `Create` and press `enter`.
@@ -289,8 +300,8 @@ Your `kubectl` supports one minor version of difference with the cluster. An old
 #### When the field is greyed
 
 The field is dim, the reason is written under it, and `←` or `→` says it in the footer. You can still create the
-cluster: the profile decides (`From profile`), or else the tool (`Cluster tool default`, and the summary reads
-`chosen by the cluster tool`).
+cluster: the profile decides (`From profile`), or else the tool (`Cluster tool default`: the `Kubernetes` line reads
+`chosen by the cluster tool`, and the `Images` group `node image chosen by the cluster tool`).
 
 | Reason | Why |
 |---|---|
@@ -638,9 +649,14 @@ services over HTTP from this machine. In the creation form, set `Routing` to `Ga
 3. Keep 8081 and 8443, or type other ports.
 4. Go to the button, then press `enter`.
 
-The choice and the ports are never saved, and a change of profile resets them. The form adds three lines to
-`What will be created` (`Gateway API`, `Image` and `Routes`) and the time the install adds. That time was about 10 seconds
-to 1 minute, image pull included, on a test VM.
+The choice and the ports are never saved, and a change of profile resets them. In `What will be created`, the form adds:
+
+- a `Gateway API` line in `Cluster`;
+- the controller image in `Images`, followed by `(through registry docker.io of the profile)` when the profile has a registry for `docker.io`;
+- an `HTTP` and an `HTTPS` line in `Ports on this machine` (the second says `(needs a certificate you configure)`);
+- the time the install adds, on the `Time` line.
+
+That time was about 10 seconds to 1 minute, image pull included, on a test VM.
 
 ### What is installed
 
@@ -779,7 +795,7 @@ Without a mirror, a node that cannot reach `docker.io` cannot install Gateway AP
 | `The HTTP and HTTPS ports must differ` | Type another port |
 | `HTTP port: Port must be a number from 1 to 65535` (or `HTTPS port:`) | Correct that field |
 
-A refused port greys `Create`. Press `enter` on the button to read why: the field is then underlined.
+A refused port greys `Create`, and the reason is written under the button. Press `enter` on the button to underline the field.
 
 These are warnings, and `Create anyway` stays offered:
 
@@ -819,8 +835,9 @@ DevDesk can install an [Ingress](https://kubernetes.io/docs/concepts/services-ne
 cluster it creates, so that your `Ingress` objects answer on this machine. In the creation form, set `Routing` to `Ingress`.
 
 The prerequisites and the steps are those of [Gateway API](#prerequisites), with `→` pressed until `Routing` reads
-`Ingress`. Switching between `Gateway API` and `Ingress` keeps the ports you typed. The form adds `Ingress`, `Image` and
-`Routes` to `What will be created`, and the time the install adds.
+`Ingress`. Switching between `Gateway API` and `Ingress` keeps the ports you typed. In `What will be created`, the form
+adds an `Ingress` line in `Cluster`, the controller image in `Images`, `HTTP` and `HTTPS` lines in
+`Ports on this machine`, and the time the install adds.
 
 ### What Ingress installs
 

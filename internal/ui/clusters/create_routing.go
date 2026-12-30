@@ -153,7 +153,7 @@ func (m Model) stepRouting(key string) (tea.Model, tea.Cmd) {
 
 // routingLine is the cycle field of the routing, dim when ←→ cannot change it.
 func (f *createForm) routingLine() string {
-	line := fieldPrefix("Routing "+theme.IconSelect+" "+theme.IconChevronRight+" ", f.focus == fieldRouting)
+	line := fieldLead("Routing", true, f.focus == fieldRouting)
 	if !f.routingArrows().Enabled() {
 		return line + theme.DimStyle.Render(f.mode.Label())
 	}
@@ -164,21 +164,40 @@ func (f *createForm) routingLine() string {
 
 // portLine is the text field of one port on one line (Rule 120).
 func (f *createForm) portLine(label string, field formField, in textinput.Model) string {
-	prefix := fieldPrefix(label+" "+theme.IconChevronRight, f.focus == field)
-	room := max(f.contentWidth()-ansi.StringWidth(prefix)-1, 4)
-	return prefix + theme.Bg(" ") + components.ClampField(in.View(), room)
+	prefix := fieldLead(label, false, f.focus == field)
+	room := max(f.contentWidth()-ansi.StringWidth(prefix), 4)
+	return prefix + components.ClampField(in.View(), room)
 }
 
-// routingSummary is what "What will be created" says of the routing; nothing without one.
-func (f *createForm) routingSummary(p cluster.Profile) []summaryEntry {
-	spec, ok := f.caps.RoutingSpecFor(f.mode)
-	if f.mode == cluster.RoutingNone || !ok {
+// chosenRouting is what the backend says it installs for the mode of the field; false without a routing.
+func (f *createForm) chosenRouting() (cluster.RoutingSpec, bool) {
+	if f.mode == cluster.RoutingNone {
+		return cluster.RoutingSpec{}, false
+	}
+	return f.caps.RoutingSpecFor(f.mode)
+}
+
+// routingImages are the images a routing adds; the mirror of the profile, when it has one for their
+// registry, is said once, after the last.
+func (f *createForm) routingImages(p cluster.Profile) []imageItem {
+	spec, ok := f.chosenRouting()
+	if !ok {
 		return nil
 	}
-	image := summaryEntry{label: "Image", value: components.Printable(strings.Join(spec.Images, ", ")), datum: true}
-	if slices.ContainsFunc(p.Registries, func(r cluster.Registry) bool { return r.Host == routingImageHost }) {
-		image.value += ","
-		image.note = "through registry " + routingImageHost + " of the profile"
+	items := make([]imageItem, len(spec.Images))
+	for i, image := range spec.Images {
+		items[i] = imageItem{ref: components.Printable(image)}
+	}
+	if len(items) > 0 && slices.ContainsFunc(p.Registries, func(r cluster.Registry) bool { return r.Host == routingImageHost }) {
+		items[len(items)-1].note = "(through registry " + routingImageHost + " of the profile)"
+	}
+	return items
+}
+
+// routingPorts are the HTTP and HTTPS ports the routing publishes; nothing without one.
+func (f *createForm) routingPorts() []summaryEntry {
+	if _, ok := f.chosenRouting(); !ok {
+		return nil
 	}
 	address := cluster.RoutingListenAddress().String() + ":"
 	shown := func(port uint16) string {
@@ -189,16 +208,15 @@ func (f *createForm) routingSummary(p cluster.Profile) []summaryEntry {
 	}
 	r := f.routing()
 	return []summaryEntry{
-		{label: f.mode.Label(), value: components.Printable(spec.API + ", " + spec.Controller)},
-		image,
-		{label: "Routes", value: shown(r.HTTPPort) + " HTTP, " + shown(r.HTTPSPort) + " HTTPS (for a certificate you configure)"},
+		{label: "HTTP", values: []string{shown(r.HTTPPort)}},
+		{label: "HTTPS", values: []string{shown(r.HTTPSPort) + " (needs a certificate you configure)"}},
 	}
 }
 
 // routingTime is what the routing adds to the Time entry.
 func (f *createForm) routingTime() string {
-	spec, ok := f.caps.RoutingSpecFor(f.mode)
-	if f.mode == cluster.RoutingNone || !ok {
+	spec, ok := f.chosenRouting()
+	if !ok {
 		return ""
 	}
 	return "; " + f.mode.Label() + ": " + components.Printable(spec.AddedTime)

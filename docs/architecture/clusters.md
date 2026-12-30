@@ -795,8 +795,8 @@ greyed with one profile, and outside `Profile`; on `Name` the keys belong to the
 cycle 0..`MaxFormWorkers` with no Cmd; `workersStep()` is the one availability read by the header (`←→ Change workers`) and the handler, greyed
 with `reasonWorkersControlPlanes` or `reasonWorkersMany`, the value then dim with `(set by the profile)`. `effective()` =
 `profile().WithWorkers(workers)` feeds the summary, the name limit and `confirm`; `currentWarnings` reads the variant of the count and says an
-identical sentence once. With several nodes the `Time` line reads `longer with several nodes (not measured); ...`, and a `Stop and start` line is
-added when `caps.PowerRefusalFor(p.PowerShape())` is not `PowerFits` (`not available for several control planes; K offers Delete cluster`, else `not available for N nodes yet; K offers Delete cluster`). The help of `K` derives its sentence from `PowerMaxNodes` and `PowerMaxControlPlanes` (`powerLimitHelp`). `InEditMode()` is true while the form is open, so a letter, `?`,
+identical sentence once. With several nodes the `Time` line reads `longer with several nodes (not measured); ...`, and a `Stop, start` line is
+added to the `Cluster` group when `caps.PowerRefusalFor(p.PowerShape())` is not `PowerFits` (`not available for several control planes; K offers Delete cluster`, else `not available for N nodes yet; K offers Delete cluster`). The help of `K` derives its sentence from `PowerMaxNodes` and `PowerMaxControlPlanes` (`powerLimitHelp`). `InEditMode()` is true while the form is open, so a letter, `?`,
 `D`, `q` or `:` typed in `Name` is text and the router does not take it (Rule 135); the help is opened from the list, and says so. A paste goes to
 `Name` only (Rule 111; newlines become spaces).
 
@@ -808,9 +808,9 @@ some node (never for the default profile, whose image is generated), then the ve
 default profile it equals `DefaultProfile`, and a profile with no image on a tested tool is pinned to the newest version.
 `←` and `→` run no Cmd. `kubernetesStep()` is the one availability read by the header (`←→ Change version`), the handler and the dim
 note under the field; it greys in this order with `reasonKubernetesUnknownTool` (no version read), `reasonKubernetesUntested`,
-`reasonKubernetesOne` (fewer than two values). Creation stays possible. The summary has a `Kubernetes` entry after `Nodes`
-(`kubernetesText`): the chosen version, else `<version>, from the profile` (`KubernetesOf`), else `from the profile`, else
-`msgToolChooses`.
+`reasonKubernetesOne` (fewer than two values). Creation stays possible. The summary has a `Kubernetes` line, after `Nodes`,
+only when the chosen value has no version number (`From profile`, `Cluster tool default`): `<version>, from the profile`
+(`KubernetesOf`), else `from the profile`, else `msgToolChooses`. A version shown by the field is not repeated.
 
 **Routing in the form (DEVDESK-1081, `create_routing.go`, `create_routing_bilan.go`).** `Routing` cycles `None` and the modes of
 `caps.Routings`, `None` at opening and after every profile change (`resetFields`, which also restores the ports 8081 and 8443);
@@ -825,8 +825,9 @@ socket table (`ProfileChecksMsg.Table`, `TableRead`), read also when only the ba
 judged with no other read. They follow the warnings of the variant. **The default HTTP port is 8081, not 8080**, which is
 DevDesk's default `network.proxy_port`: the proxy warning is shown only for the configured proxy port.
 
-The summary adds, only with a routing, the mode, `Image` (with the registry of the profile when one serves `docker.io`),
-`Routes` and what the install adds to `Time`.
+The summary adds, only with a routing: the mode in `Cluster`, the images of the routing in `Images` (when a registry of the
+profile serves `docker.io`, `(through registry docker.io of the profile)` once under the last one), `HTTP` and `HTTPS` in
+`Ports on this machine` (`HTTPS` says `(needs a certificate you configure)`) and what the install adds to `Time`.
 
 **The end of a routed creation.** `ClusterCreatedMsg.Routing` (the mode, `RoutingNone` for none) is set by `runCreationCmd`, and every sentence below names its `Label()` (a remembered failure reads it back from its detail). A `ClassRoutingFailed` error keeps its
 fixed sentence in `:jobs`; a wait that expired with the cluster left in place reads `MsgTimeoutLeft` followed by `; <label>
@@ -858,11 +859,21 @@ good one. `ResidueMaxBytes` is shared with `internal/kind` (`residueMaxBytes = c
 `Error.RoutingSkipped`: the `:jobs` detail ends with `; <mode> was not installed` and the footer says it too.
 
 **The body (`create_form_render.go`).** One list of painted lines: a blank line (Rule 131), `Profile` (`IconSelect`, `›`, the value, `(2 of 3)` in dim
-with two or more), an optional note (invalid profiles, else where to write one's own), `Name`, a blank line, `What will be created` (`SubTitleStyle`), the
-entries (`Nodes`, `Node image`, `API server`, `Ports and mounts` on one line when both are empty or `Ports` and `Mounts`, `Kubeconfig`, `Cluster tool`,
-`Time`; with a routing those port and mount labels start with `Profile`, the routing's own ports being under `Routes`), a blank line, then, only while there is something to say, `Checking the profile...` or a `Warnings (n)` title under `theme.IconWarning` with one `theme.IconCircle` bullet per warning, followed by a blank line (with no warning there is neither, DEVDESK-1082), and the button.
-`Create anyway` when there is at least one warning, `Create` otherwise. The usable width is the frame less the two columns of border the router's viewport takes off (`usableWidth` = `max(width-2, 1)`): every line is painted on
-it (Rule 115) and the content is at most `maxContentCells` = 100 wide within it (`contentWidth` = `min(usableWidth, 100)`). A value is **never shortened**: sentences wrap at word boundaries with `ansi.Wrap`, data (image, ports, mounts, kubeconfig,
+with two or more), an optional note (invalid profiles), the other fields, `Name`, every value of the top fields at one column (`fieldLead`), a blank line,
+`What will be created` (`SubTitleStyle`), the summary, a blank line, then, only while there is something to say, `Checking the profile...` or a `Warnings (n)` title under `theme.IconWarning` with one `theme.IconCircle` bullet per warning, followed by a blank line (with no warning there is neither, DEVDESK-1082), and the button.
+`Create anyway` when there is at least one warning, `Create` otherwise. Once the checks are in, a greyed `Create` is followed by `createStep().Reason` as a dim note (`dimNote`), whatever field has the focus, in addition to the footer. The usable width is the frame less the two columns of border the router's viewport takes off (`usableWidth` = `max(width-2, 1)`): every line is painted on
+it (Rule 115) and the content is at most `maxContentCells` = 100 wide within it (`contentWidth` = `min(usableWidth, 100)`).
+
+**The summary (`create_summary.go`, DEVDESK-1094).** `summary()` returns `summaryGroup{title, entries, images}`: `Cluster` (`Nodes`,
+`Kubernetes`, the routing mode, `Stop, start`), `Images`, `Ports on this machine` (`API server`, `HTTP`, `HTTPS`, `From profile`), `Files` (`Kubeconfig`,
+`Mounts`, `Registries`), then an untitled group with `Cluster tool` and `Time`. Titles are `theme.DetailLabelStyle`, with no blank line between groups;
+labels and chevrons are `theme.DimStyle`, values `textStyle()`, all values at one column (entries of a group at indent 4, the untitled ones at indent 2).
+`From profile`, `Mounts` and `Registries` have one value per line, `none` for an empty list of ports or mounts (`Registries` is left out instead), and
+`(read-only, every node)` once after the last registry. An image has no label (indent 4, one per distinct node image with `(N nodes)` when shared, then
+the routing's), its note at indent 6; `splitImage(ref, suffix, room)` keeps one line when it fits, else cuts before `@sha256:` and loses no character.
+A node image the tool chooses reads `node image chosen by the cluster tool`. Nothing is left out to make it shorter.
+
+A value is **never shortened**: sentences wrap at word boundaries with `ansi.Wrap`, data (image, ports, mounts, kubeconfig,
 tool line) are cut at the column with `ansi.Hardwrap`, both on the plain text before it is styled, so no escape sequence is cut and no character is lost.
 There is no `theme.ShortPath` on the kubeconfig (it reduces middle segments, `~/.kube` would read `~/.k`). The warnings of the host (those with no `Field`: the proxy credentials, a proxy on the loopback, the clusters running, then the memory) are shown
 first (a stable partition on `Field == ""`; no warning of a profile has an empty field, `TestEveryProfileWarningNamesItsField`), then those of the profile in `Profile.Warnings`' order. Everything the form says is drawn through `components.Printable`
@@ -872,7 +883,7 @@ reported: it is data and may contain the name of the tool; G10 covers the labels
 **The window (R4).** When the body is taller than the viewport, `windowAt(n, h, top)` shows `h` lines exactly: a hint **replaces** the first or last line
 of the window, never adds one (`↑ Profile, Workers, Kubernetes, Routing and Name above`, with `ports` before `and Name` when a routing is chosen / `↑ More above`; `↓ 2 warnings and Create below` / `1 warning and Create below` /
 `Create below` when there is no warning / `More below`, with `theme.IconArrowUp` and `theme.IconArrowDown`). Under three lines there is no hint. `followFocus` runs in
-Update (after a key, a checks answer, a list, a resize), never in a render: the button puts the window at the bottom (the last line is the button),
+Update (after a key, a checks answer, a list, a resize), never in a render: the button puts the window at the bottom, or, when the reason under it is taller than that, as low as keeps the button in the window,
 `Profile` and `Name` bring the window to the top when they fit. `pgup` and `pgdown` scroll by one window without moving the focus. `enter` on a button that
 is out of the window only brings it back (`focusVisible`): a barrier is not crossed blind.
 

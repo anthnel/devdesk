@@ -199,7 +199,7 @@ func TestTheWindowShowsTheFocusAndItsHints(t *testing.T) {
 					at := pressEach(t, base, "up", "up", "up", "up", "up", "up", "up", "up")
 					at = downTo(t, at, stop)
 					full := bodyOf(resizedKeepingFocus(t, at, width, 500, stop))
-					nameAt := slices.IndexFunc(full, func(l string) bool { return strings.Contains(l, "Name "+theme.IconChevronRight) })
+					nameAt := fieldIndex(full, "Name")
 					headerAt := slices.IndexFunc(full, func(l string) bool {
 						return strings.Contains(l, "Warnings (") || strings.Contains(l, "Checking the profile...")
 					})

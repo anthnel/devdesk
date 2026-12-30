@@ -332,7 +332,7 @@ func TestTheNameIsJudgedLikeTheBackendJudgesIt(t *testing.T) {
 func nameLineRaw(t *testing.T, m Model) string {
 	t.Helper()
 	for _, l := range strings.Split(m.Render(), "\n") {
-		if strings.Contains(stripped(l), "Name "+theme.IconChevronRight) {
+		if isFieldLine(stripped(l), "Name") {
 			return l
 		}
 	}

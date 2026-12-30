@@ -37,6 +37,7 @@ Moved verbatim from `.claude/CLAUDE.md` (its "Testing" section) so that the file
 - Tests and registry directories (DEVDESK-993, OC-90, D254).
 - Tests and the routing of a creation: the machinery (DEVDESK-1076).
 - Tests and the Routing field of the form (DEVDESK-1081).
+- Tests and the readable creation form (DEVDESK-1094).
 
 **The cluster tool in the fixture format (OC-68, DEVDESK-886, D204).** `kind` is a third `enginefixture.Tool` (`Kind`, data of the format, G10 sees nothing): its `.cli` file carries `# provider: <docker|podman> <version>` after `mode` (required for `kind`, refused for an engine; file name `<scenario>--kind-<version>-<provider>-<provider version>-<mode>.cli`, `Meta.Provider`) and, only for a non-empty standard input, `# stdin: <n> bytes, text|base64` after `argv` with a `--- stdin` section before `--- stdout` (`Exchange.Stdin`); `recorded-by` takes `cluster-contract:record` (`RecordedByClusterContract`). `ForConfig` never selects a `kind` fixture: `ForCluster(fixtures, toolVersion, provider, providerVersion, mode)` does, and the replay key stays tool and argv (stdin is not in it, `fakecli` does not see it). `Redact` also redacts the stdin and has three switches, `FixedClosingLine` (`closing-line`), `FixedGoDurations` (`go-durations`) and `FixedAPIPort` (`api-port`: the random host port of `--publish=<address>:<port>:6443/<protocol>` becomes `0`, only in the LAST `--publish=` of a line and never a host port the stdin asks for, so a profile publish of container port 6443 stays), all three on stdout and stderr only. `versions.env` gives `KIND_N_VERSION` and `KIND_N1_VERSION`, and a `kind` fixture is stale unless its tool and its provider are on the same line (`Supported.Line`: N with N, N-1 with N-1); `engine-fixture-import` takes one configuration (provider included) and checks the stamp of the recorder of the tool. See `docs/architecture/network.md`, "Recorded fixtures".
 
@@ -140,3 +141,12 @@ The lab half is `TestContractClusterIngress` (`ingress_contract_test.go`, one co
 control plane, 200 on HTTP and 404 on HTTPS for a plain `Ingress`, 200 with the user's certificate on HTTPS and 404 on HTTP
 for the annotated TLS one with the controller unchanged, both routes again after stop and start, then the deletion. It does
 not cover an `Ingress` with `tls` and no annotation (measured by hand only), nor a registry mirror.
+
+**Tests and the readable creation form (DEVDESK-1094).** `parseSummary` (`create_form_helpers_test.go`) reads the summary as
+groups: titles at indent 2, entries at indent 4, images at indent 4, mirrors at indent 6, the untitled entries at indent 2; a line
+that is none of these and continues no value fails the test, so a layout change is seen. `create_summary_test.go` runs a matrix
+(default, ports with mounts and two images, registries, several control planes, each with every routing it offers) at 80 and 120
+columns: order, short dim labels, one value column, bold titles, width, and `TestTheSummaryHidesNothing`, which looks every
+datum and warning up in the text without spaces. `split_image_test.go` holds `splitImage` and, for every room from 12 to 100,
+that it loses no character. `create_form_layout_test.go` holds the column of the top fields. `create_button_reason_test.go` holds the reason under a greyed
+`Create` (dim, whole, none otherwise) and the focused button staying in the window at every height from 1 to 25.
