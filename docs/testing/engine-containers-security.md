@@ -125,7 +125,9 @@ which fails unless `DEVDESK_ENGINE_CONTRACT=1` and `CI` is empty. A panic in a g
 **Tests and a view's Cmds on goroutines (DEVDESK-1018).** A test that runs a view's Cmds on goroutines waits for all of them
 before it returns (`collect` in `internal/ui/oci_resources`, guarded by `TestCollectWaitsForEveryCmd`): a Cmd still running
 after the test resolves `docker` on the `PATH` its cleanup restored, and the guard above panics and ends the binary. Shorten
-a tick it starts with `testutil.FastTimers` rather than abandon it. `internal/ui/dashboard`'s `collect` still waits a fixed window.
+a tick it starts with `testutil.FastTimers` rather than abandon it. `internal/ui/dashboard`'s `collect` waits the same way since
+DEVDESK-1095 (its own `TestCollectWaitsForEveryCmd`): `isolateFocusTest` shortens the three clocks, the slow one through
+`defaultRefreshInterval`, a var, and `focusModel` configures no slow clock so that var applies.
 
 **Tests and engine launches (DEVDESK-802, OC-05, G2).** Guard G2 is static: `TestOnlyTheRunnersStartTheEngine`
 (`internal/engineguard/launch_guard_test.go`) reads every non-test `.go` file of the module with `go/parser` and fails,
