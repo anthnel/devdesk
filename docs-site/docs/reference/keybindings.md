@@ -35,7 +35,7 @@ resource action, and there are no vim-style `hjkl` aliases.
 | `I` | Issues | `Y` | Copy (path, content, MCP connect command) |
 | `H` | Open network diagnostics on this target; in Network Diagnostics, trace the path to it | `J` | Jump to the related resource — a container's image, in the OCI view; from the OCI Images and Volumes tabs, the containers of the image or the volume; in Workspaces, the git view of the repository ([Git view](git-graph.md)) |
 
-`Q` is the only free letter left; `Z` is reserved for Publish, which no view binds yet.
+`Q` is the only free letter left. `Z` is Publish: the [git view](git-graph.md#pushing) pushes the current branch with it.
 
 `N` on the OCI Images tab asks first: **Run container** opens the launch form,
 **Add tag** gives the image another name (a reference such as `web:dev`, the
@@ -107,8 +107,8 @@ WSL1), and the footer gives the reason.
 ## Lowercase — local filters and toggles, view by view
 
 Lowercase letters never modify anything; they're local and can repeat
-across views. Examples: `r`/`p`/`s`/`t`/`z` in Containers are cumulative
-state filters, and `g` there groups the containers by Compose project (a second `g` gives back the previous order); `c`/`h`/`m`/`l` in Security are cumulative severity filters, and `p` on the Misconfigurations tab hides the Kubernetes findings that the profile in `scan.pss_profile` does not require (greyed while that setting is `all`) and `g` on the CVE and Misconfigurations tabs groups the list by fix, one row per cause (a package, or a file and a rule), and back (a display toggle: the findings table, its filter and its search stay as they are);
+across views. Examples: `r`/`p`/`s`/`u`/`t`/`z` in [Containers](containers.md) are
+state filters (`u`: unhealthy), `space` marks rows there for `K` and `D`, and `g` there groups the containers by Compose project (a second `g` gives back the previous order); `c`/`h`/`m`/`l` in Security are cumulative severity filters, and `p` on the Misconfigurations tab hides the Kubernetes findings that the profile in `scan.pss_profile` does not require (greyed while that setting is `all`) and `g` on the CVE and Misconfigurations tabs groups the list by fix, one row per cause (a package, or a file and a rule), and back (a display toggle: the findings table, its filter and its search stay as they are);
 `t`/`u`/`l`/`e`/`n`/`z` in Network Diagnostics filter protocol/state (Ports tab); `u`/`d`/`z` on the Images tab of OCI Resources show the unused and the dangling images (cumulative) and reset them, and `m` on the Layers level of an image (`→` on an image) reveals the masked values of its instructions and masks them again, while `enter` there opens the inspect of the image in the viewer (its environment values masked, `m` in the viewer reveals them); `g` in
 Workspaces opens fuzzy-find navigation (jump to any directory under the
 workspaces root by typing part of its path; `tab` in the prompt switches
@@ -127,11 +127,12 @@ its own set — see `internal/ui/keymap` for the full, per-view list.
 | `q` | Quit view/app |
 | `ctrl+r` | Refresh — nothing else |
 
-Only three `Ctrl` combinations exist in the whole app: `ctrl+c` (SIGINT),
-`ctrl+r` (refresh), `ctrl+p` (command palette). Most other `Ctrl` letters are
+Three `Ctrl` combinations work everywhere: `ctrl+c` (SIGINT),
+`ctrl+r` (refresh), `ctrl+p` (command palette). The only others are `ctrl+y`
+and `ctrl+o`, in the few views named above. Most other `Ctrl` letters are
 already claimed by the terminal, `screen`, or `tmux` (`ctrl+a`, `ctrl+b`,
 flow control on `ctrl+s`/`ctrl+q`, and `ctrl+i`/`m`/`j`/`h` are literally
-Tab/Enter/LF/Backspace), so a fourth would be reclaiming ground `Shift`
+Tab/Enter/LF/Backspace), so each new one would be reclaiming ground `Shift`
 already gives for free.
 
 ## Forms
@@ -162,6 +163,7 @@ Opened from another view (a file in Workspaces, a log in Containers);
 | `s` | Case-sensitive search toggle |
 | `n` | Line numbers, from the document's own numbering |
 | `g` | Go to a line (prompts for a number) |
+| `d` | [Diff in two columns](git-graph.md#two-columns) (diffs only) |
 | `ctrl+r` / `F` | Reload once / follow (tail) |
 | `V` | Open in the system pager (container logs only) |
 | `Y` | Copy the document's content to the clipboard |

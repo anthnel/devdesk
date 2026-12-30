@@ -6,21 +6,23 @@ palette, then type any of these. The header always shows the hint
 
 | Command | Alias | Switches to |
 |---|---|---|
-| `dashboard` | `d` | Dashboard |
+| `dashboard` | `dash`, `d` | Dashboard |
 | `status` | `s` | Status |
 | `git-auth` | `ga` | Forge authentication view |
 | `git-explorer` | `ge` | Forge explorer view |
 | `workspaces` | `ws`, `w` | Workspaces |
 | `security` | `sec` | Security scanner |
+| `agent-usage` | `au` | [Claude Code sessions and token usage](agent-usage.md) |
+| `files` | `fs` | [File browser](files.md) |
 | `templates` | `tpl` | Repository template catalog |
 | `clusters` | `k8s` | Clusters: the local Kubernetes clusters and their nodes (see [Clusters](clusters.md)) |
-| `containers` | `cont`, `ct` | Containers |
+| `containers` | `cont`, `ct` | [Containers](containers.md) |
 | `oci-resources` | `oci` | OCI Resources |
 | `netdiag` | `net` | Network Diagnostics (Diagnostics, Ports, Interfaces and Forward tabs) |
 | `configuration` | `config`, `cfg` | Configuration |
 | `jobs` | `j` | Jobs |
 | `about` | `version` | Build info; `W` opens the online help at https://anthnel.github.io/devdesk/ in your browser |
-| `context <name>` | `ctx <name>` | Switch to the existing context `<name>` (it never creates one) |
+| `context <name>` | `ctx <name>`, `c <name>` | Switch to the existing context `<name>` (it never creates one) |
 | `context -` | `ctx -` | Return to the previous context of this session |
 | `context new <name>` | `ctx new <name>` | Create context `<name>` and switch to it |
 | `context list` | | List available contexts |
@@ -31,11 +33,11 @@ One spelling per command — there is no forge-prefixed alternative
 (`gitlab-auth`, `github-explorer`, …) and no second short form to remember.
 
 !!! note "Where this list comes from"
-    This table is generated from `internal/command/parser.go`'s `viewNames`
-    map, and a test (`TestEveryDocumentedCommandParsesToWhatItClaims` in
+    The spellings come from the command registry in
+    `internal/command/registry.go`. A test (`TestEveryDocumentedCommandParsesToWhatItClaims` in
     `internal/command/doc_test.go`) checks it against the authoritative copy
-    in `docs/architecture/app-shell.md` on every change — so it can't drift
-    silently the way it once did.
+    in `docs/architecture/app-shell.md` on every change. This page is
+    written by hand.
 
 ## `ctrl+p` vs `:`
 

@@ -8,7 +8,10 @@ A terminal-based DevSecOps workstation built with Go and [Bubble Tea](https://gi
 | **Forge Explorer** | Browse and clone GitLab or GitHub, one backend per context |
 | **Workspaces** | Local repositories with branch, status, last scan at a glance |
 | **Security** | Trivy (CVE, secrets, licenses, misconfig) and Gitleaks scans |
-| **Containers & OCI** | Manage running containers, browse and scan images |
+| **Containers & OCI** | Manage running containers, browse and scan images ([Containers](reference/containers.md)) |
+| **Local Kubernetes clusters** | Create, stop, start and delete local clusters ([Clusters](reference/clusters.md)) |
+| **Git view** | Commits, branches, changes and stash of a repository ([Git view](reference/git-graph.md)) |
+| **Agent usage** | Claude Code sessions, tokens and estimated cost ([Agent usage](reference/agent-usage.md)) |
 | **Network Diagnostics** | DNS, ICMP, traceroute, TCP/HTTP/TLS checks, live port monitor, unprivileged local port forwarding |
 
 ## Where to start
@@ -25,7 +28,7 @@ This site follows the [Diátaxis](https://diataxis.fr/) documentation framework:
 ## Requirements
 
 - Go 1.27.3+ (to build from source)
-- git 2.31 or later — cloning, workspace status and sync run the `git` binary (the token and low-speed limits travel through `GIT_CONFIG_COUNT`, which older git ignores silently)
+- git 2.32 or later — cloning, workspace status and sync run the `git` binary (the token and low-speed limits travel through `GIT_CONFIG_COUNT`, which older git ignores silently)
 - A terminal with [Nerd Font](https://www.nerdfonts.com/) support — icons are used throughout the UI
 - Optional, feature degrades gracefully if absent: [Trivy](https://trivy.dev/), [Gitleaks](https://github.com/gitleaks/gitleaks), Docker or Podman
 

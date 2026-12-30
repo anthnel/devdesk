@@ -70,6 +70,9 @@ nav:
       - Commands: reference/commands.md
       - Keybindings: reference/keybindings.md
       - Configuration: reference/configuration.md
+      - Containers: reference/containers.md
+      - Files: reference/files.md
+      - Agent usage: reference/agent-usage.md
       - Activity indicator: reference/activity-indicator.md
       - Clusters: reference/clusters.md
       - Git view: reference/git-graph.md
