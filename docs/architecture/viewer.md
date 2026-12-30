@@ -14,6 +14,7 @@ security view already has:
 | `containers` | `enter` | `inspectSource` | JSON |
 | `containers` | `L` | `logsSource` | log |
 | the git view | `enter` on a commit or a changed file | `gitview.DiffSource` | diff, in one or two columns (`d`), the whole file or the changed lines (`a`) |
+| `security`, Remediation tab | `enter` | `remediationDiffSource` | diff, in one or two columns (`d`), no whole file |
 
 Two axes, and they are the whole interface: **display** (`f`) and **highlight**
 (`c`). "Plain text" is text with the colour off; a display of its own for it
@@ -68,8 +69,8 @@ interfaces, probed by type assertion like `FooterView`:
 | `Pageable` | `V` | `logsSource` |
 | `Maskable` | `m` | `inspectSource` (containers), `imageInspectSource` (oci_resources), `volumeInspectSource` (OC-44) |
 | `MaskLabeled` | the words of the header and footer of `m` | `volumeInspectSource` |
-| `Annotated` | the notes in the footer | `DiffSource` (GG-19) |
-| `Cancellable` | `esc` ends a read still running | `DiffSource` (GG-19) |
+| `Annotated` | the notes in the footer | `DiffSource` (GG-19), `remediationDiffSource` |
+| `Cancellable` | `esc` ends a read still running | `DiffSource` (GG-19), `remediationDiffSource` |
 | `Expandable` | `a` | `DiffSource` (GG-42) |
 
 One method each on purpose: `HeaderView`'s warning is about a view supplying two
@@ -85,6 +86,12 @@ Markdown it stays `ClassStrike`; a `diff --git` or `index` line is a heading, an
 palette (`ColorSyntaxInserted` is the OK colour, `ColorSyntaxDeleted` the error colour, aliases assigned in `ApplyTheme` like the others), and the `+` and `-` are
 in the text, so colour is never the only carrier. The source is `gitview.DiffSource` (`internal/ui/gitgraph/gitview/diff_source.go`): it
 reads in `Load` like any source, on the viewer's Cmd, so the pane never waits on git.
+
+**The second producer of a diff is the Remediation tab of `:sec` (DEVDESK-1045, D259).** `remediationDiffSource`
+(`internal/ui/security/remediation_diff.go`) computes the text with `patch.Unified` from the Dockerfiles and runs no git.
+It is `Annotated`, `Cancellable` and `HeaderFoldable` (`FileHeadersPerFile`), and not `Expandable`. It cuts at the git
+view's caps with `viewer.BoundDiff` (`internal/viewer/bound.go`: 20 000 lines, 1 MiB, on a whole line;
+`TestBoundDiffAgreesWithTheGitReadCut` holds it equal to the git read's cut). See `scanning.md`, "The Remediation tab".
 
 - **`Annotated`** (`LoadAnnotated() ([]byte, []string, error)`): what the reading says about what it returned and the document does not (a diff cut at its
   cap, one with nothing in it, the setting of the repository that was not applied). The notes arrive with the content (`DocumentLoadedMsg.Notes`), are kept
@@ -223,7 +230,7 @@ understands every line of its header, so a combined diff, an unknown line or a h
 
 - A diff truncated right after `new mode` cannot be told from a change of mode alone, and reads `Mode changed`.
 - A rename or a copy with no change of content or mode keeps its header as git wrote it. The git view reads with `--no-renames`,
-  so only another producer of a `HeaderFoldable` diff would meet this; the same holds for the next point.
+  and `patch.Unified` writes none, so only a new producer of a `HeaderFoldable` diff would meet this; the same holds for the next point.
 - A rename with a change of mode only reads `Mode changed`, and one file with changes hides its `rename` lines with no note.
 - With wrap on, a tab counts as one character when a line is cut into rows, so a wrapped line with tabs can run past the edge.
   Without wrap and in two columns, a tab advances to the next multiple of 4.
@@ -233,8 +240,9 @@ the changed lines with their context and back, in one column and in two (the lay
 The producer decides the opening (`DiffSource.WholeFile()`, `docs/architecture/git-graph.md`, "Diffs"); the viewer only asks. `viewer.Expandable` is `WholeFile() bool` and
 `WithWholeFile(on) Source` (two methods, because the key's wording and the opening both need the state; the second returns a new source and leaves the old one able to read, as `WithTimestamps` returns one,
 Rule 110). **The key is `a`** (`keymap.localToggles`, surface `viewer`; the letters `f c w v t n g s m d` were taken, `Y O F V` and `ctrl+r` are the viewer's capitals, and `a` is "all"). One
-availability, `Model.wholeKey()`, read by `GetShortcuts` and by the handler (Rule 130): a document that is not a diff of this kind (not offered in the header, and pressing it says
-`Only a diff read from the repository can show its whole file`, so a `.patch` file in `:files` has no such key) and a read in progress (greyed, `Wait for the diff to be read — esc cancels it`: a second read started
+availability, `Model.wholeKey()`, read by `GetShortcuts` and by the handler (Rule 130): a document that is not a diff (not offered in the header, and pressing it says
+`Only a diff read from the repository can show its whole file`, so a `.patch` file in `:files` has no such key), a diff whose source is not `Expandable`, such as the Remediation diff (offered and greyed,
+`Whole file view is not available for this diff`; no read starts), and a read in progress (greyed, `Wait for the diff to be read — esc cancels it`: a second read started
 now could answer before the first and leave a diff on screen that is not the one the header names). The wording says which way it goes (`Show the whole file`, `Show the changed lines only`) and the header's Format
 says `diff · whole file` (and `diff · whole file · two columns`). The toggle is `toggleWholeFile`: it keeps `WithWholeFile(!WholeFile())` as `m.pending`, sets `loading` and returns `loadCmd`, so the
 new text arrives through the same `DocumentLoadedMsg` as a reload (`footer: Loading <name>...` with the activity dot, `esc` cancels through `Cancellable`). `m.source` is replaced by the candidate only when its text has arrived (`settlePending`): a read that fails or is cancelled leaves the old diff, the old header and the old wording of `a`, and `esc` cancels both the source and the candidate (`cancelReads`); `ctrl+r` is refused while a candidate reads (`TestAFailedReadingKeepsTheOldDiffAndItsWords`, `TestEscEndsTheCandidateReadToo`). **Where it lands:** a whole-file diff scrolls to
@@ -243,6 +251,12 @@ the changed-lines reading opens at the top as before. The layout the user chose 
 line every two thousand; `BenchmarkOpenAWholeFileOfTwentyThousandLines`, asserts nothing): `diffview.Parse` 4 ms and `Render` 36 ms (200 cells); before the pane was windowed, opening it in one column took about 370 ms and in two
 columns about 320 ms, `rebuildText` in two columns about 115 ms; the diff of the same size made of many small hunks (above) opens in 220 and 160 ms, the difference being the colouring of
 longer runs of unchanged lines. Tests: `diff_whole_test.go`.
+
+**`ctrl+r` on a diff keeps the place (DEVDESK-1045).** This applies to every diff. The read is marked
+`DocumentLoadedMsg.Reload`; when it arrives, `handleDocumentLoaded` takes the document line then at the top
+(`topDocLine`, so a scroll made during the read counts) and puts the same line number back (`restoreTop`, through
+`landAfterLoad`). It is a position, not a match on the text. A new text with fewer lines opens at the top. A first read,
+and the `a` toggle, land as described above. Other documents are unchanged. Tests: `reload_diff_test.go`.
 
 **Widths a terminal does not agree on.** The width of a cell is the grapheme cluster width of `x/ansi`, the measure the tables use. A terminal that
 segments clusters (mode 2027) draws the same; one that adds the width of each character does not, on a few clusters, and every cell after them

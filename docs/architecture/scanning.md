@@ -2095,6 +2095,16 @@ choosing different bases for both is refused when the second is chosen, and
 `patch.Rewrite` refuses it again as `ErrConflict`. `enter` opens the diff in
 the viewer. `ctrl+o` writes.
 
+**The diff of `enter` is the viewer's diff (DEVDESK-1045, D259).** The source is a `KindDiff`
+(`remediation_diff.go`), so it has the colours, the two columns, the search and the keys of the git view's diff
+(`viewer.md`); `a` is greyed. `patch.Unified` (`internal/patch/unified.go`) computes it from the same `normalize` and
+`Rewrite` as the write: `diff --git`, `---`, `+++` headers, hunks `@@ -a,b +c,d @@` with 3 lines of context
+(`UnifiedContext`), one separator row per file. It runs no git. It is cut at 20 000 lines or 1 MiB
+(`diff truncated at N lines`); a choice that changes nothing gives an empty document and `No changes`. What the file
+holds is drawn as text (`viewer.Visible`; a CRLF line ends in `␍`). The confirmation modals, here and on the
+Misconfigurations tab, still read `patch.Diff`, whose output did not change. `TestTheRemediationDiffIsTheViewersDiff`
+(`remediation_diff_guard_test.go`) fails the suite if `internal/ui/security` draws, parses or computes a diff of its own.
+
 `ctrl+o` never acts on the key alone. It computes the write first — every file
 as it would become, and `git.StateOf` for each — and only then opens a
 confirmation, whose default answer is No. The confirmation names each file, line

@@ -49,12 +49,13 @@ const (
 	reasonSplitNumbers   = "Two columns always show the line numbers — d shows one column"
 	reasonSplitNoGoto    = "Go to line counts the lines of one column — d shows one column"
 	reasonTooNarrowSplit = "Two columns need %d columns or more"
-	// reasonNotWholeable is what `a` says on a document that has no other reading: a diff the viewer did not
-	// ask the repository for, or anything that is not a diff.
+	// reasonNotWholeable is what `a` says on a document that is not a diff.
 	reasonNotWholeable = "Only a diff read from the repository can show its whole file"
 	// reasonWholeReading is what `a` says while the diff is being read: a second read started now could
 	// answer before the first and leave a diff on screen that is not the one the header names.
 	reasonWholeReading = "Wait for the diff to be read — esc cancels it"
+	// reasonNoWholeFile is what `a` says on a diff whose source has no whole-file reading.
+	reasonNoWholeFile = "Whole file view is not available for this diff"
 )
 
 // isDiff reports whether the document is a diff, which is what has a layout.
@@ -135,8 +136,10 @@ func (m Model) wholeable() (viewer.Expandable, bool) {
 // wholeKey is the availability of `a`, one computation for the header and for the handler (Rule 130).
 func (m Model) wholeKey() shortcut.Availability {
 	switch _, ok := m.wholeable(); {
-	case !ok:
+	case !m.isDiff():
 		return shortcut.Unavailable(reasonNotWholeable)
+	case !ok:
+		return shortcut.Unavailable(reasonNoWholeFile)
 	case m.loading:
 		return shortcut.Unavailable(reasonWholeReading)
 	}
@@ -179,6 +182,16 @@ func (m Model) cancelReads() {
 // wholeLanding is how many lines of the file stay above the first changed line when a whole file opens
 // there, the context git itself shows by default.
 const wholeLanding = 3
+
+// landAfterLoad places the pane on a document that has just arrived: back on the line a reload left,
+// otherwise where a first reading of it opens. A line the new text no longer has leaves the top.
+func (m *Model) landAfterLoad(anchor int) {
+	if anchor != 0 {
+		m.restoreTop(anchor)
+		return
+	}
+	m.landOnFirstChange()
+}
 
 // landOnFirstChange scrolls a whole-file diff to its first changed line, with a few lines above it: a file
 // that opens at its first line would leave the change screens away, which is the one place the reader

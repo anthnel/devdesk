@@ -223,3 +223,43 @@ func TestDiffOfADeletionShowsEveryRemovedLine(t *testing.T) {
 		t.Errorf("a deletion reported an addition:\n%s", got)
 	}
 }
+
+// DEVDESK-1045 criterion 7: the confirmation modals read Diff, whose output does not change.
+func TestDiffOutputIsUnchanged(t *testing.T) {
+	edit := func(src, old, new string) Edit { return editAt(t, src, old, new) }
+	insert := func(src, before, text string) Edit {
+		i := strings.Index(src, before)
+		return Edit{Span: Span{Start: i, End: i}, New: text}
+	}
+	const head = "--- Dockerfile\n+++ Dockerfile\n"
+	two := "FROM a:1\nRUN x\nFROM b:1\n"
+	crlf := "FROM a:1\r\nRUN x\r\n"
+	one := "FROM alpine:3.18 AS base\nRUN echo alpine:3.18\n"
+	tests := []struct {
+		name  string
+		src   string
+		edits []Edit
+		want  string
+	}{
+		{"one line", one, []Edit{edit(one, "alpine:3.18", "alpine:3.21")},
+			head + "@@ line 1 @@\n-FROM alpine:3.18 AS base\n+FROM alpine:3.21 AS base\n"},
+		{"two edits", two, []Edit{edit(two, "a:1", "a:2"), edit(two, "b:1", "b:2")},
+			head + "@@ line 1 @@\n-FROM a:1\n+FROM a:2\n@@ line 3 @@\n-FROM b:1\n+FROM b:2\n"},
+		{"insertion", "a\nb\nc\n", []Edit{insert("a\nb\nc\n", "b", "X\nY\n")},
+			head + "@@ line 2 @@\n+X\n+Y\n"},
+		{"crlf drops the carriage return", crlf, []Edit{edit(crlf, "a:1", "a:2")},
+			head + "@@ line 1 @@\n-FROM a:1\n+FROM a:2\n"},
+		{"no change", one, []Edit{edit(one, "base", "base")}, head},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := Diff("Dockerfile", []byte(tt.src), tt.edits)
+			if err != nil {
+				t.Fatalf("Diff: %v", err)
+			}
+			if got != tt.want {
+				t.Errorf("got %q\nwant %q", got, tt.want)
+			}
+		})
+	}
+}

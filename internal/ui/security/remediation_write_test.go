@@ -51,12 +51,28 @@ func repoModel(t *testing.T, content string, candidates map[int][]string, scanne
 		results[ref] = scannedAt(0, 1)
 	}
 
+	return remediationModelWith(t, dir, entries, results), dir
+}
+
+// remediationModelOn opens the Remediation tab on dir with entries, the scanned
+// references having a result.
+func remediationModelOn(t *testing.T, dir string, entries []remediation.Entry, scanned ...string) Model {
+	t.Helper()
+	results := map[string]cache.RemediationEntry{}
+	for _, ref := range scanned {
+		results[ref] = scannedAt(0, 1)
+	}
+	return remediationModelWith(t, dir, entries, results)
+}
+
+func remediationModelWith(t *testing.T, dir string, entries []remediation.Entry, results map[string]cache.RemediationEntry) Model {
+	t.Helper()
 	result := &scan.Result{Target: dir, TargetType: scan.TargetDirectory, Findings: findingFixtures()}
 	m := feed(t, NewWithPreloadedResult(testConfig(), nil, result), tea.WindowSizeMsg{Width: 160, Height: 30})
 	for range TabRemediation {
 		m = feed(t, m, testutil.Key("tab"))
 	}
-	return feed(t, m, RemediationDiscoveredMsg{Target: dir, Entries: entries, Results: results}), dir
+	return feed(t, m, RemediationDiscoveredMsg{Target: dir, Entries: entries, Results: results})
 }
 
 // cursorOn moves the cursor to the row holding ref.
@@ -213,7 +229,7 @@ func TestEnterOpensTheDiffOfTheChosenBases(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	for _, want := range []string{"--- Dockerfile", "-FROM golang:1.21 AS build", "+FROM golang:1.23 AS build", "-FROM alpine:3.18 AS final", "+FROM alpine:3.21 AS final"} {
+	for _, want := range []string{"--- a/Dockerfile", "-FROM golang:1.21 AS build", "+FROM golang:1.23 AS build", "-FROM alpine:3.18 AS final", "+FROM alpine:3.21 AS final"} {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("diff lacks %q:\n%s", want, body)
 		}
