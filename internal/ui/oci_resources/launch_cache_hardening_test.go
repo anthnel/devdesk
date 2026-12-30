@@ -3,8 +3,8 @@ package ociresources
 import (
 	"os"
 	"strings"
-	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -38,35 +38,37 @@ func TestTheMigrationCommandRewritesAnOlderCache(t *testing.T) {
 // Init starts it, with the other background reads, without the form being open.
 func TestTheViewStartsTheLaunchCacheMigration(t *testing.T) {
 	noDocker(t)
+	testutil.FastTimers(t, &refreshInterval) // Init arms the refresh tick
 	file := cacheHome(t)
 	writeLegacyLaunchCache(t, file, legacyCacheWithCanary)
 
-	var wg sync.WaitGroup
-	var start func(tea.Cmd)
-	start = func(cmd tea.Cmd) {
-		if cmd == nil {
-			return
-		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			if batch, ok := cmd().(tea.BatchMsg); ok {
-				for _, c := range batch {
-					start(c)
-				}
-			}
-		}()
-	}
-	start(newTestModel(t).Init())
+	collect(newTestModel(t).Init())
 
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if data, err := os.ReadFile(file); err == nil && !strings.Contains(string(data), cacheCanary) {
-			return
-		}
-		time.Sleep(20 * time.Millisecond)
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
 	}
-	t.Error("Init did not migrate the older launch cache")
+	if strings.Contains(string(data), cacheCanary) {
+		t.Error("Init did not migrate the older launch cache")
+	}
+}
+
+// collect returns only once every Cmd it started has returned (DEVDESK-1018).
+func TestCollectWaitsForEveryCmd(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		gate, done := make(chan struct{}), make(chan struct{})
+		late := func() tea.Msg { <-gate; return nil }
+		now := func() tea.Msg { return nil }
+		go func() { defer close(done); collect(tea.Batch(now, late)) }()
+		time.Sleep(time.Hour) // the bubble's fake clock
+		select {
+		case <-done:
+			t.Error("collect returned before every Cmd had returned")
+		default:
+		}
+		close(gate)
+		<-done
+	})
 }
 
 func typeInEnv(f *LaunchForm, msgs ...tea.Msg) {
