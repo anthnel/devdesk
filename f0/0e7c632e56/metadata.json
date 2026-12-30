@@ -1,0 +1,81 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "f00e7c632e56",
+  "strategy": "manual-commit",
+  "branch": "main",
+  "checkpoints_count": 4,
+  "files_touched": [
+    "docs-site/docs/explanation/viewer.md",
+    "docs-site/docs/reference/git-graph.md",
+    "docs/architecture/git-graph.md",
+    "docs/architecture/viewer.md",
+    "docs/backlog.md",
+    "docs/testing/git-view-foundations.md",
+    "internal/app/git_diff_test.go",
+    "internal/diffview/parse.go",
+    "internal/diffview/render.go",
+    "internal/diffview/render_test.go",
+    "internal/diffview/testdata/fuzz/FuzzRender/01657e88a0cda72b",
+    "internal/diffview/testdata/fuzz/FuzzRender/3d4dde8bb2ca44ef",
+    "internal/gitexec/config.go",
+    "internal/gitexec/config_test.go",
+    "internal/ui/gitgraph/gitview/diff_fold_test.go",
+    "internal/ui/gitgraph/gitview/diff_source.go",
+    "internal/ui/gitgraph/gitview/diff_test.go",
+    "internal/ui/testutil/helpkeys.go",
+    "internal/ui/testutil/testutil.go",
+    "internal/ui/viewer/diff.go",
+    "internal/ui/viewer/goto.go",
+    "internal/ui/viewer/headers.go",
+    "internal/ui/viewer/headers_test.go",
+    "internal/ui/viewer/help_keys_test.go",
+    "internal/ui/viewer/lines.go",
+    "internal/ui/viewer/model.go",
+    "internal/ui/viewer/pane.go",
+    "internal/ui/viewer/sideways.go",
+    "internal/ui/viewer/sideways_bench_test.go",
+    "internal/ui/viewer/sideways_test.go",
+    "internal/ui/viewer/text.go",
+    "internal/ui/viewer/update.go",
+    "internal/ui/viewer/view.go",
+    "internal/viewer/source.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/f0/0e7c632e56/0/metadata.json",
+      "transcript": "/f0/0e7c632e56/0/full.jsonl",
+      "compact_transcript": "/f0/0e7c632e56/0/transcript.jsonl",
+      "content_hash": "/f0/0e7c632e56/0/content_hash.txt",
+      "prompt": "/f0/0e7c632e56/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 53,
+    "cache_creation_tokens": 136051,
+    "cache_read_tokens": 3113036,
+    "output_tokens": 9198,
+    "api_call_count": 22,
+    "subagent_tokens": {
+      "input_tokens": 12,
+      "cache_creation_tokens": 119616,
+      "cache_read_tokens": 219571,
+      "output_tokens": 2842,
+      "api_call_count": 6
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 9,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 2,
+      "key_context": 7,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
