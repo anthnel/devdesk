@@ -1,0 +1,56 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "84fe2f90160b",
+  "strategy": "manual-commit",
+  "branch": "feat/devdesk-1097-mcp-containers",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "docs-site/docs/explanation/mcp.md",
+    "docs/architecture/mcp.md",
+    "internal/docker/container_network.go",
+    "internal/docker/containers_node_label_test.go",
+    "internal/mcp/containers_fields_test.go",
+    "internal/mcp/context_tools.go",
+    "internal/mcp/docker_tools.go",
+    "internal/mcp/docker_tools_test.go",
+    "internal/mcp/tools.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/84/fe2f90160b/0/metadata.json",
+      "transcript": "/84/fe2f90160b/0/full.jsonl",
+      "compact_transcript": "/84/fe2f90160b/0/transcript.jsonl",
+      "content_hash": "/84/fe2f90160b/0/content_hash.txt",
+      "prompt": "/84/fe2f90160b/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 49,
+    "cache_creation_tokens": 109801,
+    "cache_read_tokens": 2014338,
+    "output_tokens": 11544,
+    "api_call_count": 16,
+    "subagent_tokens": {
+      "input_tokens": 125,
+      "cache_creation_tokens": 674447,
+      "cache_read_tokens": 3208232,
+      "output_tokens": 48780,
+      "api_call_count": 62
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 2,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 0,
+      "key_context": 2,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
