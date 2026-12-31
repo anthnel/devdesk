@@ -1,0 +1,71 @@
+{
+  "cli_version": "0.13.2",
+  "checkpoint_id": "67d459fa4ac1",
+  "strategy": "manual-commit",
+  "branch": "main",
+  "checkpoints_count": 4,
+  "files_touched": [
+    "docs-site/docs/reference/clusters.md",
+    "docs/architecture/clusters.md",
+    "docs/testing/clusters.md",
+    "internal/app/cluster_create_width_test.go",
+    "internal/ui/clusters/create_button_reason_test.go",
+    "internal/ui/clusters/create_form.go",
+    "internal/ui/clusters/create_form_footer_test.go",
+    "internal/ui/clusters/create_form_helpers_test.go",
+    "internal/ui/clusters/create_form_kubernetes_test.go",
+    "internal/ui/clusters/create_form_open_test.go",
+    "internal/ui/clusters/create_form_render.go",
+    "internal/ui/clusters/create_form_render_test.go",
+    "internal/ui/clusters/create_form_submit_test.go",
+    "internal/ui/clusters/create_form_window_test.go",
+    "internal/ui/clusters/create_form_workers_test.go",
+    "internal/ui/clusters/create_registries_test.go",
+    "internal/ui/clusters/create_routing.go",
+    "internal/ui/clusters/create_routing_form_test.go",
+    "internal/ui/clusters/create_routing_helpers_test.go",
+    "internal/ui/clusters/create_routing_ingress_test.go",
+    "internal/ui/clusters/create_summary.go",
+    "internal/ui/clusters/create_summary_test.go",
+    "internal/ui/clusters/help.go",
+    "internal/ui/clusters/split_image_test.go"
+  ],
+  "sessions": [
+    {
+      "metadata": "/67/d459fa4ac1/0/metadata.json",
+      "transcript": "/67/d459fa4ac1/0/full.jsonl",
+      "compact_transcript": "/67/d459fa4ac1/0/transcript.jsonl",
+      "content_hash": "/67/d459fa4ac1/0/content_hash.txt",
+      "prompt": "/67/d459fa4ac1/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 50,
+    "cache_creation_tokens": 200543,
+    "cache_read_tokens": 3306703,
+    "output_tokens": 6001,
+    "api_call_count": 20,
+    "subagent_tokens": {
+      "input_tokens": 12,
+      "cache_creation_tokens": 59042,
+      "cache_read_tokens": 214948,
+      "output_tokens": 1896,
+      "api_call_count": 5
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 3,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 0,
+      "key_context": 3,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
