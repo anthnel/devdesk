@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.4.0](https://github.com/anthnel/devdesk/compare/v2.3.0...v2.4.0) (2026-12-31)
+
+
+### Features
+
+* **mcp:** give containers_list the Compose project, health and cluster node (DEVDESK-1097) ([#720](https://github.com/anthnel/devdesk/issues/720)) ([92f30ca](https://github.com/anthnel/devdesk/commit/92f30ca3a52b378001036bd3b6af1a005b146837))
+* **mcp:** list the local clusters with clusters_list (DEVDESK-1096) ([#718](https://github.com/anthnel/devdesk/issues/718)) ([749c444](https://github.com/anthnel/devdesk/commit/749c4443a5d15b3e3976725977b85aa7f1e1d25d))
+
 ## [2.3.0](https://github.com/anthnel/devdesk/compare/v2.2.0...v2.3.0) (2026-12-30)
 
 
