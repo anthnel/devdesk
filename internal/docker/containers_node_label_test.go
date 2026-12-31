@@ -41,8 +41,8 @@ import (
 //   - the ninth field is parsed like the project: a JSON string, a raw field over 4 KiB is none, a
 //     value is cut to 256 bytes without splitting a rune, anything else is "" and the row stays.
 //
-// What is NOT fixed here: LabelsRead when no label was asked. No test here calls t.Parallel (the
-// runner and the engine are global).
+// With no label asked, the fallback that drops the project says LabelsRead == false too
+// (DEVDESK-1097). No test here calls t.Parallel (the runner and the engine are global).
 
 const nodeLabelTestKey = "devdesk.test/cluster"
 
@@ -233,6 +233,27 @@ func TestTheLabeledReadAndTheTemplateShareOneKeyRule(t *testing.T) {
 }
 
 // ── The fallback ────────────────────────────────────────────────────────────
+
+// The project is a label too: losing it with no node label asked is not "no project".
+func TestTheFallbackWithNoNodeLabelSaysTheLabelsWereNotRead(t *testing.T) {
+	forEachEngine(t, func(t *testing.T, shape engine.Shape) {
+		fakecli.Install(t, fakecli.Scenario{
+			{Tool: shape.Binary, Args: psArgv(shape, shape.Templates.PS, false), Reply: fakecli.Reply{Stderr: refusedNodeFieldText, Exit: refusedExit(shape)}},
+			{Tool: shape.Binary, Args: psArgv(shape, legacyPSTemplate, false), Reply: fakecli.Reply{
+				Stdout: "bbb222\tdb\tpostgres\trunning\tUp 2 hours\t2026-07-31 09:00:00 +0200 CEST\t\n"}},
+		}, shape.Binary)
+		useRealRunner(t)
+
+		got, err := listWith(t, false, "")
+
+		if err != nil || len(got.Containers) != 1 {
+			t.Fatalf("ListContainersWith = %+v, %v, want the one container of the second call", got, err)
+		}
+		if got.LabelsRead {
+			t.Error("LabelsRead = true after the fallback dropped the project")
+		}
+	})
+}
 
 // NOT MEASURED: an engine that refuses the ninth field fails the whole `ps`, which would empty the
 // view. Ask once more with the seven fields: the containers are listed, with neither label, and the

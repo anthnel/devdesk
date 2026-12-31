@@ -255,6 +255,7 @@ func ListContainersWith(ctx context.Context, o ListOptions) (ContainerList, erro
 			labelsRead = false
 		} else if without, ok := tpl.PSWithoutProject(); ok {
 			output, err = runner.Run(dockerCmd{Args: psArgs(without), Ctx: ctx})
+			labelsRead = false
 		}
 	}
 	if err != nil {

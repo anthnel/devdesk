@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -173,6 +174,9 @@ func TestAnImageReportsTheReferenceScanResultTakes(t *testing.T) {
 func stubContainers(t *testing.T, fn func(all bool) ([]docker.Container, error)) {
 	t.Helper()
 	previous := listDockerContainers
-	listDockerContainers = fn
+	listDockerContainers = func(_ context.Context, o docker.ListOptions) (docker.ContainerList, error) {
+		list, err := fn(o.All)
+		return docker.ContainerList{Containers: list, LabelsRead: true}, err
+	}
 	t.Cleanup(func() { listDockerContainers = previous })
 }

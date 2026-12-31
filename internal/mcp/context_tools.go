@@ -90,7 +90,7 @@ type scanOptionsOut struct {
 
 type monitorOut struct {
 	Name   string `json:"name"`
-	Type   string `json:"type" jsonschema:"http, https, icmp or dns"`
+	Type   string `json:"type" jsonschema:"http, https, icmp, dns or ssl"`
 	Target string `json:"target"`
 }
 

@@ -53,7 +53,7 @@ func tools() []toolDef {
 		},
 		{
 			Name:        "containers_list",
-			Description: "List the containers on this machine, on whichever engine the context uses (Docker or Podman), with their state and their published ports already parsed — the scope of each publication says whether it is reachable from the network or from this machine only. It carries no CPU or memory figures, which need a second call that blocks.",
+			Description: "List the containers on this machine, on whichever engine the context uses (Docker or Podman), with their state and their published ports already parsed — the scope of each publication says whether it is reachable from the network or from this machine only. It also says, when there is one, the Compose project, the healthcheck state and the local Kubernetes cluster the container is a node of. It carries no CPU or memory figures, which need a second call that blocks.",
 			register:    registerContainersList,
 		},
 		{
