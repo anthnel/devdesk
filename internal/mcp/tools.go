@@ -57,6 +57,11 @@ func tools() []toolDef {
 			register:    registerContainersList,
 		},
 		{
+			Name:        "clusters_list",
+			Description: "List the local Kubernetes clusters on the engine this context uses, with their state, their origin and their nodes (role, running or paused, published ports, container ID). It reads no kubeconfig and returns none, and nothing here creates, deletes, stops or starts a cluster.",
+			register:    registerClustersList,
+		},
+		{
 			Name:        "images_list",
 			Description: "List the images on this machine, on whichever engine the context uses (Docker or Podman), with their size, how many containers use each, and whether DevDesk has ever scanned it. The findings themselves come from scan_result.",
 			register:    registerImagesList,
