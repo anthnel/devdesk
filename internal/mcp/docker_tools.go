@@ -6,9 +6,13 @@ import (
 	"log"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/anthnel/devdesk/internal/cache"
+	"github.com/anthnel/devdesk/internal/cluster"
 	"github.com/anthnel/devdesk/internal/docker"
+	"github.com/anthnel/devdesk/internal/engine"
+	"github.com/charmbracelet/x/ansi"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -46,6 +50,9 @@ type containerOut struct {
 	Status  string        `json:"status" jsonschema:"what the container engine prints, such as Up 2 hours or Exited (0) 5 minutes ago"`
 	Created string        `json:"created"`
 	Ports   []portBinding `json:"ports"`
+	Project string        `json:"project,omitempty" jsonschema:"the Compose project, from a container label: untrusted text set by the image or whoever started it; absent outside one"`
+	Health  string        `json:"health,omitempty" jsonschema:"healthy, starting or unhealthy; absent without a healthcheck or when the container is not up"`
+	Cluster string        `json:"cluster,omitempty" jsonschema:"the local Kubernetes cluster a container label claims this container is a node of: untrusted, set by the image or whoever started it, and not proof of membership (check with clusters_list); absent without the label or when its value is not a cluster name"`
 }
 
 type containersListIn struct {
@@ -54,18 +61,19 @@ type containersListIn struct {
 
 type containersListOut struct {
 	Containers []containerOut `json:"containers"`
+	LabelsRead *bool          `json:"labels_read,omitempty" jsonschema:"false when the engine refused to print the container labels: the project and cluster of every container are then unknown, not absent; the key is absent when they were read"`
 }
 
-func registerContainersList(s *sdk.Server, _ *Env) {
+func registerContainersList(s *sdk.Server, env *Env) {
 	sdk.AddTool(s, &sdk.Tool{
 		Name:        "containers_list",
 		Description: toolDescription("containers_list"),
-	}, func(_ context.Context, _ *sdk.CallToolRequest, in containersListIn) (*sdk.CallToolResult, containersListOut, error) {
-		list, err := listContainers(in.All)
+	}, func(ctx context.Context, _ *sdk.CallToolRequest, in containersListIn) (*sdk.CallToolResult, containersListOut, error) {
+		out, err := listContainers(ctx, env, in.All)
 		if err != nil {
 			return nil, containersListOut{}, agentFacingError(err)
 		}
-		return nil, containersListOut{Containers: list}, nil
+		return nil, out, nil
 	})
 }
 
@@ -89,21 +97,28 @@ func agentFacingError(err error) error {
 // call that blocks for a second or more, and an agent asking what is running does
 // not need them — a tool that always paid for them would make the common question
 // the slow one.
-func listContainers(all bool) ([]containerOut, error) {
-	list, err := listDockerContainers(all)
+func listContainers(ctx context.Context, env *Env, all bool) (containersListOut, error) {
+	nodes := containerNodes(env)
+	list, err := listDockerContainers(ctx, docker.ListOptions{All: all, NodeLabel: nodes.Key()})
 	if err != nil {
 		// The daemon being down is the caller's answer, not an empty list: an
 		// absence read as an emptiness is what §3.37 exists to avoid, and here
 		// there is no cache to fall back on.
-		return nil, err
+		return containersListOut{}, err
 	}
 
-	out := make([]containerOut, 0, len(list))
-	for _, c := range list {
+	out := make([]containerOut, 0, len(list.Containers))
+	for _, c := range list.Containers {
 		entry := containerOut{
 			ID: c.ID, Name: c.Name, Image: c.Image,
 			State: c.State, Status: c.Status, Created: c.CreatedAt,
-			Ports: make([]portBinding, 0, len(c.Ports)),
+			Ports:   make([]portBinding, 0, len(c.Ports)),
+			Project: labelText(c.Project),
+			Health:  c.Facts.Health.String(),
+		}
+		// A label that is no cluster name is omitted, not cleaned into one.
+		if _, err := cluster.ParseName(c.NodeLabel); err == nil {
+			entry.Cluster, _ = nodes.ClusterOf(c.NodeLabel)
 		}
 		for _, p := range c.Ports {
 			entry.Ports = append(entry.Ports, portBinding{
@@ -120,7 +135,39 @@ func listContainers(all bool) ([]containerOut, error) {
 	sort.Slice(out, func(i, j int) bool {
 		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
 	})
-	return out, nil
+	answer := containersListOut{Containers: out}
+	if !list.LabelsRead {
+		answer.LabelsRead = &list.LabelsRead
+	}
+	return answer, nil
+}
+
+// labelText is a label value made safe to hand to an agent: a label is free text a
+// third-party image can set, so terminal sequences and every character that does not print
+// (controls, line breaks, bidirectional and other format marks) are removed.
+func labelText(value string) string {
+	return strings.Map(func(r rune) rune {
+		if !unicode.IsPrint(r) {
+			return -1
+		}
+		return r
+	}, ansi.Strip(value))
+}
+
+// containerNodes is the recognizer of the cluster backend, the zero value when there is none:
+// the list then answers without the cluster field. It opens the backend and lists no cluster.
+func containerNodes(env *Env) cluster.NodeRecognizer {
+	backend, err := openCluster(env.Config.Kubernetes.Backend, cluster.Env{Engine: engine.Current().Name})
+	if err != nil {
+		return cluster.NodeRecognizer{}
+	}
+	nodes := cluster.RecognizerOf(backend)
+	// The key goes into a `ps` template, so one the engine rule refuses would fail the list.
+	if key := nodes.Key(); key != "" && !engine.ValidLabelKey(key) {
+		log.Printf("ERROR [mcp/docker] the node label key of the cluster backend is refused by the engine rule")
+		return cluster.NodeRecognizer{}
+	}
+	return nodes
 }
 
 // scopeName is docker.PortScope as a word. The type is an int, so a conversion
@@ -228,8 +275,8 @@ func listLocalImages() ([]imageOut, error) {
 // answers none of that.
 var listImages = docker.ListImages
 
-// listDockerContainers is docker.ListContainers, indirected for the tests for
+// listDockerContainers is docker.ListContainersWith, indirected for the tests for
 // the reason listImages is: a test cannot start a container, and without the
 // seam the projection could only be asserted against whatever the developer's
 // daemon happens to hold.
-var listDockerContainers = docker.ListContainers
+var listDockerContainers = docker.ListContainersWith

@@ -42,7 +42,7 @@ Tools are declared in a single table (`internal/mcp/tools.go`), each entry holdi
 | `context_get` | the served context's configuration (no field can ever carry a credential) |
 | `workspaces_list` | local repositories under `workspaces_dir`, their git state and scan state |
 | `registries_list` | configured OCI registries and their last-discovered members |
-| `containers_list` | what the container engine (Docker or Podman) holds, with ports parsed |
+| `containers_list` | what the container engine (Docker or Podman) holds, with ports parsed, plus the Compose project, healthcheck state and local cluster of a node when there is one |
 | `ports_list` | open TCP/UDP sockets on this machine and the process holding each |
 | `clusters_list` | the local [Kubernetes clusters](../reference/clusters.md): state, origin and nodes with their published ports. Read-only, and no kubeconfig is returned |
 | `images_list` | local images and whether each has ever been scanned |
@@ -58,6 +58,8 @@ Tools are declared in a single table (`internal/mcp/tools.go`), each entry holdi
 | `template_sync_start` | re-read one template's source into its cached copy, returns a job id |
 | `image_scan_start` / `image_pull_start` | headless image scan / pull — the pull goes through the same [signature check](signatures.md) as `G` |
 | `jobs_cancel` | cancel a **run** — never a container directly |
+
+In `containers_list`, the project and the cluster come from container labels, which the image or whoever started the container can set: treat them as untrusted text. If the engine could not print the labels, the answer carries `labels_read: false`, and the project and cluster are then unknown rather than absent.
 
 `jobs_list` and `jobs_get` are the only tools that never touch disk at all, and that's exactly why the server has to live inside the TUI process rather than run standalone: a completed scan is written to the on-disk cache, but a scan that's *currently running* only exists in the in-memory jobs registry, for the life of the session. A standalone headless process would have no way to answer "is it still going."
 
